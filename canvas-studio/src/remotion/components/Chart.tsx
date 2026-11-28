@@ -15,6 +15,7 @@ import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remo
 import { donutSlicePath, gaugeDashArray, GAUGE_R, GAUGE_STROKE_WIDTH, PIE_PALETTE, sliceFractions, wedgePath } from '../chart-pie.js'
 import type { ChartTimelineData } from '../chart-data.js'
 import type { ChartTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import {
   chartCategoryLabelTopPercent,
   chartLabelBox,
@@ -262,7 +263,7 @@ export const Chart: React.FC<{ track: ChartTrack; timelineData?: ChartTimelineDa
           transform: `translate(-50%, -50%) ${anim.shapeTransform}`,
           overflow: 'hidden',
         }),
-    ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+    ...blendStyle(anim.blend),
     ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
     ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),
   }

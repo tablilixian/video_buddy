@@ -259,12 +259,17 @@ registerCard({
         const posSegs: Array<Record<string, unknown>> = []
         if (!isCircle) {
           if (hold > 0) posSegs.push({ from: p0, to: p0, startFrame: 0, durationInFrames: hold, easing: 'linear' })
+          // CV-476（2026-11-28 审查）：降级路径必须与有图路径用**同一份 degStep**——
+          // 原式 `i*360/n` 在 total 被预算裁段后总扫角 = total*360/n ≠ k*360，
+          // 末段 to 与尾部 hold 段的 from（p0）不接 ⇒ assertOrbitStructure 抛
+          // CS-DEV-ERR（无 satellite 素材 + 椭圆 + 短周期 = 合法输入整卡崩）。
+          // 同参数两条路必须同结果：角度序列逐段相等是真正契约（反向变异靶：改回 360/n ⇒ 红）。
           for (let i = 0; i < total; i += 1) {
             const segStart = bounds[i] ?? 0
             const segEnd = bounds[i + 1] ?? segStart
             posSegs.push({
-              from: pt(bodyStart + (i * 360) / n),
-              to: pt(bodyStart + ((i + 1) * 360) / n),
+              from: pt(bodyStart + i * degStep),
+              to: pt(bodyStart + (i + 1) * degStep),
               startFrame: segStart,
               durationInFrames: Math.max(1, segEnd - segStart),
               easing: 'linear',

@@ -7,6 +7,7 @@
 import type { StudioCanvasNode, StudioCanvasView } from './contracts/canvas.js'
 import { VIEW_DEFAULTS, isShotCard, SEED_SHOT_TOOL, SEED_ANCHOR_TOOL } from './contracts/canvas.js'
 import { frameSizeOf } from './canvas-aspect.js'
+import { resolveSupersedeChainEnd } from './canvas-supersede-chain.js'
 
 /** Zoom clamp range (matches the surface wheel/zoom clamp). */
 export const MIN_VIEW_SCALE = 0.1
@@ -714,14 +715,9 @@ function arrangeCanvas(nodes: readonly StudioCanvasNode[]): ArrangeResult {
   const isSuperseded = (unit: ArrangeUnit): boolean =>
     unit.node.supersededBy !== undefined && byId.has(unit.node.supersededBy)
   // 取代链尽头（A←B←C 时取 C）——钉扎与加高都以链尾为准。
-  const resolveSuccessor = (unit: ArrangeUnit): StudioCanvasNode | undefined => {
-    let current = byId.get(unit.node.supersededBy!)
-    while (current !== undefined && current.supersededBy !== undefined
-      && byId.has(current.supersededBy)) {
-      current = byId.get(current.supersededBy)
-    }
-    return current
-  }
+  // CV-475：实现收口到 canvas-supersede-chain.ts（原实现无 visited / 深度上限，成环即冻结）。
+  const resolveSuccessor = (unit: ArrangeUnit): StudioCanvasNode | undefined =>
+    resolveSupersedeChainEnd(unit.node, byId)
   const topUnitIdOf = (node: StudioCanvasNode): string => {
     let current = node
     while (current.parentId !== undefined) {

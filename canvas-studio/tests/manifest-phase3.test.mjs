@@ -92,9 +92,21 @@ test('三期字段全开的一份 manifest 仍然通过，且无契约告警', (
   })
   const result = validateManifest(manifest)
   assert.deepEqual(result.errors, [], result.errors.join('\n'))
+  // CV-477（2026-11-28）：blend 是「保留 · 当前不生效」字段 —— 全字段 manifest 里
+  // blend:'screen' 带显式「已忽略」warning 是**设计内**；除 blend 外仍必须零契约告警。
+  assert.ok(
+    result.warnings.some((w) => /\.blend='screen'/.test(w) && /当前不生效/.test(w)),
+    `blend=screen 必须带显式提示：\n${result.warnings.join('\n')}`,
+  )
+  assert.deepEqual(
+    result.warnings.filter((w) => !/\.blend='/.test(w)),
+    [],
+    `除 blend 外不许有其它契约告警：\n${result.warnings.filter((w) => !/\.blend='/.test(w)).join('\n')}`,
+  )
   // `startAfter` 尚未解析 ⇒ 「轨道总时长」偏差那条 warning 不该出现（该轨没有 startFrame）；
   // 但 `vid` 结束帧会超总时长 ⇒ 有一条裁切 warning，属预期，不计入契约告警。
-  const contract = result.warnings.filter((w) => !w.includes('渲染将按 meta 裁切'))
+  // blend「当前不生效」（CV-477 设计内）同样不计入——上面已单独断言它存在。
+  const contract = result.warnings.filter((w) => !w.includes('渲染将按 meta 裁切') && !/\.blend='/.test(w))
   assert.deepEqual(contract, [], contract.join('\n'))
 })
 

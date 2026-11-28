@@ -310,8 +310,10 @@ test('REQ-036 性质：12 镜高压数据下全部盒子两两不重叠', () => 
 
 test('REQ-036 静态守卫：瀑布流纯函数 import 面白名单 + 镜号语义单一实现', () => {
   const imports = [...new Set([...WF_CODE.matchAll(/from '([^']+)'/g)].map(match => match[1]))]
-  assert.deepEqual(imports, ['./contracts/canvas.js', './canvas-view.js', './shot-versions.js'],
-    'canvas-waterfall 只许依赖 contracts / canvas-view / shot-versions（纯函数不许长出 IO / Host 依赖）')
+  // CV-475（2026-11-28）：追代链解析收口到 canvas-supersede-chain.ts（根级纯模块，无 IO），
+  // 加入白名单——纯度约束不变（仍不许 IO / Host 依赖）。
+  assert.deepEqual(imports, ['./contracts/canvas.js', './canvas-view.js', './shot-versions.js', './canvas-supersede-chain.js'],
+    'canvas-waterfall 只许依赖 contracts / canvas-view / shot-versions / canvas-supersede-chain（纯函数不许长出 IO / Host 依赖）')
   assert.ok(WF_CODE.includes('export function computeWaterfallLayout'), '唯一入口')
   assert.ok(VIEW_CODE.includes('deriveShotSemantics(nodes)'), '整理布局已切换到共享镜号语义（抽取干净，无第二份实现）')
 })

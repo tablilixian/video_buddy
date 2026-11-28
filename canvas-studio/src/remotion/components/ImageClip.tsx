@@ -15,6 +15,7 @@ import { resolveAnimatedStyle } from '../animated-style.js'
 import { cameraStateAt, cameraTransformStyle } from '../camera-motion.js'
 import { boxStyle } from '../shape-geometry.js'
 import type { ImageClipTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import { spriteRegionStyle } from '../sprite.js'
 import { trackLocalFrame } from '../timing.js'
 import { scaleDesignPx } from '../type-scale.js'
@@ -99,7 +100,7 @@ export const ImageClip: React.FC<{ track: ImageClipTrack }> = ({ track }) => {
     <AbsoluteFill
       style={{
         opacity: anim.opacity,
-        ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+        ...blendStyle(anim.blend),
         // 二期 A2：视觉效果由唯一接线点折算，这里只展开（组件不解读枚举）。
         ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
         ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),

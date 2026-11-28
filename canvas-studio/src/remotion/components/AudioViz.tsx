@@ -15,6 +15,7 @@ import type React from 'react'
 import { AbsoluteFill, continueRender, delayRender, useCurrentFrame } from 'remotion'
 import { resolveAnimatedStyle } from '../animated-style.js'
 import type { AudioVizTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import { bandWaveformBarsSmoothed, colorShiftAt, waveformBarsSmoothed } from '../timing.js'
 
 /** 包络格数：够细（512 格）又不至于让解码循环变慢。 */
@@ -179,7 +180,7 @@ export const AudioViz: React.FC<{ track: AudioVizTrack }> = ({ track }) => {
         opacity: anim.opacity,
         justifyContent: (track.position ?? 'bottom') === 'bottom' ? 'flex-end' : 'flex-start',
         transform: anim.layerTransform,
-        ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+        ...blendStyle(anim.blend),
         ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
         ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),
       }}

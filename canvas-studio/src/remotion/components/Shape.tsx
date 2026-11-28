@@ -15,13 +15,14 @@ import type React from 'react'
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion'
 import { resolveAnimatedStyle } from '../animated-style.js'
 import type { ShapeTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import { boxStyle, pivotOriginStyle, polygonPointsForShape } from '../shape-geometry.js'
 import { colorShiftAt, colorWithAlpha, colorWithAlphaZero, drawProgressAt } from '../timing.js'
 
 /** `fx` 里与容器相关的三项（文字类效果由各文本组件自己贴）。 */
 function containerFx(anim: ReturnType<typeof resolveAnimatedStyle>): React.CSSProperties {
   return {
-    ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+    ...blendStyle(anim.blend),
     ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
     ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),
     ...(anim.fx.boxShadow !== undefined ? { boxShadow: anim.fx.boxShadow } : {}),

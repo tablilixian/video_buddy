@@ -7,6 +7,7 @@ import { DATA_CARD_PADDING_X, dataCardDesignHeight, dataCardMetrics } from '../d
 import { SUBTITLE_LINE_HEIGHT, subtitleFitBudget } from '../subtitle-fit.js'
 import { countUpTextAt } from '../count-up.js'
 import type { TextAnimOptions, TextCardTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import { colorShiftAt, splitTextUnits, textUnitProgress } from '../timing.js'
 import { timecodeStringAt } from '../timecode.js'
 import { planTextFit, textFitSizingText, type TextFitPlan } from '../text-fit-plan.js'
@@ -129,7 +130,7 @@ export const TextCard: React.FC<{ track: TextCardTrack }> = ({ track }) => {
           transform: `translate(-50%, -50%) ${anim.shapeTransform}`,
           overflow: 'hidden',
         }),
-    ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+    ...blendStyle(anim.blend),
     ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
     ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),
   }

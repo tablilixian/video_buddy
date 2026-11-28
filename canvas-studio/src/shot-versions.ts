@@ -31,6 +31,7 @@
  */
 import { isShotCard } from './contracts/canvas.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
+import { MAX_SUPERSEDE_CHAIN_DEPTH } from './canvas-supersede-chain.js'
 
 /** 节点状态：有效 / 被新版取代 / 手动作废。 */
 export type ShotStatus = 'active' | 'superseded' | 'retired'
@@ -61,7 +62,6 @@ export interface ShotFingerprintInput {
 }
 
 /** 版本递增上限：防御脏数据成环时无限循环。 */
-const MAX_CHAIN_DEPTH = 64
 
 function normalizeList(values: readonly (string | undefined)[]): string[] {
   const seen = new Set<string>()
@@ -347,7 +347,7 @@ export function latestActiveOf(
   id: string,
 ): StudioCanvasNode | undefined {
   let current = nodes.find((node) => node.id === id)
-  for (let depth = 0; depth < MAX_CHAIN_DEPTH; depth += 1) {
+  for (let depth = 0; depth < MAX_SUPERSEDE_CHAIN_DEPTH; depth += 1) {
     if (current === undefined) return undefined
     if (isActiveShot(current)) return current
     if (current.supersededBy === undefined) return current

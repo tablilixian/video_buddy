@@ -107,7 +107,7 @@ list_templates({ requirements: { contentChars, itemCount, assetCount, durationSe
   `fadeFrames` 的**尾部**淡化自动让位（只保留首部），不会双淡出。
 - `startAfter`（可选，三期）：**顺序衔接** —— 用「接在上一轨之后」代替手算绝对帧号，
   与 `startFrame` **互斥**（同时写直接报错）。`gapFrames` 负数 = 与上一轨**重叠**（转场必用）。
-- `blend`（可选，三期）：`normal` / `screen` / `multiply` / `overlay` / `soft-light` —— 图层混合模式。
+- `blend`（可选，三期）：`normal` / `screen` / `multiply` / `overlay` / `soft-light` —— 图层混合模式。**当前不生效**（渲染器不解析 mix-blend-mode，写合法值校验会放行但回执提示「已忽略」）；字段保留，升级后自动生效。
 - `colorShift`（可选，三期）：颜色随帧过渡（`shape.color` / `textCard.accentColor` / `audioViz.color`）。
 - `reveal`（可选，P3 · 2026-11-03）：**分区揭示** —— `{ "kind": "wipe" | "spotlight", "direction"?, "durationInFrames"?, "startFrame"?, "center"?, "out"? }`。
   `wipe` = 帘式擦除（`direction` = 揭示行进方向，缺省 `right` 从左往右揭开）；`spotlight` = 聚光圆从
@@ -626,7 +626,7 @@ BaseTrack 的 `transform` / `animate` / `exit` / `reveal` 照常可用（作用�
 ### 图层混合 `blend`
 
 `normal`（缺省）/ `screen`（光晕叠加）/ `multiply`（纹理压暗）/ `overlay` / `soft-light`（双重曝光）。
-零运行时成本（GPU 合成）。
+**当前不生效**（CV-477：渲染器 4.0.535 不解析 mix-blend-mode；设了不报错、也不起作用，别指望它做视觉分层——要分层就调透明度/颜色）。
 
 ### 缓动白名单（13 档）与 `spring`
 

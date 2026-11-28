@@ -18,6 +18,7 @@ import { Video } from '@remotion/media'
 import { resolveAnimatedStyle } from '../animated-style.js'
 import { boxStyle } from '../shape-geometry.js'
 import type { VideoClipTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 
 export const VideoClip: React.FC<{ track: VideoClipTrack }> = ({ track }) => {
   // 组件被 <Sequence> 包裹 ⇒ useCurrentFrame() 已是轨内相对帧。
@@ -46,7 +47,7 @@ export const VideoClip: React.FC<{ track: VideoClipTrack }> = ({ track }) => {
     <AbsoluteFill
       style={{
         opacity: anim.opacity,
-        ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+        ...blendStyle(anim.blend),
         // 二期 A2：效果由唯一接线点折算，组件只展开。
         ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
         ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),

@@ -267,6 +267,10 @@ export interface BaseTrack {
   /**
    * 三期 W2-5：混合模式（CSS `mix-blend-mode`）。缺省 `normal` ⇒ 不写样式，
    * 老 manifest 像素不变。零运行时成本（GPU 合成）。
+   *
+   * 保留 · **当前不生效**（CV-477）：渲染器 4.0.535 不解析 mix-blend-mode
+   * （`BLEND_SUPPORTED=false`，唯一写样式出口 `remotion/blend.ts`）。合法值放行 +
+   * 「已忽略」warning，渲染器升级后整体自动生效。
    */
   blend?: TrackBlend
   /**
@@ -1959,6 +1963,11 @@ export function validateManifest(
     if (track.exit !== undefined) validateExitMotion(track.exit, at, duration, errors)
     if (track.blend !== undefined && (typeof track.blend !== 'string' || !TRACK_BLENDS.has(track.blend))) {
       errors.push(`${at}.blend 非法（${String(track.blend)}）—— 白名单：normal / screen / multiply / overlay / soft-light`)
+    } else if (track.blend !== undefined && track.blend !== 'normal') {
+      // CV-477：blend 是对外契约字段，渲染器 4.0.535 却不解析 ⇒ 整字段静默失效。
+      // 合法值放行 + 显式「已忽略」warning（与 plate/background 同族口径），
+      // 不许再出现「校验通过、零告警、画面毫无变化」。
+      warnings.push(`${at}.blend='${String(track.blend)}' 当前不生效（渲染器不解析 mix-blend-mode，BLEND_SUPPORTED=false）——字段保留，渲染器升级后自动生效`)
     }
     if (track.colorShift !== undefined) validateColorShift(track.colorShift, at, errors)
 

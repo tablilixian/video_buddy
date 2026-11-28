@@ -26,6 +26,7 @@ import type React from 'react'
 import { AbsoluteFill, Sequence, useCurrentFrame } from 'remotion'
 import { resolveAnimatedStyle } from '../animated-style.js'
 import type { CompositionManifest, GroupTrack } from '../manifest.js'
+import { blendStyle } from '../blend.js'
 import { transitionOverride, trackTransitionWindows } from '../timing.js'
 import { RevealShell } from './RevealShell.js'
 import { TransitionShell } from './Transition.js'
@@ -42,7 +43,7 @@ export const Group: React.FC<{ track: GroupTrack; manifest: CompositionManifest 
         // `layerTransform` 在声明了 rotateX/rotateY/z 时自带 `perspective()` 前缀。
         transform: anim.layerTransform,
         transformOrigin: 'center',
-        ...(anim.blend === 'normal' ? {} : { mixBlendMode: anim.blend }),
+        ...blendStyle(anim.blend),
         ...(anim.fx.filter !== undefined ? { filter: anim.fx.filter } : {}),
         ...(anim.fx.maskImage !== undefined ? { maskImage: anim.fx.maskImage } : {}),
       }}

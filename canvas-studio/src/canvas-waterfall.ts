@@ -27,6 +27,7 @@ import type { StudioCanvasNode } from './contracts/canvas.js'
 import { isShotCard, AUDIO_NODE_HEIGHT } from './contracts/canvas.js'
 import { deriveShotSemantics, isAuxiliaryNode } from './canvas-view.js'
 import { isDeprecatedNode } from './shot-versions.js'
+import { resolveSupersedeChainEnd } from './canvas-supersede-chain.js'
 
 /** 历程节的五段纵向顺序。 */
 export type WaterfallStage = 'creative' | 'shots' | 'audio' | 'film' | 'other'
@@ -243,15 +244,12 @@ function cellHeightOf(node: StudioCanvasNode, cellW: number): number {
   return Math.round(cellW * 9 / 16)
 }
 
-/** 被取代链的链尾（A←B←C 取 C）；断链（取代者不在表内）返回 undefined。 */
+/**
+ * 被取代链的链尾（A←B←C 取 C）；断链 / 成环 / 超深一律 undefined（按断链处理）。
+ * CV-475：实现收口到 canvas-supersede-chain.ts（原实现无 visited / 深度上限，成环即冻结）。
+ */
 function resolveSuccessorEnd(node: StudioCanvasNode, byId: ReadonlyMap<string, StudioCanvasNode>): StudioCanvasNode | undefined {
-  let current = node.supersededBy !== undefined ? byId.get(node.supersededBy) : undefined
-  while (current !== undefined && current.supersededBy !== undefined) {
-    const next = byId.get(current.supersededBy)
-    if (next === undefined) break
-    current = next
-  }
-  return current
+  return resolveSupersedeChainEnd(node, byId)
 }
 
 /**

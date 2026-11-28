@@ -234,12 +234,15 @@ test('F-14：≥3 条体检告警折叠成一行计数，逐条定位留在 repo
     '[分辨率] imgWatch 上采样约 1.4×',
   ]
   const out = collapseLintWarnings(warnings)
-  assert.equal(out.length, 2, `4 条应折叠成 1 条摘要 + 1 条非体检告警，实际 ${out.length}`)
+  // S7（2026-11-28）：折叠保留**首条全文**——裸编号没有可行动性（同一批条目 20+ 轮
+  // 无人消费的直接原因）。总量 4 → 3（计数行 + 首条全文 + 非体检告警）。
+  assert.equal(out.length, 3, `4 条应折叠成 1 条摘要 + 首条全文 + 1 条非体检告警，实际 ${out.length}`)
   assert.match(out[0], /命中 3 条/u)
   assert.match(out[0], /ML-04×2/u, '同类要点出条数')
+  assert.equal(out[1], warnings[0], 'S7：首条全文必须保留')
   assert.match(out[0], /ML-07/u)
   assert.match(out[0], /渲染报告/u, '要告诉模型去哪拿前 N 条原文与落盘路径（B-3 后的消费端）')
-  assert.equal(out[1], '[分辨率] imgWatch 上采样约 1.4×', '非体检告警原样保留')
+  assert.equal(out[2], '[分辨率] imgWatch 上采样约 1.4×', '非体检告警原样保留')
 })
 
 test('F-14：1–2 条时不折叠（此时细节比上下文更值钱）', () => {

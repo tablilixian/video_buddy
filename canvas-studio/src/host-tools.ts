@@ -35,6 +35,7 @@ import { resolveAssetPathIn } from './asset-path.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
 import { auditManifestFile, formatManifestAudit } from './manifest-audit.js'
 import { frameCountNote, noteFrameRender } from './render-probe-budget.js'
+import { lintEscalationNote } from './lint-consumption.js'
 // R11-B2：分镜渲染编排整体搬进 shot-render.ts（宿主服务注入 + 可测装配）；
 // 段级抽帧在 shot-frames.ts（宿主 ffmpeg，失败只记一行不影响出片）。
 import { segmentRenderOptions } from './shot-cache.js'
@@ -736,8 +737,12 @@ export function collapseLintWarnings(warnings: readonly string[]): string[] {
     counts.set(code, (counts.get(code) ?? 0) + 1)
   }
   const brief = [...counts.entries()].map(([code, n]) => (n > 1 ? `${code}×${n}` : code)).join(' / ')
+  // S7（2026-11-28 超级月亮会话）：折叠把**全部**原文折掉了 ⇒ agent 只看到裸编号，
+  // 同一批条目 20+ 轮无人消费。折叠保留首条全文（第 1 条是 agent 最可能先修的），
+  // 其余照旧计数折叠——上下文预算只多一行，可行动性从零到一。
   return [
-    `[编排体检] 命中 ${lint.length} 条：${brief}（前 5 条原文与完整清单落盘路径见下方渲染报告；文案已折叠以免挤占上下文）`,
+    `[编排体检] 命中 ${lint.length} 条：${brief}（首条原文见下一行；完整清单落盘路径见下方渲染报告——其余已折叠省上下文）`,
+    lint[0] as string,
     ...rest,
   ]
 }
@@ -4316,6 +4321,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // F-05：探针渲染跳过体检 —— 调试期的画面本来就不完整，体检只会生产噪声。
         // spot-check 同理：它验证的是目标帧画面，体检说的是全片编排。
         const lintIssues = probe || spot ? [] : lintMotion(renderManifest)
+        // S7：同一批 ML 编号连续命中 ≥5 轮 ⇒ 升级（要么处置，要么进未决项）。只提示不阻断。
+        const lintEscalation = lintEscalationNote(sessionKeyOf(exec), lintIssues)
         // B-3（CV-439）：折叠只留计数 ⇒ 完整清单落盘，前 N 条原文 + 路径进渲染报告
         //（会话 15：13 条 report.lint[] 躺在结构化字段里没人读）。落盘失败不阻断渲染。
         const lintPath = lintIssues.length > 0
@@ -4344,6 +4351,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...checkManifestResolution(renderManifest, prepared.realSizes, quality),
           ...(resolvedNote.length > 0 ? [`顺序衔接已解析：${resolvedNote}`] : []),
           ...(pendingFactNote !== '' ? [pendingFactNote] : []),
+          ...(lintEscalation !== undefined ? [lintEscalation] : []),
           ...(segmentDrift !== '' ? [segmentDrift] : []),
           ...coverageWarnings,
           ...job.warnings,

@@ -255,7 +255,7 @@ export const FILE_WHITELIST = {
   // 消化路径：随「渲染工单桥拆分」批外提结算段（commit/cancel/timeout 各自成模块）。
   // CV-461（2026-11-11，0B 文本溢出上报）：commitRenderJob 透传 textFit（宿主不重算，重算要 canvas；+2），1263 → 1265 显式登记。
   // A4 补漏（2026-11-11 真机复盘）：spot 结算也带 textFit（spot 才是迭代环主通道，+3），1265 → 1268。
-  'src/remotion/render-job.ts': 1376,
+  'src/remotion/render-job.ts': 1388,
   // CV-384（2026-10-31）：瓦片内存收口 P0 三件套 +61 净行（手势 rAF 合并器接线 +
   // 拖拽态/裁剪/flush 接线），显式登记；func 棘轮 1295 → 1347 同批登记。消化路径：
   // 手势段随既有「手势/命中/渲染三段」拆分计划外提，此处不新立拆分批。

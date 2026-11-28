@@ -29,6 +29,13 @@ import {
   quoteOverBalanceVerdict,
 } from '../lib/billing-gate.js'
 import { wrapStudioToolDefinition } from '../lib/tool-error-boundary.js'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { ProjectRegistry } from '../lib/projects.js'
+import { generateAsset } from '../lib/generate.js'
 import {
   installAccountState, notifyAuthCleared, refreshCredits,
 } from '../lib/account-state.js'
@@ -140,20 +147,111 @@ test('quoteOverBalanceVerdict：预估 > 余额才拦；刚好够 / 报价失败
 
 // ── 2. 契约名单 ──────────────────────────────────────────────────────────────
 
-test('BILLING_TOOL_NAMES 契约名单：新增消耗型工具必须登记，删名字即红', () => {
-  const expected = [
-    'image_generate', 'image_generate_withtxt',
-    'character_generate', 'character_sheet',
-    'video_generate', 'video_composite', 'video_rerender',
-    'music_generation', 'tts_voiceover', 'tts_narration',
-    'image2vl', 'video2vl', 'asr2txt',
-  ]
-  assert.deepEqual([...BILLING_TOOL_NAMES].sort(), [...expected].sort(),
-    '消耗型工具名单变了？先想清楚这工具花不花积分，再同时改这里与 billing-gate.ts')
+test('CV-479：HTTP 生成路由必须前置 G1（源码接线守卫——删那一行即红）', () => {
+  const source = readFileSync(fileURLToPath(new URL('../src/routes.ts', import.meta.url)), 'utf8')
+  assert.match(
+    source, /isBillingTool\(body\.tool\)\) assertBillableBalance\(\)/u,
+    'routes.ts 的 /canvas-studio/generate 处理器必须在 generateAsset 之前拦 G1（画布「重试」按钮的付费入口）',
+  )
+  const generateSource = readFileSync(fileURLToPath(new URL('../src/generate.ts', import.meta.url)), 'utf8')
+  assert.match(
+    generateSource, /if \(isBillingTool\(tool\)\) assertBillableBalance\(\)/u,
+    'generate.ts 的 generateAsset 分派口必须有兜底 G1（覆盖绕过 wrap 的直调）',
+  )
+})
+
+test('BILLING_TOOL_NAMES 契约要点：非消耗工具不在名单 / VL 在名单（qc_shot 教训）', () => {
+  assert.equal(isBillingTool('qc_shot'), true, 'CV-478：qc_shot 走真付费 image2vl（视频镜头最多 3N 笔），漏登记 = 余额 0 照跑烧钱')
   assert.equal(isBillingTool('upload_image'), false, '上传参考图不花积分，不能被余额拦')
   assert.equal(isBillingTool('look_card'), false, 'look_card 只登记不生成')
   assert.equal(isBillingTool('render_composition'), false, '本地渲染不走业务生成链')
   assert.equal(isBillingTool('image2vl'), true, 'VL 价目表有真价（4 分 flat），是消耗型')
+})
+
+// ── CV-478：派生守卫（替换旧的「硬编码名单副本」假守卫） ─────────────────────
+// 旧守卫断言 BILLING_TOOL_NAMES 等于一份手抄数组——只能抓「删名字」，抓不到
+// 「漏登记」（qc_shot 漏登记长期存活、上一轮审查也没发现的结构性原因）。
+// 派生守卫反向推导：扫 host-tools*.ts 每个 defineTool 块，凡触达付费入口标识符
+// 的工具必须在名单内（豁免必须显式列出 + 理由）。
+
+const PAID_ENTRY_IDENTIFIERS = [
+  'runBusinessGenerationTask', 'businessRun', 'generateSpeech', 'generateMusic',
+  'analyzeImage', 'runVideoShotQc', 'runShotQc',
+]
+const DERIVED_EXEMPT = new Set([]) // 目前无豁免；要豁免必须在这里写工具名 + 一行理由
+
+function stripCommentsAndStrings(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
+    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``')
+}
+
+test('派生守卫：host-tools*.ts 触达付费入口的工具必须全部登记（删 qc_shot 登记即红）', () => {
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url))
+  const files = readdirSync(srcRoot).filter((f) => /^host-tools.*\.ts$/.test(f))
+  assert.ok(files.includes('host-tools.ts'), '扫描面必须含主工具文件')
+  const offenders = []
+  for (const file of files) {
+    const code = stripCommentsAndStrings(readFileSync(join(srcRoot, file), 'utf8'))
+    for (const chunk of code.split('defineTool(').slice(1)) {
+      const name = /name:\s*'([a-z0-9_]+)'/.exec(chunk)?.[1]
+      if (name === undefined || BILLING_TOOL_NAMES.has(name) || DERIVED_EXEMPT.has(name)) continue
+      if (PAID_ENTRY_IDENTIFIERS.some((id) => new RegExp(`\\b${id}\\b`).test(chunk))) offenders.push(`${file}: ${name}`)
+    }
+  }
+  assert.deepEqual(offenders, [],
+    `以下工具触达付费入口却未登记 BILLING_TOOL_NAMES（余额见底后照跑烧钱）：\n${offenders.join('\n')}`)
+})
+
+// ── CV-479：generateAsset 分派口直调过闸（第二个调用点；路由层同一实现点的第三调用点）──
+
+test('CV-479：余额 0 直调 generateAsset（付费 tool）⇒ CS-BILL-001 且未发起任何请求', async () => {
+  resetAll()
+  const root = await mkdtemp(join(tmpdir(), 'cs-billing-ga-'))
+  try {
+    setDramaAuthRequired(true)
+    await seedBalance(0)
+    const registry = new ProjectRegistry(root)
+    const project = await registry.create('billing-ga-test')
+    const stub = stubFetch(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }))
+    try {
+      await assert.rejects(
+        () => generateAsset(registry, 'image_generate', project.id, { prompt: '测试' }, undefined),
+        (error) => error.code === 'CS-BILL-001',
+        '分派口兜底必须拦（直调不走 wrap）',
+      )
+      const paid = stub.calls.filter((c) => !String(c.url).includes('/billing/'))
+      assert.equal(paid.length, 0, `闸必须先于任何业务请求：${JSON.stringify(paid.map((c) => c.url))}`)
+    } finally {
+      stub.restore()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true }).catch(() => {})
+    resetAll()
+  }
+})
+
+test('CV-479：余额 0 直调 generateAsset（非消耗 tool）⇒ 放行（名单外不误伤）', async () => {
+  resetAll()
+  const root = await mkdtemp(join(tmpdir(), 'cs-billing-ga2-'))
+  try {
+    setDramaAuthRequired(true)
+    await seedBalance(0)
+    const registry = new ProjectRegistry(root)
+    const project = await registry.create('billing-ga2-test')
+    // extract_last_frame 不在名单（本地 ffmpeg 产物回放）——走旁路分流，闸放行
+    await assert.rejects(
+      () => generateAsset(registry, 'extract_last_frame', project.id, {}, undefined),
+      (error) => error.code !== 'CS-BILL-001',
+      '非消耗工具不许被 G1 拦（错误可以是其它业务原因）',
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true }).catch(() => {})
+    resetAll()
+  }
 })
 
 // ── 3. 接线行为：wrap execute 前置拦 G1 ──────────────────────────────────────

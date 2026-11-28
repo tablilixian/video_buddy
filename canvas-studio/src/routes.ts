@@ -22,6 +22,7 @@ import { collectNodeMediaSources } from './asset-library.js'
 import type { LibAnchorRef, LibCategory, LibMedia } from './contracts/asset-library.js'
 import { isLibCategory } from './contracts/asset-library.js'
 import { generateAsset, maxVideoSecondsNow, promoteAssetFile, saveLocalAsset, saveLocalAssetBytes, handlesOfAssetFile, unlinkValuesInPromptJson, type GenerateParams } from './generate.js'
+import { assertBillableBalance, isBillingTool } from './billing-gate.js'
 import { gcProjectAssets, gcLibraryAssets, deleteUnreferencedAssets, collectReferencedBasenames, basenameOfUrl } from './asset-gc.js'
 import { isAssetFileName } from './asset-path.js'
 import { storyboardUserTextResolver } from './storyboard-user-text.js'
@@ -1115,6 +1116,10 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           sendJson(res, 400, { error: '缺少 tool 或 projectId' })
           return
         }
+        // CV-479（2026-11-28）：这条路由是**第二个付费入口**（画布节点「重试」按钮），
+        // 此前完全不经过 G1 ⇒ 余额 0 照跑全额付费生成。在 generateAsset 之前拦
+        //（与 wrap execute 前置同一实现点；generateAsset 内部还有一道分派口兜底）。
+        if (isBillingTool(body.tool)) assertBillableBalance()
         const params = (body.params ?? {}) as GenerateParams
         // 约束 4：provider 字段无白名单校验，必须在入口处枚举校验，否则是不可控注入面。
         try {

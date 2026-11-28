@@ -38,6 +38,13 @@ import { throwError } from './error-system.js'
  * 是消耗型业务调用；它们只是没进 `credit-quote.ts` 的预估面（B4 预检不到，G1 仍拦）。
  * `look_card`/`compose_video`/`render_composition`/`upload_image` **不在**名单内：
  * 本地登记/合成/上传，不消耗积分（「上传参考图不该因为余额为 0 而被拦」）。
+ *
+ * CV-478（2026-11-28）：`qc_shot` **必须**在名单内——它经 `analyzeImage` 走真付费
+ * `image2vl`（价目表 4 分 flat），视频镜头还抽首/中/末三帧（最多 3N 笔），此前漏登记
+ * ⇒ 余额 ≤0 时它照跑烧钱。**副作用须知**：auto 模式下 qc_shot 本会自行 `skipped`
+ *（不花钱）；登记后余额为 0 + auto 也会抛 `CS-BILL-001` 而非静默跳过——这是有意取舍
+ *（余额见底时明确提示比静默跳过诚实，方向保守），派生守卫（tests/billing-gate.test.mjs
+ * 的「派生守卫」用例）会抓「新增消耗型工具漏登记」。
  */
 export const BILLING_TOOL_NAMES: ReadonlySet<string> = new Set([
   'image_generate',
@@ -53,6 +60,7 @@ export const BILLING_TOOL_NAMES: ReadonlySet<string> = new Set([
   'image2vl',
   'video2vl',
   'asr2txt',
+  'qc_shot',
 ])
 
 /** 余额快照（`CreditBalance` 的最小读面；结构同 `contracts/account.ts`）。 */
@@ -88,8 +96,11 @@ export function billableBalanceVerdict(balance: BillableBalanceView | null): Bil
 }
 
 /**
- * G1 余额闸（抛 `CS-BILL-001`）。**wrap execute 前置的唯一入口**；生成链内部
- * 不再各拦一遍（视频车道此前漏拦，就是因为闸住在执行层、各车道要自己记得抄）。
+ * G1 余额闸（抛 `CS-BILL-001`）。**唯一实现点**；调用点 = wrap execute 前置
+ * （`tool-error-boundary.ts`）+ HTTP 生成路由（`routes.ts`）+ `generateAsset` 分派口
+ * （`generate.ts`——覆盖绕过 wrap 的直调，如 host-tools 的转发工具与
+ * `generateCharacterSheet`）。CV-479（2026-11-28）：画布节点「重试」按钮走
+ * `POST /canvas-studio/generate`，此前完全不经过 G1 ⇒ 余额 0 照跑全额付费生成。
  */
 export function assertBillableBalance(): void {
   // 本地模式（未配置账号体系）没有钱包，门禁无从判起。

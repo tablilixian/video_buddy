@@ -99,7 +99,7 @@ import { extractLastFrame } from './video-frames.js'
 import { dramaAuthHeaders, getAuthSession, isDramaAuthRequired } from './auth-session.js'
 // 计费拦截（G1 + B4）的唯一实现点（2026-11-27 审查 P0-1 归位）。G1 在
 // wrapStudioToolDefinition execute 前置拦；这里只在报价点用 B4。
-import { assertQuoteWithinBalance } from './billing-gate.js'
+import { assertBillableBalance, assertQuoteWithinBalance, isBillingTool } from './billing-gate.js'
 import { estimateCreditNote, noteGenerationSettled } from './credit-settle.js'
 
 // 阶段 2：注册内置视频供应商（当前仅 Drama）。放在模块加载即执行，确保无论是运行时
@@ -2292,6 +2292,10 @@ export async function generateAsset(
   params: GenerateParams,
   signal?: AbortSignal,
 ): Promise<GenerateResult> {
+  // CV-479（2026-11-28）：generateAsset 是通用分发器（body.tool 任意字符串），.wrap 层
+  // 的 G1 只拦「已注册工具」；直调本函数的路径（host-tools 转发工具 / generateCharacterSheet）
+  // 也要过闸 —— 分派口兜底，名单由 BILLING_TOOL_NAMES 单一事实源驱动。
+  if (isBillingTool(tool)) assertBillableBalance()
   // CV-195：三类旁路产物先分流 —— 它们没有画幅 / 档位 / 血缘装配那一套，混进
   // 下面的链会掉进图片分支（无 prompt、无参考图 ⇒ 打 txt2image）。
   // CV-271：tts_voiceover 同型加入（语音合成走独立生产函数 generateSpeech）。

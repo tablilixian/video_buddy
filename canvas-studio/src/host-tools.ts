@@ -79,7 +79,7 @@ import { renderTextResult, storyboardTouchedNote } from './tool-result-text.js'
 // CV-448：asr2txt 行串 → `transcriptPath` 转写 JSON（归组与落盘的唯一实现）。
 import { buildAsrTranscript, writeAsrTranscript } from './asr-transcript.js'
 // CV-196：放手跑的自动取值表 —— 「不问用户时按什么跑」的唯一事实来源。
-import { autoAnswerFor, autoIntentCardAnswerFor, recommendedOptionOf, resolveStudioDefaults } from './studio-defaults.js'
+import { autoAnswerFor, autoIntentCardAnswerFor, intentCardDurationSeconds, recommendedOptionOf, resolveStudioDefaults } from './studio-defaults.js'
 import { approvalNotice } from './approval-notice.js'
 import type { StudioAudioComposition } from './contracts/canvas.js'
 import { findNodeByRef, parseRefTokens } from './reference-token.js'
@@ -3393,8 +3393,16 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             signal: exec.signal,
           }, pending.id)
           switch (outcome.kind) {
-            case 'answered':
+            case 'answered': {
+              // S4（2026-11-28 拍 3）：用户确认的时长 → 静默更新时长基准（漂移提示的锚点）。
+              // 只有**确认**才动基准：超时/清除走的是默认值，不算确认。失败静默（提示性锚点）。
+              const confirmed = outcome.answer.startsWith('{')
+                ? (() => { try { return JSON.parse(outcome.answer) as unknown } catch { return undefined } })()
+                : undefined
+              const seconds = intentCardDurationSeconds(confirmed)
+              if (seconds !== undefined) await registry.setPlanBaselineFromIntentCard(projectId, seconds).catch(() => {})
               return conclude(outcome.answer.startsWith('{') ? outcome.answer : defaultJson, '用户核对后的意图卡')
+            }
             case 'cleared':
               return conclude(defaultJson, '意图卡已被清除，全部采用默认值')
             case 'timeout':
@@ -4243,6 +4251,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             const anchorState = readAnchorState(registry.projectDir(projectId))
             // REQ-041 F4：时长断言按「故事板优先、plan 自愈」判（唯一实现点）。
             const target = await resolveDeliveryTargetDuration(registry, projectId)
+            // S4：时长基准进交付卡（「片子超长」判据的历史锚点；缺省不传 = 老项目无基准）。
+            const baselineTarget = (await registry.getProject(projectId))?.plan?.baselineTargetDuration
             const finalSource = resolveAssetPathIn(registry.assetsDir(projectId), job.assetFile)
             // A1（2026-11-24）：交付前实测成片响度 + 真峰 + 有无音轨。
             // 为什么在这里量：`media-probe` 早就把 lufs 测出来了，却只写进拆解表、从没
@@ -4265,6 +4275,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               manifestHash: createHash('sha256').update(JSON.stringify(renderManifest)).digest('hex').slice(0, 16),
               anchorVersion,
               targetDurationSec: target,
+              ...(typeof baselineTarget === 'number' && baselineTarget > 0
+                ? { baselineTargetDurationSec: baselineTarget }
+                : {}),
               openIssues: anchorState.openIssues ?? null,
               // A1：`expectsAudio` 取自这次渲染**声明**的音轨构成（'none' = 本来就无声片）。
               // 声明有轨而实测无轨是真矛盾（旁白/BGM 全丢），那是硬 blocker；判定全在
@@ -4555,6 +4568,15 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           if (synced !== null) {
             targetSyncNote = `⏱ 目标时长已按故事板写回项目规格：${synced.from === null ? '未锁定' : `${String(synced.from)}s`}`
               + ` → ${String(synced.to)}s（交付卡的时长断言从此按新值判，之前的红标是旧值造成的）`
+            // S4（2026-11-28 拍 3）：漂移可追溯——每次写回都带基准；偏离 ≥2 倍追加显式提醒
+            //（只提示不阻断：逐步确认模式下用户有权改主意）。
+            if (synced.baseline !== undefined && synced.to !== synced.baseline) {
+              targetSyncNote += `（基准 ${String(synced.baseline)}s）`
+            }
+            if (synced.deviationFromBaseline !== undefined && synced.deviationFromBaseline >= 2) {
+              targetSyncNote += `\n⚠️ 目标时长已偏离基准 ${String(Math.round(synced.deviationFromBaseline * 10) / 10)} 倍`
+                + `（${String(synced.baseline)}s → ${String(synced.to)}s）；若这是用户明确要求，忽略本行；否则请重新对齐分镜时长`
+            }
           }
         } catch (cause) {
           targetSyncNote = `⚠️ 目标时长回写项目规格失败（故事板已保存，交付断言仍按旧值）：${cause instanceof Error ? cause.message : String(cause)}`

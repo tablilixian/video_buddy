@@ -85,6 +85,23 @@ test('S1 ②：非空未决原样入卡（含历史占位符字符串——归�
   }
 })
 
+test('S4：baselineTargetDurationSec 进卡（缺省不出现——不假装有基准）', () => {
+  const dir = fixtureDir()
+  try {
+    const withBaseline = writeDeliverable(baseInput(dir, { baselineTargetDurationSec: 68 }))
+    assert.equal(JSON.parse(readFileSync(join(dir, 'deliver', 'card.json'), 'utf8')).durationCheck.baselineTargetDurationSec, 68)
+    const without = writeDeliverable(baseInput(dir, { openIssues: null }))
+    assert.equal(
+      JSON.parse(readFileSync(join(dir, 'deliver', 'card.json'), 'utf8')).durationCheck.baselineTargetDurationSec,
+      undefined,
+      '老项目无基准 ⇒ 字段缺席（不写 null 假装测过）',
+    )
+    void withBaseline; void without
+  } finally {
+    cleanup(dir)
+  }
+})
+
 test('S1 ①b：纯空白等价于未填（判据必须过 trim，只认 null 会漏）', () => {
   const dir = fixtureDir()
   try {

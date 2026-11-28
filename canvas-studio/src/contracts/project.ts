@@ -177,6 +177,14 @@ export interface StudioProjectPlan {
   /** 成片目标总时长（秒）；未锁定时不出现。 */
   targetDuration?: number
   /**
+   * S4（2026-11-28 拍 3）：时长**基准**（秒）——「用户确认过的目标时长」，漂移提示与
+   * 交付卡的判据锚点。来源：意图卡每次**用户确认**时长时静默更新；意图卡缺席的老项目
+   * 由**首笔写回**锁定（`from === null` 那次）。刻意**不**取建项目预置（15s 默认值不是
+   * 用户意图——2026-11-27 会话里「红标是旧值造成的」噪音正是拿它当基准造成的）。
+   * 回写 targetDuration **不动**它——漂移可追溯就是靠它不被牵着走。
+   */
+  baselineTargetDuration?: number
+  /**
    * **视频**清晰度档位（2026-10-27 拍板：项目预置只管视频）。
    *
    * 名字里带 `video` 是为了封死一个歧义：这一项**不影响图片**。图片的档位由
@@ -207,12 +215,18 @@ export function normalizePlan(value: unknown): StudioProjectPlan | undefined {
   if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) {
     plan.targetDuration = Math.min(MAX_TARGET_DURATION, Math.round(duration))
   }
+  // S4：基准与目标同口径收窄；缺省不补（未确认过就别假装有基准）。
+  const baseline = record.baselineTargetDuration
+  if (typeof baseline === 'number' && Number.isFinite(baseline) && baseline > 0) {
+    plan.baselineTargetDuration = Math.min(MAX_TARGET_DURATION, Math.round(baseline))
+  }
   // 档位：历史键（736p / 2k）读时归一为规范键，脏值丢弃该项（不牵连其余两项）。
   // 键名迁移：`resolution` 是 2026-10-27 当日用过数小时的旧名（语义后来收窄为
   // 「只作用于视频」），新名 `videoResolution`；两个键都读，新键优先。写路径只写新名。
   const resolution = normalizeResolutionId(record.videoResolution) ?? normalizeResolutionId(record.resolution)
   if (resolution !== undefined) plan.videoResolution = resolution
-  return plan.aspectRatio === undefined && plan.targetDuration === undefined && plan.videoResolution === undefined
+  return plan.aspectRatio === undefined && plan.targetDuration === undefined
+    && plan.videoResolution === undefined && plan.baselineTargetDuration === undefined
     ? undefined
     : plan
 }

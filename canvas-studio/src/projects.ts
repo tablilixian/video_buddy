@@ -1262,25 +1262,61 @@ export class ProjectRegistry {
    * 但**故事板一声明就把 plan 对齐** —— 否则两个真值各自漂移，谁也不知道该信谁。
    * 只改这一项（画幅 / 分辨率不动），非法值（≤0 / NaN）与「没变化」一律返回 null 不写盘。
    *
-   * @returns 发生变更时 `{ from, to }`（`from: null` = 原来没锁）；未变更 / 项目不存在返回 null
+   * S4（2026-11-28 拍 3）：返回值带 `baseline`（用户确认过的时长基准）与
+   * `deviationFromBaseline`（to/baseline）。基准的来源优先级：既有基准 > 首笔写回锁定
+   * （`from === null`，覆盖无意图卡的老项目）> 不设（建项目预置**不是**用户确认值，
+   * 拿它当基准正是 2026-11-25 假红事故的噪音源）。回写 targetDuration 不动既有基准。
+   *
+   * @returns 发生变更时 `{ from, to, baseline?, deviationFromBaseline? }`
+   *   （`from: null` = 原来没锁）；未变更 / 项目不存在返回 null
    */
   async setPlanTargetDuration(
     projectId: string,
     seconds: number,
-  ): Promise<{ from: number | null; to: number } | null> {
+  ): Promise<{ from: number | null; to: number; baseline?: number; deviationFromBaseline?: number } | null> {
     if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null
     const projects = [...await this.list()]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return null
     const current = projects[index]!
-    const normalized = normalizePlan({ ...current.plan, targetDuration: seconds })
+    const existingBaseline = current.plan?.baselineTargetDuration
+    // 基准落定：既有 > 首笔写回锁定 > 不设。
+    const baseline = existingBaseline
+      ?? (current.plan?.targetDuration === undefined ? seconds : undefined)
+    const normalized = normalizePlan({ ...current.plan, targetDuration: seconds, ...(baseline !== undefined ? { baselineTargetDuration: baseline } : {}) })
     if (normalized === undefined || normalized.targetDuration === undefined) return null
     const to = normalized.targetDuration
     const from = current.plan?.targetDuration ?? null
-    if (from === to) return null
+    if (from === to && normalized.baselineTargetDuration === existingBaseline) return null
     projects[index] = { ...current, plan: normalized }
     await this.commitRegistry(projects)
-    return { from, to }
+    return {
+      from, to,
+      ...(normalized.baselineTargetDuration !== undefined
+        ? {
+          baseline: normalized.baselineTargetDuration,
+          ...(normalized.baselineTargetDuration > 0 ? { deviationFromBaseline: to / normalized.baselineTargetDuration } : {}),
+        }
+        : {}),
+    }
+  }
+
+  /**
+   * S4（2026-11-28 拍 3）：意图卡**用户确认**的时长 → 静默更新时长基准。
+   * 只动 baselineTargetDuration，**不碰** targetDuration（目标是产出规格，由故事板写回驱动）；
+   * 解析不出秒数 / 项目不存在 ⇒ 静默跳过（基准是提示性锚点，绝不因此报错）。
+   */
+  async setPlanBaselineFromIntentCard(projectId: string, seconds: number): Promise<void> {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return
+    const projects = [...await this.list()]
+    const index = projects.findIndex((entry) => entry.id === projectId)
+    if (index === -1) return
+    const current = projects[index]!
+    const normalized = normalizePlan({ ...current.plan, baselineTargetDuration: seconds })
+    if (normalized === undefined || normalized.baselineTargetDuration === undefined) return
+    if (normalized.baselineTargetDuration === current.plan?.baselineTargetDuration) return
+    projects[index] = { ...current, plan: normalized }
+    await this.commitRegistry(projects)
   }
 
   /**

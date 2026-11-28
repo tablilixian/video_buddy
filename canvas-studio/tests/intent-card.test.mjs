@@ -15,6 +15,7 @@ import {
   AUTO_ANSWER_MARKER,
   AUTO_ANSWER_OPTION_PATTERN,
   autoIntentCardAnswerFor,
+  intentCardDurationSeconds,
 } from '../lib/studio-defaults.js'
 import { normalizeWorkflow } from '../lib/contracts/project.js'
 import { intentCardSections, intentFieldEditable, intentFieldOptions } from '../lib/intent-card-layout.js'
@@ -85,6 +86,21 @@ test('普通单题点选不因意图卡改动多出 fields 字段', () => {
   })
   assert.equal(workflow.pendingQuestion.fields, undefined)
   assert.equal(workflow.pendingQuestion.answer, 'A')
+})
+
+// ── S4（2026-11-28 拍 3）：意图卡确认时长 → 基准解析口径 ──────────────────
+
+test('intentCardDurationSeconds：自由文本取首个「数字+秒/s」（总时长总是最先说）', () => {
+  // 2026-11-27 会话第二张卡的原话形态：
+  assert.equal(intentCardDurationSeconds({ duration: '68s = 钩子3s(1屏) + 4知识点各15s(4屏) + 结尾5s(1屏)' }), 68)
+  // 首张卡（挂死那张）的形态：
+  assert.equal(intentCardDurationSeconds({ duration: '80 秒（钩子 8s + 4 个知识点各约 15s + 收尾 8s）' }), 80)
+  assert.equal(intentCardDurationSeconds({ 目标时长: '约 90 秒' }), 90)
+  assert.equal(intentCardDurationSeconds({ duration: 90 }), 90)
+  assert.equal(intentCardDurationSeconds({ duration: '长度自己决定' }), undefined)
+  assert.equal(intentCardDurationSeconds({ other: '68s' }), undefined, '没有时长键 ⇒ 不猜')
+  assert.equal(intentCardDurationSeconds(undefined), undefined)
+  assert.equal(intentCardDurationSeconds({ duration: '0s' }), undefined)
 })
 
 const ALL_SECTIONS = [

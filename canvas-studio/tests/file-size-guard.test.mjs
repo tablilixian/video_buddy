@@ -146,7 +146,8 @@ export const FILE_WHITELIST = {
   // S2（2026-11-28）：ask_user_choice / confirm_intent_card 轮询收口到 question-wait.ts，
   // 前置调用段包进兜底 + failText + switch 接线 +21 净行（5706 → 5727）。消化路径：
   // 两个问答工具的 execute 随「工具壳拆分」批外提到 host-tools-workflow.ts。
-  'src/host-tools.ts': 5727,
+  // S4（2026-11-28）：意图卡确认更新时长基准 + 写回回执带基准与 2x 提醒 +22（5727 → 5749）。
+  'src/host-tools.ts': 5749,
   // 订阅与积分（2026-11-02）：G1 余额闸（requireCreditsForGeneration + 注释）+37，
   // 3582 → 3619。闸函数刻意就近放在要求鉴权的 dramaPost 旁，不与鉴权闸拆两个文件。
   // CV-448（2026-11-06）：+transcribeAudio（asr2txt 同步调用 + 空响应拒收 + 自愈）+67，
@@ -263,7 +264,7 @@ export const FILE_WHITELIST = {
   // 2026-11-06 会话 18（任务 17）：+`dismissError`（错误卡关闭出口：动作类型声明 + 实现），
   // +12（1612 → 1624）显式登记。消化路径：随 store 按域切片时外提。
   'src/client/project-store.ts': 1653,
-  'src/projects.ts': 1641,
+  'src/projects.ts': 1677,
   // 转场坏点修复（2026-10-31，能力基准 #09 收口）：clock 的 conic mask 在 web-renderer 被
   // 整字段无视 ⇒ 换 clip-path polygon 扇形（clockFanPolygon +22 净行 + 注释），flipX 的
   // perspective() 不被读取 ⇒ 降级 2D 压扁翻面（净 +3）。1315 → 1340 显式登记。
@@ -323,7 +324,7 @@ export const FUNC_WHITELIST = {
   // 硬拒接线）与 attach_canvas_asset 的 spread 接线，+4（2917 → 2921）。
   // 消化路径：判据本身全在 canvas-asset-attach.ts（本函数只留一行调用）。upload_image 若
   // 按 download_video 同款整体外置（它已无生成逻辑，只剩上传 + 回写 + 外链补节点），可回收本行数。
-  'src/host-tools.ts#createStudioTools': { lines: 3411, note: '阶段 1 目录化（先搬 inspect 打样）；批四 +teardown_store +timingSegments 接线 2596 → 2712；骨架优先出片 19 → 2729；P1-3/P1-4 +42 → 2771；CV-448 +asr2txt +37 → 2912；会话18 回执口径 +5 → 2917；香水样本 upload_image 契约纠偏 + attach 接线 +4 → 2921；CV-463 模板分支 + slots/dryRun 参数与 list_templates 注册 +56 → 2977；A1/A4 bgmUrl 参数 + 自检行/抽帧文案接线 +11 → 2988；P1-6 抽帧 path 逐帧计算 +9 → 2997；S1-B mapTracksDeep 换行重排 +1 → 2998；R11 段表/段产物接线 +172 → 3170；R11-B2 编排外提 −105 行待下一批核对后下调；S2（2026-11-28）问答轮询收口 question-wait 接线 +17 → 3411' },
+  'src/host-tools.ts#createStudioTools': { lines: 3433, note: '阶段 1 目录化（先搬 inspect 打样）；批四 +teardown_store +timingSegments 接线 2596 → 2712；骨架优先出片 19 → 2729；P1-3/P1-4 +42 → 2771；CV-448 +asr2txt +37 → 2912；会话18 回执口径 +5 → 2917；香水样本 upload_image 契约纠偏 + attach 接线 +4 → 2921；CV-463 模板分支 + slots/dryRun 参数与 list_templates 注册 +56 → 2977；A1/A4 bgmUrl 参数 + 自检行/抽帧文案接线 +11 → 2988；P1-6 抽帧 path 逐帧计算 +9 → 2997；S1-B mapTracksDeep 换行重排 +1 → 2998；R11 段表/段产物接线 +172 → 3170；R11-B2 编排外提 −105 行待下一批核对后下调；S2（2026-11-28）问答轮询收口 question-wait 接线 +17 → 3411；S4 意图卡基准 + 写回回执 +22 → 3433' },
   'src/client/canvas/NodeInputCard.tsx#NodeInputCard': { lines: 1780, note: 'P1：6 类节点表单挤在一个组件' },
   // CV-384（2026-10-31）：手势 rAF 合并器接线 +52（applyPointerMove 应用体化 + 合并器/拖拽态/flush 接线），
   // 与文件棘轮同批显式登记；消化路径同上（三段拆分时外提）。批 2 手势期 cv-auto 抑制 +21（1368）。

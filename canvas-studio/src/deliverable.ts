@@ -138,6 +138,12 @@ export interface DeliverableInput {
   /** 调用方读到的锚点版本。**仅作兜底**：真值由 `build/versions/` 的最新快照决定。 */
   anchorVersion: number | null
   targetDurationSec: number | null
+  /**
+   * S4（2026-11-28 拍 3）：时长基准（意图卡确认值 / 首笔写回锁定）。**缺省不写**——
+   * 老项目没有基准时不假装有。进卡后「片子超长」判据有了历史锚点（不再只跟被
+   * 写回的 targetDurationSec 比——那是被内容牵着走的值）。
+   */
+  baselineTargetDurationSec?: number
   /** PROGRESS「已知未决」段原文（null/空 = 模型没填）。 */
   openIssues: string | null
   /**
@@ -186,6 +192,8 @@ export interface DeliveryCard {
   pending: { openIssues: string; deliveredWithGaps: boolean }
   durationCheck: {
     targetDurationSec: number | null
+    /** S4：时长基准（用户确认值；缺省不出现）。 */
+    baselineTargetDurationSec?: number
     actualDurationSec: number
     deltaSec: number | null
     toleranceSec: number
@@ -232,7 +240,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   // REQ-041 F5：版本号以**磁盘上的最新快照**为准，不信调用方手里那份（它可能是写锚点
   // 之前读的，真机就写出「卡 v7 / 快照 v8」）。目录为空时才回落到入参。
   const anchorVersion = currentAnchorVersion(input.projectDir) ?? input.anchorVersion
-  const deliveredWithGaps = input.openIssues === null || input.openIssues.trim() === ''
+  // S4 微硬化：`== null` 同时兜 undefined —— JS 调用方漏传该键时按「未填」判缺口，而不是 TypeError
+  const deliveredWithGaps = input.openIssues == null || input.openIssues.trim() === ''
   // A1：只在调用方真的测过时才判（缺省 = 不判，行为与 A1 之前一致）。
   const gate = input.loudness === undefined ? null : evaluateLoudnessGate(input.loudness)
   const rejected = gate !== null && !gate.deliverable
@@ -259,6 +268,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       },
       durationCheck: {
         targetDurationSec: input.targetDurationSec,
+        ...(input.baselineTargetDurationSec !== undefined ? { baselineTargetDurationSec: input.baselineTargetDurationSec } : {}),
         actualDurationSec: input.durationSec,
         deltaSec,
         toleranceSec: DELIVER_DURATION_TOLERANCE_SEC,

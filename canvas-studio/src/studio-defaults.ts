@@ -182,6 +182,26 @@ export function describeStudioDefaults(defaults: StudioDefaults): string {
  * 超时兜底与放手跑自动应答共用本函数 —— 两处各写一遍的话，同一份推荐项会在
  * 「超时」与「放手跑」两条路上给出不同答案。
  */
+/**
+ * S4（2026-11-28 拍 3）：从意图卡**用户确认**的答案里解析目标时长（秒）。
+ *
+ * duration 字段是自由文本（「68s = 钩子3s(1屏) + 4知识点各15s(4屏) + 结尾5s(1屏)」、
+ * 「80 秒（钩子 8s + …）」）——取**首个**「数字 + 秒/s」形态：总时长总是最先说。
+ * 数字裸值（90）直接收；解析不出（「长度自己决定」）返回 undefined，调用方静默跳过。
+ * 纯函数；tests/intent-card.test.mjs 钉口径。
+ */
+export function intentCardDurationSeconds(answers: unknown): number | undefined {
+  if (answers === null || typeof answers !== 'object' || Array.isArray(answers)) return undefined
+  const record = answers as Record<string, unknown>
+  const raw = Object.entries(record).find(([key]) => key === 'duration' || /时长/u.test(key))?.[1]
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : undefined
+  if (typeof raw !== 'string') return undefined
+  const match = /(\d+(?:\.\d+)?)\s*(?:秒|s\b|sec\b)/iu.exec(raw)
+  if (match === null) return undefined
+  const seconds = Number(match[1])
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
+}
+
 export function recommendedOptionOf(options: readonly string[]): string | undefined {
   return options.find((option) => option.includes('推荐')) ?? options[0]
 }

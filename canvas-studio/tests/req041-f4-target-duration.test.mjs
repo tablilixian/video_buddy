@@ -54,10 +54,12 @@ test('F4：故事板声明 60s ⇒ plan 从 15s 回写为 60s（画幅不被牵�
   await withRegistry(async (registry) => {
     const project = await registry.create('月亮', null, { targetDuration: 15, aspectRatio: '16:9' })
     const result = await registry.setPlanTargetDuration(project.id, 60)
+    // S4：项目预置 15s **不是**用户确认值 ⇒ 不当基准（baseline 缺席 = 无基准，不假装有）。
     assert.deepEqual(result, { from: 15, to: 60 })
     const plan = await planOf(registry, project.id)
     assert.equal(plan.targetDuration, 60, '交付断言 / 首页 chip / 提示词都读这里')
     assert.equal(plan.aspectRatio, '16:9', '回写只碰目标时长，不许牵连画幅')
+    assert.equal(plan.baselineTargetDuration, undefined, 'S4：预置不是确认值，不许当基准（假红噪音源）')
   })
 })
 
@@ -69,11 +71,51 @@ test('F4：同值再写一次不返回变更（幂等，不会反复刷注册表
   })
 })
 
-test('F4：原来没锁目标时长 ⇒ from 报 null（不假装有旧值）', async () => {
+test('F4：原来没锁目标时长 ⇒ from 报 null + **首笔写回锁定基准**（S4：覆盖无意图卡的老项目）', async () => {
   await withRegistry(async (registry) => {
     const project = await registry.create('无规格')
-    assert.deepEqual(await registry.setPlanTargetDuration(project.id, 42), { from: null, to: 42 })
-    assert.equal((await planOf(registry, project.id)).targetDuration, 42)
+    assert.deepEqual(await registry.setPlanTargetDuration(project.id, 42), { from: null, to: 42, baseline: 42, deviationFromBaseline: 1 })
+    const plan = await planOf(registry, project.id)
+    assert.equal(plan.targetDuration, 42)
+    assert.equal(plan.baselineTargetDuration, 42)
+  })
+})
+
+test('S4：基准一旦锁定，回写 targetDuration 不动它（漂移可追溯靠它不被牵着走）', async () => {
+  await withRegistry(async (registry) => {
+    const project = await registry.create('月亮', null, { targetDuration: 15 })
+    await registry.setPlanTargetDuration(project.id, 68)
+    // 意图卡确认基准（拍 3）：静默更新，不碰 targetDuration
+    await registry.setPlanBaselineFromIntentCard(project.id, 68)
+    // 之后内容把它写到 85s：偏离 1.25 倍进回执，基准纹丝不动
+    const result = await registry.setPlanTargetDuration(project.id, 85)
+    assert.deepEqual(result, { from: 68, to: 85, baseline: 68, deviationFromBaseline: 85 / 68 })
+    const plan = await planOf(registry, project.id)
+    assert.equal(plan.targetDuration, 85)
+    assert.equal(plan.baselineTargetDuration, 68, '基准不被写回牵走')
+    // 再次确认新基准（用户拍板 85s）⇒ 后续提示以新基准算
+    await registry.setPlanBaselineFromIntentCard(project.id, 85)
+    const result2 = await registry.setPlanTargetDuration(project.id, 85)
+    assert.equal(result2, null, '目标与基准都没变 ⇒ 无变更')
+  })
+})
+
+test('S4：基准缺失时偏离字段缺席（不假装有基准）', async () => {
+  await withRegistry(async (registry) => {
+    const project = await registry.create('月亮', null, { targetDuration: 15 })
+    const result = await registry.setPlanTargetDuration(project.id, 85)
+    assert.equal(result.baseline, undefined)
+    assert.equal(result.deviationFromBaseline, undefined)
+  })
+})
+
+test('S4：setPlanBaselineFromIntentCard 非法值静默跳过', async () => {
+  await withRegistry(async (registry) => {
+    const project = await registry.create('月亮', null, { targetDuration: 15 })
+    await registry.setPlanBaselineFromIntentCard(project.id, -5)
+    await registry.setPlanBaselineFromIntentCard(project.id, Number.NaN)
+    assert.equal((await planOf(registry, project.id)).baselineTargetDuration, undefined)
+    await registry.setPlanBaselineFromIntentCard('no-such-project', 60) // 不存在 ⇒ 静默跳过，不抛
   })
 })
 

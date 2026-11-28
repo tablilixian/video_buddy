@@ -33,10 +33,11 @@ import { newAssetId } from './config.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { throwError } from './error-system.js'
 import { probeMediaInfo, type MediaInfo } from './ffmpeg-run.js'
-import { saveLocalAssetBytes } from './generate.js'
+import { attachShotGroup, saveLocalAssetBytes } from './generate.js'
 import { MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS, classifyFile, type MediaKind } from './media-extension.js'
 import type { ProjectRegistry } from './projects.js'
 import { resolveAssetPathIn } from './asset-path.js'
+import { resolveShotRefs } from './reference-resolve.js'
 
 /** 工具名常量：拒收文案与 `asset-capture` 的刷新白名单都引用它，避免三处各写一遍。 */
 export const ATTACH_CANVAS_ASSET_TOOL = 'attach_canvas_asset'
@@ -141,6 +142,14 @@ export interface AttachCanvasAssetInput {
   readonly width?: number
   readonly height?: number
   readonly asReference?: boolean
+  /**
+   * 分镜引用（S3，2026-11-28 超级月亮会话）：传了才**进分镜托盘**——分镜卡 id 写进
+   * 节点 sourceIds 并归入「分镜 N · 素材」组；不传 = 仅登记到自由画布（未绑分镜）。
+   * 2026-11-27 会话现场：用户三次要求「放到分镜托盘」，agent 用本工具登记了 6 段视频、
+   * 回执「✅ 已登记」却只字未提未绑分镜 ⇒ 53 分钟的猜结构 + 手改 canvas.json 弯路。
+   * 写法与生成工具的 shotRefs 同源（镜号 / 「分镜 N」/ 卡标题，resolveShotRefs 唯一实现）。
+   */
+  readonly shotRefs?: readonly unknown[]
 }
 
 /** 登记结果（回执与测试断言共用同一形态）。 */
@@ -157,6 +166,10 @@ export interface AttachCanvasAssetOutcome {
   readonly duration?: number
   /** 时长 / 尺寸是否来自 ffmpeg 实测（false = 用入参或未知）。 */
   readonly probed: boolean
+  /** 传了 shotRefs 时：解析出的分镜卡 id（已写进节点 sourceIds 并归组）。 */
+  readonly shotCardIds?: readonly string[]
+  /** 传了 shotRefs 时：命中的分镜序号（回执「已并入分镜托盘（分镜 N）」用）。 */
+  readonly shotNo?: number
 }
 
 function reject(message: string, detail: string): never {
@@ -281,6 +294,11 @@ export async function attachCanvasAsset(
     ? frameSizeOf({ width, height })
     : { ...DEFAULT_NODE_SIZE }
 
+  // S3：shotRefs 先解析（整批先解析完再落盘——第 2 个 ref 写错镜号要在花钱落盘前报错）。
+  const shotCardIds = Array.isArray(input.shotRefs) && input.shotRefs.length > 0
+    ? await resolveShotRefs(registry, projectId, input.shotRefs)
+    : []
+
   const existing = await registry.readCanvas(projectId)
   const placement = deriveNodePlacement(existing.nodes, [], box.width, box.height)
   const node: StudioCanvasNode = {
@@ -298,7 +316,8 @@ export async function attachCanvasAsset(
     createdAt: Date.now(),
     toolName: ATTACH_CANVAS_ASSET_TOOL,
     origin: 'agent',
-    sourceIds: [],
+    // S3：绑了分镜卡的节点 sourceIds 指向分镜卡（canvas-view 按它归镜/进托盘）。
+    sourceIds: shotCardIds,
     operationType: 'import',
     // 参考素材身份：默认不标（成片 / 草稿是产物，不是参考）；模型显式要求时才标，
     // 标了才进素材托盘与 §07 引用链。
@@ -306,8 +325,20 @@ export async function attachCanvasAsset(
       ? { isReference: true, referenceRole: kind === 'image' ? 'image' as const : 'source' as const }
       : {}),
   }
-  await registry.appendCanvasNode(projectId, node)
+  // S3：绑了分镜卡 ⇒ 与生成工具同款归组（attachShotGroup 纯函数 + 整体写盘，
+  // 替代 appendCanvasNode 单节点追加）；无分镜卡保持旧行为。
+  const shotCard = shotCardIds.length > 0
+    ? existing.nodes.find(candidate => candidate.id === shotCardIds[0])
+    : undefined
+  if (shotCard !== undefined) {
+    await registry.writeCanvas(projectId, attachShotGroup(existing.nodes, shotCard, node))
+  } else {
+    await registry.appendCanvasNode(projectId, node)
+  }
 
+  const shotNo = shotCard === undefined ? undefined : (/分镜\s*(\d+)/u.exec(shotCard.title ?? '')?.[1] !== undefined
+    ? Number(/分镜\s*(\d+)/u.exec(shotCard.title ?? '')?.[1])
+    : undefined)
   return {
     nodeId: node.id,
     kind,
@@ -319,6 +350,7 @@ export async function attachCanvasAsset(
     height: box.height,
     ...(duration !== undefined ? { duration } : {}),
     probed,
+    ...(shotCardIds.length > 0 ? { shotCardIds, ...(shotNo !== undefined ? { shotNo } : {}) } : {}),
   }
 }
 

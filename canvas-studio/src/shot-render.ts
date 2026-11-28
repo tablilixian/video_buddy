@@ -305,9 +305,14 @@ export async function runShotRender(
     allowShots: audioCompatibleWithShots(manifest),
   })
   if (plan.mode !== 'shots') {
+    // S9：无可用段边界 = 分镜能力对这个项目**静默失效**（不是「没启用」）——
+    // 项目有故事板就说明用户大概率会要分镜段（2026-11-27 会话：回执 ℹ️ 说了 20 轮，
+    // 用户最后还是来要托盘）。此时升 ⚠️；probe/spot、无项目目录等常规回退保持 ℹ️。
+    const noBoundaries = plan.reasonKind === 'noBoundaries'
+      && deps.projectDir !== null && existsSync(join(deps.projectDir, 'storyboard.json'))
     return {
       outcome: null,
-      receipt: plan.reason === undefined ? [] : [`ℹ️ 分镜渲染未启用：${plan.reason}`],
+      receipt: plan.reason === undefined ? [] : [`${noBoundaries ? '⚠️' : 'ℹ️'} 分镜渲染未启用：${plan.reason}`],
       segments: [],
     }
   }

@@ -505,6 +505,8 @@ export interface ShotRenderPlan {
   mode: 'shots' | 'whole'
   /** mode 'whole' 时的回退原因（进回执，不静默）。 */
   reason?: string
+  /** 回退原因分类：noBoundaries = 段表/spec/转场三处都没有（S9：提示要可行动）。 */
+  reasonKind?: 'noBoundaries'
   segments?: ShotSegment[]
   /** 段 hash（与 segments 同序；缓存键 + 拼接清单的主体）。 */
   hashes?: string[]
@@ -533,7 +535,18 @@ export function planShotRender(
   if (!opts.allowShots) return { mode: 'whole', reason: 'probe/spot 单，或片中含 video 轨（原生声在段渲染静音后找不回来）' }
   if (opts.projectDir === null) return { mode: 'whole', reason: '无项目目录（首页态）' }
   const { cuts, source } = resolveShotBoundaries(manifest, opts.specBoundaries)
-  if (cuts.length === 0) return { mode: 'whole', reason: `无可用边界（来源 ${source}）` }
+  if (cuts.length === 0) {
+    // S9（2026-11-28 超级月亮会话）：这句话在回执里出现了 20+ 轮都没人说得清——
+    // 「无可用边界（来源 fallback-single）」既没说为什么、也没说怎么才有边界，
+    // 结果托盘事故（53 分钟）发生前没有任何一方从回执拿到答案。把原因与补救写全。
+    return {
+      mode: 'whole',
+      reasonKind: 'noBoundaries',
+      reason: '无可用段边界——manifest 既无 meta.segments 段表、也无 spec 屏边界、也无转场轨（来源 '
+        + `${source}），分镜渲染 / 段补渲 / 段预览都因此跳过。要出分镜段：走 scaffold_manifest `
+        + 'spec 通道，或给分镜卡补 segmentRef + manifest meta.segments 后重渲',
+    }
+  }
   // cuts ≥ 1 ⇒ 段数 ≥ 2（sanitizeCuts 保证严格升序）——无需再判段数
   const { segments } = sliceByShots(manifest, cuts)
   const cacheDir = shotCacheDir(opts.projectDir)

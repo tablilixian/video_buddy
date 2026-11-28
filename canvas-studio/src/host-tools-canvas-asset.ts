@@ -35,7 +35,9 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
         + '\n\n**什么时候别用**：① 要让模型重新生成 → `image_generate` / `video_composite` / `render_composition`；'
         + '② 要 Drama 后端句柄做生成输入 → `upload_image`（它只上传、不建节点）；'
         + '③ 视频页链接 → `download_video`；④ 文本 → `write_note`。'
-        + '\n\n登记后：节点带同源 URL 与 createdAt，时长/尺寸缺省由 ffmpeg 实测；要进素材托盘与故事板 §07 引用链就传 asReference=true。',
+        + '\n\n登记后：节点带同源 URL 与 createdAt，时长/尺寸缺省由 ffmpeg 实测；要进素材托盘与故事板 §07 引用链就传 asReference=true。'
+        + '\n\n**要进分镜托盘必须传 shotRefs**（S3）：镜号 / 「分镜 N」/ 分镜卡标题皆可（与生成工具同源解析）。'
+        + '只登记不传 ⇒ 节点停在自由画布（未绑分镜），回执会明说——不要之后再手改 canvas.json 建组（合并保护外的旁路，会丢节点）。',
       parameters: {
         path: { type: 'string' as const, required: true, description: '本地文件**绝对路径**（如 /Users/…/build/draft-final-480p.mp4）。不接受 http(s) 链接与相对路径' },
         kind: { type: 'string' as const, description: '可选：image / video / audio。缺省按扩展名判；显式传时须与扩展名一致（不一致即拒收，防按错轨道登记）' },
@@ -44,6 +46,7 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
         width: { type: 'number' as const, description: '可选：媒体像素宽（用于画布节点比例）。缺省由 ffmpeg 实测' },
         height: { type: 'number' as const, description: '可选：媒体像素高' },
         asReference: { type: 'boolean' as const, description: '可选：标为参考素材（进素材托盘 / 故事板 §07 可引用）。成片与草稿默认不标' },
+        shotRefs: { type: 'array' as const, description: '可选：分镜引用数组（镜号 / 「分镜 N」/ 分镜卡标题）。**要进分镜托盘必传**——节点会绑到对应分镜卡并归入「分镜 N · 素材」组；不传则仅登记到自由画布' },
       },
       output: {
         schema: {
@@ -72,6 +75,7 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
             ...(typeof a.width === 'number' ? { width: a.width } : {}),
             ...(typeof a.height === 'number' ? { height: a.height } : {}),
             ...(a.asReference === true ? { asReference: true } : {}),
+            ...(Array.isArray(a.shotRefs) && a.shotRefs.length > 0 ? { shotRefs: a.shotRefs } : {}),
           },
           { signal: exec.signal },
         )
@@ -81,10 +85,16 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
           `${(result.bytes / 1024 / 1024).toFixed(2)}MB`,
           result.probed ? 'ffmpeg 实测' : '按入参/未测',
         ].join(' · ')
+        // S3：绑定结果当场说清——「✅ 已登记」曾被读成「已进托盘」（六次调用全绑空，
+        // agent 当场以为做对了，等用户第三次纠正才查到真相）。
+        const binding = result.shotCardIds !== undefined && result.shotCardIds.length > 0
+          ? `✅ 已并入分镜托盘（分镜 ${String(result.shotNo ?? '')} · sourceIds=${result.shotCardIds.join(', ')}）`
+          : 'ℹ️ 仅登记到自由画布（未绑分镜）——要进分镜托盘，重新调用并传 shotRefs'
         return {
           text: [
             `✅ 已登记到画布：${result.title}（节点 ${result.nodeId}）`,
             `类型：${result.kind} · ${detail}`,
+            binding,
             `同源 URL：${result.url}`,
             '该节点由 Host 经画布唯一写口落盘（合并保护 / 资产账 / 版本齐备）。下一步直接用节点 id 或 URL 引用它，**不要**再手写 manifest 或改 canvas.json。',
             result.kind === 'image'

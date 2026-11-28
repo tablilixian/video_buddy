@@ -5,6 +5,7 @@
  * 产物 score ≥ 60 → 给用户可见 warning（并入 `ComposeToolResult.warnings`），**不阻断**渲染。
  */
 
+import { flattenTracksDeep } from './group-children.js'
 import { hasVoiceOverAudio, type CompositionManifest, type CompositionTrack } from './manifest.js'
 import { trackMotionFeatures } from './motion-features.js'
 
@@ -106,10 +107,13 @@ export function scoreSlideshowRisk(manifest: CompositionManifest): SlideshowRisk
   const fps = manifest.meta?.fps || 30
   const durationSec = duration / fps
 
-  const imageTracks = manifest.tracks.filter((t) => t.type === 'image')
-  const videoTracks = manifest.tracks.filter((t) => t.type === 'video')
-  const textTracks = manifest.tracks.filter((t) => t.type === 'textCard')
-  const transitionTracks = manifest.tracks.filter((t) => t.type === 'transition')
+  // CV-484：统计面深遍历——容器内的内容轨此前不可见（slideshow 误判、video 轨 0 条）。
+  // 子轨白名单不含 transition，深浅两版对 transition 统计等价。
+  const flatTracks = flattenTracksDeep(manifest.tracks)
+  const imageTracks = flatTracks.filter((t) => t.type === 'image')
+  const videoTracks = flatTracks.filter((t) => t.type === 'video')
+  const textTracks = flatTracks.filter((t) => t.type === 'textCard')
+  const transitionTracks = flatTracks.filter((t) => t.type === 'transition')
 
   const staticFrames = coveredFrames(
     [...imageTracks, ...textTracks].map(rangeOf),
@@ -123,7 +127,7 @@ export function scoreSlideshowRisk(manifest: CompositionManifest): SlideshowRisk
   const requiredShots = durationSec >= 60 ? 5 : 3
   // O-10：单轨与多轨旁白同一判定（`hasVoiceOverAudio` 是唯一实现）。
   const hasVoiceOver = hasVoiceOverAudio(manifest.audio)
-  const rhythmTracks = manifest.tracks.filter(
+  const rhythmTracks = flatTracks.filter(
     (t) => (t.type === 'video' || t.type === 'image' || t.type === 'textCard') && durationOf(t) < duration,
   )
   const rhythmFrames = rhythmTracks.map(durationOf)

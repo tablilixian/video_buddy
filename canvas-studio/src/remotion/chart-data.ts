@@ -11,6 +11,7 @@
  *
  * 纯函数、可单测；Root.tsx 在渲染时调用并作为 prop 传给 Chart（组件本身不接触 manifest）。
  */
+import { flattenTracksDeep } from './group-children.js'
 import type { ChartTrack, CompositionManifest, VideoClipTrack } from './manifest.js'
 
 export interface ChartTimelineData {
@@ -23,7 +24,8 @@ export interface ChartTimelineData {
 
 export function chartDataFromTimeline(manifest: CompositionManifest, _track: ChartTrack): ChartTimelineData | null {
   const fps = manifest.meta.fps > 0 ? manifest.meta.fps : 30
-  const shots = manifest.tracks
+  // CV-484：容器里的 video 也喂得进 timeline 图表。
+  const shots = flattenTracksDeep(manifest.tracks)
     .filter((t): t is VideoClipTrack => t.type === 'video')
     .sort((a, b) => a.startFrame - b.startFrame)
   if (shots.length === 0) return null

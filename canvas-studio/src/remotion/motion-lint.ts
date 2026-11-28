@@ -14,6 +14,7 @@
  */
 
 import type { CompositionManifest, CompositionTrack, TextCardTrack } from './manifest.js'
+import { flattenTracksDeep } from './group-children.js'
 import { MIN_VISIBLE_OVERLAP_FRAMES } from './normalize-timing.js'
 import { motionIntervalsFor, trackMotionFeatures } from './motion-features.js'
 
@@ -187,6 +188,9 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
     seen.add(key)
     collected.push(issue)
   }
+  // CV-484：逐轨规则（ML-02 等）仍扫**顶层**——子卡的退场语境来自容器本身
+  //（推近 animate / 容器 exit），对子轨报「戛然而止」是噪声（全量实测：真实模板
+  // 撞出 86 条伪 ML-02）。深遍历只用于**聚合统计**（contentTracks / hasCarry）。
   const tracks = manifest.tracks.filter((track) => track.type !== 'transition')
   const transitionTracks = manifest.tracks.filter((track) => track.type === 'transition')
   const metaDuration = Math.max(1, Math.floor(manifest.meta?.durationInFrames ?? 1))
@@ -207,7 +211,7 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
     if (track.type === 'textCard' && (track as { variant?: string }).variant === 'subtitle') return true
     return false
   }
-  const contentTracks = manifest.tracks.filter((track) => !isNonContent(track))
+  const contentTracks = flattenTracksDeep(manifest.tracks).filter((track) => !isNonContent(track))
 
   if (lintSeconds >= ML16_MIN_SECONDS && contentTracks.length > 0) {
     // 逐秒采样（不是逐帧）：lint 在每次校验时都跑，1500 帧 × 60 轨逐帧算是 9 万次比较；
@@ -240,7 +244,7 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
   }
 
   if (lintSeconds >= ML17_MIN_SECONDS) {
-    const hasCarry = manifest.tracks.some((track) => {
+    const hasCarry = flattenTracksDeep(manifest.tracks).some((track) => {
       if (track.type !== 'shape' && track.type !== 'image') return false
       if (track.durationInFrames < metaDuration * ML17_CARRY_SPAN) return false
       // 常驻层的定义是「跨屏存在」，不是「零入场」—— 一条 300s 底板带 6 帧淡入
@@ -506,8 +510,11 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
   // 口径②已由「video 轨按自己就在动计入」覆盖（REQ-034 O-02），保留。
   // #11：分子统一取自动效特征 SSOT —— video 全时长 + animate / exit / reveal /
   // reveal.out / kenburns / anim / draw 的帧区间；旧口径四路手工收集全部收口到这里。
+  // CV-484：ML-10 是 manifest 级聚合——容器内的视频子轨也在「画面在动」。
+  // 逐轨规则仍用顶层 `tracks`（见上方说明）。
   const motionIntervals: Array<{ start: number; end: number }> = []
-  for (const track of tracks) {
+  for (const track of flattenTracksDeep(manifest.tracks)) {
+    if (track.type === 'transition') continue
     for (const iv of motionIntervalsFor(track)) motionIntervals.push(iv)
   }
   const movingFrames = unionLength(motionIntervals, 0, metaDuration)

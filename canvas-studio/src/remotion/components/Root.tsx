@@ -24,6 +24,7 @@ import {
   type PhraseTiming,
 } from '../anchor.js'
 import type { CompositionManifest, CompositionTrack, CaptionTrack } from '../manifest.js'
+import { flattenTracksDeep } from '../group-children.js'
 import { duckWindowsFromSubtitles, lookStyles, trackTransitionWindows, transitionOverride } from '../timing.js'
 import { throwError } from '../../error-system.js'
 import '../../errors/catalog.js'
@@ -224,7 +225,11 @@ export const StudioComposition: React.FC<{ manifest: CompositionManifest }> = ({
     return <AbsoluteFill style={{ backgroundColor: inputManifest.meta.backgroundColor ?? '#000' }} />
   }
   const manifest = resolved
-  const hasNativeAudio = manifest.tracks.some((track) => track.type === 'video')
+  // CV-484（2026-11-28 审查）：深遍历——group 容器里的 video 轨也有原生声。
+  // 此前只扫顶层 ⇒ 容器内 video 的片子被判「无原生音轨」，BGM 取 0.8 而不是 0.35，
+  // 人声被 BGM 盖住。注意这是**听感变更**（存量带容器 video 的片 BGM 会变响前的低档），
+  // 真机验收要点名核对。
+  const hasNativeAudio = flattenTracksDeep(manifest.tracks).some((track) => track.type === 'video')
   // R1：字体族在这里解析一次，经 context 下发给所有文本节点（缺省＝随包中文字体）。
   const fontStack = fontFamilyStack(resolveFonts(manifest).defaultFamily)
   const look = lookStyles(manifest.meta.look, frame)

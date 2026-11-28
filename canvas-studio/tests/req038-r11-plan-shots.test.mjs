@@ -83,11 +83,14 @@ test('probe/spot 单 ⇒ whole（allowShots false）', () => {
   assert.equal(plan.mode, 'whole')
 })
 
-test('无可用边界（spec 派生失败 + 无 transition）⇒ whole', () => {
+test('无可用边界（spec 派生失败 + 无 transition）⇒ whole（S9：reason 必须可行动）', () => {
   const bare = { ...manifestWith(undefined), tracks: manifestWith(undefined).tracks.filter((t) => t.type !== 'transition') }
   const plan = planShotRender(bare, { ...base, specBoundaries: null })
   assert.equal(plan.mode, 'whole')
-  assert.match(plan.reason, /无可用边界/)
+  assert.equal(plan.reasonKind, 'noBoundaries', 'S9：无边界必须标 reasonKind（回执升级判据）')
+  assert.match(plan.reason, /无可用段边界/)
+  assert.match(plan.reason, /meta\.segments/, 'S9：原因要点名缺的是什么')
+  assert.match(plan.reason, /scaffold_manifest/, 'S9：补救要给出路')
 })
 
 test('切片后不足 2 段 ⇒ whole（单段不值得走分镜）', () => {
@@ -96,7 +99,8 @@ test('切片后不足 2 段 ⇒ whole（单段不值得走分镜）', () => {
   // spec 边界为空 + 无 transition ⇒ fallback-single ⇒ 整片回退（单段不值得走分镜）
   const plan = planShotRender(bare, { ...base, specBoundaries: [] })
   assert.equal(plan.mode, 'whole')
-  assert.match(plan.reason, /无可用边界/)
+  assert.equal(plan.reasonKind, 'noBoundaries')
+  assert.match(plan.reason, /无可用段边界/)
 })
 
 test('无项目目录 ⇒ whole（首页态 fail-safe）', () => {

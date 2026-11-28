@@ -62,8 +62,11 @@ export const Caption: React.FC<{ track: CaptionTrack }> = ({ track }) => {
     [track.words, track.text, track.startFrame, track.durationInFrames, track.audioFrames],
   )
 
+  // S6（2026-11-28）：displayOnly / 缺 src = 纯显示轨 —— 不挂 <Audio>、不解码包络
+  // （enabled=false 时 useEnvelope 完全跳过 fetch 与 delayRender）。
+  const selfPlay = track.srcMode !== 'displayOnly' && track.src !== undefined
   // 前两级有一级成立时，这一段包络根本用不上 ⇒ 跳过解码与 delayRender 阻塞。
-  const envelope = useEnvelope(track.src, aligned === null)
+  const envelope = useEnvelope(track.src ?? '', aligned === null && selfPlay)
   const derived = useMemo(() => {
     if (aligned !== null || envelope === null) return null
     return wordTimingFromEnvelope({ envelope, fps, spokenChars: spokenIndices.length })
@@ -185,8 +188,10 @@ export const Caption: React.FC<{ track: CaptionTrack }> = ({ track }) => {
           })}
         </div>
       ))}
-      {/* 本轨自带旁白声音 —— 同一 src 重复挂 audio.voiceOver 会被校验层告警 */}
-      <Audio src={track.src} />
+      {/* 本轨自带旁白声音 —— 同一 src 重复挂 audio.voiceOver 会被校验层告警。
+          S6：srcMode:'displayOnly'（或缺 src）的纯显示轨不挂音频 —— 多句旁白 +
+          逐句字幕的正解是字幕 displayOnly + audio.voiceOver 连续段。 */}
+      {selfPlay ? <Audio src={track.src} /> : null}
     </AbsoluteFill>
   )
 }

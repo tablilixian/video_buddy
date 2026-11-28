@@ -26,6 +26,7 @@ import { trackMotionFeatures } from './motion-features.js'
 import { compositionFromPresence, compositionFromTimeline } from '../audio-timeline.js'
 import { timelineFromManifestAudio } from '../audio-compose.js'
 import { formatMotionLint, lintMotion } from './motion-lint.js'
+import { captionAudioWarnings } from './caption-audio-audit.js'
 import type { SpriteRect } from './sprite.js'
 import { validateSpriteRect } from './sprite.js'
 import { countSpokenChars } from './word-timing.js'
@@ -326,6 +327,9 @@ export interface StartAfter {
 
 /** 三期 W2-5：混合模式白名单（CSS `mix-blend-mode` 的子集）。 */
 export type TrackBlend = 'normal' | 'screen' | 'multiply' | 'overlay' | 'soft-light'
+
+/** S6（2026-11-28）：caption 播放语义（缺省 selfPlay = 本轨自播，向后兼容）。 */
+export type CaptionSrcMode = 'selfPlay' | 'displayOnly'
 
 /** 三期 W2-3：颜色过渡（sRGB 线性插值）。 */
 export interface ColorShift {
@@ -913,8 +917,21 @@ export interface ChartTrack extends BaseTrack {
  */
 export interface CaptionTrack extends BaseTrack {
   type: 'caption'
-  /** 该句旁白音频 URL（本轨自播；同源约束同 `tracks[].src`）。 */
-  src: string
+  /**
+   * 该句旁白音频 URL（本轨自播；同源约束同 `tracks[].src`）。
+   * S6（2026-11-28）：`srcMode:'displayOnly'` 时**可省**——纯显示轨不挂音频；
+   * selfPlay（缺省）必填。
+   */
+  src?: string
+  /**
+   * S6（2026-11-28 超级月亮会话）：字幕轨的播放语义。
+   * - `selfPlay`（缺省，向后兼容）：本轨自播 `src` —— 单句一条 mp3 的卡拉OK用法；
+   * - `displayOnly`：**纯显示、不挂音频** —— 多句旁白 + 逐句字幕的正解：
+   *   字幕 displayOnly + 音频走 `audio.voiceOver` 连续段，**不要切音频**
+   *   （mp3 帧边界量化每屏累积 260–290ms，会话实测；也不要把整段 mp3 复制给每句 src
+   *   ——那是「旁白播 N 遍」事故的根源，caption-audio-audit 会在校验期点名）。
+   */
+  srcMode?: CaptionSrcMode
   /** 同步文本（单句；标点不参与切分，骑在前后字间隙上）。 */
   text: string
   /**
@@ -1271,7 +1288,7 @@ export const KNOWN_TRACK_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   audioViz: new Set(['src', 'bars', 'color', 'mode', 'gain', 'heightPercent', 'position', 'smoothing', 'gradient', 'bandSplit', 'bandColors']),
   // P-02：gaugeMax / palette（4.1 扩型）实现真实读取（chart-pie.ts），此前漏登记同病。
   chart: new Set(['source', 'variant', 'labels', 'values', 'lineValues', 'lineLabel', 'unit', 'lineUnit', 'color', 'lineColor', 'dataSource', 'baseline', 'title', 'labelEvery', 'maxLabels', 'maxValueLabels', 'gaugeMax', 'palette']),
-  caption: new Set(['src', 'text', 'words', 'fontSize', 'widthPercent', 'color', 'activeColor', 'dimColor', 'audioFrames']),
+  caption: new Set(['src', 'srcMode', 'text', 'words', 'fontSize', 'widthPercent', 'color', 'activeColor', 'dimColor', 'audioFrames']),
   callout: new Set(['anchor', 'text', 'line', 'color', 'labelBackground']),
   // ≥95% 对齐 S1-B：group 3D 容器（children 白名单 / 角度 / id 唯一性校验在 validateGroupTrack）。
   group: new Set(['children']),
@@ -2384,17 +2401,26 @@ export function validateManifest(
         validateCalloutTrack(track, at, errors)
         break
       case 'caption': {
-        if (!isNonEmptyString(track.src) || !isAllowedManifestAssetRef(track.src)) {
-          errors.push(`${at}.src 必须是 ${ASSET_URL_PREFIX} 开头的同源资产 URL（或以 / 开头的绝对路径，须位于本项目资产目录内）`)
+        // S6（2026-11-28）：srcMode:'displayOnly' 的纯显示轨 src 可省（无音频可挂）。
+        if (track.srcMode !== 'displayOnly' && (!isNonEmptyString(track.src) || !isAllowedManifestAssetRef(track.src))) {
+          errors.push(`${at}.src 必须是 ${ASSET_URL_PREFIX} 开头的同源资产 URL（或以 / 开头的绝对路径，须位于本项目资产目录内；纯显示轨请传 srcMode:'displayOnly'，src 可省）`)
         }
         if (!isNonEmptyString(track.text)) {
           errors.push(`${at}.text 必须是非空字符串（单句同步文本）`)
         } else if (track.text.includes('\n')) {
           errors.push(`${at}.text 不应含换行（单句一条 caption 轨；折行由渲染层按宽度自动做）`)
         }
+        // S6（2026-11-28）：srcMode 白名单 + src 必填豁免。
+        if (track.srcMode !== undefined && track.srcMode !== 'selfPlay' && track.srcMode !== 'displayOnly') {
+          errors.push(`${at}.srcMode 非法（${String(track.srcMode)}）—— 白名单：selfPlay（缺省，本轨自播）/ displayOnly（纯显示，src 可省）`)
+        }
+        if (!isNonEmptyString(track.src) && track.srcMode !== 'displayOnly') {
+          errors.push(`${at}.src 必须是非空字符串（本轨自播的该句旁白 URL；纯显示轨请传 srcMode:'displayOnly'，src 可省）`)
+        }
         // 双重播放告警：caption 轨自播旁白，同一 src 再挂 audio.voiceOver 会叠两次人声。
+        // displayOnly 不自播 ⇒ 不存在双重播放（豁免；它正是「字幕显示 + voiceOver 发声」的正解）。
         const audio0 = input.audio
-        if (isRecord(audio0) && isNonEmptyString(track.src)) {
+        if (isRecord(audio0) && isNonEmptyString(track.src) && track.srcMode !== 'displayOnly') {
           const dup = (isNonEmptyString(audio0.bgmUrl) && audio0.bgmUrl === track.src) ||
             (isNonEmptyString(audio0.voiceOverUrl) && audio0.voiceOverUrl === track.src) ||
             (Array.isArray(audio0.voiceOver) && audio0.voiceOver.some((v) => isRecord(v) && v.src === track.src))
@@ -2588,6 +2614,10 @@ export function validateManifest(
     warnings.push(...lintZOrder(input.tracks as unknown[]))
   }
 
+  // S6（2026-11-28 超级月亮会话）：跨轨审计——同一 src 被 ≥2 条 selfPlay caption 引用
+  // = 整段旁白重复播放 N 遍。写 manifest 那一刻就报（warnings 透传渲染预检回执），
+  // 不再等渲完 84s 靠耳朵发现。
+  warnings.push(...captionAudioWarnings(input))
   return { ok: errors.length === 0, errors, warnings }
 }
 
@@ -2798,8 +2828,11 @@ export function summarizeManifestAudio(manifest: CompositionManifest): ManifestA
       if (track.muted === true) mutedVideoTracks += 1
       else audibleSources += 1
     } else if (track.type === 'caption') {
-      // caption 轨自带旁白播放（<Audio>）—— 计入出声源
-      audibleSources += 1
+      // caption 轨自带旁白播放（<Audio>）—— 计入出声源。
+      // S6：srcMode:'displayOnly'（或缺 src）的纯显示轨不挂音频，不计入。
+      const srcMode = (track as { srcMode?: unknown }).srcMode
+      const src = (track as { src?: unknown }).src
+      if (srcMode !== 'displayOnly' && typeof src === 'string' && src !== '') audibleSources += 1
     }
   }
   const audio = manifest.audio

@@ -511,6 +511,12 @@ BaseTrack 的 `transform` / `animate` / `exit` / `reveal` 照常可用（作用�
 | `widthPercent` | 66 | 折行最大宽度（占画布宽 %；measureText 真测宽贪心折行） |
 | `color` / `activeColor` / `dimColor` | 白 / 青 / 28% 白 | 已读 / 当前（带辉光）/ 未读 |
 
+`srcMode`（S6，2026-11-28）：`selfPlay`（缺省，本轨自播 `src`）/ `displayOnly`（**纯显示，`src` 可省**）。
+**多句旁白 + 逐句字幕的正解：字幕全部 `srcMode:'displayOnly'` + 音频走 `audio.voiceOver` 连续段**。
+两条红线：① **不要把整段 mp3 复制给每句的 src** —— 每条 caption 自播一遍，整段旁白重复 N 遍
+（校验期会点名，warning「同一 src 被 N 条 caption 自播」）；② **不要切音频** —— mp3 帧边界量化
+每屏累积 260–290ms（会话实测），切出来的段越拼越偏。
+
 用法要点：多句 = 多条 caption 轨（每句一个 mp3、各自 startFrame）；三态观感 = 已读白、
 当前青色放大辉光、未读暗；`box` 可用（默认贴底安全区）。
 推导方法与精度边界见 `subtitle-timing.md` 的词级章节。

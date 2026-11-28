@@ -94,6 +94,11 @@
 
 取值：'normal' | 'screen' | 'multiply' | 'overlay' | 'soft-light'
 
+## CaptionSrcMode
+> S6（2026-11-28）：caption 播放语义（缺省 selfPlay = 本轨自播，向后兼容）。
+
+取值：'selfPlay' | 'displayOnly'
+
 ## ColorShift
 > 三期 W2-3：颜色过渡（sRGB 线性插值）。
 
@@ -311,7 +316,8 @@
 > 能力基准 #05 收口（2026-10-31）：**词级字幕（karaoke）**轨 —— 单句一条轨。
 
 - `type`: 'caption'
-- `src`: string — 该句旁白音频 URL（本轨自播；同源约束同 `tracks[].src`）。
+- `src`?: string — 该句旁白音频 URL（本轨自播；同源约束同 `tracks[].src`）。
+- `srcMode`?: CaptionSrcMode — S6（2026-11-28 超级月亮会话）：字幕轨的播放语义。
 - `text`: string — 同步文本（单句；标点不参与切分，骑在前后字间隙上）。
 - `words`?: { text: string; from: number; to: number }[] — 显式词级时间戳（帧，**可选**）—— 与文本的口播字符（非标点）按顺序一一对应；
 - `fontSize`?: number — 字号（px，缺省 = 画布高 × 0.11，bench 实测 120px@1080）。

@@ -173,15 +173,17 @@ function usePrefetchMedia(manifest: CompositionManifest): void {
 function useAnchorResolution(manifest: CompositionManifest): { resolved: CompositionManifest | null; errors: string[] } {
   const refs = anchorRefsOf(manifest.tracks)
   // hooks 稳定性：同一 manifest 的 ref 集合渲染间恒定（models 锚哪些轨是静态声明）。
-  const needsEnvelope: CaptionTrack[] = []
+  // S6：src 可选化（displayOnly 纯显示轨无音频）—— 无 src 的轨没有可解码的包络，
+  // 进不了这张表（后面 indexOf 兜底拿 null，与本改动前的「不进表」语义一致）。
+  const needsEnvelope: Array<{ track: CaptionTrack; src: string }> = []
   for (const ref of refs) {
     const track = manifest.tracks.find((t) => t.id === ref)
-    if (track !== undefined && track.type === 'caption' && !Array.isArray(track.words)) {
-      needsEnvelope.push(track)
+    if (track !== undefined && track.type === 'caption' && !Array.isArray(track.words) && track.src !== undefined) {
+      needsEnvelope.push({ track, src: track.src })
     }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- needsEnvelope 随 manifest 派生，长度渲染间稳定
-  const envelopes: Array<number[] | null> = needsEnvelope.map((track) => useEnvelope(track.src))
+  const envelopes: Array<number[] | null> = needsEnvelope.map(({ src }) => useEnvelope(src))
   if (refs.length === 0) return { resolved: manifest, errors: [] }
 
   const timings = new Map<string, readonly PhraseTiming[]>()
@@ -193,7 +195,7 @@ function useAnchorResolution(manifest: CompositionManifest): { resolved: Composi
       timings.set(ref, groupWordsByPhrase(track.text, explicit))
       continue
     }
-    const envelopeIndex = needsEnvelope.indexOf(track)
+    const envelopeIndex = needsEnvelope.findIndex((entry) => entry.track === track)
     const envelope = envelopeIndex >= 0 ? envelopes[envelopeIndex] ?? null : null
     if (envelope === null) return { resolved: null, errors: [] } // 解码未就绪（delayRender 闸着）或解码失败
     const derived = envelopeWordWindows(envelope, track.text, manifest.meta.fps, track.startFrame)

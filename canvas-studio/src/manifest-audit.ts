@@ -24,6 +24,8 @@ export interface ManifestAuditResult {
   manifestOk: boolean
   /** schema 错误**全量**（一次列全，不是第一处就停）。 */
   schemaErrors: string[]
+  /** 契约提示（validate warning；S6 起透传——含 caption 重复自播审计）。 */
+  contractWarnings: string[]
   /** 编排体检条数（C2 合并形态；meta.lint === 'off' 时为 0）。 */
   lintCount: number
   lintLines: string[]
@@ -95,6 +97,9 @@ export function auditManifestFile(manifestPath: string): ManifestAuditResult {
   return {
     manifestOk: check.ok,
     schemaErrors: check.errors,
+    // S6（2026-11-28）：validate 的 warning（含 caption 重复自播审计）此前在这里被
+    // 整体丢弃 ⇒ validate_manifest 工具看不到它们。契约提示单独成段。
+    contractWarnings: check.warnings,
     lintCount,
     lintLines,
     textFitLines,
@@ -122,8 +127,12 @@ export function formatManifestAudit(result: ManifestAuditResult, manifestPath: s
     ? []
     : ['· 字体预检（只查文件存在性，解析挂死靠渲染重试兜底）：',
       ...result.fontLines.map((line) => `  · ${line}`)]
+  const contractSection = result.contractWarnings.length === 0
+    ? []
+    : ['· 契约提示（校验 warning——合法但没效果 / 有隐患的写法，S6 起透传）：',
+      ...result.contractWarnings.map((line) => `  · ${line}`)]
   const next = result.manifestOk
     ? '下一步：全绿 → `render_composition({ manifestPath })` 出片。'
     : '下一步：按上面逐条修正后重跑本工具（渲前过闸，别用渲染试错）。'
-  return [`文件：${manifestPath}`, head, ...schemaLines, ...lintSection, ...textFitSection, ...fontSection, next].join('\n')
+  return [`文件：${manifestPath}`, head, ...schemaLines, ...contractSection, ...lintSection, ...textFitSection, ...fontSection, next].join('\n')
 }

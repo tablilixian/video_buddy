@@ -80,7 +80,7 @@ test('CV-483 ④a：自然的「淡入 → 停住 → 淡出」不告警（新�
   assert.deepEqual(result.warnings, [], `自然停顿形态必须零告警：${result.warnings.join('；')}`)
 })
 
-test('CV-483 ④b：空档不可见（prev.to=0）/ 取值跳变 ⇒ warning（不阻断）', () => {
+test('CV-483 ④b：空档不可见（prev.to=0）⇒ warning；取值跳变（硬切）不报——合法剪辑手法', () => {
   const base = {
     meta: { title: 'gap', width: 1280, height: 720, fps: 30, durationInFrames: 50, lint: 'off' },
   }
@@ -99,6 +99,6 @@ test('CV-483 ④b：空档不可见（prev.to=0）/ 取值跳变 ⇒ warning（�
       { from: { opacity: 0.2 }, to: { opacity: 0 }, startFrame: 44, durationInFrames: 6 },
     ] }],
   })
-  assert.ok(jump.warnings.some((w) => /突跳/.test(w)), `取值跳变必须告警：${jump.warnings.join('；')}`)
+  assert.deepEqual(jump.warnings, [], '取值跳变（硬切）是合法剪辑手法——不报（真实模板实测后移除该症状）')
   assert.deepEqual(jump.errors, [], 'warning 不阻断')
 })

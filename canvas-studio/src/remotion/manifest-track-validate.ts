@@ -468,20 +468,16 @@ export function validateAnimateWindows(
       const prevTo = (prev.item.to as Record<string, unknown>)[dim]
       const nextFrom = (next.item.from as Record<string, unknown>)[dim]
       if (typeof prevTo !== 'number' || typeof nextFrom !== 'number') continue
-      // CV-483：空档帧保持「刚结束段」的 to。两类症状值得一条提示：
-      // ① 空档不可见（prev.to=0 而下一段非 0）—— 元素中途整段消失；
-      // ② 取值跳变（to ≠ 下一段 from）—— 空档结束瞬间画面突跳。
-      // 自然的「淡入 → 停住 → 淡出」（to == from，非 0）不触发——那是新语义下的正确形态。
-      const invisibleGap = prevTo === 0 && nextFrom > 0
-      const valueJump = Math.abs(prevTo - nextFrom) >= 1e-6
-      if (!invisibleGap && !valueJump) continue
+      // CV-483：空档帧保持「刚结束段」的 to。只报**不可见症状**（空档帧该维度为 0 而
+      // 相邻段非 0 —— 元素中途整段消失，正是修复前的 bug 形态）。取值跳变（to ≠
+      // 下一段 from）**不报**：硬切是合法的剪辑手法（真实模板大量使用，全量实测后
+      // 从本条里移除——否则合法内容全是告警）。自然「淡入 → 停住 → 淡出」同样不触发。
+      if (!(prevTo === 0 && nextFrom > 0)) continue
       const gapFrames = next.start - prev.end
-      const symptom = invisibleGap
-        ? `空档帧将整段不可见（${prev.label} 的 to=0）`
-        : `空档结束瞬间 ${dim} 从 ${String(prevTo)} 突跳到 ${String(nextFrom)}`
       warnings.push(
-        `${prev.label}${id} 与 ${next.label}${id} 在 ${dim} 维度有 ${String(gapFrames)} 帧空档：${symptom}（CV-483 语义：空档保持「刚结束段」的 to）。`
-          + '若停顿是有意的（入场后停住再出场），忽略本条；否则把下一段的 startFrame 提前到上一段的结束帧（或写成链式）',
+        `${prev.label}${id} 与 ${next.label}${id} 在 ${dim} 维度有 ${String(gapFrames)} 帧空档，空档帧将整段不可见`
+          + `（${prev.label} 的 ${dim} to=0，CV-483 语义：空档保持「刚结束段」的 to）。`
+          + '若中途消失是有意的，忽略本条；否则把 to 改成非 0 或把下一段的 startFrame 提前到上一段的结束帧',
       )
       break // 每维度一条即可，不刷屏
     }

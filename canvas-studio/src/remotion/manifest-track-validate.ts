@@ -440,6 +440,53 @@ export function validateAnimateWindows(
     }
   }
 
+  // ②b（CV-483，2026-11-28）：同维度多段 + 相邻空档 + 空档取值与「刚结束段」的 to 断裂
+  // ⇒ warning（不阻断——修复语义在 timing.ts 空档分支，这里提示的是旧版会静默消失的形态，
+  // 提醒模型确认空档是有意的）。链式写法（段 i 的 to == 段 i+1 的 from）不触发。
+  const byDim = new Map<string, Array<{ item: Record<string, unknown>; start: number; end: number; label: string }>>()
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i]
+    if (!isRecord(item) || !isRecord(item.from) || !isRecord(item.to)) continue
+    const start = animateSegmentStart(item)
+    const segDuration = animateSegmentDuration(item, duration)
+    const label = Array.isArray(raw) ? `${at}.animate[${i}]` : `${at}.animate`
+    for (const dim of Object.keys(item.to as Record<string, unknown>)) {
+      if (typeof (item.to as Record<string, unknown>)[dim] !== 'number') continue
+      if (typeof (item.from as Record<string, unknown>)[dim] !== 'number') continue
+      const bucket = byDim.get(dim) ?? []
+      bucket.push({ item, start, end: start + segDuration, label })
+      byDim.set(dim, bucket)
+    }
+  }
+  for (const [dim, segments] of byDim) {
+    if (segments.length < 2) continue
+    const ordered = [...segments].sort((a, b) => a.start - b.start)
+    for (let i = 0; i < ordered.length - 1; i += 1) {
+      const prev = ordered[i] as { end: number; item: Record<string, unknown>; label: string }
+      const next = ordered[i + 1] as { start: number; item: Record<string, unknown>; label: string }
+      if (next.start <= prev.end) continue // 相接/重叠 = 无空档
+      const prevTo = (prev.item.to as Record<string, unknown>)[dim]
+      const nextFrom = (next.item.from as Record<string, unknown>)[dim]
+      if (typeof prevTo !== 'number' || typeof nextFrom !== 'number') continue
+      // CV-483：空档帧保持「刚结束段」的 to。两类症状值得一条提示：
+      // ① 空档不可见（prev.to=0 而下一段非 0）—— 元素中途整段消失；
+      // ② 取值跳变（to ≠ 下一段 from）—— 空档结束瞬间画面突跳。
+      // 自然的「淡入 → 停住 → 淡出」（to == from，非 0）不触发——那是新语义下的正确形态。
+      const invisibleGap = prevTo === 0 && nextFrom > 0
+      const valueJump = Math.abs(prevTo - nextFrom) >= 1e-6
+      if (!invisibleGap && !valueJump) continue
+      const gapFrames = next.start - prev.end
+      const symptom = invisibleGap
+        ? `空档帧将整段不可见（${prev.label} 的 to=0）`
+        : `空档结束瞬间 ${dim} 从 ${String(prevTo)} 突跳到 ${String(nextFrom)}`
+      warnings.push(
+        `${prev.label}${id} 与 ${next.label}${id} 在 ${dim} 维度有 ${String(gapFrames)} 帧空档：${symptom}（CV-483 语义：空档保持「刚结束段」的 to）。`
+          + '若停顿是有意的（入场后停住再出场），忽略本条；否则把下一段的 startFrame 提前到上一段的结束帧（或写成链式）',
+      )
+      break // 每维度一条即可，不刷屏
+    }
+  }
+
   // ③：整层永久不可见（opacity 维度在轨内全程读到 0）。
   if (exitCanRescueOpacity(track)) return
   const animatable = list.filter(

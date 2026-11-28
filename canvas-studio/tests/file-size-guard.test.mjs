@@ -288,7 +288,7 @@ export const FILE_WHITELIST = {
   // REQ-038 批 1（2026-11-12）：fxStyles 加 grayscale 分支（+4，1514 → 1518）；批 2：
   // colorWithAlphaZero 导出（radial 边缘色缺省，+10，1518 → 1528）；批 3：TextFitOptions
   // 字距两字段 + wrapByWidth 字距折算 + colorWithAlpha（+32，1528 → 1560）。消化路径同上。
-  'src/remotion/timing.ts': 1590,
+  'src/remotion/timing.ts': 1605,
   // 订阅与积分（2026-11-02）：三个计费请求封装（快照/checkout/portal）+ 错误信封
   // 增加 Retry-After 解析，1268 → 1339。消化路径：client api 按域拆分时随 billing 段外提。
   // 复刻提效批（2026-11-02）：PendingStudioRenderJob.spotFrames + commit spot 参数，+7（1339 → 1346）。

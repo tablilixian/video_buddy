@@ -705,14 +705,29 @@ export function animateStateAt(
       if (v !== undefined) state[dim] = v
       continue
     }
-    // 无活动段：本帧落在所有段之前 / 之后 → 保持首段起点 / 末段终点（连续衔接）。
+    // 无活动段：本帧落在所有段之前 ⇒ 取首段 from（入场未开始）。
+    // CV-483（2026-11-28 审查）：本帧落在**段间空档**（≥ 某段结束、< 下一段开始）⇒
+    // 取「最后一个已结束段」的 `to` —— 不是「最后一段的 to」。链式写法（段 i 的 to ==
+    // 段 i+1 的 from）两种取法等价；**非链式**（最常见的「入场淡入 + 出场淡出」两段式）
+    // 旧取法直接断裂：段间 38 帧全取出场段的 to=opacity:0 ⇒ 元素「闪一下 → 整段消失
+    // → 再闪一下」，校验还抓不到（validateAnimateWindows 只在各段窗口边界取样）。
     const first = segs[0] as Animate
-    const last = segs[segs.length - 1] as Animate
     const firstStart = first.startFrame ?? 0
     if (localFrame < firstStart) {
       state[dim] = (first.from as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]
     } else {
-      state[dim] = (last.to as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]
+      // 最后一个 start+dur ≤ localFrame 的段 = 「刚结束的那段」；一个都没结束 ⇒ 首段 from。
+      let ended: Animate | undefined
+      for (const seg of segs) {
+        const start = seg.startFrame ?? 0
+        const dur = seg.durationInFrames ?? trackDuration
+        if (localFrame >= start + dur) ended = seg
+      }
+      if (ended !== undefined) {
+        state[dim] = (ended.to as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]
+      } else {
+        state[dim] = (first.from as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]
+      }
     }
   }
   return state

@@ -102,6 +102,25 @@ test('S4：baselineTargetDurationSec 进卡（缺省不出现——不假装有�
   }
 })
 
+test('S10：权威交付被拒回执必须给出再交付路径（会话现场 agent 靠猜成功）', () => {
+  const dir = fixtureDir()
+  try {
+    // 真峰超 -1.5 dBTP ⇒ 响度硬闸拒收（与会话 L626 同款：真峰 -0.8 dBTP）
+    const result = writeDeliverable(baseInput(dir, {
+      openIssues: null,
+      loudness: { lufs: -16, truePeakDbtp: -0.8, hasAudio: true, expectsAudio: true },
+    }))
+    assert.equal(result.written, true)
+    assert.equal(result.rejected, true)
+    const lines = deliveryReceiptLines(result).join('\n')
+    assert.match(lines, /权威交付被拒/)
+    assert.match(lines, /再交付路径/, '被拒不能只说「没更新」——必须说清怎么重新交付')
+    assert.match(lines, /quality standard\/high/, '路径要落到具体动作（重渲交付档）')
+  } finally {
+    cleanup(dir)
+  }
+})
+
 test('S1 ①b：纯空白等价于未填（判据必须过 trim，只认 null 会漏）', () => {
   const dir = fixtureDir()
   try {

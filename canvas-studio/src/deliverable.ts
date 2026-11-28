@@ -335,7 +335,12 @@ export function deliveryReceiptLines(result: DeliverableResult | null): string[]
     ? [
       '❌ 权威交付被拒：card.json 已写，deliver/final.mp4 **未更新**'
       + (result.finalIsStale ? '（磁盘上那份仍是上一版，别当本次产物）' : '（本次没有生成）')
-      + ' —— 成片本身在 assets/ 与画布节点上，不受影响',
+      + ' —— 成片本身在 assets/ 与画布节点上，不受影响；'
+      // S10（2026-11-28）：被拒回执必须给出**再交付路径**——修复 blocker 后重渲一次
+      // 交付档（quality standard/high）即自动重写 final.mp4 与卡（isDeliverableRender
+      // 的语义：每次交付档渲染都是一次权威交付尝试）。会话现场 agent 靠猜成功，
+      // 回执没告诉它路径（2026-11-27 L626）。
+      + '再交付路径：修复上面 ❌ 列出的 blocker（响度/音轨），再渲一次交付档（quality standard/high）即自动重写 deliver/final.mp4 与卡',
     ]
     : ['📦 权威交付：deliver/final.mp4 + card.json（版本 / 时长断言 / 未决项见卡）']
   // A1：响度闸的分级文案 —— ❌ 硬 blocker（拒收原因）/ ⚠️ 软标注（照交付但要修）

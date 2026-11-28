@@ -203,22 +203,38 @@ export function readAnchorState(projectDir: string): AnchorState {
   }
 }
 
+/** PROGRESS「下一步唯一动作」为空时的占位行——纯**展示**文本，读回时必须归一成 undefined。 */
+export const NO_NEXT_ACTION_PLACEHOLDER = '（尚未填写：写完本轮就该在这里留一条，下一轮只做这一条）'
+/** PROGRESS「已知未决」为空时的占位行。 */
+export const NO_OPEN_ISSUES_PLACEHOLDER = '（无记录）'
+
 /**
  * 从已有 PROGRESS.md 里取回模型手写的两段。
  *
  * 宿主每次渲染都整篇重写这个文件；不先取回就等于**把模型的计划抹掉**，
  * 而那两段恰恰是「压缩后从哪儿接着干」的答案。
+ *
+ * 占位行（`- ${NO_OPEN_ISSUES_PLACEHOLDER}` 等）在**这里**归一成 undefined——唯一判定点。
+ * 占位符是「空」的展示文本，不是数据：漏掉归一，占位符会一路传进交付卡，
+ * `deliveredWithGaps` 判空失效 ⇒ 「（无记录）」假绿
+ * （2026-11-27 超级月亮会话 S1：探针额度用尽、体检 8 条未修，卡片却写 deliveredWithGaps:false）。
  */
 export function readProgressSections(markdown: string): { nextAction?: string; openIssues?: string } {
-  const grab = (heading: string): string | undefined => {
+  const grab = (heading: string, placeholder?: string): string | undefined => {
     const re = new RegExp(`^## ${heading}\\s*\\n([\\s\\S]*?)(?=\\n## |$)`, 'm')
     const hit = re.exec(markdown)
     const body = hit?.[1]?.trim()
-    return body === undefined || body === '' ? undefined : body
+    const isEmpty = body === undefined || body === ''
+      || (placeholder !== undefined && (body === `- ${placeholder}` || body === placeholder))
+    return isEmpty ? undefined : body
   }
   return {
-    ...(grab('下一步唯一动作') === undefined ? {} : { nextAction: grab('下一步唯一动作') as string }),
-    ...(grab('已知未决') === undefined ? {} : { openIssues: grab('已知未决') as string }),
+    ...(grab('下一步唯一动作', NO_NEXT_ACTION_PLACEHOLDER) === undefined
+      ? {}
+      : { nextAction: grab('下一步唯一动作', NO_NEXT_ACTION_PLACEHOLDER) as string }),
+    ...(grab('已知未决', NO_OPEN_ISSUES_PLACEHOLDER) === undefined
+      ? {}
+      : { openIssues: grab('已知未决', NO_OPEN_ISSUES_PLACEHOLDER) as string }),
   }
 }
 
@@ -261,9 +277,9 @@ export function renderProgressMarkdown(state: AnchorState, now: number): string 
     for (const v of state.versions.slice(-6)) lines.push(versionLine(v))
   }
   lines.push('', '## 下一步唯一动作')
-  lines.push(state.nextAction ?? '- （尚未填写：写完本轮就该在这里留一条，下一轮只做这一条）')
+  lines.push(state.nextAction ?? `- ${NO_NEXT_ACTION_PLACEHOLDER}`)
   lines.push('', '## 已知未决')
-  lines.push(state.openIssues ?? '- （无记录）')
+  lines.push(state.openIssues ?? `- ${NO_OPEN_ISSUES_PLACEHOLDER}`)
   return `${lines.join('\n')}\n`
 }
 

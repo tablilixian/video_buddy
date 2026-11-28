@@ -148,6 +148,38 @@ test('readProgressSections：取两段，缺失返回 undefined', () => {
   assert.deepEqual(readProgressSections('# t\n'), {})
 })
 
+test('readProgressSections：占位行归一成 undefined（S1 假绿修复——删归一此用例红）', () => {
+  // 2026-11-27 超级月亮会话现场形态：PROGRESS 两段都是占位行 ⇒ 交付卡拿到
+  // 「- （无记录）」当真实未决项，deliveredWithGaps 判空失效 ⇒ 假绿。
+  const md = [
+    '# 进度锚',
+    '',
+    '## 下一步唯一动作',
+    '- （尚未填写：写完本轮就该在这里留一条，下一轮只做这一条）',
+    '',
+    '## 已知未决',
+    '- （无记录）',
+    '',
+  ].join('\n')
+  assert.deepEqual(readProgressSections(md), {}, '占位符是「空」的展示文本，不是数据')
+})
+
+test('readProgressSections：不带「- 」前缀的占位行同样归一', () => {
+  assert.deepEqual(readProgressSections('# t\n\n## 已知未决\n（无记录）\n'), {})
+})
+
+test('readProgressSections：真实未决项原样读回（归一不误伤）', () => {
+  const md = '# t\n\n## 已知未决\n- 探针额度用尽；S5 仍有溢出\n'
+  assert.deepEqual(readProgressSections(md), { openIssues: '- 探针额度用尽；S5 仍有溢出' })
+})
+
+test('renderProgressMarkdown → readProgressSections 端到端：空状态写占位、读回为空', () => {
+  const md = renderProgressMarkdown({ versions: [] }, 1795783624724)
+  assert.match(md, /- （无记录）/)
+  assert.match(md, /- （尚未填写：/)
+  assert.deepEqual(readProgressSections(md), {})
+})
+
 test('renderProgressMarkdown：无成片时明说「尚无成片」，不给假版本', () => {
   const md = renderProgressMarkdown({ versions: [] }, 1_760_000_000_000)
   assert.match(md, /尚无成片/)

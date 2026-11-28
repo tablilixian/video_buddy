@@ -513,6 +513,21 @@ const SPECS: CanvasErrorSpec[] = [
     recoveryHint: '按提示修正输入后重试。',
   },
   {
+    // S2（2026-11-28 超级月亮会话）：用户打断被落进 CS-UNC-000「内部错误，请重试或联系开发」——
+    // 既吓唬用户（自己按的停止被报成故障），又诱导模型重试一个刚被取消的操作。
+    // 文案必须同时说服两边：用户知道是自己按的停；agent 知道**不要重试**。
+    code: 'CS-USER-ABORT',
+    module: 'USER',
+    severity: 'S3',
+    audience: ['user', 'agent'],
+    recoverability: 'guided',
+    channel: 'conversation',
+    uiKind: 'terminal',
+    userMessage: '已按用户打断取消本轮操作；这不是故障，不要重试，按当前状态继续或收尾。',
+    devMessage: '工具执行被中止信号取消（exec.signal.aborted 或 AbortError）：{detail}',
+    recoveryHint: '不要重试；按当前状态继续或收尾。若为误中断，重新发起该操作即可。',
+  },
+  {
     code: 'CS-DEV-ERR',
     module: 'DEV',
     severity: 'S1',

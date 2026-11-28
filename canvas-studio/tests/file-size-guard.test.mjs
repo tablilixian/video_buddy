@@ -143,7 +143,10 @@ export const FILE_WHITELIST = {
   // +283 ⇒ 5362 → 5645。消化路径：这三段都在 render_composition 的 execute 里，随「工具壳
   // 拆分」批外提到 host-tools-remotion.ts（与 rerender_segment 已经外提的做法一致）。
   // 2026-11-27 意图卡 options 字段契约 + 上限校验 +6 净行（5700 → 5706）。
-  'src/host-tools.ts': 5706,
+  // S2（2026-11-28）：ask_user_choice / confirm_intent_card 轮询收口到 question-wait.ts，
+  // 前置调用段包进兜底 + failText + switch 接线 +21 净行（5706 → 5727）。消化路径：
+  // 两个问答工具的 execute 随「工具壳拆分」批外提到 host-tools-workflow.ts。
+  'src/host-tools.ts': 5727,
   // 订阅与积分（2026-11-02）：G1 余额闸（requireCreditsForGeneration + 注释）+37，
   // 3582 → 3619。闸函数刻意就近放在要求鉴权的 dramaPost 旁，不与鉴权闸拆两个文件。
   // CV-448（2026-11-06）：+transcribeAudio（asr2txt 同步调用 + 空响应拒收 + 自愈）+67，
@@ -320,7 +323,7 @@ export const FUNC_WHITELIST = {
   // 硬拒接线）与 attach_canvas_asset 的 spread 接线，+4（2917 → 2921）。
   // 消化路径：判据本身全在 canvas-asset-attach.ts（本函数只留一行调用）。upload_image 若
   // 按 download_video 同款整体外置（它已无生成逻辑，只剩上传 + 回写 + 外链补节点），可回收本行数。
-  'src/host-tools.ts#createStudioTools': { lines: 3394, note: '阶段 1 目录化（先搬 inspect 打样）；批四 +teardown_store +timingSegments 接线 2596 → 2712；骨架优先出片 19 → 2729；P1-3/P1-4 +42 → 2771；CV-448 +asr2txt +37 → 2912；会话18 回执口径 +5 → 2917；香水样本 upload_image 契约纠偏 + attach 接线 +4 → 2921；CV-463 模板分支 + slots/dryRun 参数与 list_templates 注册 +56 → 2977；A1/A4 bgmUrl 参数 + 自检行/抽帧文案接线 +11 → 2988；P1-6 抽帧 path 逐帧计算 +9 → 2997；S1-B mapTracksDeep 换行重排 +1 → 2998；R11 段表/段产物接线 +172 → 3170；R11-B2 编排外提 −105 行待下一批核对后下调' },
+  'src/host-tools.ts#createStudioTools': { lines: 3411, note: '阶段 1 目录化（先搬 inspect 打样）；批四 +teardown_store +timingSegments 接线 2596 → 2712；骨架优先出片 19 → 2729；P1-3/P1-4 +42 → 2771；CV-448 +asr2txt +37 → 2912；会话18 回执口径 +5 → 2917；香水样本 upload_image 契约纠偏 + attach 接线 +4 → 2921；CV-463 模板分支 + slots/dryRun 参数与 list_templates 注册 +56 → 2977；A1/A4 bgmUrl 参数 + 自检行/抽帧文案接线 +11 → 2988；P1-6 抽帧 path 逐帧计算 +9 → 2997；S1-B mapTracksDeep 换行重排 +1 → 2998；R11 段表/段产物接线 +172 → 3170；R11-B2 编排外提 −105 行待下一批核对后下调；S2（2026-11-28）问答轮询收口 question-wait 接线 +17 → 3411' },
   'src/client/canvas/NodeInputCard.tsx#NodeInputCard': { lines: 1780, note: 'P1：6 类节点表单挤在一个组件' },
   // CV-384（2026-10-31）：手势 rAF 合并器接线 +52（applyPointerMove 应用体化 + 合并器/拖拽态/flush 接线），
   // 与文件棘轮同批显式登记；消化路径同上（三段拆分时外提）。批 2 手势期 cv-auto 抑制 +21（1368）。
@@ -329,7 +332,7 @@ export const FUNC_WHITELIST = {
   'src/client/project-store.ts#createProjectStore': { lines: 1016, note: 'P1：按域切 store 切片；会话18 错误卡关闭出口 +6' },
   // 订阅与积分（2026-11-02）：CS-BILL-001（G1 余额闸）+19（990 → 1009）。表不拆，本条只钉不涨。
   // 2026-11-06 会话 18（任务 17）：+CS-STORY-002 终态码条目（落地冻结），+17（1009 → 1026）。
-  'src/errors/catalog.ts#SPECS': { lines: 1268, note: '错误码表 —— 清单判定「一张表」不拆，本条只钉不涨；会话18 +CS-STORY-002（terminal）' },
+  'src/errors/catalog.ts#SPECS': { lines: 1283, note: '错误码表 —— 清单判定「一张表」不拆，本条只钉不涨；会话18 +CS-STORY-002（terminal）；S2（2026-11-28）+CS-USER-ABORT 用户打断档 15 行 → 1283' },
   // CV-384（2026-10-31）：dragging prop + 2D translate + contain-intrinsic-size +8，显式登记。
   'src/client/canvas/CanvasNode.tsx#CanvasNodeInner': { lines: 875, note: 'P1：节点态 / 预览 / 手势' },
   // CV-448 补登（2026-11-06）：棘轮 674 → 692 —— d2857e8299「设置页思考强度开关」+18 行

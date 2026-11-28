@@ -207,6 +207,21 @@ export function isStudioErrorCode(code: unknown): code is string {
 }
 
 /**
+ * 这个异常是否来自「中止信号」（用户打断 / 上层取消）。
+ *
+ * 两类来源都要认：① 显式 AbortError（工具内部 `signal.reason ?? new DOMException('aborted','AbortError')`）；
+ * ② 用户按停止后框架置 `signal.aborted`，但 reason 可能是任意对象（不是 Error，名字判不出来）。
+ *
+ * 消费方用它把打断归到 `CS-USER-ABORT`（「已按用户打断取消…不要重试」），而不是落
+ * `CS-UNC-000`「内部错误」——2026-11-27 超级月亮会话：意图卡被打断 6 分钟后，用户看到
+ * 的是「内部错误，请重试或联系开发」（S2，见 docs/plans/2026-11-28-超级月亮会话源码级优化方案.md）。
+ */
+export function isAbortCause(cause: unknown, signal?: { aborted?: boolean } | null): boolean {
+  if (signal !== undefined && signal !== null && signal.aborted === true) return true
+  return (cause as { name?: string } | null | undefined)?.name === 'AbortError'
+}
+
+/**
  * 这个码是否**必须让用户知情**（生产环境也要展示）。
  *
  * 与 `routeError` 第 1–2 步同源，供「已经拿到渲染好的文案、只需要露面结论」的

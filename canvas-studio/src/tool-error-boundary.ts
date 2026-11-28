@@ -26,7 +26,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecutionResult, ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { asCanvasError, isDevMode, routeError } from './error-system.js'
+import { asCanvasError, isAbortCause, isDevMode, makeCanvasError, routeError, CanvasStudioError } from './error-system.js'
 import { assertNoPlaceholderParams, withPlaceholderParamRule } from './param-guard.js'
 import { assertRequiredToolParams } from './tool-required-params.js'
 import { assertBillableBalance, isBillingTool } from './billing-gate.js'
@@ -128,6 +128,19 @@ export function appendClockLine(result: ToolExecutionSuccess, line: string): Too
  * `devMessage` 永远留在本进程日志里，绝不跨进程。
  */
 export function recordStudioToolFailure(cause: unknown, exec: unknown): unknown {
+  // S2（2026-11-28 超级月亮会话）：用户打断 ≠ 内部错误。裸 AbortError / signal.aborted
+  // 在此归类为 CS-USER-ABORT（「已按用户打断取消…不要重试」），不再落 CS-UNC-000 把
+  // 用户自己的打断报成故障、诱导模型重试一个刚被取消的操作（意图卡被打断 6 分钟后
+  // 报「内部错误，请重试或联系开发」走的就是这条误归类路径）。
+  if (isAbortCause(cause, abortSignalOf(exec))) {
+    const err = makeCanvasError('CS-USER-ABORT', {
+      detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+    }) as CanvasStudioError
+    if (typeof exec === 'object' && exec !== null) {
+      PENDING.set(exec, { code: err.code, devDetail: err.devMessage ?? err.message })
+    }
+    return err
+  }
   const err = asCanvasError(cause)
   const action = routeError(err, { devMode: isDevMode() })
   const devDetail = action.kind === 'surface'
@@ -137,6 +150,11 @@ export function recordStudioToolFailure(cause: unknown, exec: unknown): unknown 
     PENDING.set(exec, { code: err.code, devDetail })
   }
   return err
+}
+
+/** 取执行体的中止信号（打断归类用）；exec 形态不符合预期时返回 undefined（fail-open 走原归类）。 */
+function abortSignalOf(exec: unknown): { aborted?: boolean } | undefined {
+  return (exec as { signal?: { aborted?: boolean } } | null | undefined)?.signal
 }
 
 /**

@@ -147,7 +147,8 @@ import { scoreSlideshowRisk, SLIDESHOW_RISK_WARNING_THRESHOLD } from './remotion
 // CV-217：占位载荷守卫。模型有「先落占位节点、稍后回填」的坏习惯（实测两复现），
 // 而 write_script 每次调用都 append 新节点 ⇒ 占位卡永久留在画布上。
 import { STUB_PAYLOAD_RULE, stubPayloadMessage, stubTextReason } from './text-guard.js'
-import { throwError } from './error-system.js'
+import { throwError, isAbortCause } from './error-system.js'
+import { waitQuestionAnswer } from './question-wait.js'
 // B3：拆解回核 —— 拆解表边界 vs 参考视频真实切换点的机器比对（自评 verified 不算证据）。
 import { verifyTeardown, type TeardownSegment } from './teardown-verify.js'
 // 复刻提效批四：Q2/Q3 双闸（render_composition 的 timingSegments 入参解析 + 覆盖核对）
@@ -1865,10 +1866,10 @@ const IMAGE_RESOLUTION_PARAM_DESC =
   + '（i2v 无画幅参数，跟随首帧）。'
 
 /**
- * ask_user_choice 的等待上限（毫秒）：比最长视频超时更宽，到点按推荐项继续。
+ * ask_user_choice / confirm_intent_card 的等待上限、轮询与打断归类都搬进了
+ * `question-wait.ts`（S2，2026-11-28：两份轮询实现必分叉 + 超时不清卡 + 600s 过长）。
+ * `sleep` 仍留本文件：F-15 落库抖动重试要用。
  */
-const QUESTION_WAIT_MS = 600_000
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms) })
 }
@@ -3212,75 +3213,85 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const options = Array.isArray(a.options) ? a.options.map(String).filter((option) => option.length > 0) : []
         if (a.question.trim().length === 0) throwError('CS-USER-ERR', { message: 'question 不能为空' })
         if (options.length < 2) throwError('CS-USER-ERR', { message: 'options 至少需要两个候选项' })
-        const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const project = await registry.getProject(projectId)
-        const workflow = normalizeWorkflow(project?.workflow)
-        // CV-196：放手跑下**不问、不落挂起问题、不阻塞**。判定只在 studio-defaults
-        // 里有一份（`autoAnswerFor`），此处不内联 `if (mode === 'auto')` —— 同一规则
-        // 两份实现必分叉是本仓的成文规矩。
-        //
-        // 三件事必须同时成立，缺一件等于没做：① 不写 pendingQuestion（否则画布上会
-        // 弹出一张用户没打算答的卡片）；② 不进入下面的轮询（否则白等 10 分钟）；
-        // ③ 把规格明确回给模型（否则它下一轮再问一次）。
-        const autoAnswer = autoAnswerFor({
-          mode: workflow.mode,
-          question: a.question.trim(),
-          options,
-          defaults: resolveStudioDefaults({
-            // `?.()` 防御式调用：测试注入的 cfg mock 可能缺新字段，缺省按未配置处理
-            //（与 generate.ts 的 resolutionOf 同一写法）。
-            settings: {
-              ...(cfg?.defaultAspectRatio?.() === undefined ? {} : { defaultAspectRatio: cfg.defaultAspectRatio() }),
-              ...(cfg?.defaultImageResolution?.() === undefined ? {} : { defaultImageResolution: cfg.defaultImageResolution() }),
-              ...(cfg?.defaultVideoResolution?.() === undefined ? {} : { defaultVideoResolution: cfg.defaultVideoResolution() }),
-            },
-            ...(project?.plan === undefined ? {} : { plan: project.plan }),
-          }),
-        })
-        if (autoAnswer !== null) return { text: autoAnswer }
-        const pending = {
-          id: randomUUID(),
-          question: a.question.trim(),
-          options,
-          ...(a.allowFreeText === false ? { allowFreeText: false } : {}),
-          ...(a.multiSelect === true ? { multiSelect: true } : {}),
+        // 兜底文案（failText）：轮询内故障与前置调用故障共用同一句（S2，2026-11-28 ——
+        // 此前三个前置调用裸奔在 try 外，抛非打断错误会直穿边界把 turn 带崩）。
+        const failText = () => {
+          const recommended = recommendedOptionOf(options) ?? ''
+          return { text: `提问失败（内部错误），未能收到用户作答。已改用默认项继续：「${recommended}」，并在回复中说明该选择采用了默认假设。` }
         }
-        // F-15：落库抖动重试一次 —— 否则卡片没挂上，模型只能拿到一个 interrupted。
+        let projectIdOuter: string | undefined
         try {
-          await registry.setPendingQuestion(projectId, pending)
-        } catch (first) {
-          if (!isTransientFsError(first)) throw first
-          await sleep(120)
-          await registry.setPendingQuestion(projectId, pending)
-        }
-        try {
-          const deadline = Date.now() + QUESTION_WAIT_MS
-          while (Date.now() < deadline) {
-            if (exec.signal.aborted) throw exec.signal.reason ?? new DOMException('aborted', 'AbortError')
-            const current = normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion
-            if (current === null || current === undefined) {
-              return { text: '问题已被清除（用户跳过）。请采用推荐项继续，并在回复中说明该要素采用了默认假设。' }
-            }
-            if (current.id === pending.id && typeof current.answer === 'string') {
-              await registry.setPendingQuestion(projectId, null)
-              return { text: `用户的选择：${current.answer}` }
-            }
-            await sleep(1500)
+          const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+          projectIdOuter = projectId
+          const project = await registry.getProject(projectId)
+          const workflow = normalizeWorkflow(project?.workflow)
+          // CV-196：放手跑下**不问、不落挂起问题、不阻塞**。判定只在 studio-defaults
+          // 里有一份（`autoAnswerFor`），此处不内联 `if (mode === 'auto')` —— 同一规则
+          // 两份实现必分叉是本仓的成文规矩。
+          //
+          // 三件事必须同时成立，缺一件等于没做：① 不写 pendingQuestion（否则画布上会
+          // 弹出一张用户没打算答的卡片）；② 不进入下面的轮询（否则白等 3 分钟）；
+          // ③ 把规格明确回给模型（否则它下一轮再问一次）。
+          const autoAnswer = autoAnswerFor({
+            mode: workflow.mode,
+            question: a.question.trim(),
+            options,
+            defaults: resolveStudioDefaults({
+              // `?.()` 防御式调用：测试注入的 cfg mock 可能缺新字段，缺省按未配置处理
+              //（与 generate.ts 的 resolutionOf 同一写法）。
+              settings: {
+                ...(cfg?.defaultAspectRatio?.() === undefined ? {} : { defaultAspectRatio: cfg.defaultAspectRatio() }),
+                ...(cfg?.defaultImageResolution?.() === undefined ? {} : { defaultImageResolution: cfg.defaultImageResolution() }),
+                ...(cfg?.defaultVideoResolution?.() === undefined ? {} : { defaultVideoResolution: cfg.defaultVideoResolution() }),
+              },
+              ...(project?.plan === undefined ? {} : { plan: project.plan }),
+            }),
+          })
+          if (autoAnswer !== null) return { text: autoAnswer }
+          const pending = {
+            id: randomUUID(),
+            question: a.question.trim(),
+            options,
+            ...(a.allowFreeText === false ? { allowFreeText: false } : {}),
+            ...(a.multiSelect === true ? { multiSelect: true } : {}),
           }
-          return { text: `用户暂未回答（超过等待上限）。请采用推荐项继续：「${recommendedOptionOf(options) ?? ''}」，并在回复中说明这是默认假设。` }
+          // F-15：落库抖动重试一次 —— 否则卡片没挂上，模型只能拿到一个 interrupted。
+          try {
+            await registry.setPendingQuestion(projectId, pending)
+          } catch (first) {
+            if (!isTransientFsError(first)) throw first
+            await sleep(120)
+            await registry.setPendingQuestion(projectId, pending)
+          }
+          // 轮询 / 超时清卡 / 打断收口都在 question-wait.ts（唯一实现）。
+          const outcome = await waitQuestionAnswer({
+            readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
+            clearPending: () => registry.setPendingQuestion(projectId, null),
+            signal: exec.signal,
+          }, pending.id)
+          switch (outcome.kind) {
+            case 'answered':
+              return { text: `用户的选择：${outcome.answer}` }
+            case 'cleared':
+              return { text: '问题已被清除（用户跳过）。请采用推荐项继续，并在回复中说明该要素采用了默认假设。' }
+            case 'timeout':
+              return { text: `用户暂未回答（超过等待上限）。请采用推荐项继续：「${recommendedOptionOf(options) ?? ''}」，并在回复中说明这是默认假设。` }
+            case 'failed':
+              return failText()
+            case 'aborted':
+              // 用户主动打断 = 用户意图，照旧外抛（边界归类为 CS-USER-ABORT，不再报「内部错误」）。
+              throw outcome.cause
+          }
         } catch (cause) {
-          // 打断 / 出错都要把挂起的问题清掉，避免卡片残留。
-          await registry.setPendingQuestion(projectId, null).catch(() => {})
-          // 用户主动打断 = 用户意图，照旧外抛。
-          const causeName = (cause as { name?: string } | null)?.name ?? ''
-          if (exec.signal.aborted || causeName === 'AbortError') throw cause
+          // 打断 / 出错都要把挂起的问题清掉，避免卡片残留（轮询内已清过，这里兜前置段）。
+          if (projectIdOuter !== undefined) await registry.setPendingQuestion(projectIdOuter, null).catch(() => {})
+          if (isAbortCause(cause, exec.signal)) throw cause
           // 其它故障**不得**把 turn 带崩。
           // 事故（科普 0.1 验收 A8 收口）：工具报「操作未完成（内部错误）」⇒ 4 个方案全丢、
           // turn 静默结束 —— 用户拿到的是"需要你定方向"然后**没有下文**，整批验收卡死。
-          // 兜底口径同超时路径（2980 行）：把推荐项交回给模型，让它按默认假设继续走，
+          // 兜底口径同超时路径：把推荐项交回给模型，让它按默认假设继续走，
           // 决策不因一次工具故障卡死。
-          const recommended = recommendedOptionOf(options) ?? ''
-          return { text: `提问失败（内部错误），未能收到用户作答。已改用默认项继续：「${recommended}」，并在回复中说明该选择采用了默认假设。` }
+          return failText()
         }
       },
     }),
@@ -3345,49 +3356,59 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const question = (a.question ?? '').trim() || '请核对本次制作的意图与假设'
         const defaultAnswers = Object.fromEntries(fields.map(field => [field.key, field.value]))
         const defaultJson = JSON.stringify(defaultAnswers)
-        const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-        // 判定只在 studio-defaults 有一份；auto 下不落盘、不轮询、把默认值明确回给模型。
-        const autoText = autoIntentCardAnswerFor({ mode: workflow.mode, fields })
-        if (autoText !== null) return { text: autoText }
-        // 复用 pendingQuestion 落盘 / 轮询通道：答案仍走既有 answer 动作（JSON 字符串），
-        // 不为一张卡片新增契约字段、路由与 API。
-        const pending = {
-          id: randomUUID(),
-          question,
-          options: ['按卡片继续（推荐）', '全部改用默认值'],
-          fields,
-        }
-        try {
-          await registry.setPendingQuestion(projectId, pending)
-        } catch (first) {
-          if (!isTransientFsError(first)) throw first
-          await sleep(120)
-          await registry.setPendingQuestion(projectId, pending)
-        }
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
             + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，然后直接写故事板，不要重新规划。',
         })
+        // S2（2026-11-28）：resolveProjectId → getProject → auto 判定 → 落卡 → 轮询整段
+        // 包进同一个兜底——此前三个前置调用裸奔在 try 外，抛非打断错误会直穿边界；
+        // 打断照旧外抛（边界归类为 CS-USER-ABORT），其它故障一律按默认值继续。
+        let projectIdOuter: string | undefined
         try {
-          const deadline = Date.now() + QUESTION_WAIT_MS
-          while (Date.now() < deadline) {
-            if (exec.signal.aborted) throw exec.signal.reason ?? new DOMException('aborted', 'AbortError')
-            const current = normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion
-            if (current === null || current === undefined) return conclude(defaultJson, '意图卡已被清除，全部采用默认值')
-            if (current.id === pending.id && typeof current.answer === 'string') {
-              await registry.setPendingQuestion(projectId, null)
-              const answer = current.answer.trim()
-              return conclude(answer.startsWith('{') ? answer : defaultJson, '用户核对后的意图卡')
-            }
-            await sleep(1500)
+          const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+          projectIdOuter = projectId
+          const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
+          // 判定只在 studio-defaults 有一份；auto 下不落盘、不轮询、把默认值明确回给模型。
+          const autoText = autoIntentCardAnswerFor({ mode: workflow.mode, fields })
+          if (autoText !== null) return { text: autoText }
+          // 复用 pendingQuestion 落盘 / 轮询通道：答案仍走既有 answer 动作（JSON 字符串），
+          // 不为一张卡片新增契约字段、路由与 API。
+          const pending = {
+            id: randomUUID(),
+            question,
+            options: ['按卡片继续（推荐）', '全部改用默认值'],
+            fields,
           }
-          return conclude(defaultJson, '用户暂未核对（超过等待上限），意图卡全部采用默认值')
+          try {
+            await registry.setPendingQuestion(projectId, pending)
+          } catch (first) {
+            if (!isTransientFsError(first)) throw first
+            await sleep(120)
+            await registry.setPendingQuestion(projectId, pending)
+          }
+          // 轮询 / 超时清卡 / 打断收口都在 question-wait.ts（唯一实现）。
+          const outcome = await waitQuestionAnswer({
+            readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
+            clearPending: () => registry.setPendingQuestion(projectId, null),
+            signal: exec.signal,
+          }, pending.id)
+          switch (outcome.kind) {
+            case 'answered':
+              return conclude(outcome.answer.startsWith('{') ? outcome.answer : defaultJson, '用户核对后的意图卡')
+            case 'cleared':
+              return conclude(defaultJson, '意图卡已被清除，全部采用默认值')
+            case 'timeout':
+              return conclude(defaultJson, '用户暂未核对（超过等待上限），已按默认值继续')
+            case 'failed':
+              return conclude(defaultJson, '意图卡提交失败（内部错误），已按默认值继续')
+            case 'aborted':
+              throw outcome.cause
+          }
         } catch (cause) {
-          await registry.setPendingQuestion(projectId, null).catch(() => {})
-          const causeName = (cause as { name?: string } | null)?.name ?? ''
-          if (exec.signal.aborted || causeName === 'AbortError') throw cause
-          return conclude(defaultJson, '意图卡提交失败（内部错误），全部采用默认值')
+          // 打断 / 出错都要把挂起的卡清掉（waitQuestionAnswer 已清过一次，这里兜前置段）。
+          if (projectIdOuter !== undefined) await registry.setPendingQuestion(projectIdOuter, null).catch(() => {})
+          if (isAbortCause(cause, exec.signal)) throw cause
+          return conclude(defaultJson, '意图卡提交失败（内部错误），已按默认值继续')
         }
       },
     }),

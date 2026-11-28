@@ -35,6 +35,35 @@ export function flattenTracksDeep<T extends DeepTrack>(tracks: readonly T[]): T[
 }
 
 /**
+ * 深度展开 + **子轨帧基换算**（CV-484 自查修正，2026-11-28 第二轮 review）：
+ * 组子轨的 `startFrame` 是**组内相对帧**（Group.tsx 嵌套 `<Sequence from={child.startFrame}>`），
+ * 而帧语义聚合（ML-10 动效并集 / ML-16 逐秒采样 / 闪避窗 / slideshow 覆盖占比 /
+ * timeline 图表）全部按**绝对帧**消费 —— 直接喂 flattenTracksDeep 会把子轨算到错位的
+ * 帧段上（首版 CV-484 的真实 bug，被 fixture 里 group startFrame=0 掩盖）。
+ * 本函数把子轨帧平移到绝对帧：`child.startFrame += 容器绝对 startFrame`。
+ * durationInFrames 是**跨度**，两种基下相同，不平移。
+ * 非帧语义消费（类型统计 / src 归组 / hasCarry 的跨度判）继续用 flattenTracksDeep。
+ * offset=0（顶层清单）时不复制对象——与 flattenTracksDeep 同款零成本。
+ */
+export function flattenTracksAbsolute<T extends DeepTrack>(tracks: readonly T[], offset = 0): T[] {
+  const out: T[] = []
+  const visit = (list: readonly T[], base: number): void => {
+    for (const track of list) {
+      // startFrame 在具体轨型上是必填、在 DeepTrack 抽象上没有 ⇒ 走 unknown 双重收窄。
+      const raw = track as unknown as { startFrame?: unknown }
+      const start = typeof raw.startFrame === 'number' && Number.isFinite(raw.startFrame) ? raw.startFrame : 0
+      const shifted = base !== 0
+        ? ({ ...track, startFrame: start + base } as unknown as T)
+        : track
+      out.push(shifted)
+      if (isGroupWithChildren(track)) visit(track.children as T[], base + start)
+    }
+  }
+  visit(tracks, offset)
+  return out
+}
+
+/**
  * 深度映射（不增删轨）：对每条轨（含容器自身）应用 `map`；容器的 children 逐条映射，
  * 有变化才新建容器对象 —— **没有任何子轨变化时返回原数组/原对象**，老 manifest 逐字节不变。
  */

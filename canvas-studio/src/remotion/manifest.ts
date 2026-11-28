@@ -2823,7 +2823,9 @@ function validateSfxList(
 export function summarizeManifestAudio(manifest: CompositionManifest): ManifestAudioSummary {
   let mutedVideoTracks = 0
   let audibleSources = 0
-  // CV-484：容器里的 video / caption 也出声——只扫顶层会把组内视频的片报成「无声」。
+  // CV-484：容器里的 video 也出声——只扫顶层会把组内视频的片报成「无声」。
+  // caption 不在子轨白名单（GROUP_CHILD_TYPES 不收）⇒ caption 分支现状为死代码，
+  // 保留以防白名单将来扩入（计数口径已就位）。
   for (const track of flattenTracksDeep(manifest.tracks)) {
     if (track.type === 'video') {
       if (track.muted === true) mutedVideoTracks += 1

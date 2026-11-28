@@ -173,6 +173,29 @@ test('readProgressSections：真实未决项原样读回（归一不误伤）', 
   assert.deepEqual(readProgressSections(md), { openIssues: '- 探针额度用尽；S5 仍有溢出' })
 })
 
+test('S1 遗留污染：修复前写进 anchor-state 的占位符经 previous 不再代代相传（writeRenderAnchor 链）', () => {
+  const dir = freshDir()
+  try {
+    // 模拟老项目：anchor-state.json 里 openIssues 已是占位符（修复前写入的脏数据）
+    const statePath = join(dir, 'build', 'anchor-state.json')
+    mkdirSync(join(dir, 'build'), { recursive: true })
+    writeFileSync(statePath, JSON.stringify({
+      versions: [{ version: 1, at: 1, quality: 'standard', durationSec: 10, trackCount: 1, segments: [], sampledFrames: [] }],
+      openIssues: '- （无记录）',
+      nextAction: '- （尚未填写：写完本轮就该在这里留一条，下一轮只做这一条）',
+    }, null, 2), 'utf8')
+    const written = writeRenderAnchor({ projectDir: dir, manifest: { id: 'm', meta: { fps: 30, durationInFrames: 30 }, tracks: [] }, quality: 'standard', durationSec: 1, trackCount: 1 })
+    void written
+    const state = readAnchorState(dir)
+    assert.equal(state.openIssues, undefined, '老状态里的占位符必须被洗掉——否则重交付照样假绿')
+    assert.equal(state.nextAction, undefined)
+    const progress = readFileSync(join(dir, 'build', 'PROGRESS.md'), 'utf8')
+    assert.deepEqual(readProgressSections(progress), {}, 'PROGRESS 回读同样归一')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('renderProgressMarkdown → readProgressSections 端到端：空状态写占位、读回为空', () => {
   const md = renderProgressMarkdown({ versions: [] }, 1795783624724)
   assert.match(md, /- （无记录）/)

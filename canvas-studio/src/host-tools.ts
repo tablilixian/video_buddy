@@ -4322,7 +4322,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // spot-check 同理：它验证的是目标帧画面，体检说的是全片编排。
         const lintIssues = probe || spot ? [] : lintMotion(renderManifest)
         // S7：同一批 ML 编号连续命中 ≥5 轮 ⇒ 升级（要么处置，要么进未决项）。只提示不阻断。
-        const lintEscalation = lintEscalationNote(sessionKeyOf(exec), lintIssues)
+        // P2-5：probe/spot **不调用**（跳过计数而非清零）——探针是调试密集期最高频动作，
+        // 若按「空 issues = 全绿」清零，「连续 5 轮」永远到不了。
+        const lintEscalation = probe || spot ? undefined : lintEscalationNote(sessionKeyOf(exec), lintIssues)
         // B-3（CV-439）：折叠只留计数 ⇒ 完整清单落盘，前 N 条原文 + 路径进渲染报告
         //（会话 15：13 条 report.lint[] 躺在结构化字段里没人读）。落盘失败不阻断渲染。
         const lintPath = lintIssues.length > 0

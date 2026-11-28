@@ -26,7 +26,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolExecutionResult, ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { asCanvasError, isAbortCause, isDevMode, makeCanvasError, routeError, CanvasStudioError } from './error-system.js'
+import { asCanvasError, isAbortCause, isDevMode, isStudioErrorCode, makeCanvasError, routeError, CanvasStudioError } from './error-system.js'
 import { assertNoPlaceholderParams, withPlaceholderParamRule } from './param-guard.js'
 import { assertRequiredToolParams } from './tool-required-params.js'
 import { assertBillableBalance, isBillingTool } from './billing-gate.js'
@@ -132,7 +132,10 @@ export function recordStudioToolFailure(cause: unknown, exec: unknown): unknown 
   // 在此归类为 CS-USER-ABORT（「已按用户打断取消…不要重试」），不再落 CS-UNC-000 把
   // 用户自己的打断报成故障、诱导模型重试一个刚被取消的操作（意图卡被打断 6 分钟后
   // 报「内部错误，请重试或联系开发」走的就是这条误归类路径）。
-  if (isAbortCause(cause, abortSignalOf(exec))) {
+  // P2-3（2026-11-28 第二轮 review）：**已分类错误豁免**——signal.aborted 窗口内
+  // 浮出的 CanvasStudioError（CS-BILL-001 / CS-PARAM-001…）是真实裁决，不能被改写成
+  // 「这不是故障，不要重试」；真 bug 也不该被吞成「已取消」。豁免后走原归类路径。
+  if (!isCanvasStudioErrorLike(cause) && isAbortCause(cause, abortSignalOf(exec))) {
     const err = makeCanvasError('CS-USER-ABORT', {
       detail: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
     }) as CanvasStudioError
@@ -155,6 +158,12 @@ export function recordStudioToolFailure(cause: unknown, exec: unknown): unknown 
 /** 取执行体的中止信号（打断归类用）；exec 形态不符合预期时返回 undefined（fail-open 走原归类）。 */
 function abortSignalOf(exec: unknown): { aborted?: boolean } | undefined {
   return (exec as { signal?: { aborted?: boolean } } | null | undefined)?.signal
+}
+
+/** 已分类错误判定：CanvasStudioError 实例或带本系统错误码的对象（打断归类豁免它们）。 */
+function isCanvasStudioErrorLike(cause: unknown): boolean {
+  return cause instanceof CanvasStudioError
+    || isStudioErrorCode((cause as { code?: unknown } | null | undefined)?.code)
 }
 
 /**

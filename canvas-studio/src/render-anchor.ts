@@ -209,6 +209,19 @@ export const NO_NEXT_ACTION_PLACEHOLDER = '（尚未填写：写完本轮就该�
 export const NO_OPEN_ISSUES_PLACEHOLDER = '（无记录）'
 
 /**
+ * 占位符归一的唯一判定（S1）：空串 / 占位行（带或不带「- 」前缀）⇒ undefined。
+ * 消费方有两处——readProgressSections（读 PROGRESS）与 writeRenderAnchor（读
+ * previous 状态）。后者不归一的话，**修复前写进 anchor-state.json 的占位符会经
+ * previous 代代相传**（kept=undefined ⇒ 保留 previous ⇒ 占位符永远洗不掉，
+ * 老项目重交付照样假绿——自查 2026-11-28 发现）。
+ */
+export function stripProgressPlaceholder(body: string | undefined, placeholder: string | undefined): string | undefined {
+  if (body === undefined || body === '') return undefined
+  if (placeholder !== undefined && (body === `- ${placeholder}` || body === placeholder)) return undefined
+  return body
+}
+
+/**
  * 从已有 PROGRESS.md 里取回模型手写的两段。
  *
  * 宿主每次渲染都整篇重写这个文件；不先取回就等于**把模型的计划抹掉**，
@@ -223,10 +236,7 @@ export function readProgressSections(markdown: string): { nextAction?: string; o
   const grab = (heading: string, placeholder?: string): string | undefined => {
     const re = new RegExp(`^## ${heading}\\s*\\n([\\s\\S]*?)(?=\\n## |$)`, 'm')
     const hit = re.exec(markdown)
-    const body = hit?.[1]?.trim()
-    const isEmpty = body === undefined || body === ''
-      || (placeholder !== undefined && (body === `- ${placeholder}` || body === placeholder))
-    return isEmpty ? undefined : body
+    return stripProgressPlaceholder(hit?.[1]?.trim(), placeholder)
   }
   return {
     ...(grab('下一步唯一动作', NO_NEXT_ACTION_PLACEHOLDER) === undefined
@@ -310,8 +320,10 @@ export function writeRenderAnchor(input: AnchorWriteInput): AnchorWriteResult {
   const statePath = join(buildDir, STATE_FILE)
   const previous = readAnchorState(input.projectDir)
   const progressPath = join(buildDir, PROGRESS_FILE)
-  let nextAction = previous.nextAction
-  let openIssues = previous.openIssues
+  // S1：previous 里历史写入的占位符先归一（否则老项目假绿洗不掉——见
+  // stripProgressPlaceholder 的 JSDoc），PROGRESS 里模型新写的段落覆盖之。
+  let nextAction = stripProgressPlaceholder(previous.nextAction, NO_NEXT_ACTION_PLACEHOLDER)
+  let openIssues = stripProgressPlaceholder(previous.openIssues, NO_OPEN_ISSUES_PLACEHOLDER)
   if (existsSync(progressPath)) {
     const kept = readProgressSections(readFileSync(progressPath, 'utf8'))
     if (kept.nextAction !== undefined) nextAction = kept.nextAction

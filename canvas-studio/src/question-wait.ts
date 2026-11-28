@@ -66,14 +66,20 @@ export async function waitQuestionAnswer(io: QuestionWaitIo, pendingId: string):
       const current = await io.readPending()
       if (current === null || current === undefined) return { kind: 'cleared' }
       if (current.id === pendingId && typeof current.answer === 'string') {
-        await io.clearPending()
+        // P2-4：答案已在内存，清卡失败可吞（与超时/catch 出口同口径）——
+        // 清卡抛错会把已拿到的答案转成 failed，宿主改用默认项 = 答案丢失。
+        await io.clearPending().catch(() => {})
         return { kind: 'answered', answer: (current.answer as string).trim() }
       }
       await sleep(QUESTION_POLL_INTERVAL_MS)
     }
     // 超时也清卡（与 catch 出口同口径）——这是本次修的既有泄漏：卡残留在画布上，
-    // 用户晚到的作答永远没人消费。
-    await io.clearPending().catch(() => {})
+    // 用户晚到的作答永远没人消费。P2-4：先比对 id——挂起的若已被顶替成另一张卡
+    //（并发双问 / 用户跳过后换卡），不清别人的卡。
+    const current = await io.readPending()
+    if (current !== null && current !== undefined && current.id === pendingId) {
+      await io.clearPending().catch(() => {})
+    }
     return { kind: 'timeout' }
   } catch (cause) {
     await io.clearPending().catch(() => {})

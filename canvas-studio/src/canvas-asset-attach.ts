@@ -325,19 +325,24 @@ export async function attachCanvasAsset(
       ? { isReference: true, referenceRole: kind === 'image' ? 'image' as const : 'source' as const }
       : {}),
   }
-  // S3：绑了分镜卡 ⇒ 与生成工具同款归组（attachShotGroup 纯函数 + 整体写盘，
-  // 替代 appendCanvasNode 单节点追加）；无分镜卡保持旧行为。
-  const shotCard = shotCardIds.length > 0
-    ? existing.nodes.find(candidate => candidate.id === shotCardIds[0])
-    : undefined
-  if (shotCard !== undefined) {
-    await registry.writeCanvas(projectId, attachShotGroup(existing.nodes, shotCard, node))
+  // S3：绑了分镜卡 ⇒ 与生成工具同款归组（attachShotGroup 纯函数）。
+  // P1-2（2026-11-28 第二轮 review）：读-改-写必须整体入队（AR-01）——首版把
+  // readCanvas 留在队列外只把 writeCanvas 入队，并发的客户端拖动保存会被陈旧快照
+  // 覆盖。mutateCanvasNodes 在队列内重读最新节点表再归并；分镜卡并发被删 ⇒ 回落
+  // 纯追加（节点不丢，绑定落空由回执的「未绑」口径兜底）。
+  if (shotCardIds.length > 0) {
+    await registry.mutateCanvasNodes(projectId, (nodes) => {
+      const card = nodes.find(candidate => candidate.id === shotCardIds[0])
+      return card === undefined ? [...nodes, node] : attachShotGroup(nodes, card, node)
+    })
   } else {
     await registry.appendCanvasNode(projectId, node)
   }
 
-  const shotNo = shotCard === undefined ? undefined : (/分镜\s*(\d+)/u.exec(shotCard.title ?? '')?.[1] !== undefined
-    ? Number(/分镜\s*(\d+)/u.exec(shotCard.title ?? '')?.[1])
+  // shotNo 用队列外的 best-effort 快照（回执提示用；绑定真值以 mutateCanvasNodes 内为准）。
+  const shotCardForReceipt = existing.nodes.find(candidate => candidate.id === shotCardIds[0])
+  const shotNo = shotCardForReceipt === undefined ? undefined : (/分镜\s*(\d+)/u.exec(shotCardForReceipt.title ?? '')?.[1] !== undefined
+    ? Number(/分镜\s*(\d+)/u.exec(shotCardForReceipt.title ?? '')?.[1])
     : undefined)
   return {
     nodeId: node.id,

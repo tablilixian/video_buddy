@@ -26,18 +26,22 @@ import { summarizeManifestAudio } from '../lib/remotion/manifest.js'
 import { chartDataFromTimeline } from '../lib/remotion/chart-data.js'
 import '../lib/errors/catalog.js'
 
-const META = { title: 'group-scan', width: 1280, height: 720, fps: 30, durationInFrames: 900 }
+const META = { title: 'group-scan', width: 1280, height: 720, fps: 30, durationInFrames: 1200 }
 
 /** 三段视频（30s 片够 3 镜头阈值）+ 顶部转场，按 inner=true 塞进 group / false 平铺。 */
 function videoManifest(inner) {
+  // 相对帧（组内口径）：0/250/600 起；绝对帧 = 组基 300 + 相对 = 300/550/850。
   const videos = [[0, 250], [250, 350], [600, 300]].map(([start, dur], i) => ({
     id: `v${String(i + 1)}`, type: 'video', src: '/canvas-studio/assets/p1/clip.mp4', startFrame: start, durationInFrames: dur,
   }))
   const subtitle = { id: 'sub', type: 'textCard', variant: 'subtitle', text: '字幕', box: { x: 30, y: 80, w: 40, h: 8 }, startFrame: 0, durationInFrames: 300 }
   const transition = { id: 'tr', type: 'transition', effect: 'wipeLeft', fromTrackId: 'v1', toTrackId: 'v2', startFrame: 300, durationInFrames: 14 }
+  // P1-1（第二轮 review）：group startFrame 故意非 0（首版 fixture 用 0，相对==绝对
+  // 恰好掩盖了「子轨帧基没有换算成绝对帧」的真 bug）。子轨相对帧 + 容器 300 ⇒
+  // 绝对帧 = 300 / 550 / 850，dur 250/350/300 ⇒ 覆盖 300..1200，meta 需 1200 帧。
   const tracks = inner
     ? [{
-        id: 'grp1', type: 'group', box: { x: 20, y: 20, w: 60, h: 60 }, startFrame: 0, durationInFrames: 900,
+        id: 'grp1', type: 'group', box: { x: 20, y: 20, w: 60, h: 60 }, startFrame: 300, durationInFrames: 900,
         children: [...videos, subtitle],
       }, transition]
     : [...videos, subtitle, transition]
@@ -58,10 +62,10 @@ test('① hasNativeAudio：容器内 video ⇒ 深遍历判真（BGM 取低档 0
   )
 })
 
-test('② duckWindowsFromSubtitles：容器内字幕 ⇒ 产出闪避窗（旧实现空窗 = BGM 不闪避）', () => {
+test('② duckWindowsFromSubtitles：容器内字幕 ⇒ 闪避窗换算到**绝对帧**（组基 300 + 相对 0）', () => {
   const windows = duckWindowsFromSubtitles(videoManifest(true))
   assert.equal(windows.length, 1, '容器内字幕必须进闪避窗')
-  assert.equal(windows[0]?.startFrame, 0)
+  assert.equal(windows[0]?.startFrame, 300, 'P1-1：子轨相对帧必须加容器偏移——不换算闪避窗会落在错位帧段（听感错误）')
 })
 
 test('③ summarizeManifestAudio：容器内 video 计入出声源（渲染报告不再说「无声」）', () => {
@@ -83,8 +87,8 @@ test('⑤ lintMotion：容器内视频 ⇒ 不报 ML-10「画面在动 0%」', (
   assert.equal(issues.includes('ML-10'), false, `900 帧视频在播，不许报「画面在动 0%」：${issues.join('/')}`)
 })
 
-test('⑥ chartDataFromTimeline：容器内 video 喂得进 timeline 图表', () => {
-  const data = chartDataFromTimeline(videoManifest(true), { type: 'chart', variant: 'line', source: 'timeline', startFrame: 0, durationInFrames: 900 })
+test('⑥ chartDataFromTimeline：容器内 video 喂得进 timeline 图表且按**绝对帧**排序', () => {
+  const data = chartDataFromTimeline(videoManifest(true), { type: 'chart', variant: 'line', source: 'timeline', startFrame: 0, durationInFrames: 1200 })
   assert.ok(data !== null, '容器内视频不许让 timeline 图表空手而归')
   assert.ok((data?.values ?? []).length >= 1)
 })

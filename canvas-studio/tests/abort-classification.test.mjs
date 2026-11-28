@@ -13,6 +13,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isAbortCause } from '../lib/error-system.js'
 import { recordStudioToolFailure } from '../lib/tool-error-boundary.js'
+import { makeCanvasError } from '../lib/error-system.js'
+import '../lib/errors/catalog.js'
 
 test('打断归类：AbortError + signal.aborted ⇒ CS-USER-ABORT，文案含「不要重试」', () => {
   const err = recordStudioToolFailure(new DOMException('aborted', 'AbortError'), { signal: { aborted: true } })
@@ -32,6 +34,20 @@ test('打断归类：signal.aborted 而 cause 是任意对象（框架 reason �
 test('打断归类：cause 是 AbortError 但 exec 无 signal 形态 ⇒ 仍命中（名字兜底）', () => {
   const err = recordStudioToolFailure(new DOMException('aborted', 'AbortError'), {})
   assert.equal(err.code, 'CS-USER-ABORT')
+})
+
+test('P2-3：signal.aborted 窗口内的**已分类**错误不被改写（CS-BILL-001 是真实裁决）', () => {
+  const err = recordStudioToolFailure(
+    makeCanvasError('CS-BILL-001', { balance: '0', frozen: '0', currency: 'CNY' }),
+    { signal: { aborted: true } },
+  )
+  assert.equal(err.code, 'CS-BILL-001', '打断瞬间的真实裁决不许被标成「已取消」')
+  assert.notEqual(err.code, 'CS-USER-ABORT')
+})
+
+test('P2-3b：signal.aborted 窗口内的**未分类真 bug** 仍标已取消（有意取舍，方向保守）', () => {
+  const err = recordStudioToolFailure(new TypeError('boom'), { signal: { aborted: true } })
+  assert.equal(err.code, 'CS-USER-ABORT', '打断后浮出的裸异常按打断收口（比「内部错误」诚实；真堆栈在 devDetail）')
 })
 
 test('回归：非打断错误仍落 CS-UNC-000（兜底行为不变）', () => {

@@ -5,7 +5,7 @@
  * 产物 score ≥ 60 → 给用户可见 warning（并入 `ComposeToolResult.warnings`），**不阻断**渲染。
  */
 
-import { flattenTracksDeep } from './group-children.js'
+import { flattenTracksAbsolute } from './group-children.js'
 import { hasVoiceOverAudio, type CompositionManifest, type CompositionTrack } from './manifest.js'
 import { trackMotionFeatures } from './motion-features.js'
 
@@ -109,7 +109,8 @@ export function scoreSlideshowRisk(manifest: CompositionManifest): SlideshowRisk
 
   // CV-484：统计面深遍历——容器内的内容轨此前不可见（slideshow 误判、video 轨 0 条）。
   // 子轨白名单不含 transition，深浅两版对 transition 统计等价。
-  const flatTracks = flattenTracksDeep(manifest.tracks)
+  // 自查修正（CV-484 第二轮）：rangeOf/coveredFrames 消费绝对帧窗口 ⇒ 绝对帧基。
+  const flatTracks = flattenTracksAbsolute(manifest.tracks)
   const imageTracks = flatTracks.filter((t) => t.type === 'image')
   const videoTracks = flatTracks.filter((t) => t.type === 'video')
   const textTracks = flatTracks.filter((t) => t.type === 'textCard')
@@ -186,7 +187,8 @@ export function scoreSlideshowRisk(manifest: CompositionManifest): SlideshowRisk
   // （2026-10-16 取证）。
   // #11：是否「全程静态」用与渲染报告 / ML-10 同一份动效特征判断，
   // 不再出现「报告说 35 轨在动、静态提示却说全程静态」的自相矛盾。
-  const hasMotion = manifest.tracks.some((track) => trackMotionFeatures(track).animated)
+  // CV-484 同口径：容器子轨的动效也算（否则组内全在动、提示却说「全程静态」）。
+  const hasMotion = flattenTracksAbsolute(manifest.tracks).some((track) => trackMotionFeatures(track).animated)
   const staticPhrase = hasMotion ? '静态占比偏高（已有动效轨，并非全程静止）' : '画面全程静态'
   const warning = kind === 'card-based'
     ? `成片为图文卡片型（全片无视频片段；命中：${hits}）。这条路线是合法的，但${staticPhrase}：`

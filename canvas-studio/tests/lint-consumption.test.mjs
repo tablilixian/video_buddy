@@ -62,7 +62,7 @@ test('S7 ②：同一签名连续命中 ≥5 轮 ⇒ 升级；修了一条（签
   assert.equal(lintEscalationStateOf(key)?.count, 1, '签名变化必须重置计数（修一条就该得到正反馈）')
 })
 
-test('S7 ②b：全绿清零；无会话键不记态；pure 版行为一致', () => {
+test('S7 ②b：真全绿清零；无会话键不记态；pure 版行为一致（文案单一实现）', () => {
   resetLintEscalationForTests()
   const key = 'sess-s7b'
   const batch = [ML('ML-17')]
@@ -73,4 +73,15 @@ test('S7 ②b：全绿清零；无会话键不记态；pure 版行为一致', ()
   assert.equal(lintEscalationNotePure(LINT_ESCALATE_AFTER - 2, 'ML-17', [ML('ML-17')]), undefined, '第 4 轮不升级')
   assert.match(lintEscalationNotePure(LINT_ESCALATE_AFTER - 1, 'ML-17', [ML('ML-17')]) ?? '', /第 5 次/, '第 5 轮升级')
   assert.equal(lintEscalationNotePure(9, 'ML-17', []), undefined)
+})
+
+test('P2-5：probe/spot 由调用方跳过（不调用 = 不清零）——调用方接线口径', () => {
+  resetLintEscalationForTests()
+  const key = 'sess-probe'
+  const batch = [ML('ML-17')]
+  for (let round = 1; round < LINT_ESCALATE_AFTER; round += 1) lintEscalationNote(key, batch)
+  // 模拟 probe/spot：host-tools 不调用本函数（不是传 []）——计数保持
+  assert.equal(lintEscalationStateOf(key)?.count, LINT_ESCALATE_AFTER - 1)
+  const escalated = lintEscalationNote(key, batch)
+  assert.match(escalated ?? '', /第 5 次/, '探针打断后计数必须延续（首版被 probe 清零 ⇒ 永远升不了级）')
 })

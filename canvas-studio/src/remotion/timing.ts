@@ -19,7 +19,7 @@ import type {
   TrackFx,
   VisualState,
 } from './manifest.js'
-import { flattenTracksDeep, mapTracksDeep } from './group-children.js'
+import { flattenTracksAbsolute, mapTracksDeep } from './group-children.js'
 
 /** 轨道在给定绝对帧下的局部帧（`frame - startFrame`，可为负 / 超界）。 */
 export function trackLocalFrame(track: Pick<BaseTrack, 'startFrame'>, frame: number): number {
@@ -1451,7 +1451,9 @@ export interface AudioDuckWindow {
 export function duckWindowsFromSubtitles(manifest: CompositionManifest): AudioDuckWindow[] {
   const windows: AudioDuckWindow[] = []
   // CV-484：容器里的字幕轨也要进闪避窗——否则组内字幕的片子 BGM 全程不闪避。
-  for (const track of flattenTracksDeep(manifest.tracks)) {
+  // 自查修正（CV-484 第二轮）：子轨 startFrame 是组内相对帧，闪避窗按绝对帧消费
+  // ⇒ 必须用 flattenTracksAbsolute 换算帧基（首版直接深遍历会放到错位帧段上）。
+  for (const track of flattenTracksAbsolute(manifest.tracks)) {
     if (track.type !== 'textCard' || track.variant !== 'subtitle') continue
     if (track.durationInFrames <= 0) continue
     windows.push({ startFrame: track.startFrame, durationInFrames: track.durationInFrames })

@@ -40,28 +40,33 @@ export function lintEscalationStateOf(sessionKey: string | undefined): { signatu
 }
 
 /**
- * 本轮体检后的升级文案（undefined = 不升级）。`issues` 为空（全绿 / probe/spot）
- * ⇒ 清空该会话的计数并返回 undefined。
+ * 本轮体检后的升级文案（undefined = 不升级）。`issues` 为空（真全绿）⇒ 清空计数。
+ * **probe/spot 由调用方跳过**（host-tools 不传 []，是**不调用**本函数）——P2-5：
+ * 探针是调试密集期的最高频动作，若把空 issues 当「全绿」清零，「连续 5 轮」在最
+ * 有用的场景永远到不了。
  */
 export function lintEscalationNote(sessionKey: string | undefined, issues: readonly { code: string }[]): string | undefined {
-  if (sessionKey === undefined || issues.length === 0) {
-    if (sessionKey !== undefined) states.delete(sessionKey)
+  if (sessionKey === undefined) return undefined
+  if (issues.length === 0) {
+    states.delete(sessionKey)
     return undefined
   }
   const signature = [...new Set(issues.map((issue) => issue.code))].sort().join('/')
   const state = states.get(sessionKey)
   const count = state !== undefined && state.signature === signature ? state.count + 1 : 1
   states.set(sessionKey, { signature, count })
-  if (count < LINT_ESCALATE_AFTER) return undefined
-  return `⚠️ [编排体检] 本会话第 ${String(count)} 次命中同一批 ML 条目（${signature}）——体检不是装饰：要么处置这些条目，`
-    + '要么把「为什么不修」写进 PROGRESS「已知未决」随片交付；原样再渲不会产生新信息'
+  return escalationText(count, signature)
 }
 
-/** 纯函数版（可单测，不落进程态）：给定历史轮数与签名，算升级文案。 */
+/** 纯函数版（可单测，不落进程态）：给定历史轮数与签名，算升级文案。文案与上方单一实现。 */
 export function lintEscalationNotePure(previousCount: number, previousSignature: string | undefined, issues: readonly { code: string }[]): string | undefined {
   if (issues.length === 0) return undefined
   const signature = [...new Set(issues.map((issue) => issue.code))].sort().join('/')
   const count = previousSignature === signature ? previousCount + 1 : 1
+  return escalationText(count, signature)
+}
+
+function escalationText(count: number, signature: string): string | undefined {
   if (count < LINT_ESCALATE_AFTER) return undefined
   return `⚠️ [编排体检] 本会话第 ${String(count)} 次命中同一批 ML 条目（${signature}）——体检不是装饰：要么处置这些条目，`
     + '要么把「为什么不修」写进 PROGRESS「已知未决」随片交付；原样再渲不会产生新信息'

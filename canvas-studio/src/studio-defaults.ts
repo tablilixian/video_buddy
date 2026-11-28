@@ -5,7 +5,7 @@
  *
  * 放手跑的语义是「用户已授权一路跑完」（见 `approval-gate.ts` 的「谁不受限」）。
  * 审批门禁那一半早已落地，但 `ask_user_choice` 过去**完全不看 `workflow.mode`**：
- * auto 下照样落一张点选卡片、然后阻塞到 `QUESTION_WAIT_MS`（10 分钟）才返回
+ * auto 下照样落一张点选卡片、然后阻塞到 `QUESTION_WAIT_MS`（初版 10 分钟；S2 起收敛 question-wait，180 秒）才返回
  * 「请采用推荐项继续」。一轮流程里澄清问题 3~5 个 ⇒ 半小时到一小时空转。
  *
  * skill 层（`references/clarification.md`）写了「放手跑跳过提问」，但那是**提示词层的

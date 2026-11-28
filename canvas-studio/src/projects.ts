@@ -595,6 +595,21 @@ export class ProjectRegistry {
    * @param projectId - target project id.
    * @param node - the node to append (id must be unique within the project).
    */
+  /**
+   * S3（2026-11-28 第二轮 review，P1-2）：画布节点的**队列原子 mutation**。
+   * attach_canvas_asset 的 shotRefs 路径需要「读画布 → 组归并 → 写回」三步整体入队——
+   * 首版把 readCanvas 留在队列外、只把 writeCanvas 入队，并发的客户端拖动保存
+   * 会被陈旧快照覆盖（C-10「agent 活动期加图，一刷新就没了」同款通道）。
+   * 与 appendCanvasNode / upsertAsset 同一 AR-01 模板（sharedWriteQueue 单飞 + writeCanvasLocked）。
+   * @param mutate 在队列内对**最新**节点表做纯变换（不许在闭包外再读盘）。
+   */
+  async mutateCanvasNodes(projectId: string, mutate: (nodes: StudioCanvasNode[]) => StudioCanvasNode[]): Promise<void> {
+    return sharedWriteQueue.run(this.canvasFile(projectId), async () => {
+      const existing = await this.readCanvas(projectId)
+      await this.writeCanvasLocked(projectId, mutate(existing.nodes))
+    })
+  }
+
   async appendCanvasNode(projectId: string, node: StudioCanvasNode): Promise<void> {
     // CR-006：只读一次盘，直接构造完整快照——不经 writeCanvas 之外的第二次读。
     // C-10 复核（2026-10-02）：此前末尾直接 writeCanvasDocument 整档写回，读与写

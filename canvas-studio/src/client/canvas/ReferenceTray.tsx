@@ -12,7 +12,9 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 /** 素材四分区（REQ-037/CV-406）：固定顺序，空分区不渲染。
- * 「文本类」的判定以 contracts/canvas.ts 的 isTextKindNode 为唯一实现（CV-489）。 */
+ * 注意：托盘四分区按**素材类型**（image/video/audio/text 精确匹配）划分，与
+ * LayerPanel 的「文本 / 便签」筛选（isTextKindNode，含 sticky/prompt）是两个口径——
+ * 后者是**类型筛选**（CV-489），前者是**素材分区**。别把两份清单强行合一。 */
 const KIND_SECTIONS: ReadonlyArray<{ kind: StudioCanvasNode['kind']; label: string }> = [
   { kind: 'image', label: '图片' },
   { kind: 'video', label: '视频' },

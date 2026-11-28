@@ -14,7 +14,7 @@
  */
 
 import type { CompositionManifest, CompositionTrack, TextCardTrack } from './manifest.js'
-import { flattenTracksDeep } from './group-children.js'
+import { flattenTracksAbsolute, flattenTracksDeep } from './group-children.js'
 import { MIN_VISIBLE_OVERLAP_FRAMES } from './normalize-timing.js'
 import { motionIntervalsFor, trackMotionFeatures } from './motion-features.js'
 
@@ -211,7 +211,8 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
     if (track.type === 'textCard' && (track as { variant?: string }).variant === 'subtitle') return true
     return false
   }
-  const contentTracks = flattenTracksDeep(manifest.tracks).filter((track) => !isNonContent(track))
+  // ML-16 逐秒采样同样按绝对帧消费 ⇒ 绝对帧基（自查修正）。
+  const contentTracks = flattenTracksAbsolute(manifest.tracks).filter((track) => !isNonContent(track))
 
   if (lintSeconds >= ML16_MIN_SECONDS && contentTracks.length > 0) {
     // 逐秒采样（不是逐帧）：lint 在每次校验时都跑，1500 帧 × 60 轨逐帧算是 9 万次比较；
@@ -513,7 +514,9 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
   // CV-484：ML-10 是 manifest 级聚合——容器内的视频子轨也在「画面在动」。
   // 逐轨规则仍用顶层 `tracks`（见上方说明）。
   const motionIntervals: Array<{ start: number; end: number }> = []
-  for (const track of flattenTracksDeep(manifest.tracks)) {
+  // 自查修正（CV-484 第二轮）：motionIntervalsFor 按绝对帧消费，子轨 startFrame 是
+  // 组内相对帧 ⇒ 用 flattenTracksAbsolute 换算帧基。
+  for (const track of flattenTracksAbsolute(manifest.tracks)) {
     if (track.type === 'transition') continue
     for (const iv of motionIntervalsFor(track)) motionIntervals.push(iv)
   }

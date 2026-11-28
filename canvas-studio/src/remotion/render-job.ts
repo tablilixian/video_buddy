@@ -1032,7 +1032,12 @@ export async function runRenderJob(options: RunRenderJobOptions): Promise<Render
         // CV-447（P0-B）：再加已渲帧数估算 —— 「进度 55%」对模型是抽象百分比，
         // 「已渲约 742/1350 帧」才能对上 spotFrames/时长语义；顺带说明同参重试
         // 是合法动作（帧缓存跨次累积），与反重复 guard 的豁免配置（CV-447）配套。
-        const totalFrames = spotFrames.length > 0 ? spotFrames.length : manifest.meta.durationInFrames
+        // CV-485：超时诊断与预算同一把尺——段渲染按帧窗跨度算，不再写整片帧数。
+        const totalFrames = plannedFrameCount({
+          durationInFrames: manifest.meta.durationInFrames,
+          ...(spotFrames.length > 0 ? { spotFrames } : {}),
+          ...(options.frameRange !== undefined ? { frameRange: options.frameRange } : {}),
+        })
         const renderedFrames = Math.max(0, Math.round(diag.maxProgress * totalFrames))
         // CV-449：实测每帧成本进文案。真机里模型拿不到这个数，只能去 `uptime` 猜负载，
         // 结果删错了东西（删 glow 滤镜）白费一轮 —— 「内容重了」和「环境坏了」必须可分辨。
@@ -1233,7 +1238,14 @@ export async function commitRenderJob(
     // 宿主侧已知的字段（质量档 / 帧数 / 真实字节数 / 真实分辨率）优先；
     // 客户端上报的耗时与码率只填宿主测不到的项。
     quality: job.quality,
-    frames: Math.max(1, Math.round(job.manifest.meta.durationInFrames)),
+    // CV-485（2026-11-28 审查）：帧数口径与超时预算同一把尺（plannedFrameCount）——
+    // 段渲染（frameRange）时报告曾写整片帧数（600），而预算按帧窗跨度（200）算，
+    // msPerFrame 因此被低估 3 倍 ⇒ 模型被告知「你的内容很便宜」，据此错误加特效。
+    frames: Math.max(1, plannedFrameCount({
+      durationInFrames: job.manifest.meta.durationInFrames,
+      ...(job.spotFrames !== undefined && job.spotFrames.length > 0 ? { spotFrames: job.spotFrames } : {}),
+      ...(job.frameRange !== undefined ? { frameRange: job.frameRange } : {}),
+    })),
     totalMs: input.report?.totalMs ?? 0,
     prepareMs: input.report?.prepareMs ?? 0,
     prepareFontMs: input.report?.prepareFontMs ?? 0,

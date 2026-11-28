@@ -33,6 +33,12 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 4. **质检不参与过程**：`qc_shot` 仅在第 11 步出报告，不触发返工。
 5. **用户安装 skill 的声明边界**（CV-326；完整契约见仓库文档 `canvas-studio/docs/skill-user-upload-contract.md`，非本 skill 资源）：用户 skill **不得** ① 改变流程顺序与审批语义 ② 改变工具契约 ③ 绕过一致性硬约束 ④ 顶掉 `toolchain.md` 绑定表里的内置槽位（用户 skill 不参与槽位绑定，走 catalog 装载）。第一阶段只接受**知识型**（`role: knowledge`）。越界声明不生效——按上文 1–3 条执行。
 
+## 工程卫生（2026-11-28 超级月亮会话复盘，任何创作会话适用）
+
+1. **bash 长脚本先落盘再执行**：超过 ~30 行的生成 / 改写脚本先 `write` 落盘再 `bash` 执行——整段内联会为缩进 / 引号 / 转义多付一轮试错（会话实测：IndentationError / unterminated string / ValueError / IndexError 各一次，每次一轮等待）。失败时小步重跑，不整段重发。
+2. **禁止 curl 直连宿主 HTTP API**：查画布 / 分镜 / 引用数据一律用 `list_shots` / `list_references` 等工具；宿主端口不带 agent 凭据，curl 必 403（会话实测）。绕过工具层 = 绕过合并保护与资产账。
+3. **facts 节不挪用**：`facts[]` 只收**可验证事实**（带 source 的 NASA 类口径）。「项目预置 15s 与本片 85s 冲突，按用户指示采用 85s」这类**冲突裁决记录**不是事实，不标 `verified`——写进 creative / 决策便签。
+
 ## 需求澄清（骨架；完整细则见 references/clarification.md，**澄清开始前必读**）
 
 > **轮次预算**：阶段一 ≤5 个模型步（auto ≤4），第 3 轮一次性产出意图卡 + 九节拍摄定稿，之后禁止重新规划 / 复述 / 再核已裁决数值。见 `references/intent-card.md`。

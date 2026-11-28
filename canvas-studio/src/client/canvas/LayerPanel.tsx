@@ -1,3 +1,4 @@
+import { isTextKindNode } from '../../contracts/canvas.js'
 import { useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { KIND_LABEL as KIND_LABELS, kindAccentOf } from './labels.js'
@@ -14,7 +15,7 @@ const TYPE_FILTERS: readonly TypeFilter[] = [
   { value: 'reference', label: '参考图', match: node => node.isReference === true },
   { value: 'image', label: '图片', match: node => node.kind === 'image' && node.isReference !== true },
   { value: 'video', label: '视频', match: node => node.kind === 'video' },
-  { value: 'text', label: '文本 / 便签', match: node => node.kind === 'sticky' || node.kind === 'prompt' },
+  { value: 'text', label: '文本 / 便签', match: isTextKindNode },
   { value: 'audio', label: '音频', match: node => node.kind === 'audio' },
 ]
 

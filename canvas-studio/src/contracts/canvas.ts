@@ -645,6 +645,16 @@ export const SEED_ANCHOR_TOOL = 'seedCanvasFromStoryboard'
  * `nodes.find(...)` 的 `T | undefined`，放宽后可以直接 `isShotCard(found ?? {})`，
  * 不必在每个调用点写一遍空值判断。
  */
+/**
+ * CV-489（2026-11-28 审查批）：「文本类」节点的唯一判据 —— 分镜卡 / 创意卡 / 文案卡 /
+ * 便签 / 提示卡全是主力类型。LayerPanel 的类型筛选与 ReferenceTray 的分区此前各写一份
+ * 且口径漂移（LayerPanel 漏 `kind === 'text'` ⇒ 选「文本 / 便签」时分镜卡全不被选中，
+ * 批量删除 / 引用静默漏掉）。判据改动只改这里。
+ */
+export function isTextKindNode(node: { readonly kind?: string | undefined }): boolean {
+  return node.kind === 'text' || node.kind === 'sticky' || node.kind === 'prompt'
+}
+
 export function isShotCard(node: { readonly toolName?: string | undefined }): boolean {
   return node.toolName === SEED_SHOT_TOOL || node.toolName === STORYBOARD_NODE_TOOL
 }

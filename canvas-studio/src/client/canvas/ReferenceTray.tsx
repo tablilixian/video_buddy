@@ -11,7 +11,8 @@ const ROLE_LABELS: Record<string, string> = {
   source: '源参考',
 }
 
-/** 素材四分区（REQ-037/CV-406）：固定顺序，空分区不渲染。 */
+/** 素材四分区（REQ-037/CV-406）：固定顺序，空分区不渲染。
+ * 「文本类」的判定以 contracts/canvas.ts 的 isTextKindNode 为唯一实现（CV-489）。 */
 const KIND_SECTIONS: ReadonlyArray<{ kind: StudioCanvasNode['kind']; label: string }> = [
   { kind: 'image', label: '图片' },
   { kind: 'video', label: '视频' },

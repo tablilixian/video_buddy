@@ -64,6 +64,8 @@ import { THEMES, resolveTheme, themeGuidance } from './remotion/themes.js'
 import { RECIPES, planRecipe, recipeAssetsJson } from './remotion/recipes.js'
 // 1（CV-463）· 模板库：`list_templates` 工具组 + 模板通道编排（判据全在 remotion/template-*.ts 纯函数里）
 import { defineTemplateTools, defineRecipeTools } from './host-tools-template.js'
+// CV-493 批 2 · 卡检索：`list_cards` 五判据（判据在 host-tools-cards.ts，映射表在 remotion/card-intent-map.ts）。
+import { defineCardTools } from './host-tools-cards.js'
 import { scaffoldFromTemplate } from './template-scaffold.js'
 // R7（REQ-038 · RQ-27）· 起点 D：内容规格（屏表）。逻辑在 host-tools-spec.ts ——
 // 这里只接线，避免又给本文件的函数长度闸加压。
@@ -5236,6 +5238,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     // 1（CV-463）：模板库清单（只读；模板是随包资产，不依赖项目注册表）。
     ...defineTemplateTools(),
     ...defineRecipeTools(),
+    // CV-493 批 2：卡检索清单（只读；单镜头选卡的机器入口，治「翻目录猜卡」老病）。
+    ...defineCardTools(),
     // 2026-11-02：素材加工与便签类工具外置到 host-tools-artifact.ts（行数 / 函数跨度双棘轮）。
     ...defineArtifactTools({ registry, resolveProjectId }),
     // 4.2（2026-11-04）：数据导入组外置到 host-tools-data.ts（纯文本解析，零后端槽位）。

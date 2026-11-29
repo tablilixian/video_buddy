@@ -138,6 +138,8 @@ const HANDLE_PARAMS: readonly string[] = [
  * 砍下去不会误伤（真实提示词不可能压缩成 `placeholder`）。
  */
 const PROSE_PARAMS: readonly string[] = [
+  // CV-493 批 2 list_cards：叙事短语（模型自撰），命中意图映射表即合成受控标签。
+  'keyword',
   'prompt',
   'storyboard',
   'lyrics',
@@ -385,6 +387,15 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // `demoNeeds` 是演示需求词数组（`orbit` / `轨道`）：查不到映射的词直接忽略，
   // 填错只会「没指名缺哪张卡」，由 gateRecipe 的表达力判据照常给出结论，无脏数据贯穿。
   demoNeeds: '短词数组（演示需求同义词，如 orbit / 轨道），未命中映射即忽略；判据结论由 gateRecipe 正常给出',
+  // —— 卡片体系批 2（CV-493）list_cards 五判据入参 ——
+  // `themeTags` 越受控词表直接被过滤（execute 内按 CARD_TAG_VOCAB 白名单收敛），
+  // 脏词不会进判据也不会贯穿下游；`energy` 非法档按「未给」处理（clampEnergyIndex 回落）；
+  // `durationSeconds` 已在上方登记（数值秒口径）；`availableSlots` / `usedCards` 是卡号/
+  // 槽名数组，未命中 = 视为没有该槽 / 无互斥，判据照常给出结论。
+  themeTags: '受控标签数组（CARD_TAG_VOCAB 23 词），越词表词条被 execute 白名单过滤，无脏数据贯穿',
+  energy: '叙事能量枚举（低/中低/中/中高/高），非法值按未给处理（判据 3 显式标「不判」）',
+  availableSlots: '素材槽名数组，未命中 = 视为没有该槽（判据 1 给降级注或 ❌），无贯穿',
+  usedCards: '卡号数组（滚动互斥集合），未命中 = 无互斥记录（判据 5 照常 ✅），无贯穿',
 }
 
 /** 参数 → 分类（未登记返回 `undefined`，由守卫测试判红）。 */

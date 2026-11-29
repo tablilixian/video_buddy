@@ -41,8 +41,8 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 1. **取真值**：`list_shots` 读每个视频片段的**真实时长**（素材轨时长的唯一合法来源）；`list_references` 取角色 / 风格资产卡与图片。有旁白时以 `tts_voiceover` 结果里的真值时长为准。
 2. **组装 `CompositionManifest`**：**先 `scaffold_manifest({ title, durationSeconds })` 拿骨架**（已含顶层 `id`、`meta`、片头片尾与时长自洽），再往 `tracks` 里加你的轨。**先挑卡再动手，不要从空 tracks 发明镜头**：整片结构用 `scaffold_manifest` 的
 `recipe` 套片型配方（explainer-cards / product-walkthrough / story-arc，自带段序列、时间轴与素材需求）；
-单镜头动效从 `references/shot-cards.md` 挑卡填参（**注意：那份文件有 17 个编号不是卡号，卡号只认 `references/card-catalog.generated.md`**）。产品宣传片体裁另有参数化卡册 `references/product-promo-cards.md`（判据口径 + 样卡；运动语法取 `references/shotcraft-catalog.md`，骨架配方 `product-promo-60s`）。
-**两份卡文档分工（P1-1，禁混用）**：**选卡**读 `card-catalog.generated.md`（有哪些卡 / 素材 / 主体 box）；
+单镜头动效**先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 五判据检索**（恰好 1 张 ✅ 自主选并记依据；0 张落自由编排原语；≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的标签与已固化卡号带给 `themeTags`/`usedCards` 冷启动），卡号只认 `references/card-catalog.generated.md`（`references/shot-cards.md` 有 17 个编号不是卡号）。产品宣传片体裁另有参数化卡册 `references/product-promo-cards.md`（判据口径 + 样卡；运动语法取 `references/shotcraft-catalog.md`，骨架配方 `product-promo-60s`）。
+**三份卡文档分工（P1-1，禁混用）**：**选卡**查 `list_cards` 工具，读 `card-catalog.generated.md`（有哪些卡 / 适用 / 能量 / 时长 / 素材）；
 **写 copy / label** 读 `card-rules.generated.md`（每张卡的 copy 解析规则 / highlights / dataSource 支持 / 同义卡，全是探测产物）——
 `键:值` 卡写 `买入:99` 才拿到真数值，写 `买入\n卖出` 会落序号；**渲染坏了想换卡**查 rules 表的「同义卡」列。
 **整片模板要先查**：`list_templates({ requirements })` —— **恰好 1 个** ✅ 适配就直接
@@ -117,7 +117,7 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 - **禁止用 bash 读 `src/remotion/**` 推契约**：真机两次会话复读 60–304 次（会话 19 单次 60 次）。字段认 `references/manifest-fields.generated.md`，**合法值 / 合法键 / 默认常量 / 行为语义认 `references/component-contract.generated.md`**，组合认 `references/manifest-contract.md`；均由源码机器生成。生成物没覆盖到的：**先在回复里点名缺口（引用条目名）再读源码，并把缺口写进交付未决项**——这是读源码的唯一合法前置。
   - **「没覆盖到」包括组件内部几何**：绘图区内缩（如 chart 的 `CHART_PLOT` 左9/右8/上7/下12）、`overflow: hidden` 裁切、描边外径 vs viewBox 余量、布局预算——这些合同只记字段不记几何，**按「字段合法 ≠ 画面完整」对待**（2026-11-13 真机教训：gauge 环几何三个陷阱零文档，字段全合法照样裁切）。
   - **盲猜硬上限**：同一视觉 / 几何问题渲染试错 **≥3 次仍未收敛 ⇒ 禁止继续盲猜**，必须走上面的点名缺口 + 读源码路径。盲猜的实测代价：gauge 裁切一案 6 个校准 manifest / 24 渲染 / 40 分钟，而读源码 2 个 grep 就定位。
-- **能力发现只看两份生成文档（禁读源码枚举）**：**有哪些卡**认 `references/card-catalog.generated.md`（58 张，卡号 / 卡名 / 素材需求 / 主体 box / copy·label 用法，机器生成）；**能不能表达**认 `references/spec-capability.generated.md`（能 / 不能 + 不可表达清单 + 降级路径，结论全部由探测得出）。这两份之外**没有第三种「卡号」坐标系** —— `subtitle` / `chartBars` / `wipeLeft` 是 manifest 参数，写进 `section.card` 会被拒收。
+- **能力发现只看生成文档与检索工具（禁读源码枚举）**：**有哪些卡 / 挑哪张**认 `list_cards` 工具（卡级五判据检索）与 `references/card-catalog.generated.md`（卡号 / 卡名 / 适用 / 能量 / 时长 / 素材，机器生成；「怎么用」读 `card-usage.generated.md`）；**能不能表达**认 `references/spec-capability.generated.md`（能 / 不能 + 不可表达清单 + 降级路径，结论全部由探测得出）。这些之外**没有第三种「卡号」坐标系** —— `subtitle` / `chartBars` / `wipeLeft` 是 manifest 参数，写进 `section.card` 会被拒收。
   - **禁幻影搜索**：文档说「没有」就是没有，再 `grep` 三遍也不会出现。真机两次会话共 **184 次 bash** 里约 32 次就是在找「我是不是漏了个字段」（最后一条是 `grep -rn "chrome" src/`）。若怀疑文档过期 ⇒ 在回复里说一句「疑似文档漂移：<点名哪条>」，**然后继续出片**，别停下。
 - **决策预算（硬指标，防「信息够了也不敢决策」）**：每屏选卡最多查 **2 次**；本轮除本文提到的必读分册外，额外读分册**≤2 份**。**到预算就必须落笔**：先 `write_storyboard` → 再 spec → 再 `render(draft)`。真机第二轮 53 分钟零落盘的机制就是「每步都重新推一遍全案」（推理 45 万字符 / 输出 13.4 万 token），而它当时的信息早就够了。
 - **表达不了 / 渲染坏了时的四级降级（唯一合法路径，P1-3 扩）**：

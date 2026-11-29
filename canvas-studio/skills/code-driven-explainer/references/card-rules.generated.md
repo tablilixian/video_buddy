@@ -42,6 +42,7 @@
 | FX3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 不用 | — | — | — | CAM2 CAM4 OUT1 RHY2 TYP3 |
 | FX4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | FX5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
+| FX6 | 不用 copy（写了也不上画面） | — | — | 不用 | — | — | cols rows waveSpeed travel overshoot secondWaveStart hotThreshold | — |
 | INT1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | INT2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 5 条 / 3 行 | shotImage(选) | 多行 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | INT3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 多行 | — | — | — | UI4 |

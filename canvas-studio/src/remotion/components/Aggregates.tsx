@@ -15,7 +15,8 @@ import type React from 'react'
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion'
 import { flowLayout, gridLayout, unitEnterAt, estimateTextWidthPx } from '../aggregate-layout.js'
 import { resolveAnimatedStyle } from '../animated-style.js'
-import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, LogoWallTrack, TickerTrack } from '../manifest-aggregates.js'
+import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, LogoWallTrack, TickerTrack } from '../manifest-aggregates.js'
+import { DOT_WAVE_DEFAULTS, dotWaveDistances, dotWaveDotState } from '../dot-wave-math.js'
 import { boxStyle } from '../shape-geometry.js'
 import { scaleDesignPx } from '../type-scale.js'
 
@@ -365,6 +366,65 @@ export const Ticker: React.FC<{ track: TickerTrack }> = ({ track }) => {
             </div>
           ))}
         </div>
+      </div>
+    </AggShell>
+  )
+}
+
+/**
+ * CV-495 · `dotWave` 渲染：cols×rows 点阵，每帧逐点算波状态（纯函数 `dot-wave-math.ts`）。
+ * 局部帧口径同 Ticker：Sequence 已偏移，`frame` 即轨内帧；t = 轨内归一化时间。
+ * `hot` 硬切是**组件内条件渲染** —— manifest 一条轨，不需要复刻实验的 307 轨互补双轨
+ * （聚合原语买断的东西）。辉光 = boxShadow（上游 `0 0 12px`，经 scaleDesignPx 缩放）。
+ */
+export const DotWave: React.FC<{ track: DotWaveTrack }> = ({ track }) => {
+  const frame = useCurrentFrame()
+  const { height } = useVideoConfig()
+  const dur = Math.max(1, track.durationInFrames)
+  const t = Math.min(1, Math.max(0, frame / dur))
+  const cols = track.cols
+  const rows = track.rows
+  const params = {
+    waveSpeed: track.waveSpeed ?? DOT_WAVE_DEFAULTS.waveSpeed,
+    travel: track.travel ?? DOT_WAVE_DEFAULTS.travel,
+    overshoot: track.overshoot ?? DOT_WAVE_DEFAULTS.overshoot,
+    secondWaveStart: track.secondWaveStart ?? DOT_WAVE_DEFAULTS.secondWaveStart,
+    hotThreshold: track.hotThreshold ?? DOT_WAVE_DEFAULTS.hotThreshold,
+  }
+  const color = track.color ?? '#6c8cff'
+  const hotColor = track.hotColor ?? '#b9f2ff'
+  const glowColor = track.glowColor ?? '#7fd8ff'
+  const glow = track.glow ?? true
+  const dotPx = scaleDesignPx(track.dotPx ?? 10, height)
+  const distances = dotWaveDistances(cols, rows, track.originX ?? 0.5, track.originY ?? 0.5)
+  const dots = distances.map((dist, index) => {
+    const state = dotWaveDotState(t, dist, params)
+    return { index, state, hot: state.hot && glow }
+  })
+  return (
+    <AggShell track={track}>
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        {dots.map(({ index, state, hot }) => {
+          const c = index % cols
+          const r = Math.floor(index / cols)
+          return (
+            <div
+              key={index}
+              style={{
+                position: 'absolute',
+                width: dotPx,
+                height: dotPx,
+                borderRadius: '50%',
+                left: `${((c + 0.5) / cols) * 100}%`,
+                top: `${((r + 0.5) / rows) * 100}%`,
+                transform: `translate(-50%, -50%) scale(${Math.max(0.001, state.scale)})`,
+                opacity: Math.min(1, Math.max(0, state.alpha)),
+                background: hot ? hotColor : color,
+                ...(hot ? { boxShadow: `0 0 ${dotPx * 1.2}px ${glowColor}` } : {}),
+              }}
+            />
+          )
+        })}
       </div>
     </AggShell>
   )

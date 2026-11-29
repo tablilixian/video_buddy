@@ -14,7 +14,7 @@
  * 两处都要同步改，改漏由同源测试的边界用例红。
  */
 import { CAM1_DEFAULTS } from './recipe-cards-camera.js'
-import { FX2_DEFAULTS } from './recipe-cards-effects.js'
+import { FX2_DEFAULTS, FX6_DEFAULTS } from './recipe-cards-effects.js'
 import { ORB1_DEFAULTS } from './recipe-cards-orbit.js'
 import { P5_DEFAULTS } from './recipe-cards.js'
 import { DAT7_DEFAULTS } from './recipe-cards-data.js'
@@ -56,6 +56,15 @@ export const CARD_PARAM_DOCS: Readonly<Record<string, readonly CardParamDoc[]>> 
   P5: [
     { key: 'fontPx', label: '代码字号', default: P5_DEFAULTS.fontPx, min: 12, max: 32, feel: '代码字号（px，1080 基准）；>26 长代码一屏装不下裁尾（滚动会补），<14 投屏可读性差' },
     { key: 'scrollSpeed', label: '滚动速度', default: P5_DEFAULTS.scrollSpeed, min: 0, max: 3, feel: '代码纵向滚动速度（屏高/秒）；0 = 不滚（≤8 行短代码用），>2 读不清在滚什么' },
+  ],
+  FX6: [
+    { key: 'cols', label: '阵列列数', default: FX6_DEFAULTS.cols, min: 4, max: 40, feel: '<8 列距离分档太粗，波读作三四圈同心环在跳；列数上限另受渲染成本闸（点数 ≤960）' },
+    { key: 'rows', label: '阵列行数', default: FX6_DEFAULTS.rows, min: 3, max: 24, feel: '17×9=153 是上游原版规模；改密先看点数上限与渲染成本（见已知坑）' },
+    { key: 'waveSpeed', label: '波速系数', default: FX6_DEFAULTS.waveSpeed, min: 0.1, max: 1.5, feel: '波速倒数：调大波走得慢、拖尾长；>0.5 最外圈要等全片过半才亮' },
+    { key: 'travel', label: '单点行程', default: FX6_DEFAULTS.travel, min: 0.03, max: 0.6, feel: '波前厚度：<0.1 锐利如扫描线，>0.3 全场几乎同时亮，扩散感消失' },
+    { key: 'overshoot', label: '过冲幅度', default: FX6_DEFAULTS.overshoot, min: 0, max: 0.8, feel: '「弹一下」的量（峰值 ≈1+overshoot）；去掉正弦项退化成平淡 0→1；>0.8 点会互相咬边' },
+    { key: 'secondWaveStart', label: '第二道波起点', default: FX6_DEFAULTS.secondWaveStart, min: 0.2, max: 2, feel: '两波之间的呼吸；提前到 0.5 以下与第一道波尾巴叠成一团乱闪；>1 = 关掉第二道波（single-wave 变体的关断哨兵）' },
+    { key: 'hotThreshold', label: '高亮阈值', default: FX6_DEFAULTS.hotThreshold, min: 0.05, max: 2, feel: '越低发光段越长；这是硬切不是渐变，贴近 0 有可见开关跳变；>1 = 永不亮色（关辉光面）' },
   ],
   DAT7: [
     { key: 'periodA', label: 'A 带周期', default: DAT7_DEFAULTS.periodA, min: 0.2, max: 10, feel: 'A 常速带的节拍周期（秒）；两周期越接近重合越稀疏（lcm 变大）' },

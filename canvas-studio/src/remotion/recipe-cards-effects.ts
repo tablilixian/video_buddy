@@ -2,7 +2,8 @@
  * SSR 消化批 · effects 类目卡(来源:video-shotcraft-dsh demos/effects,Apache-2.0,
  * 手法参考、表达重写;逐卡翻译对照见 shotcraft-catalog.md)。
  */
-import { readDataNum, registerCard } from './recipe-cards.js'
+import { readDataNum, registerCard, type CardRenderContext } from './recipe-cards.js'
+import { DOT_WAVE_DEFAULTS } from './dot-wave-math.js'
 
 // ── FX1 · scanline-annotate-focus(扫描标注)──
 // 上游:扫描线扫过 → 目标框依次点亮 → 聚光余区压暗。
@@ -216,6 +217,80 @@ registerCard({
       { id: `${ctx.segmentId}-word`, type: 'textCard', variant: 'title', text: ctx.copy,
         box: { x: 50, y: src === undefined ? 50 : 88, w: 56, h: 14 }, plate: 'none', color: '#f2f4f8',
         anim: 'maskReveal', startFrame: ctx.startFrame + 22, durationInFrames: Math.max(12, ctx.durationInFrames - 26), fadeFrames: 0 },
+    ]
+  },
+})
+
+// ── FX6 · radial-wave(径向波点亮阵)──
+// 上游:video-shotcraft-dsh demos/ui-entrance/radial-wave/RadialWave.tsx(Apache-2.0,
+// 手法参考、独立实现;2026-11-28 复刻实验 SSIM 0.9858 同款公式,见该实验报告 §1)。
+// 进仓形态 = **一条 dotWave 聚合原语轨顶 cols×rows 点**(CV-495)——上一轮手搓 307 轨 /
+// 2.5MB manifest 的形态违「大 manifest 禁止手写」铁律,聚合原语是设计文档 §4.6 的拍板形态。
+// 结构:17×9=153 点阵,波从中心按欧氏距离错峰扩散;每点 scale 过冲 1.5 再落回常亮;
+// 第二道波反向(外圈先动)纯脉冲;脉冲峰值 hot 硬切亮色+辉光(组件内条件渲染)。
+// 渲染成本:153 点带辉光 ≈354ms/帧(复刻实测);一卡用一次,不要连排。
+/** CV-495:FX6 参数缺省(单一事实源 —— generator 的 dotWave 轨缺省与 card-param-docs 同源)。 */
+export const FX6_DEFAULTS = {
+  cols: 17,
+  rows: 9,
+  ...DOT_WAVE_DEFAULTS,
+} as const
+
+registerCard({
+  id: 'FX6',
+  title: '径向波点亮阵',
+  intent: {
+    use: '产品/品牌开场的「系统上电」一拍:153 点阵从源头扩散点亮,把「很多元素同时存在」改写成「能量从一个源头扩散」;数据网格/节点地图/覆盖范围叙事的建立镜头。',
+    notUse: '需要读字的段(它是纹理不是信息,文案交给后续段);只有单个主角的开场(153 点是群体群舞,单主角用 OPN4);白底画面(亮度脉冲在浅底上基本看不见);片长不足 3.3s(两波之间需要呼吸)。',
+    needs: '深色底(生成器自带 #0a0b10 底);零素材;一段 3.3s 以上的独立镜头。',
+    tags: ['开场', '群体', '图形', '系统上电', '数据网格'],
+  },
+  energy: '中高',
+  duration: { min: 3.3, max: 4.7 },
+  dataKeys: ['cols', 'rows', 'waveSpeed', 'travel', 'overshoot', 'secondWaveStart', 'hotThreshold'],
+  variants: [
+    { id: 'double-wave', label: '双波(上游原版)', overrides: {} },
+    { id: 'single-wave', label: '单波(去第二道波+去辉光)', overrides: { secondWaveStart: 2, hotThreshold: 2 } },
+    { id: 'slow-wave', label: '慢波(系统上电慢一点)', overrides: { waveSpeed: 0.5, travel: 0.26 } },
+  ],
+  assets: [],
+  generate: (ctx: CardRenderContext) => {
+    const cols = Math.round(readDataNum(ctx.data, 'cols', FX6_DEFAULTS.cols, 4, 40))
+    const rows = Math.round(readDataNum(ctx.data, 'rows', FX6_DEFAULTS.rows, 3, 24))
+    const waveSpeed = readDataNum(ctx.data, 'waveSpeed', DOT_WAVE_DEFAULTS.waveSpeed, 0.1, 1.5)
+    const travel = readDataNum(ctx.data, 'travel', DOT_WAVE_DEFAULTS.travel, 0.03, 0.6)
+    const overshoot = readDataNum(ctx.data, 'overshoot', DOT_WAVE_DEFAULTS.overshoot, 0, 0.8)
+    // secondWaveStart / hotThreshold 的关断哨兵（>1）是合法值（契约注释写明）：
+    // readDataNum 的 clamp 范围与 dotWave 轨校验同口径放宽到关断区间。
+    const secondWaveStart = readDataNum(ctx.data, 'secondWaveStart', DOT_WAVE_DEFAULTS.secondWaveStart, 0.2, 2)
+    const hotThreshold = readDataNum(ctx.data, 'hotThreshold', DOT_WAVE_DEFAULTS.hotThreshold, 0.05, 2)
+    return [
+      {
+        id: `${ctx.segmentId}-bg`,
+        type: 'shape',
+        shape: 'gradient',
+        color: '#0a0b10',
+        box: { x: 50, y: 50, w: 100, h: 100 },
+        startFrame: ctx.startFrame,
+        durationInFrames: ctx.durationInFrames,
+        fadeFrames: 0,
+      },
+      {
+        id: `${ctx.segmentId}-wave`,
+        type: 'dotWave',
+        cols,
+        rows,
+        dotPx: 10,
+        waveSpeed,
+        travel,
+        overshoot,
+        secondWaveStart,
+        hotThreshold,
+        box: { x: 50, y: 50, w: 92, h: 84 },
+        startFrame: ctx.startFrame,
+        durationInFrames: ctx.durationInFrames,
+        fadeFrames: 0,
+      },
     ]
   },
 })

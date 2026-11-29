@@ -160,8 +160,42 @@ export interface TickerTrack extends BaseTrack {
   fadeWidth?: number
 }
 
+/**
+ * CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
+ *
+ * 来源：video-shotcraft-dsh `demos/ui-entrance/radial-wave`（Apache-2.0，手法参考、
+ * 独立实现；上游 58 行 TSX ⇒ 本仓复刻实验的 307 轨 / 2.5MB manifest ⇒ 聚合后 1 条轨）。
+ * 波数学在 `dot-wave-math.ts`（纯函数，组件与测试共用）；缺省参数 = 上游标定值
+ * （SSIM 0.9858 的同款公式）。无素材、无文字 —— text-fit-audit / asset-check 零涉及。
+ */
+export interface DotWaveTrack extends BaseTrack {
+  type: 'dotWave'
+  /** 阵列规模：cols×rows 个点（cols 4–40 / rows 3–24；点数 ≤960 保渲染成本）。 */
+  cols: number
+  rows: number
+  /** 点径（设计 px，缺省 10 —— 上游 480×270 设计坐标标定）。 */
+  dotPx?: number
+  /** 常态点色（缺省 #6c8cff）。 */
+  color?: string
+  /** 脉冲峰值硬切色（缺省 #b9f2ff）。 */
+  hotColor?: string
+  /** 辉光色（缺省 #7fd8ff；glow=false 时忽略）。 */
+  glowColor?: string
+  /** 波源（盒内归一化 0–1，缺省 0.5/0.5 几何中心；改角落必须重看 maxD 归一）。 */
+  originX?: number
+  originY?: number
+  /** 波参数（缺省 = 上游标定；手感见 card-usage 的 FX6 参数表）。 */
+  waveSpeed?: number
+  travel?: number
+  overshoot?: number
+  secondWaveStart?: number
+  hotThreshold?: number
+  /** 辉光开关（缺省 true；关掉 ≈ 每帧省一半渲染成本，复刻实测 354→151ms/帧）。 */
+  glow?: boolean
+}
+
 /** 聚合轨 union（`CompositionTrack` 接线用）。 */
-export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack
+export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack
 
 /** 聚合轨型的 KNOWN_TRACK_KEYS 键集（`manifest.ts` 接线用；实现真实读取）。 */
 export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -170,10 +204,12 @@ export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>>
   chipRow: new Set(['chips', 'direction', 'gap', 'radius', 'fontPx', 'color', 'background', 'border', 'padX', 'padY', 'unitStagger', 'unitFadeFrames']),
   codePanel: new Set(['code', 'title', 'fontPx', 'lineHeight', 'background', 'radius', 'color', 'accentColor', 'padding', 'scrollSpeed']),
   ticker: new Set(['items', 'direction', 'speed', 'gap', 'fontPx', 'color', 'separator', 'fadeWidth']),
+  dotWave: new Set(['cols', 'rows', 'dotPx', 'color', 'hotColor', 'glowColor', 'originX', 'originY',
+    'waveSpeed', 'travel', 'overshoot', 'secondWaveStart', 'hotThreshold', 'glow']),
 }
 
 /** 聚合轨型名集合（`TRACK_TYPES` 扩容用）。 */
-export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker'])
+export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave'])
 
 /** 数组字段校验：每项非空字符串、条数 1–200。 */
 function validateStringList(
@@ -305,6 +341,39 @@ export function validateAggregateTrack(
     }
     if (track.direction !== undefined && track.direction !== 'left' && track.direction !== 'right') {
       errors.push(`${at}.direction 非法（${String(track.direction)}）—— 白名单：left / right`)
+    }
+  } else if (type === 'dotWave') {
+    // CV-495：点阵波 —— 阵列规模、点径与波参数的取值域。
+    // 点数上限 960：复刻实测 153 点带辉光 354ms/帧，960 点 ≈ 2.2s/帧的量级边界（渲染成本闸）。
+    const cols = track.cols
+    const rows = track.rows
+    if (!isFiniteNumber(cols) || !Number.isInteger(cols) || cols < 4 || cols > 40) {
+      errors.push(`${at}.cols 必须是 [4, 40] 的整数（距离分档 <4 列读作同心环跳变）`)
+    }
+    if (!isFiniteNumber(rows) || !Number.isInteger(rows) || rows < 3 || rows > 24) {
+      errors.push(`${at}.rows 必须是 [3, 24] 的整数`)
+    }
+    if (isFiniteNumber(cols) && isFiniteNumber(rows) && cols * rows > 960) {
+      errors.push(`${at} 阵列 ${cols}×${rows} = ${cols * rows} 点超上限 960 —— 渲染成本闸（153 点 ≈ 354ms/帧，见 card-usage FX6 已知坑）`)
+    }
+    validateNumber(track.dotPx, at, 'dotPx', 2, 80, errors)
+    for (const field of ['color', 'hotColor', 'glowColor'] as const) {
+      if (track[field] !== undefined && !isNonEmptyString(track[field])) {
+        errors.push(`${at}.${field} 必须是非空字符串`)
+      }
+    }
+    for (const field of ['originX', 'originY'] as const) {
+      validateNumber(track[field], at, field, 0, 1, errors)
+    }
+    validateNumber(track.waveSpeed, at, 'waveSpeed', 0.1, 1.5, errors)
+    validateNumber(track.travel, at, 'travel', 0.03, 0.6, errors)
+    validateNumber(track.overshoot, at, 'overshoot', 0, 0.8, errors)
+    // >1 = 数学关断（窗口起点越过 t=1，波永不开始）—— single-wave 变体用，不是越界。
+    validateNumber(track.secondWaveStart, at, 'secondWaveStart', 0.2, 2, errors)
+    // >1 = 永不硬切（pulse2 ≤ 1 恒 false）—— single-wave 的哨兵值 2。
+    validateNumber(track.hotThreshold, at, 'hotThreshold', 0.05, 2, errors)
+    if (track.glow !== undefined && typeof track.glow !== 'boolean') {
+      errors.push(`${at}.glow 必须是布尔值`)
     }
   }
 }

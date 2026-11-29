@@ -56,7 +56,7 @@
 ## CompositionTrack
 > 轨道联合类型：视频 / 图片 / 文本卡 / 形状 / 转场 / 音频可视化 / 数据图表 / 词级字幕 / 3D 容器。
 
-定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack
+定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack
 
 ## BaseTrack
 
@@ -541,7 +541,26 @@
 - `separator`?: string — 分隔符（缺省 ` · `；空串 = 无分隔直接拼）。
 - `fadeWidth`?: number — 两端淡出宽（设计 px，缺省 120；0 = 不淡出）。
 
+## DotWaveTrack (extends BaseTrack)
+> CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
+
+- `type`: 'dotWave'
+- `cols`: number — 阵列规模：cols×rows 个点（cols 4–40 / rows 3–24；点数 ≤960 保渲染成本）。
+- `rows`: number
+- `dotPx`?: number — 点径（设计 px，缺省 10 —— 上游 480×270 设计坐标标定）。
+- `color`?: string — 常态点色（缺省 #6c8cff）。
+- `hotColor`?: string — 脉冲峰值硬切色（缺省 #b9f2ff）。
+- `glowColor`?: string — 辉光色（缺省 #7fd8ff；glow=false 时忽略）。
+- `originX`?: number — 波源（盒内归一化 0–1，缺省 0.5/0.5 几何中心；改角落必须重看 maxD 归一）。
+- `originY`?: number
+- `waveSpeed`?: number — 波参数（缺省 = 上游标定；手感见 card-usage 的 FX6 参数表）。
+- `travel`?: number
+- `overshoot`?: number
+- `secondWaveStart`?: number
+- `hotThreshold`?: number
+- `glow`?: boolean — 辉光开关（缺省 true；关掉 ≈ 每帧省一半渲染成本，复刻实测 354→151ms/帧）。
+
 ## AggregateTrack
 > 聚合轨 union（`CompositionTrack` 接线用）。
 
-定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack
+定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack

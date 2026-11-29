@@ -10,6 +10,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'UI1',
   title: '菜单逐项找位',
+  intent: {
+    use: '菜单/列表项 spring 逐项找位入场（≤6 项），容器整体上漂；「菜单展开」一拍。',
+    notUse: '超过 6 项的清单（截断）；需要数值强调的行列表（行强调用 UI4/UI5）；无列表语义的单句段。',
+    needs: '2–6 行菜单项 copy（换行分隔）；零素材。',
+    tags: ['界面截图', '交互演示', '流程'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 4.5 },
   assets: [],
   generate: (ctx) => {
     const items = ctx.copy.split(/\n/).map((line) => line.trim()).filter(Boolean).slice(0, 6)
@@ -35,6 +43,14 @@ registerCard({
 registerCard({
   id: 'UI2',
   title: '卡堆展开',
+  intent: {
+    use: '三层卡片堆叠后顶部卡 spring 甩开的「翻卡」一拍；内容卡/封面揭晓。',
+    notUse: '需要读清每层内容的段（伪 3D 堆叠只露顶卡）；零素材且无封面图的段（色块堆观感弱，不如直接出图）。',
+    needs: '1 张卡面图（可缺省）+ 底部一句说明。',
+    tags: ['界面截图', '单主体', '产品亮相'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 4 },
   assets: [{ slot: 'cardShot', kind: 'image', source: 'user', required: false, fallback: '缺图降级为强调色块堆叠' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('cardShot')
@@ -59,6 +75,14 @@ registerCard({
 registerCard({
   id: 'UI3',
   title: '骨架屏揭示',
+  intent: {
+    use: '骨架屏灰条脉冲 → 内容逐词替入；「加载完成」的过程感一拍。',
+    notUse: '直接讲结论的段（它要先演约 1.4s 加载过程，赶时间别用）；超过 4 条要点的段（截断）。',
+    needs: '2–4 行要点 copy；零素材。',
+    tags: ['界面截图', '交互演示', '铺垫'],
+  },
+  energy: '低',
+  duration: { min: 3, max: 5 },
   assets: [],
   generate: (ctx) => {
     const bars = [72, 56, 64, 40]
@@ -82,6 +106,14 @@ registerCard({
 registerCard({
   id: 'UI4',
   title: '数据行嵌入',
+  intent: {
+    use: '3–5 行数据行（chipRow 纵列）逐条错峰嵌入，带表头 label；「清单落位」一拍。',
+    notUse: '需要大数字强调的段（行列表无 countUp，数值强调用 B1/UI5）；超过 5 行的清单（截断）。',
+    needs: '2–5 行文案 copy + label 表头；零素材。',
+    tags: ['界面截图', '数据网格', '流程'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 5 },
   assets: [],
   generate: (ctx) => {
     const rows = ctx.copy.split(/\n/).map((line) => line.trim()).filter(Boolean).slice(0, 5)
@@ -100,6 +132,14 @@ registerCard({
 registerCard({
   id: 'UI5',
   title: '数值错峰落定',
+  intent: {
+    use: '2–3 个数值依次放大落定（countUp 错峰），横排三联；多指标的轻量强调拍。',
+    notUse: '超过 3 个指标的段（横排挤，多指标用 B1）；需要图表形态的段（柱状用 DAT3）。',
+    needs: '2–3 组「指标:数值」copy；零素材。',
+    tags: ['数据网格', '强调', '图表'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 4 },
   assets: [],
   generate: (ctx) => {
     const rows = ctx.copy.split(/[;;\n]/).map((line) => line.trim()).filter(Boolean).slice(0, 3)
@@ -121,6 +161,14 @@ registerCard({
 registerCard({
   id: 'UI6',
   title: '路径描画',
+  intent: {
+    use: '一条正弦签名线 draw 描画生长，底部配字幕；「流程/路径」的抽象示意一拍。',
+    notUse: '需要特定形状图形的段（路径是固定正弦线，定制轮廓用 OPN1）；读字为主的段（它是线条纹理不是信息）。',
+    needs: '一行字幕 copy（可空）；零素材。',
+    tags: ['图形', '流程', '铺垫'],
+  },
+  energy: '低',
+  duration: { min: 2.5, max: 4 },
   assets: [],
   generate: (ctx) => {
     // 预烘焙:正弦签名线(制作期算好,确定性)

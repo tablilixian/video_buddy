@@ -78,6 +78,15 @@ test('反向变异：临时注册一张「键:值」卡，生成物必须出现�
   registerCard({
     id: 'TYP9',
     title: '临时解析探针卡',
+    // CV-492：L0 元数据必填（tags 取单独组合，避免撞既有卡的 G3 互指组）。
+    intent: {
+      use: '临时探针卡：验证「键:值」解析规则能进规则表（测试专用，不进目录推荐）。',
+      notUse: '正式成片不用（测试探针，时长 1–2s 即弃）；无「键:值」文案的段（解析不出 k/v）。',
+      needs: '「标签:数值」形态 copy（测试注入）；零素材。',
+      tags: ['图表', '文字', '呼吸'],
+    },
+    energy: '低',
+    duration: { min: 1, max: 2 },
     assets: [],
     // D5：顺带验证 dataKeys → 规则表列的管道（声明什么，列里就有什么）。
     dataKeys: ['probeRadius', 'probePeriod'],

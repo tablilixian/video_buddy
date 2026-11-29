@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'TRN1',
   title: '白闪切换',
+  intent: {
+    use: '段间硬切：暖白闪盖住切点，新镜头（图）已在闪下浮现 + 新段标题。',
+    notUse: '段中叙事段（它是切点卡，接在上一段尾部语义才成立）；时长不足 1.5s 的段（白闪 10 帧 + 标题入场走不完）。',
+    needs: '1 张下一镜图（可缺省）+ 新段标题一句。',
+    tags: ['转场', '文字', '单主体'],
+  },
+  energy: '中高',
+  duration: { min: 1.5, max: 3 },
   assets: [{ slot: 'shotNext', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底字卡' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotNext')
@@ -31,6 +39,14 @@ registerCard({
 registerCard({
   id: 'TRN2',
   title: '扇形扫切',
+  intent: {
+    use: 'clock 扇形扫描出新画面（图/色块），机械感的段落切换。',
+    notUse: '情绪化转场段（扇形是机械几何，不是抒情）；复古虹膜扩张语义的段（那是 TRN3 的圆环虹切）。',
+    needs: '1 张下一镜图（可缺省，缺图出强调色块）+ 底部字幕。',
+    tags: ['转场', '图形'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 3.5 },
   assets: [{ slot: 'shotNext', kind: 'image', source: 'user', required: false, fallback: '缺图降级为纯色扫切' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotNext')
@@ -51,6 +67,14 @@ registerCard({
 registerCard({
   id: 'TRN3',
   title: '圆环虹切',
+  intent: {
+    use: '径向虹膜从中心扩张切出新画面；复古/游戏感的段落切换。',
+    notUse: '多段连切（虹切 30 帧，连用会闪烁）；机械扇形扫描语义的段（那是 TRN2 的扇形扫切）；需要含蓄过渡的段（虹切很张扬）。',
+    needs: '1 张下一镜图（可缺省）+ 底部字幕。',
+    tags: ['转场', '图形'],
+  },
+  energy: '中高',
+  duration: { min: 2, max: 3.5 },
   assets: [{ slot: 'shotNext', kind: 'image', source: 'user', required: false, fallback: '缺图降级为纯色虹切' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotNext')
@@ -75,6 +99,14 @@ registerCard({
 registerCard({
   id: 'TRN4',
   title: '白闪落标',
+  intent: {
+    use: '连续三次白闪中 logo/字标逐次简化，最后一闪落定纯字标；品牌收束一拍。',
+    notUse: '品牌首次亮相段（它演「简化过程」，需要观众已见过完整字标）；需要读信息的段（full/mid 两层是占位模板字段，不是真文案）。',
+    needs: 'label = 最终字标文案；copy 可空；零素材。',
+    tags: ['转场', '品牌落版', '文字'],
+  },
+  energy: '中高',
+  duration: { min: 2.5, max: 4 },
   assets: [],
   generate: (ctx) => {
     const flashes = [16, 44, 72]
@@ -103,6 +135,14 @@ registerCard({
 registerCard({
   id: 'TRN5',
   title: '碎片重排',
+  intent: {
+    use: '最多 12 块碎片素材网格错峰铺排成马赛克墙；「素材齐闪」的组合拍。',
+    notUse: '单主体强调段（它是群体网格）；无碎片素材段（降级灰图 logo 墙观感弱，不如 P1 有真 logo）。',
+    needs: '最多 12 张碎片图（逗号/换行分隔，可缺省降级）+ 底部字幕。',
+    tags: ['转场', '群体', '覆盖范围'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 5 },
   assets: [{ slot: 'tiles', kind: 'image', source: 'user', required: false, fallback: '缺碎片降级为色块网格(assetGrid 无图时的单元底色)' }],
   generate: (ctx) => {
     const tiles = (ctx.assetSrc('tiles') ?? '').split(/[,\n]/).map((line) => line.trim()).filter(Boolean).slice(0, 12)

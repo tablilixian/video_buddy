@@ -97,6 +97,14 @@ function leadWord(copy: string): { word: string; rest: string } {
 registerCard({
   id: 'TYP1',
   title: '压印字卡',
+  intent: {
+    use: '浅纸底上的压印感标题：逐词压入 + 强调词分色 + 下划线；杂志/文艺调性的一句话。',
+    notUse: '深色科技底片（米白浅底会跳戏，深底关键词用 TYP4）；需要读多条要点的段（单行标题卡）。',
+    needs: '一句短标题（句尾 ≤12 字的短词会抽出当强调词，抽不出时用 label 兜底）；零素材。',
+    tags: ['文字', '开场', '单主体'],
+  },
+  energy: '中低',
+  duration: { min: 1.8, max: 3 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames
@@ -205,6 +213,14 @@ registerCard({
 registerCard({
   id: 'TYP2',
   title: '马克笔下划线',
+  intent: {
+    use: '白底大标题 + 马克笔下划线从左到右描画；「划重点」的轻量强调一拍。',
+    notUse: '深底片（白底 #f4f4f2 卡）；标题超过 12 字的段（预烘焙笔形是定长的，长句盖不满）；单词定场的仪式感点亮用 TYP5（本卡是轻量划线，不是单字舞台）。',
+    needs: '一句 ≤12 字标题；零素材。',
+    tags: ['文字', '强调', '单主体'],
+  },
+  energy: '低',
+  duration: { min: 2, max: 3.5 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames
@@ -269,6 +285,14 @@ registerCard({
 registerCard({
   id: 'TYP3',
   title: '几何词接力',
+  intent: {
+    use: '三词接力（Faster/Better/Stronger 式）：描边→填充→扫光→收白，slogan 递进的开场。',
+    notUse: '单词或长句段（它要恰好 3 个词，中文整句会被按字符硬切三份）；需要读信息的段（它是纹理递进不是文案）。',
+    needs: '恰好 3 个空格分隔的词（不足时按字符三等分兜底）；零素材。',
+    tags: ['文字', '群体', '强调'],
+  },
+  energy: '中高',
+  duration: { min: 4, max: 6.5 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames
@@ -461,6 +485,14 @@ registerCard({
 registerCard({
   id: 'TYP4',
   title: '渐变扫字',
+  intent: {
+    use: '黑底关键词扫充能：整行入场后金属渐变扫过句首关键词，稳态辉光；科技感金句。',
+    notUse: '浅底片（黑底 #050505 卡，浅底纸感用 TYP1）；关键词不在句首的长句段（只有首词被扫充）。',
+    needs: '一句话（首词 ≤16 字当关键词，其余作伴随行）；零素材。',
+    tags: ['文字', '强调', '系统上电'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 4 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames
@@ -570,6 +602,14 @@ registerCard({
 registerCard({
   id: 'TYP5',
   title: '描边填充词',
+  intent: {
+    use: '单个大词的仪式感点亮：描边收缩落位 → 硬切填充 → 辉光一闪；关键词定场。',
+    notUse: '多词长句段（只取首词，其余不上屏）；轻量划重点的段（那是 TYP2 的马克笔线，本卡是单字舞台）；需要读信息的段。',
+    needs: '一个核心词（≤16 字）；零素材。',
+    tags: ['文字', '强调', '单主体'],
+  },
+  energy: '中高',
+  duration: { min: 2.5, max: 4 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames
@@ -716,6 +756,14 @@ registerCard({
 registerCard({
   id: 'TYP6',
   title: '标题降格标签',
+  intent: {
+    use: '大标题显影后降格缩成左上小标签，腾出主位给骨架内容生长；「标题 → 目录」的让位动画。',
+    notUse: '标题就是主视觉的段（降格后标题只剩 30% 大小）；需要读完整大字的段；多行要点段（骨架块是色块示意不是文案）。',
+    needs: '一句标题 copy；零素材。',
+    tags: ['文字', '流程', '铺垫'],
+  },
+  energy: '中低',
+  duration: { min: 3, max: 4.5 },
   assets: [],
   generate: (ctx) => {
     const dur = ctx.durationInFrames

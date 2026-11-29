@@ -92,10 +92,61 @@ export interface CardRenderContext {
 
 export type CardTrackGenerator = (ctx: CardRenderContext) => Record<string, unknown>[]
 
+// ─────────────────── L0 注册元数据（CV-492 · 设计文档 §3.1 五层卡资产） ───────────────────
+//
+// 卡目录此前只有「卡号 + 中文名 + 素材需求」，没有「适用场景」这一维 —— agent 选卡
+// 靠翻目录 + 卡名语义猜（session 2a475a33：53 分钟零产物、14 次 bash 枚举卡）。
+// 本组字段是选卡机器判据（list_cards 五判据，CV-493）的数据地基：
+// - `intent` = 什么时候用 / 什么时候别用 / 需要什么画面状态 / 检索标签（受控词表）；
+// - `energy` = 叙事能量档（枚举 5 档；注意：这是「叙事能量」，与版面层 autoStages
+//   的「屏数节奏」口径不互换 —— 设计文档 §3.1 分工注记）；
+// - `duration` = 建议时长区间（**秒**，fps 无关；判据按 meta.fps 换算帧比较）。
+// 全部注册期强校验（CS-DEV-ERR）：intent 是唯一不能自动化的人写内容，没有门禁它
+// 会在 200 张时退化成「很炫」这类空洞词（设计文档 §5.1）。
+
+/** 受控意图词表（23 词）：`intent.tags` 只能取这里的词 —— 标签交集判据的前提。 */
+export const CARD_TAG_VOCAB = [
+  '开场', '收尾', '转场', '产品亮相', '数据网格', '对比', '群体', '单主体', '文字', '图形',
+  '系统上电', '节点地图', '覆盖范围', '时间线', '流程', '强调', '铺垫', '呼吸',
+  '界面截图', '交互演示', '图表', '品牌落版', '节奏拍',
+] as const
+export type CardTag = (typeof CARD_TAG_VOCAB)[number]
+const CARD_TAG_VOCAB_SET: ReadonlySet<string> = new Set(CARD_TAG_VOCAB)
+
+/** 叙事能量档（受控枚举；上游 151 张卡 24 种自由写法是教训 —— 自由文本没法机判）。 */
+export type CardEnergy = '低' | '中低' | '中' | '中高' | '高'
+const CARD_ENERGY_SET: ReadonlySet<string> = new Set(['低', '中低', '中', '中高', '高'])
+
+/** 适用场景三要素 + 检索标签。 */
+export interface CardIntent {
+  /** 什么时候用：一句可执行的话（不是「很炫」这种形容词）。 */
+  readonly use: string
+  /** 什么时候别用：反例，须含可判定条件（时长数字界/素材/画面状态/主体构成/信息承载）。 */
+  readonly notUse: string
+  /** 需要什么画面状态：素材类型/数量/前置条件。 */
+  readonly needs: string
+  /** 检索标签：受控词表（`CARD_TAG_VOCAB`）子集，机器可判的意图词。 */
+  readonly tags: readonly CardTag[]
+}
+
+/** 变体预设（批 3a 定形，P4-A 拍板）：一组 data 覆盖，不是第二套生成器。 */
+export interface CardVariant {
+  readonly id: string
+  readonly label: string
+  /** 键 ⊆ 本卡 `dataKeys`（registerCard 校验）；值在编译期合并进段 data。 */
+  readonly overrides: Readonly<Record<string, number | string>>
+}
+
 export interface CardDefinition {
   /** 卡编号（'A2'；`segment.card` 按空白切分取首段匹配）。 */
   readonly id: string
   readonly title: string
+  /** 适用场景三要素 + 检索标签（人写，注册期强校验）。 */
+  readonly intent: CardIntent
+  /** 叙事能量档：单档，或多段卡用数组表达能量曲线。 */
+  readonly energy: CardEnergy | readonly CardEnergy[]
+  /** 建议时长区间（秒；0 < min ≤ max，fps 无关）。 */
+  readonly duration: { readonly min: number; readonly max: number }
   readonly assets: readonly CardAssetDecl[]
   /**
    * D5（2026-11-26）：本卡消费的 `ctx.data` 键 —— 机器生成的规则表据此出「data 键」列。
@@ -104,7 +155,88 @@ export interface CardDefinition {
    * 接口声明可以写出来）。
    */
   readonly dataKeys?: readonly string[]
+  /** 变体预设（可选；批 3a 接 spec 编译链路）。 */
+  readonly variants?: readonly CardVariant[]
   readonly generate: CardTrackGenerator
+}
+
+/**
+ * `notUse` 的结构化可判定检查（CV-492 拍板，弃关键词黑名单）：须命中至少一类 ——
+ * ① 时长/数量数字界（含数字）② 素材条件 ③ 画面状态（底色/明暗）
+ * ④ 主体构成 ⑤ 信息承载（读字/读数）。
+ * 关键词黑名单（「不适合/别用」）连自家 FX6 样例都过不了 —— 结构化条件才拦得住
+ * 「边界模糊」的反例，而反例是排除力的唯一来源（设计文档 §3.1）。
+ */
+export function intentNotUseIsConcrete(notUse: string): boolean {
+  if (/\d/.test(notUse)) return true
+  const CONCRETE = [
+    /素材/, /图/, /logo/i, /视频/, /音频/, /截图/, /照片/, /底图/, /宽图/, /长图/,
+    /白底/, /深色底/, /深底/, /浅底/, /亮底/, /暗底/, /底色/, /暗场/, /浅色/,
+    /单主体/, /单个主角/, /单个数/, /群体/, /多主体/, /群舞/, /主角/, /满屏/, /一屏/,
+    /读字/, /读数/, /读文案/, /传达/, /文字为主/, /信息/,
+  ]
+  return CONCRETE.some((pattern) => pattern.test(notUse))
+}
+
+/** 卡号 → 类目前缀（G3 同质化分组用；`CAM1` → `CAM`，`A2` → `A`）。 */
+export function cardCategoryOf(id: string): string {
+  return (id.match(/^[A-Z]+/)?.[0]) ?? id
+}
+
+/** G3 冲突条目：同组内某卡的 `notUse` 没有互指任何组内其他卡。 */
+export interface IntentGroupConflict {
+  /** 组键（类目 + 排序后的 tags）。 */
+  readonly group: string
+  /** 没写互指的卡。 */
+  readonly card: string
+  /** 组内其他卡（它至少要提及一张）。 */
+  readonly members: readonly string[]
+}
+
+/**
+ * G3 同质化 · 确定性互指判（设计文档 §5 G3，CV-492 拍板）：
+ * 同一「tags 全同 + 同级类目」组内的卡，`notUse` 必须**显式互指**（至少提及一张
+ * 组内其他卡的卡号或卡名，写明「X 场景选我、Y 场景选它」）。
+ * 语义级「高度重合」不做机检（仓内无 embedding 基建，没有可执行定义）——
+ * 互指纪律 + 渲染取证（G5）兜底。
+ */
+export function intentGroupConflicts(list?: readonly CardDefinition[]): IntentGroupConflict[] {
+  const cards = list ?? [...REGISTRY.values()]
+  const groups = new Map<string, CardDefinition[]>()
+  for (const card of cards) {
+    const key = `${cardCategoryOf(card.id)}::${[...card.intent.tags].sort().join('+')}`
+    const bucket = groups.get(key)
+    if (bucket === undefined) groups.set(key, [card])
+    else bucket.push(card)
+  }
+  const conflicts: IntentGroupConflict[] = []
+  for (const [key, members] of groups) {
+    if (members.length < 2) continue
+    for (const card of members) {
+      const unmentioned = members.filter((other) => other.id !== card.id
+        && !card.intent.notUse.includes(other.id)
+        && !card.intent.notUse.includes(other.title))
+      if (unmentioned.length === members.length - 1) {
+        conflicts.push({ group: key, card: card.id, members: members.map((m) => m.id) })
+      }
+    }
+  }
+  return conflicts
+}
+
+/**
+ * G3 图检（全注册表）：在注册表总装入口（`recipe-cards-all.ts`）模块加载期执行 ——
+ * 单卡注册期无法查「双向互指」（后注册的卡还不存在），图检必须在全部注册之后跑。
+ * 冲突即 `CS-DEV-ERR`（模块加载期就炸，与既有注册期防呆同一口径）。
+ */
+export function assertIntentGraph(): void {
+  const conflicts = intentGroupConflicts()
+  if (conflicts.length > 0) {
+    const detail = conflicts
+      .map((c) => `${c.card}（组 ${c.group}，成员 ${c.members.join('/')}）的 notUse 未互指组内其他卡`)
+      .join('；')
+    throwError('CS-DEV-ERR', { detail: `assertIntentGraph: G3 同质化互指缺失 —— ${detail}` })
+  }
 }
 
 const REGISTRY = new Map<string, CardDefinition>()
@@ -114,7 +246,10 @@ const KNOWN_CARD_SOURCES = new Set(['user', 'library', 'generated'])
 
 /**
  * 注册一张卡。冲突 id 抛错（防静默覆盖）；`assets` 缺失抛错（RQ-21「缺声明即校验
- * 失败」的注册期执行）；品牌红线（logo/ui × generated）抛错（SB-5）。
+ * 失败」的注册期执行）；品牌红线（logo/ui × generated）抛错（SB-5）；
+ * L0 元数据（intent / energy / duration / variants，CV-492）缺失或越界同样抛错
+ * （CS-DEV-ERR：模块加载期就炸，不进用户视线）。
+ * G3 同质化互指是**全注册表图检**，在 `recipe-cards-all.ts` 总装后跑 `assertIntentGraph()`。
  */
 export function registerCard(card: CardDefinition): void {
   // 注册期防呆走 CS-DEV-ERR（开发者错误：模块加载期就炸，不进用户视线）——
@@ -146,6 +281,63 @@ export function registerCard(card: CardDefinition): void {
     && (!Array.isArray(card.dataKeys) || card.dataKeys.some((key) => typeof key !== 'string' || key.trim() === ''))) {
     devFail(`卡 ${card.id} 的 dataKeys 必须是非空字符串数组（消费的 ctx.data 键）`)
   }
+
+  // ── L0 注册元数据强校验（CV-492）：intent / energy / duration / variants ──
+  const intent = card.intent
+  if (intent === undefined) {
+    devFail(`卡 ${card.id} 缺 intent（use/notUse/needs/tags）—— 没有适用场景这一维，agent 只能看名字猜卡`)
+  }
+  if (intent.use.trim() === '') devFail(`卡 ${card.id} 的 intent.use 为空`)
+  for (const hollow of ['炫', '高级', '大气', '好看', '漂亮']) {
+    if (intent.use.includes(hollow)) {
+      devFail(`卡 ${card.id} 的 intent.use 含空洞词「${hollow}」—— 写具体场景，不写形容词（机检为启发式，语义质量靠起草评审兜底）`)
+    }
+  }
+  if (intent.notUse.trim() === '') devFail(`卡 ${card.id} 的 intent.notUse 为空（反例是排除力的唯一来源）`)
+  if (!intentNotUseIsConcrete(intent.notUse)) {
+    devFail(`卡 ${card.id} 的 intent.notUse 没有可判定条件 —— 须含至少一类：时长/数量数字界、素材条件、画面状态、主体构成、信息承载`)
+  }
+  if (intent.needs.trim() === '') devFail(`卡 ${card.id} 的 intent.needs 为空`)
+  if (!Array.isArray(intent.tags) || intent.tags.length === 0) {
+    devFail(`卡 ${card.id} 的 intent.tags 为空（机器检索的入口）`)
+  }
+  const unknownTags = intent.tags.filter((tag) => !CARD_TAG_VOCAB_SET.has(tag))
+  if (unknownTags.length > 0) {
+    devFail(`卡 ${card.id} 的 intent.tags 越受控词表：${unknownTags.join('/')}（词表见 CARD_TAG_VOCAB，共 ${String(CARD_TAG_VOCAB.length)} 词）`)
+  }
+  if (new Set(intent.tags).size !== intent.tags.length) devFail(`卡 ${card.id} 的 intent.tags 有重复`)
+
+  const energyList: readonly string[] = card.energy === undefined
+    ? []
+    : Array.isArray(card.energy) ? card.energy : [card.energy]
+  if (energyList.length === 0) devFail(`卡 ${card.id} 缺 energy（'低'|'中低'|'中'|'中高'|'高'，多段卡用数组表达曲线）`)
+  const badEnergy = energyList.filter((level) => !CARD_ENERGY_SET.has(level))
+  if (badEnergy.length > 0) devFail(`卡 ${card.id} 的 energy 越枚举：${badEnergy.join('/')}`)
+
+  const duration = card.duration
+  if (duration === undefined
+    || typeof duration.min !== 'number' || typeof duration.max !== 'number'
+    || !Number.isFinite(duration.min) || !Number.isFinite(duration.max)
+    || duration.min <= 0 || duration.min > duration.max) {
+    devFail(`卡 ${card.id} 的 duration 必须是 0 < min ≤ max 的秒区间（fps 无关）`)
+  }
+
+  if (card.variants !== undefined) {
+    if (!Array.isArray(card.variants)) devFail(`卡 ${card.id} 的 variants 必须是数组`)
+    const variantIds = new Set<string>()
+    for (const variant of card.variants) {
+      if (typeof variant.id !== 'string' || variant.id.trim() === '') devFail(`卡 ${card.id} 有 variants 项缺 id`)
+      if (variantIds.has(variant.id)) devFail(`卡 ${card.id} 的 variants id 重复：${variant.id}`)
+      variantIds.add(variant.id)
+      if (typeof variant.label !== 'string' || variant.label.trim() === '') devFail(`卡 ${card.id} 的 variant ${variant.id} 缺 label`)
+      for (const key of Object.keys(variant.overrides)) {
+        if (card.dataKeys === undefined || !card.dataKeys.includes(key)) {
+          devFail(`卡 ${card.id} 的 variant ${variant.id} overrides 键「${key}」不在 dataKeys 里（P4-A：overrides 键 ⊆ dataKeys）`)
+        }
+      }
+    }
+  }
+
   REGISTRY.set(card.id, card)
 }
 
@@ -342,6 +534,14 @@ function titleCardTracks(ctx: CardRenderContext, anim: 'maskReveal' | 'typewrite
 registerCard({
   id: 'A1',
   title: '标题遮罩揭示',
+  intent: {
+    use: '一屏只讲一句话的开场或转段标题，遮罩擦入给「翻页」的章节感。',
+    notUse: '需要读多条要点的段（它是单行标题卡，多行用 A4）；时长不足 2s 的快节奏段（遮罩擦入需要约 0.6s 呼吸）。',
+    needs: '一句 ≤30 字的整句 copy；零素材。',
+    tags: ['开场', '文字', '单主体'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 5 },
   assets: [],
   generate: (ctx) => titleCardTracks(ctx, 'maskReveal', false),
 })
@@ -349,6 +549,14 @@ registerCard({
 registerCard({
   id: 'A2',
   title: '标题逐字打出',
+  intent: {
+    use: '开场/转段的一句话标题，逐字打字机给「正在生成」的过程感；全仓最通用的默认标题卡。',
+    notUse: '需要读多条要点的段（多行用 A4）；同一支片里已用 A2 当主角的段（同手法全片只当一次主角）；时长不足 1.5s 的段（打字打不完）。',
+    needs: '一句 ≤30 字整句；零素材。',
+    tags: ['开场', '文字', '单主体', '铺垫'],
+  },
+  energy: '中',
+  duration: { min: 1.5, max: 5 },
   assets: [],
   generate: (ctx) => titleCardTracks(ctx, 'typewriter', false),
 })
@@ -356,6 +564,14 @@ registerCard({
 registerCard({
   id: 'A4',
   title: '要点逐词落位',
+  intent: {
+    use: '一屏讲 3–6 条要点，逐条错峰落位；讲解段的主力卡。',
+    notUse: '只有一句话的标题段（单句用 A2/A1）；超过 6 条的清单（第 7 条起被静默截断，改用 UI4 数据行或拆屏）。',
+    needs: '3–6 条要点（分号/换行分隔）；零素材。',
+    tags: ['文字', '流程', '铺垫'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 8 },
   assets: [],
   generate: (ctx) => [
     sectionBase(ctx),
@@ -383,6 +599,14 @@ registerCard({
 registerCard({
   id: 'A5',
   title: '收尾落版',
+  intent: {
+    use: '结论/收尾落版：一句结论 + 行动号召，带退场动画给「收束感」。',
+    notUse: '片中段的正文讲解（它是收尾卡，退场动画出现在段中会显得突兀）；超过 6 条要点的段（要点用 A4 或拆屏）。',
+    needs: '一句收束语；零素材。',
+    tags: ['收尾', '文字', '品牌落版'],
+  },
+  energy: '中低',
+  duration: { min: 2.5, max: 6 },
   assets: [],
   generate: (ctx) => titleCardTracks(ctx, undefined, true),
 })
@@ -401,6 +625,14 @@ registerCard({
 registerCard({
   id: 'A6',
   title: '结论条',
+  intent: {
+    use: '一屏底部的一句话结论条：标题在上、黑底结论条在下；适合多单元屏的下半格。',
+    notUse: '需要大字主视觉的段（它只是底部一条，主标题段用 A2）；label 与 copy 全空的占位段（条上无字）。',
+    needs: '一句结论 copy（label 可空，空了只剩结论条）；零素材。',
+    tags: ['文字', '强调', '收尾'],
+  },
+  energy: '低',
+  duration: { min: 2, max: 6 },
   assets: [],
   generate: (ctx) => {
     const hasTitle = ctx.label.trim() !== ''
@@ -459,6 +691,14 @@ registerCard({
 registerCard({
   id: 'B1',
   title: '数据卡',
+  intent: {
+    use: '2–4 个关键指标的大数字展示（「指标:数值」对），建立可信度的数据锚点。',
+    notUse: '连续趋势或离散分布的数值列（趋势用 DAT6 折线、分布用 DAT3 柱状）；超过 4 个指标（第 5 个起被截断，拆屏或用 UI5）。',
+    needs: '2–4 组「指标:数值」copy；零素材。',
+    tags: ['数据网格', '强调'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 6 },
   assets: [],
   generate: (ctx) => [
     sectionBase(ctx),
@@ -493,6 +733,14 @@ registerCard({
 registerCard({
   id: 'C2',
   title: '左右分栏（讲解 + 视觉主体）',
+  intent: {
+    use: '左侧一句话讲解 + 右侧产品图/主视觉的分栏版式；产品介绍段的主力卡。',
+    notUse: '零素材且无产品图的段（右栏只出占位色块，观感是「缺图」）；长句讲解段（左栏文字只占 44% 宽，超过 40 字会挤）。',
+    needs: '1 张产品图（可缺省，缺图降级色块占位）+ 一句 ≤40 字讲解。',
+    tags: ['产品亮相', '单主体', '图形'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 8 },
   assets: [{
     slot: 'mainVisual',
     kind: 'image',
@@ -551,6 +799,14 @@ registerCard({
 registerCard({
   id: 'E1',
   title: '素材推拉',
+  intent: {
+    use: '一张场景图铺满全屏配一行字幕，Ken Burns 推拉给呼吸感；叙事场景段的主力。',
+    notUse: '需要读大段文字的段（字幕只有一行 subtitle）；零素材段（缺图降级为 A2 标题卡，等价于换了卡，不如直接用 A2）。',
+    needs: '1 张场景图（可缺省）+ 一行字幕。',
+    tags: ['单主体', '覆盖范围', '铺垫'],
+  },
+  energy: '低',
+  duration: { min: 3, max: 8 },
   assets: [{
     slot: 'scene',
     kind: 'image',
@@ -628,6 +884,14 @@ function promoBase(ctx: CardRenderContext, opts: { dots?: boolean } = {}): Recor
 registerCard({
   id: 'P1',
   title: 'P1 · 伙伴墙开场（logoWall）',
+  intent: {
+    use: '品牌/产品开场：大标题 + 合作伙伴 logo 墙错峰展开，给「生态规模」背书。',
+    notUse: '没有 logo 素材的段（logoWall 不出轨，只剩标题 —— 等价于 A2，不如直接用 A2）；需要讲要点的段（它只承载一句开场 copy）。',
+    needs: '合作伙伴 logo 图列表（逗号/换行分隔，可缺省）+ 一句开场 copy。',
+    tags: ['开场', '群体', '产品亮相'],
+  },
+  energy: '中高',
+  duration: { min: 3, max: 6 },
   assets: [{
     slot: 'partnerLogos',
     kind: 'logo',
@@ -681,6 +945,14 @@ registerCard({
 registerCard({
   id: 'P3',
   title: 'P3 · 芯片条 + 数据卡',
+  intent: {
+    use: '顶部能力/亮点芯片条 + 下方 3 指标数据卡的组合版式；促销片「规模与性能」拍。',
+    notUse: '单指标的强调段（单指标用 B1，版式更聚焦）；芯片超过 8 条（截断）；无「键:值」形态文案的段（数据卡读不出数值）。',
+    needs: '3–8 条芯片文案（前 3 条同时进数据卡，需「键:值」形态）；零素材。',
+    tags: ['数据网格', '产品亮相', '流程'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 7 },
   assets: [],
   generate: (ctx) => {
     const chips = ctx.copy.split(/[；;\n]/).map((line) => line.trim()).filter((line) => line.length > 0).slice(0, 8)
@@ -727,6 +999,14 @@ registerCard({
 registerCard({
   id: 'P5',
   title: 'P5 · 代码面板演示',
+  intent: {
+    use: '开发者产品演示：代码面板逐行滚动 + 右侧「接入」标题；技术叙事的能力拍。',
+    notUse: '无代码内容的段（面板空转）；需要展示真实运行界面截图的段（界面演示用 CAM2/INT1）。',
+    needs: '一段短代码 copy + label 作面板标题；零素材。',
+    tags: ['流程', '单主体', '图形'],
+  },
+  energy: '中',
+  duration: { min: 4, max: 8 },
   assets: [],
   generate: (ctx) => [
     ...promoBase(ctx, { dots: false }),

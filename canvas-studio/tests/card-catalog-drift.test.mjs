@@ -1,16 +1,18 @@
 /**
- * S-1 守卫：**卡目录必须与注册表同步**（REQ-038-R11 文档体系整改）。
+ * S-1 守卫：**卡目录必须与注册表同步**（REQ-038-R11 文档体系整改；CV-492 改版列口径）。
  *
  * 抓的是什么：2026-11-16 第二轮真机会话 53 分钟零产物，48 次 bash 里约 14 次在
  * 枚举卡（`grep -rhn "id: '"`），`recipe-cards*.ts` 被读 11 次 —— 因为
  * `references/shot-cards.md` 的 24 个编号里只有 7 个是真实卡号（覆盖率 12%）。
  * 手写目录必然随注册表漂移，且漂移后没有任何机制会红。所以改成机器生成 + 门禁。
  *
- * 四条断言：
+ * 四条断言（CV-492 列口径：卡号 / 卡名 / 适用 / 能量 / 时长 / 素材）：
  * 1. 磁盘上的生成物 === 现跑脚本的输出（漂移即红）。
- * 2. 覆盖完整：58 张一张不少、零素材张数与注册表一致（防「生成成功但漏了一半」）。
- * 3. **反向变异**：临时注册一张卡，生成结果必须跟着出现且 box 来自它自己的产物
- *    —— 证明确实是从注册表 + `generate()` 抽的，不是把内容硬编码在脚本里。
+ * 2. 覆盖完整：全部卡一张不少、零素材张数与注册表一致、**标题张数动态**（此前
+ *    表头写死「58 张」而正文 60 张，自相矛盾 —— 信任崩塌机制）。
+ * 3. **反向变异**：临时注册一张卡，目录必须跟着出现，且适用/能量/时长/素材四列
+ *    来自它自己的注册元数据（「主体 box 来自 generate() 产物」的反变异移到
+ *    card-usage-drift.test.mjs —— box 列已下沉到第三级）。
  * 4. 假编号不在表里：`shot-cards.md` 里那 17 个非卡号（`subtitle` / `chartBars` /
  *    `wipeLeft` / `F1`…）绝不能被目录收进来（收进来就是新的信任崩塌点）。
  */
@@ -20,7 +22,7 @@ import { readFileSync } from 'node:fs'
 import { renderCardCatalog, OUTPUT } from '../scripts/gen-card-catalog.mjs'
 import { registeredCardIds, getCard, registerCard } from '../lib/remotion/recipe-cards-all.js'
 
-test('卡目录与注册表一致（加了卡 / 改 title / 改 assets 必须重跑 gen-card-catalog.mjs）', () => {
+test('卡目录与注册表一致（加了卡 / 改 title / 改 assets / 改 intent 必须重跑 gen-card-catalog.mjs）', () => {
   const generated = renderCardCatalog()
   const onDisk = readFileSync(OUTPUT, 'utf8')
   assert.equal(
@@ -31,7 +33,7 @@ test('卡目录与注册表一致（加了卡 / 改 title / 改 assets 必须重
   )
 })
 
-test('覆盖完整：58 张卡一张不漏，零素材张数与注册表一致', () => {
+test('覆盖完整：全部卡一张不漏，零素材张数与注册表一致，标题张数动态', () => {
   const text = readFileSync(OUTPUT, 'utf8')
   const ids = registeredCardIds()
   const missing = ids.filter((id) => !new RegExp(`^\\| ${id} \\|`, 'mu').test(text))
@@ -42,13 +44,26 @@ test('覆盖完整：58 张卡一张不漏，零素材张数与注册表一致',
     `表头计数与注册表不符（应为 ${ids.length} 张 / ${zeroAsset} 张零素材）——`
     + '零素材那张数是「这条需求能不能用这张卡」的第一道筛子，错了会直接把模型引向缺素材的卡',
   )
+  assert.ok(
+    text.includes(`# 卡目录（${ids.length} 张，从注册表生成）`),
+    '标题张数不是动态取注册表 —— 写死数字会重演「表头 58 张 / 正文 60 张」的自相矛盾',
+  )
   assert.ok(text.length < 12_000, `生成物 ${text.length} 字节 —— 超过 8KB 量级说明表格写法失控（references 体积要克制）`)
 })
 
-test('反向变异：临时注册一张卡，目录必须跟着出现，且 box 来自它自己的产物', () => {
+test('反向变异：临时注册一张卡，目录四列必须来自它的注册元数据', () => {
   registerCard({
     id: 'TYP9',
     title: '临时探针卡',
+    // CV-492：L0 元数据必填（tags 取单独组合，避免撞既有卡的 G3 互指组）。
+    intent: {
+      use: '临时探针卡：验证目录从注册表 + generate() 产物生成（测试专用，不进推荐）。',
+      notUse: '正式成片不用（测试探针，时长 1–2s 即弃）；零素材是它的前提（不需要任何图）。',
+      needs: '任意一句 copy（探针串）；零素材。',
+      tags: ['文字', '呼吸', '铺垫'],
+    },
+    energy: '低',
+    duration: { min: 1, max: 2 },
     assets: [],
     generate: (ctx) => [
       {
@@ -66,8 +81,8 @@ test('反向变异：临时注册一张卡，目录必须跟着出现，且 box 
   const text = renderCardCatalog()
   assert.match(
     text,
-    /^\| TYP9 \| 临时探针卡 \| — \| 11,22 33×44 \|/mu,
-    '新注册的卡没出现在目录里，或它的主体 box 不是从 generate() 产物抽的'
+    /^\| TYP9 \| 临时探针卡 \| .+ \| 低 \| 1–2s \| — \|$/mu,
+    '新注册的卡没出现在目录里，或适用/能量/时长/素材四列不是从它的注册元数据抽的'
     + '（硬编码的目录 = 下一个漂移源头）',
   )
 })

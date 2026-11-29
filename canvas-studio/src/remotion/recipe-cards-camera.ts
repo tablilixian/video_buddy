@@ -176,6 +176,14 @@ const fallbackTracks = (ctx: CardRenderContext): Record<string, unknown>[] => {
 registerCard({
   id: 'CAM1',
   title: '急推冲刺(撞停震屏)',
+  intent: {
+    use: 'UI 截图上的「强调这一处」：急推 6 帧撞停 + 震屏，把注意力砸到特写。',
+    notUse: '需要平稳讲界面结构的段（急推是爆点，一屏一次）；低倍率截图段（终点 zoom 2.5 下低清图糊字，上游坑 Q2）。',
+    needs: '1 张高清 UI 截图（可缺省，缺图降级静态标题版式）+ 撞停后的一句字幕。',
+    tags: ['界面截图', '强调', '单主体'],
+  },
+  energy: '高',
+  duration: { min: 2.5, max: 5 },
   assets: [{
     slot: 'shotImage',
     kind: 'ui',
@@ -253,6 +261,14 @@ registerCard({
 registerCard({
   id: 'CAM2',
   title: '光标巡览',
+  intent: {
+    use: '整页产品截图上的导览：光标带点击涟漪逐站巡览四角，讲「界面里有什么」。',
+    notUse: '只讲单处细节的段（单点强调用 CAM1）；没有整页截图的段（光标在深底上空转）；单光标叙事段（它是双站巡览结构）。',
+    needs: '1 张整页产品截图（可缺省）+ 俯瞰段的一句开场字幕。',
+    tags: ['界面截图', '交互演示', '覆盖范围'],
+  },
+  energy: '中',
+  duration: { min: 4, max: 7 },
   assets: [{
     slot: 'shotImage',
     kind: 'ui',
@@ -396,6 +412,14 @@ registerCard({
 registerCard({
   id: 'CAM3',
   title: '俯拍桌面滑降',
+  intent: {
+    use: 'dashboard 截图的落版揭示：俯拍横滑后骤降扎入正视满屏，标题压轴出现。',
+    notUse: '需要边讲边指细节的段（它以「落版」收尾，细节讲解在后段）；竖版素材段（横滑语义吃宽幅截图）。',
+    needs: '1 张整页 dashboard 截图（可缺省）+ 落版标题一句。',
+    tags: ['界面截图', '收尾', '覆盖范围'],
+  },
+  energy: '中高',
+  duration: { min: 4, max: 6 },
   assets: [{
     slot: 'shotImage',
     kind: 'ui',
@@ -496,6 +520,14 @@ registerCard({
 registerCard({
   id: 'CAM4',
   title: '侧立滑移',
+  intent: {
+    use: '超宽页面/长截图的横向巡礼：侧立透视 + 慢滑移 + 速度重影，讲「内容长」。',
+    notUse: '单屏截图段（滑移行程没内容可滑，等于看一张歪图）；需要读清每个字的段（运动模糊与透视吃可读性）。',
+    needs: '1 张超宽长截图（可缺省）+ 顶部标题与底部字幕。',
+    tags: ['界面截图', '覆盖范围', '时间线'],
+  },
+  energy: '中',
+  duration: { min: 3.5, max: 5 },
   assets: [{
     slot: 'shotImage',
     kind: 'ui',

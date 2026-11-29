@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'OUT1',
   title: 'UI 蒸发落版',
+  intent: {
+    use: '界面元素逐层蒸发消失，底色转黑后字标浮现；「卸下 UI 见品牌」的收尾。',
+    notUse: '开场/中段（它是收尾语义，出现在段中会误导读片进度）；需要保留界面信息的段（元素会全部消失）。',
+    needs: '一句字标 copy；零素材。',
+    tags: ['收尾', '品牌落版', '界面截图'],
+  },
+  energy: '中',
+  duration: { min: 3.5, max: 5.5 },
   assets: [],
   generate: (ctx) => {
     const CLICK = Math.max(10, Math.round(ctx.durationInFrames * 0.4))
@@ -38,6 +46,14 @@ registerCard({
 registerCard({
   id: 'OUT2',
   title: '霓虹跑马落版',
+  intent: {
+    use: '三行霓虹 ticker 跑马（中行反向加速）落版；潮流/数码收尾。',
+    notUse: '严肃汇报收尾段（霓虹调性跳戏，庄重落版用 A5）；超过 3 行词的段（只出三行）。',
+    needs: '1–3 个词 copy（缺省 NOVA/STUDIO 占位）；零素材。',
+    tags: ['收尾', '文字', '品牌落版'],
+  },
+  energy: '中高',
+  duration: { min: 3, max: 5 },
   assets: [],
   generate: (ctx) => {
     const words = ctx.copy.split(/[;;\n]/).map((line) => line.trim()).filter(Boolean)
@@ -60,6 +76,14 @@ registerCard({
 registerCard({
   id: 'OUT3',
   title: '合影起飞',
+  intent: {
+    use: '三张照片 spring 飞入成一行合影 + 字标压轴 + CTA；团队/人物收尾。',
+    notUse: '无图段（色块位观感弱）；产品图段（人物合影语义才对，产品收尾用 A5/OUT1）。',
+    needs: '1–3 张人物/团队照片（各可缺省）+ label 字标 + copy CTA 行。',
+    tags: ['收尾', '群体', '产品亮相'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 5.5 },
   assets: [
     { slot: 'shotA', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块位' },
     { slot: 'shotB', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块位' },

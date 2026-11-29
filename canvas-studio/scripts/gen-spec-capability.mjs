@@ -142,6 +142,15 @@ function dataChannelProbe(deps) {
     registerCard({
       id: 'DAT99',
       title: 'data 通道探针卡（生成器临时注册）',
+      // CV-492：L0 元数据必填（tags 取单独组合，避免撞既有卡的 G3 互指组）。
+      intent: {
+        use: '临时探针卡：验证 ctx.data 透传与形状校验（脚本进程内专用，不进推荐）。',
+        notUse: '正式成片不用（脚本探针，时长 1–2s 即弃）；无 data 数值注入的段（探针文本退化为 missing）。',
+        needs: 'spec 段带 data.probeValue 数值（脚本注入）；零素材。',
+        tags: ['图表', '数据网格', '呼吸'],
+      },
+      energy: '低',
+      duration: { min: 1, max: 2 },
       assets: [],
       dataKeys: ['probeValue'],
       generate: (ctx) => [{

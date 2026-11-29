@@ -23,13 +23,31 @@ import './recipe-cards-opening.js'
 import './recipe-cards-outro.js'
 import './recipe-cards-orbit.js'
 
+import { assertIntentGraph } from './recipe-cards.js'
+
+// G3 同质化互指图检（CV-492）：全部卡注册完成后跑一次。冲突 = 同「tags 全同 +
+// 同类目」组内有卡没在 notUse 里互指组内其他卡 ⇒ CS-DEV-ERR（import 期就炸，
+// 与既有注册期防呆同一口径）。单卡注册期查不了双向互指（后注册的卡还不存在），
+// 所以图检只放在总装入口，不在 registerCard 里。
+assertIntentGraph()
+
 export {
   registerCard,
   getCard,
   lookupCardId,
   registeredCardIds,
+  assertIntentGraph,
+  intentGroupConflicts,
+  intentNotUseIsConcrete,
+  cardCategoryOf,
+  CARD_TAG_VOCAB,
   type CardDefinition,
   type CardAssetDecl,
   type CardRenderContext,
   type CardTrackGenerator,
+  type CardIntent,
+  type CardEnergy,
+  type CardTag,
+  type CardVariant,
+  type IntentGroupConflict,
 } from './recipe-cards.js'

@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'RHY1',
   title: '节拍闪切',
+  intent: {
+    use: '三张图按 30/52/70 帧节拍白闪硬切；狗仔/快节奏蒙太奇。',
+    notUse: '慢节奏叙事段（三连闪是高能量拍）；只有 1 张图的段（切不动）；两图往复甩切语义的段（那是 RHY3 的蒙太奇甩切）。',
+    needs: '2–3 张图（各可缺省降级色块）；时长 ≥2.5s（三拍要占满）。',
+    tags: ['转场', '群体', '节奏拍'],
+  },
+  energy: '高',
+  duration: { min: 2.5, max: 4 },
   assets: [
     { slot: 'shotA', kind: 'image', source: 'user', required: false, fallback: '缺图 A 降级为色块 A' },
     { slot: 'shotB', kind: 'image', source: 'user', required: false, fallback: '缺图 B 降级为色块 B' },
@@ -40,6 +48,14 @@ registerCard({
 registerCard({
   id: 'RHY2',
   title: '变速定格',
+  intent: {
+    use: '快段急停定格 + 描边框点亮 + 字幕；「就是这一刻」的节奏拍。',
+    notUse: '无图段（色块变速没意义）；需要多次停顿的长段（只有一次定格，多次停顿拆多段）。',
+    needs: '1 张图（可缺省）+ 定格字幕一句。',
+    tags: ['节奏拍', '单主体', '强调'],
+  },
+  energy: '中高',
+  duration: { min: 2.5, max: 4 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块变速' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -72,6 +88,14 @@ registerCard({
 registerCard({
   id: 'RHY3',
   title: '蒙太奇甩切',
+  intent: {
+    use: '两图先后甩入甩出（缩放 + 透明度硬切）；对话感/往复节奏。',
+    notUse: '多于两图的连切段（三图节拍连切用 RHY1）；需要可读细节的段（甩切吃可读性）。',
+    needs: '1–2 张图（可缺省色块）+ 收尾字幕。',
+    tags: ['节奏拍', '转场', '群体'],
+  },
+  energy: '中高',
+  duration: { min: 2.5, max: 4 },
   assets: [
     { slot: 'shotA', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块' },
     { slot: 'shotB', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块' },
@@ -103,6 +127,14 @@ registerCard({
 registerCard({
   id: 'RHY4',
   title: '四分屏并行',
+  intent: {
+    use: '四格同屏并行缓推（四图各占一角 + 白线分隔）；「多线并进」的对比拍。',
+    notUse: '单主体段（四格是群体叙事）；少于 3 张图的段（空格观感差）；需要读清单格细节的段（每格只占 1/4 画幅）。',
+    needs: '3–4 张图（各可缺省色块）；时长 ≥3s。',
+    tags: ['对比', '群体', '节奏拍'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 6 },
   assets: [
     { slot: 'shotA', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块 A' },
     { slot: 'shotB', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块 B' },

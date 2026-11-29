@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'OPN1',
   title: '描线搭建',
+  intent: {
+    use: '四段线依次描画搭出矩形轮廓 + 标题压轴；「框架/体系」的抽象开场。',
+    notUse: '需要具象图形的段（轮廓是固定矩形，定制连线用 FX3）；需要读字的段（文字 56 帧后才出现）。',
+    needs: '一句标题 copy；零素材。',
+    tags: ['开场', '图形', '流程'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 5 },
   assets: [],
   generate: (ctx) => {
     // 预烘焙三段线(画布坐标,确定性)
@@ -37,6 +45,14 @@ registerCard({
 registerCard({
   id: 'OPN2',
   title: '摇臂升起',
+  intent: {
+    use: '特写局部拉升 revealing 全景（zoom 1.9 → 1.0）+ 标题浮现；「由点及面」的开场。',
+    notUse: '已是全景的图段（特写起点无处可拉）；需要先见标题的段（标题 66 帧后才出）。',
+    needs: '1 张有细节层次的大图（可缺省）+ 一句标题。',
+    tags: ['开场', '单主体', '覆盖范围'],
+  },
+  energy: '中高',
+  duration: { min: 3, max: 5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底字卡' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -63,6 +79,14 @@ registerCard({
 registerCard({
   id: 'OPN3',
   title: '字距显形',
+  intent: {
+    use: '宽字距短词（≤6 字）显形 + 逐字下刻度线错峰；品牌名/关键词定场。',
+    notUse: '长句段（只取前 6 字，其余不上屏）；需要读信息的段（它是定场纹理不是文案）。',
+    needs: 'label（或 copy）= ≤6 字的词；零素材。',
+    tags: ['开场', '文字', '强调'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 3.5 },
   assets: [],
   generate: (ctx) => {
     const word = (ctx.label ?? ctx.copy).trim().slice(0, 6)
@@ -90,6 +114,14 @@ registerCard({
 registerCard({
   id: 'OPN4',
   title: '聚光主角卡',
+  intent: {
+    use: '全屏压暗 + 聚光池照亮中央主角卡（图）+ 相机微推；「主角登场」一拍。',
+    notUse: '群体展示段（它是单主角卡，群体开场用 P1）；浅底片段（聚光效果吃暗场）。',
+    needs: '1 张主角图（可缺省色块）+ 底部一句字幕。',
+    tags: ['开场', '单主体', '产品亮相'],
+  },
+  energy: '中高',
+  duration: { min: 3, max: 5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块主角卡' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')

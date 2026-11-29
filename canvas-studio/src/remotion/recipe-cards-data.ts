@@ -11,6 +11,14 @@ import { chartPlotFor, chartPointOnCanvas, chartValueY } from './chart-layout.js
 registerCard({
   id: 'DAT1',
   title: '仪表盘扫针',
+  intent: {
+    use: '2–3 个指标的三联表盘：扫针甩满 270° 回落锁定读数，暖纸底风格；「档位/进度读数」叙事。',
+    notUse: '超过 3 个指标的段（只出三表盘）；深色主题片（它是米白浅底卡，深底片用 DAT3；离散分布的柱状生长也走 DAT3）。',
+    needs: '2–3 组「角度,数值」copy（角度 0–270；数值为读数文案）。',
+    tags: ['数据网格', '对比', '图表'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 5 },
   assets: [],
   generate: (ctx) => {
     const specs = ctx.copy.split(/[;;\n]/).map((pair) => pair.trim()).filter(Boolean).slice(0, 3)
@@ -53,6 +61,14 @@ registerCard({
 registerCard({
   id: 'DAT2',
   title: '里程表大数字',
+  intent: {
+    use: '单一巨号指标的里程表滚动锁定（如 99.98%），全屏只讲一个数；「压轴数字」强调拍。',
+    notUse: '全屏只讲 1 个数的强调拍（多于 1 个数用 B1）；需要趋势或分布的段（趋势用 DAT6、分布用 DAT3）。',
+    needs: '1 个数值 copy + label 作指标名；零素材。',
+    tags: ['数据网格', '强调', '单主体'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 4 },
   assets: [],
   generate: (ctx) => {
     const [value] = ctx.copy.split(/[;;\n]/).map((line) => line.trim())
@@ -75,6 +91,14 @@ registerCard({
 registerCard({
   id: 'DAT3',
   title: '图表生长',
+  intent: {
+    use: '2–5 条目的柱状图生长 + 顶部小结数据卡；讲「分布/类目对比」的主力图表卡。',
+    notUse: '只有 1 个数的段（单指标用 DAT2/B1）；表盘读数语义的段（扫针锁定感用 DAT1）；需要折线趋势的段（趋势用 DAT6）。',
+    needs: '2–5 组「标签:数值」copy + label 标题（可带「|小结」段）；零素材。',
+    tags: ['数据网格', '图表', '对比'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 6 },
   assets: [],
   generate: (ctx) => {
     const rows = ctx.copy.split(/[;;\n]/).map((line) => line.trim()).filter(Boolean).slice(0, 5)
@@ -102,6 +126,14 @@ registerCard({
 registerCard({
   id: 'DAT4',
   title: '前后对比拉杆',
+  intent: {
+    use: '两张图的前后对比：拉杆快甩揭示 after 图，讲「改造前 vs 改造后」。',
+    notUse: '无图的对比段（纯数据对比用 DAT3/B1）；单图段（拉杆需要两张图才有对比语义）。',
+    needs: 'before/after 两张图（各自可缺省，缺图降级单图 + 杆）+ label 底部标注。',
+    tags: ['对比', '单主体', '界面截图'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 6 },
   assets: [
     { slot: 'shotBefore', kind: 'image', source: 'user', required: false, fallback: '缺 before 图降级为单图 + 杆(仅 after)' },
     { slot: 'shotAfter', kind: 'image', source: 'user', required: false, fallback: '缺 after 图降级为单图 + 杆' },
@@ -135,6 +167,14 @@ registerCard({
 registerCard({
   id: 'DAT5',
   title: '时间轴飞行',
+  intent: {
+    use: '宽幅长图（时间线/流程图/路线图）上的相机飞行，从左讲到右；「历程」叙事。',
+    notUse: '单屏截图段（无处可飞）；飞行中需要读大段文字的段（字幕弱化为一行 cap）。',
+    needs: '1 张宽幅长图（可缺省，缺图降级标题卡）+ 一行字幕。',
+    tags: ['时间线', '覆盖范围', '界面截图'],
+  },
+  energy: '中',
+  duration: { min: 3.5, max: 5 },
   assets: [{ slot: 'wideShot', kind: 'image', source: 'user', required: false, fallback: '缺宽图降级为标题卡' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('wideShot')
@@ -171,6 +211,14 @@ registerCard({
 registerCard({
   id: 'DAT6',
   title: '折线 + 峰谷标注',
+  intent: {
+    use: '一条趋势折线 + 峰谷 callout 标注 + 均值虚线；财经/增长叙事的主力图。',
+    notUse: '少于 3 个数据点的段（画不出趋势，退化成标题卡）；离散类目对比段（柱状用 DAT3）；表盘读数段（用 DAT1）。',
+    needs: '3–12 组「标签:数值」copy + label「标题|高点文案|低点文案」（后两段可缺省）。',
+    tags: ['时间线', '图表', '数据网格'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 6 },
   assets: [],
   generate: (ctx) => {
     const rows = ctx.copy.split(/[；;\n]/).map((line) => line.trim()).filter(Boolean).slice(0, 12)
@@ -271,6 +319,14 @@ registerCard({
 registerCard({
   id: 'DAT7',
   title: '节拍赛跑',
+  intent: {
+    use: '两条周期节拍带的错拍重合演示（物理/数学节奏概念），重合点竖线高亮 + 逐次读出。',
+    notUse: '常规数据展示段（它是概念演示不是信息卡，读不出业务数值）；需要精确读数的段；无周期语义的普通图文段。',
+    needs: 'copy 可空（底部注释行）；参数走 data 通道（periodA/periodB/alignAt）；零素材。',
+    tags: ['图形', '铺垫', '流程'],
+  },
+  energy: '低',
+  duration: { min: 3, max: 6 },
   assets: [],
   dataKeys: ['periodA', 'periodB', 'alignAt'],
   generate: (ctx) => {

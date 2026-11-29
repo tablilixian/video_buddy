@@ -64,6 +64,15 @@ test('RQ-10 验收3：新增卡不需改 recipes.ts（注册表可扩展）', ()
   registerCard({
     id: 'X1',
     title: '测试卡',
+    // CV-492：L0 元数据必填（tags 取单独组合，避免撞既有卡的 G3 互指组）。
+    intent: {
+      use: '临时扩展探针卡：验证注册表可扩展（测试专用，不进推荐）。',
+      notUse: '正式成片不用（测试探针，时长 1–2s 即弃）；零素材是它的前提（不需要任何图）。',
+      needs: '任意一句 copy；零素材。',
+      tags: ['图形', '呼吸', '铺垫'],
+    },
+    energy: '低',
+    duration: { min: 1, max: 2 },
     assets: [],
     generate: () => {
       generated = true

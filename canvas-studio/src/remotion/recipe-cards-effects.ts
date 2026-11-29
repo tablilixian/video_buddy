@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'FX1',
   title: '扫描标注',
+  intent: {
+    use: '扫描线扫过截图 → 两个目标框依次点亮 + 标签；「逐项检查/标注」的界面段。',
+    notUse: '超过 2 个标注点的段（框位是固定两处，多框用 INT2 列表）；无截图段（只剩框选动效，语义悬空）。',
+    needs: '1 张截图（可缺省）+ 2 行标注文案 copy。',
+    tags: ['界面截图', '交互演示', '覆盖范围'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底 + 框选动效' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -46,6 +54,14 @@ registerCard({
 registerCard({
   id: 'FX2',
   title: '冲击反馈',
+  intent: {
+    use: '画面急推 2.2× 撞停 + 白闪 3 帧 + 大字砸出；「重磅一击」强调拍。',
+    notUse: '平静叙事段（爆点一屏一次，连用疲劳）；超过 5s 的长段（冲击后必须收，撑不满长段）。',
+    needs: '1 张图（可缺省，缺图色块冲击）+ 冲击后的一句大字。',
+    tags: ['强调', '单主体', '图形'],
+  },
+  energy: '高',
+  duration: { min: 2, max: 3.5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块冲击' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -78,6 +94,14 @@ registerCard({
 registerCard({
   id: 'FX3',
   title: '光点飞线',
+  intent: {
+    use: '光点沿弧线飞行 → 终点汇聚炸开的光效一拍；「连接/汇聚」的抽象示意（A → B）。',
+    notUse: '需要读字的段（光效是主角）；多点连线段（只预烘焙一条三弯弧线，定制连线用 OPN1）。',
+    needs: '一行收尾字幕（可空）；零素材。',
+    tags: ['图形', '系统上电', '铺垫'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 4 },
   assets: [],
   generate: (ctx) => {
     // 预烘焙弧线(画布坐标,三次弯)
@@ -111,6 +135,14 @@ registerCard({
 registerCard({
   id: 'FX4',
   title: '仪表高亮',
+  intent: {
+    use: '整屏 dashboard 截图缓推 + 高亮胶囊框呼吸点亮 + 标签；「看这个指标」一拍。',
+    notUse: '无截图段（只剩胶囊悬空）；标注点位置需要变化的段（胶囊位是常量，两点巡检用 FX1）。',
+    needs: '1 张截图（可缺省）+ 胶囊标签一句 copy。',
+    tags: ['界面截图', '强调', '数据网格'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 4.5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底胶囊' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -142,6 +174,14 @@ registerCard({
 registerCard({
   id: 'FX5',
   title: '画框合拢',
+  intent: {
+    use: '四条边框滑入合拢成画框 + 内容显现；品牌/章节的定场框。',
+    notUse: '快节奏转场段（合拢要 14 帧仪式感，急切换 TRN1 白闪）；label 与 copy 全空的段（框内无物）。',
+    needs: '1 张框内图（可缺省）+ 一句标题 copy。',
+    tags: ['图形', '品牌落版', '开场'],
+  },
+  energy: '中',
+  duration: { min: 2, max: 3.5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为纯框 + 文案' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')

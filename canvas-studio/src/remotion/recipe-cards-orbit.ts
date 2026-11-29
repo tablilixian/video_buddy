@@ -152,6 +152,14 @@ function assertOrbitStructure(tracks: readonly Record<string, unknown>[]): void 
 registerCard({
   id: 'ORB1',
   title: '轨道演示',
+  intent: {
+    use: '中心体 + 绕行体的轨道运动演示（正圆 orbit / 椭圆折线），讲「围绕/体系/周期」。',
+    notUse: '需要精确天文数据的段（匀速是诚实的简化，不做开普勒变速）；无演示语义的普通图文段。',
+    needs: '中心体/绕行体图各 1（可缺省降级纯色圆）；参数走 data 通道（radiusX/radiusY/eccentricity/periodSec/startAngle/bodies/scaleNearFar/tiltX/labels 9 键）。',
+    tags: ['图形', '流程', '单主体'],
+  },
+  energy: '中',
+  duration: { min: 4, max: 10 },
   assets: [
     { slot: 'core', kind: 'image', source: 'user', required: false, fallback: '缺图时画纯色 circle 中心体' },
     { slot: 'satellite', kind: 'image', source: 'user', required: false, fallback: '缺图时画纯色 circle 绕行体' },

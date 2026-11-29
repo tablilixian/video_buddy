@@ -1,5 +1,5 @@
 /**
- * 从**注册表**机器生成 58 张卡的目录（S-1）。
+ * 从**注册表**机器生成卡目录（S-1；CV-492 改版：一级+二级索引）。
  *
  * ## 抓的是什么浪费
  *
@@ -9,18 +9,13 @@
  * `references/shot-cards.md` 里 24 个编号只有 7 个是真实卡号 —— 模型查不到卡，
  * 只能回源码枚举。
  *
- * ## 口径（为什么这么抽）
+ * ## CV-492 改版口径（五层卡资产 L1）
  *
- * 目录里的每一列都是**跑出来的**，不是读注释抄的：
- *
- * 1. `id` / 卡名 / `assets` —— 直接来自注册表（`registeredCardIds` / `getCard`）。
- * 2. **主体 box** —— 用 mock ctx 真跑一次 `generate()`，取「非全屏、非装饰细线、
- *    面积最大」那条轨的 box。模型要的就是「这张卡的内容放在哪、多大」，而这
- *    只能从产物里看出来（卡内 box 是生成器内部常量，没有别的读取面）。
- * 3. **copy / label 用法** —— 见 `probeSlotUsage()`：分四组候选分隔符各跑一次
- *    `generate()`，看产物里到底出现了几个哨兵段，据此判定「多行 / 键:值 / 首段 /
- *    不用」。**不猜语法**：猜错就是「假信息」，而假信息会让模型判定文档不可信
- *    （这正是本轮信任崩塌的机制，见复盘文档 §2.3）。
+ * 目录是「选卡」主入口：列改成 **卡号 / 卡名 / 适用（≤24 字）/ 能量 / 时长 / 素材**
+ * —— 去掉「主体 box / copy / label」两列半（那是「怎么用」，下沉到
+ * `card-usage.generated.md`（第三级）与 `card-rules.generated.md`（写 copy））。
+ * 标题张数**动态取注册表**（此前表头写死「58 张」而正文 60 张，自相矛盾）
+ * 。`mainBoxCell` / `probeSlotUsage` 仍导出，供 card-usage / card-rules 同源复用。
  *
  * ## 用法
  *
@@ -167,8 +162,8 @@ export function probeSlotUsage(card, slot) {
   return { mode: used ? 'single' : 'none', shape: '单行' }
 }
 
-/** 主体 box：非全屏、非细线装饰，面积最大的一条轨。 */
-function mainBoxCell(tracks) {
+/** 主体 box：非全屏、非细线装饰，面积最大的一条轨（card-usage 第三级复用）。 */
+export function mainBoxCell(tracks) {
   let best = null
   for (const track of tracks) {
     const box = track.box
@@ -188,22 +183,33 @@ function mainBoxCell(tracks) {
 
 const round = (value) => Math.round(value * 10) / 10
 
-/** 一条卡的六列。 */
+/** 「适用」短句列：intent.use 首句（≤24 字，超出截断加省略号）。 */
+export function useCell(card) {
+  const first = (card.intent?.use ?? '').split(/[。；;]/)[0] ?? ''
+  return first.length > 24 ? `${first.slice(0, 24)}…` : first
+}
+
+/** 能量列：单档原样；多段曲线 `低→高`。 */
+export function energyCell(card) {
+  return Array.isArray(card.energy) ? card.energy.join('→') : card.energy
+}
+
+/** 时长列：`2–5s`（秒口径，fps 无关）。 */
+export function durationCell(card) {
+  const { min, max } = card.duration
+  return `${String(min)}–${String(max)}s`
+}
+
+/** 一条卡的六列（CV-492：卡号 / 卡名 / 适用 / 能量 / 时长 / 素材）。 */
 function rowOf(id) {
   const card = getCard(id)
-  const tracks = safeGenerate(card, '甲甲：11\n乙乙：22', '丁丁')
-  const copy = probeSlotUsage(card, 'copy')
-  const label = probeSlotUsage(card, 'label')
-  const copyCell = copy.mode === 'none' ? '不用' : copy.mode === 'single' ? '首段' : copy.shape
-  const labelCell = label.mode === 'none' ? '不用' : label.mode === 'single' ? '首段' : label.shape
   return {
     id,
     title: card.title,
+    use: useCell(card),
+    energy: energyCell(card),
+    duration: durationCell(card),
     assets: assetCell(card.assets),
-    box: mainBoxCell(tracks),
-    copy: copyCell,
-    label: labelCell,
-    tracks: tracks.length,
   }
 }
 
@@ -220,7 +226,7 @@ export function renderCardCatalog() {
   const lines = [
     '<!-- 机器生成：node scripts/gen-card-catalog.mjs；请勿手改（改卡注册表后重跑，门禁 tests/card-catalog-drift.test.mjs 会红） -->',
     '',
-    '# 卡目录（58 张，从注册表生成）',
+    `# 卡目录（${rows.length} 张，从注册表生成）`,
     '',
     '> **这是「有哪些卡」的唯一权威清单**：`section.card` / `unit.card` 能写的值只在本表出现。',
     '> 没在本表里的编号（`subtitle` / `chartBars` / `wipeLeft` 之类）**不是卡号**，写进 `card` 会被拒收。',
@@ -228,27 +234,28 @@ export function renderCardCatalog() {
     '',
     '列口径：',
     '',
-    '- **主体 box**：真跑一次 `generate()` 取「非全屏、面积最大」那条轨的 `x,y w×h`（画布百分比）。',
-    '  它告诉你这张卡的内容**落在哪、占多大**；`—` = 该卡只出群组 / 全屏轨，无单一主体。',
-    '- **copy / label**：也是跑出来的 —— 分别喂多段探针串，看产物里用上了几段。',
-    '  `多行` = 按换行拆成多条（每行一句）；`键:值` / `值,值` / `值|值` = 拆开后**值被单独取用**；',
-    '  `首段` = 只用第一段；`不用` = 这个 slot 对画面无影响（随便填）。',
+    '- **适用**：卡注册元数据 `intent.use` 的首句（≤24 字）；全文与反例读 `card-usage.generated.md` 里该卡一节。',
+    '- **能量**：叙事能量档（低/中低/中/中高/高；多段卡 `低→高` 曲线）。它是「这一拍在叙事节奏上的强度」，',
+    '  与版面层 autoStages 的「屏数节奏」口径不互换。',
+    '- **时长**：建议时长区间（秒，fps 无关）；段长落区间外时判据会提示换卡或调段权重。',
+    '- 主体位置（box）与 copy/label 解析在第三级：`card-usage.generated.md` / `card-rules.generated.md`。',
     '',
   ]
   for (const [prefix, label] of CATEGORIES) {
     const group = byCategory.get(prefix)
     if (group === undefined) continue
     lines.push(`## ${prefix} · ${label}（${group.length} 张）`, '')
-    lines.push('| 卡号 | 卡名 | 素材 | 主体 box | copy | label |')
+    lines.push('| 卡号 | 卡名 | 适用 | 能量 | 时长 | 素材 |')
     lines.push('|---|---|---|---|---|---|')
     for (const row of group) {
-      lines.push(`| ${row.id} | ${row.title} | ${row.assets} | ${row.box} | ${row.copy} | ${row.label} |`)
+      lines.push(`| ${row.id} | ${row.title} | ${row.use} | ${row.energy} | ${row.duration} | ${row.assets} |`)
     }
     lines.push('')
   }
   lines.push('## 怎么用这张表', '')
   lines.push('- **零素材任务**（全代码绘制、不用图 / 视频）：只在素材列为 `—` 的行里挑。')
   lines.push('- **要一张图讲一件事**：`E` / `C` / `CAM` 类；**数据 / 对比**：`DAT` / `B` 类；**纯文字的力量**：`A` / `TYP` 类。')
+  lines.push('- **按叙事意图找卡**：读「适用」列；选中后读 `card-usage.generated.md` 该卡一节（何时用全文 / 反例 / 主体位置）。')
   lines.push('- 卡内 box 由卡自己定，**spec 无法逐轨指定**；要给内容更大空间，调该单元的 `cell`（见 `spec-geometry.generated.md`）。')
   lines.push('')
   return lines.join('\n')

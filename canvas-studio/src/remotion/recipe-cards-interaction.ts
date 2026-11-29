@@ -9,6 +9,14 @@ import { registerCard } from './recipe-cards.js'
 registerCard({
   id: 'INT1',
   title: '协作光标',
+  intent: {
+    use: '两枚协作光标在截图上游走 + 点击涟漪；「多人协作/导览」的界面演示。',
+    notUse: '单人视角导览段（单人用 CAM2）；无截图段（光标在深底画布上空转，语义悬空）。',
+    needs: '1 张界面截图（可缺省）+ 底部字幕。',
+    tags: ['交互演示', '界面截图', '群体'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底画布' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -46,6 +54,14 @@ registerCard({
 registerCard({
   id: 'INT2',
   title: '命令面板',
+  intent: {
+    use: '快捷键召唤命令面板：面板 spring 落下 + 条目列表；「专业工具感」一拍。',
+    notUse: '超过 5 条命令的段（截断）；无截图且无命令文案的段（面板空壳）。',
+    needs: '1 张背景截图（可缺省）+ 2–5 行命令 copy + label 提示行。',
+    tags: ['交互演示', '界面截图', '流程'],
+  },
+  energy: '中',
+  duration: { min: 2.5, max: 4.5 },
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为深底面板' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
@@ -70,6 +86,14 @@ registerCard({
 registerCard({
   id: 'INT3',
   title: '搜索筛选',
+  intent: {
+    use: '搜索框打字 → 结果列表错峰弹出；「输入即得」的产品能力演示。',
+    notUse: '需要真实截图的段（搜索框是绘制的高保真框，不是真 UI，真界面用 CAM2）；结果超过 4 条的段（截断）。',
+    needs: 'copy 第一行 = 查询词，其余行 = 结果项（2–4 条）；零素材。',
+    tags: ['交互演示', '流程', '单主体'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 4.5 },
   assets: [],
   generate: (ctx) => {
     const [query, ...results] = ctx.copy.split(/\n/).map((line) => line.trim()).filter(Boolean)
@@ -93,6 +117,14 @@ registerCard({
 registerCard({
   id: 'INT4',
   title: '实时声纹',
+  intent: {
+    use: '音频驱动的实时声纹波形（mirror 模式）+ 字幕；播客/语音能力演示。',
+    notUse: '无音频段（降级静态 demo 波形是假动效，有真音频才用）；需要读大段文字的段（字幕只有一行）。',
+    needs: '1 段音频（可缺省，缺省出静波形占位）+ 一行字幕。',
+    tags: ['交互演示', '单主体', '图形'],
+  },
+  energy: '中',
+  duration: { min: 3, max: 6 },
   assets: [{ slot: 'voiceClip', kind: 'audio', source: 'user', required: false, fallback: '缺音频降级为静态波形占位(viz 无声)' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('voiceClip')

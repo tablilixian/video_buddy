@@ -2872,3 +2872,34 @@
 - **问题**：ORB1 轨道演示卡接真实素材图后观感降级 —— 素材图被铺进小框再压 scale（core w=h≈11%、satellite scale 0.036–0.072），变成「贴图小方块」绕轨，比纯色圆更差（2026-11-27 CV-473 真机验收 C 组实证）。「缺图时画纯色 circle」目前反而是观感更好的形态。
 - **改进意见**：有图时不再压 scale —— 图铺满中心体/绕行体的视觉锚位（或图作背景蚀刻、圆体叠色），让素材增强而不是削弱轨道感；改前先决定 ORB1 素材语义是「主体贴图」还是「场景氛围」。
 - **涉及文件**：`src/remotion/recipe-cards-orbit.ts`（image 槽位渲染策略）。
+
+#### CV-492 · 卡片体系批 1：L0 注册元数据 + 三级索引（2026-11-29）
+
+- **状态**：已落地·待桌面验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **正本**：`docs/plans/2026-11-28-卡片使用场景体系与agent选卡链路-设计文档.md`（2026-11-29 全量审查修订 + P1~P6 拍板，commit 61d1a1787c）
+- **落地**（129f2d2de2）：`CardDefinition` 扩 4 组字段（intent{use/notUse/needs/tags} / energy 枚举 5 档 / duration 秒区间 / variants）；`CARD_TAG_VOCAB` 受控词表 23 词（起草时从设计文档的 18 词扩：界面截图/交互演示/图表/品牌落版/节奏拍）；registerCard 强校验（notUse **结构化可判定检查**五类，弃关键词黑名单——原口径连自家 FX6 样例都过不了；起草期门禁当场抓出 TRN1/A5/DAT2 三处不过检，机制有效性的直接实证）；**G3 同质化确定性互指判**（tags 全同+同类目组内 notUse 显式互指，图检在 recipe-cards-all import 期执行；60 张卡 4 组互指：DAT1↔DAT3 / TYP2↔TYP5 / TRN2↔TRN3 / RHY1↔RHY3）；60 张卡逐张起草 intent/energy/duration；目录改版六列（卡号/卡名/适用≤24字/能量/时长/素材，**标题张数动态**——修「表头58/正文60」自相矛盾）；新增 card-usage.generated.md（第三级：何时用/别用/主体box实测/data 键）+ gen:card-usage 进 check 链。
+- **涉及文件**：`src/remotion/recipe-cards*.ts`（13 文件）、`scripts/gen-card-catalog.mjs`、`scripts/gen-card-usage.mjs`（新）、4 处临时探针卡补元数据、`tests/card-metadata-gate.test.mjs`（新 7 条）、`tests/card-usage-drift.test.mjs`（新，含 G3 互指可检索断言）、card-catalog-drift 改新列口径。
+- **验证**：typecheck 绿 / 单测 4168 全绿 / verify:loader 绿 / smoke 失败 0。
+
+#### CV-493 · 卡片体系批 2：list_cards 卡级五判据检索 + 意图映射表（2026-11-29）
+
+- **状态**：已落地·待桌面验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **落地**（963c3268b9）：新工具 `list_cards`（第 57 号，`src/host-tools-cards.ts`）——五判据（素材/意图/能量/时长/互斥）逐条 ✅/❌/—，铁律三尾判 0✅不选·1✅自主选·≥2✅列给用户；返回 ≤8 张候选 + 0✅ 最接近候选（G1 上限）；素材判据贴 RQ-21 仓情（required 缺 ❌ / 可缺省缺 ✅ 带降级注——60 张卡全可缺省）；意图判据 = **标签交集 + 人工映射表**（`card-intent-map.ts` 16 条，治理三件：值域 ⊆ 词表加载期 CS-DEV-ERR / 固定意图→期望标签回归 / 漂移范式；P3 拍板 B）；**降级链冷启动**（模板/配方 0✅ 交接 themeTags+usedCards 继承）；SKILL.md 两处等量置换 + intent-card.md 裁决行补单镜头选卡入口；注册面同步（tool-registry 57 / 三档表 / param-guard 六参数分类各写理由 / skill-tool-refs 源清单补 host-tools-cards.ts / file-size-guard 双棘轮补登 host-tools.ts 5763·createStudioTools 3440）。
+- **验证**：单测 4175 全绿（新增 list-cards-gate 五判据反向变异+映射表回归）；三种尾判真跑复现（0✅/1✅/15✅）。
+
+#### CV-494 · 卡片体系批 3a：variant 编译链路 + dataKeys 标准化 5 试点（2026-11-29）
+
+- **状态**：已落地·待桌面验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **落地**（08ab8bb816）：**variant 编译链（P4-A 定形）**——spec 段 `variant` 字段（与 card 同级，单元优先）→ planFromSpec 把 `CardVariant.overrides` 合并进段 data **底层**（显式 data 键优先，覆盖顺序是语义，反向变异钉住）；未知变体名 ⇒ validateContentSpec 拒收（checkVariant；卡未注册时与 card 同判 warning 随占位回落）；注册期 overrides 键 ⊆ dataKeys（复用批 1 校验）。**dataKeys 标准化 5 试点**：CAM1（zoomTarget/shakePower）、FX2（zoomTarget/flashFrames + soft-hit/heavy-hit 变体）、P5（fontPx/scrollSpeed）+ ORB1/DAT7 既有通道抽 `*_DEFAULTS` 常量；CAM1 的 TY_END 从写死 -200 改回算式 -80×zoomTarget。**参数表单一事实源**：`card-param-docs.ts`（label/范围/手感）引各卡常量，generator fallback 与文档同源（同源闸：data 缺省产物 === data 全 default 产物）；gen-card-usage 出参数表段 + 页头**禁写区**。
+- **验证**：单测 4182 全绿；漂移闸按期抓到 card-rules + spec-fields 两处（重跑后绿）。
+
+#### CV-495 · dotWave 聚合原语 + FX6 径向波点亮阵（上游 radial-wave 进仓）（2026-11-29）
+
+- **状态**：已落地·待桌面验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **落地**（6ac145929f）：上游 `video-shotcraft-dsh demos/ui-entrance/radial-wave`（Apache-2.0，手法参考、独立实现；2026-11-28 复刻实验 SSIM 0.9858 同款公式）按设计文档 §4.6 拍板形态进仓——**一条 dotWave 轨顶 cols×rows 点**（上一轮手搓 307 轨/2.5MB 形态违「大 manifest 禁止手写」铁律）。dotWave = RQ-22 聚合族第 6 种（接线面同款：契约+校验 manifest-aggregates.ts 棘轮外提，manifest.ts 净 +3 行补登 3036 / GROUP_CHILD_TYPES / 组件 DotWave / track-body / manifest-fields·component-contract 生成文档）；波数学 `dot-wave-math.ts` 纯函数；**关断哨兵合法化**（secondWaveStart/hotThreshold >1 = 数学关断，single-wave 变体机制化）；**FX6（第 61 张卡）**：全 L0 元数据 + dataKeys 7 键 + 3 变体（double/single/slow-wave）+ 渲染成本闸（点数 ≤960，153 点 ≈354ms/帧复刻实测）+ CARD_PARAM_DOCS 参数表。
+- **批 3b 清点结论（拍板：铺开缓发）**：60 张里已参数化 5 张；高价值可参数化 ~14 张（FX1/FX4/RHY1/DAT1/TRN1-3/INT1/INT4/OUT1/OUT2/OPN2/CAM2/UI1，内容相关：框位/节拍/时长/波形）；其余 ~41 张为运动学/美学常量或已按段长自适应（TYP 系 beat 折算），参数化收益低。全量铺开 ≈4~6 天，遵用户「不急扩卡、先调通线路」拍板缓发——机制已由 5 试点全链验证（含同源闸自动化），真机验收批 3a 后按名单推进。
+- **验证**：单测 4190 全绿（新增 dot-wave 8 条）；`yarn workspace canvas-studio check` 全链绿（typecheck→gen --check×2→build→gen-card --check×3→spec --check×2→verify:loader→smoke 失败 0）。

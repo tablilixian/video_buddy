@@ -2,7 +2,7 @@
  * SSR 消化批 · effects 类目卡(来源:video-shotcraft-dsh demos/effects,Apache-2.0,
  * 手法参考、表达重写;逐卡翻译对照见 shotcraft-catalog.md)。
  */
-import { registerCard } from './recipe-cards.js'
+import { readDataNum, registerCard } from './recipe-cards.js'
 
 // ── FX1 · scanline-annotate-focus(扫描标注)──
 // 上游:扫描线扫过 → 目标框依次点亮 → 聚光余区压暗。
@@ -51,6 +51,14 @@ registerCard({
 
 // ── FX2 · impact-feedback(冲击反馈)──
 // 上游节拍:24f 起缩放推向 2.4(30f 撞停)→ 3f 集中线冲击 → 33f 恢复 → 轻回弹。
+/** CV-494 批 3a：FX2 参数缺省（单一事实源，同 CAM1_DEFAULTS 口径）。 */
+export const FX2_DEFAULTS = {
+  /** 急推终值倍率（撞停后回落 5% 的「轻回弹」写死在 keys 里）。 */
+  zoomTarget: 2.2,
+  /** 撞停白闪时长（帧；>8 读成切白屏）。 */
+  flashFrames: 3,
+} as const
+
 registerCard({
   id: 'FX2',
   title: '冲击反馈',
@@ -62,9 +70,16 @@ registerCard({
   },
   energy: '高',
   duration: { min: 2, max: 3.5 },
+  dataKeys: ['zoomTarget', 'flashFrames'],
+  variants: [
+    { id: 'soft-hit', label: '轻冲击', overrides: { flashFrames: 6, zoomTarget: 1.8 } },
+    { id: 'heavy-hit', label: '重冲击', overrides: { zoomTarget: 3 } },
+  ],
   assets: [{ slot: 'shotImage', kind: 'image', source: 'user', required: false, fallback: '缺图降级为色块冲击' }],
   generate: (ctx) => {
     const src = ctx.assetSrc('shotImage')
+    const zoomTarget = readDataNum(ctx.data, 'zoomTarget', FX2_DEFAULTS.zoomTarget, 1.2, 3.5)
+    const flashFrames = Math.max(1, Math.round(readDataNum(ctx.data, 'flashFrames', FX2_DEFAULTS.flashFrames, 1, 8)))
     return [
       { id: `${ctx.segmentId}-bg`, type: 'shape', shape: 'rect', color: '#05070c', box: { x: 50, y: 50, w: 100, h: 100 }, startFrame: ctx.startFrame, durationInFrames: ctx.durationInFrames, fadeFrames: 0 },
       { id: `${ctx.segmentId}-hit`, type: src === undefined ? 'shape' : 'image',
@@ -72,15 +87,15 @@ registerCard({
         box: { x: 50, y: 48, w: 46, h: 46 },
         camera: { keys: [
           { frame: 0, x: 0, y: 0, zoom: 1.0, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
-          { frame: 30, x: 0, y: 0, zoom: 2.2, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
-          { frame: 33, x: 0, y: 0, zoom: 2.1, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
-          { frame: 50, x: 0, y: 0, zoom: 2.14, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
+          { frame: 30, x: 0, y: 0, zoom: zoomTarget, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
+          { frame: 33, x: 0, y: 0, zoom: zoomTarget - 0.1, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
+          { frame: 50, x: 0, y: 0, zoom: zoomTarget - 0.06, rotX: 0, rotY: 0, rotZ: 0, persp: 900 },
         ], easing: 'easeOutCubic' },
         startFrame: ctx.startFrame, durationInFrames: ctx.durationInFrames, fadeFrames: 0 },
-      // 撞停白闪 3f
+      // 撞停白闪（CV-494 前写死 3f；flashFrames 可调，>8 读成切白屏）
       { id: `${ctx.segmentId}-flash`, type: 'shape', shape: 'rect', color: '#ffffff',
-        animate: [{ from: { opacity: 0.75 }, to: { opacity: 0 }, startFrame: 0, durationInFrames: 3, easing: "linear" }],
-        box: { x: 50, y: 50, w: 100, h: 100 }, startFrame: ctx.startFrame + 30, durationInFrames: 3, fadeFrames: 0 },
+        animate: [{ from: { opacity: 0.75 }, to: { opacity: 0 }, startFrame: 0, durationInFrames: flashFrames, easing: "linear" }],
+        box: { x: 50, y: 50, w: 100, h: 100 }, startFrame: ctx.startFrame + 30, durationInFrames: flashFrames, fadeFrames: 0 },
       { id: `${ctx.segmentId}-word`, type: 'textCard', variant: 'title', text: ctx.copy,
         box: { x: 50, y: 80, w: 50, h: 12 }, plate: 'none', color: '#ffffff',
         anim: 'fadeUp', animOptions: { offsetY: 10 },

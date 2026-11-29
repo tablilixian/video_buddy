@@ -27,6 +27,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registeredCardIds, getCard } from '../lib/remotion/recipe-cards-all.js'
+import { CARD_PARAM_DOCS } from '../lib/remotion/card-param-docs.js'
 import { mockCtx, safeGenerate, mainBoxCell, probeSlotUsage } from './gen-card-catalog.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -55,7 +56,20 @@ export function usageSection(id) {
     : card.dataKeys.map((key) => `\`${key}\``).join(' / ')
   const variants = card.variants === undefined || card.variants.length === 0
     ? []
-    : [`- **变体**：${card.variants.map((v) => `\`${v.id}\`（${v.label}）`).join('、')} —— spec 段写 \`variant\` 选择，编译期合并进 data（批 3a 接线）。`]
+    : [`- **变体**：${card.variants.map((v) => `\`${v.id}\`（${v.label}）`).join('、')} —— spec 段写 \`variant: "${card.variants[0]?.id}"\` 形态选择，编译期合并进 data 底层（显式 \`data\` 键优先）。`]
+  const paramDocs = CARD_PARAM_DOCS[card.id]
+  const paramTable = paramDocs === undefined
+    ? []
+    : [
+      '### 参数表（data 通道）',
+      '',
+      'spec 段写 `data: { "<键>": <值> }` 调手感；越界值被钳到范围内；缺省取「默认」列。',
+      '',
+      '| 参数 | 键 | 默认 | 范围 | 调节手感 |',
+      '|---|---|---|---|---|',
+      ...paramDocs.map((doc) => `| ${doc.label} | \`${doc.key}\` | ${String(doc.default)} | ${String(doc.min)}–${String(doc.max)} | ${doc.feel} |`),
+      '',
+    ]
   return [
     `## ${card.id} · ${card.title}`,
     '',
@@ -69,6 +83,7 @@ export function usageSection(id) {
     `- **data 键**：${dataKeys}`,
     ...variants,
     '',
+    ...paramTable,
   ]
 }
 
@@ -82,8 +97,11 @@ export function renderCardUsage() {
     '',
     '> **三级索引的第三级**：选卡读 `card-catalog.generated.md`（有哪些、什么时候用）；',
     '> 写 copy 读 `card-rules.generated.md`（解析规则 / 容量 / 素材槽名 / 同义卡）；',
-    '> 本表按需只读命中的那张卡 —— 何时用全文 / 反例 / 主体位置 / data 参数通道。',
-    '> 参数表与调节手感由批 3a（CV-494）从卡实现导出常量后接入。',
+    '> 本表按需只读命中的那张卡 —— 何时用全文 / 反例 / 主体位置 / 参数表（data 通道）/ 变体。',
+    '',
+    '> **禁写区（防 agent 乱改）**：卡的主体 box、轨道数、基础配色是生成器常量，spec 无法逐轨指定。',
+    '> 要给内容更大空间 → 调该单元的 `cell`（见 `spec-geometry.generated.md`），不要改卡。',
+    '> 要改手感 → 走 `data` 通道或 `variant` 预设（见各卡参数表），不要手改 manifest / 手写生成器。',
     '',
   ]
   for (const id of ids) lines.push(...usageSection(id))

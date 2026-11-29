@@ -17,7 +17,7 @@
  * 截图素材槽位统一 `shotImage`(UI 截图,source:'user');缺素材降级为静态
  * 版式(fallbackTracks),不阻断出片(RQ-21 fallback 口径)。
  */
-import { registerCard, type CardRenderContext } from './recipe-cards.js'
+import { readDataNum, registerCard, type CardRenderContext } from './recipe-cards.js'
 
 // ───────────────────────── 本文件内的小工具(全部纯函数,零随机源) ─────────────────────────
 
@@ -173,6 +173,14 @@ const fallbackTracks = (ctx: CardRenderContext): Record<string, unknown>[] => {
 // sy=0.7·env·sin(4.1t+0.9),逐帧 x/y keys(8 键 7f 收干,30fps 整帧采样写死)→
 // 54f 起特写 hold 真静止。急推 >10f 读作普通推近(上游坑),6f 原拍保留。
 // 覆盖率验算:全程 0% 露出(急推 y 收敛 80px 在 zoom≥1 的覆盖余量内)。
+/** CV-494 批 3a：CAM1 参数缺省（单一事实源：generator / card-param-docs / card-usage 同源）。 */
+export const CAM1_DEFAULTS = {
+  /** 撞停后的特写倍率（>10° 的急推会读成普通推近，上游坑）。 */
+  zoomTarget: 2.5,
+  /** 震屏包络倍率（0 = 关震屏；>2 幅面出画）。 */
+  shakePower: 1,
+} as const
+
 registerCard({
   id: 'CAM1',
   title: '急推冲刺(撞停震屏)',
@@ -184,6 +192,7 @@ registerCard({
   },
   energy: '高',
   duration: { min: 2.5, max: 5 },
+  dataKeys: ['zoomTarget', 'shakePower'],
   assets: [{
     slot: 'shotImage',
     kind: 'ui',
@@ -195,6 +204,8 @@ registerCard({
     const src = ctx.assetSrc('shotImage')
     if (src === undefined) return fallbackTracks(ctx)
     const dur = ctx.durationInFrames
+    const zoomTarget = readDataNum(ctx.data, 'zoomTarget', CAM1_DEFAULTS.zoomTarget, 1.2, 4)
+    const shakePower = readDataNum(ctx.data, 'shakePower', CAM1_DEFAULTS.shakePower, 0, 3)
     // 前 hold:原拍 40f;段长不足时压缩 hold、保住「急推 6f + 震屏 7f」的骨架。
     const holdEnd = clamp(dur - 34, 8, 40)
     const hit = holdEnd + 6
@@ -209,14 +220,14 @@ registerCard({
       { sx: 0.41, sy: 0.13 },
       { sx: -0.26, sy: -0.19 },
     ]
-    const TY_END = -200 // 聚焦 (960,620) @ zoom 2.5:y=(540−620)×2.5
+    const TY_END = -80 * zoomTarget // 聚焦 (960,620):y=(540−620)×zoom（CV-494 前写死 -200 @ zoom 2.5）
     const base = { x: 0, y: 0, zoom: 1, rotX: 0, rotY: 0, rotZ: 0, persp: 800 }
     const keys: CamKey[] = [camKey(base, 0), camKey(base, holdEnd)]
     for (let i = 0; i < SHAKE.length; i += 1) {
       const s = SHAKE[i] as { sx: number; sy: number }
-      keys.push(camKey(base, hit + i, { x: s.sx, y: TY_END + s.sy, zoom: 2.5 }))
+      keys.push(camKey(base, hit + i, { x: s.sx * shakePower, y: TY_END + s.sy * shakePower, zoom: zoomTarget }))
     }
-    keys.push(camKey(base, hit + SHAKE.length, { x: 0, y: TY_END, zoom: 2.5 }))
+    keys.push(camKey(base, hit + SHAKE.length, { x: 0, y: TY_END, zoom: zoomTarget }))
     const captionAt = Math.min(hit + 16, Math.max(0, dur - 10))
     return [
       {

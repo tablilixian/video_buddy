@@ -63,6 +63,13 @@ export interface SpecUnit {
   highlights?: Array<{ text: string; color: string }>
   /** D5：结构化数值参数（单元优先于屏级；透传进卡的 `ctx.data`）。 */
   data?: Record<string, number | string>
+  /**
+   * CV-494 批 3a（P4-A 拍板）：变体预设名（与 `card` 同级；单元优先于屏级）。
+   * 编译期把注册表 `CardVariant.overrides` 合并进段 `data` 的**底层**
+   * （显式 `data` 键优先 —— 用户写的值不被变体预设盖掉）。未知变体名 ⇒
+   * `validateContentSpec` 直接拒收（写了不存在的变体是明确输入错误，不是降级场景）。
+   */
+  variant?: string
 }
 
 /**
@@ -185,6 +192,11 @@ export interface ContentSpec {
      */
     data?: Record<string, number | string>
     /**
+     * CV-494 批 3a（P4-A）：本屏卡的变体预设名（`units[].variant` 优先）。
+     * 编译期合并进段 data 底层；未知变体名 ⇒ validateContentSpec 拒收。
+     */
+    variant?: string
+    /**
      * 一屏多单元（RQ-25）：1–4 个，共享该屏的时间窗、各占自己的格位。
      * **与 `card` 互斥**（同给即校验失败）。
      */
@@ -306,6 +318,42 @@ function checkHighlights(value: unknown, at: string, errors: string[]): void {
   })
 }
 
+/** CV-494 批 3a（P4-A）：变体预设 → data 覆盖（未知名已由 checkVariant 拒收，此处静默忽略兜底）。 */
+function variantOverridesFor(card: NonNullable<ReturnType<typeof getCard>>, variant: string | undefined): Record<string, number | string> | undefined {
+  if (variant === undefined) return undefined
+  const found = card.variants?.find((candidate) => candidate.id === variant)
+  return found === undefined ? undefined : { ...found.overrides }
+}
+
+/**
+ * CV-494 批 3a：变体预设名校验 —— 卡在册时必须命中注册表 `variants` 表
+ * （P4-A：未知变体名是明确输入错误 ⇒ error 拒收；卡本身未注册走占位回落，
+ * variant 一并丢弃 ⇒ 与 card 同判给 warning）。
+ */
+function checkVariant(
+  card: unknown,
+  variant: unknown,
+  at: string,
+  errors: string[],
+  warnings: string[],
+): void {
+  if (variant === undefined) return
+  if (!isNonEmptyString(variant)) {
+    errors.push(`${at}.variant 必须是非空字符串（注册表 variants 表里的 id，如 'slow-wave'）`)
+    return
+  }
+  const cardId = typeof card === 'string' ? lookupCardId(card) : null
+  if (cardId === null) {
+    warnings.push(`${at}.variant "${variant}" 所在的卡未注册 —— 占位回落时变体一并丢弃`)
+    return
+  }
+  const cardDef = getCard(cardId)
+  if (cardDef !== undefined && !cardDef.variants?.some((candidate) => candidate.id === variant)) {
+    const known = cardDef.variants?.map((candidate) => `\`${candidate.id}\``).join(' / ') ?? '（本卡未声明任何变体）'
+    errors.push(`${at}.variant "${variant}" 不是卡 ${cardId} 的变体 —— 可选：${known}（注册期已保证 overrides 键 ⊆ dataKeys）`)
+  }
+}
+
 /** D5：结构化数值通道形状校验 —— 键非空、值为有限数或短字符串（键名由卡消费，不做白名单）。 */
 function checkData(value: unknown, at: string, errors: string[]): void {
   if (value === undefined) return
@@ -398,6 +446,9 @@ export function validateContentSpec(spec: unknown): ContentSpecValidation {
       if (section.card !== undefined && isNonEmptyString(section.card) && lookupCardId(section.card) === null) {
         warnings.push(`${at}.card "${section.card}" 未注册 —— 该段将走占位回落（RQ-10 回落路径）`)
       }
+      // CV-494 批 3a：变体预设名校验 —— 卡在册时必须命中注册表 variants 表。
+      // 卡本身未注册走占位回落（variant 一并丢弃），给 warning 不给 error（与 card 同判）。
+      checkVariant(section.card, section.variant, at, errors, warnings)
       // R11：分段着色 —— 形态校验收在 spec 侧（manifest 侧还会再校一次子串命中）。
       // 只验形态不验命中：命中要求 copy 已定稿，而 copy 在 patch_spec_section 里还会改。
       checkHighlights(section.highlights, `${at}.highlights`, errors)
@@ -426,6 +477,7 @@ export function validateContentSpec(spec: unknown): ContentSpecValidation {
             else if (lookupCardId(unit.card) === null) {
               warnings.push(`${unitAt}.card "${unit.card}" 未注册 —— 该单元将走占位回落`)
             }
+            checkVariant(unit.card, unit.variant, unitAt, errors, warnings)
             if (!isNonEmptyString(unit.copy)) errors.push(`${unitAt}.copy 必须是非空字符串`)
             if (unit.cell !== undefined) checkCell(unit.cell, `${unitAt}.cell`, errors)
             checkHighlights(unit.highlights, `${unitAt}.highlights`, errors)
@@ -931,9 +983,16 @@ export function planFromSpec(spec: ContentSpec, totalFrames: number): RecipePlan
           ? {}
           : { highlights: (unit.highlights ?? section.highlights) as Array<{ text: string; color: string }> }),
         // D5：结构化数值通道 —— 单元优先（与 dataSource/highlights 同风格）。
-        ...((unit.data ?? section.data) === undefined
+        // CV-494 批 3a（P4-A）：变体预设先铺底、显式 data 覆盖其上 ——
+        // 用户显式写的值不被变体预设盖掉（覆盖顺序是语义的一部分，反向变异测试钉住）。
+        ...(((unit.data ?? section.data) ?? variantOverridesFor(card, unit.variant ?? section.variant)) === undefined
           ? {}
-          : { data: unit.data ?? section.data }),
+          : {
+            data: {
+              ...variantOverridesFor(card, unit.variant ?? section.variant),
+              ...(unit.data ?? section.data),
+            },
+          }),
         // D5：帧率随卡（秒 → 帧换算，如 ORB1 的 periodSec）。
         fps,
       })

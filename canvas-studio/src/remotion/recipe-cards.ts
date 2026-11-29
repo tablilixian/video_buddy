@@ -996,9 +996,18 @@ registerCard({
   },
 })
 
+/** CV-494 批 3a：P5 参数缺省（单一事实源，同 CAM1_DEFAULTS 口径）。 */
+export const P5_DEFAULTS = {
+  /** 代码字号（px，1080 基准）；>26 行数一屏装不下会裁尾。 */
+  fontPx: 20,
+  /** 代码滚动速度（屏高/秒）；0 = 不滚（短代码用）。 */
+  scrollSpeed: 0.8,
+} as const
+
 registerCard({
   id: 'P5',
   title: 'P5 · 代码面板演示',
+  dataKeys: ['fontPx', 'scrollSpeed'],
   intent: {
     use: '开发者产品演示：代码面板逐行滚动 + 右侧「接入」标题；技术叙事的能力拍。',
     notUse: '无代码内容的段（面板空转）；需要展示真实运行界面截图的段（界面演示用 CAM2/INT1）。',
@@ -1016,14 +1025,14 @@ registerCard({
       type: 'codePanel',
       code: ctx.copy,
       title: ctx.label,
-      fontPx: 20,
+      fontPx: readDataNum(ctx.data, 'fontPx', P5_DEFAULTS.fontPx, 12, 32),
       lineHeight: 1.55,
       background: '#0D1117',
       radius: 16,
       color: '#D4D4D8',
       accentColor: ctx.accentColor,
       padding: 28,
-      scrollSpeed: 0.8,
+      scrollSpeed: readDataNum(ctx.data, 'scrollSpeed', P5_DEFAULTS.scrollSpeed, 0, 3),
       box: { x: 44, y: 56, w: 62, h: 62 },
       startFrame: ctx.startFrame + 6,
       durationInFrames: Math.max(12, ctx.durationInFrames - 12),

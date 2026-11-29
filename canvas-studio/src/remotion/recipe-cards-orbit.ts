@@ -149,6 +149,18 @@ function assertOrbitStructure(tracks: readonly Record<string, unknown>[]): void 
   visit(tracks)
 }
 
+/** CV-494 批 3a：ORB1 参数缺省（单一事实源 —— generator 的 readDataNum fallback 与
+ *  card-param-docs / card-usage 参数表都引这里；改值必须重跑 gen-card-usage）。 */
+export const ORB1_DEFAULTS = {
+  radiusX: 26,
+  eccentricity: 0,
+  periodSec: 6,
+  startAngle: 0,
+  bodies: 1,
+  scaleNearFar: 1,
+  tiltX: 0,
+} as const
+
 registerCard({
   id: 'ORB1',
   title: '轨道演示',
@@ -167,15 +179,15 @@ registerCard({
   dataKeys: ['radiusX', 'radiusY', 'eccentricity', 'periodSec', 'startAngle', 'bodies', 'scaleNearFar', 'tiltX', 'labels'],
   generate: (ctx: CardRenderContext) => {
     const data = ctx.data
-    const rx = readDataNum(data, 'radiusX', 26, 2, 48)
+    const rx = readDataNum(data, 'radiusX', ORB1_DEFAULTS.radiusX, 2, 48)
     const ryGiven = readDataNum(data, 'radiusY', Number.NaN, 2, 48)
-    const ecc = readDataNum(data, 'eccentricity', 0, 0, 0.999)
+    const ecc = readDataNum(data, 'eccentricity', ORB1_DEFAULTS.eccentricity, 0, 0.999)
     const ry = Number.isFinite(ryGiven) ? ryGiven : rx * Math.sqrt(1 - ecc * ecc)
-    const periodSec = readDataNum(data, 'periodSec', 6, 1, 60)
-    const startAngle = readDataNum(data, 'startAngle', 0, -720, 720)
-    const bodies = Math.round(readDataNum(data, 'bodies', 1, 1, 4))
-    const snf = readDataNum(data, 'scaleNearFar', 1, 1, 3)
-    const tilt = Math.round(readDataNum(data, 'tiltX', 0, -30, 30))
+    const periodSec = readDataNum(data, 'periodSec', ORB1_DEFAULTS.periodSec, 1, 60)
+    const startAngle = readDataNum(data, 'startAngle', ORB1_DEFAULTS.startAngle, -720, 720)
+    const bodies = Math.round(readDataNum(data, 'bodies', ORB1_DEFAULTS.bodies, 1, 4))
+    const snf = readDataNum(data, 'scaleNearFar', ORB1_DEFAULTS.scaleNearFar, 1, 3)
+    const tilt = Math.round(readDataNum(data, 'tiltX', ORB1_DEFAULTS.tiltX, -30, 30))
     const labels = String(data?.labels ?? '')
       .split(/[,，]/).map((part) => part.trim()).filter(Boolean).slice(0, 2)
 

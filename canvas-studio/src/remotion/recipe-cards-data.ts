@@ -316,6 +316,13 @@ registerCard({
 // 逐次读出（`重合 n/alignAt`）——读出文本含 alignAt，改参数产物必变
 // （反变异 4）。复用边界：只做「两相位错拍 → 偶发重合」，不模拟物理加减速。
 // 卡参数走 D5 data 通道（periodA / periodB / alignAt），不 parse copy。
+/** CV-494 批 3a：DAT7 参数缺省（单一事实源，同 ORB1_DEFAULTS 口径）。 */
+export const DAT7_DEFAULTS = {
+  periodA: 1.2,
+  periodB: 0.9,
+  alignAt: 2,
+} as const
+
 registerCard({
   id: 'DAT7',
   title: '节拍赛跑',
@@ -332,9 +339,9 @@ registerCard({
   generate: (ctx) => {
     const tid = (part: string): string => `${ctx.segmentId}-${part}`
     const data = ctx.data
-    const periodA = readDataNum(data, 'periodA', 1.2, 0.2, 10)
-    const periodB = readDataNum(data, 'periodB', 0.9, 0.2, 10)
-    const alignAt = Math.round(readDataNum(data, 'alignAt', 2, 0, 12))
+    const periodA = readDataNum(data, 'periodA', DAT7_DEFAULTS.periodA, 0.2, 10)
+    const periodB = readDataNum(data, 'periodB', DAT7_DEFAULTS.periodB, 0.2, 10)
+    const alignAt = Math.round(readDataNum(data, 'alignAt', DAT7_DEFAULTS.alignAt, 0, 12))
     const fps = ctx.fps ?? 30
     const dur = Math.max(1, Math.round(ctx.durationInFrames))
     const fA = Math.max(2, Math.round(periodA * fps))

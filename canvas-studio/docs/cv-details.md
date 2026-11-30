@@ -1617,7 +1617,7 @@
 
 - **详情（用户拍板 D1/D2）**：第一阶段**只开放知识型槽位**。frontmatter 必须声明 `role: knowledge` + `slot: <6 个槽位之一>`；`role` 缺失或非 `knowledge` 一律**拒绝**并给出明确原因。**槽位冲突内置优先**：用户 skill 声明了已被内置占用的槽位 → **允许入库但不参与绑定**，并说明是哪个内置 skill 挡住了 —— 用户的工作不白做，装机行为不受干扰。
 - **为什么先做契约不做端点**：开放上传的**前置**是让内置 skill 体系先自洽（CV-317~322），不是先造一个能上传的空壳。真接端点时 `validateUpload` 就是端点该调用的**唯一判据**，规则不在端点里再写第二遍。
-- **已知取舍（已登记，待修）**：`validateUpload` 在**拿不到占用表**时按「未占用」处理（允许绑定）。真接端点时必须改成「查不到占用就拒绝绑定」，否则一次绑定表读取失败就等于静默把内置槽位让给用户 skill。已由测试显式锁住当前口径，使那次安全修正必然是一次显眼的测试改动。
+- **已知取舍（2026-11-30 复核：已消灭，不再是待修项）**：原口径是 `validateUpload` 在**拿不到占用表**时按「未占用」处理（允许绑定）⇒ fail-open：一次绑定表读取失败就等于静默把内置槽位让给用户 skill。**CV-331 已把 `bound` 字段与「`owners` 影响判定」一并删除**（用户 skill 不再参与槽位绑定，`slot` 从「绑定输入」降级为「展示标签」）⇒ **「让出内置槽位」这条路径根本不存在了**，fail-open 与槽位死锁同时消失；`tests/skill-upload-contract.test.mjs` 有反向断言锁死它（「`bound` 又回来了 —— 槽位死锁与 fail-open 会随之复活」）。**原文留档**：真接端点时必须改成「查不到占用就拒绝绑定」，否则一次绑定表读取失败就等于静默把内置槽位让给用户 skill。已由测试显式锁住当前口径，使那次安全修正必然是一次显眼的测试改动。
 - **涉及文件**：`src/skill-upload-contract.ts`（新）、`docs/skill-user-upload-contract.md`（新）、`tests/skill-upload-contract.test.mjs`（新）
 
 #### CV-326 · 用户 skill 四条安全协议
@@ -2958,3 +2958,17 @@
 - **验证**：`typecheck`（三份 tsconfig）/ 拆步 build（tsdown + tsc host + tsc client）/ `verify:loader` / 七道生成物漂移闸 / `test:smoke` **4238 · 4238 全绿**（名单外新增 0）。**反向变异 3/3**：① 箭头模板改回「钉起点 + nudge」⇒ 受力箭头用例变红（注：首版该用例只比位移量，变异**没变红**——测试自身漏洞，已收紧为「逐段尖端 = 主体左缘」再变异才红）；② `periodSec` 写死 3 ⇒ DEM1 用例 + 配方时间轴用例双红；③ `RECIPE_DATA_MAX_DEPTH` 4→99 ⇒ 嵌套通道用例红。三处还原后全绿。
 - **65s 雪橇实证（`scripts/probe/cv498-demo-explainer/`）**：按段表重编（hook5 / subject12 / demo15 / analogy15 / anchor10 / outro8 = 1950 帧）走 `planRecipe` 出图：**63 轨 / 48 animate 段 / 19KB**（对照 CV-497 手铺版 56 轨 / **845 段** / 163KB）。真实隐藏窗口 + 真实 render-host bundle 渲两遍（baseline / mutated 只差三处 `data`）：各 1950 帧 / 960×540 / 65.0s / 3.99MB / **运行时 warnings 0**。**像素证据**（`diff-frames.mjs` 逐帧灰度差，480×270）：**483 / 1950 帧变化（24.8%）**，恰好落成 10 个区间——subject 6 段（162–499，段窗 150–510）+ analogy 4 段（1012–1391，段窗 960–1410）；**未改 data 的段逐字节相同**（frame 30 / 600 / 1500 的 PNG md5 一致），frame 900 曾出现的 max 15 边缘鬼影经差分图判定为 H.264 lookahead 量化噪声（无形状位移），最终版亦归 0。
 - **如实交代（不影响验收，全部留档）**：① 校验器仍有 4 条建议级告警：ML-17（配方骨架无常驻底板 —— 配方层没有 `carry[]` 声明通道，属结构性缺口）、ML-01/ML-07（ANA1 左右面板同帧起动画 —— 对比卡必须同相位，刻意不错峰）、ML-02 ×20（A2 hook 卡与旧卡的退场缺失，非本批卡）。② 探针两处自身缺陷已修：缺字体同源路由导致「字体面未就绪」告警 + 文字回退系统字体；commit 信封 `warnings` 是二次 `JSON.stringify` 的字符串（`api.ts:1338`），直接 `length` 得到的是字符数——修完 warnings 归 0。③ 本批未做真机（桌面端 agent）编排验收，需要用户在桌面跑一支「演示类科普」确认三档入口（模板无专用 / 配方 39s+ / DEM+ANA1 直编）。
+
+#### CV-499 · 卡片互斥收口：选卡纪律 + spec 主角 lint + usedCards 兜底（2026-11-30）
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **起点**：`plans/2026-11-30-卡片体系真机验收-互斥缺口修复与收尾-交接.md` §2/§3。真机 session-c59eaebb（话术 5）实测：第一段 `list_cards` 是教科书级调用（11 张候选 → ≥2✅ 列给用户挑），但**全程只调了 1 次** —— 第三段「点亮的回响」既没重新检索也没传 `usedCards`，最终 manifest 里 dotWave 轨 ×2（s1 / s3 两段都当主角），assistant 回复 0 次提到互斥。**定性：agent 行为纪律缺口**（判据在工具内工作正常，工具不被调用就不判），不是机制缺陷。
+- **落地（三层；交接只写了前两层，第三层是本批补的机制兜底）**：
+  - **层 1 · 文案纪律**（三处同口径）：`skills/code-driven-explainer/SKILL.md` 选卡指针行、`src/host-tools-cards.ts` 的 `list_cards` description、`skills/canvas-studio-creation/references/intent-card.md` 的 structure 裁决行 —— 统一写「**每一屏/每一段选卡都要重新调 `list_cards`**，并传全片已用 `usedCards`（滚动互斥），不许复用上一段候选集；首尾呼应等有意重复须在回复里显式声明」。三处都带 session-c59eaebb 实证锚点（否则模型会把它当泛泛建议）。
+  - **层 2 · spec 级 lint**（`content-spec.ts` 新导出 `specLeadCards()` + `validateContentSpec` warning）：同一卡 id 在 ≥2 段当**段落主角** ⇒ 一条 warning，点名卡号与全部段 id，并给两条出路（下一段 `usedCards` 会判 ❌ / 显式声明刻意重复）。**只 warning 不硬拦** —— 首尾呼应是常见合法编排，硬拒会造出「合法片落不了地」的假缺陷。判据边界写死：段级 `card`，或段内**唯一单元**的 `card`；一屏多单元 = 同屏并置的合法组合，不参与判定；未注册卡不重复计（已各自报占位回落）。
+  - **层 3 · `usedCards` 自动兜底**（`list_cards.specPath` 语义升级）：原实现只「注明 spec 内选卡判据同样适用」，现在**真读 spec**，用同一个 `specLeadCards()` 提取已用主角卡并入 `usedCards`（与显式入参**取并集**，谁也不覆盖谁）。理由：只靠文案要求模型「记得传全片已用集合」是一条已知会失效的路径（本轮实证就是忘传），而 `specPath` 本来就在手边。**读失败不抛** —— 只读工具不该因路径写错整段卡死；回执如实写「读不出来、别指望它兜底」。
+- **为什么层 3 必须复用层 2 的 `specLeadCards()`**：两处各写一套判据迟早会漂（一处认多单元、另一处不认），就会出现「回执说没重复、校验器说重复」的自相矛盾。判据边界因此只有一个实现点。
+- **涉及文件**：`src/remotion/content-spec.ts`（新导出 + 互斥 warning）、`src/host-tools-cards.ts`（specPath 读 spec / 并集 / 回执 / 参数描述）、`skills/code-driven-explainer/SKILL.md`、`skills/canvas-studio-creation/references/intent-card.md`、新 `tests/spec-card-lead-mutual.test.mjs`（6 条）、`tests/list-cards-gate.test.mjs`（+1 条）。
+- **验证**：`typecheck`（三份 tsconfig）/ 拆步 build（tsdown + tsc host + tsc client）/ `verify:loader` / 七道生成物漂移闸 / `test:smoke` **4245 · 4245 全绿**（4238 + 本批 7 条）。**反向变异 3/3 全部先变红再还原**：① 阈值 `< 2` → `< 1` ⇒ 4 条红；② 多单元段「取第一个当主角」⇒ 专为它设计的那条红；③ `usedCardsAll` 不并入 spec 已用 ⇒ `list_cards` 兜底用例红。
+- **已知边界（不是缺陷，留档）**：① 配方路径（`planRecipe`）不经过 `validateContentSpec`，所以 `demo-explainer` 在 subject/demo 两段都用 DEM1 **不会**触发告警 —— 配方内建重复是设计意图，正确。② 不加 `lintSuppress` 豁免字段：spec 侧 warning 本来就不阻断（`scaffoldFromSpec` 只把 warnings 抄进回执），加一个只有 spec 存在的豁免字段，收益低于契约复杂度。③ 层 1 是 prompt 文案，无行为断言可写；它的实际效果只能靠真机话术 5 重跑验证（见本批验收清单）。

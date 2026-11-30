@@ -109,3 +109,40 @@ test('意图映射表治理：值域 ⊆ 受控词表；固定意图 → 期望�
   assert.deepEqual(intentTagsFor('完全无关的词'), [], '未命中 ⇒ 空集（不乱猜标签）')
   assert.ok(Object.keys(INTENT_MAP).length >= 15, '映射表不应缩水')
 })
+
+test('CV-499：specPath 自动补齐 usedCards（模型忘传也不漏判互斥）；读失败不抛', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { defineCardTools } = await import('../lib/host-tools-cards.js')
+  const tool = defineCardTools().find((entry) => entry.name === 'list_cards')
+  assert.ok(tool !== undefined, 'list_cards 必须存在')
+
+  const dir = mkdtempSync(join(tmpdir(), 'cs-cv499-lead-'))
+  const specPath = join(dir, 'spec.json')
+  writeFileSync(specPath, JSON.stringify({
+    meta: { title: '互斥兜底', durationSec: 12 },
+    sections: [
+      { id: 's1', card: 'A2', copy: '开场' },
+      { id: 's2', card: 'B1', copy: '数据' },
+      { id: 's3', card: 'A2', copy: '收尾' },
+    ],
+  }))
+
+  const auto = await tool.execute({ keyword: '开场', specPath })
+  assert.match(auto.text, /自动补入 2 张已用主角卡/, `回执应注明补入（实际：\n${auto.text}）`)
+  // 硬断言：并入的卡必须真的进了 query（判据 5 的入参摘要），而不只是文案上提了一句。
+  assert.match(auto.text, /已用 \[A2\/B1\]/, `spec 已用卡必须进 usedCards（实际：\n${auto.text}）`)
+  assert.match(auto.text, /A2/)
+  assert.match(auto.text, /B1/)
+
+  // 显式 usedCards 与 spec 已用**取并集**（任一侧都不许被覆盖掉）。
+  const merged = await tool.execute({ keyword: '开场', usedCards: ['A1'], specPath })
+  assert.match(merged.text, /A1/, '显式传入的卡不能被 spec 覆盖')
+  assert.match(merged.text, /A2/, 'spec 已用的卡不能被显式入参覆盖')
+
+  // 只读工具不因路径写错整段卡死：不抛，且如实说没补上。
+  const broken = await tool.execute({ keyword: '开场', specPath: join(dir, 'nope.json') })
+  assert.match(broken.text, /读不出来/)
+  assert.doesNotMatch(broken.text, /自动补入/)
+})

@@ -17,6 +17,7 @@
  *
  * 输出是文本清单（同 list_templates 口径）：✅/❌ 贴着卡显示，模型不用自己推理。
  */
+import { readFileSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { renderTextResult } from './tool-result-text.js'
 import {
@@ -27,6 +28,7 @@ import {
   type CardDefinition,
 } from './remotion/recipe-cards-all.js'
 import { intentTagsFor } from './remotion/card-intent-map.js'
+import { specLeadCards } from './remotion/content-spec.js'
 
 /** 能量档序（判据 3 的距离计算；差 ≤1 档带注通过，差 >1 档 ❌）。 */
 // CV-496：导出给 list_recipes 的判据 4 能量匹配共用（单一事实源，list_cards 判据 3 同款序）。
@@ -150,7 +152,8 @@ export function defineCardTools() {
         + '**恰好 1 张卡通过判据**才可自主选择；0 张落自由编排原语并明确告知；≥2 张把候选（id + 一句差异）列给用户挑。'
         + '`themeTags` 从用户输入/段落意图抽取、取受控词表（工具回执里列全表）；`keyword` 可给叙事短语（如「系统上电」），'
         + '命中人工映射表会合成标签 —— 意图判据只做标签交集 + 映射表，模型只在 ≥2✅ 终选并**记录依据**。'
-        + '模板/配方 0✅ 降级进自由编排时，把上一档主题标签与已固化卡号带给 `themeTags`/`usedCards`（冷启动，不从零猜）。',
+        + '模板/配方 0✅ 降级进自由编排时，把上一档主题标签与已固化卡号带给 `themeTags`/`usedCards`（冷启动，不从零猜）。'
+        + '**每一屏/每一段选卡都要重新调本工具**并把全片已用卡号传 `usedCards`（滚动互斥）——**不要复用上一段的候选集**（第一段检索对了，第三段照样可能撞卡：工具不被调用就不判互斥）；首尾呼应等有意重复须在回复里显式声明重复意图。',
       parameters: {
         keyword: {
           type: 'string' as const,
@@ -181,7 +184,7 @@ export function defineCardTools() {
         },
         specPath: {
           type: 'string' as const,
-          description: '可选：已在写 spec/manifest 时传它 —— 回执会注明「spec 内单元选卡，判据结论同样适用」',
+          description: '可选：正在写 spec 时传 spec JSON 的路径 —— 工具会读它，把已当段落主角的卡**自动并入 usedCards**（判据 5 兜底：忘了传 usedCards 也不漏判互斥），回执注明补入哪几张',
         },
       },
       output: {
@@ -205,13 +208,34 @@ export function defineCardTools() {
           ? a.themeTags.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
           : []
         const themeTags = [...new Set([...rawTags, ...mapped])].filter((tag) => (CARD_TAG_VOCAB as readonly string[]).includes(tag))
+        // CV-499：`specPath` 给了就读 spec **自动补齐 `usedCards`** —— 模型「整支片只查一次」
+        // 是常态（真机 session-c59eaebb：全程只检索 1 次，第三段同卡当主角），指望它自己
+        // 记得传全片已用集合不可靠。判据提取走 `specLeadCards`（与 spec 校验的互斥告警同源）。
+        // 读失败**不抛**：本工具只读，选卡不该因为路径写错就整段卡死；回执如实说没补上。
+        const declaredUsed = Array.isArray(a.usedCards)
+          ? a.usedCards.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+          : []
+        let autoUsed: string[] = []
+        let specNote: string | undefined
+        if (typeof a.specPath === 'string' && a.specPath.trim() !== '') {
+          try {
+            const parsed: unknown = JSON.parse(readFileSync(a.specPath.trim(), 'utf8'))
+            autoUsed = [...new Set(specLeadCards(parsed).map((item) => item.card))]
+            specNote = autoUsed.length > 0
+              ? `specPath 已读 ⇒ 自动补入 ${String(autoUsed.length)} 张已用主角卡（${autoUsed.join(' / ')}）；判据 5 按「显式 usedCards ∪ spec 已用」判，选中后写进对应 section/unit 的 card 字段。`
+              : 'specPath 已读 ⇒ spec 里还没有主角卡（新片骨架）；判据 5 只按显式 usedCards 判，选中后写进对应 section/unit 的 card 字段。'
+          } catch {
+            specNote = 'specPath 已给但读不出来（路径不存在 / 不是合法 JSON）—— 判据 5 只按显式 usedCards 判，**别指望它兜底**；修好路径再查一次。'
+          }
+        }
+        const usedCardsAll = [...new Set([...declaredUsed, ...autoUsed])]
         const query: CardQuery = {
           ...(typeof a.energy === 'string' && a.energy.trim() !== '' ? { energy: a.energy.trim() } : {}),
           ...(typeof a.durationSeconds === 'number' && Number.isFinite(a.durationSeconds) && a.durationSeconds > 0
             ? { durationSeconds: a.durationSeconds }
             : {}),
           ...(Array.isArray(a.availableSlots) ? { availableSlots: a.availableSlots.filter((item): item is string => typeof item === 'string') } : {}),
-          ...(Array.isArray(a.usedCards) ? { usedCards: a.usedCards.filter((item): item is string => typeof item === 'string') } : {}),
+          ...(usedCardsAll.length > 0 ? { usedCards: usedCardsAll } : {}),
         }
         const hasSignal = themeTags.length > 0 || Object.keys(query).length > 0
 
@@ -268,9 +292,7 @@ export function defineCardTools() {
                 : []),
               '',
               ...tail,
-              ...(typeof a.specPath === 'string' && a.specPath.trim() !== ''
-                ? ['', '`specPath` 已给 ⇒ spec/manifest 内的单元选卡；判据结论同样适用，选中后写进对应 section/unit 的 `card` 字段。']
-                : []),
+              ...(specNote === undefined ? [] : ['', specNote]),
             ].join('\n'),
           }
       },

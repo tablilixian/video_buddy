@@ -42,6 +42,7 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 2. **组装 `CompositionManifest`**：**先 `scaffold_manifest({ title, durationSeconds })` 拿骨架**（已含顶层 `id`、`meta`、片头片尾与时长自洽），再往 `tracks` 里加你的轨。**先挑卡再动手，不要从空 tracks 发明镜头**：整片结构用 `scaffold_manifest` 的
 `recipe` 套片型配方（explainer-cards / product-walkthrough / story-arc / product-promo-60s / demo-explainer，自带段序列、时间轴与素材需求；演示类科普优先 demo-explainer —— 6 段骨架 subject/demo 同为 DEM1 的参数化变体、analogy 走 ANA1 双面板类比，参数全走段 `data`）；
 单镜头动效**先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 五判据检索**（恰好 1 张 ✅ 自主选并记依据；0 张落自由编排原语；≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的标签与已固化卡号带给 `themeTags`/`usedCards` 冷启动），卡号只认 `references/card-catalog.generated.md`（`references/shot-cards.md` 有 17 个编号不是卡号）。产品宣传片体裁另有参数化卡册 `references/product-promo-cards.md`（判据口径 + 样卡；运动语法取 `references/shotcraft-catalog.md`，骨架配方 `product-promo-60s`）。
+**每一屏/每段选卡都要重新调 `list_cards`**，并把本片已用卡号传 `usedCards`（滚动互斥）——**不许复用上一段的候选集**；首尾呼应等有意重复，须在回复里显式声明重复意图。真机实证（session-c59eaebb）：全片只在第一段检索 1 次，第三段同卡再当主角、0 次声明——**工具不被调用就不会判互斥**，第一段的回执正确不代表第三段不会撞卡。
 **三份卡文档分工（P1-1，禁混用）**：**选卡**查 `list_cards` 工具，读 `card-catalog.generated.md`（有哪些卡 / 适用 / 能量 / 时长 / 素材）；
 **写 copy / label** 读 `card-rules.generated.md`（每张卡的 copy 解析规则 / highlights / dataSource 支持 / 同义卡，全是探测产物）——
 `键:值` 卡写 `买入:99` 才拿到真数值，写 `买入\n卖出` 会落序号；**渲染坏了想换卡**查 rules 表的「同义卡」列。

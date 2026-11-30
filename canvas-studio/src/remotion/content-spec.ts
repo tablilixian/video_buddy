@@ -379,6 +379,37 @@ function tryStageCount(totalSeconds: number, fps: number, targetStageSec: number
 }
 
 /** spec → 校验结论（只报 schema 事实：必填 / 取值域 / 卡可解析性；不猜意图）。 */
+/**
+ * CV-499：spec 的「**段落主角卡**」清单（段级 `card`，或段内**唯一单元**的 card）。
+ *
+ * **唯一实现** —— 两处共用：
+ * ① `validateContentSpec` 的「同卡多次主角」告警；
+ * ② `list_cards` 拿到 `specPath` 时**自动补齐 `usedCards`**（模型忘了传也不会漏判互斥）。
+ *
+ * 为什么必须共用：一处认多单元、另一处不认，就会出现「回执说没重复、校验器说重复」
+ * 的自相矛盾。判据边界写死在这里：一屏多单元 = 同屏并置的合法组合，不参与判定。
+ */
+export function specLeadCards(spec: unknown): Array<{ segId: string; card: string }> {
+  if (!isRecord(spec)) return []
+  const sections = spec.sections
+  if (!Array.isArray(sections)) return []
+  const out: Array<{ segId: string; card: string }> = []
+  for (const section of sections) {
+    if (!isRecord(section)) continue
+    const units = section.units
+    const single = Array.isArray(units) && units.length === 1 ? units[0] : undefined
+    const raw = isNonEmptyString(section.card)
+      ? section.card
+      : isRecord(single) && isNonEmptyString(single.card) ? single.card : undefined
+    if (raw === undefined) continue
+    // 未注册卡各自报过「占位回落」warning，这里不重复；只认真卡号。
+    const card = lookupCardId(raw)
+    if (card === null) continue
+    out.push({ segId: isNonEmptyString(section.id) ? section.id : `#${String(out.length + 1)}`, card })
+  }
+  return out
+}
+
 export function validateContentSpec(spec: unknown): ContentSpecValidation {
   const errors: string[] = []
   const warnings: string[] = []
@@ -515,6 +546,27 @@ export function validateContentSpec(spec: unknown): ContentSpecValidation {
         }
       }
     })
+
+    // CV-499（互斥收口）：**同卡多次当段落主角**。卡片互斥判据只在 `list_cards` 被调用时
+    // 生效，而模型容易「整支片只查一次」—— 第三段重复用同一张卡就无人提醒（真机
+    // session-c59eaebb：FX6 在 s1/s3 两段当主角，回复里 0 次声明）。
+    // 判据只到「段落主角」：段级 `card`，或段内**唯一单元**的 card；一屏多单元是同屏
+    // 并置的合法组合，不参与判定。**只出 warning 不硬拦** —— 首尾呼应是常见编排意图
+    // （同一张卡开场＋收尾），硬拒会造出「合法片落不了地」的假缺陷。
+    const leadByCard = new Map<string, string[]>()
+    for (const item of specLeadCards(spec)) {
+      const seen = leadByCard.get(item.card)
+      if (seen === undefined) leadByCard.set(item.card, [item.segId])
+      else seen.push(item.segId)
+    }
+    for (const [card, segIds] of leadByCard) {
+      if (segIds.length < 2) continue
+      warnings.push(
+        `${card} 在 ${String(segIds.length)} 段当段落主角（${segIds.join(' / ')}）—— 卡片互斥是段级滚动判据：`
+          + '下一段选卡时 `list_cards({ usedCards })` 会把它判 ❌。首尾呼应是合法意图，'
+          + '但要在回复里显式声明「刻意重复」；否则换一张同类卡（同类替代读 card-catalog 的「同义卡」）',
+      )
+    }
   }
   // B1（RQ-N2）：autoStages —— 屏数与节奏由 planStages 算，sections 只管内容。
   // 对账失败即拒收（两种意图打架：模型数了一遍屏，工具算了一遍屏，必须只留一个）。

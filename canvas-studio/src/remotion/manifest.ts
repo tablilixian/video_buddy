@@ -750,6 +750,14 @@ export interface ShapeTrack extends BaseTrack {
    */
   dash?: [number, number]
   /**
+   * CV-497（K1）：虚线**流动速度**（px/帧，带符号 —— 正 = 图案向路径起点方向退，
+   * 负 = 向前行进方向流）。仅 `dash` 已声明的 rect / circle / line 生效（与 dash 同域，
+   * 未声明 dash 时校验层 warning「已忽略」）。渲染层 `stroke-dashoffset = -dashFlow ×
+   * 轨内本地帧` —— 纯帧函数，确定性铁律兼容（与 `draw` 生长同路）；雪橇实验缺口
+   * K1 的正面回答：网页的「箭头虚线流动 / 水桥流动」由此一行声明表达。
+   */
+  dashFlow?: number
+  /**
    * RQ-06（REQ-038）：`shape:'gradient'` 的渐变类型。缺省 `'linear'` = 老 div 实现
    *（`linear-gradient(135deg, color, rgba(0,0,0,0.15))`，逐像素不变）。`'radial'` 走
    * SVG `radialGradient` —— CSS `radial-gradient` 平铺被 web-renderer 4.0.535 整个忽略
@@ -1284,7 +1292,7 @@ export const KNOWN_TRACK_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // gradientRadius/gradientTo（RQ-06）实现真实读取（Shape.tsx SVG 新路径）。
   // REQ-038 批 3：strength（RQ-09 轨级暗角）。
   shape: new Set(['shape', 'color', 'd', 'strokeWidth', 'draw', 'pivot', 'dotRadius', 'dotSpacing',
-    'radius', 'stroke', 'strokeWidthPx', 'dash', 'gradientType', 'gradientCenter', 'gradientRadius', 'gradientTo',
+    'radius', 'stroke', 'strokeWidthPx', 'dash', 'dashFlow', 'gradientType', 'gradientCenter', 'gradientRadius', 'gradientTo',
     'strength']),
   transition: new Set(['effect', 'fromTrackId', 'toTrackId', 'easing', 'softness', 'direction']),
   audioViz: new Set(['src', 'bars', 'color', 'mode', 'gain', 'heightPercent', 'position', 'smoothing', 'gradient', 'bandSplit', 'bandColors']),
@@ -2271,6 +2279,14 @@ export function validateManifest(
                 // line 的 stroke 缺省回落 color（老调用方只写 color），不算漏写。
                 warnings.push(`${at} 写了 dash 但没写 stroke —— 虚线只在声明描边色时画出`)
               }
+            }
+            // CV-497（K1）：dashFlow 与 dash 同域 —— 数值任意符号（方向语义），
+            // 未声明 dash 时放行但告知不生效（与 strokeWidthPx 无 stroke 的告知同款）。
+            const dashFlow = track.dashFlow
+            if (dashFlow !== undefined && (typeof dashFlow !== 'number' || !Number.isFinite(dashFlow))) {
+              errors.push(`${at}.dashFlow 必须是有限数（px/帧，带符号方向）`)
+            } else if (dashFlow !== undefined && dash === undefined) {
+              warnings.push(`${at} 写了 dashFlow 但没写 dash —— 流动只在虚线上有意义（已忽略）`)
             }
             if (track.strokeWidthPx !== undefined && track.stroke === undefined) {
               warnings.push(`${at} 写了 strokeWidthPx 但没写 stroke —— 描边宽只在声明描边色时生效`)

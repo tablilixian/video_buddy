@@ -57,3 +57,46 @@ test('K2：transform.opacity 越界仍被既有校验拒收（0–1）', () => {
   assert.equal(check.ok, false)
   assert.ok((check.errors ?? []).some((e) => e.includes('opacity')))
 })
+
+// ── K1 · dashFlow ──
+
+const lineTrack = (extra = {}) => ({
+  id: 't',
+  type: 'shape',
+  shape: 'line',
+  color: '#4aa89d',
+  startFrame: 0,
+  durationInFrames: 60,
+  box: { x: 50, y: 50, w: 40, h: 0.3 },
+  ...extra,
+})
+
+test('K1：dash + dashFlow 合法放行，无契约外 warning', () => {
+  const check = validateManifest({
+    id: 'k1',
+    meta: { title: 'k1', width: 640, height: 360, fps: 30, durationInFrames: 30 },
+    tracks: [lineTrack({ stroke: '#4aa89d', dash: [5, 5], dashFlow: -2 })],
+  })
+  assert.equal(check.ok, true, check.errors?.join('；'))
+  assert.equal((check.warnings ?? []).filter((w) => w.includes('dashFlow')).length, 0)
+})
+
+test('K1：dashFlow 无 dash ⇒ warning「已忽略」不拦；非数值 ⇒ error', () => {
+  const check = validateManifest({
+    id: 'k1b',
+    meta: { title: 'k1b', width: 640, height: 360, fps: 30, durationInFrames: 30 },
+    tracks: [lineTrack({ dashFlow: 2 }), lineTrack({ id: 't2', dash: [5, 5], dashFlow: '快' })],
+  })
+  assert.equal(check.ok, false)
+  assert.ok((check.warnings ?? []).some((w) => w.includes('dashFlow') && w.includes('已忽略')))
+  assert.ok((check.errors ?? []).some((e) => e.includes('dashFlow 必须是有限数')))
+})
+
+test('K1：dashFlow 无 dash 时 shape 键集不炸（契约外字段检查放行）', () => {
+  const check = validateManifest({
+    id: 'k1c',
+    meta: { title: 'k1c', width: 640, height: 360, fps: 30, durationInFrames: 30 },
+    tracks: [baseTrack({ dash: [8, 8], dashFlow: 0.5 })],
+  })
+  assert.equal(check.ok, true, check.errors?.join('；'))
+})

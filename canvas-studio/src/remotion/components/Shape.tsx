@@ -184,6 +184,15 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
     const boxH = (box.h / 100) * height
     const sw = Math.max(1, track.strokeWidthPx ?? 2)
     const dash = track.dash
+    // CV-497（K1）：dashFlow → stroke-dashoffset（负号 = 沿路径行进方向流动）。
+    // frame 是 Sequence 内的轨内本地帧 —— 与 animate/draw 同一口径，确定性纯帧函数。
+    const dashOffset = dash !== undefined && track.dashFlow !== undefined
+      ? -track.dashFlow * frame
+      : undefined
+    const dashProps = {
+      ...(dash !== undefined ? { strokeDasharray: `${dash[0]} ${dash[1]}` } : {}),
+      ...(dashOffset !== undefined ? { strokeDashoffset: dashOffset } : {}),
+    }
     const gradientId = `shp-${svgIdSafe(track.id ?? 'grad')}`
     let inner: React.ReactNode
     if (svgRadial) {
@@ -218,7 +227,7 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
           y2={boxH / 2}
           stroke={track.stroke ?? color}
           strokeWidth={sw}
-          {...(dash !== undefined ? { strokeDasharray: `${dash[0]} ${dash[1]}` } : {})}
+          {...dashProps}
         />
       )
     } else if (track.shape === 'circle') {
@@ -231,7 +240,7 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
           r={r}
           fill={color}
           {...(track.stroke !== undefined ? { stroke: track.stroke, strokeWidth: sw } : {})}
-          {...(dash !== undefined ? { strokeDasharray: `${dash[0]} ${dash[1]}` } : {})}
+          {...dashProps}
         />
       )
     } else {
@@ -246,7 +255,7 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
           rx={track.radius ?? 0}
           fill={color}
           {...(track.stroke !== undefined ? { stroke: track.stroke, strokeWidth: sw } : {})}
-          {...(dash !== undefined ? { strokeDasharray: `${dash[0]} ${dash[1]}` } : {})}
+          {...dashProps}
         />
       )
     }

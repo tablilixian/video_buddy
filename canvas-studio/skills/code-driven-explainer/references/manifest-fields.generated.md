@@ -257,6 +257,7 @@
 - `stroke`?: string — RQ-04（REQ-038）：`rect` / `circle` / `line` 的描边色（`'transparent'` 填充 + 描边 = 空心框 /
 - `strokeWidthPx`?: number — RQ-04（REQ-038）：`rect` / `circle` / `line` 描边宽（px，缺省 2）。见 `stroke` 注释。
 - `dash`?: [number, number] — RQ-04（REQ-038）：虚线 `[dash, gap]`（px，`stroke-dasharray`）。缺省实线。
+- `dashFlow`?: number — CV-497（K1）：虚线**流动速度**（px/帧，带符号 —— 正 = 图案向路径起点方向退，
 - `gradientType`?: 'linear' | 'radial' — RQ-06（REQ-038）：`shape:'gradient'` 的渐变类型。缺省 `'linear'` = 老 div 实现
 - `gradientCenter`?: { x?: number; y?: number } — RQ-06：radial 圆心（box 百分比，缺省 `{x:50, y:50}` = 盒中心）。
 - `gradientRadius`?: { x?: number; y?: number } — RQ-06：radial 半径（box 百分比，缺省 `{x:60, y:50}`；源片光晕 60%/50% 量级）。

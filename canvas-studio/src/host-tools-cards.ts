@@ -29,7 +29,8 @@ import {
 import { intentTagsFor } from './remotion/card-intent-map.js'
 
 /** 能量档序（判据 3 的距离计算；差 ≤1 档带注通过，差 >1 档 ❌）。 */
-const ENERGY_ORDER = ['低', '中低', '中', '中高', '高'] as const
+// CV-496：导出给 list_recipes 的判据 4 能量匹配共用（单一事实源，list_cards 判据 3 同款序）。
+export const ENERGY_ORDER = ['低', '中低', '中', '中高', '高'] as const
 
 export interface CardQuery {
   /** 期望叙事能量档（判据 3）；缺省不参与判定。 */

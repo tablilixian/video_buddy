@@ -34,7 +34,7 @@ import { throwError } from '../error-system.js'
 // 否则单独驱动本模块（测试）会得到「未注册的错误码」而不是真文案。
 import '../errors/catalog.js'
 import type { ContentSpec } from './content-spec.js'
-import type { Recipe } from './recipes.js'
+import { recipeAssetSeedEntries, type Recipe } from './recipes.js'
 
 /** `list_recipes` requirements 里 seed 消费的字段（其余字段只喂判据）。 */
 export interface RecipeSeedRequirements {
@@ -71,9 +71,6 @@ const SEED_FILLED = [
 
 /** 未给 `totalSeconds` 时的兜底段长（秒）—— 同时写进 §08 让兜底可审计。 */
 const FALLBACK_SEC_PER_SEGMENT = 5
-
-/** §07 素材 `name` 上限：note 并进 name 后截断，别把整段 note 变成清单名。 */
-const ASSET_NAME_LIMIT = 80
 
 /**
  * 配方 → 故事板种子 + spec 种子（纯函数，不读盘、不调工具）。
@@ -121,26 +118,11 @@ export function recipeToStoryboardSeed(input: RecipeSeedInput): RecipeSeedResult
       }],
     }
   })
-  const shotIdBySegment = new Map<string, string>()
-  recipe.segments.forEach((segment, index) => {
-    shotIdBySegment.set(segment.id, `S${String(index + 1)}-Sh1`)
-  })
 
-  // ── §07：素材 pending + neededBy 指向本批 shot（修 recipeAssetsJson 空 neededBy） ──
-  const assets = recipe.assets.map((asset) => {
-    const note = asset.note.length > ASSET_NAME_LIMIT
-      ? `${asset.note.slice(0, ASSET_NAME_LIMIT - 1)}…`
-      : asset.note
-    const shotId = shotIdBySegment.get(asset.segmentId)
-    return {
-      name: `${note}（${asset.name}）`,
-      type: asset.type,
-      status: 'pending' as const,
-      ref: { kind: 'file' as const, id: '' },
-      neededBy: shotId === undefined ? [] : [shotId],
-      source: asset.source,
-    }
-  })
+  // ── §07：素材 pending + neededBy 指向本批 shot —— CV-496 起映射单源化：直接复用
+  // recipes.ts 的 `recipeAssetSeedEntries`（回执 recipeAssetsJson 与 seed 同一份映射，
+  // 消除两套口径）。
+  const assets = recipeAssetSeedEntries(recipe).map((entry) => ({ ...entry }))
 
   // ── §00 / §02 / §08：brief 短句 + theme token + 硬约束逐条 ──
   const title = input.title ?? recipe.title

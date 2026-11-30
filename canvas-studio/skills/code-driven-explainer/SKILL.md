@@ -40,7 +40,7 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 1. **取真值**：`list_shots` 读每个视频片段的**真实时长**（素材轨时长的唯一合法来源）；`list_references` 取角色 / 风格资产卡与图片。有旁白时以 `tts_voiceover` 结果里的真值时长为准。
 2. **组装 `CompositionManifest`**：**先 `scaffold_manifest({ title, durationSeconds })` 拿骨架**（已含顶层 `id`、`meta`、片头片尾与时长自洽），再往 `tracks` 里加你的轨。**先挑卡再动手，不要从空 tracks 发明镜头**：整片结构用 `scaffold_manifest` 的
-`recipe` 套片型配方（explainer-cards / product-walkthrough / story-arc，自带段序列、时间轴与素材需求）；
+`recipe` 套片型配方（explainer-cards / product-walkthrough / story-arc / product-promo-60s，自带段序列、时间轴与素材需求）；
 单镜头动效**先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 五判据检索**（恰好 1 张 ✅ 自主选并记依据；0 张落自由编排原语；≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的标签与已固化卡号带给 `themeTags`/`usedCards` 冷启动），卡号只认 `references/card-catalog.generated.md`（`references/shot-cards.md` 有 17 个编号不是卡号）。产品宣传片体裁另有参数化卡册 `references/product-promo-cards.md`（判据口径 + 样卡；运动语法取 `references/shotcraft-catalog.md`，骨架配方 `product-promo-60s`）。
 **三份卡文档分工（P1-1，禁混用）**：**选卡**查 `list_cards` 工具，读 `card-catalog.generated.md`（有哪些卡 / 适用 / 能量 / 时长 / 素材）；
 **写 copy / label** 读 `card-rules.generated.md`（每张卡的 copy 解析规则 / highlights / dataSource 支持 / 同义卡，全是探测产物）——

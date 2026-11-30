@@ -62,6 +62,7 @@ import { droppedTracksNote } from './manifest-overwrite.js'
 import { urlToAssetPath } from './compose.js'
 import { THEMES, resolveTheme, themeGuidance } from './remotion/themes.js'
 import { RECIPES, planRecipe, recipeAssetsJson } from './remotion/recipes.js'
+import { normalizeObjectContainerParam } from './param-guard.js'
 // 1（CV-463）· 模板库：`list_templates` 工具组 + 模板通道编排（判据全在 remotion/template-*.ts 纯函数里）
 import { defineTemplateTools, defineRecipeTools } from './host-tools-template.js'
 // CV-493 批 2 · 卡检索：`list_cards` 五判据（判据在 host-tools-cards.ts，映射表在 remotion/card-intent-map.ts）。
@@ -4947,9 +4948,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + '与 `recipe` / `title` / `durationSeconds` 互斥（模板是屏级版式单元，时长与结构都由模板定；≥45s 多屏片模板只占 1–3 屏，主力走 spec 通道）',
         },
         slots: {
-          type: 'object' as const,
-          additionalProperties: true,
-          description: '模板通道必填：槽位填参 `{ slotId: 值 }`。每个槽的字数/行数上限由模板的 slots.json 声明，'
+          // CV-496：同 assetSlots —— oneOf 放行「对象 JSON 字符串」，execute 归一自愈/可读拒收。
+          oneOf: [
+            { type: 'object' as const, additionalProperties: true },
+            { type: 'string' as const },
+          ],
+          description: '模板通道必填：槽位填参 `{ slotId: 值 }`（传对象或它的 JSON 字符串都行）。每个槽的字数/行数上限由模板的 slots.json 声明，'
             + '超限会被编译期拒收并告诉你「改到多少字」。不传 `dryRun` 时会走完整编译 + 校验',
         },
         dryRun: {
@@ -4981,9 +4985,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           description: '可选：**片型配方**（结构起点）—— 给出段序列 + 时间轴 + 素材需求，并接管 tracks 骨架。explainer-cards = 零素材科普图卡；product-walkthrough = 需 1 张产品图；story-arc = 需 2 张场景图；product-promo-60s = 12 段 60s 产品促销。给了它就不按「片头+片尾」三轨出，而是按段出占位卡。选配方前先 `list_recipes({requirements})` 按五判据判定',
         },
         assetSlots: {
-          type: 'object' as const,
-          description: '可选：配方段槽位素材表 `{ "<段id>": { "<槽名>": "<同源URL>" } }` —— 不给则配方素材全走降级版式（占位/纯色）。**仅 recipe 分支消费**（templateId / specPath 分支忽略）。槽名以 `list_recipes` 回执的素材清单为准',
-          additionalProperties: true,
+          // CV-496：oneOf 放行「对象 JSON 字符串」（真机 5 连败形态），execute 归一自愈/可读拒收。
+          oneOf: [
+            { type: 'object' as const, additionalProperties: true },
+            { type: 'string' as const },
+          ],
+          description: '可选：配方段槽位素材表 `{ "<段id>": { "<槽名>": "<同源URL>" } }` —— 传对象或它的 JSON 字符串都行（字符串会被自动解析；不是合法对象 JSON 的串会被拒收）。不给则配方素材全走降级版式（占位/纯色）。**仅 recipe 分支消费**（templateId / specPath 分支忽略）。槽名以 `list_recipes` 回执的素材清单为准',
         },
         accentColor: {
           type: 'string' as const,
@@ -5029,9 +5036,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
                 + '要改文案请用 slots（`dryRun: true` 可看完整槽位合同）。',
             })
           }
-          const slots = a.slots !== null && typeof a.slots === 'object' && !Array.isArray(a.slots)
-            ? a.slots as Record<string, unknown>
-            : {}
+          const slots = normalizeObjectContainerParam('slots', a.slots) ?? {}
           const dryRun = a.dryRun === true
           const projectDir = dryRun || writeToRaw === ''
             ? undefined
@@ -5115,13 +5120,15 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 否则走原来的「底色 + 片头 + 片尾」三轨骨架。
         // 参数接线（2026-11-26 D1 实施）：assetSlots / accentColor / fps 从工具入参
         // 直通 planRecipe —— 不接则配方素材永远降级、卡内秒→帧换算缺基准。
+        // CV-496：assetSlots 字符串自愈归一（对象直传不受影响）—— 替代此前的静默丢弃。
+        const assetSlotsNormalized = normalizeObjectContainerParam('assetSlots', a.assetSlots)
         const plan = recipe === undefined ? undefined : planRecipe({
           title,
           totalFrames: total,
           recipe,
           fps,
-          ...(a.assetSlots !== null && typeof a.assetSlots === 'object' && !Array.isArray(a.assetSlots)
-            ? { assetSlots: a.assetSlots as Record<string, Record<string, string>> }
+          ...(assetSlotsNormalized !== undefined
+            ? { assetSlots: assetSlotsNormalized as Record<string, Record<string, string>> }
             : {}),
           ...(typeof a.accentColor === 'string' && a.accentColor.trim() !== ''
             ? { accentColor: a.accentColor.trim() }

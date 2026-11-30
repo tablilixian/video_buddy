@@ -94,7 +94,7 @@ export const RECIPES: Readonly<Record<string, Recipe>> = {
   },
   'story-arc': {
     id: 'story-arc',
-    title: '人物故事（2–4 张实拍/氛围图）',
+    title: '人物故事（2 张实拍/氛围图）',
     note: '有情绪线的叙事片。**素材成本最高的一档**（每段一张图），排期时先确认素材能否拿到，拿不到就退回 `explainer-cards`。',
     theme: 'warm-ember',
     segments: [
@@ -136,11 +136,28 @@ export const RECIPES: Readonly<Record<string, Recipe>> = {
         note: '合作方 logo 必须真实素材（user 通道）；AI 近似重画 = 品牌事故（SB-5）。缺了走 P1 降级（纯标题开场）。',
       },
       {
-        name: '产品 UI 截图（hero/catalogue/audience 用）',
+        name: '产品 UI 截图（hero 的 mainVisual 槽位）',
         type: 'image',
         source: 'user',
         segmentId: 'hero',
         note: '真实页面截图走 RQ-24 采集链自产（scripts/page-capture/）—— 它是 user 通道里产品自己能解决的那部分。',
+      },
+      // CV-496（3.2-2）：audience（C2·mainVisual）与 catalogue（E1·scene）也吃图槽 ——
+      // 此前不声明 ⇒ pending 拦不住、判据 2 不数它们（真机验收 T13 实证）。补齐后
+      // 判据 2 的素材口径变为 4 条（验收输入要相应给 assetCount ≥ 4）。
+      {
+        name: '人群与场景图（audience 的 mainVisual 槽位）',
+        type: 'image',
+        source: 'user',
+        segmentId: 'audience',
+        note: '「谁在用、用在哪」的一张场景/人群图；真实素材或自产截图均可，缺了走 C2 降级色块。',
+      },
+      {
+        name: '目录墙素材（catalogue 的 scene 槽位）',
+        type: 'image',
+        source: 'user',
+        segmentId: 'catalogue',
+        note: '「全能力目录一屏」的素材图（UI 截图可复用 hero 的采集链产物），缺了走 E1 降级。',
       },
     ],
   },
@@ -249,15 +266,31 @@ export function planRecipe(input: RecipePlanInput): RecipePlan {
 }
 
 /** 把配方的素材需求渲染成可直接填进 §07 的 JSON（`pending` ⇒ 会阻断落地）。 */
+/**
+ * 配方素材 → §07 条目映射（CV-496 单一事实源：`recipeAssetsJson` 回执与 seed 编译器
+ * 共用同一份 —— 此前回执是老映射（neededBy 恒 `[]`、note 不截断），seed 里是修好的
+ * 映射，两套口径并存会让「回执备料清单」与「落地拦截清单」对不上）。
+ *
+ * `neededBy` 指向本配方批次的对应 shot（`S<n>-Sh1`，按段序号铸 —— 与 seed 的 §04 同一
+ * 铸法）；note 截断到 80 字（防整段 note 变清单名）。
+ */
+export function recipeAssetSeedEntries(recipe: Recipe) {
+  return recipe.assets.map((asset) => {
+    const note = asset.note.length > 80 ? `${asset.note.slice(0, 79)}…` : asset.note
+    // neededBy 的目标 = 该素材声明所在段对应的 shot id（段序号铸 S<n>，与 §04 同源）。
+    const shotIndex = recipe.segments.findIndex((segment) => segment.id === asset.segmentId)
+    return {
+      name: `${note}（${asset.name}）`,
+      type: asset.type,
+      status: 'pending' as const,
+      ref: { kind: 'file' as const, id: '' },
+      neededBy: shotIndex < 0 ? [] : [`S${String(shotIndex + 1)}-Sh1`],
+      source: asset.source,
+    }
+  })
+}
+
 export function recipeAssetsJson(recipe: Recipe): string {
   if (recipe.assets.length === 0) return '（这套配方不需要外部素材）'
-  const assets = recipe.assets.map((asset) => ({
-    name: asset.name,
-    type: asset.type,
-    status: 'pending',
-    ref: { kind: 'file', id: '' },
-    neededBy: [],
-    source: asset.source,
-  }))
-  return JSON.stringify({ assets }, null, 2)
+  return JSON.stringify({ assets: recipeAssetSeedEntries(recipe) }, null, 2)
 }

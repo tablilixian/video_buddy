@@ -17,6 +17,7 @@ import { gateTemplate, type TemplateRequirement } from './remotion/template-gate
 import { listTemplateSummaries } from './remotion/template-registry.js'
 import { RECIPES, type Recipe } from './remotion/recipes.js'
 import { getCard, lookupCardId } from './remotion/recipe-cards.js'
+import { ENERGY_ORDER, cardEnergyLevel } from './host-tools-cards.js'
 import { recipeToStoryboardSeed } from './remotion/recipe-to-storyboard.js'
 import { MAX_STAGE_SEC, MIN_STAGE_SEC, TARGET_STAGE_SEC } from './remotion/stage-plan.js'
 
@@ -177,13 +178,15 @@ export function defineTemplateTools() {
 // 判据五条（段数 / 素材 / 主题 / 表达力 / 互斥）逐条 ✅/❌，输出风格同 gateTemplate。
 // 与 list_templates 的区别：不设开关 —— 配方是主路径能力，不随模板通道下线。
 
-/** `requirements` 的五个可算字段（同 list_templates 读取器口径，不消费 durationSeconds）。 */
+/** `requirements` 的可算字段（同 list_templates 读取器口径，不消费 durationSeconds）。 */
 interface RecipeRequirement {
   contentChars?: number
   itemCount?: number
   assetCount?: number
   stageSeconds?: number
   totalSeconds?: number
+  /** CV-496：叙事能量需求档（判据 4 能量匹配用；非法值按未给处理）。 */
+  energy?: string
 }
 
 function readRecipeRequirement(raw: unknown): RecipeRequirement {
@@ -202,6 +205,11 @@ function readRecipeRequirement(raw: unknown): RecipeRequirement {
   if (assetCount !== undefined) requirement.assetCount = assetCount
   if (stageSeconds !== undefined) requirement.stageSeconds = stageSeconds
   if (totalSeconds !== undefined) requirement.totalSeconds = totalSeconds
+  // CV-496：energy 是受控枚举 —— 非法值按「未给」处理（与 list_cards 的 clampEnergyIndex 同口径），
+  // 不让脏串进判据。
+  if (typeof r.energy === 'string' && (ENERGY_ORDER as readonly string[]).includes(r.energy)) {
+    requirement.energy = r.energy
+  }
   return requirement
 }
 
@@ -222,7 +230,9 @@ interface RecipeCheck {
  * 1. 段数：配方段数 ≤ 期望屏数（totalSeconds / stageSeconds 推；字段缺 ⇒ 不参与「—」）；
  * 2. 素材：assets.length ≤ assetCount（给了才判），且 source 只能是 user / library；
  * 3. 主题：缺省 theme 可覆盖，但与用户偏好不同时**显式提示**；
- * 4. 表达力：段卡全在册 + 卡级 required 素材不超 assetCount + 演示需求卡在册；
+ * 4. 表达力（CV-496 升级）：段卡全在册 + 卡级 required 素材不超 assetCount + 演示需求卡在册
+ *    + 时长可放（软注：段帧窗 ∉ 卡 duration 区间 ⇒ ✅ 带注不拦，硬判会误杀现役配方）
+ *    + 能量匹配（requirements.energy 给了才判：与配方最高能量档差 ≥2 ⇒ ❌）；
  * 5. 互斥：specPath 已给 ⇒ 本工具不参与裁决（工具入口短路，不在此表）。
  */
 export function gateRecipe(
@@ -275,7 +285,7 @@ export function gateRecipe(
     line: `主题：缺省 \`${recipe.theme}\`${themeDiff ? ` ≠ 你的 \`${options.theme ?? ''}\` —— 可覆盖，但要在回复里显式告知用户改了主题` : ''}`,
   })
 
-  // 4 · 表达力
+  // 4 · 表达力（CV-496 升级：在册 + required 素材 + 演示卡 + 时长可放 + 能量匹配）
   const missingCards: string[] = []
   for (const segment of recipe.segments) {
     const cardId = lookupCardId(segment.card)
@@ -293,18 +303,84 @@ export function gateRecipe(
     if (mapped === undefined) continue
     if (getCard(mapped) === undefined) missingDemos.push(`${need}→${mapped}`)
   }
+  // (d) 时长可放性 —— **软注不硬拦**：卡 duration 是「建议区间」（真机实证 promo 的
+  // t1/t2/t3 段 1.9s < A5 min 2.5s，硬判会把现役配方 60s 档误杀）。口径 = 段帧窗与
+  // 卡区间**交集非空** ⇒ 不注；无交集 ⇒ ✅ 带降档注（画面会 hold / 节奏被拉快，模型
+  // 自己权衡）。判据的 ❌ 判定力由 (e) 能量匹配承担。
+  const durationNotes: string[] = []
+  if (totalSeconds !== undefined && totalSeconds > 0) {
+    const totalWeight = recipe.segments.reduce((sum, segment) => sum + Math.max(0, segment.weight), 0) || 1
+    for (const segment of recipe.segments) {
+      const cardId = lookupCardId(segment.card)
+      const card = cardId === null ? undefined : getCard(cardId)
+      if (card === undefined) continue
+      const segLen = totalSeconds * (Math.max(0, segment.weight) / totalWeight)
+      if (segLen >= card.duration.min && segLen <= card.duration.max) continue
+      durationNotes.push(`「${segment.label}」${segLen.toFixed(1)}s ∉ ${card.id} [${String(card.duration.min)}–${String(card.duration.max)}]s`)
+    }
+  }
+  // (e) 能量匹配 —— 判据 4 的硬判力来源：需求档与配方**最高**能量档差 ≥2 ⇒ ❌
+  // （要「高」而配方全是「中」= 表达力够不着）。未给 energy ⇒ 不参与（与判据 2 的
+  // 「给了 assetCount 才判」同构 —— 判据只在需求被表达时才有区分度）。
+  const energyNote: string[] = []
+  let energyOk = true
+  if (requirement.energy !== undefined) {
+    const wantIdx = (ENERGY_ORDER as readonly string[]).indexOf(requirement.energy)
+    const recipeMaxIdx = recipe.segments.reduce((max, segment) => {
+      const cardId = lookupCardId(segment.card)
+      const card = cardId === null ? undefined : getCard(cardId)
+      if (card === undefined) return max
+      const idx = (ENERGY_ORDER as readonly string[]).indexOf(cardEnergyLevel(card))
+      return Math.max(max, idx)
+    }, 0)
+    energyOk = Math.abs(wantIdx - recipeMaxIdx) < 2
+    energyNote.push(energyOk
+      ? `能量：配方最高 ${ENERGY_ORDER[recipeMaxIdx] ?? '中'} vs 需求 ${requirement.energy} —— 匹配`
+      : `能量：配方最高 ${ENERGY_ORDER[recipeMaxIdx] ?? '中'} vs 需求 ${requirement.energy} —— 差 ${String(Math.abs(wantIdx - recipeMaxIdx))} 档，表达力够不着`)
+  }
   const ok4 = missingCards.length === 0
     && missingDemos.length === 0
     && (assetCount === undefined || requiredAssets <= assetCount)
+    && energyOk
   checks.push({
     mark: ok4 ? '✅' : '❌',
     line: `表达力：段卡在册 ${String(recipe.segments.length - missingCards.length)}/${String(recipe.segments.length)}`
       + `${missingCards.length === 0 ? '' : `（缺 ${missingCards.join(' / ')} —— 会回落 textCard/subtitle 占位）`}`
       + `；卡级 required 素材 ${String(requiredAssets)}${assetCount === undefined ? '（未给 assetCount，不判）' : ` ≤ ${String(assetCount)}`}`
-      + `${missingDemos.length === 0 ? '' : `；演示卡缺口 ${missingDemos.join(' / ')}`}`,
+      + `${missingDemos.length === 0 ? '' : `；演示卡缺口 ${missingDemos.join(' / ')}`}`
+      + (totalSeconds === undefined ? '；时长可放：未给 totalSeconds，不判' : durationNotes.length === 0 ? '；时长可放：段帧窗全部落在段卡建议区间内' : `；时长可放（软注，不拦）：${durationNotes.join('；')}`)
+      + (energyNote.length === 0 ? '；能量：未给 energy，不判' : `；${energyNote.join('')}`),
   })
 
   return { checks, pass: checks.every((check) => check.mark !== '❌') }
+}
+
+/**
+ * 为**全部通过判据**的配方逐个生成 seed 回执块（CV-496，3.2-1② 拍板：修法② —— 上下文换正确性）。
+ *
+ * 1✅ 与 ≥2✅ 都走这里（此前只在恰好 1✅ 附带）。每个配方独立 try/catch：单个 seed
+ * 生成失败只降级该配方（留一行原因），不影响其它配方与判据结论。
+ */
+export function buildSeedBlocks(
+  passing: readonly (readonly [string, Recipe])[],
+  requirement: RecipeRequirement,
+): string[] {
+  const blocks: string[] = []
+  for (const [chosenId, chosenRecipe] of passing) {
+    try {
+      const seed = recipeToStoryboardSeed({ recipe: chosenRecipe, requirements: requirement })
+      blocks.push(
+        '',
+        `seed（配方 \`${chosenId}\`，原样喂 \`write_storyboard\` 分节参数；**只填 00/02/04/07/08 五节**，没传的节保留现值，§03/§05/§06 不由配方生成；节键→入参：00_creative→creative、02_visual→visual、04_storyboard→storyboard、07_assets→assets、08_constraints→constraints，JSON 值取该节对象/数组本身）：`,
+        JSON.stringify(seed.sections, null, 2),
+        'specSeed（写进 `build/manifest-spec.json` 后 `scaffold_manifest({ specPath })`；**copy 是提示语不是真文案，必须改写**；units/carry 留空、autoStages 不开）：',
+        JSON.stringify(seed.specSeed, null, 2),
+      )
+    } catch (error) {
+      blocks.push('', `seed 生成失败（配方 \`${chosenId}\`）：${error instanceof Error ? error.message : String(error)}（判据结论不受影响）`)
+    }
+  }
+  return blocks
 }
 
 export function defineRecipeTools() {
@@ -317,7 +393,7 @@ export function defineRecipeTools() {
         + '每个配方给段序列、素材清单与 `note`。'
         + '**判据 0✅（没有配方通过）时不得选配方**：落自由编排 `scaffold_manifest({ title, durationSeconds })`，'
         + '并在回复里明确告知用户「没有适配配方，已按自由编排生成」+ 原因；1✅ 自主选该配方；'
-        + '≥2✅ 把候选（id + 一段差异）列给用户选，不要自己拍。'
+        + '≥2✅ 把候选（id + 一段差异）列给用户选，不要自己拍。**通过判据的每个配方都附带 seed**（bare 五节 + specSeed，回执尾部）—— 挑定后用对应 seed 落九节，不要手抄。'
         + '给了 `specPath` ⇒ 本工具不参与裁决（spec 自带结构起点）。'
         + '选中的配方还要把结构落进 `write_storyboard` 九节（结构起点一句话进 §00 brief / §08 硬约束）。',
       parameters: {
@@ -331,6 +407,7 @@ export function defineRecipeTools() {
             assetCount: { type: 'number' as const, description: '手上已有几张素材（图 / 视频）' },
             stageSeconds: { type: 'number' as const, description: '每段/屏分给的秒数 —— 与 totalSeconds 一起推期望屏数（段数判据）' },
             totalSeconds: { type: 'number' as const, description: '整片总时长（秒）' },
+            energy: { type: 'string' as const, enum: ['低', '中低', '中', '中高', '高'], description: '可选：叙事能量需求档 —— 判据 4 会与配方段卡的能量档匹配（差 ≥2 档判 ❌）；不传则不判能量' },
           },
         },
         theme: {
@@ -407,28 +484,16 @@ export function defineRecipeTools() {
               ? ['判据结论：**0 个配方通过 ⇒ 不得选配方**，落自由编排（`scaffold_manifest({ title, durationSeconds })`），',
                 '并在回复里明确告知用户「没有适配配方，已按自由编排生成」+ 上面的 ❌ 原因。']
               : ['判据结论：**' + String(passing.length) + ' 个配方都通过**（' + passing.map(([id]) => `\`${id}\``).join(' / ') + '）',
-                '⇒ 把候选（id + 一段差异）列给用户选，**不要自己拍**（模型的偏好不可复现）。']
+                '⇒ 把候选（id + 一段差异）列给用户选，**不要自己拍**（模型的偏好不可复现）。',
+                '**每个通过者的 seed 都已附在回执尾部** —— 用户挑定后直接用对应配方的 seed 落九节，不要手抄九节、也不要绕开配方直接 recipe 直编。']
           : []
 
-        // D7 拍板：seed 载体 = 本工具回执。结论「恰好 1 ✅」时附 seed（bare 形态），
-        // 模型原样喂 write_storyboard 分节参数 —— 不新增独立 seed 工具。
-        // 0✅ 自由编排 / ≥2✅ 用户挑：结构未定，不产 seed。生成失败降级不阻断判据。
-        const seedBlock: string[] = []
-        if (hasRequirement && passing.length === 1 && passing[0] !== undefined) {
-          const [chosenId, chosenRecipe] = passing[0]
-          try {
-            const seed = recipeToStoryboardSeed({ recipe: chosenRecipe, requirements: requirement })
-            seedBlock.push(
-              '',
-              `seed（配方 \`${chosenId}\`，原样喂 \`write_storyboard\` 分节参数；**只填 00/02/04/07/08 五节**，没传的节保留现值，§03/§05/§06 不由配方生成；节键→入参：00_creative→creative、02_visual→visual、04_storyboard→storyboard、07_assets→assets、08_constraints→constraints，JSON 值取该节对象/数组本身）：`,
-              JSON.stringify(seed.sections, null, 2),
-              'specSeed（写进 `build/manifest-spec.json` 后 `scaffold_manifest({ specPath })`；**copy 是提示语不是真文案，必须改写**；units/carry 留空、autoStages 不开）：',
-              JSON.stringify(seed.specSeed, null, 2),
-            )
-          } catch (error) {
-            seedBlock.push('', `seed 生成失败：${error instanceof Error ? error.message : String(error)}（判据结论不受影响）`)
-          }
-        }
+        // seed 载体 = 本工具回执。CV-496 拍板（修 3.2-1 真机摩擦）：**所有通过者都附 seed** ——
+        // 真机实证 ≥2✅ 挑定后模型不手抄九节而是绕开配方链路直接 recipe 直编（提示语 copy 直出成片
+        // 风险）；把全部通过者的 seed 放进回执，上下文换正确性。生成失败逐配方降级，不阻断判据。
+        const seedBlock = hasRequirement && passing.length >= 1
+          ? buildSeedBlocks(passing, requirement)
+          : []
 
         return {
           text: [

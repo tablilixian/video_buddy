@@ -214,8 +214,9 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   note: '自由文本备注（说明这块是什么 / 量自哪张图），不指向别处产出的对象',
   // 2026-10-25：scaffold_manifest 的视觉主题（展开成颜色值，manifest 不存 themeId）。
   theme: '枚举（cold-tech / ink-press / warm-ember / neon-data），未知值回落缺省并在返回文本里明示',
-  // 2026-10-25：片型配方（段序列 + 时间轴 + 素材需求）。
-  recipe: '枚举（explainer-cards / product-walkthrough / story-arc），未知值由 execute 显式拒收',
+  // 2026-10-25：片型配方（段序列 + 时间轴 + 素材需求）。enum 随 CV-496 收口补 promo
+  // （此前漏登记 product-promo-60s，登记面与真实 enum 漂移）。
+  recipe: '枚举（explainer-cards / product-walkthrough / story-arc / product-promo-60s），未知值由 execute 显式拒收',
   // —— CV-361 render_composition ——
   manifestPath: '绝对路径（manifest JSON 文件），内容由 JSON.parse + validateManifest + 尾部完整性校验拒收，比通用占位尺子更准',
   // —— B3 verify_teardown（拆解回核）——
@@ -350,7 +351,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   slots: '对象容器（slotId → 值），逐值由 slot-contract 的 validateSlotValues 拒收（类型 / 总字数 / 行数 / 单行字数），容器本身无占位形态',
   dryRun: '布尔开关（只看槽位合同不编译）',
   family: '过滤词（science / product / report 等体裁名），查不到即返回「没有该体裁」清单，无破坏性',
-  requirements: '对象容器（contentChars / itemCount / assetCount / durationSeconds / stageSeconds / totalSeconds 六个数值），逐字段由 readRequirement 收口，非法值当没给',
+  requirements: '对象容器（contentChars / itemCount / assetCount / stageSeconds / totalSeconds 数值 + energy 受控枚举 —— CV-496 list_recipes 判据 4 新增），逐字段由 readRequirement/readRecipeRequirement 收口，非法值当没给',
   minInfoRatio: '数值（信息充足度阈值 0–1），≤0 或非有限值视为「用缺省 0.35」',
   // —— R11-B3（2026-11-16）patch_spec_section ——
   // `segmentId` 是 spec 内部的段 id（`s1` / `open`）：合法值天然极短，通用尺子
@@ -380,7 +381,9 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // —— 配方正确用法 D1（2026-11-26）scaffold_manifest / list_recipes ——
   // `assetSlots` 是**嵌套对象容器**（段 id → 槽名 → 同源 URL）：容器本身没有「整篇只是
   // 占位词」的形态，URL 值的真风险（拿不到图）由卡生成器降级版式兜住，不进脏数据。
-  assetSlots: '嵌套对象容器（段id → 槽名 → 素材 URL），容器无占位形态；URL 拿不到图时卡生成器落降级版式，不会贯穿到渲染报错',
+  // CV-496：schema 放行「对象 JSON 字符串」（真机 5 连败的形态），execute 归一 ——
+  // 字符串里的真占位词不在本守卫射程，由 JSON.parse + 卡生成器降级兜住。
+  assetSlots: '嵌套对象容器（段id → 槽名 → 素材 URL，接受其 JSON 字符串形态由 execute 归一），容器无占位形态；URL 拿不到图时卡生成器落降级版式，不会贯穿到渲染报错',
   // `accentColor` 是 CSS 颜色串：非法值由渲染侧按缺省色回落，占位词（`placeholder`）
   // 不是合法 CSS 色 ⇒ 天然不生效，没有「伪装成合法取值」的脏数据路径。
   accentColor: 'CSS 颜色串（如 #4f9cf9），非法值按缺省强调色回落，占位词不是合法色值、直接不生效',
@@ -490,6 +493,39 @@ const MAX_ECHO_CHARS = 60
 function clipForEcho(value: string): string {
   const trimmed = value.trim()
   return trimmed.length > MAX_ECHO_CHARS ? `${trimmed.slice(0, MAX_ECHO_CHARS)}…` : trimmed
+}
+
+/**
+ * CV-496 · 对象容器入参的「字符串化 JSON」自愈（`assetSlots` / `slots`）。
+ *
+ * 真机验收实证：模型会把对象 stringify 后传入，harness 按 `type:'object'` 的 schema
+ * 拒收成无差异的「操作未完成（内部错误）」—— assetSlots 5 连败全葬在这。修法 =
+ * schema 用 oneOf 放行字符串进 execute，这里统一归一：合法对象 JSON 串 → 解析用；
+ * 不是 → 可读拒收（指名参数 + 正确形态），替代 generic 报错。数组 / 标量同样拒收。
+ */
+export function normalizeObjectContainerParam(
+  name: string,
+  value: unknown,
+): Record<string, unknown> | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed === '') return undefined
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>
+      }
+    } catch { /* 落到下面的可读拒收 */ }
+    throwError('CS-USER-ERR', {
+      message: `${name} 收到了一个字符串，但它不是合法的对象 JSON。${name} 要传**对象**`
+        + `（形如 { "键": { "槽": "值" } }）—— 不要把对象转成 JSON 字符串再塞进来；直接传对象字面量。`,
+    })
+  }
+  if (typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+  throwError('CS-USER-ERR', {
+    message: `${name} 须为对象，收到的是${Array.isArray(value) ? '数组' : String(typeof value)}。`,
+  })
 }
 
 /**

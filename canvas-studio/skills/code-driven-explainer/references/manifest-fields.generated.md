@@ -71,6 +71,7 @@
 - `fx`?: TrackFx — 二期 A2：视觉效果（`glow` / `stroke` / `shadow` / `blur` / `maskFade`）。
 - `exit`?: ExitMotion — 三期 W1-1：**退场动画**。缺省无退场（与三期之前完全一致）。
 - `startAfter`?: StartAfter — 三期 W1-2：**顺序衔接**。与 `startFrame` 互斥。
+- `cycle`?: { periodFrames: number } — CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列被视作一个**周期模板**，
 - `blend`?: TrackBlend — 三期 W2-5：混合模式（CSS `mix-blend-mode`）。缺省 `normal` ⇒ 不写样式，
 - `colorShift`?: ColorShift — 三期 W2-3：**颜色过渡**。作用于 `shape.color` / `textCard.accentColor` /
 - `reveal`?: TrackReveal — P3（2026-11-03）：**分区揭示**（卡片级）。缺省无 = 整卡随轨道出现（与之前一致）。

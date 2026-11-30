@@ -667,7 +667,7 @@ export function interpolateState(
  * 与 `startFrame` 的口径一致；传绝对帧会让动画整体前移。
  */
 export function animateStateAt(
-  track: Pick<BaseTrack, 'animate' | 'transform' | 'durationInFrames'>,
+  track: Pick<BaseTrack, 'animate' | 'transform' | 'durationInFrames' | 'cycle'>,
   localFrame: number,
 ): VisualState {
   const base: VisualState = { ...(track.transform ?? {}) }
@@ -675,6 +675,14 @@ export function animateStateAt(
     ? track.animate
     : (track.animate === undefined ? [] : [track.animate])
   const trackDuration = Math.max(1, Math.floor(track.durationInFrames))
+  // CV-497（P1）：cycle = 轨内 animate 段序列是**周期模板**，本地帧取模重放。
+  // 只作用于 animate 插值 —— fade（resolveAnimatedStyle）与 exit（exitStateAt）吃的是
+  // 真实轨内帧，不取模，「入场淡入 + 周期循环 + 末段退场」三层语义互不污染。
+  // 不声明 cycle ⇒ effFrame === localFrame，求值路径与旧实现逐字节一致。
+  const cyclePeriod = track.cycle?.periodFrames
+  const effFrame = cyclePeriod !== undefined && cyclePeriod > 0
+    ? ((localFrame % cyclePeriod) + cyclePeriod) % cyclePeriod
+    : localFrame
   if (list.length === 0) return base
 
   // CV-336（Remotion 集成 · 帧级动画）：多段关键帧的**按维度选择**，而非无条件叠加。
@@ -697,10 +705,10 @@ export function animateStateAt(
     for (const s of segs) {
       const start = s.startFrame ?? 0
       const dur = s.durationInFrames ?? trackDuration
-      if (localFrame >= start && localFrame < start + dur) active = s
+      if (effFrame >= start && effFrame < start + dur) active = s
     }
     if (active) {
-      const partial = interpolateState(active.from, active.to, animateProgressAt(active, localFrame, trackDuration), base)
+      const partial = interpolateState(active.from, active.to, animateProgressAt(active, effFrame, trackDuration), base)
       const v = partial[dim]
       if (v !== undefined) state[dim] = v
       continue
@@ -713,7 +721,7 @@ export function animateStateAt(
     // → 再闪一下」，校验还抓不到（validateAnimateWindows 只在各段窗口边界取样）。
     const first = segs[0] as Animate
     const firstStart = first.startFrame ?? 0
-    if (localFrame < firstStart) {
+    if (effFrame < firstStart) {
       state[dim] = (first.from as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]
     } else {
       // 最后一个 start+dur ≤ localFrame 的段 = 「刚结束的那段」；一个都没结束 ⇒ 首段 from。
@@ -721,7 +729,7 @@ export function animateStateAt(
       for (const seg of segs) {
         const start = seg.startFrame ?? 0
         const dur = seg.durationInFrames ?? trackDuration
-        if (localFrame >= start + dur) ended = seg
+        if (effFrame >= start + dur) ended = seg
       }
       if (ended !== undefined) {
         state[dim] = (ended.to as VisualState)?.[dim] ?? base[dim] ?? NEUTRAL_DIMENSION[dim]

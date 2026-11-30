@@ -100,3 +100,66 @@ test('K1：dashFlow 无 dash 时 shape 键集不炸（契约外字段检查放�
   })
   assert.equal(check.ok, true, check.errors?.join('；'))
 })
+
+// ── P1 · cycle 周期重放 ──
+
+test('P1：cycle 取模重放 —— 周期外帧读数与周期内同相位帧一致', () => {
+  const track = {
+    animate: [
+      { from: { rotation: -4 }, to: { rotation: 5 }, startFrame: 0, durationInFrames: 27, easing: 'linear' },
+      { from: { rotation: 5 }, to: { rotation: -4 }, startFrame: 27, durationInFrames: 27, easing: 'linear' },
+    ],
+    durationInFrames: 540,
+    cycle: { periodFrames: 54 },
+  }
+  assert.equal(animateStateAt(track, 10).rotation, animateStateAt(track, 10 + 54 * 3).rotation)
+  assert.equal(animateStateAt(track, 40).rotation, animateStateAt(track, 40 + 54).rotation)
+  // 不声明 cycle ⇒ 同帧读数走旧路径（周期外取末段 to）
+  const uncycled = { ...track, cycle: undefined }
+  assert.notEqual(animateStateAt(uncycled, 10 + 54 * 3).rotation, animateStateAt(track, 10).rotation)
+})
+
+test('P1：cycle 段序列未铺满周期 ⇒ 拒收并指出铺到哪', () => {
+  const check = validateManifest({
+    id: 'p1a',
+    meta: { title: 'p1a', width: 640, height: 360, fps: 30, durationInFrames: 120 },
+    tracks: [baseTrack({
+      animate: [{ from: { rotation: 0 }, to: { rotation: 10 }, durationInFrames: 30 }],
+      cycle: { periodFrames: 54 },
+    })],
+  })
+  assert.equal(check.ok, false)
+  assert.ok((check.errors ?? []).some((e) => e.includes('只铺到 30')))
+})
+
+test('P1：cycle period 超轨长 / 无 animate / 非整数 ⇒ 各自拒收', () => {
+  const mk = (tracks) => ({
+    id: 'p1b',
+    meta: { title: 'p1b', width: 640, height: 360, fps: 30, durationInFrames: 60 },
+    tracks,
+  })
+  const anim = [{ from: { rotation: 0 }, to: { rotation: 5 }, durationInFrames: 30 },
+    { from: { rotation: 5 }, to: { rotation: 0 }, durationInFrames: 30 }]
+  const checks = [
+    validateManifest(mk([baseTrack({ animate: anim, cycle: { periodFrames: 90 } })])),
+    validateManifest(mk([baseTrack({ cycle: { periodFrames: 30 } })])),
+    validateManifest(mk([baseTrack({ animate: anim, cycle: { periodFrames: 54.5 } })])),
+  ]
+  for (const check of checks) {
+    assert.equal(check.ok, false)
+    assert.ok((check.errors ?? []).some((e) => e.includes('cycle')))
+  }
+})
+
+test('P1：铺满周期的合法 manifest 通过，且老 manifest（无 cycle）不受影响', () => {
+  const anim = [{ from: { rotation: -4 }, to: { rotation: 5 }, startFrame: 0, durationInFrames: 27, easing: 'linear' },
+    { from: { rotation: 5 }, to: { rotation: -4 }, startFrame: 27, durationInFrames: 27, easing: 'linear' }]
+  const check = validateManifest({
+    id: 'p1c',
+    meta: { title: 'p1c', width: 640, height: 360, fps: 30, durationInFrames: 540 },
+    tracks: [baseTrack({ durationInFrames: 540, animate: anim, cycle: { periodFrames: 54 } })],
+  })
+  assert.equal(check.ok, true, check.errors?.join('；'))
+  // 老口径：同一段序列不声明 cycle，帧 100 落在所有段之后 ⇒ 取末段 to（CV-483 语义）
+  assert.equal(animateStateAt({ animate: anim, durationInFrames: 540 }, 100).rotation, -4)
+})

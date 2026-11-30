@@ -267,6 +267,18 @@ export interface BaseTrack {
    */
   startAfter?: StartAfter
   /**
+   * CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列被视作一个**周期模板**，
+   * 渲染端以 `轨内本地帧 % periodFrames` 取模重放（雪橇实验的「摆动 10 循环手铺」
+   * 由此一行表达，845 段 → 预期 ≤120 段）。
+   *
+   * - 只作用于 **animate 插值**：`fadeFrames` 淡入淡出与 `exit` 退场不吃取模（真实
+   *   轨长口径不变），「入场淡入 + 周期循环 + 末段退场」三层语义互不污染；
+   * - 校验（`manifest-track-validate.ts`）：`periodFrames` ≥1 整数且 ≤ 轨长；
+   *   animate 段序列必须**无缝铺满** `[0, period)`（缺口帧取模后会「回到入场前」断裂）；
+   * - 向后兼容：不声明 `cycle` ⇒ 求值路径与旧实现逐字节一致（老 manifest 逐像素不变）。
+   */
+  cycle?: { periodFrames: number }
+  /**
    * 三期 W2-5：混合模式（CSS `mix-blend-mode`）。缺省 `normal` ⇒ 不写样式，
    * 老 manifest 像素不变。零运行时成本（GPU 合成）。
    *
@@ -1273,6 +1285,8 @@ export const KNOWN_BASE_TRACK_KEYS = new Set([
   'orbit', 'fx',
   // 三期 W1-1 / W1-2 / W2-3 / W2-5 / P3 揭示
   'exit', 'startAfter', 'colorShift', 'blend', 'reveal',
+  // CV-497（P1）：周期重放 —— 轨内 animate 段序列为周期模板，本地帧取模（校验铺满）
+  'cycle',
 ])
 /**
  * P-02 漂移检查的数据面：实现里真实读取的 `track.X` 必须能在
@@ -1948,6 +1962,35 @@ export function validateManifest(
     if (track.transform !== undefined) validateVisualStateFields(track.transform, `${at}.transform`, errors, 'transform')
     validateAnimateList(track.animate, at, errors)
     validateAnimateWindows(track, at, duration, errors, warnings)
+    // CV-497（P1）：cycle 周期重放校验 —— period ≥1 整数且 ≤ 轨长；animate 段序列
+    // 必须无缝铺满 [0, period)（缺口帧取模后会「回到入场前」断裂，宁拒不静默）。
+    const cycle = (track as { cycle?: { periodFrames?: unknown } }).cycle
+    if (cycle !== undefined) {
+      const p = cycle.periodFrames
+      if (typeof p !== 'number' || !Number.isInteger(p) || p < 1) {
+        errors.push(`${at}.cycle.periodFrames 必须是 ≥1 的整数（帧）`)
+      } else if (typeof duration === 'number' && Number.isFinite(duration) && p > duration) {
+        errors.push(`${at}.cycle.periodFrames ${String(p)} 超过轨道时长 ${String(duration)} —— 周期必须 ≤ 轨长`)
+      } else if (track.animate === undefined) {
+        errors.push(`${at}.cycle 必须配合 animate 段序列使用（没有段就没有可重放的模板）`)
+      } else {
+        const list = Array.isArray(track.animate) ? track.animate : [track.animate]
+        const windows = list.map((seg) => {
+          const start = Math.max(0, Math.min(seg.startFrame ?? 0, p))
+          const end = Math.min(p, Math.max(start, (seg.startFrame ?? 0) + (seg.durationInFrames ?? duration ?? p)))
+          return [start, end] as const
+        }).sort((a, b) => a[0] - b[0])
+        let cursor = 0
+        for (const [start, end] of windows) {
+          if (start > cursor) break
+          cursor = Math.max(cursor, end)
+        }
+        if (cursor < p) {
+          errors.push(`${at}.cycle.periodFrames = ${String(p)} 但 animate 段序列只铺到 ${String(cursor)}`
+            + ' —— 周期模板必须无缝铺满 [0, period)（缺口帧取模后会断裂）')
+        }
+      }
+    }
     const fadeFrames = track.fadeFrames
     if (fadeFrames !== undefined) {
       if (typeof fadeFrames !== 'number' || !Number.isFinite(fadeFrames) || fadeFrames < 0 || !Number.isInteger(fadeFrames)) {

@@ -218,6 +218,21 @@ const DEMO_CARD: Readonly<Record<string, string>> = {
   orbit: 'ORB1',
   轨道: 'ORB1',
   中心体: 'ORB1',
+  // CV-498：演示原语三卡 + 类比分屏。`demoNeeds` 是「这条创意里有什么要演的」，
+  // 查不到映射就静默忽略 —— 所以新卡不登记等于「模型点名要泛洪/要对比，回执不认」。
+  loop: 'DEM1',
+  循环: 'DEM1',
+  拉行: 'DEM1',
+  wave: 'DEM2',
+  波: 'DEM2',
+  波形: 'DEM2',
+  pulse: 'DEM3',
+  脉冲: 'DEM3',
+  呼吸: 'DEM3',
+  analogy: 'ANA1',
+  类比: 'ANA1',
+  双面板: 'ANA1',
+  对比: 'ANA1',
 }
 
 interface RecipeCheck {

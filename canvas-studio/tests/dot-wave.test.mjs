@@ -127,7 +127,8 @@ test('FX6 元数据与参数表：duration 区间含上游 3.8s；paramDocs 键 
   }
 })
 
-test('FX6 已进目录与检索：registeredCardIds 含 FX6；全卡 61 张', () => {
+test('FX6 已进目录与检索：registeredCardIds 含 FX6；全卡 65 张', () => {
   assert.ok(registeredCardIds().includes('FX6'))
-  assert.equal(registeredCardIds().length, 61)
+  // 61（FX6 落地时）→ 65（CV-498 四张：DEM1/2/3 + ANA1）。
+  assert.equal(registeredCardIds().length, 65)
 })

@@ -21,8 +21,9 @@
  *   fps 把秒折成帧（30fps 基准；末段吃余数保证 Σ = 总帧）；
  * - 确定性：一切数值来源 spec 本身（禁时钟/随机），同 spec ⇒ 同 manifest。
  */
-import type { CardAssetDecl } from './recipe-cards.js'
+import type { CardAssetDecl, RecipeData } from './recipe-cards.js'
 import { getCard, lookupCardId } from './recipe-cards-all.js'
+import { checkRecipeData } from './recipe-data.js'
 import type { RecipePlan } from './recipes.js'
 import { planRecipe } from './recipes.js'
 import type { Recipe, RecipeSegment } from './recipes.js'
@@ -61,8 +62,8 @@ export interface SpecUnit {
   accentColor?: string
   /** R11：单元级分段着色（覆盖屏级；语义同 `sections[].highlights`）。 */
   highlights?: Array<{ text: string; color: string }>
-  /** D5：结构化数值参数（单元优先于屏级；透传进卡的 `ctx.data`）。 */
-  data?: Record<string, number | string>
+  /** D5 / CV-498：结构化参数（单元优先于屏级；透传进卡的 `ctx.data`；支持嵌套对象 / 数组）。 */
+  data?: RecipeData
   /**
    * CV-494 批 3a（P4-A 拍板）：变体预设名（与 `card` 同级；单元优先于屏级）。
    * 编译期把注册表 `CardVariant.overrides` 合并进段 `data` 的**底层**
@@ -190,7 +191,7 @@ export interface ContentSpec {
      * 卡生成器的 `ctx.data`（演示卡读轨道半径/周期等物理量的唯一入口，不 parse copy）。
      * 单元级 `units[].data` 优先。
      */
-    data?: Record<string, number | string>
+    data?: RecipeData
     /**
      * CV-494 批 3a（P4-A）：本屏卡的变体预设名（`units[].variant` 优先）。
      * 编译期合并进段 data 底层；未知变体名 ⇒ validateContentSpec 拒收。
@@ -319,7 +320,7 @@ function checkHighlights(value: unknown, at: string, errors: string[]): void {
 }
 
 /** CV-494 批 3a（P4-A）：变体预设 → data 覆盖（未知名已由 checkVariant 拒收，此处静默忽略兜底）。 */
-function variantOverridesFor(card: NonNullable<ReturnType<typeof getCard>>, variant: string | undefined): Record<string, number | string> | undefined {
+function variantOverridesFor(card: NonNullable<ReturnType<typeof getCard>>, variant: string | undefined): RecipeData | undefined {
   if (variant === undefined) return undefined
   const found = card.variants?.find((candidate) => candidate.id === variant)
   return found === undefined ? undefined : { ...found.overrides }
@@ -354,24 +355,12 @@ function checkVariant(
   }
 }
 
-/** D5：结构化数值通道形状校验 —— 键非空、值为有限数或短字符串（键名由卡消费，不做白名单）。 */
+/**
+ * D5 / CV-498：结构化参数通道形状校验 —— 键非空、值为有限数 / 短字符串 / 嵌套对象 /
+ * 数组（深度与规模上限见 `recipe-data.ts`；键名由卡消费，不做白名单）。
+ */
 function checkData(value: unknown, at: string, errors: string[]): void {
-  if (value === undefined) return
-  if (!isRecord(value)) {
-    errors.push(`${at}.data 必须是对象（键 → 有限数 / 短字符串）`)
-    return
-  }
-  for (const [key, entry] of Object.entries(value)) {
-    if (key.trim() === '') {
-      errors.push(`${at}.data 的键不能为空字符串`)
-      continue
-    }
-    const okNumber = typeof entry === 'number' && Number.isFinite(entry)
-    const okString = typeof entry === 'string' && entry.length <= 200
-    if (!okNumber && !okString) {
-      errors.push(`${at}.data.${key} 必须是有限数或短字符串（≤200 字符），收到 ${typeof entry}`)
-    }
-  }
+  checkRecipeData(value, at, errors)
 }
 
 /**

@@ -65,10 +65,13 @@ test('能量匹配：需求「高」时 explainer ❌（差 2 档）、promo ✅
   assert.match(promo.line, /能量：配方最高 中高 vs 需求 高 —— 匹配/)
 })
 
-test('判据 4 区分度落地：需求「高」+ 60s + stageSeconds:5 ⇒ 全库恰好 1✅（promo）', () => {
+test('判据 4 区分度落地：需求「高」+ 60s + stageSeconds:5 ⇒ 只有高能量向的两套过（promo / demo）', () => {
+  // CV-498 前是「恰好 1✅（promo）」；`demo-explainer` 进库后 ANA1（中高）把它的配方最高
+  // 能量顶到中高 ⇒ 同样匹配「高」，回执变 2✅（≥2✅ 走「列给用户挑」尾判，附全部 seed）。
+  // 区分度仍在：5 套里 3 套被 ❌（energy 差 ≥2 档或段数/素材不匹配）。
   const requirement = { totalSeconds: 60, stageSeconds: 5, energy: '高' }
   const passing = ids.filter((id) => gateRecipe(RECIPES[id], requirement, {}).pass)
-  assert.deepEqual(passing, ['product-promo-60s'])
+  assert.deepEqual(passing, ['demo-explainer', 'product-promo-60s'])
 })
 
 test('需求「低」⇒ 全部 ❌（配方都太高亢），0✅ 落自由编排是合法结局', () => {

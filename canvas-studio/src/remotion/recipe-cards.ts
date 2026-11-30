@@ -25,6 +25,11 @@
 // 副作用 import：装载错误码注册表（throwError 依赖它；模块顶层 registerCard 在加载期就会抛）。
 import '../errors/catalog.js'
 import { throwError } from '../error-system.js'
+import type { RecipeData } from './recipe-data.js'
+import { readDataStr } from './recipe-data.js'
+
+// CV-498：嵌套数据通道的类型从 `recipe-data.ts` 单点定义，卡作者只 import 本模块。
+export type { RecipeData, RecipeDataScalar, RecipeDataValue } from './recipe-data.js'
 
 /** RQ-21 · 卡级机读素材声明（每张注册卡必带，可空数组）。 */
 export interface CardAssetDecl {
@@ -81,8 +86,12 @@ export interface CardRenderContext {
    * D5（2026-11-26）：结构化数值参数通道 —— 演示卡（ORB1/DAT7）读轨道半径、周期、
    * 对齐次数等物理量的唯一入口（不经 copy 字符串解析）。键非空、值为有限数或短
    * 字符串，由 `validateContentSpec` 形状校验把关；缺省无 ⇒ 既有卡零影响。
+   *
+   * CV-498：放宽为**嵌套结构**（对象 / 数组，深度 ≤4 / 数组 ≤64 / 叶子 ≤256）——
+   * ANA1 类比分屏卡的双面板参数集（`left` / `right` + `keys:[[比例,位移]]` 折线）
+   * 扁平标量表达不了。扁平标量是它的子集 ⇒ 既有卡零影响。
    */
-  readonly data?: Readonly<Record<string, number | string>>
+  readonly data?: RecipeData
   /**
    * D5：合成帧率（spec `meta.fps`，缺省 30）——卡把「秒」换算成帧的依据
    * （如 ORB1 的 `periodSec`）。既有卡不读它，缺省行为不变。
@@ -133,8 +142,12 @@ export interface CardIntent {
 export interface CardVariant {
   readonly id: string
   readonly label: string
-  /** 键 ⊆ 本卡 `dataKeys`（registerCard 校验）；值在编译期合并进段 data。 */
-  readonly overrides: Readonly<Record<string, number | string>>
+  /**
+   * 键 ⊆ 本卡 `dataKeys`（registerCard 校验）；值在编译期合并进段 data。
+   * CV-498：值放宽到嵌套结构（与 `ctx.data` 同口径）—— 演示卡的变体预设要能带
+   * `keys:[[比例,位移]]` 折线（走了停停 vs 匀速），扁平标量表达不了。
+   */
+  readonly overrides: RecipeData
 }
 
 export interface CardDefinition {
@@ -366,7 +379,7 @@ export function registeredCardIds(): string[] {
  * 演示卡读轨道半径、周期、对齐次数等物理量的公共入口。
  */
 export function readDataNum(
-  data: Readonly<Record<string, number | string>> | undefined,
+  data: RecipeData | undefined,
   key: string,
   fallback: number,
   min: number,
@@ -691,43 +704,51 @@ registerCard({
 registerCard({
   id: 'B1',
   title: '数据卡',
+  // CV-498：配方路径（`planRecipe` → 卡 generate）拿不到 `ctx.dataSource`（那是 spec
+  // 通道的屏/单元级字段），于是数据卡只要 copy 里带数值事实，校验就永远报「缺
+  // dataSource」而**无处填**（告警与通道脱节）。开放一个 data 键作为同义入口。
+  dataKeys: ['dataSource'],
   intent: {
     use: '2–4 个关键指标的大数字展示（「指标:数值」对），建立可信度的数据锚点。',
     notUse: '连续趋势或离散分布的数值列（趋势用 DAT6 折线、分布用 DAT3 柱状）；超过 4 个指标（第 5 个起被截断，拆屏或用 UI5）。',
-    needs: '2–4 组「指标:数值」copy；零素材。',
+    needs: '2–4 组「指标:数值」copy；零素材；copy 含数值事实时用 `dataSource` 声明来源（`observed` / `inline` / 数据集名 + 可复核入口）。',
     tags: ['数据网格', '强调'],
   },
   energy: '中',
   duration: { min: 2.5, max: 6 },
   assets: [],
-  generate: (ctx) => [
-    sectionBase(ctx),
-    decorDots(ctx),
-    eyebrow(ctx),
-    {
-      id: tid(ctx, 'data'),
-      type: 'textCard',
-      variant: 'dataCard',
-      text: ctx.label,
-      data: ctx.copy.split(/[；;\n]/).map((pair) => pair.trim()).filter((pair) => pair.length > 0).slice(0, 4)
-        .map((pair) => {
-          const sep = pair.lastIndexOf(':') >= 0 ? pair.lastIndexOf(':') : pair.lastIndexOf('：')
-          return sep > 0
-            ? { k: pair.slice(0, sep).trim(), v: pair.slice(sep + 1).trim() }
-            : { k: pair, v: '—' }
-        }),
-      accentColor: ctx.accentColor,
-      countUp: true,
-      // B5（O-10）：数据来源直通数据轨；没填就不写（渲染侧照旧告警，不假装有来源）。
-      ...(ctx.dataSource === undefined ? {} : { dataSource: ctx.dataSource }),
-      box: { x: 50, y: 54, w: 52, h: 56 },
-      startFrame: ctx.startFrame + 6,
-      durationInFrames: Math.max(12, ctx.durationInFrames - 12),
-      fadeFrames: 0,
-    },
-    accentLine(ctx, { x: 50, y: 18, w: 10, h: 0.8 }),
-    decorVignette(ctx),
-  ],
+  generate: (ctx) => {
+    // spec 通道优先（单元级 > 屏级，B5/O-10 既有口径），配方通道回落 `data.dataSource`。
+    const dataSource = ctx.dataSource ?? readDataStr(ctx.data, 'dataSource', '', 160)
+    return [
+      sectionBase(ctx),
+      decorDots(ctx),
+      eyebrow(ctx),
+      {
+        id: tid(ctx, 'data'),
+        type: 'textCard',
+        variant: 'dataCard',
+        text: ctx.label,
+        data: ctx.copy.split(/[；;\n]/).map((pair) => pair.trim()).filter((pair) => pair.length > 0).slice(0, 4)
+          .map((pair) => {
+            const sep = pair.lastIndexOf(':') >= 0 ? pair.lastIndexOf(':') : pair.lastIndexOf('：')
+            return sep > 0
+              ? { k: pair.slice(0, sep).trim(), v: pair.slice(sep + 1).trim() }
+              : { k: pair, v: '—' }
+          }),
+        accentColor: ctx.accentColor,
+        countUp: true,
+        // B5（O-10）：数据来源直通数据轨；没填就不写（渲染侧照旧告警，不假装有来源）。
+        ...(dataSource === '' ? {} : { dataSource }),
+        box: { x: 50, y: 54, w: 52, h: 56 },
+        startFrame: ctx.startFrame + 6,
+        durationInFrames: Math.max(12, ctx.durationInFrames - 12),
+        fadeFrames: 0,
+      },
+      accentLine(ctx, { x: 50, y: 18, w: 10, h: 0.8 }),
+      decorVignette(ctx),
+    ]
+  },
 })
 
 registerCard({

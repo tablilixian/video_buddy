@@ -22,6 +22,7 @@
  */
 import type { StoryboardAssetSource } from '../contracts/storyboard.js'
 import { getCard, lookupCardId } from './recipe-cards-all.js'
+import type { RecipeData } from './recipe-data.js'
 
 export interface RecipeAssetNeed {
   /** 素材名（写进 §07 的 `name`）。 */
@@ -42,8 +43,11 @@ export interface RecipeSegment {
   /** 时长权重（同一 recipe 内归一化到总时长）。 */
   readonly weight: number
   readonly copy: string
-  /** D5：结构化数值参数（键 → 有限数 / 短字符串）；透传进卡的 `ctx.data`。 */
-  readonly data?: Readonly<Record<string, number | string>>
+  /**
+   * D5 / CV-498：结构化参数（键 → 有限数 / 短字符串，或嵌套对象 / 数组）；
+   * 透传进卡的 `ctx.data`。演示类配方靠它把双面板参数集 / 拉行折线喂给 DEM·ANA 卡。
+   */
+  readonly data?: RecipeData
 }
 
 export interface Recipe {
@@ -107,6 +111,53 @@ export const RECIPES: Readonly<Record<string, Recipe>> = {
       { name: '场景一图', type: 'image', source: 'user', segmentId: 'scene1', note: '氛围/环境图，`fit:"kenburns"` 会缓慢推进 8%。' },
       { name: '场景二图', type: 'image', source: 'user', segmentId: 'scene2', note: '与场景一有明显色温或构图差异，否则看不出转折。' },
     ],
+  },
+  'demo-explainer': {
+    id: 'demo-explainer',
+    title: '演示类科普（6 段 · 双面板类比 · 零素材）',
+    note: '物理 / 机制演示片的骨架：**hook 10% / subject 20% / demo 25% / analogy 25% / anchor 12% / outro 8%**。'
+      + '适用 **39s+**（39s ÷ 6.5s 屏 = 6 屏，正好容纳 6 段；更短会撞判据 1 的段数上限）。**零素材**。'
+      + 'subject 与 demo 用**同一张 DEM1**（两种参数化 = 「演示 → 变体」两拍，靠段 `data` 区分），'
+      + 'analogy 用 **ANA1 双面板**（左右同构、参数不同 + 中轴关系式），anchor 用 B1 给硬数字。'
+      + '演示参数全走段 `data`（嵌套通道：面板子对象 / keyframes 折线）—— 换题材只改 data，不换卡。',
+    theme: 'cold-tech',
+    segments: [
+      { id: 'hook', label: '开场提问', card: 'A2 标题逐字', weight: 10, copy: '把观众的问题原样问出来' },
+      {
+        id: 'subject',
+        label: '演示主体',
+        card: 'DEM1 循环运动演示',
+        weight: 20,
+        copy: '一句话说清要演示的是什么；caption 写这一刻在看什么',
+        data: { path: 'orbit', periodSec: 4, bodies: 1, radius: 16, radiusY: 9 },
+      },
+      {
+        id: 'demo',
+        label: '演示变体',
+        card: 'DEM1 循环运动演示',
+        weight: 25,
+        copy: '换一组参数再看一遍 —— 差别就是结论',
+        data: { path: 'line', span: 0.3, periodSec: 2.6, arrowLen: 10, count: 100 },
+      },
+      {
+        id: 'analogy',
+        label: '类比对照',
+        card: 'ANA1 类比分屏（双面板 + 中轴关系式）',
+        weight: 25,
+        copy: '左右两套参数摆在一屏，中轴写清它们的关系式',
+        data: {
+          panel: 'orbit',
+          ratioText: '',
+          accentA: '#4f9cf9',
+          accentB: '#e8b04b',
+          left: { title: 'A', caption: '参数组 A' },
+          right: { title: 'B', caption: '参数组 B' },
+        },
+      },
+      { id: 'anchor', label: '数据锚点', card: 'B1 数据卡', weight: 12, copy: '指标一:数值一；指标二:数值二' },
+      { id: 'outro', label: '收尾落版', card: 'A5 收尾落版', weight: 8, copy: '一句结论 + 一个可行动建议' },
+    ],
+    assets: [],
   },
 'product-promo-60s': {
     id: 'product-promo-60s',

@@ -216,7 +216,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   theme: '枚举（cold-tech / ink-press / warm-ember / neon-data），未知值回落缺省并在返回文本里明示',
   // 2026-10-25：片型配方（段序列 + 时间轴 + 素材需求）。enum 随 CV-496 收口补 promo
   // （此前漏登记 product-promo-60s，登记面与真实 enum 漂移）。
-  recipe: '枚举（explainer-cards / product-walkthrough / story-arc / product-promo-60s），未知值由 execute 显式拒收',
+  recipe: '枚举（explainer-cards / product-walkthrough / story-arc / product-promo-60s / demo-explainer），未知值由 execute 显式拒收',
   // —— CV-361 render_composition ——
   manifestPath: '绝对路径（manifest JSON 文件），内容由 JSON.parse + validateManifest + 尾部完整性校验拒收，比通用占位尺子更准',
   // —— B3 verify_teardown（拆解回核）——

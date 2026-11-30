@@ -2346,8 +2346,12 @@ export function validateManifest(
           } else {
             // 其他形状（triangle / star / polygon / arrow）写了新字段：不阻断，只告知不生效。
             // `line` 不在这里 —— 它已进上面的 rect/circle/line 分支（R11：参考均值虚线）。
-            if (track.radius !== undefined || track.stroke !== undefined || track.dash !== undefined) {
-              warnings.push(`${at} 的 radius/stroke/dash 只在 shape:'rect'/'circle'/'line' 上生效（已忽略）`)
+            // CV-498 清账：`stroke` / `strokeWidthPx` / `dash` / `dashFlow` **是** polygon 族
+            // 的能力（CV-497 K1：`Shape.tsx` 的 polygon 分支按 dash 切 stroke 虚线）——
+            // 此前这里仍报「dash 只在 rect/circle/line 生效」，文案陈旧、误导模型绕开合法用法。
+            // 真正无处可落的只剩 `radius`（polygon 用顶点）与 gradient 族。
+            if (track.radius !== undefined) {
+              warnings.push(`${at} 的 radius 只在 shape:'rect'/'circle' 上生效（polygon 族形状由顶点决定，已忽略）`)
             }
             if (track.gradientType !== undefined || track.gradientCenter !== undefined || track.gradientRadius !== undefined || track.gradientTo !== undefined) {
               warnings.push(`${at} 的 gradientType/gradientCenter/gradientRadius/gradientTo 只在 shape:'gradient' 上生效（已忽略）`)

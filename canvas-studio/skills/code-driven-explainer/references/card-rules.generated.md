@@ -18,17 +18,18 @@
 
 | 卡 | copy 解析规则 | 容量 | 素材槽 | label | highlights | dataSource | data 键 | 同义卡 |
 |---|---|---|---|---|---|---|---|---|
-| A1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A2 A4 A5 A6 B1 |
-| A2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A4 A5 A6 B1 |
-| A4 | 多行 ｜ 分段: 换行 / 全角； / 半角; ｜ 每段整句上画面 → text | 6 条 / 3 行 | — | 多行 | — | ✓ | — | A1 A2 A5 A6 B1 |
-| A5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A2 A4 A6 B1 |
-| A6 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A2 A4 A5 B1 |
-| B1 | 键:值 ｜ 分段: 换行 / 全角； / 半角; / 半角竖线 / 全角｜ ｜ 段内按冒号拆 → k + v | 4 条 / 3 行 | — | 多行 | — | ✓ | — | A1 A2 A4 A5 A6 |
+| A1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A2 A4 A5 A6 ANA1 |
+| A2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A4 A5 A6 ANA1 |
+| A4 | 多行 ｜ 分段: 换行 / 全角； / 半角; ｜ 每段整句上画面 → text | 6 条 / 3 行 | — | 多行 | — | ✓ | — | A1 A2 A5 A6 ANA1 |
+| A5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A2 A4 A6 ANA1 |
+| A6 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | ✓ | — | — | A1 A2 A4 A5 ANA1 |
+| ANA1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | — | — | panel ratioText accentA accentB axisFlow left right | A1 A2 A4 A5 A6 |
+| B1 | 键:值 ｜ 分段: 换行 / 全角； / 半角; / 半角竖线 / 全角｜ ｜ 段内按冒号拆 → k + v | 4 条 / 3 行 | — | 多行 | — | ✓ | dataSource | A1 A2 A4 A5 A6 |
 | C2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | mainVisual(选) | 多行 | — | — | — | DAT4 DAT5 FX1 FX2 FX4 |
 | CAM1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | zoomTarget shakePower | E1 UI1 |
-| CAM2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | CAM4 FX3 OUT1 RHY2 TYP3 |
+| CAM2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | CAM4 DEM1 FX3 OUT1 RHY2 |
 | CAM3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 多行 | — | — | — | A1 A2 A4 A5 A6 |
-| CAM4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 多行 | — | — | — | CAM2 FX3 OUT1 RHY2 TYP3 |
+| CAM4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 多行 | — | — | — | CAM2 DEM1 FX3 OUT1 RHY2 |
 | DAT1 | 数值串 ｜ 分段: 换行 ｜ 数字对被单独取用 → text（非数字落 0 且不显字，实测 DAT1） | — | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | DAT2 | 数值串 ｜ 分段: 换行 ｜ 数字对被单独取用 → v（非数字落 0 且不显字，实测 DAT1） | 1 条 | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | DAT3 | 键:值 ｜ 分段: 换行 / 全角； / 半角; / 半角竖线 / 全角｜ ｜ 段内按冒号拆 → labels+values | 5 条 / 3 行 | — | 多行 | — | — | — | — |
@@ -36,10 +37,13 @@
 | DAT5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | wideShot(选) | 不用 | — | — | — | C2 DAT4 FX1 FX2 FX4 |
 | DAT6 | 键:值 ｜ 分段: 换行 / 全角； / 半角; ｜ 段内按冒号拆 → labels+values | 不限条 / 3 行 | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | DAT7 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 多行 | — | — | periodA periodB alignAt | A1 A2 A4 A5 A6 |
+| DEM1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 多行 | — | — | path span periodSec radius radiusY bodies arrowLen count distribution motion dotPx flow keys | CAM2 CAM4 FX3 OUT1 RHY2 |
+| DEM2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 多行 | — | — | amp waves periodSec points spread grow | A1 A2 A4 A5 A6 |
+| DEM3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 多行 | — | — | rings periodSec count distribution motion dotPx | — |
 | E1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | scene(选) | 多行 | — | — | — | CAM1 UI1 |
 | FX1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 2 条 / 3 行 | shotImage(选) | 多行 | — | — | — | C2 DAT4 DAT5 FX2 FX4 |
 | FX2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 不用 | — | — | zoomTarget flashFrames | C2 DAT4 DAT5 FX1 FX4 |
-| FX3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 不用 | — | — | — | CAM2 CAM4 OUT1 RHY2 TYP3 |
+| FX3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | — | 不用 | — | — | — | CAM2 CAM4 DEM1 OUT1 RHY2 |
 | FX4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | FX5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | FX6 | 不用 copy（写了也不上画面） | — | — | 不用 | — | — | cols rows waveSpeed travel overshoot secondWaveStart hotThreshold | — |
@@ -52,14 +56,14 @@
 | OPN3 | label 缺省时用 copy（整段原样；label 优先，填了 label 就不看 copy） | — | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | OPN4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | ORB1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | core(选) satellite(选) | 多行 | — | — | radiusX radiusY eccentricity periodSec startAngle bodies scaleNearFar tiltX labels | A1 A2 A4 A5 A6 |
-| OUT1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 FX3 RHY2 TYP3 |
+| OUT1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 DEM1 FX3 RHY2 |
 | OUT2 | 多行 ｜ 分段: 换行 / 半角; ｜ 每段整句上画面 → text | 3 条 | — | 不用 | — | — | — | — |
 | OUT3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotA(选) shotB(选) shotC(选) | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | P1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | partnerLogos(选) | 不用 | — | — | — | — |
 | P3 | 多行 ｜ 分段: 换行 / 全角； / 半角; ｜ 每段整句上画面 → k | 不限条 / 3 行 | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | P5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | — | — | fontPx scrollSpeed | — |
 | RHY1 | 不用 copy（写了也不上画面） | — | shotA(选) shotB(选) shotC(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
-| RHY2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | CAM2 CAM4 FX3 OUT1 TYP3 |
+| RHY2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotImage(选) | 不用 | — | — | — | CAM2 CAM4 DEM1 FX3 OUT1 |
 | RHY3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | shotA(选) shotB(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | RHY4 | 不用 copy（写了也不上画面） | — | shotA(选) shotB(选) shotC(选) shotD(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | TRN1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | shotNext(选) | 不用 | — | — | — | A1 A2 A4 A5 A6 |
@@ -69,10 +73,10 @@
 | TRN5 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | tiles(选) | 不用 | — | — | — | — |
 | TYP1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 多行 | — | — | — | A1 A2 A4 A5 A6 |
 | TYP2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | A1 A2 A4 A5 A6 |
-| TYP3 | 多行 ｜ 分段: 换行 / 全角； / 半角; / 半角竖线 / 全角｜ ｜ 每段整句上画面 → text | 3 条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 FX3 OUT1 RHY2 |
+| TYP3 | 多行 ｜ 分段: 换行 / 全角； / 半角; / 半角竖线 / 全角｜ ｜ 每段整句上画面 → text | 3 条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 DEM1 FX3 OUT1 |
 | TYP4 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | A1 A2 A4 A5 A6 |
 | TYP5 | 首段（只用第一段，整段原样上画面；后面的段不上画面） | 1 条 / 2 行 | — | 不用 | — | — | — | A1 A2 A4 A5 A6 |
-| TYP6 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 FX3 OUT1 RHY2 |
+| TYP6 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 2 行 | — | 不用 | — | — | — | CAM2 CAM4 DEM1 FX3 OUT1 |
 | UI1 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 6 条 | — | 不用 | — | — | — | CAM1 E1 |
 | UI2 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 不限条 / 3 行 | cardShot(选) | 不用 | — | — | — | C2 DAT4 DAT5 FX1 FX2 |
 | UI3 | 多行 ｜ 分段: 换行 ｜ 每段整句上画面 → text | 4 条 / 6 行 | — | 不用 | — | — | — | A1 A2 A4 A5 A6 |

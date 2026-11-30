@@ -22,6 +22,10 @@ import './recipe-cards-rhythm.js'
 import './recipe-cards-opening.js'
 import './recipe-cards-outro.js'
 import './recipe-cards-orbit.js'
+// CV-498：演示原语三卡（DEM 类目）+ 类比分屏卡（ANA 类目）。ANA1 复用 DEM 的
+// generate 纯函数（面板布局参数化），所以本文件必须三张 DEM 都加载完再加载 ANA1。
+import './recipe-cards-demo.js'
+import './recipe-cards-analogy.js'
 
 import { assertIntentGraph } from './recipe-cards.js'
 

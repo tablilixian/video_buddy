@@ -4981,8 +4981,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         },
         recipe: {
           type: 'string' as const,
-          enum: ['explainer-cards', 'product-walkthrough', 'story-arc', 'product-promo-60s'] as const,
-          description: '可选：**片型配方**（结构起点）—— 给出段序列 + 时间轴 + 素材需求，并接管 tracks 骨架。explainer-cards = 零素材科普图卡；product-walkthrough = 需 1 张产品图；story-arc = 需 2 张场景图；product-promo-60s = 12 段 60s 产品促销。给了它就不按「片头+片尾」三轨出，而是按段出占位卡。选配方前先 `list_recipes({requirements})` 按五判据判定',
+          enum: ['explainer-cards', 'demo-explainer', 'product-walkthrough', 'story-arc', 'product-promo-60s'] as const,
+          description: '可选：**片型配方**（结构起点）—— 给出段序列 + 时间轴 + 素材需求，并接管 tracks 骨架。explainer-cards = 零素材科普图卡；demo-explainer = 6 段演示科普（hook/subject/demo/analogy/anchor/outro，零素材，39s+，类比段用 ANA1 双面板）；product-walkthrough = 需 1 张产品图；story-arc = 需 2 张场景图；product-promo-60s = 12 段 60s 产品促销。给了它就不按「片头+片尾」三轨出，而是按段出占位卡。选配方前先 `list_recipes({requirements})` 按五判据判定',
         },
         assetSlots: {
           // CV-496：oneOf 放行「对象 JSON 字符串」（真机 5 连败形态），execute 归一自愈/可读拒收。

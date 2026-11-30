@@ -69,9 +69,12 @@ test('R·④：生成的骨架必须能过 validateManifest（这是配方的存
 })
 
 test('R·⑤：零素材配方必须真的零素材；有素材的配方必须列在 assets 里', () => {
+  // 对外承诺「零素材」的两档（CV-498 新增 demo-explainer：6 段全靠卡自绘）。
+  const zeroAsset = ['explainer-cards', 'demo-explainer']
   assert.deepEqual(RECIPES['explainer-cards'].assets, [], 'explainer-cards 是对外承诺的"零素材"档')
+  assert.deepEqual(RECIPES['demo-explainer'].assets, [], 'demo-explainer 也是"零素材"档（演示 + 双面板全自绘）')
   for (const recipe of Object.values(RECIPES)) {
-    if (recipe.id === 'explainer-cards') continue
+    if (zeroAsset.includes(recipe.id)) continue
     assert.ok(recipe.assets.length > 0, `${recipe.id} 有 E/C 类卡就必须列素材`)
     for (const asset of recipe.assets) {
       assert.ok(recipe.segments.some((s) => s.id === asset.segmentId),

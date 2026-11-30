@@ -68,6 +68,19 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 
 **必含字段「结构起点」（structure）**：`模板` / `配方卡` / `自由编排` 三选一，**裁决依据 = `list_templates({requirements})` 与 `list_recipes({requirements})` 的五判据机器判定输出**（每档恰好 1 个 ✅ 自主选该档；≥2 个列给用户挑；模板 0 ✅ 续查配方，配方 0 个才自由编排 —— **配方档 0✅ 时不得选配方、落自由编排**），不许凭「这创意要代码绘制 / 要定制」的直觉静默选边——代码动效类创意（UI 动效 / 字卡 / 落版 / 图表 / 数据镜头）无论体裁**先查再判**。真机实证（session-15e9433a）：创意与 `outro/strip-away` summary 逐字相符，意图卡却直接锁「单镜精品短片（代码动效驱动）」、全程 0 次 `list_templates`，手写生成器重造 31+ 轨——字段值须写明判定来源（如「模板 outro/strip-away：五判据 5✅」或「自由编排：五判据 0✅」）。**自由编排档内的单镜头选卡同样先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 卡级五判据检索**（CV-493）：恰好 1 张 ✅ 自主选并记依据、0 张用自由编排原语、≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的主题标签与已固化卡号带给 `themeTags`/`usedCards`（冷启动，不从零猜）。
 
+**演示类科普的三档入口（CV-498 交代，新增卡必须走这张表）**：
+
+| 档 | 工具 | 演示类落点 |
+|---|---|---|
+| 模板 | `list_templates({requirements})` | 无专用模板（演示片是代码绘制，模板 family 里没有对应项） |
+| 配方 | `list_recipes({requirements, demoNeeds})` | **`demo-explainer`**：6 段（hook 10% / subject 20% / demo 25% / analogy 25% / anchor 12% / outro 8%），**适用 39s+**；`demoNeeds` 认 `loop / wave / pulse / analogy`（及中文同义词） |
+| 卡 | `list_cards({themeTags, energy, durationSeconds, usedCards})` | **DEM1 / DEM2 / DEM3**（`图形`+`流程`：循环运动 / 波传播 / 脉冲呼吸）；**ANA1**（`对比`+`图形`：同屏双面板 + 中轴关系式） |
+
+**裁决行（演示类增补）**：要「演一个机制」先看 `demo-explainer` 是否 1✅（39s+ 且零素材需求）；
+命中就用配方档、把面板参数写进段 `data`（嵌套：`left`/`right` 子对象 + `keys` 折线），**不要**手搓一堆 shape 轨；
+配方 0✅ 才落自由编排 —— 此时「单机制演示」直接选 DEM 卡，**「同屏两种参数对比」直接选 ANA1**
+（别用两张单卡左右拼：拼出来的没有中轴关系式、也没有双强调色的可读性）。
+
 **信息要留下**：意图卡结论分别落到
 `write_note`（完整假设清单，画布持久可见、`list_references.notes` 可读回）·
 `write_storyboard.creative.brief`（一句话意图，契约是字符串，**不塞对象**）·

@@ -13,7 +13,9 @@
  * 范围值与 generator 里 `readDataNum(data, key, …, min, max)` 的 clamp 一致 ——
  * 两处都要同步改，改漏由同源测试的边界用例红。
  */
+import { ANA1_DEFAULTS } from './recipe-cards-analogy.js'
 import { CAM1_DEFAULTS } from './recipe-cards-camera.js'
+import { DEM1_DEFAULTS, DEM2_DEFAULTS, DEM3_DEFAULTS } from './recipe-cards-demo.js'
 import { FX2_DEFAULTS, FX6_DEFAULTS } from './recipe-cards-effects.js'
 import { ORB1_DEFAULTS } from './recipe-cards-orbit.js'
 import { P5_DEFAULTS } from './recipe-cards.js'
@@ -65,6 +67,34 @@ export const CARD_PARAM_DOCS: Readonly<Record<string, readonly CardParamDoc[]>> 
     { key: 'overshoot', label: '过冲幅度', default: FX6_DEFAULTS.overshoot, min: 0, max: 0.8, feel: '「弹一下」的量（峰值 ≈1+overshoot）；去掉正弦项退化成平淡 0→1；>0.8 点会互相咬边' },
     { key: 'secondWaveStart', label: '第二道波起点', default: FX6_DEFAULTS.secondWaveStart, min: 0.2, max: 2, feel: '两波之间的呼吸；提前到 0.5 以下与第一道波尾巴叠成一团乱闪；>1 = 关掉第二道波（single-wave 变体的关断哨兵）' },
     { key: 'hotThreshold', label: '高亮阈值', default: FX6_DEFAULTS.hotThreshold, min: 0.05, max: 2, feel: '越低发光段越长；这是硬切不是渐变，贴近 0 有可见开关跳变；>1 = 永不亮色（关辉光面）' },
+  ],
+  DEM1: [
+    { key: 'span', label: '往复行程（面板宽比例）', default: DEM1_DEFAULTS.span, min: 0.02, max: 0.6, feel: '主体从起点走多远（占面板宽的比例）；>0.45 贴到面板边缘出画，<0.08 只抖不动（读成设备抖动而非位移）' },
+    { key: 'periodSec', label: '循环周期（秒）', default: DEM1_DEFAULTS.periodSec, min: 0.5, max: 12, feel: '一个来回的秒数；<1s 读成抖动/故障，>8s 观众以为卡住了（段长不足一个周期时只见单程）' },
+    { key: 'radius', label: '环行半径（画布 %）', default: DEM1_DEFAULTS.radius, min: 2, max: 40, feel: '仅 path=orbit 生效：横向半径；>30 贴画缘，被 ANA1 面板复用时还会按面板宽缩一次' },
+    { key: 'radiusY', label: '环行竖向半径（画布 %）', default: DEM1_DEFAULTS.radiusY, min: 1, max: 40, feel: '仅 path=orbit：16:9 下取 radius×0.56 接近正圆；与 radius 相等会得到横向椭圆' },
+    { key: 'bodies', label: '运动主体数', default: DEM1_DEFAULTS.bodies, min: 1, max: 3, feel: '1–3 个主体均分起始角；>3 会聚成一团（上限 3 是渲染成本与可读性的折中）' },
+    { key: 'arrowLen', label: '受力箭头长度（画布 %）', default: DEM1_DEFAULTS.arrowLen, min: 0, max: 20, feel: '仅 path=line：箭头越长读成越费力；0 = 不出箭头；超过主体到面板边距会压到面板外' },
+    { key: 'count', label: '粒子数', default: DEM1_DEFAULTS.count, min: 0, max: 300, feel: '环境粒子（地面附近）；<2 视为不画；>240 单帧成本明显上升（300 是硬闸）' },
+    { key: 'dotPx', label: '粒子粒径（px）', default: DEM1_DEFAULTS.dotPx, min: 2, max: 16, feel: '粒径大读成石子、小读成沙；>12 会互相咬边' },
+    { key: 'flow', label: '箭头流动速度', default: DEM1_DEFAULTS.flow, min: -4, max: 4, feel: '虚线偏移速度（px/帧），负号反向；0 = 不动（虚线仍在），>2 读成电流而非受力' },
+  ],
+  DEM2: [
+    { key: 'amp', label: '振幅（面板高比例）', default: DEM2_DEFAULTS.amp, min: 0.02, max: 0.32, feel: '波峰高度；>0.26 峰顶会撞标题带，<0.04 读成直线噪点' },
+    { key: 'waves', label: '波数（全宽周期数）', default: DEM2_DEFAULTS.waves, min: 1, max: 8, feel: '一个屏宽里有几个完整波；>6 采样点不够（波峰标记也会挤）；波峰标记数 = 本值' },
+    { key: 'periodSec', label: '波峰脉冲周期（秒）', default: DEM2_DEFAULTS.periodSec, min: 0.6, max: 8, feel: '波峰标记的呼吸周期；<1s 读成闪烁，>5s 像静止' },
+    { key: 'points', label: '采样点数', default: DEM2_DEFAULTS.points, min: 8, max: 64, feel: '折线密度；<16 峰顶会被削平（读成三角波），>56 体积换不到肉眼收益' },
+    { key: 'spread', label: '次波相位滞后', default: DEM2_DEFAULTS.spread, min: 0, max: 0.9, feel: '次波形相对主波的滞后比例；0 = 两波重合（只剩一条），>0.7 看不出是一组波' },
+    { key: 'grow', label: '波前生长时长（秒）', default: DEM2_DEFAULTS.grow, min: 0.2, max: 4, feel: '主波从左画到右的秒数；<0.4 读成闪入，>3 段短时画不完（后半段只有半条波）' },
+  ],
+  DEM3: [
+    { key: 'rings', label: '脉冲环数', default: DEM3_DEFAULTS.rings, min: 1, max: 3, feel: '1–3 圈同心环；>3 重叠成一团光晕' },
+    { key: 'periodSec', label: '脉冲周期（秒）', default: DEM3_DEFAULTS.periodSec, min: 0.8, max: 6, feel: '一次鼓胀的秒数；<1s 读成闪烁警示，>4s 像呼吸（慢节奏段才用）' },
+    { key: 'count', label: '粒子数', default: DEM3_DEFAULTS.count, min: 0, max: 300, feel: '粒子场密度；<2 不画；= 300 是硬闸（再密就吃渲染预算）' },
+    { key: 'dotPx', label: '粒子粒径（px）', default: DEM3_DEFAULTS.dotPx, min: 2, max: 16, feel: '同 DEM1：大读成颗粒、小读成粉尘' },
+  ],
+  ANA1: [
+    { key: 'axisFlow', label: '中轴流动速度', default: ANA1_DEFAULTS.axisFlow, min: -2, max: 2, feel: '中央关系式竖轴的虚线偏移速度；0 = 静止竖线，>1 读成电流（对比轴不该抢主体）' },
   ],
   DAT7: [
     { key: 'periodA', label: 'A 带周期', default: DAT7_DEFAULTS.periodA, min: 0.2, max: 10, feel: 'A 常速带的节拍周期（秒）；两周期越接近重合越稀疏（lcm 变大）' },

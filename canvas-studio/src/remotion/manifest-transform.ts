@@ -54,6 +54,14 @@ export interface Transform {
    *    `layerTransform` 写进**元素自己**的 transform 串（#12 的 A/D 两格才是真梯形）。
    */
   perspective?: number
+  /**
+   * 不透明度（0–1），CV-497（K2）。此前顶层与 transform 上的 opacity 都是契约外字段
+   * （雪橇实验实证），「不动但半透明」只能靠 1 帧 animate from=to 段绕。
+   * 语义与 `VisualState.opacity` 一致：与轨道淡入淡出**相乘**；`animate` 声明了
+   * opacity 维度时覆盖本值（维度覆盖既有语义）。0–1 校验在
+   * `manifest-track-validate.ts` 的既有 opacity 分支（类型放行即生效）。
+   */
+  opacity?: number
 }
 
 /**

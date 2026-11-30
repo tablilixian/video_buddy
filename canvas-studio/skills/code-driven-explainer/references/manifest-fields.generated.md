@@ -445,6 +445,7 @@
 - `rotateY`?: number — 绕垂直轴偏转（度），负值 = 右侧靠近观察者。默认 0。真 3D，同上。
 - `z`?: number — 沿视线方向平移（px，正 = 靠近观察者）。默认 0。真 3D，同上。
 - `perspective`?: number — 透视距离（px），默认 1200。**只有 `rotateX` / `rotateY` / `z` 至少一个非 0 时才生效**
+- `opacity`?: number — 不透明度（0–1），CV-497（K2）。此前顶层与 transform 上的 opacity 都是契约外字段
 
 ## VisualState
 > 帧级视觉状态（CV-334）：`Transform` 的超集，多一个 `opacity`。

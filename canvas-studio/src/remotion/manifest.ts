@@ -1297,7 +1297,9 @@ export const KNOWN_TRACK_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
   // RQ-22（REQ-038）：聚合型原语 —— 键集在 manifest-aggregates.ts（实现真实读取）。
   ...AGGREGATE_KNOWN_KEYS,
 }
-const KNOWN_TRANSFORM_KEYS = new Set(['x', 'y', 'scale', 'rotation', 'rotateX', 'rotateY', 'z', 'perspective'])
+// CV-497（K2）：opacity 进 Transform 合法键集 —— 校验（0–1）在 manifest-track-validate
+// 的既有 opacity 分支；生效链路 animateStateAt 的 base = { ...transform } 天然合并。
+const KNOWN_TRANSFORM_KEYS = new Set(['x', 'y', 'scale', 'rotation', 'rotateX', 'rotateY', 'z', 'perspective', 'opacity'])
 const KNOWN_VISUAL_STATE_KEYS = new Set(['x', 'y', 'scale', 'rotation', 'rotateX', 'rotateY', 'z', 'opacity'])
 // REQ-036 C4（CV-400）：相对锚定 —— animate / draw / colorShift 的 startFrame 可改用
 // anchor（锚 caption 轨句/词窗口），二者互斥（校验在 collectAnchorIssues，单一实现）。

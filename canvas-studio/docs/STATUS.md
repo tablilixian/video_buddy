@@ -451,7 +451,8 @@
 | CV-493 | **已落地·待验收** | **P1** | 卡片体系批2：list_cards 五判据检索 |
 | CV-494 | **已落地·待验收** | **P1** | 卡片体系批3a：variant 编译链 + 参数表 |
 | CV-495 | **已落地·待验收** | **P1** | dotWave 原语 + FX6 径向波点亮阵 |
-| CV-496 | **已完成·桌面验收通过**（2026-11-30） | **P1** | 配方链路修复批：≥2✅ 附全部 seed + 判据 4 表达力升级 + assetSlots 字符串自愈 + 配方口径收口（含素材声明 4 条） |
+| CV-496 | **已完成·桌面验收通过**（2026-11-30） | **P1** | 配方链路修复批（seed 附带/判据4/自愈/口径收口） |
+| CV-497 | **已落地·待验收** | **P1** | 雪橇缺口批（渲染原语 6 项，见 cv-details） |
 
 | CV-338 | **已修复·待验收** | **P1** | orbit/draw 语义原语契约与校验 |
 | CV-339 | **已修复·待验收** | **P2** | 语义原语组件接线与 skill 同步 |
@@ -699,8 +700,8 @@
 
 | ID | 问题 | 候选方案 | 状态 |
 | --- | --- | --- | --- |
-| **L1** | **循环动画一等声明的挂载位置**（雪橇缺口批 P1，CV-497） | A. `animate` 数组元素级 `loop:{period}`（段间循环边界语义纠缠，校验面大） / **B. 轨级 `cycle:{periodFrames}`（推荐）**：轨内 animate 段序列 = 周期模板，渲染端本地帧取模重放；校验段序列铺满周期（缺口即拒）、period ≤ 轨长；老 manifest 无 cycle 逐像素不变。体积收益：雪橇实验 845 段 → 预期 ≤120 段 | 待拍板（依据：[雪橇缺口批-开发文档-20261130.md](./plans/雪橇缺口批-开发文档-20261130.md) ④） |
-| **L2** | **散粒粒子语义的实现形态**（雪橇缺口批 K3，CV-497） | A. dotWave 加 `mode:'scatter'`（径向波数学与散粒不同构，一卡两语义，违 G3 精神） / **B. 新聚合轨 `particleField`（推荐）**：count ≤300 成本闸、distribution scatter/cluster、motion jitter/breath、逐点相位 hash(trackId+index) 派生（确定性铁律）；接线面全套照抄 dotWave 先例 | 待拍板（依据：同上 ③） |
+| **L1** | **循环动画一等声明的挂载位置**（雪橇缺口批 P1，CV-497） | A. `animate` 数组元素级 `loop:{period}`（段间循环边界语义纠缠，校验面大） / **B. 轨级 `cycle:{periodFrames}`（已拍板）**：轨内 animate 段序列 = 周期模板，渲染端本地帧取模重放；校验段序列铺满周期（缺口即拒）、period ≤ 轨长；老 manifest 无 cycle 逐像素不变。体积收益：雪橇实验 845 段 → 预期 ≤120 段 | ✅ **已拍板 2026-11-30 → B**（依据：[雪橇缺口批-开发文档-20261130.md](./plans/雪橇缺口批-开发文档-20261130.md) ④，随 CV-497 落地） |
+| **L2** | **散粒粒子语义的实现形态**（雪橇缺口批 K3，CV-497） | A. dotWave 加 `mode:'scatter'`（径向波数学与散粒不同构，一卡两语义，违 G3 精神） / **B. 新聚合轨 `particleField`（已拍板）**：count ≤300 成本闸、distribution scatter/cluster、motion jitter/breath、逐点相位 hash(trackId+index) 派生（确定性铁律）；接线面全套照抄 dotWave 先例 | ✅ **已拍板 2026-11-30 → B**（依据：同上 ③，随 CV-497 落地） |
 | **G1** | **AI 辅助开发结构治理要不要排期**（门禁接入 + 基线红机读 + 文档机读） | **A. 只做 P0 三件**：① 根 `typecheck`/`test`/`check` 与 CI 接入 canvas-studio、`check` 补 `test:smoke`；② 5 条基线红固化 `tests/baseline-red.json` + 失败集合比对（多一条红即红）并顺手修掉；③ 新增 `canvas-studio/AGENTS.md`（≤60 行入口）。**B. P0 + P1**：另加拆巨文件（`styles.ts` 9,675 行等）、STATUS 拆「状态表 + 变更流水」、`check-docs.mjs` 漂移脚本、消 `tsconfig.client.json` 手工 `include`、测试与 build 绑死。**C. 暂不排期**，评审文档留档 | **待拍板（只剩 B 部分）** —— ⚠️ **2026-10-12 AR-12 勘误**：原依据是本条决策时的快照，**其中 P0 三件已随 CV-276 落地，快照过期**，就地更正：① 根 `typecheck`/`test`/`check` **已含 canvas-studio**（`AGENTS.md:14`，CV-276 起）；② 本包自己的 `check` **已含 `test:smoke`**（`package.json:49`），且 `tests/baseline-red.json` 的 `failing` 已于 2026-10-01 **清零**（任何红都是真回归，门禁直接挡）；③ `canvas-studio/AGENTS.md` 已建（≤60 行入口）。**仍待拍的只有 B 部分**：拆巨文件、STATUS 拆表、`check-docs.mjs` 漂移脚本、消 `tsconfig.client.json` 手工 `include`、测试与 build 绑死。<br>依据文档：[ai-assisted-dev-structure-review.md](./ai-assisted-dev-structure-review.md)（原快照实测 `bd0ebfc07a`，其中「1,097 条守卫零闸门」「不 build 直跑 11 红」两条**已失效**；现行守卫规模见 `canvas-studio-architecture-review.md` §5.3） |
 | D1 | 文本编辑放哪 | 方案 A：双击文本=内联编辑，媒体=详情 | 已拍板（2026-08-28） |
 | D2 | 时间轴定位 | 延后，CV-006/007 不进当前批次 | 已拍板·延后 |

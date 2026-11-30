@@ -12,6 +12,7 @@ import { animateStateAt } from '../lib/remotion/timing.js'
 import { validateManifest } from '../lib/remotion/manifest.js'
 import { particleFieldParticles, particleDotState } from '../lib/remotion/particle-field-math.js'
 import { figureSwingDeg, figureHaulXPx } from '../lib/remotion/figure-math.js'
+import { lintMotion } from '../lib/remotion/motion-lint.js'
 
 const baseTrack = (extra = {}) => ({
   id: 't',
@@ -259,4 +260,52 @@ test('P2：figure 轨校验 —— 合法放行 / swingAmp 越界 / haul 折线�
   assert.ok((bad.errors ?? []).some((e) => e.includes('swingAmp')))
   assert.ok((bad.errors ?? []).some((e) => e.includes('haul')))
   assert.ok((bad.errors ?? []).some((e) => e.includes('pose 非法') || e.includes('pose')))
+})
+
+// ── P3 · ML-01 信息图分区豁免 ──
+
+const motionTrack = (id, box) => ({
+  id, type: 'shape', shape: 'rect', color: '#4f9cf9',
+  startFrame: 0, durationInFrames: 120, box,
+  animate: { from: { opacity: 0 }, to: { opacity: 1 }, durationInFrames: 30 },
+})
+
+test('P3：ML-01 信息图分区豁免 —— 同帧齐动但 box 互不重叠不再提示', () => {
+  const manifest = {
+    id: 'p3a',
+    meta: { title: 'p3a', width: 640, height: 360, fps: 30, durationInFrames: 120 },
+    tracks: [
+      motionTrack('a', { x: 15, y: 50, w: 25, h: 60 }),
+      motionTrack('b', { x: 45, y: 50, w: 25, h: 60 }),
+      motionTrack('c', { x: 75, y: 50, w: 25, h: 60 }),
+      motionTrack('d', { x: 95, y: 50, w: 10, h: 30 }),
+    ],
+  }
+  const issues = lintMotion(manifest).filter((issue) => issue.code === 'ML-01')
+  assert.deepEqual(issues, [], '分区布局的同帧齐动不该再报 ML-01')
+})
+
+test('P3：ML-01 反向变异 —— 同帧且 box 重叠仍提示；无 box 的轨不豁免', () => {
+  const overlapping = {
+    id: 'p3b',
+    meta: { title: 'p3b', width: 640, height: 360, fps: 30, durationInFrames: 120 },
+    tracks: [
+      motionTrack('a', { x: 30, y: 50, w: 40, h: 60 }),
+      motionTrack('b', { x: 40, y: 50, w: 40, h: 60 }),
+      motionTrack('c', { x: 35, y: 50, w: 40, h: 60 }),
+    ],
+  }
+  assert.equal(lintMotion(overlapping).some((issue) => issue.code === 'ML-01'), true)
+  const unboxed = {
+    id: 'p3c',
+    meta: { title: 'p3c', width: 640, height: 360, fps: 30, durationInFrames: 120 },
+    tracks: [
+      motionTrack('a', { x: 15, y: 50, w: 25, h: 60 }),
+      motionTrack('b', { x: 45, y: 50, w: 25, h: 60 }),
+      motionTrack('c', { x: 75, y: 50, w: 25, h: 60 }),
+      { id: 'd', type: 'chart', variant: 'bars', labels: ['x'], values: [1],
+        startFrame: 0, durationInFrames: 120, animate: { from: { opacity: 0 }, to: { opacity: 1 }, durationInFrames: 30 } },
+    ],
+  }
+  assert.equal(lintMotion(unboxed).some((issue) => issue.code === 'ML-01'), true, '无 box 的轨（chart）不豁免')
 })

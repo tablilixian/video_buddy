@@ -242,7 +242,7 @@ export const FILE_WHITELIST = {
   //（插值主体在 camera-motion.ts 外提件，+43，2816 → 2859）。
     // 2026-11-13 模板重开批：textCard.background 字段+校验 + 模板占位符 src 豁免
   //（+18，2859 → 2877）显式登记。
-  'src/remotion/manifest.ts': 3036, // CV-495 dotWave 原语：union +1 行 / import·TRACK_TYPES·case 改行（契约主体在 manifest-aggregates.ts）
+  'src/remotion/manifest.ts': 3065, // CV-495 净 +3 补登 3036；CV-497 +29（cycle/dashFlow 字段+文档 + particleField/figure union 接线；校验外提 manifest-track-validate.ts） // CV-495 dotWave 原语：union +1 行 / import·TRACK_TYPES·case 改行（契约主体在 manifest-aggregates.ts）
   // 批四（2026-11-02）：Q2 时序闸接线 —— commitRenderJob 内 verifyTeardown 调用 +
   // timingSegments 字段三处（options/job/report）+43，1193 → 1236 显式登记。
   // 回核算法在 teardown-verify.ts / timing-segments.ts，这里只是薄接线。
@@ -288,7 +288,7 @@ export const FILE_WHITELIST = {
   // REQ-038 批 1（2026-11-12）：fxStyles 加 grayscale 分支（+4，1514 → 1518）；批 2：
   // colorWithAlphaZero 导出（radial 边缘色缺省，+10，1518 → 1528）；批 3：TextFitOptions
   // 字距两字段 + wrapByWidth 字距折算 + colorWithAlpha（+32，1528 → 1560）。消化路径同上。
-  'src/remotion/timing.ts': 1608,
+  'src/remotion/timing.ts': 1616, // CV-497 P1：animateStateAt cycle 取模（cyclePeriod/effFrame + 4 处 localFrame→effFrame）
   // 订阅与积分（2026-11-02）：三个计费请求封装（快照/checkout/portal）+ 错误信封
   // 增加 Retry-After 解析，1268 → 1339。消化路径：client api 按域拆分时随 billing 段外提。
   // 复刻提效批（2026-11-02）：PendingStudioRenderJob.spotFrames + commit spot 参数，+7（1339 → 1346）。

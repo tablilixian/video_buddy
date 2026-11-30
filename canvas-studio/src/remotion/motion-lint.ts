@@ -273,10 +273,40 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
   // 2026-11-13 盲区修复：判定键从 `track.startFrame` 升级为「轨起点 + 首个动画段的
   // 相对 startFrame」—— 段内错峰（同一轨 0 入场、动画段各自错开）是合法编排
   //（仪表盘三针错峰点火、UI 蒸发逐层退场），旧判定把它们全误报。
+  // CV-497（P3）第二盲区：**信息图分区形态** —— 同帧齐动但各轨 box 互不重叠
+  //（背景层、双面板、分区标注，真机验收 34 轨同帧起全是这种），不是「一起冒出来」
+  // 而是「一张版面上各区同时活起来」。豁免判据：组内**声明了 box 的轨两两互不重叠**
+  // 且覆盖了全组（无 box 的轨视为与任何轨重叠，不豁免 —— 免得把真 PPT 感放走）。
   const firstMotionStart = (track: CompositionTrack): number => {
     const list = animateList(track) as Array<{ startFrame?: number }>
     const offsets = list.map((seg) => (typeof seg.startFrame === 'number' && seg.startFrame >= 0 ? seg.startFrame : 0))
     return track.startFrame + (offsets.length > 0 ? Math.min(...offsets) : 0)
+  }
+  const boxesOverlap = (
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number },
+  ): boolean => {
+    const ax0 = a.x - a.w / 2
+    const ax1 = a.x + a.w / 2
+    const ay0 = a.y - a.h / 2
+    const ay1 = a.y + a.h / 2
+    const bx0 = b.x - b.w / 2
+    const bx1 = b.x + b.w / 2
+    const by0 = b.y - b.h / 2
+    const by1 = b.y + b.h / 2
+    return ax0 < bx1 && bx0 < ax1 && ay0 < by1 && by0 < ay1
+  }
+  const groupIsPartitioned = (list: CompositionTrack[]): boolean => {
+    const boxed = list.map((t) => t.box)
+    if (boxed.some((b) => b === undefined)) return false
+    for (let i = 0; i < boxed.length; i++) {
+      for (let j = i + 1; j < boxed.length; j++) {
+        const a = boxed[i]
+        const b = boxed[j]
+        if (a !== undefined && b !== undefined && boxesOverlap(a, b)) return false
+      }
+    }
+    return true
   }
   const byStart = new Map<number, CompositionTrack[]>()
   for (const track of tracks) {
@@ -288,6 +318,7 @@ export function lintMotion(manifest: CompositionManifest, opts?: { groupSubCheck
   }
   for (const [start, list] of byStart) {
     if (list.length < 3) continue
+    if (groupIsPartitioned(list)) continue
     push({
       code: 'ML-01',
       at: `startFrame=${start}`,

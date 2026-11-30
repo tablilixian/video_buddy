@@ -96,9 +96,70 @@ export function validateVisualStateFields(
   }
 }
 
+/** CV-497（K1）：dashFlow 与 dash 同域 —— 有限数任意符号；未声明 dash 时放行但告知不生效。 */
+export function validateShapeDashFlow(
+  track: { dash?: unknown; dashFlow?: unknown },
+  at: string,
+  errors: string[],
+  warnings: string[],
+): void {
+  const dashFlow = track.dashFlow
+  if (dashFlow === undefined) return
+  if (typeof dashFlow !== 'number' || !Number.isFinite(dashFlow)) {
+    errors.push(`${at}.dashFlow 必须是有限数（px/帧，带符号方向）`)
+  } else if (track.dash === undefined) {
+    warnings.push(`${at} 写了 dashFlow 但没写 dash —— 流动只在虚线上有意义（已忽略）`)
+  }
+}
+
+/**
+ * CV-497（P1）：cycle 周期重放校验 —— period ≥1 整数且 ≤ 轨长；animate 段序列必须
+ * **无缝铺满** `[0, period)`（缺口帧取模后会「回到入场前」断裂，宁拒不静默）；
+ * cycle 必须配合 animate（没有段就没有可重放的模板）。实现在本文件（manifest.ts
+ * 棘轮外提先例），manifest.ts 的通用字段区单行调用。
+ */
+export function validateCycleReplay(
+  track: { animate?: unknown; cycle?: { periodFrames?: unknown }; durationInFrames?: unknown },
+  at: string,
+  duration: unknown,
+  errors: string[],
+): void {
+  const cycle = track.cycle
+  if (cycle === undefined) return
+  const p = cycle.periodFrames
+  if (typeof p !== 'number' || !Number.isInteger(p) || p < 1) {
+    errors.push(`${at}.cycle.periodFrames 必须是 ≥1 的整数（帧）`)
+    return
+  }
+  if (typeof duration === 'number' && Number.isFinite(duration) && p > duration) {
+    errors.push(`${at}.cycle.periodFrames ${String(p)} 超过轨道时长 ${String(duration)} —— 周期必须 ≤ 轨长`)
+    return
+  }
+  if (track.animate === undefined) {
+    errors.push(`${at}.cycle 必须配合 animate 段序列使用（没有段就没有可重放的模板）`)
+    return
+  }
+  const list = Array.isArray(track.animate) ? track.animate : [track.animate]
+  const windows = list.map((seg) => {
+    const s = seg as { startFrame?: number; durationInFrames?: number }
+    const start = Math.max(0, Math.min(s.startFrame ?? 0, p))
+    const segDur = typeof duration === 'number' && Number.isFinite(duration) ? duration : p
+    const end = Math.min(p, Math.max(start, (s.startFrame ?? 0) + (s.durationInFrames ?? segDur)))
+    return [start, end] as const
+  }).sort((a, b) => a[0] - b[0])
+  let cursor = 0
+  for (const [start, end] of windows) {
+    if (start > cursor) break
+    cursor = Math.max(cursor, end)
+  }
+  if (cursor < p) {
+    errors.push(`${at}.cycle.periodFrames = ${String(p)} 但 animate 段序列只铺到 ${String(cursor)}`
+      + ' —— 周期模板必须无缝铺满 [0, period)（缺口帧取模后会断裂）')
+  }
+}
+
 /** 三期 W2-2：`spring` 物理参数校验（缺省合法；非法值会让归一化时间算出 NaN）。 */
-export function validateSpringConfig(value: unknown, at: string, errors: string[]): void {
-  if (!isRecord(value)) {
+export function validateSpringConfig(value: unknown, at: string, errors: string[]): void {  if (!isRecord(value)) {
     errors.push(`${at} 必须是对象（如 {"stiffness":170,"damping":18,"mass":1}）`)
     return
   }

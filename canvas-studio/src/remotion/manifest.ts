@@ -36,6 +36,8 @@ import {
   isNonEmptyString,
   isRecord,
   validateAnimateWindows,
+  validateCycleReplay,
+  validateShapeDashFlow,
   validateCalloutTrack,
   validateChartTrack,
   validateDataCardProvenance,
@@ -269,15 +271,11 @@ export interface BaseTrack {
    */
   startAfter?: StartAfter
   /**
-   * CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列被视作一个**周期模板**，
-   * 渲染端以 `轨内本地帧 % periodFrames` 取模重放（雪橇实验的「摆动 10 循环手铺」
-   * 由此一行表达，845 段 → 预期 ≤120 段）。
-   *
-   * - 只作用于 **animate 插值**：`fadeFrames` 淡入淡出与 `exit` 退场不吃取模（真实
-   *   轨长口径不变），「入场淡入 + 周期循环 + 末段退场」三层语义互不污染；
-   * - 校验（`manifest-track-validate.ts`）：`periodFrames` ≥1 整数且 ≤ 轨长；
-   *   animate 段序列必须**无缝铺满** `[0, period)`（缺口帧取模后会「回到入场前」断裂）；
-   * - 向后兼容：不声明 `cycle` ⇒ 求值路径与旧实现逐字节一致（老 manifest 逐像素不变）。
+   * CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列 = 周期模板，渲染端以
+   * `轨内本地帧 % periodFrames` 取模重放（雪橇「摆动 10 循环手铺」一行表达，845 段
+   * → 预期 ≤120 段）。只作用于 animate 插值（fade/exit 吃真实轨长，三层语义不污染）；
+   * 校验：periodFrames ≥1 整数且 ≤ 轨长、段序列无缝铺满 [0, period)（见
+   * `manifest-track-validate.ts` 的 validateCycleReplay）；不声明 ⇒ 逐像素不变。
    */
   cycle?: { periodFrames: number }
   /**
@@ -766,11 +764,9 @@ export interface ShapeTrack extends BaseTrack {
    */
   dash?: [number, number]
   /**
-   * CV-497（K1）：虚线**流动速度**（px/帧，带符号 —— 正 = 图案向路径起点方向退，
-   * 负 = 向前行进方向流）。仅 `dash` 已声明的 rect / circle / line 生效（与 dash 同域，
-   * 未声明 dash 时校验层 warning「已忽略」）。渲染层 `stroke-dashoffset = -dashFlow ×
-   * 轨内本地帧` —— 纯帧函数，确定性铁律兼容（与 `draw` 生长同路）；雪橇实验缺口
-   * K1 的正面回答：网页的「箭头虚线流动 / 水桥流动」由此一行声明表达。
+   * CV-497（K1）：虚线**流动速度**（px/帧，带符号）。仅 `dash` 已声明的 rect/circle/line
+   * 生效（未声明 dash ⇒ 校验层「已忽略」）；渲染层 `stroke-dashoffset = -dashFlow ×
+   * 轨内本地帧`（纯帧函数，与 draw 生长同路）—— 雪橇实验缺口 K1 的正面回答。
    */
   dashFlow?: number
   /**
@@ -1966,35 +1962,8 @@ export function validateManifest(
     if (track.transform !== undefined) validateVisualStateFields(track.transform, `${at}.transform`, errors, 'transform')
     validateAnimateList(track.animate, at, errors)
     validateAnimateWindows(track, at, duration, errors, warnings)
-    // CV-497（P1）：cycle 周期重放校验 —— period ≥1 整数且 ≤ 轨长；animate 段序列
-    // 必须无缝铺满 [0, period)（缺口帧取模后会「回到入场前」断裂，宁拒不静默）。
-    const cycle = (track as { cycle?: { periodFrames?: unknown } }).cycle
-    if (cycle !== undefined) {
-      const p = cycle.periodFrames
-      if (typeof p !== 'number' || !Number.isInteger(p) || p < 1) {
-        errors.push(`${at}.cycle.periodFrames 必须是 ≥1 的整数（帧）`)
-      } else if (typeof duration === 'number' && Number.isFinite(duration) && p > duration) {
-        errors.push(`${at}.cycle.periodFrames ${String(p)} 超过轨道时长 ${String(duration)} —— 周期必须 ≤ 轨长`)
-      } else if (track.animate === undefined) {
-        errors.push(`${at}.cycle 必须配合 animate 段序列使用（没有段就没有可重放的模板）`)
-      } else {
-        const list = Array.isArray(track.animate) ? track.animate : [track.animate]
-        const windows = list.map((seg) => {
-          const start = Math.max(0, Math.min(seg.startFrame ?? 0, p))
-          const end = Math.min(p, Math.max(start, (seg.startFrame ?? 0) + (seg.durationInFrames ?? duration ?? p)))
-          return [start, end] as const
-        }).sort((a, b) => a[0] - b[0])
-        let cursor = 0
-        for (const [start, end] of windows) {
-          if (start > cursor) break
-          cursor = Math.max(cursor, end)
-        }
-        if (cursor < p) {
-          errors.push(`${at}.cycle.periodFrames = ${String(p)} 但 animate 段序列只铺到 ${String(cursor)}`
-            + ' —— 周期模板必须无缝铺满 [0, period)（缺口帧取模后会断裂）')
-        }
-      }
-    }
+    // CV-497（P1）：cycle 周期重放校验（实现在 manifest-track-validate.ts，棘轮外提先例）。
+    validateCycleReplay(track, at, duration, errors)
     const fadeFrames = track.fadeFrames
     if (fadeFrames !== undefined) {
       if (typeof fadeFrames !== 'number' || !Number.isFinite(fadeFrames) || fadeFrames < 0 || !Number.isInteger(fadeFrames)) {
@@ -2329,14 +2298,7 @@ export function validateManifest(
                 warnings.push(`${at} 写了 dash 但没写 stroke —— 虚线只在声明描边色时画出`)
               }
             }
-            // CV-497（K1）：dashFlow 与 dash 同域 —— 数值任意符号（方向语义），
-            // 未声明 dash 时放行但告知不生效（与 strokeWidthPx 无 stroke 的告知同款）。
-            const dashFlow = track.dashFlow
-            if (dashFlow !== undefined && (typeof dashFlow !== 'number' || !Number.isFinite(dashFlow))) {
-              errors.push(`${at}.dashFlow 必须是有限数（px/帧，带符号方向）`)
-            } else if (dashFlow !== undefined && dash === undefined) {
-              warnings.push(`${at} 写了 dashFlow 但没写 dash —— 流动只在虚线上有意义（已忽略）`)
-            }
+            validateShapeDashFlow(track, at, errors, warnings)
             if (track.strokeWidthPx !== undefined && track.stroke === undefined) {
               warnings.push(`${at} 写了 strokeWidthPx 但没写 stroke —— 描边宽只在声明描边色时生效`)
             }

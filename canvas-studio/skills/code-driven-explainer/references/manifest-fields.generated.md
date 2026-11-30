@@ -71,7 +71,7 @@
 - `fx`?: TrackFx — 二期 A2：视觉效果（`glow` / `stroke` / `shadow` / `blur` / `maskFade`）。
 - `exit`?: ExitMotion — 三期 W1-1：**退场动画**。缺省无退场（与三期之前完全一致）。
 - `startAfter`?: StartAfter — 三期 W1-2：**顺序衔接**。与 `startFrame` 互斥。
-- `cycle`?: { periodFrames: number } — CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列被视作一个**周期模板**，
+- `cycle`?: { periodFrames: number } — CV-497（P1）：**周期重放** —— 轨内 `animate` 段序列 = 周期模板，渲染端以
 - `blend`?: TrackBlend — 三期 W2-5：混合模式（CSS `mix-blend-mode`）。缺省 `normal` ⇒ 不写样式，
 - `colorShift`?: ColorShift — 三期 W2-3：**颜色过渡**。作用于 `shape.color` / `textCard.accentColor` /
 - `reveal`?: TrackReveal — P3（2026-11-03）：**分区揭示**（卡片级）。缺省无 = 整卡随轨道出现（与之前一致）。
@@ -258,7 +258,7 @@
 - `stroke`?: string — RQ-04（REQ-038）：`rect` / `circle` / `line` 的描边色（`'transparent'` 填充 + 描边 = 空心框 /
 - `strokeWidthPx`?: number — RQ-04（REQ-038）：`rect` / `circle` / `line` 描边宽（px，缺省 2）。见 `stroke` 注释。
 - `dash`?: [number, number] — RQ-04（REQ-038）：虚线 `[dash, gap]`（px，`stroke-dasharray`）。缺省实线。
-- `dashFlow`?: number — CV-497（K1）：虚线**流动速度**（px/帧，带符号 —— 正 = 图案向路径起点方向退，
+- `dashFlow`?: number — CV-497（K1）：虚线**流动速度**（px/帧，带符号）。仅 `dash` 已声明的 rect/circle/line
 - `gradientType`?: 'linear' | 'radial' — RQ-06（REQ-038）：`shape:'gradient'` 的渐变类型。缺省 `'linear'` = 老 div 实现
 - `gradientCenter`?: { x?: number; y?: number } — RQ-06：radial 圆心（box 百分比，缺省 `{x:50, y:50}` = 盒中心）。
 - `gradientRadius`?: { x?: number; y?: number } — RQ-06：radial 半径（box 百分比，缺省 `{x:60, y:50}`；源片光晕 60%/50% 量级）。

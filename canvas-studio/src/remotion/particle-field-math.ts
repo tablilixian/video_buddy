@@ -24,13 +24,26 @@ export const PARTICLE_FIELD_DEFAULTS = {
   clusterCount: 4,
 } as const
 
-/** FNV-1a 32 位 → [0,1) 的确定性哈希（同输入永远同输出）。 */
+/**
+ * FNV-1a 32 位 → [0,1) 的确定性哈希（同输入永远同输出）。
+ *
+ * CV-497 修复（K3）：裸 FNV-1a 的末字符差 1（如 `:ox` vs `:oy`）只让结果恒定差
+ * `0x01000193/2^32≈0.0039` —— x/y 因此 y≈x±0.0039、相关系数 0.895，散布退化成
+ * 一条斜线。末尾追加 MurmurHash3 fmix32 雪崩混合，把末字符的 1 位差充分扩散到
+ * 全 32 位，x/y 恢复独立；确定性不变（仍无 Math.random、同输入同输出）。
+ */
 function hash01(seed: string): number {
   let h = 0x811c9dc5
   for (let i = 0; i < seed.length; i++) {
     h ^= seed.charCodeAt(i)
     h = Math.imul(h, 0x01000193)
   }
+  // MurmurHash3 fmix32 finalizer（雪崩）——消除末字符局部相关。
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
   // 无符号化后归一化（>>>0 保证非负；2^32 为模）。
   return (h >>> 0) / 0x100000000
 }

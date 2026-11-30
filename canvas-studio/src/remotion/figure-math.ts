@@ -56,6 +56,39 @@ export function figureSwingDeg(
 }
 
 /**
+ * 四肢端点（关节 px 坐标）。`deg` 以「12 点方向为 0°、顺时针为正」计：
+ * `y = py + cos(deg)·len` ⇒ cos(±10°)>0（肢体向下）、cos(170°)<0（肢体朝上）。
+ *
+ * CV-497 修复：前肢用 +10°/+5° 基准、后肢用 -10°/-5° 基准（同侧镜像，四肢都向下）。
+ * 旧实现后肢用 170°/175°，端点 y 跑到肩/髋上方（实测 y=-6.1 < 肩 42.1），
+ * 小人像举手提鼓而非拉绳。此函数是唯一端点计算入口，组件与测试共用。
+ */
+export function figureLimbEnd(
+  px: number,
+  py: number,
+  len: number,
+  deg: number,
+): { x: number; y: number } {
+  const rad = (deg * Math.PI) / 180
+  return { x: px + Math.sin(rad) * len, y: py + Math.cos(rad) * len }
+}
+
+/** 四肢角度（前/后 × 臂/腿）：同侧基准角，摆角由 figureSwingDeg 派生。 */
+export function figureLimbDegrees(
+  armDegF: number,
+  armDegB: number,
+  legDegF: number,
+  legDegB: number,
+): { armF: number; armB: number; legF: number; legB: number } {
+  return {
+    armF: 10 + armDegF,
+    armB: -10 - armDegB,
+    legF: 5 + legDegF,
+    legB: -5 - legDegB,
+  }
+}
+
+/**
  * 折线拉行位移（画布百分比 → px）：`keys = [帧比例 0–1, 累计位移 画布%][]`，
  * 比例 × 轨长 = 关键帧；段间线性插值、末段之后停在最后位移（雪橇「走走停停」
  * 的卡顿曲线就是 keys 形状本身）。空数组 / 单点 = 0。

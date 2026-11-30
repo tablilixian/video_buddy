@@ -11,7 +11,8 @@ import assert from 'node:assert/strict'
 import { animateStateAt } from '../lib/remotion/timing.js'
 import { validateManifest } from '../lib/remotion/manifest.js'
 import { particleFieldParticles, particleDotState } from '../lib/remotion/particle-field-math.js'
-import { figureSwingDeg, figureHaulXPx } from '../lib/remotion/figure-math.js'
+import { figureSwingDeg, figureHaulXPx, figureLimbEnd, figureLimbDegrees } from '../lib/remotion/figure-math.js'
+import { shapeDashOffset, shapeDashArray } from '../lib/remotion/shape-dash.js'
 import { lintMotion } from '../lib/remotion/motion-lint.js'
 
 const baseTrack = (extra = {}) => ({
@@ -284,6 +285,82 @@ test('P3：ML-01 信息图分区豁免 —— 同帧齐动但 box 互不重叠�
   const issues = lintMotion(manifest).filter((issue) => issue.code === 'ML-01')
   assert.deepEqual(issues, [], '分区布局的同帧齐动不该再报 ML-01')
 })
+
+// ── CV-497 三缺陷修复回归（桌面验收 2026-11-30 暴露，逐条反向变异靶）──
+
+test('修复①：figure 后肢向下 —— 同侧基准角端点 y 必大于肩/髋（不朝上）', () => {
+  // 反向变异：figureLimbDegrees 的 armB/legB 回退成 170/175 ⇒ 本测试红。
+  const deg = figureLimbDegrees(-14, 14, -9.8, 9.8)
+  const prop = { shoulderY: 42.1, hipY: 84.1, armLen: 48.6, legLen: 74.5 }
+  const armF = figureLimbEnd(50, prop.shoulderY, prop.armLen, deg.armF)
+  const armB = figureLimbEnd(50, prop.shoulderY, prop.armLen, deg.armB)
+  const legF = figureLimbEnd(50, prop.hipY, prop.legLen, deg.legF)
+  const legB = figureLimbEnd(50, prop.hipY, prop.legLen, deg.legB)
+  for (const [name, end, joint] of [
+    ['armF', armF, prop.shoulderY], ['armB', armB, prop.shoulderY],
+    ['legF', legF, prop.hipY], ['legB', legB, prop.hipY],
+  ]) {
+    assert.ok(end.y > joint, `${name} 端点 y=${end.y.toFixed(1)} 应大于关节 y=${joint}（肢体向下，不朝上）`)
+  }
+  // 同侧镜像：零摆角时前/后肢基准角等值反号（摆角逐帧变号，端点 x 会左右摆，不断言静态左右）。
+  const zero = figureLimbDegrees(0, 0, 0, 0)
+  assert.ok(zero.armF > 0 && zero.armB < 0 && zero.legF > 0 && zero.legB < 0)
+  assert.ok(Math.abs(zero.armF + zero.armB) < 1e-9 && Math.abs(zero.legF + zero.legB) < 1e-9,
+    '前/后肢基准角应等值反号（同侧镜像）')
+})
+
+test('修复①反向变异：旧 170°/175° 基准角确实让后肢朝上（证明断言非永真）', () => {
+  const bad = figureLimbEnd(50, 42.1, 48.6, 170)
+  assert.ok(bad.y < 42.1, `旧基准角端点 y=${bad.y.toFixed(1)} 应小于肩 42.1（朝上）—— 变异靶确实会红`)
+})
+
+test('修复②：dashFlow 虚线流动纯帧函数 —— arrow/polygon 与 rect/circle/line 同口径', () => {
+  // 反向变异：shapeDashOffset 回退成常数或正向 ⇒ 本测试红。
+  assert.equal(shapeDashOffset([5, 5], -2, 30), 60)
+  assert.ok(Math.abs(shapeDashOffset([5, 5], 0, 30)) < 1e-9, 'dashFlow=0 ⇒ offset 0（-0 也算）')
+  assert.equal(shapeDashOffset([5, 5], 1.5, 20), -30)
+  assert.equal(shapeDashOffset(undefined, -2, 30), undefined, '无 dash ⇒ 不写样式（旧 manifest 不变）')
+  assert.equal(shapeDashOffset([5, 5], undefined, 30), undefined)
+  assert.equal(shapeDashArray([5, 5]), '5 5')
+  assert.equal(shapeDashArray(undefined), undefined)
+  // arrow 声明 dash+dashFlow 在校验层放行（渲染层已支持 polygon stroke）。
+  const arrow = validateManifest({
+    id: 'arrow-flow',
+    meta: { title: 'arrow-flow', width: 640, height: 360, fps: 30, durationInFrames: 60 },
+    tracks: [baseTrack({ id: 'a', shape: 'arrow', dash: [5, 5], stroke: '#fff', dashFlow: -2 })],
+  })
+  assert.equal(arrow.ok, true, arrow.errors?.join('；'))
+})
+
+test('修复③：particleField 散布去斜线 —— x/y 相关系数 < 0.3（原 0.895）', () => {
+  // 反向变异：hash01 去掉 fmix32 finalizer ⇒ corr 回到 0.895 ⇒ 本测试红。
+  const pts = particleFieldParticles('dry-grains', 110, 'scatter')
+  const corr = correlation(pts.map((p) => p.x), pts.map((p) => p.y))
+  assert.ok(Math.abs(corr) < 0.3, `scatter x/y 相关系数 ${corr.toFixed(4)} 应 < 0.3（散布非斜线）`)
+  const cluster = particleFieldParticles('wet-grains', 80, 'cluster')
+  const corrC = correlation(cluster.map((p) => p.x), cluster.map((p) => p.y))
+  // cluster 的 4 团按 45° 网格摆（cos/sin 天然弱负相关），只防「退化成完美斜线 |corr|≈1」。
+  assert.ok(Math.abs(corrC) < 0.6, `cluster x/y 相关系数 ${corrC.toFixed(4)} 应 < 0.6（非斜线退化）`)
+})
+
+test('修复③确定性仍在 —— 同 seed 逐粒全等（fmix32 不引入随机）', () => {
+  const a = particleFieldParticles('seed-x', 60, 'scatter')
+  const b = particleFieldParticles('seed-x', 60, 'scatter')
+  assert.deepEqual(a, b)
+})
+
+function correlation(xs, ys) {
+  const n = Math.min(xs.length, ys.length)
+  const mx = xs.slice(0, n).reduce((a, b) => a + b, 0) / n
+  const my = ys.slice(0, n).reduce((a, b) => a + b, 0) / n
+  let cov = 0, sx = 0, sy = 0
+  for (let i = 0; i < n; i++) {
+    cov += (xs[i] - mx) * (ys[i] - my)
+    sx += (xs[i] - mx) ** 2
+    sy += (ys[i] - my) ** 2
+  }
+  return cov / (Math.sqrt(sx) * Math.sqrt(sy))
+}
 
 test('P3：ML-01 反向变异 —— 同帧且 box 重叠仍提示；无 box 的轨不豁免', () => {
   const overlapping = {

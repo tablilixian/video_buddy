@@ -18,6 +18,7 @@ import type { ShapeTrack } from '../manifest.js'
 import { blendStyle } from '../blend.js'
 import { boxStyle, pivotOriginStyle, polygonPointsForShape } from '../shape-geometry.js'
 import { colorShiftAt, colorWithAlpha, colorWithAlphaZero, drawProgressAt } from '../timing.js'
+import { shapeDashArray, shapeDashOffset } from '../shape-dash.js'
 
 /** `fx` 里与容器相关的三项（文字类效果由各文本组件自己贴）。 */
 function containerFx(anim: ReturnType<typeof resolveAnimatedStyle>): React.CSSProperties {
@@ -186,11 +187,11 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
     const dash = track.dash
     // CV-497（K1）：dashFlow → stroke-dashoffset（负号 = 沿路径行进方向流动）。
     // frame 是 Sequence 内的轨内本地帧 —— 与 animate/draw 同一口径，确定性纯帧函数。
-    const dashOffset = dash !== undefined && track.dashFlow !== undefined
-      ? -track.dashFlow * frame
-      : undefined
+    // 公式抽在 shape-dash.ts，与 polygon 族共用（测试可直接反向变异）。
+    const dashOffset = shapeDashOffset(dash, track.dashFlow, frame)
+    const dashArray = shapeDashArray(dash)
     const dashProps = {
-      ...(dash !== undefined ? { strokeDasharray: `${dash[0]} ${dash[1]}` } : {}),
+      ...(dashArray !== undefined ? { strokeDasharray: dashArray } : {}),
       ...(dashOffset !== undefined ? { strokeDashoffset: dashOffset } : {}),
     }
     const gradientId = `shp-${svgIdSafe(track.id ?? 'grad')}`
@@ -279,6 +280,16 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
   // ── A3：多边形族（顶点来自纯函数） ──
   const points = polygonPointsForShape(track.shape)
   if (points !== null) {
+    // CV-497 修复（K1 补刀）：arrow/triangle/star/polygon 此前只渲染实心 fill，dash/dashFlow
+    // 无处可落 —— 雪橇实验的「力箭头循环流动」因此做不到。声明 dash 时切到 stroke 虚线
+    //（fill:none 才看得见虚线），dashFlow 走 stroke-dashoffset=-flow*frame 纯帧函数；未声明
+    // dash 的 polygon 保持原样（fill 实心、无 stroke）⇒ 旧 manifest 逐像素不变。
+    // 口径：viewBox 0–100 归一化空间，dash 数值按 viewBox 单位解释；strokeWidth 用
+    // non-scaling-stroke 抵消 preserveAspectRatio 非等比拉伸（与 path 分支同法）。
+    const dashed = track.dash !== undefined
+    const dashOffset = shapeDashOffset(track.dash, track.dashFlow, frame)
+    const dashArray = shapeDashArray(track.dash)
+    const polygonStroke = Math.max(1, track.strokeWidthPx ?? 2)
     return (
       <AbsoluteFill style={{ opacity: anim.opacity, ...containerFx(anim) }}>
         <div
@@ -289,7 +300,18 @@ export const Shape: React.FC<{ track: ShapeTrack }> = ({ track }) => {
           }}
         >
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%">
-            <polygon points={points} fill={color} />
+            <polygon
+              points={points}
+              fill={dashed ? 'none' : color}
+              {...(dashed ? {
+                stroke: track.stroke ?? color,
+                strokeWidth: polygonStroke,
+                vectorEffect: 'non-scaling-stroke' as const,
+                strokeLinejoin: 'round' as const,
+                ...(dashArray !== undefined ? { strokeDasharray: dashArray } : {}),
+                ...(dashOffset !== undefined ? { strokeDashoffset: dashOffset } : {}),
+              } : {})}
+            />
           </svg>
         </div>
       </AbsoluteFill>

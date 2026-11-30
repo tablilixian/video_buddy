@@ -18,7 +18,7 @@ import { resolveAnimatedStyle } from '../animated-style.js'
 import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, FigureTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from '../manifest-aggregates.js'
 import { DOT_WAVE_DEFAULTS, dotWaveDistances, dotWaveDotState } from '../dot-wave-math.js'
 import { PARTICLE_FIELD_DEFAULTS, particleDotState, particleFieldParticles } from '../particle-field-math.js'
-import { FIGURE_DEFAULTS, figureHaulXPx, figureProportions, figureSwingDeg } from '../figure-math.js'
+import { FIGURE_DEFAULTS, figureHaulXPx, figureLimbDegrees, figureLimbEnd, figureProportions, figureSwingDeg } from '../figure-math.js'
 import { boxStyle } from '../shape-geometry.js'
 import { scaleDesignPx } from '../type-scale.js'
 
@@ -508,16 +508,15 @@ export const Figure: React.FC<{ track: FigureTrack }> = ({ track }) => {
   const armDegB = swing(amp, -amp)
   const legDegF = swing(-amp * 0.7, amp * 0.7)
   const legDegB = swing(amp * 0.7, -amp * 0.7)
-  const limbEnd = (px: number, py: number, len: number, deg: number): { x: number; y: number } => ({
-    x: px + Math.sin((deg * Math.PI) / 180) * len,
-    y: py + Math.cos((deg * Math.PI) / 180) * len,
-  })
+  // CV-497 修复：后肢基准角从 170°/175°（cos<0 ⇒ 朝上）改为 -10°/-5°（同侧镜像、四肢向下）。
+  // 唯一计算入口 figureLimbEnd/figureLimbDegrees 在 figure-math.ts，测试可直接覆盖做反向变异。
+  const deg = figureLimbDegrees(armDegF, armDegB, legDegF, legDegB)
   const shoulder = { x: cx, y: prop.shoulderY }
   const hip = { x: cx, y: prop.hipY }
-  const armF = limbEnd(shoulder.x, shoulder.y, prop.armLen, 10 + armDegF)
-  const armB = limbEnd(shoulder.x, shoulder.y, prop.armLen, 170 - armDegB)
-  const legF = limbEnd(hip.x, hip.y, prop.legLen, 5 + legDegF)
-  const legB = limbEnd(hip.x, hip.y, prop.legLen, 175 - legDegB)
+  const armF = figureLimbEnd(shoulder.x, shoulder.y, prop.armLen, deg.armF)
+  const armB = figureLimbEnd(shoulder.x, shoulder.y, prop.armLen, deg.armB)
+  const legF = figureLimbEnd(hip.x, hip.y, prop.legLen, deg.legF)
+  const legB = figureLimbEnd(hip.x, hip.y, prop.legLen, deg.legB)
   return (
     <AggShell track={track}>
       <div style={{ position: 'relative', width: '100%', height: '100%' }}>

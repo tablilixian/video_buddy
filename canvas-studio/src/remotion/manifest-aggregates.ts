@@ -161,6 +161,39 @@ export interface TickerTrack extends BaseTrack {
 }
 
 /**
+ * CV-497（K3 · 拍板 B）· `particleField` —— 散粒粒子聚合原语（**一条轨顶 count 个粒子**）。
+ *
+ * 来源：雪橇实验网页的沙粒层（干沙散粒独立 jitter / 湿沙抱团 breath）。与 `dotWave`
+ * 的分工（G3 互指）：dotWave = **格点 + 径向波**（「波扫过阵列」）；particleField =
+ * **散粒独立运动**（无波源、逐粒错相位）。数学在 `particle-field-math.ts`（纯函数），
+ * 逐粒参数由 `hash(seed + index)` 派生 —— 同 manifest 两次渲染逐帧一致（确定性铁律，
+ * 禁 Math.random）。渲染成本闸：count ≤ 300（对齐 dotWave 960 点口径的量级）。
+ */
+export interface ParticleFieldTrack extends BaseTrack {
+  type: 'particleField'
+  /** 粒数（[2, 300] 整数 —— 渲染成本闸）。 */
+  count: number
+  /** 分布形态：`scatter` 盒内均匀散布（干沙）/ `cluster` 4 团簇（湿沙）。缺省 `scatter`。 */
+  distribution?: 'scatter' | 'cluster'
+  /** 运动形态：`jitter` 位置游走（干沙）/ `breath` 原地呼吸（湿沙）。缺省 `jitter`。 */
+  motion?: 'jitter' | 'breath'
+  /** 粒径（设计 px，缺省 8）。 */
+  dotPx?: number
+  /** 粒子色（缺省 `#8fa3b8`）。 */
+  color?: string
+  /** 运动周期（秒，[0.4, 4]，缺省 1.4 —— 网页 1.3–1.8s 量级）。 */
+  periodSec?: number
+  /** jitter 位移幅度（设计 px，[0, 8]，缺省 1.4；breath 时忽略）。 */
+  jitterAmp?: number
+  /** 呼吸缩放幅度（[0, 0.6]，缺省 0.16）。 */
+  breathAmp?: number
+  /** 相位表种子（缺省用 track.id —— 同轨同表，跨帧恒定；换 seed = 换一套散布）。 */
+  seed?: string
+  /** 辉光开关（缺省 false —— 散粒量大时辉光成本翻倍，按需开）。 */
+  glow?: boolean
+}
+
+/**
  * CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
  *
  * 来源：video-shotcraft-dsh `demos/ui-entrance/radial-wave`（Apache-2.0，手法参考、
@@ -195,7 +228,7 @@ export interface DotWaveTrack extends BaseTrack {
 }
 
 /** 聚合轨 union（`CompositionTrack` 接线用）。 */
-export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack
+export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack
 
 /** 聚合轨型的 KNOWN_TRACK_KEYS 键集（`manifest.ts` 接线用；实现真实读取）。 */
 export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -206,10 +239,11 @@ export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>>
   ticker: new Set(['items', 'direction', 'speed', 'gap', 'fontPx', 'color', 'separator', 'fadeWidth']),
   dotWave: new Set(['cols', 'rows', 'dotPx', 'color', 'hotColor', 'glowColor', 'originX', 'originY',
     'waveSpeed', 'travel', 'overshoot', 'secondWaveStart', 'hotThreshold', 'glow']),
+  particleField: new Set(['count', 'distribution', 'motion', 'dotPx', 'color', 'periodSec', 'jitterAmp', 'breathAmp', 'seed', 'glow']),
 }
 
 /** 聚合轨型名集合（`TRACK_TYPES` 扩容用）。 */
-export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave'])
+export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave', 'particleField'])
 
 /** 数组字段校验：每项非空字符串、条数 1–200。 */
 function validateStringList(
@@ -372,6 +406,31 @@ export function validateAggregateTrack(
     validateNumber(track.secondWaveStart, at, 'secondWaveStart', 0.2, 2, errors)
     // >1 = 永不硬切（pulse2 ≤ 1 恒 false）—— single-wave 的哨兵值 2。
     validateNumber(track.hotThreshold, at, 'hotThreshold', 0.05, 2, errors)
+    if (track.glow !== undefined && typeof track.glow !== 'boolean') {
+      errors.push(`${at}.glow 必须是布尔值`)
+    }
+  } else if (type === 'particleField') {
+    // CV-497（K3）：散粒粒子 —— 粒数成本闸 + 分布/运动枚举 + 运动参数取值域。
+    const count = track.count
+    if (!isFiniteNumber(count) || !Number.isInteger(count) || count < 2 || count > 300) {
+      errors.push(`${at}.count 必须是 [2, 300] 的整数（渲染成本闸，对齐 dotWave 960 点口径）`)
+    }
+    if (track.distribution !== undefined && track.distribution !== 'scatter' && track.distribution !== 'cluster') {
+      errors.push(`${at}.distribution 非法（${String(track.distribution)}）—— 白名单：scatter / cluster`)
+    }
+    if (track.motion !== undefined && track.motion !== 'jitter' && track.motion !== 'breath') {
+      errors.push(`${at}.motion 非法（${String(track.motion)}）—— 白名单：jitter / breath`)
+    }
+    validateNumber(track.dotPx, at, 'dotPx', 2, 40, errors)
+    if (track.color !== undefined && !isNonEmptyString(track.color)) {
+      errors.push(`${at}.color 必须是非空字符串`)
+    }
+    validateNumber(track.periodSec, at, 'periodSec', 0.4, 4, errors)
+    validateNumber(track.jitterAmp, at, 'jitterAmp', 0, 8, errors)
+    validateNumber(track.breathAmp, at, 'breathAmp', 0, 0.6, errors)
+    if (track.seed !== undefined && !isNonEmptyString(track.seed)) {
+      errors.push(`${at}.seed 必须是非空字符串（相位表种子）`)
+    }
     if (track.glow !== undefined && typeof track.glow !== 'boolean') {
       errors.push(`${at}.glow 必须是布尔值`)
     }

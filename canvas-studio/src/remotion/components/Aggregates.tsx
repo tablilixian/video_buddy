@@ -15,8 +15,9 @@ import type React from 'react'
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion'
 import { flowLayout, gridLayout, unitEnterAt, estimateTextWidthPx } from '../aggregate-layout.js'
 import { resolveAnimatedStyle } from '../animated-style.js'
-import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, LogoWallTrack, TickerTrack } from '../manifest-aggregates.js'
+import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from '../manifest-aggregates.js'
 import { DOT_WAVE_DEFAULTS, dotWaveDistances, dotWaveDotState } from '../dot-wave-math.js'
+import { PARTICLE_FIELD_DEFAULTS, particleDotState, particleFieldParticles } from '../particle-field-math.js'
 import { boxStyle } from '../shape-geometry.js'
 import { scaleDesignPx } from '../type-scale.js'
 
@@ -425,6 +426,55 @@ export const DotWave: React.FC<{ track: DotWaveTrack }> = ({ track }) => {
             />
           )
         })}
+      </div>
+    </AggShell>
+  )
+}
+
+/**
+ * CV-497（K3）· `particleField` 渲染：count 个散粒，逐粒位置/相位由
+ * `particle-field-math.ts` 纯函数派生（hash 相位表 —— 同 manifest 两次渲染逐帧一致）。
+ * 局部帧口径同 DotWave：Sequence 已偏移，`frame` 即轨内帧。散粒成本低（纯 div 圆点，
+ * 辉光按需开）。
+ */
+export const ParticleField: React.FC<{ track: ParticleFieldTrack }> = ({ track }) => {
+  const frame = useCurrentFrame()
+  const { height } = useVideoConfig()
+  const fps = useVideoConfig().fps
+  const distribution = track.distribution ?? 'scatter'
+  const motion = track.motion ?? 'jitter'
+  const color = track.color ?? '#8fa3b8'
+  const dotPx = scaleDesignPx(track.dotPx ?? PARTICLE_FIELD_DEFAULTS.dotPx, height)
+  const glow = track.glow ?? false
+  const particles = particleFieldParticles(track.seed ?? track.id ?? 'particles', track.count, distribution)
+  const dots = particles.map((particle, index) => {
+    const state = particleDotState(particle, frame, fps, motion, {
+      periodSec: track.periodSec ?? PARTICLE_FIELD_DEFAULTS.periodSec,
+      jitterAmp: track.jitterAmp ?? PARTICLE_FIELD_DEFAULTS.jitterAmp,
+      breathAmp: track.breathAmp ?? PARTICLE_FIELD_DEFAULTS.breathAmp,
+    })
+    return { index, particle, state }
+  })
+  return (
+    <AggShell track={track}>
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        {dots.map(({ index, particle, state }) => (
+          <div
+            key={index}
+            style={{
+              position: 'absolute',
+              width: dotPx,
+              height: dotPx,
+              borderRadius: '50%',
+              left: `${particle.x * 100}%`,
+              top: `${particle.y * 100}%`,
+              transform: `translate(-50%, -50%) translate(${state.dx}px, ${state.dy}px) scale(${Math.max(0.001, state.scale)})`,
+              opacity: Math.min(1, Math.max(0, state.alpha)),
+              background: color,
+              ...(glow ? { boxShadow: `0 0 ${dotPx * 1.2}px ${color}` } : {}),
+            }}
+          />
+        ))}
       </div>
     </AggShell>
   )

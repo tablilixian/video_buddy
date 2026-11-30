@@ -56,7 +56,7 @@
 ## CompositionTrack
 > 轨道联合类型：视频 / 图片 / 文本卡 / 形状 / 转场 / 音频可视化 / 数据图表 / 词级字幕 / 3D 容器。
 
-定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack
+定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack // CV-495：点阵波（上游 radial-wave 的一轨顶 153 点形态）。 | ParticleFieldTrack
 
 ## BaseTrack
 
@@ -544,6 +544,21 @@
 - `separator`?: string — 分隔符（缺省 ` · `；空串 = 无分隔直接拼）。
 - `fadeWidth`?: number — 两端淡出宽（设计 px，缺省 120；0 = 不淡出）。
 
+## ParticleFieldTrack (extends BaseTrack)
+> CV-497（K3 · 拍板 B）· `particleField` —— 散粒粒子聚合原语（**一条轨顶 count 个粒子**）。
+
+- `type`: 'particleField'
+- `count`: number — 粒数（[2, 300] 整数 —— 渲染成本闸）。
+- `distribution`?: 'scatter' | 'cluster' — 分布形态：`scatter` 盒内均匀散布（干沙）/ `cluster` 4 团簇（湿沙）。缺省 `scatter`。
+- `motion`?: 'jitter' | 'breath' — 运动形态：`jitter` 位置游走（干沙）/ `breath` 原地呼吸（湿沙）。缺省 `jitter`。
+- `dotPx`?: number — 粒径（设计 px，缺省 8）。
+- `color`?: string — 粒子色（缺省 `#8fa3b8`）。
+- `periodSec`?: number — 运动周期（秒，[0.4, 4]，缺省 1.4 —— 网页 1.3–1.8s 量级）。
+- `jitterAmp`?: number — jitter 位移幅度（设计 px，[0, 8]，缺省 1.4；breath 时忽略）。
+- `breathAmp`?: number — 呼吸缩放幅度（[0, 0.6]，缺省 0.16）。
+- `seed`?: string — 相位表种子（缺省用 track.id —— 同轨同表，跨帧恒定；换 seed = 换一套散布）。
+- `glow`?: boolean — 辉光开关（缺省 false —— 散粒量大时辉光成本翻倍，按需开）。
+
 ## DotWaveTrack (extends BaseTrack)
 > CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
 
@@ -566,4 +581,4 @@
 ## AggregateTrack
 > 聚合轨 union（`CompositionTrack` 接线用）。
 
-定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack
+定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack

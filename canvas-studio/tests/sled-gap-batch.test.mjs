@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { animateStateAt } from '../lib/remotion/timing.js'
 import { validateManifest } from '../lib/remotion/manifest.js'
+import { particleFieldParticles, particleDotState } from '../lib/remotion/particle-field-math.js'
 
 const baseTrack = (extra = {}) => ({
   id: 't',
@@ -162,4 +163,57 @@ test('P1：铺满周期的合法 manifest 通过，且老 manifest（无 cycle�
   assert.equal(check.ok, true, check.errors?.join('；'))
   // 老口径：同一段序列不声明 cycle，帧 100 落在所有段之后 ⇒ 取末段 to（CV-483 语义）
   assert.equal(animateStateAt({ animate: anim, durationInFrames: 540 }, 100).rotation, -4)
+})
+
+// ── K3 · particleField ──
+
+test('K3：相位表确定性 —— 同 seed 两次派生逐粒全等，异 seed 不同', () => {
+  const a = particleFieldParticles('track-1', 50, 'scatter')
+  const b = particleFieldParticles('track-1', 50, 'scatter')
+  const c = particleFieldParticles('track-2', 50, 'scatter')
+  assert.deepEqual(a, b)
+  assert.notDeepEqual(a, c)
+  for (const p of a) {
+    assert.ok(p.x >= 0.02 && p.x <= 0.98 && p.y >= 0.02 && p.y <= 0.98)
+    assert.ok(p.phase >= 0 && p.phase < 1)
+  }
+})
+
+test('K3：cluster 分布聚团（粒子离盒心更近），scatter 均匀散布', () => {
+  const cluster = particleFieldParticles('t', 60, 'cluster')
+  const scatter = particleFieldParticles('t', 60, 'scatter')
+  const dist = (p) => Math.hypot(p.x - 0.5, p.y - 0.5)
+  const mean = (list) => list.reduce((s, p) => s + dist(p), 0) / list.length
+  assert.ok(mean(cluster) < mean(scatter), `cluster 平均离心距应小于 scatter：${mean(cluster)} vs ${mean(scatter)}`)
+})
+
+test('K3：jitter/breath 读数 —— breath 缩放起伏、jitter 有位移', () => {
+  const p = { phase: 0.3, freq: 1 }
+  const breath = particleDotState(p, 20, 30, 'breath', { periodSec: 1.4, jitterAmp: 1.4, breathAmp: 0.16 })
+  assert.equal(breath.dx, 0)
+  assert.ok(breath.scale > 0.8 && breath.scale < 1.2)
+  const jit = particleDotState(p, 20, 30, 'jitter', { periodSec: 1.4, jitterAmp: 1.4, breathAmp: 0.16 })
+  assert.ok(Math.abs(jit.dx) > 0.01 || Math.abs(jit.dy) > 0.01)
+})
+
+test('K3：particleField 轨校验 —— 合法放行 / count 超闸 / 枚举非法各自拒收', () => {
+  const mk = (tracks) => ({
+    id: 'k3',
+    meta: { title: 'k3', width: 640, height: 360, fps: 30, durationInFrames: 60 },
+    tracks,
+  })
+  const ok = validateManifest(mk([{
+    id: 'pf', type: 'particleField', count: 40, distribution: 'cluster', motion: 'breath',
+    startFrame: 0, durationInFrames: 60, box: { x: 50, y: 66, w: 30, h: 14 },
+  }]))
+  assert.equal(ok.ok, true, ok.errors?.join('；'))
+  const bad = validateManifest(mk([
+    { id: 'pf1', type: 'particleField', count: 500, startFrame: 0, durationInFrames: 60 },
+    { id: 'pf2', type: 'particleField', count: 10, distribution: 'grid', startFrame: 0, durationInFrames: 60 },
+    { id: 'pf3', type: 'particleField', count: 10, motion: 'spin', startFrame: 0, durationInFrames: 60 },
+  ]))
+  assert.equal(bad.ok, false)
+  assert.ok((bad.errors ?? []).some((e) => e.includes('count 必须是')), 'count 超闸应有独立报错')
+  assert.ok((bad.errors ?? []).some((e) => e.includes('distribution 非法')))
+  assert.ok((bad.errors ?? []).some((e) => e.includes('motion 非法')))
 })

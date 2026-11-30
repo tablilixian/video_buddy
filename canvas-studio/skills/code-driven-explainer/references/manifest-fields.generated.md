@@ -56,7 +56,7 @@
 ## CompositionTrack
 > 轨道联合类型：视频 / 图片 / 文本卡 / 形状 / 转场 / 音频可视化 / 数据图表 / 词级字幕 / 3D 容器。
 
-定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack // CV-495：点阵波（上游 radial-wave 的一轨顶 153 点形态）。 | ParticleFieldTrack
+定义：| VideoClipTrack | ImageClipTrack | TextCardTrack | ShapeTrack | TransitionTrack | AudioVizTrack | ChartTrack | CaptionTrack | CalloutTrack | GroupTrack // RQ-22（REQ-038）：聚合型原语 —— N 个同构元素压成 1 条轨。 | LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack // CV-495：点阵波（上游 radial-wave 的一轨顶 153 点形态）。 | ParticleFieldTrack // CV-497（K3）：散粒粒子（雪橇实验沙粒层 —— 散布/团簇 × jitter/breath）。 | FigureTrack
 
 ## BaseTrack
 
@@ -559,6 +559,17 @@
 - `seed`?: string — 相位表种子（缺省用 track.id —— 同轨同表，跨帧恒定；换 seed = 换一套散布）。
 - `glow`?: boolean — 辉光开关（缺省 false —— 散粒量大时辉光成本翻倍，按需开）。
 
+## FigureTrack (extends BaseTrack)
+> CV-497（P2）· `figure` 人物聚合轨（**一人一轨**：头/躯干/双臂/双腿 + 摆动 + 整组拉行
+
+- `type`: 'figure'
+- `color`?: string — 线稿色（缺省 `#eef5f3`）。
+- `pose`?: 'walk' | 'stand' — 姿态：`walk` 四肢摆动（缺省）/ `stand` 静止站立。
+- `swingAmp`?: number — 摆幅（度，[0, 45]，缺省 14 —— 网页 arm ±17° / leg ±11° 的量级）。
+- `periodSec`?: number — 摆动周期（秒，[0.4, 4]，缺省 1.8 —— 网页 1.8s）。
+- `phaseDelay`?: number — 错相位（秒，[0, 4]，缺省 0 —— 多小人各给不同值错开用力节奏）。
+- `haul`?: readonly (readonly [number, number])[] — 整组拉行折线（雪橇「走走停停」）：`[帧比例 0–1, 累计位移 画布%][]`，段间线性插值、
+
 ## DotWaveTrack (extends BaseTrack)
 > CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
 
@@ -581,4 +592,4 @@
 ## AggregateTrack
 > 聚合轨 union（`CompositionTrack` 接线用）。
 
-定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack
+定义：LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack | FigureTrack

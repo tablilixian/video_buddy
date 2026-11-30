@@ -194,6 +194,34 @@ export interface ParticleFieldTrack extends BaseTrack {
 }
 
 /**
+ * CV-497（P2）· `figure` 人物聚合轨（**一人一轨**：头/躯干/双臂/双腿 + 摆动 + 整组拉行
+ * 全部内建）。雪橇实验网页的「拉车小人」此前一人 6 条 shape 轨 × pivot 手铺摆动段
+ *（12 轨 / ~200 段 animate）—— 聚合后摆动是参数化正弦（`figure-math.ts` 纯函数）、
+ * 拉行是折线插值，组变换语义由聚合轨内化。零随机源（错相位用 `phaseDelay` 显式声明）。
+ *
+ * 几何口径：`box` = 人的包围盒（底边 = 地面），站姿居盒中轴；`pose:'walk'` 四肢摆动、
+ * `'stand'` 静止站立。
+ */
+export interface FigureTrack extends BaseTrack {
+  type: 'figure'
+  /** 线稿色（缺省 `#eef5f3`）。 */
+  color?: string
+  /** 姿态：`walk` 四肢摆动（缺省）/ `stand` 静止站立。 */
+  pose?: 'walk' | 'stand'
+  /** 摆幅（度，[0, 45]，缺省 14 —— 网页 arm ±17° / leg ±11° 的量级）。 */
+  swingAmp?: number
+  /** 摆动周期（秒，[0.4, 4]，缺省 1.8 —— 网页 1.8s）。 */
+  periodSec?: number
+  /** 错相位（秒，[0, 4]，缺省 0 —— 多小人各给不同值错开用力节奏）。 */
+  phaseDelay?: number
+  /**
+   * 整组拉行折线（雪橇「走走停停」）：`[帧比例 0–1, 累计位移 画布%][]`，段间线性插值、
+   * 末段后停在最后位移；位移为正向右、负向左。空/缺省 = 不拉行。
+   */
+  haul?: readonly (readonly [number, number])[]
+}
+
+/**
  * CV-495 · `dotWave` —— 点阵波聚合原语（**一条轨顶 cols×rows 个点**）。
  *
  * 来源：video-shotcraft-dsh `demos/ui-entrance/radial-wave`（Apache-2.0，手法参考、
@@ -228,7 +256,7 @@ export interface DotWaveTrack extends BaseTrack {
 }
 
 /** 聚合轨 union（`CompositionTrack` 接线用）。 */
-export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack
+export type AggregateTrack = LogoWallTrack | AssetGridTrack | ChipRowTrack | CodePanelTrack | TickerTrack | DotWaveTrack | ParticleFieldTrack | FigureTrack
 
 /** 聚合轨型的 KNOWN_TRACK_KEYS 键集（`manifest.ts` 接线用；实现真实读取）。 */
 export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -240,10 +268,11 @@ export const AGGREGATE_KNOWN_KEYS: Readonly<Record<string, ReadonlySet<string>>>
   dotWave: new Set(['cols', 'rows', 'dotPx', 'color', 'hotColor', 'glowColor', 'originX', 'originY',
     'waveSpeed', 'travel', 'overshoot', 'secondWaveStart', 'hotThreshold', 'glow']),
   particleField: new Set(['count', 'distribution', 'motion', 'dotPx', 'color', 'periodSec', 'jitterAmp', 'breathAmp', 'seed', 'glow']),
+  figure: new Set(['color', 'pose', 'swingAmp', 'periodSec', 'phaseDelay', 'haul']),
 }
 
 /** 聚合轨型名集合（`TRACK_TYPES` 扩容用）。 */
-export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave', 'particleField'])
+export const AGGREGATE_TYPES: ReadonlySet<string> = new Set(['logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave', 'particleField', 'figure'])
 
 /** 数组字段校验：每项非空字符串、条数 1–200。 */
 function validateStringList(
@@ -433,6 +462,33 @@ export function validateAggregateTrack(
     }
     if (track.glow !== undefined && typeof track.glow !== 'boolean') {
       errors.push(`${at}.glow 必须是布尔值`)
+    }
+  } else if (type === 'figure') {
+    if (track.pose !== undefined && track.pose !== 'walk' && track.pose !== 'stand') {
+      errors.push(`${at}.pose 非法（${String(track.pose)}）—— 白名单：walk / stand`)
+    }
+    const swingAmp = track.swingAmp
+    if (swingAmp !== undefined && (!isFiniteNumber(swingAmp) || swingAmp < 0 || swingAmp > 45)) {
+      errors.push(`${at}.swingAmp 必须是 [0, 45] 的数值（度）`)
+    }
+    validateNumber(track.periodSec, at, 'periodSec', 0.4, 4, errors)
+    validateNumber(track.phaseDelay, at, 'phaseDelay', 0, 4, errors)
+    if (track.color !== undefined && !isNonEmptyString(track.color)) {
+      errors.push(`${at}.color 必须是非空字符串`)
+    }
+    const haul = track.haul
+    if (haul !== undefined) {
+      if (!Array.isArray(haul) || haul.length < 2 || haul.length > 64) {
+        errors.push(`${at}.haul 必须是 [帧比例, 位移%] 折线数组（2–64 个点）`)
+      } else {
+        haul.forEach((key, index) => {
+          if (!Array.isArray(key) || key.length !== 2
+            || !isFiniteNumber(key[0]) || key[0] < 0 || key[0] > 1
+            || !isFiniteNumber(key[1]) || Math.abs(key[1]) > 30) {
+            errors.push(`${at}.haul[${String(index)}] 必须是 [帧比例 0–1, 位移 ±30%] 两个数`)
+          }
+        })
+      }
     }
   }
 }

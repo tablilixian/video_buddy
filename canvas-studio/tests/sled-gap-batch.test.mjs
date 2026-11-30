@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { animateStateAt } from '../lib/remotion/timing.js'
 import { validateManifest } from '../lib/remotion/manifest.js'
 import { particleFieldParticles, particleDotState } from '../lib/remotion/particle-field-math.js'
+import { figureSwingDeg, figureHaulXPx } from '../lib/remotion/figure-math.js'
 
 const baseTrack = (extra = {}) => ({
   id: 't',
@@ -216,4 +217,46 @@ test('K3：particleField 轨校验 —— 合法放行 / count 超闸 / 枚举�
   assert.ok((bad.errors ?? []).some((e) => e.includes('count 必须是')), 'count 超闸应有独立报错')
   assert.ok((bad.errors ?? []).some((e) => e.includes('distribution 非法')))
   assert.ok((bad.errors ?? []).some((e) => e.includes('motion 非法')))
+})
+
+// ── P2 · figure ──
+
+test('P2：figure 摆角正弦 —— 错相位两轨同帧不同角、周期循环', () => {
+  const a = figureSwingDeg(-14, 14, 10, 30, 1.8, 0)
+  const b = figureSwingDeg(-14, 14, 10, 30, 1.8, 0.6)
+  assert.notEqual(a, b)
+  assert.ok(Math.abs(figureSwingDeg(-14, 14, 0, 30, 1.8, 0) - figureSwingDeg(-14, 14, 54, 30, 1.8, 0)) < 1e-9)
+  assert.ok(a >= -14 && a <= 14)
+})
+
+test('P2：figure 折线拉行 —— 段间插值、末段停驻、超帧钳制', () => {
+  const keys = [[0, 0], [0.5, 3], [1, 6]]
+  const px = (pct) => pct * 1920 / 100
+  assert.ok(Math.abs(figureHaulXPx(keys, 0, 300, 1920) - px(0)) < 1e-9)
+  assert.ok(Math.abs(figureHaulXPx(keys, 150, 300, 1920) - px(3)) < 1e-9)
+  assert.ok(Math.abs(figureHaulXPx(keys, 300, 300, 1920) - px(6)) < 1e-9)
+  assert.ok(Math.abs(figureHaulXPx(keys, 400, 300, 1920) - px(6)) < 1e-9)
+})
+
+test('P2：figure 轨校验 —— 合法放行 / swingAmp 越界 / haul 折线非法各自拒收', () => {
+  const mk = (tracks) => ({
+    id: 'p2',
+    meta: { title: 'p2', width: 640, height: 360, fps: 30, durationInFrames: 300 },
+    tracks,
+  })
+  const ok = validateManifest(mk([{
+    id: 'fig', type: 'figure', pose: 'walk', swingAmp: 14, periodSec: 1.8, phaseDelay: 0.3,
+    haul: [[0, 0], [0.5, 3], [1, 6]],
+    startFrame: 0, durationInFrames: 300, box: { x: 40, y: 44, w: 8, h: 18 },
+  }]))
+  assert.equal(ok.ok, true, ok.errors?.join('；'))
+  const bad = validateManifest(mk([
+    { id: 'f1', type: 'figure', swingAmp: 60, startFrame: 0, durationInFrames: 300 },
+    { id: 'f2', type: 'figure', haul: [[0.5, 0]], startFrame: 0, durationInFrames: 300 },
+    { id: 'f3', type: 'figure', pose: 'run', startFrame: 0, durationInFrames: 300 },
+  ]))
+  assert.equal(bad.ok, false)
+  assert.ok((bad.errors ?? []).some((e) => e.includes('swingAmp')))
+  assert.ok((bad.errors ?? []).some((e) => e.includes('haul')))
+  assert.ok((bad.errors ?? []).some((e) => e.includes('pose 非法') || e.includes('pose')))
 })

@@ -15,9 +15,10 @@ import type React from 'react'
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from 'remotion'
 import { flowLayout, gridLayout, unitEnterAt, estimateTextWidthPx } from '../aggregate-layout.js'
 import { resolveAnimatedStyle } from '../animated-style.js'
-import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from '../manifest-aggregates.js'
+import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, FigureTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from '../manifest-aggregates.js'
 import { DOT_WAVE_DEFAULTS, dotWaveDistances, dotWaveDotState } from '../dot-wave-math.js'
 import { PARTICLE_FIELD_DEFAULTS, particleDotState, particleFieldParticles } from '../particle-field-math.js'
+import { FIGURE_DEFAULTS, figureHaulXPx, figureProportions, figureSwingDeg } from '../figure-math.js'
 import { boxStyle } from '../shape-geometry.js'
 import { scaleDesignPx } from '../type-scale.js'
 
@@ -475,6 +476,64 @@ export const ParticleField: React.FC<{ track: ParticleFieldTrack }> = ({ track }
             }}
           />
         ))}
+      </div>
+    </AggShell>
+  )
+}
+
+/**
+ * CV-497（P2）· `figure` 渲染：一人一轨 —— 线稿小人（头圆 + 躯干 + 双臂双腿），
+ * 四肢摆角 = 参数化正弦（`figure-math.ts` figureSwingDeg，phaseDelay 错相位），
+ * 整组拉行 = 折线插值（figureHaulXPx，雪橇「走走停停」卡顿曲线）。SVG 单盒渲染，
+ * 肢体绕关节旋转用 SVG `rotate(deg cx cy)`（pivot 语义内建，不再逐轨手铺）。
+ */
+export const Figure: React.FC<{ track: FigureTrack }> = ({ track }) => {
+  const frame = useCurrentFrame()
+  const { width, height } = useVideoConfig()
+  const color = track.color ?? FIGURE_DEFAULTS.color
+  const pose = track.pose ?? FIGURE_DEFAULTS.pose
+  const amp = track.swingAmp ?? FIGURE_DEFAULTS.swingAmp
+  const periodSec = track.periodSec ?? FIGURE_DEFAULTS.periodSec
+  const phaseDelay = track.phaseDelay ?? FIGURE_DEFAULTS.phaseDelay
+  const prop = figureProportions(height * (track.box?.h ?? 20) / 100)
+  const boxWpx = width * (track.box?.w ?? 8) / 100
+  const cx = boxWpx / 2
+  const haulPx = figureHaulXPx(track.haul, frame, track.durationInFrames, width)
+  const swing = (from: number, to: number): number =>
+    pose === 'walk' ? figureSwingDeg(from, to, frame, height > 0 ? height : 1080, periodSec, phaseDelay) : from
+  const walking = pose === 'walk'
+  const stroke = { stroke: color, strokeWidth: Math.max(2, prop.headR * 0.5), strokeLinecap: 'round' as const, fill: 'none' }
+  // 四肢端点（肩/髋为轴）：armF/armB 镜像摆，legF/legB 镜像摆 —— 与网页 armPull/legA 语义同构。
+  const armDegF = swing(-amp, amp)
+  const armDegB = swing(amp, -amp)
+  const legDegF = swing(-amp * 0.7, amp * 0.7)
+  const legDegB = swing(amp * 0.7, -amp * 0.7)
+  const limbEnd = (px: number, py: number, len: number, deg: number): { x: number; y: number } => ({
+    x: px + Math.sin((deg * Math.PI) / 180) * len,
+    y: py + Math.cos((deg * Math.PI) / 180) * len,
+  })
+  const shoulder = { x: cx, y: prop.shoulderY }
+  const hip = { x: cx, y: prop.hipY }
+  const armF = limbEnd(shoulder.x, shoulder.y, prop.armLen, 10 + armDegF)
+  const armB = limbEnd(shoulder.x, shoulder.y, prop.armLen, 170 - armDegB)
+  const legF = limbEnd(hip.x, hip.y, prop.legLen, 5 + legDegF)
+  const legB = limbEnd(hip.x, hip.y, prop.legLen, 175 - legDegB)
+  return (
+    <AggShell track={track}>
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        <svg width={boxWpx} height={height * (track.box?.h ?? 20) / 100} style={{ display: 'block', overflow: 'visible' }}>
+          <g transform={`translate(${haulPx}, 0)`}>
+            <circle cx={cx} cy={prop.headCy} r={prop.headR} {...stroke} />
+            <line x1={cx} y1={prop.neckY} x2={cx} y2={prop.hipY} {...stroke} />
+            <line x1={shoulder.x} y1={shoulder.y} x2={armF.x} y2={armF.y} {...stroke} />
+            <line x1={shoulder.x} y1={shoulder.y} x2={armB.x} y2={armB.y} {...stroke} />
+            <line x1={hip.x} y1={hip.y} x2={legF.x} y2={legF.y} {...stroke} />
+            <line x1={hip.x} y1={hip.y} x2={legB.x} y2={legB.y} {...stroke} />
+            {/* 雪橇底板：脚下横线（拉行组内，随人走） */}
+            <line x1={cx - prop.legLen * 0.7} y1={height * (track.box?.h ?? 20) / 100 - 2} x2={cx + prop.legLen * 0.7} y2={height * (track.box?.h ?? 20) / 100 - 2} {...stroke} />
+            {!walking ? null : null}
+          </g>
+        </svg>
       </div>
     </AggShell>
   )

@@ -8,7 +8,7 @@
 import type React from 'react'
 import type { CompositionManifest, CompositionTrack } from '../manifest.js'
 import { chartDataFromTimeline } from '../chart-data.js'
-import { DotWave,  AssetGrid, ChipRow, CodePanel, LogoWall, Ticker, ParticleField } from './Aggregates.js'
+import { DotWave,  AssetGrid, ChipRow, CodePanel, LogoWall, Ticker, ParticleField, Figure } from './Aggregates.js'
 import { AudioViz } from './AudioViz.js'
 import { Caption } from './Caption.js'
 import { Chart } from './Chart.js'
@@ -57,6 +57,8 @@ export const TrackBody: React.FC<{ track: CompositionTrack; manifest: Compositio
       return <DotWave track={track} />
     case 'particleField':
       return <ParticleField track={track} />
+    case 'figure':
+      return <Figure track={track} />
     case 'transition':
       return null
   }

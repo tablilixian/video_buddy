@@ -191,6 +191,7 @@ export type CompositionTrack =
   | TickerTrack
   | DotWaveTrack // CV-495：点阵波（上游 radial-wave 的一轨顶 153 点形态）。
   | ParticleFieldTrack // CV-497（K3）：散粒粒子（雪橇实验沙粒层 —— 散布/团簇 × jitter/breath）。
+  | FigureTrack // CV-497（P2）：人物聚合轨（一人一轨 —— 摆动/拉行内建）。
 
 export interface BaseTrack {
   /**
@@ -386,13 +387,14 @@ export type {
   ChipRowTrack,
   CodePanelTrack,
   DotWaveTrack,
+  FigureTrack,
   ParticleFieldTrack,
   LogoWallTrack,
   TickerTrack,
 } from './manifest-aggregates.js'
 export { AGGREGATE_KNOWN_KEYS, AGGREGATE_TYPES, validateAggregateTrack } from './manifest-aggregates.js'
 import { AGGREGATE_KNOWN_KEYS, validateAggregateTrack } from './manifest-aggregates.js'
-import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from './manifest-aggregates.js'
+import type { AssetGridTrack, ChipRowTrack, CodePanelTrack, DotWaveTrack, FigureTrack, LogoWallTrack, ParticleFieldTrack, TickerTrack } from './manifest-aggregates.js'
 
 /**
  * 缓动白名单（CV-334；三期 W2-1 扩档）。
@@ -1199,7 +1201,7 @@ export interface ManifestValidation {
 
 // RQ-22（REQ-038）：聚合型原语 5 种（TRACK_TYPES 与 union 同步扩容）。
 const TRACK_TYPES = new Set(['video', 'image', 'textCard', 'shape', 'transition', 'audioViz', 'chart', 'caption', 'callout', 'group',
-  'logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave', 'particleField'])
+  'logoWall', 'assetGrid', 'chipRow', 'codePanel', 'ticker', 'dotWave', 'particleField', 'figure'])
 export const TEXT_VARIANTS = new Set(['subtitle', 'dataCard', 'title', 'bullets', 'timecode'])
 const SHAPES = new Set([
   'rect', 'circle', 'line', 'gradient',
@@ -2064,6 +2066,7 @@ export function validateManifest(
       case 'ticker':
       case 'dotWave':
       case 'particleField':
+      case 'figure':
         validateAggregateTrack(track, at, errors, warnings)
         break
       case 'video':

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>S1 放行路由连通性 fixture（CV-500 / T-03）</title>
+<!-- 手写 fixture：只验「沙箱 iframe 经 /canvas-studio/web-native/… 能不能拿到
+     字体 / tokens.css / 图片」三类子资源。与 T-38 的生成器解耦——这里不跑生成器，
+     字体文件由探针 staging 时从 assets/fonts/ 复制到 ./fonts/。 -->
+<link rel="stylesheet" href="./tokens.css">
+<style>
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: var(--wn-color-bg); color: var(--wn-color-fg); }
+  body { font-family: 'Noto Sans SC', sans-serif; padding: 48px; }
+  h1 { font-size: 72px; margin: 0 0 24px; color: var(--wn-color-accent); }
+  p { font-size: 28px; margin: 0; }
+  #probe { margin-top: 32px; font-size: 24px; line-height: 1.6; }
+  img { display: block; margin-top: 24px; width: 96px; height: 96px; image-rendering: pixelated; }
+  .box { margin-top: 24px; padding: 16px 24px; border-radius: var(--wn-radius); background: var(--wn-color-bg-layer); }
+</style>
+</head>
+<body>
+<h1 data-bind="title">路由连通性</h1>
+<p data-bind="subtitle">字体 / tokens / 图片三类子资源</p>
+<div class="box" id="probe">waiting</div>
+<img id="shot" src="./pic.png" alt="">
+<script>
+  // 探针只读这个窗口上的测量结果（父侧经 executeJavaScript 取值），不写 DOM 之外的东西。
+  (function () {
+    var out = { ok: false };
+    function measure() {
+      var c = document.createElement('canvas').getContext('2d');
+      // 同一串中文在「目标字体」与「保底字体」下的宽度差 —— 差 > 0 说明自定义字体真被用上了。
+      c.font = '40px "Noto Sans SC"';
+      var withFace = c.measureText('中文字形宽度').width;
+      c.font = '40px "NoSuchFontForProbe", monospace';
+      var fallback = c.measureText('中文字形宽度').width;
+      out.fontWidthWithFace = withFace;
+      out.fontWidthFallback = fallback;
+      out.fontWidthDelta = Math.abs(withFace - fallback);
+      out.fontsCheck = document.fonts.check('40px "Noto Sans SC"');
+      out.fontsSize = document.fonts.size;
+      var cs = getComputedStyle(document.documentElement);
+      out.tokenBg = cs.getPropertyValue('--wn-color-bg').trim();
+      out.tokenAccent = cs.getPropertyValue('--wn-color-accent').trim();
+      var img = document.getElementById('shot');
+      out.imgWidth = img.naturalWidth;
+      out.imgHeight = img.naturalHeight;
+      document.getElementById('probe').textContent =
+        'delta=' + out.fontWidthDelta.toFixed(2) + ' tokens=' + out.tokenBg + ' img=' + out.imgWidth;
+      out.ok = out.fontWidthDelta >= 0.5 && out.fontsCheck === true && out.imgWidth > 0 && out.tokenBg !== '';
+      window.__wnRouteProbe = out;
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
+    else measure();
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>天空的答案</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #071e38;
+  }
+  body {
+    font-family: "Noto Sans SC", sans-serif;
+    color: #f4fbff;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #0a2e54;
+  }
+  .sky {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(1150px 860px at 55% 40%, rgba(172, 234, 255, 0.58) 0%, rgba(86, 178, 235, 0.30) 38%, transparent 70%),
+      radial-gradient(720px 620px at 12% 4%, rgba(255, 255, 255, 0.23), rgba(158, 219, 255, 0.12) 36%, transparent 68%),
+      linear-gradient(180deg, #0a2b52 0%, #14528b 19%, #267fc0 42%, #3395d3 58%, #1d649d 78%, #081f3a 100%);
+    opacity: 0;
+    animation: skyIn 1.8s ease 0.05s both;
+  }
+  .sky::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.20) 0.8px, transparent 1px);
+    background-size: 5px 5px;
+    opacity: 0.11;
+    mix-blend-mode: soft-light;
+  }
+  .sky::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(3, 18, 37, 0.20) 0%, transparent 22%, transparent 66%, rgba(2, 12, 24, 0.35) 100%);
+  }
+  .sun-glow {
+    position: absolute;
+    left: 70px;
+    top: -250px;
+    width: 760px;
+    height: 760px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 254, 240, 0.55) 0%, rgba(218, 247, 255, 0.24) 34%, transparent 68%);
+    filter: blur(16px);
+    opacity: 0;
+    animation: glowIn 2.2s ease 0.2s both, glowBreathe 8s ease-in-out 2.4s infinite;
+    mix-blend-mode: screen;
+  }
+  .cloud-wrap {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 2;
+    opacity: 0;
+    animation: cloudIn 2s ease var(--in) both, cloudDrift 20s ease-in-out var(--dd) infinite alternate;
+  }
+  .cloud {
+    position: absolute;
+    width: var(--w);
+    height: var(--h);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    filter: blur(18px);
+  }
+  .cloud::before,
+  .cloud::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.17);
+  }
+  .cloud::before {
+    width: 55%;
+    height: 160%;
+    left: 12%;
+    top: -58%;
+  }
+  .cloud::after {
+    width: 45%;
+    height: 130%;
+    right: 8%;
+    top: -38%;
+  }
+  .cloud.one { left: 1090px; top: 150px; --w: 540px; --h: 108px; }
+  .cloud.two { left: 1440px; top: 335px; --w: 390px; --h: 78px; opacity: 0.7; }
+  .cloud.three { left: 340px; top: 610px; --w: 500px; --h: 96px; opacity: 0.56; }
+  .cloud.four { left: 1210px; top: 700px; --w: 360px; --h: 72px; opacity: 0.42; }
+
+  .ray {
+    position: absolute;
+    top: -300px;
+    width: 250px;
+    height: 1480px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.055) 45%, transparent 78%);
+    filter: blur(20px);
+    transform: rotate(27deg);
+    transform-origin: top center;
+    opacity: 0;
+    animation: rayIn 2s ease 0.65s both, raySway 10s ease-in-out 2.6s infinite alternate;
+    mix-blend-mode: screen;
+    z-index: 3;
+  }
+  .ray.one { left: 860px; }
+  .ray.two { left: 1012px; width: 150px; opacity: 0; animation-delay: 0.95s, 3.4s; }
+  .ray.three { left: 690px; width: 110px; animation-delay: 1.15s, 4s; }
+
+  .copy-veil {
+    position: absolute;
+    left: 210px;
+    top: 348px;
+    width: 1500px;
+    height: 400px;
+    background: radial-gradient(ellipse at center, rgba(4, 23, 45, 0.35) 0%, rgba(4, 20, 38, 0.18) 42%, transparent 70%);
+    filter: blur(22px);
+    z-index: 4;
+    opacity: 0;
+    animation: fadeIn 2.2s ease 0.9s both;
+    pointer-events: none;
+  }
+  .conclusion {
+    position: absolute;
+    left: 0;
+    top: 414px;
+    width: 1920px;
+    text-align: center;
+    z-index: 8;
+  }
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 17px;
+    color: #cbe9fb;
+    font-size: 20px;
+    font-weight: 300;
+    letter-spacing: 0.24em;
+    text-shadow: 0 2px 18px rgba(2, 18, 36, 0.38);
+    opacity: 0;
+    animation: kickerIn 1.1s ease 1.1s both;
+  }
+  .kicker .line {
+    width: 48px;
+    height: 1px;
+    background: rgba(220, 245, 255, 0.55);
+  }
+  h1 {
+    margin: 25px 0 0;
+    font-size: 82px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.028em;
+    color: #ffffff;
+    text-shadow:
+      0 4px 38px rgba(1, 14, 30, 0.55),
+      0 0 90px rgba(102, 213, 255, 0.16);
+    opacity: 0;
+    animation: conclusionIn 1.35s cubic-bezier(0.2, 0.75, 0.25, 1) 1.38s both;
+  }
+  h1 .hl {
+    color: #b8efff;
+    text-shadow:
+      0 0 34px rgba(118, 226, 255, 0.45),
+      0 4px 28px rgba(1, 14, 30, 0.45);
+  }
+  .underline {
+    width: 88px;
+    height: 2px;
+    margin: 38px auto 0;
+    background: linear-gradient(90deg, transparent, rgba(205, 244, 255, 0.78), transparent);
+    opacity: 0;
+    animation: lineIn 1.2s ease 2.15s both;
+  }
+
+  .motes {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .mote {
+    position: absolute;
+    width: var(--s);
+    height: var(--s);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.38);
+    opacity: 0;
+    animation: moteIn 1.2s ease var(--in) both, twinkle 5.5s ease-in-out var(--tw) infinite;
+  }
+
+  .foreground {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 1920px;
+    height: 268px;
+    z-index: 9;
+    opacity: 0;
+    animation: fgIn 1.2s ease 0.45s both;
+  }
+  .foreground svg {
+    width: 1920px;
+    height: 268px;
+    display: block;
+  }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 48%, transparent 50%, rgba(2, 11, 22, 0.45) 100%),
+      linear-gradient(180deg, rgba(1, 9, 18, 0.18), transparent 17%, transparent 78%, rgba(1, 8, 16, 0.32));
+    z-index: 7;
+    pointer-events: none;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes skyIn {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
+  @keyframes glowIn {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes glowBreathe {
+    0%, 100% { opacity: 0.8; transform: scale(0.98); }
+    50% { opacity: 1; transform: scale(1.04); }
+  }
+  @keyframes cloudIn {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes cloudDrift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(36px, -8px, 0); }
+  }
+  @keyframes rayIn {
+    from { opacity: 0; }
+    to { opacity: 0.8; }
+  }
+  @keyframes raySway {
+    from { transform: rotate(26deg) translateX(-12px); opacity: 0.5; }
+    to { transform: rotate(30deg) translateX(28px); opacity: 0.85; }
+  }
+  @keyframes kickerIn {
+    from { opacity: 0; transform: translateY(12px); filter: blur(3px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+  @keyframes conclusionIn {
+    from { opacity: 0; transform: translateY(28px); filter: blur(9px); letter-spacing: 0.06em; }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); letter-spacing: 0.028em; }
+  }
+  @keyframes lineIn {
+    from { opacity: 0; transform: scaleX(0.2); }
+    to { opacity: 1; transform: scaleX(1); }
+  }
+  @keyframes moteIn {
+    from { opacity: 0; transform: scale(0.4); }
+    to { opacity: 0.6; transform: scale(1); }
+  }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0.18; transform: translateY(0); }
+    50% { opacity: 0.78; transform: translateY(-7px); }
+  }
+  @keyframes fgIn {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="sky"></div>
+  <div class="sun-glow"></div>
+
+  <div class="cloud-wrap" style="--in:0.85s; --dd:0s">
+    <div class="cloud one"></div>
+  </div>
+  <div class="cloud-wrap" style="--in:1.05s; --dd:-6s">
+    <div class="cloud two"></div>
+  </div>
+  <div class="cloud-wrap" style="--in:1.25s; --dd:-11s">
+    <div class="cloud three"></div>
+  </div>
+  <div class="cloud-wrap" style="--in:1.45s; --dd:-15s">
+    <div class="cloud four"></div>
+  </div>
+
+  <div class="ray one"></div>
+  <div class="ray two"></div>
+  <div class="ray three"></div>
+
+  <div class="copy-veil"></div>
+
+  <section class="conclusion">
+    <div class="kicker"><span class="line"></span><span>结论 · 瑞利散射</span><span class="line"></span></div>
+    <h1><span class="hl">蓝</span>光被散射，天空便成了<span class="hl">蓝色</span></h1>
+    <div class="underline"></div>
+  </section>
+
+  <div class="motes">
+    <span class="mote" style="left:240px; top:330px; --s:4px; --in:1.8s; --tw:0.2s"></span>
+    <span class="mote" style="left:1520px; top:280px; --s:3px; --in:2.0s; --tw:1.3s"></span>
+    <span class="mote" style="left:1690px; top:490px; --s:5px; --in:2.2s; --tw:2.1s"></span>
+    <span class="mote" style="left:410px; top:700px; --s:3px; --in:2.4s; --tw:0.8s"></span>
+    <span class="mote" style="left:1440px; top:760px; --s:4px; --in:2.6s; --tw:3.2s"></span>
+    <span class="mote" style="left:720px; top:260px; --s:3px; --in:2.8s; --tw:1.8s"></span>
+  </div>
+
+  <div class="vignette"></div>
+
+  <div class="foreground" aria-hidden="true">
+    <svg viewBox="0 0 1920 268">
+      <defs>
+        <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#061726" stop-opacity="0.98"></stop>
+          <stop offset="1" stop-color="#020a13"></stop>
+        </linearGradient>
+      </defs>
+      <path d="M0 152 C 240 108 430 132 640 116 C 910 94 1070 148 1280 128 C 1530 104 1710 128 1920 92 L 1920 268 L 0 268 Z" fill="url(#hill)"></path>
+      <g fill="#020a13">
+        <circle cx="328" cy="112" r="20"></circle>
+        <path d="M307 135 C 312 128 344 128 350 136 L 356 196 L 343 203 L 341 250 L 327 250 L 324 211 L 315 250 L 300 250 L 302 199 L 293 193 Z"></path>
+        <path d="M306 151 C 294 162 290 178 289 189 L 297 192 C 301 180 306 170 315 162 Z"></path>
+        <path d="M350 152 C 362 162 366 176 369 188 L 361 191 C 356 179 351 169 342 161 Z"></path>
+      </g>
+      <path d="M0 246 C 370 218 580 238 920 230 C 1270 222 1560 242 1920 218 L1920 268 L0 268 Z" fill="#020810"></path>
+    </svg>
+  </div>
+</main>
+</body>
+</html>

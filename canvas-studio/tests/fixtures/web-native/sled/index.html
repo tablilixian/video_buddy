@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>雪橇阻力实验 · 动态信息图</title>
+<style>
+  /* web-native fixture（CV-500）：原页用系统字体 'PingFang SC','Microsoft YaHei'，
+     决策 B 强制 Noto Sans SC ⇒ 换 family 并补 @font-face。字体文件由探针 staging 时
+     从 assets/fonts/ 复制进 ./fonts/（仓库不重复存 1MB 字体）。 */
+  @font-face{
+    font-family:'Noto Sans SC';
+    src:url('./fonts/noto-sans-sc-400.woff2') format('woff2');
+    font-weight:400; font-style:normal; font-display:block;
+  }
+  :root{
+    --bg1:#162b28; --bg2:#0d1e1c;
+    --card:#19302d; --card2:#152925;
+    --border:#31524c;
+    --gold:#dcb168; --gold-soft:#c9a468;
+    --blue:#5fb6dc; --teal:#4aa89d;
+    --stone-top:#f4e2b8; --stone-front:#e6cd9e; --stone-side:#c6a572;
+    --text:#f2ede0; --muted:#93ada5; --faint:#6d8a83;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; min-height:100vh;
+    font-family:'Noto Sans SC',sans-serif;
+    color:var(--text);
+    background:
+      radial-gradient(1200px 600px at 50% -10%, rgba(74,168,157,.10), transparent 60%),
+      linear-gradient(160deg,var(--bg1),var(--bg2));
+    display:flex; justify-content:center; align-items:center;
+    padding:36px 24px;
+  }
+  .poster{width:1060px; max-width:100%; position:relative;}
+  .poster::before{
+    content:""; position:absolute; inset:-36px -24px; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+    background-size:38px 38px;
+    -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 40%,transparent 78%);
+            mask-image:radial-gradient(ellipse at 50% 40%,#000 40%,transparent 78%);
+  }
+  .poster>*{position:relative; z-index:1;}
+
+  .topbar{display:flex; justify-content:space-between; align-items:center; margin-bottom:22px;}
+  .tag{display:flex; align-items:center; gap:12px; font-size:12px; letter-spacing:2.4px; color:var(--gold); font-weight:600;}
+  .tag::before{content:""; width:30px; height:2px; background:var(--gold); display:block;}
+  .topnote{font-size:12px; letter-spacing:1px; color:var(--faint);}
+  h1{font-size:40px; line-height:1.2; margin:0 0 10px; font-weight:800; letter-spacing:.5px;}
+  .subtitle{font-size:15px; color:var(--muted); margin:0 0 26px; letter-spacing:.3px;}
+
+  .cards{display:flex; gap:22px;}
+  .card{
+    flex:1; background:linear-gradient(160deg,var(--card),var(--card2));
+    border:1px solid var(--border); border-radius:14px; padding:22px 24px 18px;
+    box-shadow:0 18px 40px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .card h2{font-size:23px; margin:0 0 4px; font-weight:700;}
+  .card.left h2{color:var(--gold);}
+  .card.right h2{color:var(--blue);}
+  .card .lead{font-size:14px; color:var(--muted); margin:0 0 6px;}
+  .card svg{width:100%; height:auto; display:block;}
+
+  .person{fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round;}
+  .left .person{stroke:var(--gold-soft);}
+  .right .person{stroke:#eef5f3;}
+  .caption{font-size:13px; font-weight:600;}
+  .left .caption{fill:var(--gold-soft);}
+  .right .caption{fill:var(--teal);}
+  .arrow{stroke-width:2.6; fill:none; stroke-linecap:round;}
+  .left .arrow{stroke:var(--gold);}
+  .right .arrow{stroke:var(--blue);}
+  .grain-dry{fill:var(--gold-soft);}
+  .grain-wet{fill:var(--teal);}
+  .ellipse-ring{fill:none; stroke-width:1.4; stroke-dasharray:5 5;}
+  .left .ellipse-ring{stroke:rgba(201,164,104,.55);}
+  .right .ellipse-ring{stroke:rgba(74,168,157,.6);}
+  .bridge{stroke:var(--teal); stroke-width:2; opacity:.85;}
+
+  /* ============ 动效：单向缓慢拉行 ============ */
+  /* 整组全程实心向右挪动；到尽头后瞬间回到起点开始下一趟 */
+  /* 干沙：走走停停、卡顿明显、位移小 —— 又沉又涩 */
+  @keyframes haulDry{
+    0%{transform:translateX(0)}
+    18%{transform:translateX(5px)}
+    26%{transform:translateX(5px)}
+    44%{transform:translateX(14px)}
+    52%{transform:translateX(14px)}
+    72%{transform:translateX(25px)}
+    80%{transform:translateX(25px)}
+    92%,100%{transform:translateX(33px)}
+  }
+  /* 湿沙：平滑匀速、位移更大 —— 省力但依旧慢 */
+  @keyframes haulWet{
+    0%{transform:translateX(0)}
+    92%,100%{transform:translateX(54px)}
+  }
+  /* 雪橇承重下沉 + 轻微颠簸，幅度不同 */
+  @keyframes sinkDry{
+    0%,100%{transform:translateY(0) rotate(0)}
+    25%{transform:translateY(1.6px) rotate(-.6deg)}
+    50%{transform:translateY(.2px) rotate(.4deg)}
+    75%{transform:translateY(1.3px) rotate(-.4deg)}
+  }
+  @keyframes sinkWet{
+    0%,100%{transform:translateY(0)}
+    50%{transform:translateY(.7px)}
+  }
+  /* 小人动作放慢，后仰更用力 */
+  @keyframes armPull{0%,100%{transform:rotate(-16deg)}50%{transform:rotate(18deg)}}
+  @keyframes armPullBack{0%,100%{transform:rotate(16deg)}50%{transform:rotate(-18deg)}}
+  @keyframes legA{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(12deg)}}
+  @keyframes legB{0%,100%{transform:rotate(12deg)}50%{transform:rotate(-10deg)}}
+  @keyframes sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(5deg)}}
+  @keyframes heapGrow{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.1)}}
+  @keyframes arrowFlow{to{stroke-dashoffset:-18}}
+  @keyframes arrowNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(8px)}}
+  @keyframes grainJitter{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(1.2px,-2px) scale(1.14)}}
+  @keyframes grainBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.16)}}
+  @keyframes bridgeFlow{to{stroke-dashoffset:-8}}
+
+  .haul-dry{animation:haulDry 9s linear infinite;}
+  .haul-wet{animation:haulWet 9s linear infinite;}
+  .sink-dry{transform-box:fill-box;transform-origin:50% 100%;animation:sinkDry 1.8s ease-in-out infinite;}
+  .sink-wet{transform-box:fill-box;transform-origin:50% 100%;animation:sinkWet 1.8s ease-in-out infinite;}
+  .arm-pull{transform-box:fill-box;transform-origin:100% 25%;animation:armPull 1.8s ease-in-out infinite;}
+  .arm-pull-back{transform-box:fill-box;transform-origin:0% 50%;animation:armPullBack 1.8s ease-in-out infinite;}
+  .leg-a{transform-box:fill-box;transform-origin:100% 0%;animation:legA 1.8s ease-in-out infinite;}
+  .leg-b{transform-box:fill-box;transform-origin:0% 0%;animation:legB 1.8s ease-in-out infinite;}
+  .sway{transform-box:fill-box;transform-origin:50% 100%;animation:sway 1.8s ease-in-out infinite;}
+  .heap-hard{transform-box:fill-box;transform-origin:50% 100%;animation:heapGrow 1.8s ease-in-out infinite;}
+  .heap-easy{transform-box:fill-box;transform-origin:50% 100%;animation:heapGrow 1.8s ease-in-out infinite;}
+  .arrow-flow{stroke-dasharray:9 9;animation:arrowFlow .9s linear infinite;}
+  .arrow-nudge{animation:arrowNudge 2.4s ease-in-out infinite;}
+  .grain-dry circle{transform-box:fill-box;transform-origin:50% 50%;animation:grainJitter 1.3s ease-in-out infinite;}
+  .grain-wet circle{transform-box:fill-box;transform-origin:50% 50%;animation:grainBreath 1.6s ease-in-out infinite;}
+  .bridge line{stroke-dasharray:4 4;animation:bridgeFlow .8s linear infinite;}
+
+  /* 同一小人各肢体共享相位，不同小人错开 */
+  .sway,.arm-pull,.arm-pull-back,.leg-a,.leg-b{animation-delay:var(--d,0s);}
+  .grain-dry circle:nth-child(2n){animation-delay:.25s}
+  .grain-dry circle:nth-child(3n){animation-delay:.55s}
+  .grain-wet circle:nth-child(2n){animation-delay:.3s}
+  .grain-wet circle:nth-child(3n){animation-delay:.65s}
+  .bridge line:nth-child(2){animation-delay:.15s}
+  .bridge line:nth-child(3){animation-delay:.3s}
+
+  /* 暂停控制 */
+  body.paused *{animation-play-state:paused !important;}
+  .motion-toggle{
+    position:fixed; right:18px; bottom:16px; z-index:10;
+    background:rgba(10,25,22,.82); color:var(--muted);
+    border:1px solid var(--border); border-radius:20px;
+    padding:7px 15px; font-size:12px; cursor:pointer;
+    font-family:inherit; letter-spacing:.5px; backdrop-filter:blur(4px);
+  }
+  .motion-toggle:hover{color:var(--text); border-color:var(--gold);}
+
+  /* 无障碍：尊重减少动态偏好 */
+  @media (prefers-reduced-motion:reduce){
+    .haul-dry,.haul-wet,.sink-dry,.sink-wet,
+    .arm-pull,.arm-pull-back,.leg-a,.leg-b,.sway,
+    .heap-hard,.heap-easy,
+    .arrow-flow,.arrow-nudge,.grain-dry circle,.grain-wet circle,.bridge line{animation:none;}
+  }
+
+  /* hf-test: 适配 1920x1080 画布 */
+  html,body{width:1920px;height:1080px;overflow:hidden;padding:0!important;display:block!important;}
+  #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}
+  .poster{zoom:1.62;}
+  .motion-toggle{display:none!important;}
+</style>
+</head>
+<body>
+<div id="stage" data-composition-id="main" data-no-timeline data-start="0" data-duration="30" data-width="1920" data-height="1080">
+<div class="poster">
+
+  <div class="topbar">
+    <div class="tag">02 / ANCIENT ENGINEERING</div>
+    <div class="topnote">原理示意 · 以埃及金字塔为例</div>
+  </div>
+
+  <h1>不是把石头变轻，而是减少阻力</h1>
+  <p class="subtitle">雪橇实验：适量水让沙粒连接，减少前方堆沙</p>
+
+  <div class="cards">
+
+    <!-- 左：干沙 -->
+    <div class="card left">
+      <h2>干沙</h2>
+      <p class="lead">推开沙子也要用力</p>
+      <svg viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg">
+        <line x1="18" y1="132" x2="442" y2="132" stroke="#c9a468" stroke-width="2.4" stroke-linecap="round"/>
+
+        <!-- 前方堆沙：留在原地，表现被推开的沙 -->
+        <g class="heap-hard">
+          <path d="M176 132 Q210 92 250 132 Z" fill="#c9a468" opacity=".92"/>
+          <path d="M188 132 Q212 106 236 132 Z" fill="#dcb168" opacity=".55"/>
+        </g>
+
+        <!-- 整组向右缓慢拉行：小人 + 绳 + 雪橇 -->
+        <g class="haul-dry">
+          <!-- 石块 + 雪橇：承重下沉、轻微颠簸 -->
+          <g class="sink-dry">
+            <polygon points="72,84 104,64 168,64 136,84" fill="var(--stone-top)"/>
+            <rect x="72" y="84" width="64" height="44" fill="var(--stone-front)"/>
+            <polygon points="136,84 168,64 168,108 136,128" fill="var(--stone-side)"/>
+            <path d="M58 130 L150 130 Q168 130 176 116" fill="none" stroke="#f4efe2" stroke-width="3.4" stroke-linecap="round"/>
+            <line x1="78" y1="132" x2="150" y2="132" stroke="#f4efe2" stroke-width="2" opacity=".7"/>
+            <line x1="92" y1="128" x2="92" y2="132" stroke="#f4efe2" stroke-width="2"/>
+            <line x1="130" y1="128" x2="130" y2="132" stroke="#f4efe2" stroke-width="2"/>
+          </g>
+
+          <!-- 绳子 -->
+          <line x1="176" y1="118" x2="252" y2="112" stroke="#cdb183" stroke-width="1.8"/>
+
+          <!-- 拉车的小人（后仰用力） -->
+          <g transform="translate(262,104)" style="--d:0s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+          <g transform="translate(298,104)" style="--d:.18s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+          <g transform="translate(334,104)" style="--d:.36s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+
+          <!-- 费力箭头（长，流动） -->
+          <g class="arrow-nudge">
+            <line x1="100" y1="46" x2="196" y2="46" class="arrow arrow-flow"/>
+            <polygon points="196,40 208,46 196,52" fill="var(--gold)"/>
+          </g>
+        </g>
+
+        <text x="20" y="168" class="caption">雪橇前方堆沙</text>
+
+        <!-- 沙粒放大示意：分散、跳动 -->
+        <ellipse cx="318" cy="196" rx="126" ry="32" class="ellipse-ring"/>
+        <g class="grain-dry">
+          <circle cx="216" cy="200" r="7"/><circle cx="240" cy="188" r="5"/>
+          <circle cx="262" cy="204" r="9"/><circle cx="286" cy="192" r="6"/>
+          <circle cx="306" cy="206" r="7"/><circle cx="330" cy="190" r="8"/>
+          <circle cx="352" cy="202" r="5"/><circle cx="374" cy="194" r="9"/>
+          <circle cx="396" cy="204" r="6"/><circle cx="416" cy="196" r="7"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- 右：适量湿沙 -->
+    <div class="card right">
+      <h2>适量湿沙</h2>
+      <p class="lead">所需拉力降低</p>
+      <svg viewBox="0 0 460 250" xmlns="http://www.w3.org/2000/svg">
+        <line x1="18" y1="132" x2="442" y2="132" stroke="#4aa89d" stroke-width="2.4" stroke-linecap="round"/>
+
+        <!-- 前方堆沙（少）：留在原地 -->
+        <g class="heap-easy">
+          <path d="M176 132 Q198 114 222 132 Z" fill="#4aa89d" opacity=".9"/>
+        </g>
+
+        <!-- 整组向右缓慢拉行：小人 + 绳 + 雪橇 -->
+        <g class="haul-wet">
+          <!-- 石块 + 雪橇：承压轻微下沉 -->
+          <g class="sink-wet">
+            <polygon points="72,84 104,64 168,64 136,84" fill="var(--stone-top)"/>
+            <rect x="72" y="84" width="64" height="44" fill="var(--stone-front)"/>
+            <polygon points="136,84 168,64 168,108 136,128" fill="var(--stone-side)"/>
+            <path d="M58 130 L150 130 Q168 130 176 116" fill="none" stroke="#f4efe2" stroke-width="3.4" stroke-linecap="round"/>
+            <line x1="78" y1="132" x2="150" y2="132" stroke="#f4efe2" stroke-width="2" opacity=".7"/>
+            <line x1="92" y1="128" x2="92" y2="132" stroke="#f4efe2" stroke-width="2"/>
+            <line x1="130" y1="128" x2="130" y2="132" stroke="#f4efe2" stroke-width="2"/>
+          </g>
+
+          <!-- 绳子 -->
+          <line x1="176" y1="118" x2="252" y2="112" stroke="#dfecea" stroke-width="1.8"/>
+
+          <!-- 拉雪橇的小人（后仰用力） -->
+          <g transform="translate(262,104)" style="--d:0s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+          <g transform="translate(298,104)" style="--d:.18s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+          <g transform="translate(334,104)" style="--d:.36s">
+            <g class="sway">
+              <circle cx="0" cy="0" r="6" class="person"/>
+              <line x1="0" y1="7" x2="5" y2="27" class="person"/>
+              <line x1="3" y1="12" x2="-12" y2="16" class="person arm-pull"/>
+              <line x1="4" y1="13" x2="14" y2="10" class="person arm-pull-back"/>
+              <line x1="5" y1="27" x2="-5" y2="41" class="person leg-a"/>
+              <line x1="5" y1="27" x2="15" y2="40" class="person leg-b"/>
+            </g>
+          </g>
+
+          <!-- 省力箭头（短，流动） -->
+          <g class="arrow-nudge">
+            <line x1="100" y1="46" x2="160" y2="46" class="arrow arrow-flow"/>
+            <polygon points="160,40 172,46 160,52" fill="var(--blue)"/>
+          </g>
+        </g>
+
+        <text x="20" y="168" class="caption">前方更少堆沙</text>
+
+        <!-- 沙粒放大示意：连接成团（水桥流动） -->
+        <ellipse cx="318" cy="196" rx="126" ry="32" class="ellipse-ring"/>
+        <g class="bridge">
+          <line x1="222" y1="198" x2="252" y2="190"/>
+          <line x1="252" y1="190" x2="286" y2="200"/>
+          <line x1="286" y1="200" x2="320" y2="190"/>
+          <line x1="320" y1="190" x2="352" y2="200"/>
+          <line x1="352" y1="200" x2="388" y2="192"/>
+        </g>
+        <g class="grain-wet">
+          <circle cx="222" cy="198" r="8"/><circle cx="252" cy="190" r="7"/>
+          <circle cx="286" cy="200" r="9"/><circle cx="320" cy="190" r="8"/>
+          <circle cx="352" cy="200" r="9"/><circle cx="388" cy="192" r="8"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <div class="source">依据：阿姆斯特丹大学，2014 · 效果取决于沙与含水量；箭头不是实测比例</div>
+  <div class="quote">水把沙粒连接起来，减少雪橇前方堆起的沙。</div>
+
+</div>
+
+</div>
+<button class="motion-toggle" id="motionBtn" type="button">暂停动画</button>
+<script>
+  const btn = document.getElementById('motionBtn');
+  btn.addEventListener('click', function(){
+    const paused = document.body.classList.toggle('paused');
+    btn.textContent = paused ? '播放动画' : '暂停动画';
+  });
+</script>
+</body>
+</html>

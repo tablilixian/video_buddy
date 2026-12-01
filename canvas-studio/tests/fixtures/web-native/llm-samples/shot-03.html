@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>大气分子与光的散射</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #03100f;
+  }
+  body {
+    font-family: "Noto Sans SC", sans-serif;
+    color: #edfdfa;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background:
+      radial-gradient(960px 720px at 12% 58%, rgba(34, 137, 122, 0.20), transparent 68%),
+      radial-gradient(980px 720px at 88% 18%, rgba(29, 112, 139, 0.17), transparent 70%),
+      radial-gradient(800px 600px at 50% 104%, rgba(20, 90, 78, 0.14), transparent 72%),
+      linear-gradient(145deg, #061b19 0%, #041311 49%, #030d0d 100%);
+  }
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(105, 218, 204, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(105, 218, 204, 0.035) 1px, transparent 1px);
+    background-size: 126px 126px;
+    -webkit-mask-image: radial-gradient(ellipse at 52% 52%, #000 0%, transparent 78%);
+    mask-image: radial-gradient(ellipse at 52% 52%, #000 0%, transparent 78%);
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 48%, transparent 48%, rgba(1, 7, 7, 0.62) 100%);
+    pointer-events: none;
+  }
+  .glow-ambient {
+    position: absolute;
+    left: 40px;
+    top: 355px;
+    width: 660px;
+    height: 520px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(255, 201, 106, 0.09), transparent 69%);
+    filter: blur(28px);
+    opacity: 0;
+    animation: fadeIn 2s ease 0.3s both;
+  }
+  .head {
+    position: absolute;
+    left: 120px;
+    top: 84px;
+    width: 1300px;
+    z-index: 6;
+  }
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 19px;
+    color: #8ebdb6;
+    font-size: 21px;
+    letter-spacing: 0.23em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 0.15s both;
+  }
+  .kicker .line {
+    width: 54px;
+    height: 1px;
+    background: linear-gradient(90deg, #62e0d4, rgba(98, 224, 212, 0.08));
+  }
+  h1 {
+    margin: 24px 0 0;
+    color: #f2fffc;
+    font-size: 69px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    line-height: 1.18;
+    opacity: 0;
+    animation: riseIn 0.95s cubic-bezier(0.2, 0.75, 0.25, 1) 0.32s both;
+  }
+  h1 .accent {
+    color: #6fe9dc;
+    text-shadow: 0 0 38px rgba(70, 221, 204, 0.28);
+  }
+  .lede {
+    margin: 17px 0 0 3px;
+    color: #8fb5af;
+    font-size: 25px;
+    font-weight: 300;
+    letter-spacing: 0.075em;
+    opacity: 0;
+    animation: riseIn 0.9s cubic-bezier(0.2, 0.75, 0.25, 1) 0.55s both;
+  }
+  .corner-tag {
+    position: absolute;
+    right: 122px;
+    top: 113px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #6f9d96;
+    font-size: 17px;
+    letter-spacing: 0.18em;
+    opacity: 0;
+    animation: fadeIn 0.9s ease 0.75s both;
+    z-index: 6;
+  }
+  .corner-tag .tick {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #6fe9dc;
+    box-shadow: 0 0 11px rgba(111, 233, 220, 0.8);
+  }
+
+  .scene {
+    position: absolute;
+    left: 100px;
+    top: 292px;
+    width: 1720px;
+    height: 610px;
+    z-index: 3;
+  }
+  .sun-wrap {
+    position: absolute;
+    left: 72px;
+    top: 204px;
+    width: 216px;
+    height: 216px;
+    opacity: 0;
+    animation: sunIn 1.1s cubic-bezier(0.2, 0.75, 0.25, 1) 0.22s both;
+  }
+  .sun-glow {
+    position: absolute;
+    left: -120px;
+    top: -120px;
+    width: 456px;
+    height: 456px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 208, 114, 0.28), rgba(248, 168, 63, 0.08) 42%, transparent 69%);
+    filter: blur(18px);
+    animation: breathe 6.5s ease-in-out 1.4s infinite;
+  }
+  .sun-rays {
+    position: absolute;
+    left: -18px;
+    top: -18px;
+    width: 252px;
+    height: 252px;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from 0deg, rgba(255, 221, 143, 0.24) 0deg 1deg, transparent 1deg 14deg);
+    -webkit-mask-image: radial-gradient(circle, transparent 0 54%, #000 62%, #000 78%, transparent 84%);
+    mask-image: radial-gradient(circle, transparent 0 54%, #000 62%, #000 78%, transparent 84%);
+    animation: rotate 54s linear infinite;
+  }
+  .sun-disc {
+    position: absolute;
+    left: 48px;
+    top: 48px;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #fffdf0 0%, #ffe6a8 38%, #ffc15d 72%, #e38d32 100%);
+    box-shadow:
+      0 0 36px rgba(255, 207, 111, 0.82),
+      0 0 100px rgba(255, 174, 75, 0.35),
+      inset -8px -10px 22px rgba(180, 96, 23, 0.24);
+  }
+  .sun-label {
+    position: absolute;
+    left: 70px;
+    top: 388px;
+    color: #c4aa7c;
+    font-size: 18px;
+    letter-spacing: 0.16em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 1.3s both;
+  }
+
+  .beam {
+    position: absolute;
+    left: 248px;
+    top: 275px;
+    width: 596px;
+    height: 68px;
+    background: linear-gradient(90deg, rgba(255, 205, 112, 0.02), rgba(255, 213, 130, 0.18) 45%, rgba(255, 232, 176, 0.22));
+    clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 62%);
+    transform-origin: left center;
+    opacity: 0;
+    animation: beamIn 1.15s cubic-bezier(0.2, 0.75, 0.25, 1) 0.45s both;
+  }
+  .beam::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 47%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(255, 233, 178, 0.9) 32%, #fff3cf 70%, rgba(255, 239, 190, 0.1));
+    filter: blur(0.4px);
+    box-shadow: 0 0 18px rgba(255, 215, 132, 0.7);
+  }
+  .beam::after {
+    content: "";
+    position: absolute;
+    left: 4%;
+    top: 37%;
+    width: 78%;
+    height: 28%;
+    background: linear-gradient(90deg, transparent, rgba(255, 246, 216, 0.18), transparent);
+    filter: blur(8px);
+    animation: beamShift 4.6s ease-in-out 2s infinite;
+  }
+  .beam-label {
+    position: absolute;
+    left: 393px;
+    top: 236px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #aa9676;
+    font-size: 17px;
+    letter-spacing: 0.14em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 1.35s both;
+  }
+  .beam-label::after {
+    content: "";
+    width: 36px;
+    height: 1px;
+    background: rgba(255, 212, 132, 0.42);
+  }
+
+  .scatter {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ray-faint {
+    fill: none;
+    stroke: #60ddd2;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    opacity: 0;
+    animation: fadeIn 1.2s ease 1.1s both;
+  }
+  .ray-pulse {
+    fill: none;
+    stroke: #7bf4e7;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-dasharray: 0.09 0.91;
+    stroke-dashoffset: 0;
+    filter: drop-shadow(0 0 5px rgba(91, 239, 224, 0.75));
+    animation: travel 4.4s linear var(--d) infinite;
+  }
+
+  .molecule {
+    position: absolute;
+    width: 56px;
+    height: 56px;
+    transform: translate(-50%, -50%);
+    animation: molFloat 7s ease-in-out var(--fd) infinite;
+    z-index: 4;
+  }
+  .m-inner {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transform: scale(0.3);
+    animation: molIn 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) var(--in) both;
+  }
+  .m-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 54px;
+    height: 18px;
+    border: 1px solid rgba(116, 239, 226, 0.22);
+    border-radius: 50%;
+    transform: translate(-50%, -50%) rotate(-28deg);
+  }
+  .m-dot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(16px * var(--s));
+    height: calc(16px * var(--s));
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #e6fffb, #85eade 38%, #238e84 100%);
+    box-shadow: 0 0 12px rgba(103, 234, 220, 0.46);
+    transform: translate(-50%, -50%);
+  }
+
+  .focus-mol {
+    position: absolute;
+    left: 48%;
+    top: 50%;
+    width: 150px;
+    height: 150px;
+    transform: translate(-50%, -50%);
+    z-index: 7;
+    opacity: 0;
+    animation: focusIn 0.95s cubic-bezier(0.2, 0.75, 0.25, 1) 0.95s both;
+  }
+  .focus-mol .halo {
+    position: absolute;
+    inset: -86px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(92, 235, 219, 0.13), transparent 68%);
+    filter: blur(8px);
+  }
+  .focus-mol .bond {
+    position: absolute;
+    left: 36px;
+    right: 36px;
+    top: 50%;
+    height: 17px;
+    border-radius: 9px;
+    background: linear-gradient(90deg, rgba(120, 238, 226, 0.35), rgba(198, 255, 248, 0.62), rgba(120, 238, 226, 0.35));
+    box-shadow: 0 0 18px rgba(87, 227, 213, 0.3);
+    transform: translateY(-50%);
+  }
+  .focus-mol .atom {
+    position: absolute;
+    top: 50%;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 34% 28%, #f0fffd, #9af2e7 26%, #36b6a9 67%, #16746c 100%);
+    box-shadow:
+      0 0 24px rgba(111, 239, 225, 0.42),
+      inset -7px -8px 16px rgba(8, 74, 69, 0.45);
+    transform: translateY(-50%);
+  }
+  .focus-mol .atom.left { left: 18px; }
+  .focus-mol .atom.right { right: 18px; }
+  .focus-mol .orbit {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 150px;
+    height: 62px;
+    border: 1px solid rgba(138, 252, 239, 0.22);
+    border-radius: 50%;
+    transform: translate(-50%, -50%) rotate(36deg);
+  }
+
+  .arrow-wrap {
+    position: absolute;
+    left: calc(48% - 178px);
+    top: calc(50% - 178px);
+    width: 356px;
+    height: 356px;
+    z-index: 6;
+    opacity: 0;
+    animation: arrowIn 0.9s ease 1.55s both;
+  }
+  .arrow-rot {
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 50%;
+    animation: rotate 23s linear 2.4s infinite;
+  }
+  .arrow-path {
+    fill: none;
+    stroke: rgba(119, 244, 231, 0.56);
+    stroke-width: 2;
+    stroke-dasharray: 5 9;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 6px rgba(92, 234, 219, 0.45));
+  }
+  .arrow-head {
+    fill: #7af0e3;
+    filter: drop-shadow(0 0 7px rgba(92, 234, 219, 0.75));
+  }
+  .arrow-note {
+    position: absolute;
+    left: calc(48% + 190px);
+    top: calc(50% - 194px);
+    color: #6fa69e;
+    font-size: 16px;
+    letter-spacing: 0.16em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 2.15s both;
+  }
+  .mol-note {
+    position: absolute;
+    left: calc(48% + 94px);
+    top: calc(50% + 94px);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #93bbb4;
+    font-size: 17px;
+    letter-spacing: 0.14em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 2.0s both;
+    z-index: 8;
+  }
+  .mol-note::before {
+    content: "";
+    width: 25px;
+    height: 1px;
+    background: rgba(121, 223, 211, 0.38);
+  }
+  .scatter-note {
+    position: absolute;
+    left: 1318px;
+    top: 163px;
+    color: #77a69f;
+    font-size: 16px;
+    letter-spacing: 0.15em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 2.25s both;
+  }
+
+  .bottom {
+    position: absolute;
+    left: 120px;
+    bottom: 58px;
+    display: flex;
+    align-items: center;
+    gap: 38px;
+    z-index: 8;
+    opacity: 0;
+    animation: fadeIn 0.9s ease 1.9s both;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: #91b5af;
+    font-size: 18px;
+    letter-spacing: 0.1em;
+  }
+  .chip .mark {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ffd077;
+    box-shadow: 0 0 12px rgba(255, 208, 119, 0.65);
+  }
+  .chip.cyan .mark {
+    background: #6fe7da;
+    box-shadow: 0 0 12px rgba(111, 231, 218, 0.65);
+  }
+  .bottom .separator {
+    width: 1px;
+    height: 18px;
+    background: rgba(116, 196, 185, 0.22);
+  }
+  .bottom-text {
+    color: #617f7b;
+    font-size: 18px;
+    letter-spacing: 0.1em;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes riseIn {
+    from { opacity: 0; transform: translateY(26px); filter: blur(4px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+  @keyframes sunIn {
+    from { opacity: 0; transform: scale(0.82); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.65; transform: scale(0.97); }
+    50% { opacity: 1; transform: scale(1.04); }
+  }
+  @keyframes rotate {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes beamIn {
+    from { opacity: 0; transform: scaleX(0.05); }
+    to { opacity: 1; transform: scaleX(1); }
+  }
+  @keyframes beamShift {
+    0%, 100% { opacity: 0.25; transform: translateX(-16px); }
+    50% { opacity: 0.65; transform: translateX(34px); }
+  }
+  @keyframes travel {
+    from { stroke-dashoffset: 0; opacity: 0; }
+    8% { opacity: 0.9; }
+    88% { opacity: 0.9; }
+    to { stroke-dashoffset: -1; opacity: 0; }
+  }
+  @keyframes molIn {
+    from { opacity: 0; transform: scale(0.3); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes molFloat {
+    0%, 100% { transform: translate(-50%, -50%) translate3d(0, 0, 0); }
+    50% { transform: translate(-50%, -50%) translate3d(4px, -11px, 0); }
+  }
+  @keyframes focusIn {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+  @keyframes arrowIn {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: scale(1); }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <div class="glow-ambient"></div>
+
+  <header class="head">
+    <div class="kicker"><span class="line"></span><span>碰撞 · 大气层</span></div>
+    <h1>阳光撞上分子，<span class="accent">向各处散开</span></h1>
+    <p class="lede">大气分子悬浮在空中，阳光穿过时被它们改变方向。</p>
+  </header>
+  <div class="corner-tag"><span class="tick"></span><span>空气不是空的</span></div>
+
+  <div class="scene">
+    <div class="sun-wrap">
+      <div class="sun-glow"></div>
+      <div class="sun-rays"></div>
+      <div class="sun-disc"></div>
+    </div>
+    <div class="sun-label">阳光</div>
+
+    <div class="beam"></div>
+    <div class="beam-label">入射光</div>
+
+    <svg class="scatter" viewBox="0 0 1720 610" aria-hidden="true">
+      <g>
+        <path class="ray-faint" d="M 826 305 L 330 76"></path>
+        <path class="ray-faint" d="M 826 305 L 522 24"></path>
+        <path class="ray-faint" d="M 826 305 L 1030 34"></path>
+        <path class="ray-faint" d="M 826 305 L 1384 88"></path>
+        <path class="ray-faint" d="M 826 305 L 1608 246"></path>
+        <path class="ray-faint" d="M 826 305 L 1540 498"></path>
+        <path class="ray-faint" d="M 826 305 L 1194 582"></path>
+        <path class="ray-faint" d="M 826 305 L 912 594"></path>
+        <path class="ray-faint" d="M 826 305 L 574 570"></path>
+        <path class="ray-faint" d="M 826 305 L 296 472"></path>
+        <path class="ray-faint" d="M 826 305 L 126 306"></path>
+      </g>
+      <g>
+        <path class="ray-pulse" style="--d:0s" pathLength="1" d="M 826 305 L 330 76"></path>
+        <path class="ray-pulse" style="--d:-0.55s" pathLength="1" d="M 826 305 L 522 24"></path>
+        <path class="ray-pulse" style="--d:-1.1s" pathLength="1" d="M 826 305 L 1030 34"></path>
+        <path class="ray-pulse" style="--d:-1.65s" pathLength="1" d="M 826 305 L 1384 88"></path>
+        <path class="ray-pulse" style="--d:-2.2s" pathLength="1" d="M 826 305 L 1608 246"></path>
+        <path class="ray-pulse" style="--d:-0.85s" pathLength="1" d="M 826 305 L 1540 498"></path>
+        <path class="ray-pulse" style="--d:-1.4s" pathLength="1" d="M 826 305 L 1194 582"></path>
+        <path class="ray-pulse" style="--d:-1.95s" pathLength="1" d="M 826 305 L 912 594"></path>
+        <path class="ray-pulse" style="--d:-2.5s" pathLength="1" d="M 826 305 L 574 570"></path>
+        <path class="ray-pulse" style="--d:-0.3s" pathLength="1" d="M 826 305 L 296 472"></path>
+        <path class="ray-pulse" style="--d:-3s" pathLength="1" d="M 826 305 L 126 306"></path>
+      </g>
+    </svg>
+
+    <span class="molecule" style="left:26%; top:20%; --s:0.8; --in:0.80s; --fd:0.2s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:36%; top:77%; --s:0.65; --in:0.92s; --fd:1.4s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:61%; top:15%; --s:1.05; --in:1.04s; --fd:0.8s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:73%; top:73%; --s:0.9; --in:1.16s; --fd:2.0s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:84%; top:27%; --s:0.7; --in:1.28s; --fd:1.1s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:91%; top:59%; --s:1.1; --in:1.40s; --fd:2.5s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:16%; top:45%; --s:0.75; --in:1.52s; --fd:0.5s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:43%; top:35%; --s:0.6; --in:1.64s; --fd:1.8s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:55%; top:84%; --s:0.85; --in:1.76s; --fd:2.8s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:66%; top:43%; --s:0.6; --in:1.88s; --fd:0.9s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:78%; top:88%; --s:0.7; --in:2.00s; --fd:3.2s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+    <span class="molecule" style="left:31%; top:56%; --s:0.9; --in:2.12s; --fd:1.2s">
+      <span class="m-inner"><span class="m-ring"></span><span class="m-dot"></span></span>
+    </span>
+
+    <div class="focus-mol">
+      <div class="halo"></div>
+      <div class="bond"></div>
+      <div class="atom left"></div>
+      <div class="atom right"></div>
+      <div class="orbit"></div>
+    </div>
+
+    <div class="arrow-wrap">
+      <svg class="arrow-rot" viewBox="0 0 356 356" aria-hidden="true">
+        <circle class="arrow-path" cx="178" cy="178" r="148"></circle>
+        <polygon class="arrow-head" points="178,12 165,34 191,34"></polygon>
+        <circle cx="178" cy="178" r="132" fill="none" stroke="rgba(111,231,218,.10)" stroke-width="1"></circle>
+      </svg>
+    </div>
+    <div class="arrow-note">散射方向</div>
+    <div class="mol-note">大气分子</div>
+    <div class="scatter-note">散射光</div>
+  </div>
+
+  <div class="bottom">
+    <div class="chip"><span class="mark"></span><span>入射阳光</span></div>
+    <div class="chip cyan"><span class="mark"></span><span>向各方向散射</span></div>
+    <div class="separator"></div>
+    <div class="bottom-text">分子很小，却改变了光的去向</div>
+  </div>
+</main>
+</body>
+</html>

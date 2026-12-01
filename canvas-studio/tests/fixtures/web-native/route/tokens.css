@@ -1,0 +1,30 @@
+/* S1 放行路由连通性 fixture 的手写 token 表（CV-500 / T-03）。
+   与 T-38 的生成器产物同形，但这里手写，用来解耦「验路由」与「验生成器」。 */
+@font-face {
+  font-family: 'Noto Sans SC';
+  src: url('./fonts/noto-sans-sc-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --wn-color-bg: #0b1220;
+  --wn-color-bg-layer: #111827;
+  --wn-color-fg: #e6edf3;
+  --wn-color-accent: #22d3ee;
+  --wn-color-accent-2: #a78bfa;
+  --wn-color-muted: #8b9bb0;
+  --wn-font-display: 'Noto Sans SC', sans-serif;
+  --wn-font-body: 'Noto Sans SC', sans-serif;
+  --wn-radius: 16px;
+  --wn-space-1: 8px;
+  --wn-space-2: 12px;
+  --wn-space-3: 16px;
+  --wn-space-4: 24px;
+  --wn-space-5: 32px;
+  --wn-space-6: 48px;
+  --wn-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --wn-ease: cubic-bezier(0.33, 0, 0.67, 1);
+  --wn-motion-unit: 400ms;
+}

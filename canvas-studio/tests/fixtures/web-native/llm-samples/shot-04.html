@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>波长与散射强度</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #030b14;
+  }
+  body {
+    font-family: "Noto Sans SC", sans-serif;
+    color: #eef8ff;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background:
+      radial-gradient(900px 680px at 91% 56%, rgba(35, 112, 203, 0.16), transparent 70%),
+      radial-gradient(780px 620px at 8% 13%, rgba(31, 121, 160, 0.14), transparent 71%),
+      linear-gradient(145deg, #071524 0%, #04101c 50%, #030b14 100%);
+  }
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(124, 199, 238, 0.032) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124, 199, 238, 0.032) 1px, transparent 1px);
+    background-size: 120px 120px;
+    -webkit-mask-image: radial-gradient(ellipse at 44% 55%, #000 0%, transparent 77%);
+    mask-image: radial-gradient(ellipse at 44% 55%, #000 0%, transparent 77%);
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 48%, transparent 48%, rgba(1, 6, 12, 0.6) 100%);
+    pointer-events: none;
+  }
+
+  .head {
+    position: absolute;
+    left: 120px;
+    top: 84px;
+    width: 1450px;
+    z-index: 6;
+  }
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 19px;
+    color: #8faec5;
+    font-size: 21px;
+    letter-spacing: 0.23em;
+    opacity: 0;
+    animation: fadeIn 0.8s ease 0.15s both;
+  }
+  .kicker .line {
+    width: 54px;
+    height: 1px;
+    background: linear-gradient(90deg, #66d3ff, rgba(102, 211, 255, 0.08));
+  }
+  h1 {
+    margin: 24px 0 0;
+    color: #f4fbff;
+    font-size: 77px;
+    font-weight: 800;
+    letter-spacing: 0.015em;
+    line-height: 1.13;
+    opacity: 0;
+    animation: riseIn 0.95s cubic-bezier(0.2, 0.75, 0.25, 1) 0.32s both;
+  }
+  h1 .accent {
+    color: #61d6ff;
+    text-shadow: 0 0 40px rgba(75, 197, 255, 0.28);
+  }
+  .lede {
+    margin: 16px 0 0 3px;
+    color: #8ba7bb;
+    font-size: 24px;
+    font-weight: 300;
+    letter-spacing: 0.08em;
+    opacity: 0;
+    animation: riseIn 0.9s cubic-bezier(0.2, 0.75, 0.25, 1) 0.55s both;
+  }
+  .corner-tag {
+    position: absolute;
+    right: 120px;
+    top: 112px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #708fa5;
+    font-size: 17px;
+    letter-spacing: 0.16em;
+    opacity: 0;
+    animation: fadeIn 0.9s ease 0.72s both;
+    z-index: 6;
+  }
+  .corner-tag .tick {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #66d6ff;
+    box-shadow: 0 0 10px rgba(102, 214, 255, 0.8);
+  }
+
+  .chart-card {
+    position: absolute;
+    left: 120px;
+    top: 300px;
+    width: 1130px;
+    height: 650px;
+    padding: 36px 50px 30px;
+    border: 1px solid rgba(121, 198, 235, 0.15);
+    border-radius: 9px;
+    background:
+      linear-gradient(180deg, rgba(18, 45, 67, 0.48), rgba(7, 21, 35, 0.58));
+    box-shadow:
+      inset 0 1px 0 rgba(194, 240, 255, 0.05),
+      0 28px 80px rgba(0, 0, 0, 0.23);
+    backdrop-filter: blur(8px);
+    z-index: 4;
+    opacity: 0;
+    animation: panelIn 1s cubic-bezier(0.2, 0.75, 0.25, 1) 0.46s both;
+  }
+  .chart-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    height: 54px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid rgba(123, 194, 229, 0.11);
+  }
+  .chart-title {
+    color: #d8edfa;
+    font-size: 23px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+  }
+  .chart-meta {
+    color: #64849b;
+    font-size: 16px;
+    letter-spacing: 0.1em;
+  }
+  .plot {
+    position: relative;
+    margin-top: 20px;
+    height: 500px;
+  }
+  .grid {
+    position: absolute;
+    left: 96px;
+    right: 16px;
+    top: 24px;
+    height: 356px;
+  }
+  .grid-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: rgba(126, 197, 230, 0.085);
+  }
+  .grid-line.top { top: 0; background: rgba(140, 217, 251, 0.14); }
+  .grid-line.mid-high { top: 25%; }
+  .grid-line.mid { top: 50%; }
+  .grid-line.mid-low { top: 75%; }
+  .grid-line.bottom { top: 100%; background: rgba(135, 209, 243, 0.20); }
+  .y-scale {
+    position: absolute;
+    left: 0;
+    top: 22px;
+    height: 360px;
+    width: 62px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    color: #5e8097;
+    font-size: 15px;
+    letter-spacing: 0.12em;
+  }
+  .y-scale .cap {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .y-scale .cap::after {
+    content: "";
+    width: 10px;
+    height: 1px;
+    background: rgba(122, 190, 224, 0.38);
+  }
+  .y-title {
+    position: absolute;
+    left: 0;
+    top: -3px;
+    color: #7395ab;
+    font-size: 15px;
+    letter-spacing: 0.14em;
+  }
+
+  .bars {
+    position: absolute;
+    left: 124px;
+    right: 20px;
+    top: 24px;
+    height: 356px;
+    display: flex;
+    justify-content: space-around;
+    align-items: flex-end;
+  }
+  .bar-col {
+    position: relative;
+    width: 174px;
+    height: 100%;
+  }
+  .bar {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: var(--h);
+    border-radius: 10px 10px 2px 2px;
+    background: var(--fill);
+    box-shadow: 0 0 32px var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    transform-origin: bottom center;
+    animation: barGrow 1.05s cubic-bezier(0.18, 0.8, 0.22, 1) var(--delay) both;
+  }
+  .bar::before {
+    content: "";
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 5px;
+    height: 2px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.72);
+    filter: blur(0.3px);
+  }
+  .bar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 46%;
+    border-radius: 10px 0 0 2px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.11), transparent);
+  }
+  .value {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--h) + 14px);
+    text-align: center;
+    color: var(--vc);
+    font-size: 37px;
+    font-weight: 300;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    opacity: 0;
+    animation: valueIn 0.65s ease var(--vdelay) both;
+  }
+  .value small {
+    margin-left: 3px;
+    color: #7999ad;
+    font-size: 17px;
+    letter-spacing: 0;
+  }
+  .bar-meta {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 23px);
+    text-align: center;
+    opacity: 0;
+    animation: metaIn 0.65s ease var(--mdelay) both;
+  }
+  .bar-meta .row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+  }
+  .bar-meta .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--vc);
+    box-shadow: 0 0 10px var(--glow);
+  }
+  .bar-meta .name {
+    color: #dceef9;
+    font-size: 25px;
+    letter-spacing: 0.14em;
+  }
+  .bar-meta .range {
+    margin-top: 5px;
+    color: #64849a;
+    font-size: 15px;
+    letter-spacing: 0.12em;
+  }
+  .plot-foot {
+    position: absolute;
+    left: 96px;
+    bottom: 0;
+    color: #58788e;
+    font-size: 15px;
+    letter-spacing: 0.09em;
+  }
+
+  .insight {
+    position: absolute;
+    left: 1300px;
+    top: 300px;
+    width: 500px;
+    height: 650px;
+    padding: 22px 0 8px 56px;
+    border-left: 1px solid rgba(120, 195, 230, 0.13);
+    display: flex;
+    flex-direction: column;
+    z-index: 4;
+    opacity: 0;
+    animation: insightIn 1s cubic-bezier(0.2, 0.75, 0.25, 1) 0.68s both;
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    color: #7f9fb4;
+    font-size: 18px;
+    letter-spacing: 0.2em;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 28px;
+    height: 1px;
+    background: rgba(98, 212, 255, 0.6);
+  }
+  .big-blue {
+    position: relative;
+    margin-top: 22px;
+    width: max-content;
+    font-size: 190px;
+    font-weight: 700;
+    line-height: 0.94;
+    letter-spacing: 0.02em;
+    background: linear-gradient(170deg, #dffaff 0%, #7fe2ff 36%, #319bf0 76%, #2262c6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: #6ad9ff;
+    -webkit-text-fill-color: transparent;
+    opacity: 0;
+    animation: charIn 0.95s cubic-bezier(0.2, 0.75, 0.25, 1) 0.98s both;
+  }
+  .big-blue::after {
+    content: "";
+    position: absolute;
+    left: 14px;
+    bottom: 6px;
+    width: 186px;
+    height: 28px;
+    background: rgba(62, 176, 255, 0.32);
+    filter: blur(22px);
+    z-index: -1;
+  }
+  .big-caption {
+    margin-top: 15px;
+    color: #a8c8db;
+    font-size: 25px;
+    font-weight: 300;
+    letter-spacing: 0.18em;
+    opacity: 0;
+    animation: riseIn 0.8s ease 1.3s both;
+  }
+  .insight p {
+    margin: 26px 0 0;
+    color: #809fb4;
+    font-size: 21px;
+    font-weight: 300;
+    line-height: 1.9;
+    letter-spacing: 0.055em;
+    opacity: 0;
+    animation: riseIn 0.9s ease 1.5s both;
+  }
+  .scale-block {
+    margin-top: auto;
+    opacity: 0;
+    animation: riseIn 0.9s ease 1.7s both;
+  }
+  .scale-labels {
+    display: flex;
+    justify-content: space-between;
+    color: #66879c;
+    font-size: 15px;
+    letter-spacing: 0.12em;
+  }
+  .spectrum-scale {
+    position: relative;
+    margin-top: 12px;
+    height: 6px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #ff7468 0%, #ffb75e 21%, #ffe071 38%, #65dea4 57%, #54cfff 73%, #6e7dff 88%, #b47dff 100%);
+    box-shadow: 0 0 20px rgba(77, 183, 255, 0.15);
+  }
+  .scale-arrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    color: #71a8c7;
+    font-size: 15px;
+    letter-spacing: 0.13em;
+  }
+  .scale-arrow .line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(113, 168, 199, 0.1), rgba(113, 168, 199, 0.55));
+    position: relative;
+  }
+  .scale-arrow .line::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: -3px;
+    width: 7px;
+    height: 7px;
+    border-top: 1px solid rgba(113, 168, 199, 0.65);
+    border-right: 1px solid rgba(113, 168, 199, 0.65);
+    transform: rotate(45deg);
+  }
+
+  .footer-note {
+    position: absolute;
+    left: 120px;
+    top: 991px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: #617f93;
+    font-size: 18px;
+    letter-spacing: 0.11em;
+    opacity: 0;
+    animation: fadeIn 0.9s ease 2.1s both;
+    z-index: 5;
+  }
+  .footer-note .rule {
+    width: 44px;
+    height: 1px;
+    background: rgba(120, 197, 232, 0.35);
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes riseIn {
+    from { opacity: 0; transform: translateY(24px); filter: blur(4px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(26px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes insightIn {
+    from { opacity: 0; transform: translateX(24px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes barGrow {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+  }
+  @keyframes valueIn {
+    from { opacity: 0; transform: translateY(9px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes metaIn {
+    from { opacity: 0; transform: translateY(9px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes charIn {
+    from { opacity: 0; transform: translateY(18px) scale(0.94); filter: blur(5px); }
+    to { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <header class="head">
+    <div class="kicker"><span class="line"></span><span>规律 · 瑞利散射</span></div>
+    <h1>波长越短，<span class="accent">散射越强</span></h1>
+    <p class="lede">短波长的光，更容易被空气分子散向天空。</p>
+  </header>
+  <div class="corner-tag"><span class="tick"></span><span>对照 · 红绿蓝</span></div>
+
+  <section class="chart-card">
+    <div class="chart-head">
+      <div class="chart-title">相对散射强度</div>
+      <div class="chart-meta">同一入射条件</div>
+    </div>
+
+    <div class="plot">
+      <div class="y-title">散射强度</div>
+      <div class="y-scale"><span class="cap">强</span><span class="cap">弱</span></div>
+      <div class="grid">
+        <div class="grid-line top"></div>
+        <div class="grid-line mid-high"></div>
+        <div class="grid-line mid"></div>
+        <div class="grid-line mid-low"></div>
+        <div class="grid-line bottom"></div>
+      </div>
+
+      <div class="bars">
+        <div class="bar-col" style="--h:32%; --vc:#ff9677; --glow:rgba(255,117,93,.28); --delay:0.96s; --vdelay:1.44s; --mdelay:1.30s">
+          <div class="bar" style="--fill:linear-gradient(180deg,#ff9b7c 0%,#e56851 52%,#b73d38 100%)"></div>
+          <div class="value"><span data-bind="scatter_red_pct">___</span><small>%</small></div>
+          <div class="bar-meta">
+            <div class="row"><span class="dot"></span><span class="name">红</span></div>
+            <div class="range">长波长</div>
+          </div>
+        </div>
+
+        <div class="bar-col" style="--h:58%; --vc:#70e4b0; --glow:rgba(74,219,161,.26); --delay:1.10s; --vdelay:1.58s; --mdelay:1.44s">
+          <div class="bar" style="--fill:linear-gradient(180deg,#7ceab8 0%,#3ac28b 52%,#128369 100%)"></div>
+          <div class="value"><span data-bind="scatter_green_pct">___</span><small>%</small></div>
+          <div class="bar-meta">
+            <div class="row"><span class="dot"></span><span class="name">绿</span></div>
+            <div class="range">中波长</div>
+          </div>
+        </div>
+
+        <div class="bar-col" style="--h:100%; --vc:#72dcff; --glow:rgba(73,182,255,.34); --delay:1.24s; --vdelay:1.72s; --mdelay:1.58s">
+          <div class="bar" style="--fill:linear-gradient(180deg,#8ce7ff 0%,#3fadf4 50%,#2566d8 100%)"></div>
+          <div class="value"><span data-bind="scatter_blue_pct">___</span><small>%</small></div>
+          <div class="bar-meta">
+            <div class="row"><span class="dot"></span><span class="name">蓝</span></div>
+            <div class="range">短波长</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="plot-foot">相对数值，只表达强弱关系</div>
+    </div>
+  </section>
+
+  <aside class="insight">
+    <div class="eyebrow">瑞利散射</div>
+    <div class="big-blue">蓝</div>
+    <div class="big-caption">散射最强</div>
+    <p>波长越短，空气分子对光的散射越显著。蓝光因此被送到天空的每一个方向。</p>
+    <div class="scale-block">
+      <div class="scale-labels"><span>长波长</span><span>短波长</span></div>
+      <div class="spectrum-scale"></div>
+      <div class="scale-arrow"><span>散射增强</span><span class="line"></span></div>
+    </div>
+  </aside>
+
+  <div class="footer-note"><span class="rule"></span><span>散射强度随波长减小而迅速增强</span></div>
+</main>
+</body>
+</html>

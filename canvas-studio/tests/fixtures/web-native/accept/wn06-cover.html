@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <title>accept · WN-06 正样本（finite 覆盖 80% + infinite 已声明 data-loop）</title>
+<link rel="stylesheet" href="./tokens.css">
 <style>
   /* 两个正例都在这一个文件里：
      ① finite 入场动画 1.05s + 主推进 3.6s@1.2s 结束 = 4.8s / 6s = 80%（≥60%）；
      ② infinite 慢速环境循环 12s（> 镜时长本身也没问题，只在 data-loop 缺失时告警）。
      这正是真实 LLM 样本的形态：入场动完就定格，背景环境慢慢动。 */
-  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0b1220; color: #e6edf3; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--wn-color-bg); color: var(--wn-color-fg); font-family: 'Noto Sans SC', sans-serif; }
   .title { animation: riseIn 900ms ease 150ms both; }
   .bar { animation: grow 3600ms cubic-bezier(.33,1,.68,1) 1200ms forwards; }
   .glow { animation: breathe 12s ease-in-out 1s infinite; }

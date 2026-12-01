@@ -10,6 +10,7 @@
 // 运行：corepack yarn workspace canvas-studio build && corepack yarn workspace canvas-studio test:smoke
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadHtmlDocument } from '../lib/web-native/document.js'
@@ -433,4 +434,69 @@ test('WN-08 比较器：同帧连截必须逐字节全等；往返允许 ≤0.01
   const aa = new Uint8Array(same)
   for (let i = 0; i < 5; i += 1) aa[4 * i] = 9
   assert.equal(roundTripAcceptable(compareFrames(frame, aa)), false, '5/10000 = 0.05% 已超 0.01% 阈值')
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// T-08 · 反向变异测试集的「闸」：每条规则都要有应拒样本，accept 样本 0 误报
+// ═══════════════════════════════════════════════════════════════════════════
+// 这一组不是「再测一遍规则」，而是把**测试集自身的完备性**钉住：少了哪条规则的
+// 应拒样本、哪个 accept 文件被误报，都会在这里红 —— 否则规则改坏了却没人发现，
+// 而「通过率」看起来依然是绿的。
+const REJECT_CASES = [
+  ['WN-01', 'wn01-external.html'],
+  ['WN-02', 'wn02-random.html'],
+  ['WN-03', 'wn03-system-font.html'],
+  ['WN-03', 'wn03-uncovered.html'],
+  ['WN-04', 'wn04-missing.html'],
+  ['WN-05', 'wn05-canvas.html'],
+  ['WN-06', 'wn06-short.html'],
+  ['WN-06', 'wn06-unknown-name.html'],
+  ['WN-07', 'wn07-residue.html'],
+  ['WN-07', 'wn07-empty-bind.html'],
+  ['WN-09', 'wn09-audio.html'],
+]
+
+test('T-08 覆盖闸：9 条规则里 7 条静态规则都有仓库内应拒样本，且真的判红', async () => {
+  const { PREFLIGHT_RULES } = await import('../lib/web-native/preflight.js')
+  const covered = new Set(REJECT_CASES.map(([id]) => id))
+
+  for (const rule of PREFLIGHT_RULES) {
+    if (rule.runtime === true) continue
+    assert.ok(covered.has(rule.id), `${rule.id} 没有任何应拒样本 —— 改坏了也没人会红`)
+  }
+
+  for (const [id, file] of REJECT_CASES) {
+    assert.ok(existsSync(reject(file)), `应拒样本不在仓库内：reject/${file}`)
+    const doc = await loadHtmlDocument(reject(file))
+    const result = runPreflight(doc, { only: [id], shotSeconds: 5, canvas: CANVAS })
+    const entry = resultOf(result, id)
+    assert.equal(entry.ok, false, `${file} 本该被 ${id} 判红，实际通过：${entry.detail ?? ''}`)
+    assert.ok(
+      result.errors.length + result.warnings.length > 0,
+      `${id} 判红却没进 errors/warnings（回执会看不到）`,
+    )
+  }
+})
+
+test('T-08 覆盖闸：WN-08 是 runtime 规则，必须带 runtimeNote（skipped 不许等于「通过」）', async () => {
+  const { PREFLIGHT_RULES } = await import('../lib/web-native/preflight.js')
+  const runtime = PREFLIGHT_RULES.filter((rule) => rule.runtime === true).map((rule) => rule.id)
+  assert.deepEqual(runtime, ['WN-08'], '目前只有 seek 幂等是运行时规则；多出来的必须有人给 runtimeNote')
+  const wn08 = PREFLIGHT_RULES.find((rule) => rule.id === 'WN-08')
+  assert.ok((wn08?.runtimeNote ?? '').length > 10, 'WN-08 缺 runtimeNote：回执里 skipped 会被读成通过')
+})
+
+test('T-08 accept 0 误报：accept/ 下每个文件全规则跑都不得有 error', async () => {
+  const dir = join(FIXTURES, 'accept')
+  const files = readdirSync(dir).filter((name) => name.endsWith('.html')).sort()
+  assert.ok(files.length >= 4, `accept 样本太少（${String(files.length)} 个），误报覆盖率不够`)
+  const offenders = []
+  for (const name of files) {
+    const result = await preflightFile(join(dir, name), { canvas: CANVAS })
+    for (const entry of result.results) {
+      if (entry.skipped || entry.ok || entry.severity !== 'error') continue
+      offenders.push(`${name} → ${entry.id}: ${entry.detail ?? ''}`)
+    }
+  }
+  assert.deepEqual(offenders, [], 'accept 样本被误报（规则的假阳性会让创作者绕过规则）')
 })

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>accept · 合规镜页（WN 全规则应全过）</title>
+<link rel="stylesheet" href="./tokens.css">
+<style>
+  /* 合规形态：画幅声明用 data-canvas；动画全部走 CSS animation；无外链；无音轨；
+     数字与文案全部 data-bind 占位（WN-07）；动画首轮覆盖镜时长（WN-06）。 */
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: var(--wn-color-bg);
+    color: var(--wn-color-fg);
+    font-family: 'Noto Sans SC', sans-serif;
+  }
+  .title {
+    position: absolute;
+    left: 160px;
+    top: 300px;
+    font-size: 96px;
+    font-weight: 700;
+    color: var(--wn-color-accent);
+    animation: rise 900ms var(--wn-ease) both;
+  }
+  .subtitle {
+    position: absolute;
+    left: 160px;
+    top: 460px;
+    font-size: 40px;
+    color: var(--wn-color-muted);
+    animation: fade 1200ms var(--wn-ease) 300ms both;
+  }
+  .bar {
+    position: absolute;
+    left: 160px;
+    bottom: 220px;
+    height: 18px;
+    width: 0;
+    background: var(--wn-color-accent-2);
+    animation: grow 2400ms var(--wn-ease) 400ms forwards;
+  }
+  @keyframes rise {
+    from { transform: translateY(48px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes grow {
+    from { width: 0; }
+    to { width: 1200px; }
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6">
+  <div class="title" data-bind="title">标题占位</div>
+  <div class="subtitle" data-bind="subtitle">副标题占位</div>
+  <div class="bar"></div>
+  <img src="./pic.png" alt="" style="position:absolute;right:160px;top:200px;width:120px;height:120px">
+</body>
+</html>

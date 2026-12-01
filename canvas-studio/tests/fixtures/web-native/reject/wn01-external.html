@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-01 外链（CDN 字体 + 远程图片）</title>
+<link rel="stylesheet" href="https://cdn.example.com/reset.css">
+<style>
+  /* 沙箱 opaque origin 下外链必挂；这条样本同时覆盖 <link>、url() 与 <img> 三种写法。 */
+  @font-face { font-family: 'Noto Sans SC'; src: url('https://cdn.example.com/noto.woff2') format('woff2'); }
+  body { margin: 0; background: url(https://cdn.example.com/bg.png); }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <img src="https://cdn.example.com/hero.png" alt="">
+</body>
+</html>

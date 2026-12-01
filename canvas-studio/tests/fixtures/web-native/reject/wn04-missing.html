@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-04 本地资产缺失</title>
+<style>
+  /* 三条都指向不存在的文件（相对路径），覆盖 <img> / <link> / url() 三路。 */
+  .bg { background: url('./assets/bg-missing.png'); }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<link rel="stylesheet" href="./styles/does-not-exist.css">
+</head>
+<body data-canvas="1920x1080">
+  <div class="bg" style="width:1920px;height:1080px"></div>
+  <img src="./assets/hero-missing.png" alt="">
+</body>
+</html>

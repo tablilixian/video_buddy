@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-09 页面自带音轨</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <audio src="./bgm.mp3" autoplay loop></audio>
+  <script>
+    // 即便没有 <audio>，脚本发声同样进不了成片（走真实墙钟，与帧号不同步）。
+    const ctx = new AudioContext();
+    void ctx;
+  </script>
+</body>
+</html>

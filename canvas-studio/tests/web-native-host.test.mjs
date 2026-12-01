@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const LIB = resolve(HERE, '../lib/web-native')
+
+const { planWindow, degradeTo1x, judgeGeometry, settleGeometry, isEvenSize, frameBudgetVerdict, TARGET_SCALE, FRAME_BUDGET_MS } =
+  await import(join(LIB, 'render-host.js'))
+const { shellPageHtml, shellBridgeScript } = await import(join(LIB, 'shell-page.js'))
+
+/** 1920×1080 画幅、2x 屏的成功 probe。 */
+const probe2x = { innerWidth: 1920, innerHeight: 1080, dpr: 2, captureWidth: 3840, captureHeight: 2160 }
+/** 1x 屏上 supersize 成立（窗口 3840 DIP + zoom2 ⇒ 视口仍是 1920、capture 3840）。 */
+const probe1xOk = { innerWidth: 1920, innerHeight: 1080, dpr: 1, captureWidth: 3840, captureHeight: 2160 }
+/** 1x 屏上隐藏窗口被系统钳住：窗口只拿到 1440 DIP，zoom2 ⇒ 视口 720，capture 1440。 */
+const probe1xClamped = { innerWidth: 720, innerHeight: 405, dpr: 1, captureWidth: 1440, captureHeight: 810 }
+/** 降级后 1x 正常：窗口 = 画幅、capture = 画幅。 */
+const probe1xDegraded = { innerWidth: 1920, innerHeight: 1080, dpr: 1, captureWidth: 1920, captureHeight: 1080 }
+
+const CANVAS = { width: 1920, height: 1080 }
+
+test('T-13 计划：2x 屏不 supersize（窗口 = 画幅、zoom 1、期望 2×画幅）', () => {
+  const plan = planWindow(CANVAS, 2)
+  assert.equal(TARGET_SCALE, 2)
+  assert.equal(plan.tier, 'A-4k')
+  assert.equal(plan.windowWidth, 1920)
+  assert.equal(plan.windowHeight, 1080)
+  assert.equal(plan.zoomFactor, 1)
+  assert.equal(plan.expectedWidth, 3840)
+  assert.equal(plan.expectedHeight, 2160)
+  assert.equal(plan.supersized, false)
+  assert.equal(plan.degraded, undefined, '未降级不许带 degraded 标记')
+})
+
+test('T-13 计划：1x 屏走 supersize（窗口 2×画幅、zoom 2、期望仍是 2×画幅）', () => {
+  const plan = planWindow(CANVAS, 1)
+  assert.equal(plan.tier, 'A-4k')
+  assert.equal(plan.windowWidth, 3840, '1x 屏只能靠「大于屏幕的窗口」追 2x')
+  assert.equal(plan.windowHeight, 2160)
+  assert.equal(plan.zoomFactor, 2, 'zoom 2 把 CSS 视口除回画幅（innerWidth 才等于 1920）')
+  assert.equal(plan.expectedWidth, 3840)
+  assert.equal(plan.supersized, true)
+  assert.equal(plan.degraded, undefined, '还没试过，不能先标降级')
+})
+
+test('T-13 判据①：2x 屏首帧全对 ⇒ ok，且回报的是 A 档 2x', () => {
+  const plan = planWindow(CANVAS, 2)
+  const verdict = judgeGeometry(probe2x, plan)
+  assert.equal(verdict.kind, 'ok', verdict.detail)
+  assert.match(verdict.detail, /A 档 2x 直出/u)
+  assert.match(verdict.detail, /3840×2160/u)
+})
+
+test('T-13 判据②：1x 屏 supersize 成立 ⇒ 同 2x 断言全过', () => {
+  const plan = planWindow(CANVAS, 1)
+  const verdict = judgeGeometry(probe1xOk, plan)
+  assert.equal(verdict.kind, 'ok', verdict.detail)
+  assert.match(verdict.detail, /A 档 2x/u)
+})
+
+test('T-13 判据②分支：1x 屏隐藏窗口被钳 ⇒ retry-1x，降级后 ok 且带 degraded', () => {
+  const plan = planWindow(CANVAS, 1)
+  const first = judgeGeometry(probe1xClamped, plan)
+  assert.equal(first.kind, 'retry-1x', '被钳是环境限制，不是代码错，要能降级')
+
+  // 降级会重建窗口，量出来的是**另一份** probe —— 用同一份判两次等于假装重建没发生。
+  const settled = settleGeometry(plan, probe1xClamped, probe1xDegraded)
+  assert.equal(settled.retried, true)
+  assert.equal(settled.plan.tier, 'C-1080p')
+  assert.equal(settled.plan.degraded, '1x')
+  assert.match(String(settled.plan.degradeReason), /CSS 视口/u, '降级原因要写清楚被钳在哪')
+  assert.equal(settled.verdict.kind, 'ok', settled.verdict.detail)
+  assert.match(settled.verdict.detail, /降级/u)
+  assert.match(settled.verdict.detail, /degraded:'1x'/u, '回执必须显式带标记，供交付卡透出')
+})
+
+test('T-13 判据③：静默 1x 算失败 —— 非 supersize 计划拿到 1x 截图必须红', () => {
+  // 2x 屏计划（窗口 = 画幅）却只截到 1920×1080：屏幕 DPR 报错了，或有人偷偷把 zoom 改成 0.5。
+  const plan = planWindow(CANVAS, 2)
+  const verdict = judgeGeometry(probe1xDegraded, plan)
+  assert.equal(verdict.kind, 'fail', '静默降级是失败，不能当成「差不多」')
+  assert.match(verdict.detail, /静默 1x 不接受/u)
+})
+
+test('T-13 判据④：CSS 视口不等于画幅 ⇒ 2x 屏直接 fail（画面已被裁/缩）', () => {
+  const plan = planWindow(CANVAS, 2)
+  const verdict = judgeGeometry({ ...probe2x, innerWidth: 1904 }, plan)
+  assert.equal(verdict.kind, 'fail')
+  assert.match(verdict.detail, /CSS 视口 1904×1080 不等于画幅/u)
+  assert.match(verdict.detail, /zoomFactor=1/u, '要带出当时的 zoom，否则查不出是继承值还是没设')
+})
+
+test('T-13 判据⑤：奇数画幅任何机器都 fail（h264 双偶数），不许用降级掩盖', () => {
+  const odd = { width: 1080, height: 1919 }
+  assert.equal(isEvenSize(odd), false)
+  const plan = planWindow(odd, 2)
+  const verdict = judgeGeometry({ ...probe2x, innerWidth: 1080, innerHeight: 1919 }, plan)
+  assert.equal(verdict.kind, 'fail')
+  assert.match(verdict.detail, /奇数边长/u)
+  assert.match(verdict.detail, /yuv420p/u)
+})
+
+test('T-13 判据⑥：降级后仍不匹配 ⇒ fail（不是所有不匹配都该降级）', () => {
+  const plan = planWindow(CANVAS, 1)
+  // iframe 有 2px border 导致的偏移：降级也救不了。
+  const settled = settleGeometry(plan, probe1xClamped, { ...probe1xDegraded, innerWidth: 1916 })
+  assert.equal(settled.verdict.kind, 'fail')
+  assert.match(settled.verdict.detail, /降级到 1x 后仍不匹配/u)
+  assert.match(settled.verdict.detail, /CSS 视口/u)
+})
+
+test('T-13 判据⑦：源码里不出现 enableDeviceEmulation（H3 明令不得用于改尺寸）', () => {
+  // 闸的是**用法**，不是「提不得」：本模块注释里必须能写清「为什么不用它」。
+  // 只剥注释不剥字符串 —— 真出现在字符串里同样是用法（动态调用）。
+  const stripComments = (code) => code
+    .replace(/\/\*[\s\S]*?\*\//gu, ' ')
+    .replace(/(^|[^:])\/\/[^\n]*/gu, '$1 ')
+  for (const rel of ['render-host.ts', 'shell-page.ts']) {
+    const source = stripComments(readFileSync(join(LIB, '..', '..', 'src', 'web-native', rel), 'utf8'))
+    assert.doesNotMatch(source, /enableDeviceEmulation/u, `${rel} 出现了 enableDeviceEmulation 用法`)
+    assert.doesNotMatch(source, /setDeviceScaleFactor/u, `${rel} 试图改 DPR 影响截图尺寸`)
+  }
+})
+
+test('T-13 shell 页：iframe 是 allow-scripts 且不含 allow-same-origin（H2）', () => {
+  const html = shellPageHtml({
+    shotUrl: '/canvas-studio/web-native/p1/s1/index.html',
+    shotId: 's1',
+    canvas: CANVAS,
+  })
+  assert.match(html, /<iframe id="shot" sandbox="allow-scripts" src="\/canvas-studio\/web-native\/p1\/s1\/index\.html"><\/iframe>/u)
+  assert.doesNotMatch(html, /allow-same-origin/u, '给了 allow-same-origin 就等于把同源写接口递给 LLM 的 JS')
+  // 显式 px 而不是 100vw：H3 判据是 innerWidth 严格等于画幅。
+  assert.match(html, /width: 1920px; height: 1080px;/u)
+  assert.doesNotMatch(html, /100vw/u)
+})
+
+test('T-13 shell 页：URL 里的引号/尖括号被转义（不让 mirror 页面拆标签）', () => {
+  const html = shellPageHtml({
+    shotUrl: '/x/"><script>alert(1)</script>',
+    shotId: 's1',
+    canvas: CANVAS,
+  })
+  assert.doesNotMatch(html, /"><script>/u)
+  assert.match(html, /&quot;&gt;&lt;script&gt;/u)
+})
+
+test('T-13 shell 桥接：脚本可求值，且 seek 只用 postMessage 转发（不读 iframe DOM）', () => {
+  const script = shellBridgeScript('shot-07')
+  // 模板串纪律：生成的脚本本身不能再套模板串（会提前展开）。
+  assert.doesNotMatch(script, /\$\{/u)
+  const fn = new Function(script)
+  assert.equal(typeof fn, 'function', '必须能被浏览器直接求值')
+
+  assert.match(script, /contentWindow\.postMessage/u, '跨 origin 只有 postMessage 一条路')
+  assert.match(script, /shotId: SHOT_ID/u, 'ack 要靠 shotId 认来源（opaque origin 下 event.origin 恒为 null）')
+  assert.match(script, /setInterval\(function \(\)/u, '等 ack 要在页内轮询（D-14）')
+  assert.doesNotMatch(script, /contentDocument|contentWindow\.document/u, '父页读子帧 DOM 在 H2 下不可能，也不该试')
+})
+
+test('T-13 shell 桥接：geometry 回报的是 innerWidth 与 DPR（首帧断言的原始数据）', () => {
+  const script = shellBridgeScript('s1')
+  assert.match(script, /innerWidth: window\.innerWidth/u)
+  assert.match(script, /dpr: window\.devicePixelRatio/u)
+  assert.match(script, /getBoundingClientRect/u, 'iframe 实际盒宽要和视口宽分开报，才能定位是谁错了')
+})
+
+test('T-13 预算口径：120ms/帧是告警线（900 帧 = 108s），超了要指 T-29/T-30', () => {
+  assert.equal(FRAME_BUDGET_MS, 120)
+  const inBudget = frameBudgetVerdict(900, 93)
+  assert.match(inBudget, /83\.7s/u)
+  assert.match(inBudget, /预算 120ms\/帧内/u)
+
+  const over = frameBudgetVerdict(900, 300)
+  assert.match(over, /270\.0s/u)
+  assert.match(over, /T-29\/T-30/u, '超预算要指向并行方案，不是干等')
+})
+
+test('T-13 degradeTo1x 不改画幅，只改窗口与期望尺寸（降级≠改片子尺寸）', () => {
+  const plan = planWindow(CANVAS, 1)
+  const degraded = degradeTo1x(plan, '测试原因')
+  assert.deepEqual(degraded.canvas, CANVAS, '画幅是分镜契约，降级不许动它')
+  assert.equal(degraded.windowWidth, 1920)
+  assert.equal(degraded.zoomFactor, 1)
+  assert.equal(degraded.expectedWidth, 1920)
+  assert.equal(degraded.degradeReason, '测试原因')
+})

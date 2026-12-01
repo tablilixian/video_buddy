@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-07 应拒样本（{{token}} 模板残留）</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="4">
+  <!-- 混用了模板串：本路线只认 data-bind，这段永远不会被注入 -->
+  <h1>{{ title }}</h1>
+  <p data-bind="kpi_value">___</p>
+</body>
+</html>

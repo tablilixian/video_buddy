@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>accept · WN-07 正样本（data-bind + 下划线占位）</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0b1220; color: #e6edf3; }
+  .kpi { animation: fadeIn 800ms ease both; }
+  @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="4">
+  <!-- 创作规范里的标准写法：数字与文案全部 data-bind，占位写 ___（会被识别成「待注入」） -->
+  <div class="kpi" data-bind="kpi_value">___</div>
+  <div data-bind="kpi_label">___</div>
+  <div data-bind="conclusion">这段是真实文案，不需要注入</div>
+</body>
+</html>

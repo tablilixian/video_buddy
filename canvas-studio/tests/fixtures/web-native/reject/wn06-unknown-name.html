@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-06 应拒样本（animation 名字写错，@keyframes 不存在）</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  /* 名字笔误：@keyframes 叫 fadeIn，这里引用 fadein ⇒ 浏览器静默不播，画面一动不动。 */
+  .x { animation: fadein 2s ease both; }
+  @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="4">
+  <div class="x">字</div>
+</body>
+</html>

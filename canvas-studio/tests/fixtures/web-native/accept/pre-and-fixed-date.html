@@ -9,10 +9,12 @@
 </style>
 </head>
 <body data-canvas="1920x1080" data-shot-seconds="6">
-  <!-- 内容不是代码：这里展示的是「反面写法」，规则不能判红（HF 源码注释记录过这次真实误报）。 -->
+  <!-- 内容不是代码：这里展示的是「反面写法」，规则不能判红（HF 源码注释记录过这次真实误报）。
+       同理，讲解绑定的页面会在 <pre> 里展示 {{token}} 这个反面写法 —— WN-07 必须遮掉它。 -->
   <pre>反面写法：setTimeout(() =&gt; el.classList.add('in'), 300)
 反面写法：const t = Date.now()
-反面写法：Math.random()</pre>
+反面写法：Math.random()
+反面写法：&lt;h1&gt;{{ title }}&lt;/h1&gt;（本路线不认模板串）</pre>
   <div id="stamp"></div>
   <script>
     // 字符串里写着代码名 —— 这是文案，不是调用。

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-06 应拒样本（finite 只覆盖 45%）</title>
+<style>
+  /* 5s 镜里动画 2.25s 就结束 ⇒ 末段 3.75s 完全静止。照 §14.4 的 shot-01 复刻。 */
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  .beam { animation: beamIn 2100ms ease 150ms both; }
+  @keyframes beamIn { from { opacity: 0 } to { opacity: 1 } }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="5">
+  <div class="beam">光束</div>
+</body>
+</html>

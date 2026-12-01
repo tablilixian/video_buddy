@@ -18,6 +18,9 @@ import { WN_01_RULE, WN_04_RULE } from './rules/media.js'
 import { WN_02_RULE } from './rules/nondeterministic.js'
 import { WN_03_RULE } from './rules/font.js'
 import { WN_05_RULE } from './rules/canvas.js'
+import { WN_06_RULE } from './rules/timing.js'
+import { WN_07_RULE } from './rules/bindings.js'
+import { WN_08_RULE } from './rules/idempotent.js'
 import { WN_09_RULE } from './rules/audio.js'
 
 export type PreflightSeverity = 'error' | 'warning'
@@ -37,6 +40,8 @@ export interface CanvasBox {
 
 export interface RuleContext {
   readonly doc: HtmlDocument
+  /** `data.json` 的内容（可选）。给了 WN-07 才做键名对账；没给只判残留。 */
+  readonly bindings: Readonly<Record<string, unknown>> | undefined
   /** 分镜先定的镜时长（秒）。缺失 = 调用方没给且页面没声明。 */
   readonly shotSeconds: number | undefined
   /** 目标画幅（分镜 spec 的画幅，不是页面自称的画幅）。 */
@@ -50,6 +55,8 @@ export interface PreflightRule {
   readonly severity: PreflightSeverity
   /** `true` = 只有真起窗口才能判，静态跑时标 skipped。 */
   readonly runtime?: boolean
+  /** 跳过的规则在回执里留一句「为什么判不了、去哪判」，避免 skipped 被读成「通过」。 */
+  readonly runtimeNote?: string
   run(context: RuleContext): RuleOutcome
 }
 
@@ -76,6 +83,8 @@ export interface PreflightOptions {
   readonly shotSeconds?: number
   readonly canvas?: CanvasBox
   readonly fps?: number
+  /** `data.json` 内容；给了 WN-07 才能做键名对账（少键 = 渲染时留占位）。 */
+  readonly bindings?: Readonly<Record<string, unknown>>
   /** 只跑这些规则（T-07 用样本判单条规则时必需）。 */
   readonly only?: readonly string[]
   /** 跳过这些规则。 */
@@ -92,6 +101,9 @@ export const PREFLIGHT_RULES: readonly PreflightRule[] = [
   WN_03_RULE,
   WN_04_RULE,
   WN_05_RULE,
+  WN_06_RULE,
+  WN_07_RULE,
+  WN_08_RULE,
   WN_09_RULE,
 ]
 
@@ -112,6 +124,7 @@ function selected(rules: readonly PreflightRule[], options: PreflightOptions): P
 export function runPreflight(doc: HtmlDocument, options: PreflightOptions = {}): PreflightResult {
   const context: RuleContext = {
     doc,
+    bindings: options.bindings,
     shotSeconds: options.shotSeconds ?? doc.declaredShotSeconds,
     canvas: options.canvas ?? doc.declaredCanvas ?? DEFAULT_CANVAS,
     fps: options.fps ?? DEFAULT_FPS,
@@ -119,7 +132,14 @@ export function runPreflight(doc: HtmlDocument, options: PreflightOptions = {}):
   const results: RuleResult[] = []
   for (const rule of selected(PREFLIGHT_RULES, options)) {
     if (rule.runtime === true) {
-      results.push({ id: rule.id, label: rule.label, severity: rule.severity, ok: true, skipped: true })
+      results.push({
+        id: rule.id,
+        label: rule.label,
+        severity: rule.severity,
+        ok: true,
+        skipped: true,
+        ...(rule.runtimeNote === undefined ? {} : { detail: rule.runtimeNote }),
+      })
       continue
     }
     let outcome: RuleOutcome

@@ -256,3 +256,181 @@ test('WN-03 运行时探测：脚本可求值、覆盖每个族、判据含 chec
   assert.equal(failed.ok, false)
   assert.match(failed.detail, /ACAO/, '失败文案要指向 S1 路由 / ACAO 这个真实原因')
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// T-07 · WN-06 时长覆盖 / WN-07 变量绑定 / WN-08 seek 幂等
+// ═══════════════════════════════════════════════════════════════════════════
+const SAMPLES = join(FIXTURES, 'llm-samples')
+const sample = (name) => join(SAMPLES, name)
+
+test('WN-06 应拒：finite 动画只覆盖 45% 镜时长（shot-01 的同款形态）', async () => {
+  const r = await runOnly(reject('wn06-short.html'), ['WN-06'], { shotSeconds: 5 })
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, false)
+  assert.equal(wn06.severity, 'error')
+  assert.match(wn06.detail, /2\.25s/, '要报出动画实际结束时间')
+  assert.match(wn06.detail, /45%/, '要报出覆盖率')
+  assert.match(wn06.detail, /末段无内容变化/, '文案要说明后果')
+})
+
+test('WN-06 应拒：animation 引用了不存在的 @keyframes（名字笔误 ⇒ 画面一动不动）', async () => {
+  const r = await runOnly(reject('wn06-unknown-name.html'), ['WN-06'], { shotSeconds: 4 })
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, false)
+  assert.match(wn06.detail, /未定义的 @keyframes/u)
+  assert.match(wn06.detail, /fadein/, '要点名写错的那个名字')
+  assert.match(wn06.detail, /fadeIn/, '要给出已声明的名字供对照')
+})
+
+test('WN-06 应拒：没有镜时长就判不了 —— 不许写一条永远绿的「通过」', async () => {
+  const r = await runOnly(reject('wn06-short.html'), ['WN-06'], { shotSeconds: 0 })
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, false)
+  assert.match(wn06.detail, /未提供镜时长/u)
+})
+
+test('WN-06 不该误报：finite 覆盖 80% + infinite 已声明 data-loop 全过', async () => {
+  const r = await runOnly(accept('wn06-cover.html'), ['WN-06'])
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, true, `合规页被判红：${wn06.detail}`)
+  assert.match(wn06.detail, /80%/, '覆盖率要算对：max(1.05s, 4.8s) / 6s')
+  assert.match(wn06.detail, /data-loop/u)
+})
+
+test('WN-06 不该误报：无动画的静态镜不判覆盖（整镜一张画面是合法产物）', async () => {
+  const r = await runOnly(accept('pre-and-fixed-date.html'), ['WN-06'])
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, true, `静态镜被判红：${wn06.detail}`)
+  assert.match(wn06.detail, /静态镜/u)
+})
+
+test('WN-06 告警：infinite 未声明 data-loop 只告警，不阻断渲染', async () => {
+  const r = await runOnly(sample('shot-03.html'), ['WN-06'], { shotSeconds: 5 })
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, false, '漏声明要出现在回执里')
+  assert.equal(wn06.severity, 'warning', '但不能阻断渲染（§5.1：疏漏 ≠ 错误）')
+  assert.match(wn06.detail, /data-loop/u)
+  assert.equal(r.ok, true, 'warning 不影响整体 ok')
+  assert.equal(r.errors.length, 0)
+  assert.equal(r.warnings.length, 1)
+})
+
+test('WN-06 不该误报：慢速环境循环（54s infinite）不按「单周期 ≤ 镜时长」判死', async () => {
+  // 文档 §5.1 字面要求「单周期 ≤ 镜时长」，但真实样本 `rotate 54s linear infinite` 是
+  // 慢速环境循环：5s 镜内每帧都在变，正是视频该有的样子。判死会与 §14.4 的 5/6 矛盾
+  // （执行记录 D-10）。这里钉死「不判上限」这个结论，防止有人照字面把它加回来。
+  const r = await runOnly(sample('shot-03.html'), ['WN-06'], { shotSeconds: 5 })
+  assert.doesNotMatch(resultOf(r, 'WN-06').detail, /超过镜时长/u)
+})
+
+test('T-07 判据：6 个 LLM 样本跑出 5/6，唯一失分是 shot-01（覆盖 45%）', async () => {
+  const outcomes = []
+  for (const name of ['shot-01.html', 'shot-02.html', 'shot-03.html', 'shot-04.html', 'shot-05.html', 'shot-06.html']) {
+    const doc = await loadHtmlDocument(sample(name))
+    const result = runPreflight(doc, { only: ['WN-06', 'WN-07', 'WN-08'], shotSeconds: 5, canvas: CANVAS })
+    outcomes.push({ name, ok: result.ok, errors: result.errors })
+  }
+  const passed = outcomes.filter((entry) => entry.ok)
+  assert.equal(passed.length, 5, `通过率应为 5/6，实际 ${String(passed.length)}/6：${JSON.stringify(outcomes.map((o) => [o.name, o.ok]))}`)
+  const failed = outcomes.filter((entry) => !entry.ok)
+  assert.deepEqual(failed.map((entry) => entry.name), ['shot-01.html'], '唯一失分必须是 shot-01')
+  assert.match(failed[0].errors.join(' '), /45%/, '失分原因必须是「只覆盖 45%」，不是别的')
+})
+
+test('WN-07 应拒：{{token}} 模板残留（本路线只认 data-bind）', async () => {
+  const r = await runOnly(reject('wn07-residue.html'), ['WN-07'])
+  const wn07 = resultOf(r, 'WN-07')
+  assert.equal(wn07.ok, false)
+  assert.match(wn07.detail, /\{\{ title \}\}/u, '要点名残留的模板串')
+  assert.match(wn07.detail, /data-bind/u, '要指向正确语法')
+})
+
+test('WN-07 应拒：已标 data-bind 但连占位文本都没有', async () => {
+  const r = await runOnly(reject('wn07-empty-bind.html'), ['WN-07'])
+  const wn07 = resultOf(r, 'WN-07')
+  assert.equal(wn07.ok, false)
+  assert.match(wn07.detail, /没写占位文本/u)
+  assert.match(wn07.detail, /title/, '要点名哪个 token')
+})
+
+test('WN-07 不该误报：___ 下划线占位与真实文案都放行；<pre> 里的 {{}} 是样例', async () => {
+  const r = await runOnly(accept('wn07-bind.html'), ['WN-07'])
+  const wn07 = resultOf(r, 'WN-07')
+  assert.equal(wn07.ok, true, `合规页被判红：${wn07.detail}`)
+  assert.match(wn07.detail, /3 处 data-bind/u)
+  assert.match(wn07.detail, /2 处待注入/u, '___ 要被识别成「待注入」而不是残留')
+
+  // `<pre>` 里展示 {{ token }} 是讲解用的样例，遮罩之后不该判红。
+  const preResult = await runOnly(accept('pre-and-fixed-date.html'), ['WN-07'])
+  assert.equal(resultOf(preResult, 'WN-07').ok, false, '这个页面没有 data-bind，应给出告警')
+  assert.equal(resultOf(preResult, 'WN-07').severity, 'warning', '没有 data-bind 是告警不是错误')
+  assert.doesNotMatch(resultOf(preResult, 'WN-07').detail, /\{\{/, '<pre> 里的模板串不该被算成残留')
+})
+
+test('WN-07 给了 data 才做键名对账：缺键判红、多键告警、齐了对上', async () => {
+  const doc = await loadHtmlDocument(accept('wn07-bind.html'))
+
+  const ok = runPreflight(doc, {
+    only: ['WN-07'],
+    bindings: { kpi_value: 42, kpi_label: '增长率', conclusion: '结论文案' },
+  })
+  assert.equal(resultOf(ok, 'WN-07').ok, true, `键齐了不该判红：${resultOf(ok, 'WN-07').detail}`)
+  assert.match(resultOf(ok, 'WN-07').detail, /一一对上/u)
+
+  const missing = runPreflight(doc, { only: ['WN-07'], bindings: { kpi_value: 42 } })
+  const missingResult = resultOf(missing, 'WN-07')
+  assert.equal(missingResult.ok, false)
+  assert.equal(missingResult.severity, 'error')
+  assert.match(missingResult.detail, /缺 2 个 token/u)
+  assert.match(missingResult.detail, /kpi_label/)
+
+  const unused = runPreflight(doc, {
+    only: ['WN-07'],
+    bindings: { kpi_value: 42, kpi_label: '增长率', conclusion: '结论文案', extra_key: 1 },
+  })
+  const unusedResult = resultOf(unused, 'WN-07')
+  assert.equal(unusedResult.ok, false)
+  assert.equal(unusedResult.severity, 'warning')
+  assert.match(unusedResult.detail, /extra_key/)
+})
+
+test('WN-08 静态标 skipped：不许把「判不了」显示成「通过」', async () => {
+  const r = await runOnly(accept('wn07-bind.html'), ['WN-08'])
+  const wn08 = resultOf(r, 'WN-08')
+  assert.equal(wn08.skipped, true)
+  assert.match(String(wn08.detail), /静态不可判/u, 'skipped 要留一句「去哪判」')
+  assert.match(String(wn08.detail), /0\.01%/u)
+})
+
+test('WN-08 比较器：同帧连截必须逐字节全等；往返允许 ≤0.01% 像素差', async () => {
+  const { compareFrames, roundTripAcceptable, sameFrameStable, ROUNDTRIP_MAX_DIFF_RATIO } =
+    await import('../lib/web-native/rules/idempotent.js')
+  assert.equal(ROUNDTRIP_MAX_DIFF_RATIO, 0.0001)
+
+  const pixels = 100 * 100
+  const frame = new Uint8Array(pixels * 4).fill(7)
+  const same = new Uint8Array(pixels * 4).fill(7)
+  assert.equal(compareFrames(frame, same).identical, true)
+  assert.equal(sameFrameStable(compareFrames(frame, same)), true)
+
+  // 一个像素的一个通道差 1 —— 同帧连截判不等（严格），但往返属于可接受（远小于 0.01% * 10k）。
+  const onePixel = new Uint8Array(same)
+  onePixel[4 * 55] = 8
+  const diff = compareFrames(frame, onePixel)
+  assert.equal(diff.identical, false)
+  assert.equal(diff.diffPixels, 1)
+  assert.equal(diff.maxChannelDelta, 1)
+  assert.equal(sameFrameStable(diff), false)
+  assert.equal(roundTripAcceptable(diff), true)
+
+  // 长度不等 = 换了画幅/换了画面，直接判不等且 100%，不能靠「逐字节比到尾部」蒙过去。
+  const wrongSize = new Uint8Array(pixels * 4 + 4).fill(7)
+  const resized = compareFrames(frame, wrongSize)
+  assert.equal(resized.identical, false)
+  assert.equal(resized.ratio, 1)
+
+  // 抗锯齿量级的差（0.0053%）在往返口径里通过，超过 0.01% 才不接受。
+  const aa = new Uint8Array(same)
+  for (let i = 0; i < 5; i += 1) aa[4 * i] = 9
+  assert.equal(roundTripAcceptable(compareFrames(frame, aa)), false, '5/10000 = 0.05% 已超 0.01% 阈值')
+})

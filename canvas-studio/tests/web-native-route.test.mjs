@@ -292,6 +292,50 @@ test('T-20 shell 路由：给出沙箱 iframe 的宿主页（画幅来自 query�
   assert.match(html, /width: 1920px; height: 1080px/u, 'iframe 尺寸要按 query 的画幅钉死（不依赖 100vw）')
 })
 
+// ── T-28：CSP 下发（镜页显式分项 / shell 页可 'self'）──
+// 这条规则是「看起来无害但其实会白屏」的典型：`default-src 'self'` 在 opaque origin 下
+// 匹配不到任何 URL，字体与图片全 0（§7.3 实测表）。所以判据不止「有 CSP」，
+// 而是「镜页每一项都显式写、且不许出现 default-src 'self'」。
+test('T-28 纯函数：镜页 CSP 显式分项，且绝不出现 default-src \'self\'', async () => {
+  const { shotCsp, shellCsp, usesSelfAsDefault, assertLoopbackOrigin } = await import('../lib/web-native/csp.js')
+  const csp = shotCsp('http://127.0.0.1:43120')
+  assert.equal(usesSelfAsDefault(csp), false, "镜页不许用 default-src 'self'（opaque origin 下匹配不到任何 URL）")
+  for (const directive of [
+    "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'",
+    'font-src http://127.0.0.1:43120', 'img-src http://127.0.0.1:43120 data: blob:',
+    'media-src http://127.0.0.1:43120', "connect-src 'none'", "frame-src 'none'",
+  ]) {
+    assert.ok(csp.includes(directive), `镜页 CSP 缺 ${directive}`)
+  }
+  // shell 页是宿主自己拼的同源页，允许 'self'，但必须能嵌镜页 iframe。
+  const shell = shellCsp('http://127.0.0.1:43120')
+  assert.ok(shell.includes("default-src 'self'"), 'shell 页同源，可用 self')
+  assert.ok(shell.includes('frame-src http://127.0.0.1:43120'), 'shell 页要嵌镜页 iframe')
+  assert.ok(shell.includes("connect-src 'none'"), 'shell 页也不许发请求')
+  // origin 会原样进响应头：非回环形态一律拒，别留头注入的口子。
+  assert.throws(() => assertLoopbackOrigin('http://evil.example.com'), /回环/u)
+  assert.throws(() => shotCsp("http://127.0.0.1:43120; script-src 'unsafe-eval'"), /回环/u)
+})
+
+test('T-28 真路由：镜页 HTML 带 CSP 头、静态资产不带；shell 页 CSP 允许嵌镜页', async () => {
+  const page = await call('/canvas-studio/web-native/p1/s1/index.html')
+  assert.equal(page.status, 200)
+  const csp = page.headers.get('content-security-policy')
+  assert.ok(csp !== null, '镜页 HTML 必须带 CSP（否则 connect-src 那道闸不存在）')
+  assert.doesNotMatch(csp, /default-src\s+'self'/u, "镜页出现 default-src 'self' ⇒ 字体与图片会全 0")
+  assert.match(csp, new RegExp(`font-src http://127\\.0\\.0\\.1:${String(harness.port)}`, 'u'), 'font-src 必须写显式 origin')
+  assert.match(csp, /connect-src 'none'/u, 'connect-src 必须是 none（封相对路径 fetch）')
+
+  const css = await call('/canvas-studio/web-native/p1/s1/tokens.css')
+  assert.equal(css.status, 200)
+  assert.equal(css.headers.get('content-security-policy'), null, 'CSS/PNG 不需要 CSP，别多一层解释成本')
+
+  const shell = await call('/canvas-studio/web-native-shell/p1/s1?w=1920&h=1080')
+  const shellCspHeader = shell.headers.get('content-security-policy')
+  assert.ok(shellCspHeader !== null, 'shell 页也要下 CSP')
+  assert.match(shellCspHeader, /frame-src http:\/\/127\.0\.0\.1:/u, 'shell 页要能嵌镜页 iframe')
+})
+
 test('T-20 shell 路由：画幅缺失/非法 ⇒ 400；穿越与非法段 ⇒ 403', async () => {
   const missing = await call('/canvas-studio/web-native-shell/p1/s1')
   assert.equal(missing.status, 400, '没有画幅就必须拒 —— 猜错画幅会让整片被裁')

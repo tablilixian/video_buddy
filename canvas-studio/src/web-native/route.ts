@@ -23,6 +23,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir, WEB_NATIVE_ID_PATTERN } from './paths.js'
 import { injectSeekRuntime } from './inject-runtime.js'
+import { shellCsp, shotCsp } from './csp.js'
 import { shellPageHtml } from './shell-page.js'
 
 /** 放行路由的前缀（`publish` 侧写文件、`route` 侧读文件共用同一个常量）。 */
@@ -159,10 +160,13 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
     path: ROUTE_WEB_NATIVE,
     handler: async (req, res) => {
       const context = deps.requestContext(req)
-      if (webNativeAuthority({ ...context, expectedPort: context.expectedPort ?? deps.expectedPort() }) === undefined) {
+      const authority = webNativeAuthority({ ...context, expectedPort: context.expectedPort ?? deps.expectedPort() })
+      if (authority === undefined) {
         sendJson(res, 403, { error: 'canvas-studio web-native request authority rejected' })
         return
       }
+      // T-28：镜页 CSP 的 font/img/media 必须写宿主 origin（opaque origin 下 'self' 匹配不到任何 URL）。
+      const origin = authority.origin
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         sendJson(res, 405, { error: 'web-native pages only support GET/HEAD' })
         return
@@ -245,6 +249,10 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
       // 沙箱 iframe 的 origin 是 `null`；`ACAO: null` 比 `*` 严且实测等价生效（§5.5）。
       res.setHeader('access-control-allow-origin', 'null')
       res.setHeader('vary', 'origin')
+      if (type.startsWith('text/html')) {
+        // 只给 HTML 下 CSP：CSS/PNG 不需要，也不该多一层解释成本。
+        res.setHeader('content-security-policy', shotCsp(origin))
+      }
       res.setHeader('content-length', String(data.byteLength))
       res.statusCode = 200
       res.end(req.method === 'HEAD' ? undefined : data)
@@ -255,10 +263,12 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
     path: ROUTE_WEB_NATIVE_SHELL,
     handler: async (req, res) => {
       const context = deps.requestContext(req)
-      if (webNativeAuthority({ ...context, expectedPort: context.expectedPort ?? deps.expectedPort() }) === undefined) {
+      const authority = webNativeAuthority({ ...context, expectedPort: context.expectedPort ?? deps.expectedPort() })
+      if (authority === undefined) {
         sendJson(res, 403, { error: 'canvas-studio web-native shell request rejected' })
         return
       }
+      const shellOrigin = authority.origin
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         sendJson(res, 405, { error: 'web-native shell only supports GET/HEAD' })
         return
@@ -303,6 +313,8 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
       res.setHeader('content-type', 'text/html; charset=utf-8')
       res.setHeader('cache-control', 'no-store')
       res.setHeader('x-content-type-options', 'nosniff')
+      // shell 页是宿主自己拼的同源页（不是用户 HTML），可以用 'self'；frame-src 指宿主自己。
+      res.setHeader('content-security-policy', shellCsp(shellOrigin))
       res.end(req.method === 'HEAD' ? undefined : html)
     },
   })

@@ -79,6 +79,7 @@
 | CV-253 | 已完成·桌面验收通过 | P2 | 镜位框「镜 N」chip 与分镜卡文案贴太近，小缩放下 chip 压进「分镜 N」标题行（CV-252 把 chip 搬到节点之上、屏幕恒定尺寸，但其画布占位随 1/scale 膨胀，框头 `SHOT_BOX_HEAD` 按 100% 写死 ⇒ 缩放越小越压文案） | `src/client/canvas/CanvasSurface.tsx`（去 chip 反缩放 + fontSize 11→14） | ✅ 已落地（初版方案 A 框头加高只折中，桌面验收低缩放仍压字 ⇒ 改根因：chip 跟随画布缩放，画布高度恒 ~25px ≤ 框头 28，任意缩放不压字；镜号由节点头部「分镜 N」兜底）。框头 SHOT_BOX_HEAD 维持 28（静态常量，行距 ARRANGE_GAP_Y=48 留 12px 余量）；grep 无测试 pin 魔数，全量 1052·1047 过（5 条基线红同名）。你桌面验收通过 |
 | CV-083 | 已修复·待验收 | P2 | 视频节点无**时长角标**（竞品对标 DA-14）：竞品节点左下角 `0:16` / `0:56`；我们缩略图零信息。**内联完整控件明确不做**——与 CV-044「原生 controls 被禁」结论冲突（画布节点尺寸小自绘控件拥挤），完整播放仍走 CV-057 浮层；下载角标不做（右键+详情已有下载，避免入口重复） | `CanvasNode.tsx`（时长角标）、`canvas-aspect.ts`（`formatMediaDuration`）、`styles.ts` | ✅ 已落地：loadedmetadata 现算「m:ss」角标左下角显示。**实现决策：不落盘 duration**——重载后重新读 metadata 时长自然恢复，省一条契约字段（与原方案落盘的差异）。+1 单测（8 例） |
 | CV-474 | 待处理 | P2 | ORB1 轨道演示卡接真实素材图后观感降级：素材图被铺进小框再压 scale（core w=h≈11%、satellite scale 0.036–0.072），变成「贴图小方块」绕轨，比纯色圆更差（2026-11-27 CV-473 真机验收 C 组实证）。「缺图时画纯色 circle」目前反而是观感更好的形态 | `src/remotion/recipe-cards-orbit.ts`（image 槽位渲染策略） | 有图时不再压 scale —— 图铺满中心体/绕行体的视觉锚位（或图作背景蚀刻、圆体叠色），让素材增强而不是削弱轨道感；改前先决定 ORB1 素材语义是「主体贴图」还是「场景氛围」 |
+| CV-500 | 进行中 | P1 | HTML 原生渲染路线（web-native）：LLM 写逐镜 HTML/CSS → 内置 Chromium 逐帧渲染 → 托盘 → 混音成片，与 Remotion 路线并存。四条路线中唯一「全量 CSS 表达力 + 活网页预览」的一条 | `src/web-native/**`（新）、`src/host-tools-web-native.ts`（新）、`src/routes.ts`（S1 放行路由）、`src/ffmpeg-run.ts`（`runFfmpegPipe`） | 按需求文档 v6 §15 的 39 条任务推进（M0 取号与路由 → M1 渲染内核 → M2 工具链与托盘 → M3 预览与并行 → M4 质量闸）；判据与实测偏离一律记 `plans/CV-500-执行记录.md` |
 
 ## P2 — 交互补全
 

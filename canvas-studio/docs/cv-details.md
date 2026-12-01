@@ -2972,3 +2972,14 @@
 - **涉及文件**：`src/remotion/content-spec.ts`（新导出 + 互斥 warning）、`src/host-tools-cards.ts`（specPath 读 spec / 并集 / 回执 / 参数描述）、`skills/code-driven-explainer/SKILL.md`、`skills/canvas-studio-creation/references/intent-card.md`、新 `tests/spec-card-lead-mutual.test.mjs`（6 条）、`tests/list-cards-gate.test.mjs`（+1 条）。
 - **验证**：`typecheck`（三份 tsconfig）/ 拆步 build（tsdown + tsc host + tsc client）/ `verify:loader` / 七道生成物漂移闸 / `test:smoke` **4245 · 4245 全绿**（4238 + 本批 7 条）。**反向变异 3/3 全部先变红再还原**：① 阈值 `< 2` → `< 1` ⇒ 4 条红；② 多单元段「取第一个当主角」⇒ 专为它设计的那条红；③ `usedCardsAll` 不并入 spec 已用 ⇒ `list_cards` 兜底用例红。
 - **已知边界（不是缺陷，留档）**：① 配方路径（`planRecipe`）不经过 `validateContentSpec`，所以 `demo-explainer` 在 subject/demo 两段都用 DEM1 **不会**触发告警 —— 配方内建重复是设计意图，正确。② 不加 `lintSuppress` 豁免字段：spec 侧 warning 本来就不阻断（`scaffoldFromSpec` 只把 warnings 抄进回执），加一个只有 spec 存在的豁免字段，收益低于契约复杂度。③ 层 1 是 prompt 文案，无行为断言可写；它的实际效果只能靠真机话术 5 重跑验证（见本批验收清单）。
+
+#### CV-500 · HTML 原生渲染路线（web-native 全链 + A/B 对照，2026-12-01）
+
+- **状态**：进行中（权威见 [STATUS.md](./STATUS.md) §4.1 索引表；本批跨 39 条任务，逐条状态见 [执行记录](./plans/CV-500-执行记录.md) §3）
+- **优先级**：P1
+- **起点**：需求正本 [`plans/HTML原生渲染路线-需求文档-20261201.md`](./plans/HTML原生渲染路线-需求文档-20261201.md)（v6）。路线动机：LLM 最擅长写 HTML/CSS，而项目已随安装包发货 Electron 内置 Chromium + ffmpeg ⇒ 不需要新依赖就能把「逐镜 HTML」渲成视频，且预览与成片共用同一条 seek 路径（「预览即成片」）。
+- **与 Remotion 路线的关系**：**并存不替换**（§2 拍板）。Remotion 强在数据精确图表 + 音频编排 + 契约体检；web-native 强在全量 CSS 表达力 + 复刻已有页面 + 活预览。收敛条件（§2.5）未达成前不设默认偏好，本批不决定任何路线退役。
+- **判据形态**：WN-01…09 预检（任一 error 阻断渲染）+ H1–H6 渲染硬约束 + 「同机同驱动」口径下的 PSNR ≥45dB / SSIM ≥0.999。
+- **涉及文件**：`src/web-native/**`（新模块：preflight / bindings / render-seek / encode / render-host / tokens-* / workspace / metrics / snapshot-review / shard）、`src/host-tools-web-native.ts`（新）、`src/routes.ts`（S1 放行路由 + CSP）、`src/ffmpeg-run.ts`（`runFfmpegPipe`）、`tests/fixtures/web-native/**`（验收素材）。
+- **验收素材**：雪橇页（`tests/fixtures/web-native/sled/`，已改 Noto 版）+ 6 个 LLM 样本（`tests/fixtures/web-native/llm-samples/`）+ S1 连通性手写 fixture（`tests/fixtures/web-native/route/`）。
+- **验证**：待全批收口（全闸六步 + 真机全链路）。

@@ -59,7 +59,7 @@ const SKILLS_DIR = join(ROOT, 'skills')
 // 2026-11-26（REQ-041 F6）：补 host-tools-rerender.ts / host-tools-overrides.ts ——
 // `rerender_segment` / `patch_segment_tracks` 的名字只在这两个文件里（工厂展开注册），
 // 漏列会让 skill 正文里**正确**引用它们被误判成幽灵工具。
-const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'skills/placeholder-tools.ts']
+const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'skills/placeholder-tools.ts']
 
 function collectFiles(dir, out = []) {
   for (const entry of readdirSync(dir)) {
@@ -116,6 +116,9 @@ const EXEMPT = new Map(Object.entries({
     'file_path', 'image_url', 'video_url', 'audio_url', 'reference_video',
     'negative_prompt', 'job_id', 'repainting_start',
     'tts_cpm', 'style_transfer', 'image_generate_withtxt',
+    // 2026-12-01（CV-500 T-25）：web-native 路线的 `data-bind` 绑定 token **示例名**
+    // （`<span data-bind="kpi_value">`）—— 它是 data.json 的键，不是工具。
+    'kpi_value',
     // 2026-11-23：业务 API 生成请求的字段名（`inputs[].asset_id`），skill 用它说明
     // 「句柄是 UUID、与画布节点 id 同形」——不是工具，是协议字段。
     'asset_id',

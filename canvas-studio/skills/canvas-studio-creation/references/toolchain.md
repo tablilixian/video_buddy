@@ -186,3 +186,27 @@ Drama Backend 的**图片 / 音频 / 分析类**端点是**同步阻塞 + 单任
 > **展示侧（CV-458，2026-11-10）**：故事板 §00 之后新增「参考素材」专节，自动渲染 §07 中 `source:"user"` 且未 waived 的条目 —— 图片点开大图、视频 / 音频直接播放、文字展开阅读。你只管按口径 1 登记，展示不需要（也无法）由你控制；`waived` 的不出卡片，空着就显示登记引导。
 >
 > **登记兜底（CV-459，2026-11-10）**：上传附件落盘（开始创作 / 落进画布）的同一拍，**Host 已自动登记进 §07**（`register-user-refs` 路由），且 agent 重传 / 清空 `assets` 段都冲不掉这些条目。所以：**上传类附件不要再重复登记**（写 §07 前先看现值，同 assetFile 的在册即跳过）；你仍要登记的只剩**口述的文字参考**（口径 1 的便签路径）。
+
+## web-native 路线工具（HTML 原生渲染，CV-500）
+
+**两条产出路线，工具名不许混用**：Remotion 路线 = `render_composition`（渲 manifest）；
+web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_timeline` + `web_preview_open`
+（渲一镜 HTML）。路由判据见 `intent-card.md` 的「裁决行（HTML 原生渲染路线）」。
+
+| 工具 | 什么时候用 | 关键参数 | 边界 |
+|---|---|---|---|
+| `web_write_shot_html` | 逐镜 HTML 的**唯一写入通道**：把这一镜的页面落到 `<project>/web-native/<shotId>/`，首次写入自动生成 `tokens.css` 与随包字体 | `shotId`、`html`、`dataJson?`、`shotSeconds?`、`width?`/`height?`（画幅）、`fps?` | **预检不过也照样写入**（改稿是循环），但回执点名哪几条 WN 规则没过、该镜不会被渲染。路径锁死：`shotId` 只许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒 |
+| `web_render_shot` | 单镜出片：预检 → 隐藏 Chromium 逐帧渲染 → 随包 ffmpeg 编码 → 落 `build/web-native/<shotId>.mp4` | `shotId`、`quality?`（`high` 2x 直出 / `standard` 2x crf23 / `draft` 1x 快速草稿）、`shotSeconds?` | **预检有 error 时不启动渲染**（回执会说过不了哪几条）。回执七字段：预检 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注 |
+| `web_render_timeline` | 多镜串成一条片：已有 mp4 复用、缺的当场渲，然后 `-f concat -c copy` **零重编码**拼接 | `shotIds[]`（顺序即播放顺序）、`quality?`、`fps?`、`outputName?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频不在这一步**（mux 阶段加） |
+| `web_preview_open` | 弹层预览某一镜（拖动条 + 播放/暂停），改完 HTML 刷新即生效 | `shotId`、`atFrame?` | 预览与成片吃**同一份下发内容**（seek runtime 由路由注入），所以「预览第 N 帧 = 成片第 N 帧」成立 |
+
+**写 HTML 的四条硬约束**（预检会逐条拦，别等渲染才发现）：
+
+1. **数字/文案一律 `data-bind`**：`<span data-bind="kpi_value">___</span>` + `dataJson` 里的同名键。
+   写死在 HTML 里的数字无法随分镜更新，且 WN-07 会判缺键。`{{token}}` 模板串**永远注入不进去**（直接判红）。
+2. **页面不自带外链、不自带音轨**（WN-01 / WN-09）：字体走 `tokens.css` 的 `@font-face`，
+   颜色走 `--wn-*` 变量；旁白/BGM 一律由后续 mux 加。
+3. **动画只走 CSS `animation`/`@keyframes`**（WN-02）：时间轴必须能被 `getAnimations()` 枚举并 seek，
+   `Math.random()` / `Date.now()` / 网络时序一律禁止（测不到 = 不可复现）。
+4. **画幅与时长声明在 `body` 上**：`data-canvas="1920x1080"`、`data-shot-seconds="6"`。
+   镜时长以分镜为准（决策 I），页面声明是它的落地形态。

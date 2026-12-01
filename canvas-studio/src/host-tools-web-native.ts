@@ -31,6 +31,7 @@ import { renderShot } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
 import { readShot, shotPaths, writeShot } from './web-native/workspace.js'
 import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { recordMetricsEvent } from './web-native/metrics.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -113,6 +114,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (html.trim() === '') throwError('CS-WEB-004', { detail: 'web_write_shot_html 的 html 是空的' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         const canvas = parseCanvas(a.width, a.height)
+        // 首写 vs 改稿：一次通过率的分母只算首写（写十遍才过不等于十镜）。
+        const firstWrite = !existsSync(join(shotPaths(deps.registry.projectsRoot, projectId, shotId).dir, 'index.html'))
         const result = await writeShot({
           projectsRoot: deps.registry.projectsRoot,
           projectId,
@@ -125,6 +128,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             : { shotSeconds: parseShotSeconds(a.shotSeconds, 'shotSeconds') as number }),
           ...(canvas === undefined ? {} : { canvas }),
           ...(a.fps === undefined ? {} : { fps: Number(a.fps) }),
+        })
+        void recordMetricsEvent(deps.registry.projectDir(projectId), {
+          ts: Date.now(), kind: 'write', shotId, ok: result.ok, firstWrite,
+          ...(result.ok ? {} : {
+            failedRules: result.preflight.results
+              .filter((entry) => !entry.skipped && !entry.ok && entry.severity === 'error')
+              .map((entry) => entry.id),
+          }),
         })
         const lines = [
           result.note,
@@ -207,6 +218,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           },
         )
 
+        void recordMetricsEvent(deps.registry.projectDir(projectId), {
+          ts: Date.now(),
+          kind: 'render',
+          shotId,
+          ok: outcome.receipt !== undefined,
+          durationMs: outcome.receipt?.elapsedMs ?? 0,
+          degraded: outcome.receipt?.degraded === true,
+          cancelled: outcome.cancelled,
+        })
         const lines: string[] = []
         if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
         if (!outcome.started) {
@@ -226,6 +246,54 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push('⚠ 该镜没有 data.json：页面里的 `data-bind` 会以占位文本直接入片（若这是有意的静态镜，忽略本行）')
         }
         return { text: lines.join('\n') }
+      },
+    }),
+    defineTool({
+      name: 'web_preview_open',
+      description:
+        '**打开某一镜的弹层预览**（改完 HTML 想先看一眼，不想先渲 2 分钟时用）。'
+        + '返回该镜的预览地址（宿主 shell 页 + 沙箱 iframe），客户端弹层据此加载；`atFrame` 可指定停在第几帧。'
+        + '预览与成片吃**同一份下发内容**（seek runtime 由路由注入）⇒「预览第 N 帧 = 成片第 N 帧」成立。'
+        + '边界：预览不产生 mp4；要成片仍须 `web_render_shot`。',
+      parameters: {
+        shotId: { type: 'string' as const, description: '镜 id（须已由 web_write_shot_html 写过）' },
+        atFrame: { type: 'number' as const, description: '可选：打开后停在第几帧（从 0 开始；缺省第 0 帧）' },
+        width: { type: 'number' as const, description: '可选：画幅宽（缺省用页面 data-canvas）' },
+        height: { type: 'number' as const, description: '可选：画幅高' },
+      },
+      output: {
+        schema: {
+          type: 'object' as const,
+          additionalProperties: false,
+          properties: { text: { type: 'string' as const, description: '预览地址 + 画幅 + 该镜现状（是否过了预检）' } },
+        },
+        render: renderTextResult,
+      },
+      async execute(args, exec) {
+        const a = args as Record<string, unknown>
+        const shotId = typeof a.shotId === 'string' ? a.shotId.trim() : ''
+        if (shotId === '') throwError('CS-WEB-004', { detail: 'web_preview_open 缺 shotId' })
+        const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        // 镜页必须存在：否则弹层只会给用户一个 404 的 iframe（比报错更难查）。
+        const shot = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
+        if (shot === undefined) {
+          throwError('CS-WEB-004', {
+            detail: `该镜还没有 HTML：先调 web_write_shot_html({ shotId: "${shotId}", html, dataJson }) 落盘再预览`,
+          })
+        }
+        const canvas = parseCanvas(a.width, a.height)
+        const atFrame = a.atFrame === undefined ? 0 : Math.max(0, Math.trunc(Number(a.atFrame)))
+        const url = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas ?? { width: 1920, height: 1080 })
+        return {
+          text: [
+            `预览地址：${url}`,
+            `镜：${projectId}/${shotId}　画幅：${canvas === undefined ? '页面 data-canvas 声明' : `${String(canvas.width)}×${String(canvas.height)}`}　停在第 ${String(atFrame)} 帧`,
+            shot.data === undefined
+              ? '⚠ 该镜没有 data.json：`data-bind` 会以占位文本显示（有意的静态镜可忽略）'
+              : `data.json 已就位（${String(Buffer.byteLength(shot.data))}B）—— 预览里的数字就是成片里的数字`,
+            '改完 HTML 重新 `web_write_shot_html` 再刷新预览即可（不用重渲）；确认观感后再 `web_render_shot` 出片。',
+          ].join('\n'),
+        }
       },
     }),
     defineTool({

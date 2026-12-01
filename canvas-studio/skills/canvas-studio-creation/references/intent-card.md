@@ -81,6 +81,20 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 配方 0✅ 才落自由编排 —— 此时「单机制演示」直接选 DEM 卡，**「同屏两种参数对比」直接选 ANA1**
 （别用两张单卡左右拼：拼出来的没有中轴关系式、也没有双强调色的可读性）。
 
+**裁决行（HTML 原生渲染路线，CV-500）**：判「这镜该用 Remotion 还是 web-native」只看**画面是不是
+「网页能直接写出来的排版」**，不看「哪个更高级」：
+
+| 画面特征 | 走哪条 | 理由 |
+|---|---|---|
+| 图表 / 数据卡 / 字卡 / 落版 / UI 动效 / 网页式排版（表格、徽章、进度条、卡片栅格） | **web-native**（`web_write_shot_html` + `web_render_shot`） | 这些本来就用 HTML/CSS 表达最省事；Remotion 里要靠轨与 box 手搓，改一版要重算坐标 |
+| 已有 manifest / 模板 / 配方 / 卡体系（`list_templates` / `list_recipes` / `list_cards` 有 ✅） | **Remotion**（`render_composition`） | 模板档 1✅ 就要用它，不许因为「想试试新路线」绕开机器判定 |
+| 需要转场编排、多轨叠加、音画帧级对齐（`audio.voiceOver[]`） | **Remotion** | web-native 的 v1 只做硬切单镜，转场与帧级旁白落位没有等价能力 |
+| 一镜多语言/多数据版本反复重出 | **web-native** | 改 `dataJson` 重渲即可，HTML 不用动（数据与版式分离是这条路线的主要收益） |
+
+**纪律**：同一支片**不要两条路线混拼**（`web_render_timeline` 只接 web-native 渲出来的 mp4；
+把 Remotion 产物塞进去，帧率与容器参数对不上会直接拒跑）。路线选定后写进意图卡的
+`defaults`（一句话：`route: web-native` 或 `route: remotion` + 依据），后续轮次不再重开讨论。
+
 **信息要留下**：意图卡结论分别落到
 `write_note`（完整假设清单，画布持久可见、`list_references.notes` 可读回）·
 `write_storyboard.creative.brief`（一句话意图，契约是字符串，**不塞对象**）·

@@ -6,13 +6,15 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createReadStream } from 'node:fs'
-import { readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { BlockList, isIP } from 'node:net'
 import { extname, join, sep, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { parseRenderCommitFrame } from './render-protocol.js'
+// CV-500：web-native 的路径规则只有一份实现（写通道与放行路由共用，见模块头注释）。
+import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir } from './web-native/paths.js'
 import type { StudioProject, StudioProjectGroup } from './contracts/project.js'
 import { normalizePlan, normalizeWorkflow, normalizeWorkflowMode, resolveSetModePatch } from './contracts/project.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
@@ -108,6 +110,17 @@ const ROUTE_STORYBOARD = '/canvas-studio/storyboard'
 const ROUTE_STORYBOARD_USER_REFS = '/canvas-studio/storyboard/register-user-refs'
 /** 该 prefix 下的写类动作（POST + 同源校验）；其余路径都是只读。 */
 const STORYBOARD_WRITE_ACTIONS: ReadonlySet<string> = new Set(['archive', 'restore', 'rename', 'land'])
+/**
+ * CV-500（T-02）：web-native 镜页的**渲染专用放行路由**。
+ *
+ * 为什么必须单独一条：镜页跑在 `sandbox="allow-scripts"`（无 `allow-same-origin`）的
+ * iframe 里，opaque origin 下的子资源请求头是 `Origin: null` + `sec-fetch-site: cross-site`，
+ * 被 `studioAuthority()` 的 cross-site 判据直接 403，且字体路由不下发 ACAO ⇒ 字体/图片/
+ * tokens.css 全部静默失败（实测判据见需求文档 §5.5）。本路由是该断言的唯一例外：
+ * 只 GET/HEAD、只读、路径锁死 `<projectsRoot>/<projectId>/web-native/<shotId>/`、
+ * 响应带 `ACAO: null`（比 `*` 更严，实测等价生效）。
+ */
+const ROUTE_WEB_NATIVE = '/canvas-studio/web-native'
 /**
  * P1 登录闭环：Supabase OAuth PKCE 的回调中转面（prefix + 内部分派，同 storyboard
  * 模式 —— WebServer 无 `:id` 参数位）。见 auth-loopback.ts / auth-session.ts。
@@ -453,6 +466,34 @@ const ASSET_CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.log': 'text/plain; charset=utf-8',
 }
 
+/**
+ * CV-500（T-02）：web-native 路由专属的扩展名 → Content-Type 表。
+ *
+ * **刻意不并入 `ASSET_CONTENT_TYPES`**：那张表服务 `/canvas-studio/assets`（用户目录里的
+ * 资产），把 `.html` 加进去等于给既有资产路由开一个「用户目录里的 HTML 变同源页面」的口子。
+ * 本表只服务上面那条锁死目录的放行路由；表外的扩展名一律 403（不下发 octet-stream，
+ * 否则浏览器会按嗅探猜类型，等于绕过这张白名单）。
+ */
+const WEB_NATIVE_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+}
+
 interface StudioRequestContext {
   readonly remoteAddress: string | undefined
   readonly origin: string | undefined
@@ -479,6 +520,38 @@ function studioAuthority(context: StudioRequestContext): URL | undefined {
     || authority.hostname !== '127.0.0.1'
     || context.secFetchSite === 'cross-site'
   ) return undefined
+  return authority
+}
+
+/**
+ * CV-500（T-02）：web-native 放行路由的 authority 判定。
+ *
+ * 与 `studioAuthority()` **四项校验完全相同**（loopback 地址、http 协议、端口、
+ * `127.0.0.1` 主机名），唯一差别是 cross-site 那一支：宿主把跨站请求一律挡死，
+ * 而镜页在 opaque origin 下**必然**是 cross-site，所以这里改判 `origin === 'null'`
+ * 才放行 —— 除 `null` 之外的任何 origin（含空、`http://evil`、宿主的自身 origin
+ * 在 cross-site 场景下）都不放行。
+ *
+ * 注意：这不是「放开沙箱」，判据只认「没有 origin 的沙箱文档」这一种形态；
+ * 沙箱里 `fetch` 仍被 CSP `connect-src 'none'` 封死（T-28）。
+ */
+function webNativeAuthority(context: StudioRequestContext): URL | undefined {
+  if (context.remoteAddress === undefined || context.host === undefined) return undefined
+  const address = context.remoteAddress.replace(/^\[|\]$/gu, '').split('%', 1)[0]!
+  const family = isIP(address)
+  if (family === 0 || !loopbackAddresses.check(address, family === 4 ? 'ipv4' : 'ipv6')) return undefined
+  let authority: URL
+  try {
+    authority = new URL(`http://${context.host}`)
+  } catch {
+    return undefined
+  }
+  if (
+    authority.protocol !== 'http:'
+    || Number(authority.port || '80') !== context.expectedPort
+    || authority.hostname !== '127.0.0.1'
+  ) return undefined
+  if (context.secFetchSite === 'cross-site') return context.origin === 'null' ? authority : undefined
   return authority
 }
 
@@ -2369,6 +2442,95 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           sendRouteFailure(res, cause, 400, '读取拍摄定稿失败，请稍后重试。')
         }
       }
+    }}),
+
+    // ── CV-500（T-02）：web-native 镜页渲染专用放行路由 ──
+    // 只读（GET/HEAD）、路径锁死 `<projectsRoot>/<projectId>/web-native/<shotId>/`、
+    // 响应带 `ACAO: null`。判据六项见 `tests/web-native-route.test.mjs`。
+    ctx.webServer.register({ kind: 'prefix', path: ROUTE_WEB_NATIVE, handler: async (req, res) => {
+      if (webNativeAuthority(requestContext(req, expectedPort())) === undefined) {
+        sendJson(res, 403, { error: 'canvas-studio web-native request authority rejected' })
+        return
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendJson(res, 405, { error: 'web-native pages only support GET/HEAD' })
+        return
+      }
+      // 注意：**不用 `new URL()` 取 pathname** —— 它会把 `..` 段归一化掉，穿越样本就
+      // 变成「路由没看见」而不是「路由挡住了」。这里按原始 URL 切前缀，让 looksTraversing 真生效。
+      const rawUrl = req.url ?? '/'
+      const queryAt = rawUrl.indexOf('?')
+      const rawPathname = queryAt === -1 ? rawUrl : rawUrl.slice(0, queryAt)
+      const rawTail = rawPathname.startsWith(ROUTE_WEB_NATIVE)
+        ? rawPathname.slice(ROUTE_WEB_NATIVE.length)
+        : ''
+      // decode 之前先粗筛：`..` / `%2e%2e%2f` / 反斜杠 / NUL 一律 403（别等 decode 抛错）。
+      if (looksTraversing(rawTail)) {
+        sendJson(res, 403, { error: 'forbidden web-native path' })
+        return
+      }
+      // CR-002：decodeURIComponent 对 malformed 编码会抛 URIError —— 必须进 try。
+      let segments: string[]
+      try {
+        segments = decodeURIComponent(rawTail).split('/').filter((part) => part !== '')
+      } catch {
+        sendJson(res, 400, { error: 'malformed web-native path' })
+        return
+      }
+      const parsed = parseWebNativeSegments(segments)
+      if (!parsed.ok) {
+        // 段数不足与非法段同码：不给探测者区分「路径形态对不对」的反馈。
+        sendJson(res, 403, { error: 'forbidden web-native path' })
+        return
+      }
+      const absolute = resolveWebNativeFile(registry.projectsRoot, parsed.target)
+      if (absolute === undefined) {
+        sendJson(res, 403, { error: 'forbidden web-native path' })
+        return
+      }
+      // 软链逃逸的最后一道：两侧都 realpath 后再比前缀（macOS `/var`→`/private/var` 也吃得住）。
+      const base = webNativeShotDir(registry.projectsRoot, parsed.target.projectId, parsed.target.shotId)
+      let baseReal: string
+      let fileReal: string
+      try {
+        baseReal = await realpath(base)
+        fileReal = await realpath(absolute)
+      } catch {
+        sendJson(res, 404, { error: 'web-native file not found' })
+        return
+      }
+      if (!isInsideDir(baseReal, fileReal)) {
+        sendJson(res, 403, { error: 'forbidden web-native path' })
+        return
+      }
+      const type = WEB_NATIVE_CONTENT_TYPES[extname(fileReal).toLowerCase()]
+      if (type === undefined) {
+        sendJson(res, 403, { error: 'web-native file type not allowed' })
+        return
+      }
+      let data: Buffer
+      try {
+        const info = await stat(fileReal)
+        if (info.isDirectory()) {
+          sendJson(res, 403, { error: 'web-native path is a directory' })
+          return
+        }
+        data = await readFile(fileReal)
+      } catch {
+        sendJson(res, 404, { error: 'web-native file not found' })
+        return
+      }
+      if (res.destroyed) return
+      res.setHeader('content-type', type)
+      // 改稿循环会覆盖同名文件（§4.0），所以不能强缓存。
+      res.setHeader('cache-control', 'no-store')
+      res.setHeader('x-content-type-options', 'nosniff')
+      // 沙箱 iframe 的 origin 是 `null`；`ACAO: null` 比 `*` 严且实测等价生效（§5.5）。
+      res.setHeader('access-control-allow-origin', 'null')
+      res.setHeader('vary', 'origin')
+      res.setHeader('content-length', String(data.byteLength))
+      res.statusCode = 200
+      res.end(req.method === 'HEAD' ? undefined : data)
     }}),
 
     // P4+: canvas persistence. The client saves the project's node list so the

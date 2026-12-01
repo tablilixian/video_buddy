@@ -1,0 +1,259 @@
+// CV-500 / T-02：S1 渲染专用放行路由 `/canvas-studio/web-native/…` 的六项判据。
+//
+// 为什么这条路由必须单独存在：镜页跑在 `sandbox="allow-scripts"`（无 allow-same-origin）
+// 的 iframe 里，opaque origin 下的子资源请求头是 `Origin: null` + `sec-fetch-site: cross-site`，
+// 被 `studioAuthority()` 的 cross-site 判据直接 403，字体路由又不下发 ACAO ⇒ 字体 / 图片 /
+// tokens.css 全部静默失败（需求文档 §5.5 的真机矩阵）。本路由是那条断言的唯一例外，
+// 因此「开了哪些、还封着哪些」必须逐条钉死，不然它就是新开的一个面。
+//
+// 套路照 asset-range / library-route：假 ctx 捕获 handler + 真 http server 按 prefix 分发，
+// 路径穿越、authority、content-type 全部走被测代码本身。
+//
+// 运行：corepack yarn workspace canvas-studio build && corepack yarn workspace canvas-studio test:smoke
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerStudioRoutes } from '../lib/routes.js'
+
+const SANDBOX_HEADERS = { origin: 'null', 'sec-fetch-site': 'cross-site' }
+const HTML = '<!DOCTYPE html><html><body>shot</body></html>'
+const CSS = ':root{--wn-color-bg:#0b1220}'
+const FONT_BYTES = Buffer.from('wOF2fake-font-bytes')
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const MP4_BYTES = Buffer.from('fake-mp4-bytes')
+const SECRET = 'outside-the-shot-dir'
+
+let harness = null
+
+async function startHarness() {
+  const root = await mkdtemp(join(tmpdir(), 'cs-webnative-route-'))
+  const shotDir = join(root, 'p1', 'web-native', 's1')
+  await mkdir(join(shotDir, 'fonts'), { recursive: true })
+  await writeFile(join(shotDir, 'index.html'), HTML)
+  await writeFile(join(shotDir, 'tokens.css'), CSS)
+  await writeFile(join(shotDir, 'data.json'), '{"title":"x"}')
+  await writeFile(join(shotDir, 'pic.png'), PNG_BYTES)
+  await writeFile(join(shotDir, 'clip.mp4'), MP4_BYTES)
+  await writeFile(join(shotDir, 'evil.xyz'), 'unknown-extension')
+  await writeFile(join(shotDir, 'fonts', 'noto-sans-sc-400.woff2'), FONT_BYTES)
+  // 软链逃逸样本：词法上在 shot 目录内，realpath 之后在外面。
+  await writeFile(join(root, 'secret.html'), SECRET)
+  await symlink(join(root, 'secret.html'), join(shotDir, 'escape.html'))
+
+  const registry = {
+    list: async () => [{ id: 'p1', name: 'P1', dir: root, createdAt: 1 }],
+    getProject: async () => ({ workflow: { mode: 'auto', state: 'idle' } }),
+    get projectsRoot() {
+      return root
+    },
+    assetsDir: () => join(root, 'assets'),
+    readCanvas: async () => ({ version: 4, nodes: [] }),
+    writeCanvas: async () => {},
+    appendCanvasNode: async () => {},
+    sweepOnceForCurrentRoot: async () => 0,
+  }
+
+  const routes = []
+  const ctx = {
+    webServer: {
+      port: 0,
+      register: (route) => {
+        routes.push(route)
+        return () => {}
+      },
+    },
+    logger: { warn() {}, info() {}, error() {} },
+  }
+
+  const server = createServer((req, res) => {
+    // 分发按**原始**路径匹配（只剥 query）：用 `new URL().pathname` 会把 `../` 归一化掉，
+    // 穿越样本就变成「没匹配到路由」而不是「路由挡住了」——那是自欺欺人的绿。
+    const rawUrl = req.url ?? '/'
+    const queryAt = rawUrl.indexOf('?')
+    const pathname = queryAt === -1 ? rawUrl : rawUrl.slice(0, queryAt)
+    let route = null
+    for (const entry of routes) {
+      if (entry.kind === 'exact') {
+        if (pathname === entry.path && (route == null || entry.path.length > route.path.length)) route = entry
+        continue
+      }
+      if (pathname !== entry.path && !pathname.startsWith(`${entry.path}/`)) continue
+      if (route == null || entry.path.length > route.path.length) route = entry
+    }
+    if (route == null) {
+      res.statusCode = 404
+      res.end()
+      return
+    }
+    Promise.resolve(route.handler(req, res)).catch(() => {
+      if (!res.writableEnded) {
+        res.statusCode = 500
+        res.end()
+      }
+    })
+  })
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+  ctx.webServer.port = server.address().port
+  const dispose = registerStudioRoutes(ctx, registry, {})
+  return {
+    root,
+    port: ctx.webServer.port,
+    async close() {
+      dispose()
+      server.closeIdleConnections?.()
+      server.closeAllConnections?.()
+      await new Promise((resolve) => { server.close(resolve) })
+      await rm(root, { recursive: true, force: true })
+    },
+  }
+}
+
+async function call(path, { method = 'GET', headers = SANDBOX_HEADERS } = {}) {
+  const response = await fetch(`http://127.0.0.1:${harness.port}${path}`, { method, headers })
+  const buffer = Buffer.from(await response.arrayBuffer())
+  return { status: response.status, headers: response.headers, buffer }
+}
+
+/**
+ * 逐字节发原始路径。`fetch()` 会先按 URL 语义归一化 `../`，那样测的就不是路由的守卫而是
+ * 客户端的归一化 —— 穿越样本必须走这条裸通道。
+ */
+async function callRaw(rawPath, headers = SANDBOX_HEADERS) {
+  const { request } = await import('node:http')
+  return await new Promise((resolve, reject) => {
+    const req = request(
+      { host: '127.0.0.1', port: harness.port, method: 'GET', path: rawPath, headers },
+      (res) => {
+        const chunks = []
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, buffer: Buffer.concat(chunks) }))
+      },
+    )
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+before(async () => {
+  harness = await startHarness()
+})
+
+after(async () => {
+  if (harness != null) await harness.close()
+})
+
+// ── 判据 1：沙箱形态的请求放行，且响应头带 ACAO: null ──
+test('判据 1：Origin: null + cross-site 的 GET 放行（200 / ACAO null / text/html）', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/index.html')
+  assert.equal(r.status, 200, `沙箱 iframe 取镜页必须 200，实得 ${r.status}`)
+  assert.equal(r.headers.get('access-control-allow-origin'), 'null', 'ACAO 必须是更严的 null（不是 *）')
+  assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8')
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(r.buffer.toString('utf8'), HTML, '字节必须与磁盘文件逐字节一致')
+})
+
+test('判据 1b：HEAD 只要头不要体（渲染侧断言尺寸时会用）', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/index.html', { method: 'HEAD' })
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('content-length'), String(Buffer.byteLength(HTML)))
+  assert.equal(r.buffer.length, 0)
+})
+
+// ── 判据 2：cross-site 但 origin 不是 null ⇒ 403 ──
+test('判据 2：cross-site 但 origin 空 / 非 null ⇒ 403', async () => {
+  const missing = await call('/canvas-studio/web-native/p1/s1/index.html', {
+    headers: { 'sec-fetch-site': 'cross-site' },
+  })
+  assert.equal(missing.status, 403, '缺 origin 的 cross-site 必须挡（不能把「没有 origin」当 null）')
+  const other = await call('/canvas-studio/web-native/p1/s1/index.html', {
+    headers: { origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' },
+  })
+  assert.equal(other.status, 403, '非 null 的 origin 必须挡')
+})
+
+test('判据 2b：同源（非 cross-site）照常放行 —— 别的页面形态不被这次改动波及', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/index.html', { headers: {} })
+  assert.equal(r.status, 200)
+})
+
+// ── 判据 3：路径穿越 / 绝对路径 / 软链逃逸 ⇒ 403，且不回吐内容 ──
+test('判据 3：`../` / `%2e%2e%2f` / 绝对路径 / 软链逃逸 一律 403 且不泄漏内容', async () => {
+  const dotdot = await callRaw('/canvas-studio/web-native/p1/s1/../../../secret.html')
+  assert.equal(dotdot.status, 403)
+  assert.ok(!dotdot.buffer.toString('utf8').includes(SECRET), '穿越被挡时不得回吐文件内容')
+
+  const encoded = await call('/canvas-studio/web-native/p1/s1/%2e%2e%2f%2e%2e%2fsecret.html')
+  assert.equal(encoded.status, 403, '编码后的 ..%2f 必须在 decode 前被 looksTraversing 粗筛掉')
+
+  const absolute = await call('/canvas-studio/web-native//etc/passwd')
+  assert.equal(absolute.status, 403, '绝对路径形态（段数不足）也必须 403')
+
+  const link = await call('/canvas-studio/web-native/p1/s1/escape.html')
+  assert.equal(link.status, 403, '软链词法在目录内、realpath 在目录外 ⇒ 必须 403')
+
+  const badSegment = await call('/canvas-studio/web-native/..%2F/etc/index.html')
+  assert.equal(badSegment.status, 403, '标识段不合白名单也必须挡')
+})
+
+// ── 判据 4：写方法 405 ──
+test('判据 4：POST / PUT ⇒ 405（这条面只读）', async () => {
+  const post = await call('/canvas-studio/web-native/p1/s1/index.html', { method: 'POST' })
+  assert.equal(post.status, 405)
+  const put = await call('/canvas-studio/web-native/p1/s1/index.html', { method: 'PUT' })
+  assert.equal(put.status, 405)
+})
+
+// ── 判据 5：只开了这一条缝 —— 同前缀之外的 cross-site 仍然 403 ──
+test('判据 5：同前缀之外的 cross-site 请求仍 403（防回归：证明只开了这一条）', async () => {
+  const projects = await call('/canvas-studio/projects')
+  assert.equal(projects.status, 403, 'cross-site 打既有路由必须仍被 studioAuthority 挡死')
+  const assets = await call('/canvas-studio/assets/p1/nope.png')
+  assert.equal(assets.status, 403)
+})
+
+// ── 判据 6：Content-Type 逐扩展名正确；表外扩展名 403（不下发 octet-stream） ──
+test('判据 6：woff2 / css / json / png / mp4 的类型正确，未知扩展名 403', async () => {
+  const cases = [
+    ['fonts/noto-sans-sc-400.woff2', 'font/woff2', FONT_BYTES],
+    ['tokens.css', 'text/css; charset=utf-8', Buffer.from(CSS)],
+    ['data.json', 'application/json; charset=utf-8', Buffer.from('{"title":"x"}')],
+    ['pic.png', 'image/png', PNG_BYTES],
+    ['clip.mp4', 'video/mp4', MP4_BYTES],
+  ]
+  for (const [file, expected, bytes] of cases) {
+    const r = await call(`/canvas-studio/web-native/p1/s1/${file}`)
+    assert.equal(r.status, 200, `${file} 应 200，实得 ${r.status}`)
+    assert.equal(r.headers.get('content-type'), expected, `${file} 的 content-type 不对`)
+    assert.ok(r.buffer.equals(bytes), `${file} 的字节应与磁盘一致`)
+  }
+  const unknown = await call('/canvas-studio/web-native/p1/s1/evil.xyz')
+  assert.equal(unknown.status, 403, '表外扩展名必须 403 —— 不下发 octet-stream 让浏览器嗅探')
+})
+
+test('判据 6b：不存在的文件 404（不是 403，便于排查「文件没写」与「路径越界」）', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/missing.html')
+  assert.equal(r.status, 404)
+  const missingShot = await call('/canvas-studio/web-native/p1/s9/index.html')
+  assert.equal(missingShot.status, 404)
+})
+
+// ── 路径规则纯函数（T-02 / T-39 共用）的直测：HTTP 面上 `..` 会被段白名单再挡一次，
+//    所以「粗筛」这一层的行为只有在纯函数层才看得见。缺了它，测试就是重复覆盖。
+test('path 规则：looksTraversing 认得编码穿越 / 反斜杠 / NUL，放行正常文件名', async () => {
+  const { looksTraversing, parseWebNativeSegments, isInsideDir } = await import('../lib/web-native/paths.js')
+  for (const raw of ['/p1/s1/../../x.html', '/p1/s1/%2e%2e%2fx', '/p1\\s1\\x.html', '/p1/s1/a\0b']) {
+    assert.equal(looksTraversing(raw), true, `应判为穿越意图：${JSON.stringify(raw)}`)
+  }
+  for (const raw of ['/p1/s1/index.html', '/p1/s1/fonts/noto-sans-sc-400.woff2', '/p1/s1/a..b.css']) {
+    assert.equal(looksTraversing(raw) === true, raw.includes('..'), `误判：${raw}`)
+  }
+  assert.equal(parseWebNativeSegments(['p1', 's1', 'index.html']).ok, true)
+  assert.equal(parseWebNativeSegments(['p1', 's1']).ok, false, '段数不足即拒')
+  assert.equal(parseWebNativeSegments(['p 1', 's1', 'index.html']).ok, false, '标识段含空格即拒')
+  assert.equal(parseWebNativeSegments(['p1', 's1', '..', 'index.html']).ok, false, '`..` 段即拒')
+  assert.equal(isInsideDir('/a/b', '/a/b/c.png'), true)
+  assert.equal(isInsideDir('/a/b', '/a/bc/c.png'), false, '前缀必须按目录边界比，不是裸 startsWith')
+})

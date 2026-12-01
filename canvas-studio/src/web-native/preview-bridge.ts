@@ -1,0 +1,116 @@
+/**
+ * 弹层预览的协议层（CV-500 · T-27）。
+ *
+ * ## 为什么先落这一层，而不是先写 UI
+ *
+ * T-27 的两条判据 ——「预览第 N 帧 vs 成片第 N 帧 SSIM ≥0.999」与「拖动响应 p95 ≤100ms」
+ * —— 都只能在真机上量。UI 与接线如果先写完却量不了，就是不可验收的代码；而**协议与帧算术**
+ * 可以现在就钉死，因为它们是「预览 = 成片」这条等式成立的唯一依据：
+ *
+ * 1. **预览吃的是同一份下发内容**（seek runtime 由 S1 路由注入，D-19），所以预览必须用
+ *    `shellPageHtml` 那层 shell 页 + 同一个 `SEEK_MESSAGE` 协议 —— 自己另发明一套消息，
+ *    就会出现「预览能用、成片不对」这类最难查的偏差。
+ * 2. **父侧不读 iframe 任何 DOM**（H2：opaque origin 下也读不到）。所有状态只能靠
+ *    `postMessage` 回传的 ack/ready，且**靠 `shotId` 认来源**（`event.origin` 恒为 `"null"`，
+ *    校验它等于没校验）。
+ * 3. **`targetOrigin` 必须是 `'*'`**：opaque origin 下没法指定更严的目标。
+ *
+ * 播放/暂停也在这里定义清楚：**没有「play」消息**——预演是父侧按帧号节拍发 `seek`。
+ * 因为镜页只保证「给定 t 的画面对」，不保证「自己会走时间」（页内 rAF/定时器是被 WN-02
+ * 禁掉的）—— 让父侧当播放器，预览与渲染才是同一条路径。
+ */
+
+import { throwError } from '../error-system.js'
+import { SEEK_MESSAGE, seekRequestOf, type SeekRequest } from './render-seek.js'
+
+/** shell 页地址（预览与渲染窗口用的是同一个页面，只是宿主给的画幅不同）。 */
+export interface PreviewUrlInput {
+  /** 宿主 origin，形如 `http://127.0.0.1:43120`。 */
+  readonly origin: string
+  readonly projectId: string
+  readonly shotId: string
+  readonly canvas: { readonly width: number; readonly height: number }
+}
+
+/** 预览 URL：`<origin>/canvas-studio/web-native-shell/<pid>/<sid>?w=&h=`（T-13 的 shell 路由）。 */
+export function previewUrlOf(input: PreviewUrlInput): string {
+  const { origin, projectId, shotId } = input
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/u.test(origin)) {
+    throwError('CS-USER-ERR', {
+      message: `预览地址的宿主 origin 必须是回环 http 形态，收到「${origin}」`,
+      detail: 'invalid preview origin',
+    })
+  }
+  for (const [label, value] of [['projectId', projectId], ['shotId', shotId]] as const) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/u.test(value)) {
+      throwError('CS-WEB-003', { detail: `预览地址的 ${label} 非法：${value}` })
+    }
+  }
+  const { width, height } = input.canvas
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+    throwError('CS-WEB-004', { detail: `预览画幅非法：${String(width)}×${String(height)}（1–8192 的整数）` })
+  }
+  return `${origin}/canvas-studio/web-native-shell/${projectId}/${shotId}?w=${String(width)}&h=${String(height)}`
+}
+
+/** 帧号钳制到 `[0, totalFrames-1]`：拖动条越界不许产生负数帧或尾帧之后的时间。 */
+export function clampFrame(frame: number, totalFrames: number): number {
+  if (!Number.isFinite(frame)) return 0
+  const last = Math.max(0, Math.floor(totalFrames) - 1)
+  return Math.min(Math.max(Math.round(frame), 0), last)
+}
+
+/** 拖动条取值（0–1000）→ 帧号；用整数刻度避免浮点漂移。 */
+export function frameFromSlider(value: number, totalFrames: number): number {
+  const span = Math.max(1, Math.floor(totalFrames) - 1)
+  const ratio = Math.min(Math.max(value, 0), 1000) / 1000
+  return clampFrame(Math.round(ratio * span), totalFrames)
+}
+
+/** 帧号 → 拖动条取值（0–1000）。 */
+export function sliderFromFrame(frame: number, totalFrames: number): number {
+  const span = Math.max(1, Math.floor(totalFrames) - 1)
+  return Math.round((clampFrame(frame, totalFrames) / span) * 1000)
+}
+
+/** 播放推进一帧：到末帧回到 0（预览是循环看，不是「播完停住」）。 */
+export function nextFrame(frame: number, totalFrames: number): number {
+  const last = Math.max(0, Math.floor(totalFrames) - 1)
+  const current = clampFrame(frame, totalFrames)
+  return current >= last ? 0 : current + 1
+}
+
+/** 播放节拍（毫秒）：按帧率走；钳在 16–1000ms，避免掉帧时疯狂发消息。 */
+export function playbackIntervalMs(fps: number): number {
+  if (!Number.isFinite(fps) || fps <= 0) return 33
+  return Math.min(1000, Math.max(16, Math.round(1000 / fps)))
+}
+
+/** 预览用的 seek 消息（与渲染窗口**同一个**协议与帧号时钟）。 */
+export function previewSeekRequest(shotId: string, frame: number, fps: number, totalFrames: number): SeekRequest {
+  return seekRequestOf(shotId, clampFrame(frame, totalFrames), fps, false)
+}
+
+export type PreviewInbound = 'ack' | 'ready' | null
+
+/**
+ * 校验 iframe 回传的消息。
+ *
+ * 只认两种：`ack`（这一帧画好了）与 `ready`（runtime 上线）。
+ * **`shotId` 必须对得上** —— 不校验 origin（opaque 下恒为 `"null"`），所以 shotId 是唯一
+ * 的归属证据；对不上就整条丢掉，避免串到别的镜。
+ */
+export function acceptPreviewInbound(raw: unknown, shotId: string): PreviewInbound {
+  if (raw === null || typeof raw !== 'object') return null
+  const message = raw as { type?: unknown; shotId?: unknown }
+  if (message.shotId !== shotId) return null
+  if (message.type === SEEK_MESSAGE.ack) return 'ack'
+  if (message.type === SEEK_MESSAGE.ready) return 'ready'
+  return null
+}
+
+/** 发消息用的 targetOrigin：opaque origin 下只能是 `'*'`（能更严就是没有 this 限制）。 */
+export const PREVIEW_TARGET_ORIGIN = '*'
+
+/** iframe 的 sandbox 取值：H2 红线 —— 只要 allow-scripts，**绝不**给 allow-same-origin。 */
+export const PREVIEW_SANDBOX = 'allow-scripts'

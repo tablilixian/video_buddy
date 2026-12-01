@@ -1,0 +1,220 @@
+/**
+ * 镜页工作区（CV-500 · T-39）：把一份 HTML（+ 可选 data.json）落到
+ * `<projectsRoot>/<projectId>/web-native/<shotId>/` 并回预检结果。
+ *
+ * ## 为什么「预检 FAIL 也要写进去」
+ *
+ * 改稿是循环：LLM 写 → 预检报 6 条错 → LLM 改 → 再预检。如果 FAIL 就不落盘，
+ * 创作者手里什么都没有，下一轮只能从头生成 —— 那才是真正的浪费。
+ * 所以策略是**写入成功 + 回执 `ok:false` 带未过规则**，把「能不能渲」交给渲染工具判
+ * （T-20：预检 FAIL 不启动渲染）。这条是文档 §15.3 T-39 明写的。
+ *
+ * ## 路径锁死为什么要三遍
+ *
+ * 1. `WEB_NATIVE_ID_PATTERN`：段白名单（`[A-Za-z0-9_-]{1,64}`），`..` 连门都进不来；
+ * 2. `looksTraversing`：`%2e%2e%2f` 这类编码穿越在 decode 前就拦；
+ * 3. **realpath 双侧比对**：目录若是软链指到外面（`web-native/<sid>` → `/tmp/x`），
+ *    前两层都看不出来 —— 只有 realpath 之后比前缀才发现。
+ *
+ * 三遍都过才落盘。任一层不满足**在整个写入之前**返回，保证「拒绝且不落盘」。
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { throwError } from '../error-system.js'
+import { applyBindings, bindingsNote } from './bindings.js'
+import { validateDataContract, type DataContract } from './data-contract.js'
+import { isInsideDir, looksTraversing, WEB_NATIVE_ID_PATTERN, webNativeShotDir } from './paths.js'
+import { runPreflight, type PreflightResult } from './preflight.js'
+import { loadHtmlDocument } from './document.js'
+import { scaffoldShotWorkspace, type TokensCssOptions } from './tokens-css.js'
+
+export interface WriteShotOptions {
+  readonly projectsRoot: string
+  readonly projectId: string
+  readonly shotId: string
+  /**
+   * 当前会话所属项目。给了就**只允许写这个项目**（跨项目写入是 P0 级越权：
+   * 模型把 A 片的镜页写进 B 片目录，两边都坏）。工具层总是传它。
+   */
+  readonly currentProjectId?: string | undefined
+  readonly html: string
+  /** 可选：与 HTML 同批写入的 `data.json`。给了就同时做注入校验。 */
+  readonly data?: Readonly<Record<string, unknown>> | undefined
+  /** 分镜时长（预检 WN-06 需要）。 */
+  readonly shotSeconds?: number | undefined
+  readonly canvas?: { readonly width: number; readonly height: number } | undefined
+  readonly fps?: number | undefined
+  /**
+   * 首次写入时生成 `tokens.css` 用的主题/风格。**已存在则不覆盖** —— 中途换主题会把
+   * 该项目所有镜页悄悄染色（决策 E：tokens 变更只标 stale，不做隐式重生成）。
+   */
+  readonly theme?: TokensCssOptions | undefined
+}
+
+export interface WriteShotResult {
+  /** 预检是否全过。**false 不代表写入失败** —— 见文件头「为什么预检 FAIL 也要写」。 */
+  readonly ok: boolean
+  readonly shotDir: string
+  readonly htmlBytes: number
+  readonly dataBytes: number
+  readonly preflight: PreflightResult
+  /** 注入了几个字段 / 缺哪些（没给 data 时为 undefined）。 */
+  readonly bindings: { readonly injected: number; readonly note: string } | undefined
+  /** 本次是否顺带生成了 `tokens.css` + 随包字体（只在首次写入时为 true）。 */
+  readonly scaffolded: boolean
+  /** 一句话回执（工具层直接透给 Agent）。 */
+  readonly note: string
+}
+
+export interface WriteShotRejection {
+  readonly ok: false
+  /** 拒绝原因（人可读），工具层作为错误回执。 */
+  readonly reason: string
+}
+
+/** 段名校验：与路由同一份规则（`paths.ts` 唯一源）。 */
+export function assertSafeSegment(label: string, value: string): void {
+  if (!WEB_NATIVE_ID_PATTERN.test(value)) {
+    throwError('CS-WEB-003', {
+      detail: `${label} 非法：${JSON.stringify(value)}（只允许 [A-Za-z0-9_-]，1–64 字符）`,
+    })
+  }
+  if (looksTraversing(value)) {
+    throwError('CS-WEB-003', { detail: `${label} 含穿越片段：${JSON.stringify(value)}` })
+  }
+}
+
+/**
+ * 写镜页。**所有路径校验都在第一次写盘之前完成**。
+ *
+ * 抛错（而非返回 rejection）只用于「契约根本没法执行」的场景（段名非法 / 目录被软链劫持）——
+ * 那些必须让调用方看见，不能当成一次「写了但预检没过」。
+ */
+export async function writeShot(options: WriteShotOptions): Promise<WriteShotResult> {
+  assertSafeSegment('projectId', options.projectId)
+  assertSafeSegment('shotId', options.shotId)
+  if (options.currentProjectId !== undefined && options.currentProjectId !== options.projectId) {
+    throwError('CS-WEB-003', {
+      detail: `跨项目写入被拒：当前项目 ${options.currentProjectId}，请求写 ${options.projectId}`,
+    })
+  }
+
+  const shotDir = webNativeShotDir(options.projectsRoot, options.projectId, options.shotId)
+  await mkdir(shotDir, { recursive: true })
+
+  // 软链劫持检查：目录真实路径必须仍在 `<projectsRoot>/<projectId>/` 之内。
+  // 注意 projectsRoot 自己也可能被软链（macOS `/tmp` → `/private/tmp`），两侧都 realpath。
+  const projectDir = dirname(shotDir)
+  const [projectReal, shotReal] = await Promise.all([realpath(projectDir), realpath(shotDir)])
+  if (!isInsideDir(projectReal, shotReal)) {
+    throwError('CS-WEB-003', {
+      detail: `镜页目录被软链指向项目外：${shotReal}（项目根 ${projectReal}），拒绝写入`,
+    })
+  }
+
+  // 首次写入顺带落 `tokens.css` + 随包字体：`<link href="./tokens.css">` 是镜页硬约定
+  // （WN-04 会把它算成本地资产），少了它每条镜页都过不了预检 —— 让创作者先手动跑一次
+  // 脚手架是没必要的仪式。**已存在不覆盖**，理由见 `WriteShotOptions.theme`。
+  let scaffolded = false
+  if (!existsSync(join(shotDir, 'tokens.css'))) {
+    await scaffoldShotWorkspace(options.projectsRoot, options.projectId, options.shotId, options.theme ?? {})
+    scaffolded = true
+  }
+
+  // 数据契约先校验：校验不过就不写（避免留下「HTML 有但 data 坏」的半成品）。
+  let contract: DataContract | undefined
+  let dataBytes = 0
+  let bindingSummary: { injected: number; note: string } | undefined
+  if (options.data !== undefined) {
+    const verdict = validateDataContract(options.data)
+    if (!verdict.ok || verdict.contract === undefined) {
+      throwError('CS-WEB-003', {
+        detail: `data.json 校验未过，拒绝写入：${verdict.issues.map((issue) => issue.message).join('；')}`,
+      })
+    }
+    contract = verdict.contract
+    const text = `${JSON.stringify(options.data, null, 2)}\n`
+    await writeFile(join(shotDir, 'data.json'), text, 'utf8')
+    dataBytes = Buffer.byteLength(text)
+
+    // 注入一遍拿回执（不落盘注入结果：HTML 保留 data-bind 原样，注入在渲染时做 ——
+    // 否则改一次数据就要重写一次 HTML，diff 全糊）。
+    try {
+      const injected = applyBindings(options.html, options.data as Record<string, unknown>)
+      bindingSummary = { injected: injected.injected.length, note: bindingsNote(injected) }
+    } catch (cause) {
+      bindingSummary = { injected: 0, note: `注入无法完成：${cause instanceof Error ? cause.message : String(cause)}` }
+    }
+  }
+
+  const htmlPath = join(shotDir, 'index.html')
+  await writeFile(htmlPath, options.html, 'utf8')
+
+  // 写完之后才跑预检：预检要读文件（与运行时同一路径，避免「内存里的 HTML 过了、盘上的没过」）。
+  const doc = await loadHtmlDocument(htmlPath)
+  const preflight = runPreflight(doc, {
+    ...(options.shotSeconds === undefined ? {} : { shotSeconds: options.shotSeconds }),
+    ...(options.canvas === undefined ? {} : { canvas: options.canvas }),
+    ...(options.fps === undefined ? {} : { fps: options.fps }),
+    ...(contract === undefined ? {} : { bindings: contract.values as Record<string, unknown> }),
+  })
+
+  const failed = preflight.results.filter((entry) => !entry.skipped && !entry.ok && entry.severity === 'error')
+  const scaffoldNote = scaffolded ? '；已生成 tokens.css 与字体' : ''
+  const note = failed.length === 0
+    ? `已写入 ${options.projectId}/${options.shotId}（${String(Buffer.byteLength(options.html))}B）`
+      + `${scaffoldNote}${bindingSummary === undefined ? '' : `；${bindingSummary.note}`}；预检全过`
+    : `已写入 ${options.projectId}/${options.shotId}，但预检未过 ${String(failed.length)} 条：`
+      + failed.map((entry) => `${entry.id}（${entry.detail ?? ''}）`).join('；')
+      + '。可继续改稿，但该镜不会被渲染'
+
+  return {
+    ok: preflight.ok,
+    shotDir,
+    htmlBytes: Buffer.byteLength(options.html),
+    dataBytes,
+    preflight,
+    bindings: bindingSummary,
+    scaffolded,
+    note,
+  }
+}
+
+/** 读现有镜页（改稿前先看现在的版本）。 */
+export async function readShot(options: {
+  readonly projectsRoot: string
+  readonly projectId: string
+  readonly shotId: string
+}): Promise<{ readonly html: string; readonly data: string | undefined }> {
+  assertSafeSegment('projectId', options.projectId)
+  assertSafeSegment('shotId', options.shotId)
+  const shotDir = webNativeShotDir(options.projectsRoot, options.projectId, options.shotId)
+  const { readFile } = await import('node:fs/promises')
+  const html = await readFile(join(shotDir, 'index.html'), 'utf8')
+  let data: string | undefined
+  try {
+    data = await readFile(join(shotDir, 'data.json'), 'utf8')
+  } catch {
+    data = undefined
+  }
+  return { html, data }
+}
+
+/** 一镜在盘上的完整路径（供渲染工具拼 URL）。只做拼接，不做校验。 */
+export function shotPaths(projectsRoot: string, projectId: string, shotId: string): {
+  readonly dir: string
+  readonly htmlPath: string
+  readonly dataPath: string
+  readonly urlPath: string
+} {
+  const dir = webNativeShotDir(projectsRoot, projectId, shotId)
+  return {
+    dir,
+    htmlPath: join(dir, 'index.html'),
+    dataPath: join(dir, 'data.json'),
+    // 与 S1 放行路由同形（`route.ts` 的 `ROUTE_WEB_NATIVE`）。
+    urlPath: `/canvas-studio/web-native/${projectId}/${shotId}/index.html`,
+  }
+}

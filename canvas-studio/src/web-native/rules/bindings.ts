@@ -17,6 +17,8 @@
  * 而不是残留 —— 把它判红会让 6 个真实样本里的 2 个合规样本误报（T-07 判据 5/6 会掉到 3/6）。
  */
 import type { PreflightRule, RuleOutcome } from '../preflight.js'
+import { resolveToken } from '../bindings.js'
+import { flattenTokens } from '../data-contract.js'
 
 /** 下划线占位（`___` / `____`）：LLM 与创作规范里的标准写法。 */
 const UNDERSCORE_PLACEHOLDER = /^[_\u2014-]{2,}$/u
@@ -126,7 +128,12 @@ export const WN_07_RULE: PreflightRule = {
       }
     }
 
-    const missing = [...new Set(sites.map((site) => site.token))].filter((token) => !(token in data))
+    // 对账用 `resolveToken`，**不用 `token in data`**：注入侧允许 `data-bind="hero.title"`
+    // 命中 `{"hero":{"title":"…"}}`（整键优先 + 点号下钻，见 `bindings.resolveToken`）。
+    // 早先用 `in` 只认顶层键，于是嵌套 data 会被判「缺 token」而注入其实成功 ——
+    // 两道网结论相反，创作者根本无法同时满足（T-39 实测踩到）。
+    const tokens = [...new Set(sites.map((site) => site.token))]
+    const missing = tokens.filter((token) => !resolveToken(data, token).found)
     if (missing.length > 0) {
       return {
         ok: false,
@@ -135,8 +142,22 @@ export const WN_07_RULE: PreflightRule = {
       }
     }
 
-    const used = new Set(sites.map((site) => site.token))
-    const unused = Object.keys(data).filter((key) => !used.has(key))
+    // 绑到了对象/数组：注入侧会抛（`[object Object]` 进画面更难查），静态这里先判掉。
+    const nonScalar = tokens.filter((token) => {
+      const value = resolveToken(data, token).value
+      return typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean'
+    })
+    if (nonScalar.length > 0) {
+      return {
+        ok: false,
+        detail: `有 ${String(nonScalar.length)} 个 token 绑到了对象/数组：${nonScalar.slice(0, 5).join('、')}`
+          + '（data.json 只放标量，请在契约里拆成 a.b 这类具名键）',
+      }
+    }
+
+    // 「没用上的键」同样按扁表比：嵌套 data 的叶子才可能与 `data-bind` 对上。
+    const used = new Set(tokens)
+    const unused = [...flattenTokens(data as Record<string, unknown>).keys()].filter((key) => !used.has(key))
     if (unused.length > 0) {
       return {
         ok: false,
@@ -147,7 +168,7 @@ export const WN_07_RULE: PreflightRule = {
 
     return {
       ok: true,
-      detail: `0 残留；${String(sites.length)} 处 data-bind 与 data.json 的 ${String(Object.keys(data).length)} 个 token 一一对上`,
+      detail: `0 残留；${String(sites.length)} 处 data-bind 与 data.json 的 ${String(flattenTokens(data as Record<string, unknown>).size)} 个 token 一一对上`,
     }
   },
 }

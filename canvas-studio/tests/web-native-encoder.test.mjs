@@ -10,6 +10,7 @@ const LIB = resolve(HERE, '../lib')
 const { parseEncoderList, pickEncoder, probeEncoders, encoderProbeFallback, encoderArgs, ENCODER_PRIORITY, DEFAULT_ENCODER } =
   await import(join(LIB, 'web-native/encoder-probe.js'))
 const { resolveFfmpegPath } = await import(join(LIB, 'ffmpeg-run.js'))
+import '../lib/errors/catalog.js'
 
 /** 真实 `ffmpeg -encoders` 的片段（含音频行、字幕行、缩进行，验证只挑视频行）。 */
 const SAMPLE = [

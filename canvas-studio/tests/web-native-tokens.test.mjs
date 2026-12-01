@@ -42,6 +42,7 @@ import {
 } from '../lib/web-native/tokens-css.js'
 import { loadHtmlDocument } from '../lib/web-native/document.js'
 import { runPreflight } from '../lib/web-native/preflight.js'
+import '../lib/errors/catalog.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = resolve(HERE, '..')

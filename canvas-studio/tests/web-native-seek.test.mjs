@@ -18,6 +18,7 @@ import {
   seekRuntimeScript,
 } from '../lib/web-native/render-seek.js'
 import { compareFrames, sameFrameStable } from '../lib/web-native/rules/idempotent.js'
+import '../lib/errors/catalog.js'
 
 // ── 帧号 ↔ 时间 ──
 test('T-10 帧号换算：全局帧号时钟，30/25/24fps 都对得上（含 delay 相位）', () => {

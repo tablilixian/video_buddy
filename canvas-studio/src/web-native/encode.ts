@@ -16,6 +16,7 @@
  *
  * `toPNG()` 只留一处用途：**封面**（分镜卡首帧）。那是给人看的静态图，压一次的代价可忽略。
  */
+import { throwError } from '../error-system.js'
 import { writeFile } from 'node:fs/promises'
 import { runFfmpegPipe, type FfmpegPipeSession } from '../ffmpeg-run.js'
 
@@ -92,10 +93,9 @@ export function startEncode(options: EncodeOptions): EncodeSession {
     get frames() { return frames },
     async pushFrame(bgra: Uint8Array): Promise<void> {
       if (bgra.length !== expected) {
-        throw new Error(
-          `帧尺寸不符：期望 ${String(expected)} 字节（${String(options.width)}×${String(options.height)}×4），`
-          + `实际 ${String(bgra.length)}。错尺寸会让整片错位，不许猜`,
-        )
+        throwError('CS-WEB-001', {
+          expected, actual: bgra.length, width: options.width, height: options.height,
+        })
       }
       await session.feed(bgra)
       frames += 1
@@ -103,7 +103,7 @@ export function startEncode(options: EncodeOptions): EncodeSession {
     async finish(): Promise<EncodeResult> {
       const result = await session.end()
       if (result.code !== 0) {
-        throw new Error(`ffmpeg 编码失败（exit ${String(result.code)}）：${result.stderr.slice(-400)}`)
+        throwError('CS-WEB-006', { detail: `exit ${String(result.code)}：${result.stderr.slice(-400)}` })
       }
       const { stat } = await import('node:fs/promises')
       const size = (await stat(options.outputPath)).size
@@ -140,7 +140,7 @@ export function outputSizeOf(tier: EncodeTier, canvas: { width: number; height: 
   const height = canvas.height * factor
   // H.264 要求偶数：奇数尺寸会被 libx264 直接拒绝（或静默裁掉一行）。
   if (width % 2 !== 0 || height % 2 !== 0) {
-    throw new Error(`输出尺寸必须是偶数：${String(width)}×${String(height)}（H.264 的 2×2 宏块要求）`)
+    throwError('CS-WEB-002', { width, height })
   }
   return { width, height }
 }

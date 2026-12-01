@@ -12,6 +12,7 @@
  *
  * 单向：只写不读回。镜页里的样式改动不会反写这里（§6.6 第 3 条）。
  */
+import { throwError } from '../error-system.js'
 import { link, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { copyFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -144,7 +145,9 @@ async function ensureFonts(shotDir: string): Promise<{ linked: number; copied: n
   for (const file of FONT_FILES) {
     const source = join(PACKAGE_FONT_DIR, file)
     const target = join(fontDir, file)
-    if (!existsSync(source)) throw new Error(`随包字体缺失：${source}（先跑 scripts/build-font-subset.mjs）`)
+    if (!existsSync(source)) {
+      throwError('CS-WEB-005', { detail: `${source}（先跑 scripts/build-font-subset.mjs）` })
+    }
     if (existsSync(target)) continue
     try {
       await link(source, target)

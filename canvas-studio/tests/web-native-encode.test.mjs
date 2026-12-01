@@ -20,6 +20,7 @@ import {
   writeCoverFrame,
 } from '../lib/web-native/encode.js'
 import { resolveFfmpegPath, runFfmpeg } from '../lib/ffmpeg-run.js'
+import '../lib/errors/catalog.js'
 
 const exec = promisify(execFile)
 const FFMPEG = resolveFfmpegPath()

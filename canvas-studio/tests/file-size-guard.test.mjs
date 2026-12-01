@@ -175,7 +175,11 @@ export const FILE_WHITELIST = {
   // ≥95% 对齐 S2（2026-11-11）：模板占位资产只读路由（ROUTE_REMOTION_TEMPLATES +
   // REMOTION_TEMPLATE_DIR + .svg 内容类型 + 4 段路径校验 handler，+59），3744 → 3803 显式登记。
   // 消化路径：路由注册大函数按域拆分时随静态资产段外提。
-  'src/routes.ts': 4024,
+  // CV-500（2026-12-01）：T-02 加 S1 放行路由 +169 时漏登（实测 4193）；
+  // T-18 把整条路由抽到 `web-native/route.ts` 后实测 4045 —— **相对 4193 净减 148**，
+  // 按实测补登（不是上调：上一次的 4193 从未登记，本批是把它压下来再登记）。
+  // 仍超 2400 闸线：消化路径 = 继续按域外提（下一个候选：storyboard 段）。
+  'src/routes.ts': 4045,
   // S3（2026-10-28）：混音面板接线 handleNodeAudioTimelineUpdate（+7 行，显式登记的增长）——
   // 阶段 3 拆分（两步走：先展示外提再抽 hooks）时随 hooks 外提消化。
   // 订阅与积分（2026-11-02）：billing 状态订阅 + focus 信号 + 两处入口 + 全屏页挂载
@@ -308,7 +312,7 @@ export const FUNC_WHITELIST = {
   'src/client/styles.ts#STUDIO_STYLES': { lines: 11983, note: '整文件 CSS 模板字面量；CV-444 +15 补登；会话18 终态错误卡 +27；CV-460 0A-3 九值枚举角标 +3 补登（上批漏登）；CV-467 六态徽标 + hover 弹框 +528 净行（含 CV-464~466 未登记漂移 263）随文件棘轮同批补登；2026-11-27 意图卡重做 +156 净行；阶段 6 拆分时本条随之消失' },
   // 订阅与积分（2026-11-02）：billing 前缀三分派 +95（2868 → 2963），随文件棘轮同批登记。
   // REQ-037（2026-11-03）：storyboardCanvasNodeIds + 接线 +2（2967 → 2969）。
-  'src/routes.ts#registerStudioRoutes': { lines: 3278, note:'阶段 2 按域拆；CV-382 资产路由流式化 +39（2026-10-29）；订阅积分 +95（2026-11-02）；尾段归一化拆行 +1（2026-11-02）；commit spot 透传 +3（2026-11-02）；REQ-037 +2（2026-11-03）；CV-458 textFor 接线 +1、CV-459 用户参考登记路由 +27（2026-11-10）；CV-460 0A-6 sfx 只读路由 +44 补登（上批漏登，2026-11-11）；S2 模板占位资产路由 +48（2026-11-11）' },
+  'src/routes.ts#registerStudioRoutes': { lines: 3286, note:'阶段 2 按域拆；CV-382 资产路由流式化 +39（2026-10-29）；订阅积分 +95（2026-11-02）；尾段归一化拆行 +1（2026-11-02）；commit spot 透传 +3（2026-11-02）；REQ-037 +2（2026-11-03）；CV-458 textFor 接线 +1、CV-459 用户参考登记路由 +27（2026-11-10）；CV-460 0A-6 sfx 只读路由 +44 补登（上批漏登，2026-11-11）；S2 模板占位资产路由 +48（2026-11-11）；CV-500（2026-12-01）T-18 把 S1 web-native 放行路由整段抽到 `web-native/route.ts`，实测 3367 → 3286（净减 81，T-02 加它时的 +169 从未登记），按实测补登' },
   // S3（2026-10-28）：混音面板接线 handleNodeAudioTimelineUpdate（+7 行，显式登记的增长）——阶段 3 拆分时随 hooks 外提消化。
   // 订阅与积分（2026-11-02）：billing 状态/信号/两处入口/全屏页 +54（2764 → 2818）。
   // REQ-037（2026-11-03）：素材托盘重启用 + 待落画布条 +26（2818 → 2844）。
@@ -334,7 +338,7 @@ export const FUNC_WHITELIST = {
   'src/client/project-store.ts#createProjectStore': { lines: 1016, note: 'P1：按域切 store 切片；会话18 错误卡关闭出口 +6' },
   // 订阅与积分（2026-11-02）：CS-BILL-001（G1 余额闸）+19（990 → 1009）。表不拆，本条只钉不涨。
   // 2026-11-06 会话 18（任务 17）：+CS-STORY-002 终态码条目（落地冻结），+17（1009 → 1026）。
-  'src/errors/catalog.ts#SPECS': { lines: 1283, note: '错误码表 —— 清单判定「一张表」不拆，本条只钉不涨；会话18 +CS-STORY-002（terminal）；S2（2026-11-28）+CS-USER-ABORT 用户打断档 15 行 → 1283' },
+  'src/errors/catalog.ts#SPECS': { lines: 1365, note: '错误码表 —— 清单判定「一张表」不拆，本条只钉不涨；会话18 +CS-STORY-002（terminal）；S2（2026-11-28）+CS-USER-ABORT 用户打断档 15 行 → 1283；CV-500（2026-12-01）新增 CS-WEB-001…006（web-native 六条）+ CS-FFMPEG-002（管道中断）+82 → 1365' },
   // CV-384（2026-10-31）：dragging prop + 2D translate + contain-intrinsic-size +8，显式登记。
   'src/client/canvas/CanvasNode.tsx#CanvasNodeInner': { lines: 875, note: 'P1：节点态 / 预览 / 手势' },
   // CV-448 补登（2026-11-06）：棘轮 674 → 692 —— d2857e8299「设置页思考强度开关」+18 行

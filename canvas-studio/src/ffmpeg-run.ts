@@ -516,8 +516,8 @@ export function runFfmpegPipe(
 
   const writeOne = async (chunk: Uint8Array): Promise<void> => {
     if (failure !== undefined) throw failure
-    if (aborted) throw new Error('ffmpeg 管道已中断，不能再写')
-    if (stdin === null || stdin === undefined || stdin.destroyed) throw new Error('ffmpeg stdin 已关闭')
+    if (aborted) throwError('CS-FFMPEG-002', { detail: '管道已中断，不能再写' })
+    if (stdin === null || stdin === undefined || stdin.destroyed) throwError('CS-FFMPEG-002', { detail: 'stdin 已关闭' })
     const accepted = stdin.write(chunk)
     if (accepted) return
     // 背压：等 drain。进程死掉时 drain 永不到来 —— 必须与失败一起 race。

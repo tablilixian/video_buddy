@@ -195,6 +195,7 @@ test('T-13 degradeTo1x 不改画幅，只改窗口与期望尺寸（降级≠改
 const { createProgressBridge, judgeStall, PROGRESS_STALL_MS, FIRST_FRAME_GRACE_MS, PROGRESS_REPORT_INTERVAL_MS } =
   await import(join(LIB, 'progress.js'))
 const { CLIENT_PROGRESS_STALL_MS } = await import(resolve(HERE, '../lib/remotion/render-job.js'))
+import '../lib/errors/catalog.js'
 
 test('T-14 进度桥：900 帧只上报有限次（按秒节流），但最后一帧必报', () => {
   let clockValue = 0

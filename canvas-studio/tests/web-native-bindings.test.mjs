@@ -18,6 +18,7 @@ import {
 } from '../lib/web-native/bindings.js'
 import { preflightFile, runPreflight } from '../lib/web-native/preflight.js'
 import { loadHtmlDocument } from '../lib/web-native/document.js'
+import '../lib/errors/catalog.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FIXTURES = resolve(HERE, 'fixtures', 'web-native')

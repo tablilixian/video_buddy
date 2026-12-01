@@ -17,6 +17,8 @@
  * 至少间隔 `PROGRESS_REPORT_INTERVAL_MS`，但**最后一帧必报**（否则工单看到 99.9% 永远不结）。
  */
 
+import { throwError } from '../error-system.js'
+
 /** 进度上报的最小间隔：1s 一次足够让看门狗看见「还在动」，又不至于挤占主线程。 */
 export const PROGRESS_REPORT_INTERVAL_MS = 1000
 
@@ -56,7 +58,7 @@ export interface ProgressBridge {
  */
 export function createProgressBridge(options: ProgressBridgeOptions): ProgressBridge {
   if (!Number.isFinite(options.totalFrames) || options.totalFrames <= 0) {
-    throw new Error(`总帧数非法：${String(options.totalFrames)}`)
+    throwError('CS-WEB-004', { detail: `总帧数非法：${String(options.totalFrames)}` })
   }
   const clock = options.now ?? Date.now
   const interval = options.intervalMs ?? PROGRESS_REPORT_INTERVAL_MS

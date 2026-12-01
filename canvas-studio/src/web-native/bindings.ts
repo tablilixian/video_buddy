@@ -18,6 +18,8 @@
  */
 
 /** 注入值允许的类型：字符串 / 数字 / 布尔。对象与数组一律拒绝（该在契约层就拆平）。 */
+import { throwError } from '../error-system.js'
+
 export type BindingData = Readonly<Record<string, unknown>>
 
 export interface InjectedBinding {
@@ -65,15 +67,17 @@ export function resolveToken(data: BindingData, token: string): { found: boolean
 export function formatBindingValue(value: unknown, token: string): string {
   if (typeof value === 'string') return value
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new Error(`data-bind="${token}" 的值不是有限数字：${String(value)}`)
+    if (!Number.isFinite(value)) {
+      throwError('CS-WEB-003', { detail: `data-bind="${token}" 的值不是有限数字：${String(value)}` })
+    }
     return String(value)
   }
   if (typeof value === 'boolean') return String(value)
   const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
-  throw new Error(
-    `data-bind="${token}" 的值类型不支持（${kind}）：data.json 只接受字符串 / 数字 / 布尔，`
-    + '对象与数组请在契约层拆平',
-  )
+  throwError('CS-WEB-003', {
+    detail: `data-bind="${token}" 的值类型不支持（${kind}）：data.json 只接受字符串 / 数字 / 布尔，`
+      + '对象与数组请在契约层拆平',
+  })
 }
 
 /**
@@ -86,14 +90,14 @@ export function applyBindings(html: string, data: BindingData): ApplyBindingsRes
   const output = html.replace(BIND_SITE, (whole, tag: string, _attrs: string, dq?: string, sq?: string, bare?: string, text?: string) => {
     const token = (dq ?? sq ?? bare ?? '').trim()
     if (token === '') {
-      throw new Error('发现 data-bind 属性但没有 token（值为空），无法定位要注入哪个字段')
+      throwError('CS-WEB-003', { detail: '发现 data-bind 属性但没有 token（值为空），无法定位要注入哪个字段' })
     }
     const lower = tag.toLowerCase()
     if (VOID_TAGS.has(lower)) {
-      throw new Error(
-        `data-bind 只能用在文本容器上，<${lower}> 是空元素：`
-        + `注入只替换直接文本（§6.1），媒体地址请走资产引用而不是绑定`,
-      )
+      throwError('CS-WEB-003', {
+        detail: `data-bind 只能用在文本容器上，<${lower}> 是空元素：`
+          + '注入只替换直接文本（§6.1），媒体地址请走资产引用而不是绑定',
+      })
     }
     const resolved = resolveToken(data, token)
     if (!resolved.found) {
@@ -107,10 +111,10 @@ export function applyBindings(html: string, data: BindingData): ApplyBindingsRes
   })
 
   if (missing.length > 0) {
-    throw new Error(
-      `data.json 缺 ${String(missing.length)} 个 token：${missing.join('、')}`
-      + '（未命中的 token 不许静默保留占位，否则成片会带着 ___ 出片）',
-    )
+    throwError('CS-WEB-003', {
+      detail: `data.json 缺 ${String(missing.length)} 个 token：${missing.join('、')}`
+        + '（未命中的 token 不许静默保留占位，否则成片会带着 ___ 出片）',
+    })
   }
   return { html: output, injected }
 }

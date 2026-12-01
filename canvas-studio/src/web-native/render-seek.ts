@@ -22,6 +22,8 @@
  * 本模块只产出**可测的纯函数 + 注入脚本字符串**；真窗口里的执行在 T-13 宿主。
  */
 
+import { throwError } from '../error-system.js'
+
 /**
  * 固定预热 tick 数（照 HF `frameTimeTicks` 的锁死策略，不许按机器/负载调整）。
  *
@@ -53,15 +55,17 @@ export interface SeekRequest {
 
 /** 帧号 → 时间轴毫秒。**全局帧号时钟**（含 delay 相位自然正确，真机实证）。 */
 export function frameToMs(frame: number, fps: number): number {
-  if (!Number.isFinite(frame) || frame < 0) throw new Error(`帧号非法：${String(frame)}`)
-  if (!Number.isFinite(fps) || fps <= 0) throw new Error(`帧率非法：${String(fps)}`)
+  if (!Number.isFinite(frame) || frame < 0) throwError('CS-WEB-004', { detail: `帧号非法：${String(frame)}` })
+  if (!Number.isFinite(fps) || fps <= 0) throwError('CS-WEB-004', { detail: `帧率非法：${String(fps)}` })
   return (frame / fps) * 1000
 }
 
 /** 镜时长 → 总帧数（向下取整：半帧不算一帧）。 */
 export function frameCountOf(shotSeconds: number, fps: number): number {
-  if (!Number.isFinite(shotSeconds) || shotSeconds <= 0) throw new Error(`镜时长非法：${String(shotSeconds)}`)
-  if (!Number.isFinite(fps) || fps <= 0) throw new Error(`帧率非法：${String(fps)}`)
+  if (!Number.isFinite(shotSeconds) || shotSeconds <= 0) {
+    throwError('CS-WEB-004', { detail: `镜时长非法：${String(shotSeconds)}` })
+  }
+  if (!Number.isFinite(fps) || fps <= 0) throwError('CS-WEB-004', { detail: `帧率非法：${String(fps)}` })
   return Math.floor(shotSeconds * fps)
 }
 

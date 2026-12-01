@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>accept · 不该误报：<pre> 展示代码 / 字符串里的代码 / new Date(固定值)</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #0b1220; color: #e6edf3; }
+  pre { font-size: 28px; }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6">
+  <!-- 内容不是代码：这里展示的是「反面写法」，规则不能判红（HF 源码注释记录过这次真实误报）。 -->
+  <pre>反面写法：setTimeout(() =&gt; el.classList.add('in'), 300)
+反面写法：const t = Date.now()
+反面写法：Math.random()</pre>
+  <div id="stamp"></div>
+  <script>
+    // 字符串里写着代码名 —— 这是文案，不是调用。
+    document.getElementById('stamp').textContent = '禁用清单：Math.random() / Date.now() / setTimeout';
+    // 固定日期是确定性标签（时间轴上的日期），必须放行。
+    const release = new Date(1767225600000);
+    document.getElementById('stamp').setAttribute('data-release', release.toISOString());
+  </script>
+</body>
+</html>

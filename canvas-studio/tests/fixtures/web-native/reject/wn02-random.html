@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-02 八类不确定源 + 时间驱动</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <div id="a">A</div>
+  <script>
+    // 一条样本覆盖 WN-02 的全部检出项，避免「八类各写一个文件」把 fixtures 撑散。
+    const r = Math.random();
+    const t = Date.now();
+    const d = new Date();
+    const p = performance.now();
+    const buf = new Uint8Array(4);
+    crypto.getRandomValues(buf);
+    const id = crypto.randomUUID();
+    const g = gsap.utils.random(0, 1);
+    gsap.to('#a', { x: 'random(-100, 100)' });
+    setTimeout(() => { document.getElementById('a').classList.add('in'); }, 300);
+    setInterval(() => { void 0; }, 100);
+    requestAnimationFrame(() => { void 0; });
+    console.log(r, t, d, p, buf, id, g);
+  </script>
+</body>
+</html>

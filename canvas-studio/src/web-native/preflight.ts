@@ -15,6 +15,7 @@
 import type { HtmlDocument } from './document.js'
 import { loadHtmlDocument } from './document.js'
 import { WN_01_RULE, WN_04_RULE } from './rules/media.js'
+import { WN_02_RULE } from './rules/nondeterministic.js'
 import { WN_05_RULE } from './rules/canvas.js'
 import { WN_09_RULE } from './rules/audio.js'
 
@@ -86,6 +87,7 @@ export interface PreflightOptions {
  */
 export const PREFLIGHT_RULES: readonly PreflightRule[] = [
   WN_01_RULE,
+  WN_02_RULE,
   WN_04_RULE,
   WN_05_RULE,
   WN_09_RULE,

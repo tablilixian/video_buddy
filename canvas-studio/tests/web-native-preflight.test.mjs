@@ -154,3 +154,49 @@ test('T-04 判据：合规 fixture 全规则全 PASS（accept 样本 0 误报）
   const bad = r.results.filter((entry) => !entry.ok && entry.severity === 'error')
   assert.deepEqual(bad.map((entry) => `${entry.id}: ${entry.detail}`), [], 'accept 样本被误报')
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// T-05 · WN-02 八类不确定源 + 两层防误报
+// ═══════════════════════════════════════════════════════════════════════════
+
+test('WN-02 应拒：八类不确定源 + 三种时间驱动全部命中（一条样本覆盖全部检出项）', async () => {
+  const r = await runOnly(reject('wn02-random.html'), ['WN-02'])
+  const wn02 = resultOf(r, 'WN-02')
+  assert.equal(wn02.ok, false)
+  for (const hint of ['Math.random', 'Date.now', 'new Date()', 'performance.now', 'getRandomValues', 'randomUUID', 'gsap.utils.random', 'random(...)']) {
+    assert.ok(wn02.detail.includes(hint), `回执应点名 ${hint}，实得：${wn02.detail}`)
+  }
+  for (const hint of ['setTimeout', 'setInterval', 'requestAnimationFrame']) {
+    assert.ok(wn02.detail.includes(hint), `回执应点名 ${hint}，实得：${wn02.detail}`)
+  }
+})
+
+test('WN-02 不该误报：<pre> 里的代码 / 字符串里的代码名 / new Date(固定值) 都放行', async () => {
+  const r = await runOnly(accept('pre-and-fixed-date.html'), ['WN-02'])
+  assert.equal(resultOf(r, 'WN-02').ok, true, `误报：${resultOf(r, 'WN-02').detail}`)
+})
+
+test('WN-02 不该误报：内联库（>4KB 且含 random）整块屏蔽', async () => {
+  const { writeFile, mkdtemp } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await mkdtemp(join(tmpdir(), 'wn02-lib-'))
+  const page = join(dir, 'page.html')
+  // 造一个「像内联 GSAP」的块：>4KB、含大量 random，但那是库自身实现，不是创作者写的。
+  const library = `/* fake inline lib */\n${'function rnd(){return Math.random();}\n'.repeat(200)}`
+  assert.ok(library.length > 4096, '造出来的库必须超过 4KB 阈值')
+  await writeFile(page, `<!DOCTYPE html><html><body data-canvas="1920x1080"><script>${library}</script></body></html>`)
+  const r = await runOnly(page, ['WN-02'])
+  assert.equal(resultOf(r, 'WN-02').ok, true, '内联库不该被判红')
+})
+
+test('WN-02 纯函数：stripJsComments 不误伤字符串里的 // 与 /*', async () => {
+  const { stripJsComments, stripStringLiterals } = await import('../lib/web-native/rules/nondeterministic.js')
+  const code = `const url = 'http://a/b'; /* Math.random() */ const t = 1; // Date.now()`
+  const stripped = stripJsComments(code)
+  assert.ok(stripped.includes("'http://a/b'"), '字符串里的 // 不能被当注释吃掉')
+  assert.ok(!stripped.includes('Math.random'), '块注释必须去掉')
+  assert.ok(!stripped.includes('Date.now'), '行注释必须去掉')
+  const literal = stripStringLiterals(`go('Math.random()', \`Date.now()\`)`)
+  assert.ok(!literal.includes('Math.random'), '字符串内容必须去掉')
+  assert.equal(literal.includes("'"), true, '引号位置要保留（便于回溯）')
+})

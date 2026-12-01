@@ -152,13 +152,22 @@ test('判据 1：Origin: null + cross-site 的 GET 放行（200 / ACAO null / te
   assert.equal(r.headers.get('access-control-allow-origin'), 'null', 'ACAO 必须是更严的 null（不是 *）')
   assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8')
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff')
-  assert.equal(r.buffer.toString('utf8'), HTML, '字节必须与磁盘文件逐字节一致')
+  // T-20 起：`.html` **下发时注入 seek runtime**（磁盘文件保持原样）。判据因此从
+  // 「逐字节一致」改成「原文完整 + 末尾多一段 runtime」—— 其余类型仍然逐字节一致（判据 6）。
+  const body = r.buffer.toString('utf8')
+  assert.ok(body.startsWith('<!DOCTYPE html><html><body>shot'), `镜页原文必须完整下发，实得：${body.slice(0, 80)}`)
+  assert.match(body, /<script data-wn-seek="1">/u, '下发时必须带 seek runtime（否则渲染窗口等不到 ready）')
+  assert.match(body, /"s1"/u, 'runtime 要带 shotId（拒收别的镜的消息）')
+  assert.ok(body.trimEnd().endsWith('</html>'), '注入不能把 </body></html> 吃掉')
 })
 
 test('判据 1b：HEAD 只要头不要体（渲染侧断言尺寸时会用）', async () => {
   const r = await call('/canvas-studio/web-native/p1/s1/index.html', { method: 'HEAD' })
   assert.equal(r.status, 200)
-  assert.equal(r.headers.get('content-length'), String(Buffer.byteLength(HTML)))
+  // HEAD 的 content-length 必须是**注入后**的字节数（否则浏览器会按短了截断）。
+  const get = await call('/canvas-studio/web-native/p1/s1/index.html')
+  assert.equal(r.headers.get('content-length'), String(get.buffer.length))
+  assert.ok(Number(r.headers.get('content-length')) > Buffer.byteLength(HTML), '注入后的长度必然大于原文件')
   assert.equal(r.buffer.length, 0)
 })
 
@@ -266,4 +275,36 @@ test('path 规则：looksTraversing 认得编码穿越 / 反斜杠 / NUL，放�
   assert.equal(parseWebNativeSegments(['p1', 's1', '..', 'index.html']).ok, false, '`..` 段即拒')
   assert.equal(isInsideDir('/a/b', '/a/b/c.png'), true)
   assert.equal(isInsideDir('/a/b', '/a/bc/c.png'), false, '前缀必须按目录边界比，不是裸 startsWith')
+})
+
+// ── T-20：shell 页路由（渲染窗口与预览弹层共用的隔离层）──
+// 为什么单独一条路由：shell 页是宿主自己拼的同源页面，不是项目目录里的文件 —— 它没有
+// 「路径锁死到 `<pid>/web-native/<sid>`」这回事，混进镜页前缀会让那条心智模型失效。
+test('T-20 shell 路由：给出沙箱 iframe 的宿主页（画幅来自 query）', async () => {
+  const r = await call('/canvas-studio/web-native-shell/p1/s1?w=1920&h=1080')
+  assert.equal(r.status, 200)
+  assert.equal(r.headers.get('content-type'), 'text/html; charset=utf-8')
+  assert.equal(r.headers.get('cache-control'), 'no-store')
+  const html = r.buffer.toString('utf8')
+  assert.match(html, /<iframe id="shot" sandbox="allow-scripts"/u, 'H2：沙箱 iframe 且**不给** allow-same-origin')
+  assert.doesNotMatch(html, /allow-same-origin/u, 'H2 的红线：一旦给 allow-same-origin，镜页就能反打同源写接口')
+  assert.match(html, /src="\/canvas-studio\/web-native\/p1\/s1\/index\.html"/u, 'iframe 必须指向该镜的 S1 放行 URL')
+  assert.match(html, /width: 1920px; height: 1080px/u, 'iframe 尺寸要按 query 的画幅钉死（不依赖 100vw）')
+})
+
+test('T-20 shell 路由：画幅缺失/非法 ⇒ 400；穿越与非法段 ⇒ 403', async () => {
+  const missing = await call('/canvas-studio/web-native-shell/p1/s1')
+  assert.equal(missing.status, 400, '没有画幅就必须拒 —— 猜错画幅会让整片被裁')
+  assert.match(missing.buffer.toString('utf8'), /w=|画幅/u)
+  const bad = await call('/canvas-studio/web-native-shell/p1/s1?w=abc&h=1080')
+  assert.equal(bad.status, 400)
+  const huge = await call('/canvas-studio/web-native-shell/p1/s1?w=99999&h=1080')
+  assert.equal(huge.status, 400, '超上限画幅要挡（否则一个请求就能让宿主 OOM）')
+  // 用**编码**穿越：裸 `..` 会被 fetch/URL 归一化掉，等于没测（镜页那条判据同款踩过）。
+  const traversal = await call('/canvas-studio/web-native-shell/p1/%2e%2e%2fetc?w=1920&h=1080')
+  assert.equal(traversal.status, 403)
+  const badSeg = await call('/canvas-studio/web-native-shell/p1/s%201?w=1920&h=1080')
+  assert.equal(badSeg.status, 403, '段名只认 [A-Za-z0-9_-]')
+  const threeSegs = await call('/canvas-studio/web-native-shell/p1/s1/extra?w=1920&h=1080')
+  assert.equal(threeSegs.status, 403, '段数必须是 2（多一段就是别的东西）')
 })

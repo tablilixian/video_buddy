@@ -21,10 +21,21 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir } from './paths.js'
+import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir, WEB_NATIVE_ID_PATTERN } from './paths.js'
+import { injectSeekRuntime } from './inject-runtime.js'
+import { shellPageHtml } from './shell-page.js'
 
 /** 放行路由的前缀（`publish` 侧写文件、`route` 侧读文件共用同一个常量）。 */
 export const ROUTE_WEB_NATIVE = '/canvas-studio/web-native'
+
+/**
+ * shell 页路由（T-20）：`/canvas-studio/web-native-shell/<projectId>/<shotId>`。
+ *
+ * 为什么单独一条而不是复用镜页前缀：shell 页是**宿主自己拼的**同源页面（H2 的隔离层），
+ * 它不是项目目录里的文件，没有「路径锁死到 `<pid>/web-native/<sid>`」这回事。
+ * 把它塞进镜页前缀会让「前缀 = 项目文件」这条心智模型失效。
+ */
+export const ROUTE_WEB_NATIVE_SHELL = '/canvas-studio/web-native-shell'
 
 /**
  * 本路由专属的扩展名 → Content-Type 表。
@@ -221,6 +232,11 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         sendJson(res, 404, { error: 'web-native file not found' })
         return
       }
+      // seek runtime 在**下发时**注入（文件保持原样，见 `inject-runtime.ts`）：
+      // 渲染窗口与预览弹层吃同一份下发结果 ⇒「预览第 N 帧 = 成片第 N 帧」天然成立。
+      if (type.startsWith('text/html')) {
+        data = Buffer.from(injectSeekRuntime(data.toString('utf8'), parsed.target.shotId), 'utf8')
+      }
       if (res.destroyed) return
       res.setHeader('content-type', type)
       // 改稿循环会覆盖同名文件（§4.0），所以不能强缓存。
@@ -234,5 +250,67 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
       res.end(req.method === 'HEAD' ? undefined : data)
     },
   })
-  return typeof dispose === 'function' ? dispose : () => {}
+  const disposeShell = deps.register({
+    kind: 'prefix',
+    path: ROUTE_WEB_NATIVE_SHELL,
+    handler: async (req, res) => {
+      const context = deps.requestContext(req)
+      if (webNativeAuthority({ ...context, expectedPort: context.expectedPort ?? deps.expectedPort() }) === undefined) {
+        sendJson(res, 403, { error: 'canvas-studio web-native shell request rejected' })
+        return
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendJson(res, 405, { error: 'web-native shell only supports GET/HEAD' })
+        return
+      }
+      const rawUrl = req.url ?? '/'
+      const queryAt = rawUrl.indexOf('?')
+      const rawPathname = queryAt === -1 ? rawUrl : rawUrl.slice(0, queryAt)
+      const rawTail = rawPathname.startsWith(ROUTE_WEB_NATIVE_SHELL)
+        ? rawPathname.slice(ROUTE_WEB_NATIVE_SHELL.length)
+        : ''
+      if (looksTraversing(rawTail)) {
+        sendJson(res, 403, { error: 'forbidden web-native shell path' })
+        return
+      }
+      let segments: string[]
+      try {
+        segments = decodeURIComponent(rawTail).split('/').filter((part) => part !== '')
+      } catch {
+        sendJson(res, 400, { error: 'malformed web-native shell path' })
+        return
+      }
+      if (segments.length !== 2 || segments.some((part) => !WEB_NATIVE_ID_PATTERN.test(part))) {
+        sendJson(res, 403, { error: 'forbidden web-native shell path' })
+        return
+      }
+      const [projectId, shotId] = segments as [string, string]
+      // 画幅由调用方给（渲染器自己知道；shell 页不猜 —— 猜错会整片被裁）。
+      const query = new URLSearchParams(queryAt === -1 ? '' : rawUrl.slice(queryAt + 1))
+      const width = Number(query.get('w') ?? '')
+      const height = Number(query.get('h') ?? '')
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
+        sendJson(res, 400, { error: 'web-native shell 需要合法画幅参数 ?w=<int>&h=<int>（1–8192）' })
+        return
+      }
+      const html = shellPageHtml({
+        shotUrl: `${ROUTE_WEB_NATIVE}/${projectId}/${shotId}/index.html`,
+        shotId,
+        canvas: { width, height },
+      })
+      if (res.destroyed) return
+      res.statusCode = 200
+      res.setHeader('content-type', 'text/html; charset=utf-8')
+      res.setHeader('cache-control', 'no-store')
+      res.setHeader('x-content-type-options', 'nosniff')
+      res.end(req.method === 'HEAD' ? undefined : html)
+    },
+  })
+  // 两条路由一起回收（返回 dispose 是 `routes.ts` 的约定：插件停用时统一调用）。
+  const disposes: unknown[] = [dispose, disposeShell]
+  return () => {
+    for (const maybe of disposes) {
+      if (typeof maybe === 'function') (maybe as () => void)()
+    }
+  }
 }

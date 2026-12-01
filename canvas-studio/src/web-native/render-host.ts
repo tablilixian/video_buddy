@@ -108,21 +108,40 @@ export function planWindow(canvas: CanvasSize, displayDpr: number): WindowPlan {
 }
 
 /**
+ * 按**目标档位**生成窗口计划：A 档走 `planWindow`（2x 直出），C 档窗口 = 画幅、zoom 归 1。
+ *
+ * 「用户主动选快速草稿」与「环境迫使降级」都会得到 C 档窗口，但语义不同 ——
+ * 前者**不是降级**（回执不该打 `degraded`），后者必须打。所以这里不设 `degraded`，
+ * 只有 `degradeTo1x` 设。
+ */
+export function planWindowForTier(
+  canvas: CanvasSize,
+  displayDpr: number,
+  tier: 'A-4k' | 'C-1080p',
+): WindowPlan {
+  const plan = planWindow(canvas, displayDpr)
+  if (tier === 'A-4k') return plan
+  return {
+    tier: 'C-1080p',
+    canvas: plan.canvas,
+    windowWidth: canvas.width,
+    windowHeight: canvas.height,
+    zoomFactor: 1,
+    expectedWidth: canvas.width,
+    expectedHeight: canvas.height,
+    displayDpr,
+    supersized: false,
+  }
+}
+
+/**
  * 降级到 C 档（1x 原生）：窗口 = 画幅、zoom 归 1、期望 capture = 画幅，并**打上 degraded 标记**。
  *
  * 标记不是装饰：没有它，回执与交付卡看起来和 A 档一模一样，而用户拿到的是半分辨率片子。
  */
 export function degradeTo1x(plan: WindowPlan, reason: string): WindowPlan {
   return {
-    tier: 'C-1080p',
-    canvas: plan.canvas,
-    windowWidth: plan.canvas.width,
-    windowHeight: plan.canvas.height,
-    zoomFactor: 1,
-    expectedWidth: plan.canvas.width,
-    expectedHeight: plan.canvas.height,
-    displayDpr: plan.displayDpr,
-    supersized: false,
+    ...planWindowForTier(plan.canvas, plan.displayDpr, 'C-1080p'),
     degraded: '1x',
     // 原因写进回执，否则「为什么这镜只有 1x」在日志里查不到。
     degradeReason: reason,

@@ -1,0 +1,388 @@
+/**
+ * 单镜渲染编排（CV-500 · T-20）：预检门 → 隐藏窗口 → 逐帧 seek + 抓帧 → 编码 → 回执。
+ *
+ * ## 本模块**不 import electron**
+ *
+ * 建窗、截图、`executeJavaScript` 都由调用方注入（生产实现在 `render-window.ts`，探针与测试
+ * 各自给假窗口）。这不是为了「解耦好看」：真起 Electron 的代码在 node 测试里跑不了，
+ * 而这条链路上最容易错的三件事 —— 预检 FAIL 却启动了渲染、几何不符却继续跑完 900 帧、
+ * 取消后窗口没关 —— 恰恰都能在假窗口下精确断言。
+ *
+ * ## 三条判据落在哪
+ *
+ * | §15.3 T-20 判据 | 落点 |
+ * |---|---|
+ * | 预检 FAIL **不启动渲染** | `shouldStartRender` 在**建窗之前**判，未过直接返回 |
+ * | 回执七字段齐全 | `RenderReceipt` + `receiptLines`（缺字段 = 编译期就红） |
+ * | 取消 60s 内释放 / 零残留 / 清临时产物 | `cancel()` 一次性做三件事，`judgeCancelRelease` 验 |
+ *
+ * ## 几何为什么要「量两次」
+ *
+ * 1x 屏上 A 档靠「窗口开 2×画幅 + zoom 2」追 2x，隐藏窗口的 DIP 有可能被系统钳到屏幕尺寸
+ * （决策 G 的未定项）。钳住 ⇒ 视口/ap 截图对不上 ⇒ 降级到 C 档，**重建窗口再量一次**
+ * （`settleGeometry` 的第二个 probe 参数）。同一份 probe 判两次等于假装重建没发生。
+ */
+
+import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { throwError } from '../error-system.js'
+import { probeMediaDuration } from '../ffmpeg-run.js'
+import { frameCountOf, frameToMs, judgeSeekAck } from './render-seek.js'
+import { degradeTo1x, judgeGeometry, planWindowForTier, settleGeometry, type GeometryProbe, type GeometryVerdict, type WindowPlan } from './render-host.js'
+import { frameBytesOf, startEncode, writeCoverFrame, type EncodeSession } from './encode.js'
+import { DEFAULT_CANVAS, preflightFile, type PreflightResult } from './preflight.js'
+import { loadHtmlDocument } from './document.js'
+import { shotPaths } from './workspace.js'
+import { createProgressBridge } from './progress.js'
+import {
+  bitrateMbps,
+  receiptLines,
+  renderPlanOf,
+  ROUTE_LABEL,
+  shouldStartRender,
+  type RenderQuality,
+  type RenderReceipt,
+} from './render-receipt.js'
+
+/** 页面就绪（seek runtime 上线）的最长等待。冷启 + 61 个动画的真机实测 < 8s，留足余量。 */
+export const READY_TIMEOUT_MS = 30_000
+
+/** 宿主侧与 Electron 的**最小接触面**（生产实现见 `render-window.ts`）。 */
+export interface ShotRenderWindow {
+  load(url: string): Promise<void>
+  /** H3：每次建窗都要显式设（origin 级持久化会继承上次的值）。 */
+  setZoom(factor: number): void | Promise<void>
+  /** 页内表达式求值（eval 语义：裸 `return` 是语法错）。 */
+  evaluate(script: string): Promise<unknown>
+  /** H5：BGRA 位图（不是 PNG）。 */
+  captureBitmap(): Promise<Uint8Array>
+  /** `capturePage().getSize()`（物理像素）—— 几何断言要用，不能从 BGRA 长度反推。 */
+  captureSize(): Promise<{ readonly width: number; readonly height: number }>
+  /** 只给封面用。 */
+  capturePng(): Promise<Uint8Array>
+  destroy(): void
+}
+
+export interface RenderShotDeps {
+  readonly createWindow: (plan: WindowPlan) => Promise<ShotRenderWindow> | ShotRenderWindow
+  /** `display.scaleFactor`（主进程侧取；本模块不碰 electron）。 */
+  readonly displayDpr: number
+  readonly ffmpegPath: string
+  /** 注入点（测试换假实现；缺省用真实现）。 */
+  readonly probe?: typeof preflightFile
+  readonly startEncode?: (options: Parameters<typeof startEncode>[0]) => EncodeSession
+  readonly probeDuration?: (path: string, ffmpegPath?: string) => Promise<number>
+  readonly now?: () => number
+  readonly sleep?: (ms: number) => Promise<void>
+  readonly log?: (message: string) => void
+}
+
+export interface RenderShotRequest {
+  readonly projectsRoot: string
+  readonly projectId: string
+  readonly shotId: string
+  /** 目标画幅；缺省用页面 `data-canvas` 声明，再缺省 1920×1080（`DEFAULT_CANVAS`）。 */
+  readonly canvas?: { readonly width: number; readonly height: number } | undefined
+  readonly fps: number
+  /** 镜时长（秒）；缺省读页面 `data-shot-seconds`（决策 I：以分镜为准）。 */
+  readonly shotSeconds?: number | undefined
+  readonly quality?: RenderQuality
+  readonly shellUrl: string
+  readonly outputPath: string
+  readonly coverPath?: string | undefined
+  readonly signal?: AbortSignal | undefined
+  readonly onProgress?: (info: { readonly frame: number; readonly totalFrames: number }) => void
+}
+
+export interface RenderShotOutcome {
+  /** 是否真的启动了渲染（预检未过 = false）。 */
+  readonly started: boolean
+  readonly ok: boolean
+  readonly cancelled: boolean
+  readonly preflight: PreflightResult
+  readonly receipt?: RenderReceipt | undefined
+  /** 窗口已销毁 / 临时产物已清（取消判据的两个可观测事实）。 */
+  readonly windowReleased: boolean
+  readonly tempCleaned: boolean
+  readonly note: string
+}
+
+const sleepDefault = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms) })
+
+/** 读页面自报的就绪状态（`window.__wn.ready()` 返回 `"1"`）。 */
+async function waitReady(
+  win: ShotRenderWindow,
+  sleep: (ms: number) => Promise<void>,
+  now: () => number,
+): Promise<boolean> {
+  const deadline = now() + READY_TIMEOUT_MS
+  while (now() < deadline) {
+    if (await win.evaluate('window.__wn && window.__wn.ready() === "1"') === true) return true
+    await sleep(100)
+  }
+  return false
+}
+
+/**
+ * 渲染一镜。**预检未过直接返回，不建窗**。
+ *
+ * 抛错只用于「根本没法开始」的入参错误（镜时长缺失 / 画幅奇数）：那必须让调用方看见，
+ * 不能伪装成一次「渲了但失败」。
+ */
+export async function renderShot(request: RenderShotRequest, deps: RenderShotDeps): Promise<RenderShotOutcome> {
+  const now = deps.now ?? (() => Date.now())
+  const sleep = deps.sleep ?? sleepDefault
+  const log = deps.log ?? (() => {})
+  const paths = shotPaths(request.projectsRoot, request.projectId, request.shotId)
+  const shot = `${request.projectId}/${request.shotId}`
+
+  const preflight = await (deps.probe ?? preflightFile)(paths.htmlPath, {
+    ...(request.shotSeconds === undefined ? {} : { shotSeconds: request.shotSeconds }),
+    ...(request.canvas === undefined ? {} : { canvas: request.canvas }),
+    fps: request.fps,
+  })
+  const gate = shouldStartRender(preflight)
+  if (!gate.start) {
+    log(`[canvas-studio] ${shot} ${gate.note}`)
+    return {
+      started: false, ok: false, cancelled: false, preflight,
+      windowReleased: true, tempCleaned: true, note: gate.note,
+    }
+  }
+
+  // 帧数：分镜给的时长优先，其次页面声明（决策 I 的闭环）。
+  const doc = await loadHtmlDocument(paths.htmlPath)
+  const shotSeconds = request.shotSeconds ?? doc.declaredShotSeconds
+  if (shotSeconds === undefined) {
+    throwError('CS-WEB-004', {
+      detail: `镜时长未知：${shot} 既没传 shotSeconds，页面也没有 data-shot-seconds`,
+    })
+  }
+  // 画幅：调用方给的优先，其次页面声明，最后出厂默认（与预检同一套回退，两处不许各说一套）。
+  const canvas = request.canvas ?? doc.declaredCanvas ?? DEFAULT_CANVAS
+  const totalFrames = frameCountOf(shotSeconds, request.fps)
+  const quality = request.quality ?? 'high'
+  const planInfo = renderPlanOf(quality)
+  let windowPlan = planWindowForTier(canvas, deps.displayDpr, planInfo.tier)
+  log(`[canvas-studio] ${shot} 计划：${windowPlan.tier} 窗口 ${String(windowPlan.windowWidth)}×${String(windowPlan.windowHeight)} DIP `
+    + `zoom=${String(windowPlan.zoomFactor)} ⇒ 期望 ${String(windowPlan.expectedWidth)}×${String(windowPlan.expectedHeight)}；`
+    + `${String(totalFrames)} 帧 @${String(request.fps)}fps`)
+
+  // TS 会在第一次 `=== true` 之后把 `aborted` 收窄成 `false|undefined`（signal 是 readonly），
+  // 所以取消检查统一走这个函数，避免「第一处判过、后面全被当成不可能」。
+  const isAborted = (): boolean => request.signal?.aborted === true
+  const startedAt = now()
+  let win = await deps.createWindow(windowPlan)
+  let windowReleased = false
+  let tempCleaned = false
+  let encode: EncodeSession | undefined
+
+  const release = async (reason: string): Promise<void> => {
+    if (!windowReleased) {
+      try { win.destroy() } catch { /* 已在销毁中 */ }
+      windowReleased = true
+      log(`[canvas-studio] ${shot} 窗口已释放（${reason}）`)
+    }
+  }
+  const cleanup = async (): Promise<void> => {
+    // 半截 mp4 必须删：它会让下一次渲染的 `-y` 与「产物存在即成功」的判断同时失真。
+    if (existsSync(request.outputPath)) {
+      await rm(request.outputPath, { force: true }).catch(() => undefined)
+    }
+    if (request.coverPath !== undefined && existsSync(request.coverPath)) {
+      await rm(request.coverPath, { force: true }).catch(() => undefined)
+    }
+    tempCleaned = true
+  }
+  const cancel = async (why: string): Promise<RenderShotOutcome> => {
+    const reason = why === '' ? '用户取消' : why
+    await encode?.abort(reason).catch(() => undefined)
+    await release(`cancelled: ${reason}`)
+    await cleanup()
+    const elapsed = now() - startedAt
+    return {
+      started: true, ok: false, cancelled: true, preflight,
+      windowReleased, tempCleaned,
+      note: `已取消（${reason}）：窗口已释放、ffmpeg 已终止、临时产物已清理；耗时 ${(elapsed / 1000).toFixed(1)}s。该镜未产出，可直接重跑`,
+    }
+  }
+
+  try {
+    // ── 就绪门 ──
+    await win.load(request.shellUrl)
+    await win.setZoom(windowPlan.zoomFactor)
+    if (!await waitReady(win, sleep, now)) {
+      await release('ready-timeout')
+      await cleanup()
+      return {
+        started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
+        note: `镜页 ${String(READY_TIMEOUT_MS / 1000)}s 内未就绪（seek runtime 未上线）—— 检查页面是否有语法错、`
+          + '`data-shot-seconds` 是否缺失、以及下发路由有没有注入 runtime',
+      }
+    }
+    if (isAborted()) return await cancel('准备阶段收到取消')
+
+    // ── 几何门（A 档不过就重建窗口降 C 档，再量一次）──
+    //
+    // 注意别直接拿 `settleGeometry(plan, first)` 当判据：**只有一份 probe 时它会把
+    // retry-1x 折成 fail**（「决定降级但没采到降级后的几何不能当通过」）。这里要先用
+    // `judgeGeometry` 问「是不是该降级」，降级 → 重建 → 采第二份 → 再交给 `settleGeometry`。
+    const aPlan = windowPlan
+    const first = await geometryOf(win)
+    let verdict: GeometryVerdict = judgeGeometry(first, aPlan)
+    if (verdict.kind === 'retry-1x') {
+      log(`[canvas-studio] ${shot} A 档几何不成立（${verdict.detail}）⇒ 降 C 档重建窗口`)
+      await release('degrade-1x')
+      windowPlan = degradeTo1x(aPlan, verdict.detail)
+      win = await deps.createWindow(windowPlan)
+      windowReleased = false
+      await win.load(request.shellUrl)
+      await win.setZoom(windowPlan.zoomFactor)
+      if (!await waitReady(win, sleep, now)) {
+        await release('ready-timeout-1x')
+        await cleanup()
+        return {
+          started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
+          note: '降 C 档后镜页仍不就绪（环境异常，不是页面问题）',
+        }
+      }
+      const settled = settleGeometry(aPlan, first, await geometryOf(win))
+      windowPlan = settled.plan
+      verdict = settled.verdict
+    }
+    if (verdict.kind === 'fail') {
+      await release('geometry-fail')
+      await cleanup()
+      return {
+        started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
+        note: `几何断言未过，已在写第一帧之前停下：${verdict.detail}`,
+      }
+    }
+    log(`[canvas-studio] ${shot} 几何：${verdict.detail}`)
+
+    // ── 编码 + 逐帧 ──
+    const outW = windowPlan.expectedWidth
+    const outH = windowPlan.expectedHeight
+    const expectedBytes = frameBytesOf(outW, outH)
+    encode = (deps.startEncode ?? startEncode)({
+      ffmpegPath: deps.ffmpegPath,
+      outputPath: request.outputPath,
+      width: outW,
+      height: outH,
+      fps: request.fps,
+      quality: planInfo.encodeQuality,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    })
+    const bridge = createProgressBridge({
+      totalFrames,
+      report: (progress) => {
+        log(`[canvas-studio] ${shot} 进度 ${String(Math.round(progress * 0.1) * 10)}%`)
+      },
+    })
+
+    let badAck = 0
+    let firstAckDetail = ''
+    for (let frame = 0; frame < totalFrames; frame += 1) {
+      if (isAborted()) return await cancel(`第 ${String(frame)} 帧处收到取消`)
+      const raw = await win.evaluate(
+        `window.__wn.seek(${String(frame)}, ${String(frameToMs(frame, request.fps))}, ${frame === 0 ? 'true' : 'false'})`,
+      )
+      const ack = judgeSeekAck(typeof raw === 'string' ? raw : undefined, frame)
+      if (!ack.ok) {
+        badAck += 1
+        if (firstAckDetail === '') firstAckDetail = `第 ${String(frame)} 帧：${ack.detail}`
+      }
+      const bitmap = await win.captureBitmap()
+      if (bitmap.length !== expectedBytes) {
+        // 尺寸不符会让整片错位，且只在播放时才发现 ⇒ 立刻停，不吞。
+        await encode.abort('frame-size-mismatch').catch(() => undefined)
+        await release('frame-size-mismatch')
+        await cleanup()
+        return {
+          started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
+          note: `第 ${String(frame)} 帧位图 ${String(bitmap.length)}B ≠ 期望 ${String(expectedBytes)}B（${String(outW)}×${String(outH)}）`,
+        }
+      }
+      if (frame === 0 && request.coverPath !== undefined) {
+        await writeCoverFrame(await win.capturePng(), request.coverPath)
+      }
+      await encode.pushFrame(bitmap)
+      bridge.onFrame(frame)
+      request.onProgress?.({ frame, totalFrames })
+    }
+
+    const encoded = await encode.finish()
+    await release('rendered')
+    const probed = await (deps.probeDuration ?? probeMediaDuration)(request.outputPath, deps.ffmpegPath)
+    const durationSeconds = probed > 0 ? probed : encoded.frames / request.fps
+    const receipt: RenderReceipt = {
+      shot,
+      preflightOk: preflight.ok,
+      preflightErrors: preflight.errors,
+      frames: encoded.frames,
+      durationSeconds,
+      durationProbed: probed > 0,
+      outputPath: request.outputPath,
+      width: outW,
+      height: outH,
+      bytes: encoded.bytes,
+      bitrateMbps: bitrateMbps(encoded.bytes, durationSeconds),
+      // 降级时档位标注必须跟着变：A 档的标签配 1080p 的尺寸，回执自相矛盾（真机最容易
+      // 照着标签写「已出 4K」）。`degraded` 与 `label` 两处都改。
+      plan: windowPlan.degraded === '1x'
+        ? { ...planInfo, tier: 'C-1080p' as const, captureScale: 1 as const, label: `${planInfo.label} → 降级 C 档（1x 原生）` }
+        : { ...planInfo, tier: windowPlan.tier },
+      degraded: windowPlan.degraded === '1x',
+      ...(windowPlan.degradeReason === undefined ? {} : { degradeReason: windowPlan.degradeReason }),
+      ...(request.coverPath === undefined ? {} : { coverPath: request.coverPath }),
+      elapsedMs: now() - startedAt,
+      route: ROUTE_LABEL,
+    }
+    const notes = [receiptLines(receipt).join('\n')]
+    if (encoded.frames !== totalFrames) {
+      notes.push(`⚠ 编码帧数 ${String(encoded.frames)} ≠ 计划 ${String(totalFrames)}（管道中途丢帧，需重跑）`)
+    }
+    if (badAck > 0) {
+      notes.push(`⚠ ${String(badAck)} 帧 seek 回执未过（首个：${firstAckDetail}）—— 成片可能有个别帧错位`)
+    }
+    return {
+      started: true,
+      ok: encoded.frames === totalFrames && badAck === 0,
+      cancelled: false,
+      preflight,
+      receipt,
+      windowReleased,
+      tempCleaned,
+      note: notes.join('\n'),
+    }
+  } catch (cause) {
+    await encode?.abort(cause).catch(() => undefined)
+    await release('error')
+    await cleanup()
+    throw cause
+  }
+}
+
+/**
+ * 采一次几何：页内读视口/DPR，宿主读 `capturePage().getSize()`。
+ *
+ * 为什么两者都要：视口对但截图不对 = 静默 1x（隐藏的降级，必须抓出来）；
+ * 截图对但视口不对 = 画面被裁（尺寸对也没意义）。判据在 `judgeGeometry`。
+ */
+async function geometryOf(win: ShotRenderWindow): Promise<GeometryProbe> {
+  const raw = await win.evaluate('window.__wn.geometry()')
+  let parsed: { innerWidth?: unknown; innerHeight?: unknown; dpr?: unknown } = {}
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) as typeof parsed : {}
+  } catch {
+    parsed = {}
+  }
+  const size = await win.captureSize()
+  return {
+    innerWidth: Number(parsed.innerWidth ?? 0),
+    innerHeight: Number(parsed.innerHeight ?? 0),
+    dpr: Number(parsed.dpr ?? 0),
+    captureWidth: size.width,
+    captureHeight: size.height,
+  }
+}

@@ -401,3 +401,167 @@ export async function probeLoudnessLufs(
 ): Promise<number | undefined> {
   return (await probeLoudness(path, ffmpegPath, signal)).lufs
 }
+
+/**
+ * 管道式 ffmpeg 会话（CV-500 · T-11）。
+ *
+ * 为什么不改 `runFfmpeg`：它的 stdio 是 `['ignore','pipe','pipe']`（不喂 stdin），
+ * 而逐帧渲染要往 ffmpeg 灌几百 MB 的 BGRA 原始帧。改它的 stdio 会让所有既有调用方
+ * 的语义一起变（多一个永不关闭的 stdin 句柄），所以新开一条会话型 API。
+ *
+ * 三条硬要求（§6.2 H4）：
+ * 1. **顺序门**：`feed()` 内部串成一条链 —— 并发调用按**发起顺序**落盘。帧是并行渲染的，
+ *    乱序写进管道等于帧序错乱（成片会跳帧，且只在播放时才发现）。
+ * 2. **阻塞背压**：`write()` 返回 false 就 `await once('drain')`。不阻塞的话整个视频
+ *    会在内存里排队（900 帧 4K 单帧 5–8MB ⇒ 4.5–7GB，必 OOM）。
+ * 3. **中断即杀**：`signal` abort / 超时 → `SIGKILL`，并让所有挂起的 `feed()` 立即失败，
+ *    不许留下「进程死了但写入还在等 drain」的悬挂 Promise。
+ */
+export interface FfmpegPipeOptions {
+  /** 整个会话的上限（毫秒）。超时 SIGKILL。 */
+  readonly timeoutMs?: number
+  /** 中断信号（换会话 / 用户取消）。 */
+  readonly signal?: AbortSignal
+}
+
+export interface FfmpegPipeSession {
+  /** 写一块数据；管道满时内部等 drain 再返回。返回即代表「已交给内核」。 */
+  feed(chunk: Uint8Array): Promise<void>
+  /** 关掉 stdin 并等进程退出。中断/超时/启动失败时 reject。 */
+  end(): Promise<FfmpegRunResult>
+  /** 立即 SIGKILL 并等清理（幂等）。 */
+  kill(reason?: unknown): Promise<void>
+  /** 子进程 pid（未启动则 undefined）。 */
+  readonly pid: number | undefined
+  /** 是否已退出（含被杀）。 */
+  readonly exited: boolean
+}
+
+export function runFfmpegPipe(
+  ffmpegPath: string,
+  args: readonly string[],
+  options: FfmpegPipeOptions = {},
+): FfmpegPipeSession {
+  const child = spawn(ffmpegPath, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+  const stdin = child.stdin
+  const MAX_LOG_BYTES = 1 * 1024 * 1024
+  let stdout = ''
+  let stderr = ''
+  let exited = child.exitCode !== null || child.signalCode !== null
+  let aborted = false
+  let abortReason: unknown = undefined
+  let exitCode: number | undefined
+  let failure: Error | undefined
+  // 挂起的 drain 等待者：进程死/中断时要主动唤醒（否则 Promise 永远挂着）。
+  const drainWaiters: { resolve: () => void; reject: (error: Error) => void }[] = []
+
+  const settleWaiters = (error?: Error) => {
+    while (drainWaiters.length > 0) {
+      const waiter = drainWaiters.shift()
+      if (waiter === undefined) break
+      if (error === undefined) waiter.resolve()
+      else waiter.reject(error)
+    }
+  }
+
+  child.stdout?.on('data', (chunk: Buffer) => {
+    if (stdout.length < MAX_LOG_BYTES) stdout += String(chunk).slice(0, MAX_LOG_BYTES - stdout.length)
+  })
+  child.stderr?.on('data', (chunk: Buffer) => {
+    if (stderr.length < MAX_LOG_BYTES) stderr += String(chunk).slice(0, MAX_LOG_BYTES - stderr.length)
+  })
+
+  const exitPromise = new Promise<void>((resolveExit) => {
+    // CR-019 同款防重入：error 之后 close 仍会派发，只认第一次。
+    let closed = false
+    const onClose = (code: number | null) => {
+      if (closed) return
+      closed = true
+      exited = true
+      exitCode = code ?? -1
+      settleWaiters(failure)
+      resolveExit()
+    }
+    child.on('error', (cause) => {
+      failure = failure ?? new Error(`ffmpeg 启动失败: ${cause instanceof Error ? cause.message : String(cause)}`)
+      onClose(-1)
+    })
+    child.on('close', onClose)
+    stdin?.on('error', (cause) => {
+      failure = failure ?? new Error(`ffmpeg stdin 出错: ${cause instanceof Error ? cause.message : String(cause)}`)
+      settleWaiters(failure)
+    })
+    // 背压的放行点：drain 表示内核缓冲已清空，所有挂起的写入都可以继续。
+    stdin?.on('drain', () => { settleWaiters() })
+  })
+
+  const timer = options.timeoutMs === undefined
+    ? undefined
+    : setTimeout(() => {
+      abortReason = abortReason ?? new Error(`ffmpeg 管道执行超时（${Math.round((options.timeoutMs ?? 0) / 1000)}s）`)
+      aborted = true
+      child.kill('SIGKILL')
+      settleWaiters(new Error('ffmpeg 管道已超时终止'))
+    }, options.timeoutMs)
+  timer?.unref?.()
+
+  const onAbort = () => {
+    abortReason = options.signal?.reason ?? new DOMException('aborted', 'AbortError')
+    aborted = true
+    child.kill('SIGKILL')
+    settleWaiters(new Error('ffmpeg 管道已中断'))
+  }
+  options.signal?.addEventListener('abort', onAbort, { once: true })
+  if (options.signal?.aborted === true) onAbort()
+
+  const writeOne = async (chunk: Uint8Array): Promise<void> => {
+    if (failure !== undefined) throw failure
+    if (aborted) throw new Error('ffmpeg 管道已中断，不能再写')
+    if (stdin === null || stdin === undefined || stdin.destroyed) throw new Error('ffmpeg stdin 已关闭')
+    const accepted = stdin.write(chunk)
+    if (accepted) return
+    // 背压：等 drain。进程死掉时 drain 永不到来 —— 必须与失败一起 race。
+    await new Promise<void>((resolveWrite, rejectWrite) => {
+      drainWaiters.push({ resolve: resolveWrite, reject: rejectWrite })
+    })
+  }
+
+  // 顺序门：所有 feed 串成一条链，按发起顺序写入。
+  let chain: Promise<void> = Promise.resolve()
+
+  return {
+    get pid() { return child.pid },
+    get exited() { return exited },
+    feed(chunk: Uint8Array): Promise<void> {
+      chain = chain.then(() => writeOne(chunk), () => writeOne(chunk))
+      return chain
+    },
+    async end(): Promise<FfmpegRunResult> {
+      try {
+        await chain
+      } catch (cause) {
+        // 写入侧失败也要把进程收掉，否则 close 永不到来。
+        if (!exited) child.kill('SIGKILL')
+        await exitPromise
+        if (failure !== undefined) throw failure
+        throw cause instanceof Error ? cause : new Error(String(cause))
+      }
+      if (stdin !== null && stdin !== undefined && !stdin.destroyed) stdin.end()
+      await exitPromise
+      if (timer !== undefined) clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+      if (aborted) throw abortReason instanceof Error ? abortReason : new Error(String(abortReason ?? 'aborted'))
+      if (failure !== undefined) throw failure
+      return { code: exitCode ?? -1, stdout, stderr }
+    },
+    async kill(reason?: unknown): Promise<void> {
+      aborted = true
+      if (reason !== undefined) abortReason = reason
+      if (!exited) child.kill('SIGKILL')
+      settleWaiters(new Error('ffmpeg 管道已被调用方终止'))
+      await exitPromise
+      if (timer !== undefined) clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+    },
+  }
+}

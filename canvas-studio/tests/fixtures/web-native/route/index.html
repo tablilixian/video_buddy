@@ -28,14 +28,27 @@
     var out = { ok: false };
     function measure() {
       var c = document.createElement('canvas').getContext('2d');
-      // 同一串中文在「目标字体」与「保底字体」下的宽度差 —— 差 > 0 说明自定义字体真被用上了。
+      // 判据：字体真被用上，而不是静默回落到系统字体。
+      // 注意 **不能用 CJK 测宽度差**：中文在几乎任何字体里都是全角（1em/字），Noto 与回退
+      // 字体的测量值恒等 ⇒ 差恒为 0，会把「已加载」误判成「失败」（首轮实测就踩了）。
+      // 用拉丁字母（比例字宽）+ 与 monospace 比，两者必然不同。
+      var LATIN = 'Hamburgefonstiv 0123';
+      c.font = '40px "Noto Sans SC"';
+      var latinNoto = c.measureText(LATIN).width;
+      c.font = '40px monospace';
+      var latinMono = c.measureText(LATIN).width;
+      c.font = '40px "NoSuchFontForProbe", sans-serif';
+      var latinFallback = c.measureText(LATIN).width;
       c.font = '40px "Noto Sans SC"';
       var withFace = c.measureText('中文字形宽度').width;
-      c.font = '40px "NoSuchFontForProbe", monospace';
+      c.font = '40px monospace';
       var fallback = c.measureText('中文字形宽度').width;
       out.fontWidthWithFace = withFace;
       out.fontWidthFallback = fallback;
       out.fontWidthDelta = Math.abs(withFace - fallback);
+      out.latinDeltaMono = Math.abs(latinNoto - latinMono);
+      out.latinDeltaFallback = Math.abs(latinNoto - latinFallback);
+      out.fontWidthDelta = Math.max(out.latinDeltaMono, out.latinDeltaFallback);
       out.fontsCheck = document.fonts.check('40px "Noto Sans SC"');
       out.fontsSize = document.fonts.size;
       var cs = getComputedStyle(document.documentElement);
@@ -46,8 +59,11 @@
       out.imgHeight = img.naturalHeight;
       document.getElementById('probe').textContent =
         'delta=' + out.fontWidthDelta.toFixed(2) + ' tokens=' + out.tokenBg + ' img=' + out.imgWidth;
-      out.ok = out.fontWidthDelta >= 0.5 && out.fontsCheck === true && out.imgWidth > 0 && out.tokenBg !== '';
+      out.ok = out.fontWidthDelta >= 0.5 && out.fontsCheck === true && out.fontsSize > 0
+        && out.imgWidth > 0 && out.tokenBg !== '';
       window.__wnRouteProbe = out;
+      // 沙箱 iframe 与父页不同源（opaque origin），父页读不到这里的 DOM/变量 —— 只能回传。
+      try { parent.postMessage(out, '*'); } catch (e) { /* 父页不在时忽略 */ }
     }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(measure);
     else measure();

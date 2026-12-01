@@ -551,7 +551,14 @@ function webNativeAuthority(context: StudioRequestContext): URL | undefined {
     || Number(authority.port || '80') !== context.expectedPort
     || authority.hostname !== '127.0.0.1'
   ) return undefined
-  if (context.secFetchSite === 'cross-site') return context.origin === 'null' ? authority : undefined
+  if (context.secFetchSite === 'cross-site') {
+    // 沙箱 iframe 有两种跨站请求形态，实测都得放行（T-03 真机探针）：
+    // ① CORS 模式（`@font-face`、fetch）：带 `Origin: null`；
+    // ② no-cors 模式（`<img>` / `<link rel=stylesheet>` / `<video>`）：**根本不带 Origin**。
+    // 只认 ① 会让图片与 tokens.css 全 403（探针首轮实测就是 tokenBg/imgWidth 全空）。
+    // 判据仍收在「没有正常 origin」这一侧：任何真实 origin（http(s)://…）一律拒。
+    return context.origin === 'null' || context.origin === undefined ? authority : undefined
+  }
   return authority
 }
 

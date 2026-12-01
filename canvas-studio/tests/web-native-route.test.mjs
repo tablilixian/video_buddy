@@ -162,16 +162,26 @@ test('判据 1b：HEAD 只要头不要体（渲染侧断言尺寸时会用）', 
   assert.equal(r.buffer.length, 0)
 })
 
-// ── 判据 2：cross-site 但 origin 不是 null ⇒ 403 ──
-test('判据 2：cross-site 但 origin 空 / 非 null ⇒ 403', async () => {
-  const missing = await call('/canvas-studio/web-native/p1/s1/index.html', {
-    headers: { 'sec-fetch-site': 'cross-site' },
-  })
-  assert.equal(missing.status, 403, '缺 origin 的 cross-site 必须挡（不能把「没有 origin」当 null）')
+// ── 判据 2：cross-site 且带**真实** origin ⇒ 403 ──
+// 判据 2 相对需求文档 §15.1 的偏离：原文写「origin 为空或非 null 都 403」，但真机实测
+// (`scripts/probe/web-native-route.probe.mjs` T-03) 证明 no-cors 子资源（`<img>` /
+// `<link rel=stylesheet>`）**根本不带 Origin**，按原判据它们会全 403 ⇒ 图片与 tokens.css
+// 静默失败。故收在「真实 origin 一律拒」这一侧。见 `CV-500-执行记录.md` M-02。
+test('判据 2：cross-site 但带真实 origin ⇒ 403；no-cors 无 Origin 的子资源放行', async () => {
   const other = await call('/canvas-studio/web-native/p1/s1/index.html', {
     headers: { origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' },
   })
-  assert.equal(other.status, 403, '非 null 的 origin 必须挡')
+  assert.equal(other.status, 403, '非 null 的真实 origin 必须挡')
+
+  const localish = await call('/canvas-studio/web-native/p1/s1/index.html', {
+    headers: { origin: `http://127.0.0.1:${harness.port}`, 'sec-fetch-site': 'cross-site' },
+  })
+  assert.equal(localish.status, 403, 'cross-site 场景下「同端口但声明为 cross-site」也不放行')
+
+  const noCors = await call('/canvas-studio/web-native/p1/s1/pic.png', {
+    headers: { 'sec-fetch-site': 'cross-site' },
+  })
+  assert.equal(noCors.status, 200, 'no-cors 子资源不带 Origin —— 不放行等于图片/样式全挂')
 })
 
 test('判据 2b：同源（非 cross-site）照常放行 —— 别的页面形态不被这次改动波及', async () => {

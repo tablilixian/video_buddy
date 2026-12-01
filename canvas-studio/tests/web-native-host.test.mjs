@@ -188,3 +188,92 @@ test('T-13 degradeTo1x 不改画幅，只改窗口与期望尺寸（降级≠改
   assert.equal(degraded.expectedWidth, 1920)
   assert.equal(degraded.degradeReason, '测试原因')
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// T-14 · 帧进度 → 工单进度桥 + 停滞判死
+// ═══════════════════════════════════════════════════════════════════════════
+const { createProgressBridge, judgeStall, PROGRESS_STALL_MS, FIRST_FRAME_GRACE_MS, PROGRESS_REPORT_INTERVAL_MS } =
+  await import(join(LIB, 'progress.js'))
+const { CLIENT_PROGRESS_STALL_MS } = await import(resolve(HERE, '../lib/remotion/render-job.js'))
+
+test('T-14 进度桥：900 帧只上报有限次（按秒节流），但最后一帧必报', () => {
+  let clockValue = 0
+  const reports = []
+  const bridge = createProgressBridge({
+    totalFrames: 900,
+    now: () => clockValue,
+    report: (progress, frame) => reports.push({ progress, frame }),
+  })
+  // 逐帧推进，每帧 93ms（T-10 实测口径）。
+  for (let frame = 0; frame < 900; frame += 1) {
+    bridge.onFrame(frame)
+    clockValue += 93
+  }
+  // 900 × 93ms = 83.7s ⇒ 约 84 次上报（1s 一次）；不节流的话是 900 次。
+  assert.ok(reports.length >= 80 && reports.length <= 90, `上报次数异常：${String(reports.length)}`)
+  assert.equal(bridge.maxProgress(), 1, '最后一帧必须让进度到 1，否则工单永远停在 99.x%')
+  assert.equal(reports[reports.length - 1].frame, 899, '最后一帧必须真的出现在上报里')
+  assert.equal(reports[reports.length - 1].progress, 1)
+})
+
+test('T-14 进度桥：帧号乱序到达也不让进度倒退（T-30 分片后必然乱序）', () => {
+  let clockValue = 0
+  const reports = []
+  const bridge = createProgressBridge({
+    totalFrames: 100,
+    now: () => clockValue,
+    intervalMs: 0,
+    report: (progress) => reports.push(progress),
+  })
+  bridge.onFrame(59)   // 60%
+  bridge.onFrame(3)    // 乱序回来一个早期帧
+  assert.equal(bridge.maxProgress(), 0.6, '后期帧先到，早期帧不能把水位拉回去')
+  for (const value of reports) assert.ok(value <= bridge.maxProgress())
+})
+
+test('T-14 停滞判据：慢但在动不算失败（拒绝按墙钟判死）', () => {
+  // 场景：10 分钟才渲到 450/900 帧，但 1s 前刚有进度 —— 慢机器，工作正常。
+  const verdict = judgeStall({
+    renderedFrames: 450,
+    totalFrames: 900,
+    lastProgressAt: 600_000,
+    now: 601_000,
+  })
+  assert.equal(verdict.stalled, false, '「总耗时超预算」不是失败理由')
+  assert.match(verdict.detail, /450\/900/u)
+  assert.match(verdict.detail, /阈値 90s|阈值 90s/u)
+})
+
+test('T-14 停滞判据：90s 无进度 ⇒ 判失败并释放渲染窗口', () => {
+  const verdict = judgeStall({
+    renderedFrames: 450,
+    totalFrames: 900,
+    lastProgressAt: 0,
+    now: 90_000,
+  })
+  assert.equal(verdict.stalled, true)
+  assert.match(verdict.detail, /渲染停滞/u)
+  assert.match(verdict.detail, /判失败并释放渲染窗口/u)
+})
+
+test('T-14 停滞判据：首帧前用更长宽限（冷启+字体+预热是秒级）', () => {
+  const early = judgeStall({ renderedFrames: 0, totalFrames: 900, lastProgressAt: 0, now: 10_000 })
+  assert.equal(early.stalled, false, '刚起来 10s 就判死会误杀正常冷启')
+  assert.match(early.detail, /宽限 20s/u)
+
+  const late = judgeStall({ renderedFrames: 0, totalFrames: 900, lastProgressAt: 0, now: 21_000 })
+  assert.equal(late.stalled, true)
+  assert.match(late.detail, /冷启失败/u)
+})
+
+test('T-14 阈值与工单看门狗对齐（两处不等会导致双写）', () => {
+  assert.equal(PROGRESS_STALL_MS, 90_000)
+  assert.equal(PROGRESS_STALL_MS, CLIENT_PROGRESS_STALL_MS, '渲染侧阈值必须等于看门狗阈值')
+  assert.ok(FIRST_FRAME_GRACE_MS < PROGRESS_STALL_MS, '首帧宽限不能比总停滞阈值还长')
+  assert.ok(PROGRESS_REPORT_INTERVAL_MS < PROGRESS_STALL_MS / 10, '上报间隔要远小于阈值，否则看门狗看不到心跳')
+})
+
+test('T-14 进度桥：总帧数非法直接抛（不许静默算出 NaN 进度）', () => {
+  assert.throws(() => createProgressBridge({ totalFrames: 0, report: () => {} }), /总帧数非法/u)
+  assert.throws(() => createProgressBridge({ totalFrames: Number.NaN, report: () => {} }), /总帧数非法/u)
+})

@@ -240,6 +240,38 @@ test('WN-03 纯函数：通用族免检、关键字不吃、font 简写里的族
   assert.equal(genericOnly.ok, true, '只用通用族不该判红')
 })
 
+test('WN-03 不许误报 token 写法：`font-family: var(--wn-font-body)` 是 tokens.css 推荐的用法', async () => {
+  const { judgeFontsStatically, expandVarRefs, customProperties } = await import('../lib/web-native/rules/font.js')
+  // tokens.css 的真实形态（`tokens-css.ts` 输出的就是这一份：值不带外层双引号）。
+  const tokensCss = `
+    @font-face { font-family: "Noto Sans SC"; src: url("./fonts/noto-sans-sc-400.woff2") format("woff2"); font-weight: 400 }
+    :root { --wn-font-display: 'Noto Sans SC', sans-serif; --wn-font-body: 'Noto Sans SC', sans-serif; }
+  `
+  const page = `body { font-family: var(--wn-font-body); } .kpi { font: 700 40px/1.2 var(--wn-font-display); }`
+  const verdict = judgeFontsStatically(`${tokensCss}\n${page}`)
+  assert.equal(verdict.ok, true, `用 token 的合规页被判红：${verdict.detail}`)
+  assert.deepEqual(verdict.used.sort(), ['noto sans sc'], '展开后只该剩下真实字体族（sans-serif 是通用族）')
+
+  // 外层双引号版（手写 CSS 常见）：引号要成串剥，否则会得到 `'noto sans sc'` 与声明对不上。
+  const quoted = judgeFontsStatically(
+    `@font-face{font-family:'Noto Sans SC'}\n:root{--f:"'Noto Sans SC', sans-serif"}\nbody{font-family:var(--f)}`,
+  )
+  assert.equal(quoted.ok, true, `带外层双引号的 token 值被判红：${quoted.detail}`)
+
+  // 展开函数本身：带 fallback、未定义、环形定义都不能把预检拖死。
+  const props = customProperties(tokensCss)
+  assert.equal(expandVarRefs('var(--wn-font-body)', props), "'Noto Sans SC', sans-serif")
+  assert.equal(expandVarRefs('var(--nope, monospace)', props), 'monospace')
+  assert.equal(expandVarRefs('var(--nope)', props), '')
+  const loop = customProperties(':root{--a: var(--b); --b: var(--a);}')
+  assert.doesNotThrow(() => expandVarRefs('var(--a)', loop), '环形定义会死循环 ⇒ 必须有深度上限')
+
+  // 假阳性修了，真阳性不能被顺手放过：token 指向一个没有 @font-face 的系统字体仍然判红。
+  const bad = judgeFontsStatically(`:root{--wn-font-body:"PingFang SC",sans-serif}\nbody{font-family:var(--wn-font-body)}`)
+  assert.equal(bad.ok, false, 'token 展开后指向系统字体仍须判红（别把闸改成永远绿）')
+  assert.match(bad.detail, /pingfang sc/u, '失败文案要点名展开后的真实字体族')
+})
+
 test('WN-03 运行时探测：脚本可求值、覆盖每个族、判据含 check 与宽度差', async () => {
   const { fontRuntimeScript, judgeFontsRuntime } = await import('../lib/web-native/rules/font.js')
   const script = fontRuntimeScript(['Noto Sans SC', 'PingFang SC'])

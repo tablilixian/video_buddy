@@ -65,9 +65,49 @@ const SYSTEM_FONTS: ReadonlySet<string> = new Set([
   'consolas',
 ])
 
-/** 去掉引号/多余空白并小写化。 */
+/**
+ * 去掉引号/多余空白并小写化。
+ *
+ * 引号要**成串剥**：`--wn-font-body` 的值在 CSS 里写成 `"'Noto Sans SC', sans-serif"`
+ *（双引号包住整串、里面还有单引号），只剥一层会得到 `'noto sans sc'`，与 `@font-face`
+ * 声明的 `noto sans sc` 对不上 —— 于是「用 token 的页面」被判成无字体来源。
+ */
 export function normalizeFamily(raw: string): string {
-  return raw.trim().replace(/^["']|["']$/gu, '').trim().toLowerCase()
+  return raw
+    .trim()
+    .replace(/\s*!\s*important\s*$/iu, '')
+    .replace(/^["'\s]+|["'\s]+$/gu, '')
+    .toLowerCase()
+}
+
+/** 从 CSS 文本里取 `--name: value` 自定义属性（同名只取第一处，够用）。 */
+export function customProperties(cssText: string): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const match of cssText.matchAll(/(--[A-Za-z0-9_-]+)\s*:\s*([^;}]+)/gu)) {
+    const name = match[1] ?? ''
+    if (name === '' || map.has(name)) continue
+    map.set(name, (match[2] ?? '').trim())
+  }
+  return map
+}
+
+/**
+ * 展开 `var(--x)` / `var(--x, fallback)`。
+ *
+ * 为什么静态判据必须会展开：`tokens.css` 给的正是 `--wn-font-body` 这类变量，页面照它写
+ * `font-family: var(--wn-font-body)` 是**被规范鼓励的**写法；不展开就会把 `var(--wn-font-body)`
+ * 当成一个字体族名去和 `@font-face` 对账，判成「无字体来源」—— 假阳性比漏报更坏，
+ * 因为它逼创作者绕开 token、回到硬编码族名（跨 OS 掉字形的源头）。
+ *
+ * 最多折 3 轮：自引用/环形定义不该把预检变成死循环，折不动就原样留着（仍是合法族名）。
+ */
+export function expandVarRefs(value: string, props: Map<string, string>, depth = 0): string {
+  if (depth >= 3 || !value.includes('var(')) return value
+  const next = value.replace(
+    /var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([^()]*))?\)/gu,
+    (_whole, name: string, fallback?: string) => props.get(name) ?? (fallback ?? ''),
+  )
+  return next === value ? next : expandVarRefs(next, props, depth + 1)
 }
 
 /** 解析一个 `font-family` 值列表。 */
@@ -85,7 +125,8 @@ export function declaredFontFaces(cssText: string): string[] {
     const body = match[1] ?? ''
     const declaration = /font-family\s*:\s*([^;]+)/iu.exec(body)
     if (declaration === null) continue
-    for (const family of splitFamilies(declaration[1] ?? '')) families.push(family)
+    const raw = declaration[1] ?? ''
+    for (const family of splitFamilies(raw)) families.push(family)
   }
   return [...new Set(families)]
 }
@@ -93,12 +134,13 @@ export function declaredFontFaces(cssText: string): string[] {
 /** 从 CSS 文本里取所有被**实际使用**的字体族（`font-family` 与 `font:` 简写都算）。 */
 export function usedFamilies(cssText: string): string[] {
   const families: string[] = []
+  const props = customProperties(cssText)
   for (const match of cssText.matchAll(/(?:^|[;{\s])font-family\s*:\s*([^;}]+)/giu)) {
-    for (const family of splitFamilies(match[1] ?? '')) families.push(family)
+    for (const family of splitFamilies(expandVarRefs(match[1] ?? '', props))) families.push(family)
   }
   // `font: 700 40px/1.2 'Noto Sans SC', sans-serif` —— 简写里字体族在尺寸之后。
   for (const match of cssText.matchAll(/(?:^|[;{\s])font\s*:\s*([^;}]+)/giu)) {
-    const value = match[1] ?? ''
+    const value = expandVarRefs(match[1] ?? '', props)
     const size = /[\d.]+(?:px|em|rem|%|pt|vh|vw)/u.exec(value)
     if (size === null) continue
     const tail = value.slice(size.index + size[0].length)

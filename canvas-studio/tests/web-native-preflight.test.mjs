@@ -330,6 +330,30 @@ test('WN-06 不该误报：finite 覆盖 80% + infinite 已声明 data-loop 全�
   assert.match(wn06.detail, /data-loop/u)
 })
 
+test('WN-06 钉死判据：有 infinite 也不豁免 finite 覆盖率（否则挂一条隐藏循环就能绕过时长覆盖）', async () => {
+  const { mkdtemp, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await mkdtemp(join(tmpdir(), 'wn06-entrance-'))
+  // 真实形态：标题 0.9s 入场（0.2s 延迟 + 0.9s = 1.10s ⇒ 覆盖 6s 的 18%）+ 整镜呼吸光 6s infinite。
+  const html = `<!DOCTYPE html><html><head><link rel="stylesheet" href="tokens.css"><style>
+    body{width:1920px;height:1080px;margin:0;overflow:hidden;font-family:var(--wn-font-body)}
+    .title{animation:rise .9s ease-out .2s forwards}
+    @keyframes rise{from{opacity:0;transform:translateY(48px)}to{opacity:1;transform:none}}
+    .glow{animation:breathe 6s ease-in-out infinite}
+    @keyframes breathe{0%,100%{opacity:.35}50%{opacity:.7}}
+  </style></head><body data-canvas="1920x1080" data-shot-seconds="6" data-loop="true">
+    <div class="glow"></div><h1 class="title" data-bind="hero.title">___</h1></body></html>`
+  await writeFile(join(dir, 'index.html'), html, 'utf8')
+  await writeFile(join(dir, 'tokens.css'), `
+    @font-face { font-family: 'Noto Sans SC'; src: url('./f.woff2') format('woff2') }
+    :root { --wn-font-body: 'Noto Sans SC', sans-serif; }`, 'utf8')
+  const r = await runOnly(join(dir, 'index.html'), ['WN-06'])
+  const wn06 = resultOf(r, 'WN-06')
+  assert.equal(wn06.ok, false, '短入场 + 环境循环仍须判红（判据可绕就不是闸）')
+  assert.match(wn06.detail, /18%/, '要报出 finite 的实际覆盖率，让人知道差多少')
+  assert.match(wn06.detail, /60%/, '要给出下限，创作者才知道该把动作拉到多长')
+})
+
 test('WN-06 不该误报：无动画的静态镜不判覆盖（整镜一张画面是合法产物）', async () => {
   const r = await runOnly(accept('pre-and-fixed-date.html'), ['WN-06'])
   const wn06 = resultOf(r, 'WN-06')

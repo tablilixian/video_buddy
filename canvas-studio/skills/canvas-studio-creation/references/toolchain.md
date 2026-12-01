@@ -200,6 +200,9 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 | `web_render_timeline` | 多镜串成一条片：已有 mp4 复用、缺的当场渲，然后 `-f concat -c copy` **零重编码**拼接 | `shotIds[]`（顺序即播放顺序）、`quality?`、`fps?`、`outputName?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频不在这一步**（mux 阶段加） |
 | `web_preview_open` | 弹层预览某一镜（拖动条 + 播放/暂停），改完 HTML 刷新即生效 | `shotId`、`atFrame?` | 预览与成片吃**同一份下发内容**（seek runtime 由路由注入），所以「预览第 N 帧 = 成片第 N 帧」成立 |
 
+**写 HTML 的规范在分册**：`references/web-native-authoring.md`（§0 是 `data-bind` 正例、
+§2 是可抄的过闸骨架、§8 是交稿自检十条）。下面四条只是提要，别拿它当全部：
+
 **写 HTML 的四条硬约束**（预检会逐条拦，别等渲染才发现）：
 
 1. **数字/文案一律 `data-bind`**：`<span data-bind="kpi_value">___</span>` + `dataJson` 里的同名键。

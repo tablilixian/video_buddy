@@ -300,6 +300,11 @@ export const WN_06_RULE: PreflightRule = {
     const finiteNote = finite.length === 0
       ? '无 finite 动画'
       : `finite 动画最晚 ${seconds(report.finiteMaxEndMs)}，覆盖镜时长 ${seconds(shotMs)} 的 ${String(Math.round((report.finiteMaxEndMs / shotMs) * 100))}%`
+    // finite 覆盖下限**不因存在 infinite 而豁免**（2026-12-01 拍板，见执行记录 D-23）。
+    // 「有 infinite 就放过」看着更贴合 §5「动画集合首轮覆盖镜时长」的字面，但它是可绕的：
+    // 页面上挂一个谁也看不见的 `animation: spin 100s linear infinite` 就能让任何版面过闸。
+    // 所以这条要求的是「有**实质动作**持续到镜尾」，入场动画必须收尾在镜时长 60% 之后 ——
+    // 创作侧怎么写见 `web-native-authoring.md` §3。
     if (finite.length > 0) {
       const coverage = report.finiteMaxEndMs / shotMs
       const needMs = shotMs * FINITE_COVERAGE_MIN

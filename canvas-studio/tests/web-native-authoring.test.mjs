@@ -1,0 +1,110 @@
+/**
+ * T-24 创作分册门禁（CV-500）。
+ *
+ * ## 为什么这本分册要有闸
+ *
+ * §14.4 实测：双盲 6 样本里只有 **2/6** 写了 `data-bind`，这是 LLM 写逐镜 HTML 唯一的
+ * 真实短板。T-24 的判据是「用这本分册重跑 6 样本，`data-bind` 遵守率 ≥5/6」——
+ * 而分册一旦写歪（正例用了判红的写法、骨架抄了就红、把 60% 覆盖率下限漏掉），
+ * 它比没有更坏：模型照它写，全批卡在预检上。
+ *
+ * ## 因此本闸不检查「有没有这本文件」，只检查三件能证伪的事
+ *
+ * 1. **骨架真过闸**：把分册里的骨架代码块抽出来，配真 `tokens.css` 跑**全规则**预检。
+ *    分册与判据对不上时最先红的是这里。
+ * 2. **正例够多且是真的**：`data-bind` 正例至少 4 种形态（单值 / 数字+单位 / 嵌套 / 多站点），
+ *    且反例里点名了 `{{token}}` 与「绑到对象」这两种最常踩的坑。
+ * 3. **硬约束的数字不许漂**：60% 覆盖率下限、`data-canvas` / `data-shot-seconds` /
+ *    `data-loop` 三个属性、零 `<script>` —— 任一条被删就等于把判据从分册里抹掉。
+ *
+ * 运行：corepack yarn workspace canvas-studio test:smoke
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { loadHtmlDocument } from '../lib/web-native/document.js'
+import { runPreflight } from '../lib/web-native/preflight.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = resolve(HERE, '..')
+const BOOKLET = join(ROOT, 'skills', 'canvas-studio-creation', 'references', 'web-native-authoring.md')
+const SKILL = join(ROOT, 'skills', 'canvas-studio-creation', 'SKILL.md')
+const ACCEPT = join(HERE, 'fixtures', 'web-native', 'accept')
+const CANVAS = { width: 1920, height: 1080 }
+
+/** 抽出带 `@@skeleton` 标记的那个代码块（只有一份，重复标记直接判红）。 */
+function skeletonOf(markdown) {
+  const blocks = [...markdown.matchAll(/```html\n([\s\S]*?)```/gu)].map((m) => m[1])
+  const marked = blocks.filter((block) => block.includes('@@skeleton'))
+  assert.equal(marked.length, 1, `分册里应恰有 1 个带 @@skeleton 标记的骨架块，实际 ${marked.length} 个`)
+  return marked[0]
+}
+
+test('T-24 分册存在且不是空壳（§0 data-bind 前置 + 七条约束 + 骨架）', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  assert.ok(Buffer.byteLength(body) > 6000, `分册过薄（${Buffer.byteLength(body)} B）—— 细则没写进去`)
+  for (const marker of ['data-bind', 'WN-01', 'WN-02', 'WN-03', 'WN-04', 'WN-05', 'WN-06', 'WN-07', 'WN-09', '@@skeleton']) {
+    assert.ok(body.includes(marker), `分册缺 ${marker} —— 要么漏了约束，要么骨架块被删`)
+  }
+  // §0 必须前置：data-bind 那一节出现在第一条硬约束之前（分册的核心结论是「先记这条」）。
+  const bindAt = body.indexOf('## 0')
+  const rulesAt = body.indexOf('## 1 七条硬约束')
+  assert.ok(bindAt > 0 && rulesAt > bindAt, '`data-bind` 必须作为 §0 前置，不能被排到约束表后面')
+})
+
+test('T-24 分册的四种 data-bind 正例都在（单值 / 数字+单位 / 嵌套 / 多站点）', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const section = body.slice(body.indexOf('### 正例'), body.indexOf('### 反例'))
+  const sites = [...section.matchAll(/data-bind="([^"]+)"/gu)].map((m) => m[1])
+  assert.ok(sites.includes('kpi_value'), '缺「单值」正例')
+  assert.ok(sites.includes('kpi_unit'), '缺「数字 + 单位拆两处」正例')
+  assert.ok(sites.includes('hero.title'), '缺「嵌套数据用点号下钻」正例')
+  const duplicated = sites.filter((token) => sites.indexOf(token) !== sites.lastIndexOf(token))
+  assert.ok(duplicated.length > 0, '缺「同一 token 绑多处」正例')
+  // 反例必须点名两个最常踩的坑，否则模型不知道它们为什么错。
+  assert.ok(body.includes('{{kpi_value}}'), '反例要点名 {} 模板串残留')
+  assert.ok(/绑到对象/u.test(body), '反例要点名「data-bind 绑到对象」')
+  // WN-06 的硬判据必须写在**讲动画那一节**里（只写在自检清单里不够 —— 模型是照着那节写代码的）。
+  const animationSection = body.slice(body.indexOf('## 3 动画'), body.indexOf('## 4 字体'))
+  assert.ok(animationSection.length > 200, '§3 动画节缺失或过短')
+  assert.match(animationSection, /镜时长\s*×\s*60%/u, '§3 必须写出「finite 最晚结束 ≥ 镜时长 × 60%」这条硬判据')
+  assert.match(animationSection, /infinite/u, '§3 必须说清 infinite 不豁免这条')
+})
+
+test('T-24 分册骨架必须真过闸（抽出来配真 tokens.css 跑全规则预检）', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const skeleton = skeletonOf(body)
+  const dir = await mkdtemp(join(tmpdir(), 'wn-authoring-'))
+  await cp(join(ACCEPT, 'tokens.css'), join(dir, 'tokens.css'))
+  await cp(join(ACCEPT, 'fonts'), join(dir, 'fonts'), { recursive: true })
+  await writeFile(join(dir, 'index.html'), skeleton, 'utf8')
+
+  // 骨架里 body 声明了 data-shot-seconds=6，预检从这里读镜时长。
+  const doc = await loadHtmlDocument(join(dir, 'index.html'))
+  const result = await runPreflight(doc, { canvas: CANVAS })
+  const failures = result.results.filter((entry) => entry.ok === false && entry.severity === 'error')
+  assert.deepEqual(
+    failures.map((entry) => `${entry.id}: ${entry.detail}`), [],
+    '分册骨架自己过不了预检 —— 模型抄了就红，这条必须先修',
+  )
+  assert.equal(result.ok, true)
+
+  // 骨架不许带 <script>（seek 运行时由路由注入，页面自带会抢 currentTime）。
+  assert.ok(!/<script/iu.test(skeleton), '骨架里不许出现 <script>')
+  for (const attr of ['data-canvas="1920x1080"', 'data-shot-seconds="6"', 'data-loop="true"']) {
+    assert.ok(skeleton.includes(attr), `骨架缺 ${attr} —— 画幅/时长/循环声明是渲染的输入`)
+  }
+  assert.ok(skeleton.includes('href="tokens.css"'), '骨架必须 link tokens.css（@font-face 与 --wn-* 全在里面）')
+  // 字体走 token，不许写系统字体名（决策 B）。
+  assert.ok(!/PingFang|-apple-system|Microsoft YaHei|Arial/iu.test(skeleton), '骨架里不许出现系统字体名')
+})
+
+test('T-24 分册被总纲指针覆盖（模型读得到才叫分册）', async () => {
+  const skill = await readFile(SKILL, 'utf8')
+  assert.ok(skill.includes('web-native-authoring.md'), '总纲的「分册一览」没指到 web-native-authoring.md')
+  const catalog = await readFile(join(HERE, 'skill-catalog.test.mjs'), 'utf8')
+  assert.ok(catalog.includes("'web-native-authoring.md'"), '分册清单 CREATION_BOOKLETS 没登记它（新增分册必须显式入清单）')
+})

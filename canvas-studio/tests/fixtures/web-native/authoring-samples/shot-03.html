@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>三步流程 · 数到第三次</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage { position: absolute; inset: 0; animation: push 5s var(--wn-ease) both; }
+  @keyframes push { from { transform: scale(1.03); } to { transform: scale(1); } }
+
+  .head { position: absolute; left: 160px; top: 148px; width: 1600px; }
+  .head h2 {
+    font-family: var(--wn-font-display); font-size: 68px; font-weight: 700;
+    margin: 0; letter-spacing: -.01em;
+    animation: rise .9s var(--wn-ease) .1s both;
+  }
+  .head p {
+    font-size: 32px; color: var(--wn-color-muted); margin: var(--wn-space-3) 0 0;
+    animation: rise .9s var(--wn-ease) .25s both;
+  }
+
+  .track {
+    position: absolute; left: 160px; top: 452px; width: 1600px; height: 2px;
+    background: color-mix(in srgb, var(--wn-color-fg) 14%, transparent);
+    transform-origin: left center;
+    animation: draw 5s var(--wn-ease) both;
+  }
+  @keyframes draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  .steps { position: absolute; left: 160px; top: 372px; display: flex; gap: 80px; }
+  .step { width: 480px; }
+  .dot {
+    width: 22px; height: 22px; border-radius: 50%; margin: 68px 0 34px;
+    background: var(--wn-color-accent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--wn-color-accent) 18%, transparent);
+    animation: pop .6s var(--wn-ease) both;
+  }
+  .step:nth-child(1) .dot { animation-delay: .35s; }
+  .step:nth-child(2) .dot { animation-delay: .85s; }
+  .step:nth-child(3) .dot { animation-delay: 1.35s; }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(.2); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .step .label {
+    font-size: 26px; letter-spacing: .16em; color: var(--wn-color-accent-2); margin: 0 0 var(--wn-space-3);
+    animation: rise .8s var(--wn-ease) .5s both;
+  }
+  .step:nth-child(2) .label { animation-delay: 1s; }
+  .step:nth-child(3) .label { animation-delay: 1.5s; }
+  .step .body {
+    font-size: 36px; line-height: 1.55; margin: 0;
+    animation: rise .8s var(--wn-ease) .62s both;
+  }
+  .step:nth-child(2) .body { animation-delay: 1.12s; }
+  .step:nth-child(3) .body { animation-delay: 1.62s; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(36px); }
+    to { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="5" data-beat="1">
+  <div class="stage">
+    <div class="head">
+      <h2 data-bind="hero.title">___</h2>
+      <p data-bind="hero.subtitle">___</p>
+    </div>
+    <div class="track"></div>
+    <div class="steps">
+      <div class="step" data-beat="2">
+        <div class="dot"></div>
+        <p class="label" data-bind="step1_label">___</p>
+        <p class="body" data-bind="step1_body">___</p>
+      </div>
+      <div class="step" data-beat="3">
+        <div class="dot"></div>
+        <p class="label" data-bind="step2_label">___</p>
+        <p class="body" data-bind="step2_body">___</p>
+      </div>
+      <div class="step" data-beat="4">
+        <div class="dot"></div>
+        <p class="label" data-bind="step3_label">___</p>
+        <p class="body" data-bind="step3_body">___</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

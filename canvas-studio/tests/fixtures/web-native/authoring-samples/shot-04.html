@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>对比两栏 · 现在与那一夜</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage { position: absolute; inset: 0; animation: push 5s var(--wn-ease) both; }
+  @keyframes push { from { transform: scale(1.03); } to { transform: scale(1); } }
+
+  .divider {
+    position: absolute; left: 960px; top: 176px; width: 1px; height: 728px;
+    background: color-mix(in srgb, var(--wn-color-fg) 16%, transparent);
+    transform-origin: center top;
+    animation: drop 5s var(--wn-ease) both;
+  }
+  @keyframes drop { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+  .col { position: absolute; top: 214px; width: 660px; }
+  .col.left { left: 152px; }
+  .col.right { left: 1108px; }
+
+  .tag {
+    display: inline-block; font-size: 24px; letter-spacing: .18em;
+    padding: 8px 18px; border-radius: 999px; margin: 0 0 var(--wn-space-5);
+    color: var(--wn-color-muted);
+    border: 1px solid color-mix(in srgb, var(--wn-color-fg) 18%, transparent);
+    animation: rise .8s var(--wn-ease) .15s both;
+  }
+  .col.right .tag {
+    color: var(--wn-color-accent);
+    border-color: color-mix(in srgb, var(--wn-color-accent) 48%, transparent);
+    animation-delay: .35s;
+  }
+  .col h3 {
+    font-family: var(--wn-font-display); font-size: 62px; font-weight: 700; line-height: 1.2;
+    margin: 0 0 var(--wn-space-4);
+    animation: rise 1s var(--wn-ease) .3s both;
+  }
+  .col.right h3 { animation-delay: .5s; }
+  .col p {
+    font-size: 34px; line-height: 1.6; color: var(--wn-color-muted); margin: 0;
+    animation: rise 1s var(--wn-ease) .48s both;
+  }
+  .col.right p { animation-delay: .68s; animation-duration: 5s; }
+
+  .mark {
+    position: absolute; bottom: 148px; width: 660px; height: 3px;
+    background: linear-gradient(90deg, var(--wn-color-accent-2), transparent);
+    transform-origin: left center;
+  }
+  .mark.left { left: 152px; animation: grow 5s var(--wn-ease) both; }
+  .mark.right { left: 1108px; background: linear-gradient(90deg, var(--wn-color-accent), transparent); animation: grow 5s var(--wn-ease) both; }
+  @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(36px); }
+    to { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="5" data-beat="1">
+  <div class="stage">
+    <div class="divider"></div>
+    <div class="col left" data-beat="2">
+      <span class="tag" data-bind="left_tag">___</span>
+      <h3 data-bind="left_title">___</h3>
+      <p data-bind="left_body">___</p>
+      <div class="mark left"></div>
+    </div>
+    <div class="col right" data-beat="3">
+      <span class="tag" data-bind="right_tag">___</span>
+      <h3 data-bind="right_title">___</h3>
+      <p data-bind="right_body">___</p>
+      <div class="mark right"></div>
+    </div>
+  </div>
+</body>
+</html>

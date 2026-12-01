@@ -1,0 +1,202 @@
+# 逐镜 HTML 创作分册（web-native 路线）
+
+> **加载时机**：意图卡裁决行走 web-native（HTML 原生渲染）之后、第一次调 `web_write_shot_html` 之前，**一次读完**。
+> 工具与参数在 `toolchain.md` §「web-native 路线工具」；这一镜要画什么从分镜 spec 来（`shot-format.md`）；
+> 版式照抄 `layout-recipes.md` 的配方；风格与 token 口径见 `style-presets.md`。
+>
+> **一句话**：HTML 是分镜的像素级展开，不是二次创作 —— 页面上出现的每一个字、每一个数字，都必须能在分镜 spec 或 `dataJson` 里找到出处。
+
+## 0 先记这一条：数字与文案一律 `data-bind`
+
+双盲 6 个样本里只有 2 个写了 `data-bind`（§14.4 实测），这是 LLM 写逐镜 HTML **唯一的内容短板**。
+根因很朴素：「页面上看得见的一段话」读起来像正文，而它其实是**待注入的槽位**。
+
+写死为什么不行：
+
+- 数据改一次就得重写整页，改稿循环退化成全文重写；
+- WN-07 查的是「标了 `data-bind` 但没有对应 data」，**写死的值它查不出来** —— 闸全绿而成片里的数字与分镜对不上，这是最难被发现的一类错。
+
+### 正例（照这个写）
+
+```html
+<!-- 1. 单值：占位符写 ___（三个下划线），token 与 dataJson 的键同名 -->
+<div class="kpi"><span class="num" data-bind="kpi_value">___</span></div>
+
+<!-- 2. 数字 + 单位：拆成两个元素各绑一次，不要挤进一个 data-bind -->
+<div class="kpi">
+  <span class="num" data-bind="kpi_value">___</span>
+  <span class="unit" data-bind="kpi_unit">___</span>
+</div>
+
+<!-- 3. 嵌套数据：token 用点号下钻，dataJson 里是嵌套对象 -->
+<h1 class="title" data-bind="hero.title">___</h1>
+<!-- dataJson: { "hero": { "title": "门缝里的光" } } -->
+
+<!-- 4. 同一个 token 可以绑多处：注入按站点逐个替换 -->
+<header><span data-bind="brand_name">___</span></header>
+<footer><span data-bind="brand_name">___</span></footer>
+```
+
+### 反例（每一条都踩过）
+
+| 写法 | 后果 |
+|---|---|
+| `<span>3 次</span>` | 数据变了页面不变；WN-07 查不出（它只看「标了没注入」） |
+| `{{kpi_value}}` | **永远注入不进去**（本路线只认属性形态），残留直接判红 |
+| `data-bind="kpi"` 配 `{"kpi":{"value":3}}` | 绑到对象/数组 ⇒ 判红（注入侧只收字符串/数字/布尔），改写成 `kpi.value` |
+| `<div data-bind="x"><b>重点</b></div>` | 注入只替换**直接文本**、子元素原样保留 ⇒ 旧结构还在。绑到最内层纯文本元素上 |
+| `<span data-bind="x"></span>` | 连占位文本都没有 ⇒ 判红（注入后塌版） |
+| `<pre>` 里展示 `{{token}}` 写法 | 合法：代码块被遮罩，不算残留（讲解型页面可放心写） |
+
+**同批写**：`dataJson` 与 HTML 放进**同一次** `web_write_shot_html` 调用。分两次写会出现「HTML 是新版、数据是上一版」的半态，WN-07 只查残留占位符，查不出错版数据。
+
+## 1 七条硬约束（预检逐条拦，别等渲染才发现）
+
+| # | 约束 | 规则 | 踩了会怎样 |
+|---|---|---|---|
+| 1 | 动画可枚举 + 零不确定源 | WN-02 / WN-06 | 出现 rAF / `setInterval` / `Math.random()` / `Date.now()` 驱动时间 ⇒ error。时间轴必须能被 `getAnimations()` 枚举并 `currentTime` seek |
+| 2 | 零网络引用 | WN-01 / WN-04 | 任何 `http(s)://`、`@import url(远程)`、CDN 字体 ⇒ error。沙箱 iframe 是 opaque origin，外链必挂 |
+| 3 | 画幅固定 | WN-05 | `body` 上写 `data-canvas="1920x1080"`（竖屏 `1080x1920`），`overflow:hidden`，不许滚动 |
+| 4 | 数字/文案绑定 | WN-07 | 见 §0 |
+| 5 | 共享风格底座 | WN-01 / WN-03 / WN-04 | `<link rel="stylesheet" href="tokens.css">`；字体族与颜色只从 token 取，不写系统字体名 |
+| 6 | 脚本白名单 | WN-02 / WN-08 | 页面里**一个 `<script>` 都不要写**：seek 运行时由下发路由注入，自己写会与它抢 `currentTime`、让 ack 翻倍 |
+| 7 | 零音频 | WN-09 | `<audio>`、`new AudioContext()`、带音轨的 `<video>` ⇒ error。声音唯一来源是后置 mux（§6.4），页面上做了也进不了成片 |
+
+## 2 可直接抄的骨架
+
+整份复制、只替换 `【】` 里的内容。这段骨架是**过闸的**：`tests/web-native-authoring.test.mjs` 会把下面这个代码块抽出来真跑一遍全规则预检，改坏了就红。
+
+```html
+<!-- @@skeleton -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>【镜 3 · 门缝里的光】</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* 整镜缓慢推近：这条是「动作撑到片尾」的锚（见 §3），时长 = 镜时长 */
+  .stage { position: absolute; inset: 0; animation: push 6s var(--wn-ease) both; }
+  @keyframes push { from { transform: scale(1.06); } to { transform: scale(1); } }
+
+  /* 环境循环：整镜常驻，必须配 data-loop="true" */
+  .glow {
+    position: absolute; inset: -10%;
+    background: radial-gradient(40% 40% at 50% 50%, var(--wn-color-accent), transparent 70%);
+    opacity: .28;
+    animation: breathe 6s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%, 100% { opacity: .2; } 50% { opacity: .34; } }
+
+  .title {
+    position: absolute; left: var(--wn-space-6); top: 420px;
+    font-family: var(--wn-font-display); font-size: 96px; font-weight: 700;
+    letter-spacing: .02em; margin: 0;
+    animation: rise .9s var(--wn-ease) .2s both;
+  }
+  .sub {
+    position: absolute; left: var(--wn-space-6); top: 560px;
+    font-size: 34px; color: var(--wn-color-muted); margin: 0;
+    animation: rise .9s var(--wn-ease) .5s both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(48px); }
+    to { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6" data-loop="true">
+  <div class="stage">
+    <div class="glow"></div>
+    <h1 class="title" data-bind="hero.title">___</h1>
+    <p class="sub" data-bind="hero.subtitle">___</p>
+  </div>
+  <!-- 这里不要写脚本标签：seek 运行时由下发路由注入（自己写会与它抢 currentTime） -->
+</body>
+</html>
+```
+
+三条别改：
+
+1. `data-canvas`、`data-shot-seconds` 写在 **`body`** 上 —— 渲染与预检都从这里读画幅与镜时长（决策 I：镜时长以分镜为准，页面声明是它的落地形态）。
+2. 有 `infinite` 动画就必须有 `data-loop="true"`（漏了只告警，不阻断，但会出现在回执里）。
+3. `<link rel="stylesheet" href="tokens.css">` 不能少：`tokens.css` 里带着 `@font-face` 与全部 `--wn-*`，本镜目录首次写入时自动生成。
+
+## 3 动画：能枚举、能 seek、动作要撑到片尾
+
+三个判据，按顺序自查：
+
+1. **只写 CSS** `animation` / `@keyframes`（或 WAAPI）。`@keyframes` 名字必须真实存在 —— 名字笔误是「渲染出来一动不动」的第一名原因，WN-06 直接判红并点名。
+2. **首轮周期要覆盖镜时长**。finite 动画（入场、位移）最晚结束时间必须 ≥ **镜时长 × 60%**，否则判「动画过早结束，末段无内容变化」。
+   - ⚠️ **有 `infinite` 也不豁免这条**（判据可绕就不是闸：挂一条看不见的 `spin 100s infinite` 不该让版面过闸）。
+   - 常用配方：入场动画照常写 0.6–1.2s，另加一条**整镜长度的缓慢推拉**（骨架里的 `push 6s`）撑到片尾。
+3. **`infinite` 算循环视觉，不算覆盖**。慢速环境循环（呼吸、云飘、缓慢旋转）是好事，但要显式声明 `data-loop="true"`。
+
+禁止清单（命中即 error，静态就查得到）：`requestAnimationFrame`、`setInterval` / `setTimeout` 驱动画面、`Math.random()`、`Date.now()` / `new Date()` 当动画输入、`performance.now()`、网络时序、`<canvas>` 里自己画的逐帧循环。页面是**纯函数**：`seek(t)` 同一个 `t` 永远给同一帧。
+
+可选但强烈建议：给叙事节拍打 `data-beat="1|2|3"`（第几拍）。抽帧评审按它取「每拍后 0.3s」的帧拼版，没打就退化成均匀抽样。
+
+## 4 字体与颜色：只从 tokens.css 取
+
+```css
+body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: var(--wn-color-bg); }
+.title { font-family: var(--wn-font-display); }
+```
+
+- 可用变量：`--wn-color-bg` / `-bg-layer` / `-fg` / `-accent` / `-accent-2` / `-muted`、`--wn-font-display` / `-body`、`--wn-radius`、`--wn-space-1…6`、`--wn-shadow`、`--wn-ease`、`--wn-motion-unit`。
+- **不要写系统字体名**（`PingFang SC` / `微软雅黑` / `-apple-system` / `Helvetica` / `Arial` / `Inter`）：决策 B 之后这类页面直接判红 —— 它们在 macOS 上看着没问题，换台 Windows 整段掉字形，而且不可检测、不可复现。
+- 想要新颜色：先在 `tokens.css` 里加变量（它属于整片风格），不要在单镜里硬编码 —— 跨镜色温漂移就是这么做出来的。
+- 字体族**不要自己写 `@font-face`**：`tokens.css` 已经声明了 `Noto Sans SC` 400/700，重复声明会抢加载。
+
+## 5 资产与镜头内的图
+
+- 图片、视频一律**本地相对路径**，放在本镜目录里：`<img src="pic.png">`、`<img src="assets/pic.png">`。禁止 `http(s)://`、`//cdn…`、`data:` 之外的远程形态。
+- 引用文件必须真的存在（WN-04 逐个查）。`web_write_shot_html` 只写 HTML 与 `data.json`，**不搬图片** —— 图要先落到镜目录里（这一步走素材/画布通道）。
+- 拿不准就别用图：纯排版 + 动效的镜头本来就更稳，也更快渲。
+- 首选矢量做法（CSS 渐变、`clip-path`、内联 `<svg>`）：零资产、零缺失、任何分辨率都不糊。
+
+## 6 声音：页面上一条都不能有
+
+`<audio>`、`new AudioContext()`、`new OfflineAudioContext()`、带音轨的 `<video>` 全部禁止（WN-09 判红）。
+原因不是洁癖：页面内的音频**按墙钟播放**，逐帧渲染时既不进成片也不同步。
+
+- 旁白 / BGM 一律交后置 mux（`web_render_timeline` 的 `narrationPath` / `bgmPath`，响度 −16 LUFS、真峰 ≤ −2 dBTP）。
+- 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
+
+## 7 落盘与改稿循环
+
+```
+web_write_shot_html({ shotId: "shot-03", html, dataJson, shotSeconds: 6 })
+  → 回执：落点 / 字节数 / 预检逐条 / 绑定摘要（注入几个字段、缺哪些）
+web_render_shot({ shotId: "shot-03", quality: "draft" })     ← 先出草稿看动效
+web_preview_open({ shotId: "shot-03", atFrame: 90 })          ← 拖到第 90 帧看构图
+web_render_shot({ shotId: "shot-03", quality: "high" })       ← 定稿 2x 直出
+```
+
+- `ok:false` **不代表写入失败**：改稿是循环（写 → 看哪条没过 → 改 → 再写），预检 FAIL 也照样落盘，只是这一镜不会被渲染。
+- 回执里 **error 挡渲染、warning 不挡**（例如 infinite 漏声明 `data-loop`）。别把 warning 当成「等会儿再说」——它每次都会出现在回执里。
+- 改稿 = 再调一次同一工具**覆盖写**（不要新增 `shotId`，那会多出一镜）。
+- `quality`：`draft`（1x 快速，看节奏）→ `standard`（2x crf23）→ `high`（2x crf18，交付）。“先粗后精”在 HTML 路线同样成立。
+- 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑。
+
+## 8 交稿自检（10 条，逐条过一遍再调工具）
+
+1. `body` 上有 `data-canvas` 与 `data-shot-seconds`，数值与分镜一致。
+2. 页面上每个数字/文案都有 `data-bind`，`dataJson` 同批给出，键名对得上（含点号嵌套）。
+3. 没有 `{{token}}` 残留，没有把值写死的正文块。
+4. 动画全是 CSS，`@keyframes` 名字都对得上，finite 动画撑到镜时长 60% 之后。
+5. 有 `infinite` 就写了 `data-loop="true"`。
+6. 零 `http(s)://`、零远程字体、零 `<script>`、零音轨。
+7. 字体走 `var(--wn-font-body)` / `var(--wn-font-display)`，没有系统字体名。
+8. 引用的每个本地文件都真的在镜目录里（不确定就改成纯 CSS 画）。
+9. `overflow:hidden`，没有任何元素靠滚动才能看全。
+10. 草稿渲（`quality:"draft"`）看过一遍：入场落定、无残影、末段还在动。

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>数据卡 · 三次</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(760px 520px at 82% 18%, color-mix(in srgb, var(--wn-color-accent) 12%, transparent), transparent 72%),
+      radial-gradient(680px 480px at 8% 88%, color-mix(in srgb, var(--wn-color-accent-2) 10%, transparent), transparent 74%);
+    animation: push 5s var(--wn-ease) both;
+  }
+  @keyframes push { from { transform: scale(1.05); } to { transform: scale(1); } }
+
+  .glow {
+    position: absolute; left: 60%; top: 12%; width: 520px; height: 520px;
+    border-radius: 50%; filter: blur(60px); opacity: .18;
+    background: var(--wn-color-accent);
+    animation: breathe 5s ease-in-out infinite;
+  }
+  @keyframes breathe { 0%, 100% { opacity: .12; } 50% { opacity: .24; } }
+
+  .card {
+    position: absolute; left: 160px; top: 268px; width: 1160px;
+    padding: var(--wn-space-6);
+    border: 1px solid color-mix(in srgb, var(--wn-color-fg) 12%, transparent);
+    border-radius: var(--wn-radius);
+    background: color-mix(in srgb, var(--wn-color-bg-layer) 82%, transparent);
+    box-shadow: var(--wn-shadow);
+  }
+  .kicker {
+    font-size: 26px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--wn-color-muted); margin: 0 0 var(--wn-space-4);
+    animation: rise .8s var(--wn-ease) .1s both;
+  }
+  .kpi { display: flex; align-items: baseline; gap: var(--wn-space-3); margin: 0; }
+  .kpi .num {
+    font-family: var(--wn-font-display); font-size: 220px; font-weight: 700;
+    line-height: 1; letter-spacing: -.02em; color: var(--wn-color-accent);
+    animation: rise 1s var(--wn-ease) .3s both;
+  }
+  .kpi .unit {
+    font-size: 52px; color: var(--wn-color-muted);
+    animation: rise 1s var(--wn-ease) .45s both;
+  }
+  .conclusion {
+    font-size: 38px; line-height: 1.5; color: var(--wn-color-fg); margin: var(--wn-space-5) 0 0;
+    animation: rise 1s var(--wn-ease) .7s both;
+  }
+  .rule {
+    height: 2px; margin: var(--wn-space-5) 0 0; transform-origin: left center;
+    background: linear-gradient(90deg, var(--wn-color-accent), transparent);
+    animation: wipe 5s linear both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(40px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes wipe { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="5" data-loop="true" data-beat="1">
+  <div class="stage">
+    <div class="glow"></div>
+    <div class="card" data-beat="2">
+      <p class="kicker" data-bind="kicker">___</p>
+      <p class="kpi">
+        <span class="num" data-bind="kpi_value">___</span>
+        <span class="unit" data-bind="kpi_unit">___</span>
+      </p>
+      <div class="rule"></div>
+      <p class="conclusion" data-bind="conclusion">___</p>
+    </div>
+  </div>
+</body>
+</html>

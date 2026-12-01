@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>标题落版 · 门缝里的光</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage {
+    position: absolute; inset: 0;
+    animation: push 5s var(--wn-ease) both;
+  }
+  @keyframes push { from { transform: scale(1.04); } to { transform: scale(1); } }
+
+  .beam {
+    position: absolute; left: -20%; top: 0; width: 60%; height: 100%;
+    background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--wn-color-accent) 16%, transparent), transparent);
+    animation: sweep 5s ease-in-out both;
+  }
+  @keyframes sweep {
+    0% { transform: translateX(0); opacity: 0; }
+    35% { opacity: .9; }
+    100% { transform: translateX(240%); opacity: 0; }
+  }
+
+  .block { position: absolute; left: 168px; top: 372px; width: 1400px; }
+  .eyebrow {
+    font-size: 28px; letter-spacing: .3em; color: var(--wn-color-accent); margin: 0 0 var(--wn-space-4);
+    animation: rise .9s var(--wn-ease) .15s both;
+  }
+  .title {
+    font-family: var(--wn-font-display); font-size: 132px; font-weight: 700;
+    line-height: 1.12; letter-spacing: -.01em; margin: 0;
+    animation: rise 1.1s var(--wn-ease) .35s both;
+  }
+  .subtitle {
+    font-size: 40px; color: var(--wn-color-muted); margin: var(--wn-space-4) 0 0;
+    animation: rise 1.1s var(--wn-ease) .6s both;
+  }
+  .line {
+    position: absolute; left: 168px; top: 800px; width: 520px; height: 2px;
+    background: var(--wn-color-accent); transform-origin: left center;
+    animation: grow 5s var(--wn-ease) both;
+  }
+  @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(52px); }
+    to { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="5" data-beat="1">
+  <div class="stage">
+    <div class="beam"></div>
+    <div class="block">
+      <p class="eyebrow" data-bind="eyebrow">___</p>
+      <h1 class="title" data-bind="hero.title">___</h1>
+      <p class="subtitle" data-bind="hero.subtitle">___</p>
+    </div>
+    <div class="line"></div>
+  </div>
+</body>
+</html>

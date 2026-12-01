@@ -119,6 +119,9 @@ const EXEMPT = new Map(Object.entries({
     // 2026-12-01（CV-500 T-25）：web-native 路线的 `data-bind` 绑定 token **示例名**
     // （`<span data-bind="kpi_value">`）—— 它是 data.json 的键，不是工具。
     'kpi_value',
+    // 2026-12-01（CV-500 T-24）：创作分册的正例里为了演示「数字 + 单位拆两处」与
+    // 「同一 token 绑多处」又引入了两个示例 token 名 —— 同样是 data.json 的键。
+    'kpi_unit', 'brand_name',
     // 2026-11-23：业务 API 生成请求的字段名（`inputs[].asset_id`），skill 用它说明
     // 「句柄是 UUID、与画布节点 id 同形」——不是工具，是协议字段。
     'asset_id',

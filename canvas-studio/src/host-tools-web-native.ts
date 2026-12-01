@@ -19,6 +19,7 @@
  * 4. 把回执拼成人话（七字段来自 `receiptLines`，不在这里另写一份）。
  */
 
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
@@ -29,6 +30,7 @@ import { parseRenderQuality, receiptLines, type RenderQuality } from './web-nati
 import { renderShot } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
 import { readShot, shotPaths, writeShot } from './web-native/workspace.js'
+import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -224,6 +226,104 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push('⚠ 该镜没有 data.json：页面里的 `data-bind` 会以占位文本直接入片（若这是有意的静态镜，忽略本行）')
         }
         return { text: lines.join('\n') }
+      },
+    }),
+    defineTool({
+      name: 'web_render_timeline',
+      description:
+        '**把多镜 HTML 串成一条成片**（web-native 路线；不走 `compose_video`，避免 25fps 重采样）。'
+        + '逐镜：已有 mp4 就用现成的，缺的当场渲（等同 `web_render_shot`）；然后 `-f concat -c copy` 零重编码拼接。'
+        + '判据：成片总时长 = 各镜之和 ±1 帧；帧率与分辨率必须全一致（混了 1x 降级镜会点名拒跑）。'
+        + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注。'
+        + '**音频在后（mux 阶段）**：这条链路只接画面，旁白/BGM 由后续混音加。',
+      parameters: {
+        shotIds: {
+          type: 'array' as const,
+          items: { type: 'string' as const },
+          description: '按播放顺序排列的镜 id（≥1；顺序即成片顺序，不是文件名的字典序）',
+        },
+        quality: { type: 'string' as const, description: 'high | standard | draft（只对本次要渲的镜生效）' },
+        fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
+        outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
+      },
+      output: {
+        schema: {
+          type: 'object' as const,
+          additionalProperties: false,
+          properties: { text: { type: 'string' as const, description: '回执：逐镜时长 + 成片真值 + 判据结论' } },
+        },
+        render: renderTextResult,
+      },
+      async execute(args, exec) {
+        const a = args as Record<string, unknown>
+        const shotIds = Array.isArray(a.shotIds)
+          ? a.shotIds.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim())
+          : []
+        if (shotIds.length === 0) throwError('CS-WEB-004', { detail: 'web_render_timeline 需要至少 1 个 shotId' })
+        const dup = shotIds.length !== new Set(shotIds).size
+        const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        const quality = parseRenderQuality(a.quality)
+        const fps = a.fps === undefined ? 30 : Number(a.fps)
+        const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
+        const base = baseUrlOf(deps.port)
+        const renderDeps = {
+          createWindow: createRenderWindowFactory(),
+          displayDpr: displayScaleFactor(),
+          ffmpegPath: resolveFfmpegPath(),
+          log: (message: string) => { console.info(message) },
+        }
+        const lines: string[] = []
+        if (dup) lines.push('⚠ shotIds 里有重复镜：会按原样重复拼接（有意重复请忽略本行）')
+
+        const segments = []
+        for (const shotId of shotIds) {
+          const outputPath = join(outDir, `${shotId}.mp4`)
+          if (!existsSync(outputPath)) {
+            lines.push(`· \`${shotId}\` 还没有成片，先渲 …`)
+            const outcome = await renderShot(
+              {
+                projectsRoot: deps.registry.projectsRoot,
+                projectId,
+                shotId,
+                fps,
+                quality: quality.quality,
+                shellUrl: shellUrlOf(base, projectId, shotId, { width: 1920, height: 1080 }),
+                outputPath,
+                ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+              },
+              renderDeps,
+            )
+            if (outcome.receipt === undefined) {
+              lines.push(`✗ \`${shotId}\` 渲染未产出（${outcome.note.split('\n')[0] ?? ''}）—— 整条时间轴不拼`)
+              return { text: lines.join('\n') }
+            }
+            lines.push(`· \`${shotId}\` 已渲：${String(outcome.receipt.frames)} 帧 / ${outcome.receipt.durationSeconds.toFixed(3)}s / `
+              + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`)
+          }
+          segments.push(await probeSegment(shotId, outputPath, renderDeps.ffmpegPath))
+        }
+
+        const outputPath = join(outDir, typeof a.outputName === 'string' && a.outputName.trim() !== ''
+          ? a.outputName.trim()
+          : `timeline-${String(shotIds.length)}shots.mp4`)
+        const result = await concatTimeline({
+          segments,
+          outputPath,
+          ffmpegPath: renderDeps.ffmpegPath,
+          ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+        })
+        lines.push(
+          '',
+          `**路线**：${TIMELINE_ROUTE_LABEL}`,
+          `**逐镜**：${segments.map((segment) => `${segment.shotId} ${segment.durationSeconds.toFixed(3)}s`).join(' + ')}`,
+          `**总时长（各镜之和）**：${result.expectedSeconds.toFixed(3)}s`,
+          `**总时长（成片真值）**：${result.probedSeconds.toFixed(3)}s`,
+          `**判据**：${result.verdict.ok ? '✅' : '❌'} ${result.verdict.detail}`,
+          `**分辨率 / 帧率**：${String(result.width)}×${String(result.height)} @ ${String(result.fps)}fps（未重采样）`,
+          `**产物**：${result.outputPath}（${(result.bytes / 1024 / 1024).toFixed(2)}MB）`,
+          result.verdict.ok ? '' : '⚠ 差值超 1 帧：多半是有镜的 `data-shot-seconds` 与实际帧数不一致，重渲该镜再拼。',
+        )
+        return { text: lines.filter((line) => line !== '').join('\n') }
       },
     }),
   ]

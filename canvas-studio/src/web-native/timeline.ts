@@ -1,0 +1,249 @@
+/**
+ * 多镜串接（CV-500 · T-21）：`-f concat -c copy`，**不走 `compose_video`**。
+ *
+ * ## 为什么不用 `compose_video`
+ *
+ * 那条链会把输入按 25fps 时间基重采样，而 web-native 的每一镜都是 30fps 定帧渲染的产物。
+ * 重采样会：① 让「第 N 帧 = HTML 在第 N 帧的样子」这条等价关系断掉（A/B 对照直接失效）；
+ * ② 无谓地重编一遍，画质与耗时双输。concat 解复用器 + `-c copy` 是零重编码的接法，
+ * 前提是**所有分镜参数一致** —— 所以参数一致性检查是本模块的主要职责。
+ *
+ * ## 判据（§15.3 T-21）
+ *
+ * - 总时长 = 各镜之和 **±1 帧**（0.033s @30fps）：concat 会在段边界按帧对齐，多/少一帧是
+ *   正常量化误差，多到两帧说明有段时长声明错了；
+ * - 帧率仍是 30，无重采样：成片 fps 与输入 fps 相等。
+ *
+ * ## 为什么要单独写「一致性检查」
+ *
+ * A 档 4K 与 C 档 1080p 混在一起、或者 16:9 片子里插一镜 9:16，concat 会直接失败
+ * （或更糟：静默产出错帧）。这类混合在真机上很常见（某一镜编码超时降级了），
+ * 所以错误信息必须点名**哪一镜**不一样、该怎么修。
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { throwError } from '../error-system.js'
+import { probeMediaInfo, runFfmpeg } from '../ffmpeg-run.js'
+
+/** 一段待串接的分镜（参数来自各路探测，不是调用方口述）。 */
+export interface TimelineSegment {
+  readonly shotId: string
+  readonly path: string
+  readonly width: number
+  readonly height: number
+  readonly fps: number
+  readonly durationSeconds: number
+}
+
+export interface TimelinePlan {
+  readonly ok: boolean
+  /** 不一致/缺失的具体说明（点名到镜）。 */
+  readonly issues: readonly string[]
+  readonly width: number | undefined
+  readonly height: number | undefined
+  readonly fps: number | undefined
+  readonly totalSeconds: number
+}
+
+/** 从 `ffmpeg -i` 的 stderr 读视频流帧率（`23.98 fps` / `30 fps`）。探不到返回 0。 */
+export function parseFfmpegFps(stderr: string): number {
+  const line = stderr.split('\n').find((entry) => /Video:/.test(entry)) ?? ''
+  const match = /([\d.]+)\s*fps/u.exec(line)
+  if (match === null) return 0
+  const value = Number(match[1])
+  return Number.isFinite(value) ? value : 0
+}
+
+/**
+ * 一致性检查：尺寸与帧率必须**全部相同**（concat `-c copy` 的硬前提）。
+ *
+ * 空列表、缺文件都算 issue（工具层据此拒跑，别把 ffmpeg 的报错原样丢给模型）。
+ */
+export function planTimeline(segments: readonly TimelineSegment[]): TimelinePlan {
+  const issues: string[] = []
+  if (segments.length === 0) {
+    issues.push('没有可串接的分镜（shotIds 为空）')
+    return { ok: false, issues, width: undefined, height: undefined, fps: undefined, totalSeconds: 0 }
+  }
+  const first = segments[0] as TimelineSegment
+  for (const segment of segments) {
+    if (segment.width !== first.width || segment.height !== first.height) {
+      issues.push(`\`${segment.shotId}\` 尺寸 ${String(segment.width)}×${String(segment.height)} ≠ `
+        + `\`${first.shotId}\` 的 ${String(first.width)}×${String(first.height)}（多半是某镜走了 1x 降级 —— 重渲成同一档再拼）`)
+    }
+    if (Math.abs(segment.fps - first.fps) > 0.01) {
+      issues.push(`\`${segment.shotId}\` 帧率 ${String(segment.fps)} ≠ \`${first.shotId}\` 的 ${String(first.fps)}（concat 不重采样，帧率必须一致）`)
+    }
+    if (segment.durationSeconds <= 0) {
+      issues.push(`\`${segment.shotId}\` 时长探测为 0（文件坏或还没渲染完）`)
+    }
+    if (!existsSync(segment.path)) {
+      issues.push(`\`${segment.shotId}\` 产物不存在：${segment.path}`)
+    }
+  }
+  const totalSeconds = segments.reduce((sum, segment) => sum + segment.durationSeconds, 0)
+  return {
+    ok: issues.length === 0,
+    issues,
+    width: first.width,
+    height: first.height,
+    fps: first.fps,
+    totalSeconds: Math.round(totalSeconds * 1000) / 1000,
+  }
+}
+
+/** 一帧的秒数（判据的容差单位）。 */
+export function frameSeconds(fps: number): number {
+  return fps > 0 ? 1 / fps : 0
+}
+
+export interface DurationVerdict {
+  readonly ok: boolean
+  readonly deltaFrames: number
+  readonly detail: string
+}
+
+/**
+ * 总时长判据：成片时长必须落在「各镜之和 ±1 帧」。
+ *
+ * 容差用帧算而不是用秒算：0.05s 在 30fps 是 1.5 帧、在 60fps 是 3 帧 —— 用秒做容差等于
+ * 帧率越高越松，那不是判据。
+ */
+export function judgeConcatDuration(expectedSeconds: number, probedSeconds: number, fps: number): DurationVerdict {
+  const frame = frameSeconds(fps)
+  if (frame === 0) {
+    return { ok: false, deltaFrames: 0, detail: '帧率未知，无法按帧判时长' }
+  }
+  const deltaSeconds = probedSeconds - expectedSeconds
+  const deltaFrames = Math.round(deltaSeconds / frame)
+  const detail = `期望 ${expectedSeconds.toFixed(3)}s，实测 ${probedSeconds.toFixed(3)}s`
+    + `（差 ${deltaFrames >= 0 ? '+' : ''}${String(deltaFrames)} 帧，容差 ±1 帧）`
+  return { ok: Math.abs(deltaSeconds) <= frame * 1.5, deltaFrames, detail }
+}
+
+/** ffconcat 里的路径转义：单引号是分隔符，必须 `'\''` 收尾再续。 */
+export function escapeConcatPath(path: string): string {
+  return path.replace(/'/gu, "'\\''")
+}
+
+/** `concat` 列表文件正文（`-safe 0` 下允许绝对路径）。 */
+export function concatListContent(paths: readonly string[]): string {
+  return `${paths.map((path) => `file '${escapeConcatPath(path)}'`).join('\n')}\n`
+}
+
+/** concat 的 ffmpeg 参数（零重编码；`-c copy` 是这条判据的核心）。 */
+export function concatArgs(listPath: string, outputPath: string): string[] {
+  return [
+    '-y',
+    '-hide_banner',
+    '-loglevel', 'error',
+    '-f', 'concat',
+    '-safe', '0',
+    '-i', listPath,
+    '-c', 'copy',
+    // 音轨由 mux 阶段给（T-23）；这里只接画面，避免把某镜的静音轨拼进来。
+    '-an',
+    '-movflags', '+faststart',
+    outputPath,
+  ]
+}
+
+export interface ConcatOptions {
+  readonly segments: readonly TimelineSegment[]
+  readonly outputPath: string
+  readonly ffmpegPath: string
+  readonly timeoutMs?: number
+  readonly signal?: AbortSignal | undefined
+}
+
+export interface ConcatResult {
+  readonly outputPath: string
+  readonly bytes: number
+  readonly probedSeconds: number
+  readonly expectedSeconds: number
+  readonly width: number
+  readonly height: number
+  readonly fps: number
+  readonly verdict: DurationVerdict
+  readonly listPath: string
+}
+
+/**
+ * 真串接。列表文件写在输出目录里（**用后即删**：它是实现细节，不该留在交付目录）。
+ */
+export async function concatTimeline(options: ConcatOptions): Promise<ConcatResult> {
+  const plan = planTimeline(options.segments)
+  if (!plan.ok) {
+    throwError('CS-WEB-004', { detail: `分镜参数不一致，不能零重编码串接：${plan.issues.join('；')}` })
+  }
+  const outDir = dirname(options.outputPath)
+  await mkdir(outDir, { recursive: true })
+  const listPath = join(outDir, `.concat-${String(Date.now())}.txt`)
+  await writeFile(listPath, concatListContent(options.segments.map((segment) => segment.path)), 'utf8')
+  try {
+    const run = await runFfmpeg(
+      options.ffmpegPath,
+      concatArgs(listPath, options.outputPath),
+      options.timeoutMs ?? 120_000,
+      options.signal,
+    )
+    if (run.code !== 0) {
+      throwError('CS-WEB-006', { detail: `concat 失败 exit ${String(run.code)}：${run.stderr.slice(-400)}` })
+    }
+  } finally {
+    await unlink(listPath).catch(() => undefined)
+  }
+  const info = await probeMediaInfo(options.outputPath, options.ffmpegPath)
+  const fps = plan.fps ?? 0
+  const size = (await stat(options.outputPath)).size
+  return {
+    outputPath: options.outputPath,
+    bytes: size,
+    probedSeconds: info.duration,
+    expectedSeconds: plan.totalSeconds,
+    width: info.width ?? plan.width ?? 0,
+    height: info.height ?? plan.height ?? 0,
+    fps,
+    verdict: judgeConcatDuration(plan.totalSeconds, info.duration, fps),
+    listPath,
+  }
+}
+
+/** 探测一段成片的「参数三件套 + 时长」（串接前必须先探，别信调用方口述）。 */
+export async function probeSegment(
+  shotId: string,
+  path: string,
+  ffmpegPath: string,
+): Promise<TimelineSegment> {
+  const info = await probeMediaInfo(path, ffmpegPath)
+  // fps 不在 `probeMediaInfo` 的返回里（那个结构服务的是生成侧），单独再跑一次 `-i` 读帧率。
+  const run = await runFfmpeg(ffmpegPath, ['-hide_banner', '-i', path], 30_000)
+  const fps = parseFfmpegFps(run.stderr)
+  return {
+    shotId,
+    path,
+    width: info.width ?? 0,
+    height: info.height ?? 0,
+    fps,
+    durationSeconds: info.duration,
+  }
+}
+
+/** 读一份 mp4 的字节数（回执用；文件不在就返回 0）。 */
+export async function fileBytes(path: string): Promise<number> {
+  try {
+    return (await stat(path)).size
+  } catch {
+    return 0
+  }
+}
+
+/** 读文本（测试与排障用）。 */
+export async function readText(path: string): Promise<string> {
+  return await readFile(path, 'utf8')
+}
+
+/** 回执七字段里的「路线标注」在本链路的形态。 */
+export const TIMELINE_ROUTE_LABEL = 'web-native concat（零重编码，未经 compose_video）'

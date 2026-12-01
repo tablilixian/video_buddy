@@ -33,6 +33,7 @@ import { readShot, shotPaths, writeShot } from './web-native/workspace.js'
 import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 import { recordMetricsEvent } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
+import { muxWebNativeFilm } from './web-native/mux.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 
 export interface WebNativeToolDeps {
@@ -351,6 +352,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         quality: { type: 'string' as const, description: 'high | standard | draft（只对本次要渲的镜生效）' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
+        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物）。给了就在拼接后混音并复测响度' },
+        bgmPath: { type: 'string' as const, description: '可选：BGM 音频绝对路径（`music_generation` 产物）' },
+        bgmVolume: { type: 'number' as const, description: '可选：BGM 混音音量（缺省 0.35）' },
       },
       output: {
         schema: {
@@ -418,6 +422,27 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ffmpegPath: renderDeps.ffmpegPath,
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
+        // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
+        if (typeof a.narrationPath === 'string' || typeof a.bgmPath === 'string') {
+          const mixedPath = outputPath.replace(/\.mp4$/u, '-mix.mp4')
+          try {
+            const mixed = await muxWebNativeFilm({
+              videoPath: outputPath,
+              outputPath: mixedPath,
+              filmSeconds: result.probedSeconds,
+              ...(typeof a.narrationPath === 'string' ? { narrationPath: a.narrationPath } : {}),
+              ...(typeof a.bgmPath === 'string' ? { bgmPath: a.bgmPath } : {}),
+              ...(typeof a.bgmVolume === 'number' ? { bgmVolume: a.bgmVolume } : {}),
+              ffmpegPath: renderDeps.ffmpegPath,
+              ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+            })
+            lines.push(`**混音**：${mixedPath}`, `**响度（复测）**：${mixed.verdict.ok ? '✅' : '❌'} ${mixed.verdict.detail}`)
+            if (!mixed.verdict.ok) lines.push(`⚠ 响度未达标：${mixed.verdict.issues.join('；')} —— 换音源或调 bgmVolume 后重混`)
+            lines.push(...mixed.warnings.map((warning) => `⚠ ${warning}`))
+          } catch (cause) {
+            lines.push(`⚠ 混音失败（画面成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
+          }
+        }
         lines.push(
           '',
           `**路线**：${TIMELINE_ROUTE_LABEL}`,

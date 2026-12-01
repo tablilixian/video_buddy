@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-03 纯系统字体（无 @font-face）</title>
+<style>
+  /* 决策 B 之后这是明确的 FAIL：macOS 有 PingFang，Windows 没有 ⇒ 同一份 HTML 两端字形不同，
+     而且不可检测（document.fonts.status 对纯系统字体页恒为 loaded）。 */
+  html, body {
+    margin: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    font-family: 'PingFang SC', 'Microsoft YaHei', -apple-system, sans-serif;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <div>系统字体</div>
+</body>
+</html>

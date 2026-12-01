@@ -200,3 +200,59 @@ test('WN-02 纯函数：stripJsComments 不误伤字符串里的 // 与 /*', asy
   assert.ok(!literal.includes('Math.random'), '字符串内容必须去掉')
   assert.equal(literal.includes("'"), true, '引号位置要保留（便于回溯）')
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// T-06 · WN-03 字体双分支（静态一半 + 运行时探测脚本）
+// ═══════════════════════════════════════════════════════════════════════════
+
+test('WN-03 应拒（分支 b）：无 @font-face 且命中系统字体 ⇒ FAIL 并点名跨 OS 风险', async () => {
+  const r = await runOnly(reject('wn03-system-font.html'), ['WN-03'])
+  const wn03 = resultOf(r, 'WN-03')
+  assert.equal(wn03.ok, false, '决策 B 之后纯系统字体页必须判红（原「仅 warning」作废）')
+  assert.match(wn03.detail, /pingfang sc/i, '应点名具体系统字体')
+  assert.match(wn03.detail, /系统字体|Windows/, '文案必须点出跨 OS 掉字形，而不是含糊的「换机会掉字形」')
+})
+
+test('WN-03 应拒：有 @font-face 但用到的族没被覆盖，照样判红', async () => {
+  const r = await runOnly(reject('wn03-uncovered.html'), ['WN-03'])
+  const wn03 = resultOf(r, 'WN-03')
+  assert.equal(wn03.ok, false)
+  assert.match(wn03.detail, /pingfang sc/i)
+  assert.match(wn03.detail, /@font-face/, '应指出这些族没有 @font-face 来源')
+})
+
+test('WN-03 不该误报：tokens.css 里有 @font-face 的合规页 / 雪橇页都通过', async () => {
+  const clean = await runOnly(accept('clean.html'), ['WN-03'])
+  assert.equal(resultOf(clean, 'WN-03').ok, true, `合规页被误报：${resultOf(clean, 'WN-03').detail}`)
+  const sledResult = await runOnly(sled, ['WN-03'])
+  assert.equal(resultOf(sledResult, 'WN-03').ok, true, `雪橇页被误报：${resultOf(sledResult, 'WN-03').detail}`)
+})
+
+test('WN-03 纯函数：通用族免检、关键字不吃、font 简写里的族也认', async () => {
+  const { judgeFontsStatically, splitFamilies, declaredFontFaces } = await import('../lib/web-native/rules/font.js')
+  assert.deepEqual(splitFamilies("'Noto Sans SC', sans-serif"), ['noto sans sc', 'sans-serif'])
+  assert.deepEqual(splitFamilies('inherit'), [], 'inherit 是关键字不是字体')
+  assert.deepEqual(declaredFontFaces(`@font-face { font-family: "Noto Sans SC"; src: url('./a.woff2') }`), ['noto sans sc'])
+  const shorthand = judgeFontsStatically(`@font-face{font-family:'Noto Sans SC'} body{font:700 40px/1.2 'Noto Sans SC', sans-serif}`)
+  assert.equal(shorthand.ok, true, `font 简写里的族应被认出并覆盖：${shorthand.detail}`)
+  const genericOnly = judgeFontsStatically(`body{font-family:sans-serif}`)
+  assert.equal(genericOnly.ok, true, '只用通用族不该判红')
+})
+
+test('WN-03 运行时探测：脚本可求值、覆盖每个族、判据含 check 与宽度差', async () => {
+  const { fontRuntimeScript, judgeFontsRuntime } = await import('../lib/web-native/rules/font.js')
+  const script = fontRuntimeScript(['Noto Sans SC', 'PingFang SC'])
+  assert.doesNotThrow(() => new Function(`return ${script}`), '生成物必须是可求值的表达式')
+  assert.match(script, /document\.fonts\.check/)
+  assert.match(script, /measureText/)
+  assert.match(script, /Noto Sans SC/)
+  assert.match(script, /PingFang SC/)
+  assert.ok(!/中文字形宽度/u.test(script), '不许用中文串测宽度差（全角恒等宽 ⇒ 误判失败，M-03）')
+
+  assert.equal(judgeFontsRuntime(JSON.stringify({ ok: true, fontsStatus: 'loaded', size: 1, results: [{ family: 'Noto Sans SC', check: true, delta: 61.7 }] })).ok, true)
+  assert.equal(judgeFontsRuntime(undefined).ok, false, '没有回执不许当通过')
+  assert.equal(judgeFontsRuntime('not-json').ok, false, '回执不是 JSON 不许当通过')
+  const failed = judgeFontsRuntime(JSON.stringify({ ok: false, fontsStatus: 'loaded', size: 0, results: [{ family: 'Noto Sans SC', check: false, delta: 0 }] }))
+  assert.equal(failed.ok, false)
+  assert.match(failed.detail, /ACAO/, '失败文案要指向 S1 路由 / ACAO 这个真实原因')
+})

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-03 有 @font-face 但用到的族没被覆盖</title>
+<style>
+  @font-face {
+    font-family: 'Noto Sans SC';
+    src: url('./fonts/noto-sans-sc-400.woff2') format('woff2');
+  }
+  html, body {
+    margin: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    /* 只声明了 Noto，却用了 PingFang ⇒ 掉字形风险照旧。 */
+    font-family: 'PingFang SC', sans-serif;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <div>字体没覆盖</div>
+</body>
+</html>

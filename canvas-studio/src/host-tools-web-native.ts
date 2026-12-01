@@ -32,6 +32,8 @@ import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web
 import { readShot, shotPaths, writeShot } from './web-native/workspace.js'
 import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 import { recordMetricsEvent } from './web-native/metrics.js'
+import { judgeShotCardPointer } from './web-native/card-pointer.js'
+import { attachCanvasAsset } from './canvas-asset-attach.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -84,7 +86,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**预检不过也照样写入**（改稿是循环：写入 → 看报错 → 改 → 再写），但回执会说清哪几条没过、该镜不会被渲染。'
         + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
-        + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 动画只走 CSS animation/keyframes。',
+        + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 动画只走 CSS animation/keyframes。'
+        + '**路由判据（§2.4）**：本通道只服务 web-native 路线 —— 走模板/配方/卡体系（`list_*` 有五判据 ✅）'
+        + '或要转场编排 / 多轨音画帧级对齐时，改走 `render_composition` + manifest，不要在这里手写 HTML 绕开机器判定。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（只允许字母数字下划线连字符，1–64 字符）' },
         html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）' },
@@ -156,6 +160,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         '**渲染一镜 HTML 成 mp4**（web-native 路线；Remotion 路线用 `render_composition`，两者不要混用）。'
         + '流程：预检 → 隐藏窗口逐帧 seek + 截帧 → 随包 ffmpeg 编码 → 回执。**预检有 error 时不启动渲染**'
         + '（先在 `web_write_shot_html` 的回执里改完再渲）。'
+        + '**路由判据（§2.4，先判再动手）**：① 画面是网页式排版 / 图表 / 字卡 / 落版 / UI 动效 → web-native 路线；'
+        + '② 已有 manifest / 模板 / 配方 / 卡（`list_templates` / `list_recipes` / `list_cards` 有五判据 ✅）→ 走 `render_composition`，'
+        + '不要为了「试试新路线」绕开机器判定；③ 要转场编排 / 多轨叠加 / 帧级音画对齐 → 走 `render_composition`（web-native v1 只做硬切单镜）；'
+        + '④ **同一支片不要两条路线混拼**（`web_render_timeline` 只接 web-native 产物，帧率/容器对不上会拒跑）。'
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
         + '`quality`: `high`（默认，2x 直出）/ `standard`（2x，crf23）/ `draft`（1x 原生，快速草稿）。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。',
@@ -240,6 +248,36 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push(outcome.note)
         }
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
+        // T-22：绑分镜托盘**前**先校验指针（真机教训 session-a9ab6265：指针为空的卡进不了托盘，
+        // 模型于是伪造 group 节点冒充托盘，版本链从此两条）。指针不全 ⇒ 不绑，并说清怎么修。
+        if (outcome.receipt !== undefined) {
+          const nodes = await deps.registry.readCanvas(projectId).then((canvas) => canvas.nodes ?? []).catch(() => [])
+          const pointer = judgeShotCardPointer(nodes as readonly { id: string; title?: string; toolName?: string; segmentRef?: string; sbRef?: string }[], shotId)
+          if (!pointer.ok) {
+            lines.push(`⚠ 未绑分镜托盘：${pointer.issues.join('；')}`, `修法：${pointer.fixHint ?? ''}`)
+          } else {
+            try {
+              const bound = await attachCanvasAsset(deps.registry, projectId, {
+                path: outputPath,
+                kind: 'video',
+                title: `${shotId} 成片`,
+                shotRefs: [pointer.shotNo],
+              }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
+              lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → 分镜 ${String(bound.shotNo ?? pointer.shotNo)}（版本语义按既有 replaces 规则）`)
+              if (withCover && existsSync(coverPath)) {
+                const cover = await attachCanvasAsset(deps.registry, projectId, {
+                  path: coverPath,
+                  kind: 'image',
+                  title: `${shotId} 封面`,
+                  shotRefs: [pointer.shotNo],
+                }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
+                lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
+              }
+            } catch (cause) {
+              lines.push(`⚠ 绑卡失败（成片已在盘上，不影响使用）：${cause instanceof Error ? cause.message : String(cause)}`)
+            }
+          }
+        }
         // 读一遍 data.json 是否存在，提醒「绑定是否真的注入了」（渲染走的是页面自带 data-bind）。
         const back = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
         if (back?.data === undefined) {

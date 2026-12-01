@@ -34,6 +34,9 @@ import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native
 import { recordMetricsEvent } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
+import {
+  reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
+} from './web-native/snapshot-review.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 
 export interface WebNativeToolDeps {
@@ -64,6 +67,13 @@ function parseShotSeconds(raw: unknown, label: string): number | undefined {
     throwError('CS-WEB-004', { detail: `${label} 非法：${String(raw)}（要正有限数，单位秒）` })
   }
   return value
+}
+
+/** 页面里的拍点数（`data-beat` 去重计数）—— 抽帧评审按它决定「每拍后 0.3s」取几帧。 */
+export function countBeats(html: string): number {
+  const values = new Set<string>()
+  for (const match of html.matchAll(/data-beat\s*=\s*["']([^"']*)["']/gu)) values.add(match[1] ?? '')
+  return values.size
 }
 
 /** 端口 → base URL（拿不到端口就是宿主还没起 HTTP 服务，渲不了）。 */
@@ -176,6 +186,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         height: { type: 'number' as const, description: '可选：画幅高' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
         withCover: { type: 'boolean' as const, description: '可选：是否顺手落首帧 PNG 当封面（缺省 true）' },
+        withSnapshot: {
+          type: 'boolean' as const,
+          description: '可选：是否出抽帧评审拼版图（缺省 true，约 +1s；拼版图 ≤25 格，人眼一次扫完接缝与残影）',
+        },
       },
       output: {
         schema: {
@@ -194,6 +208,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const canvas = parseCanvas(a.width, a.height)
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         const withCover = a.withCover !== false
+        const withSnapshot = a.withSnapshot !== false
         const paths = shotPaths(deps.registry.projectsRoot, projectId, shotId)
         // 产物落项目 `build/web-native/`（与成片同处，交付卡能直接指过去）。
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
@@ -237,6 +252,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           cancelled: outcome.cancelled,
         })
         const lines: string[] = []
+        let snapshotNote: SnapshotReview | undefined
         if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
         if (!outcome.started) {
           lines.push(outcome.note)
@@ -249,6 +265,28 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push(outcome.note)
         }
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
+        // 读一遍镜页：拍点数（抽帧评审的抽样点）与 data.json 是否真存在，都要从这里看。
+        const back = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
+        // T-33：抽帧评审（§5.4）。只出拼版图，不做自动阈值 —— WN 判「能不能渲」，
+        // 好不好看靠人眼一次扫完。失败不断链：渲染已经成功，图出不来只是少一个入口。
+        const snapshotPath = join(outDir, `${shotId}-snapshot.png`)
+        const beatCount = countBeats(back?.html ?? '')
+        if (outcome.receipt !== undefined && withSnapshot) {
+          const review = await reviewShotSnapshot({
+            sourcePath: outputPath,
+            outPath: snapshotPath,
+            durationSec: outcome.receipt.durationSeconds,
+            beatCount,
+            ffmpegPath: resolveFfmpegPath(),
+          })
+          if (review.ok) {
+            snapshotNote = review
+            lines.push(snapshotReviewNote(review))
+            await writeSnapshotManifest(snapshotPath, review)
+          } else {
+            lines.push(`⚠ ${snapshotReviewNote(review)}`)
+          }
+        }
         // T-22：绑分镜托盘**前**先校验指针（真机教训 session-a9ab6265：指针为空的卡进不了托盘，
         // 模型于是伪造 group 节点冒充托盘，版本链从此两条）。指针不全 ⇒ 不绑，并说清怎么修。
         if (outcome.receipt !== undefined) {
@@ -274,13 +312,21 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
                 lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
               }
+              if (snapshotNote !== undefined) {
+                const grid = await attachCanvasAsset(deps.registry, projectId, {
+                  path: snapshotPath,
+                  kind: 'image',
+                  title: `${shotId} 抽帧评审（${String(snapshotNote.extracted)} 格）`,
+                  shotRefs: [pointer.shotNo],
+                }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
+                lines.push(`抽帧拼版图已落卡：\`${grid.nodeId}\`（人眼判接缝与残影，机器不判质量）`)
+              }
             } catch (cause) {
               lines.push(`⚠ 绑卡失败（成片已在盘上，不影响使用）：${cause instanceof Error ? cause.message : String(cause)}`)
             }
           }
         }
-        // 读一遍 data.json 是否存在，提醒「绑定是否真的注入了」（渲染走的是页面自带 data-bind）。
-        const back = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
+        // data.json 是否存在，决定「绑定是否真的注入了」（渲染走的是页面自带 data-bind）。
         if (back?.data === undefined) {
           lines.push('⚠ 该镜没有 data.json：页面里的 `data-bind` 会以占位文本直接入片（若这是有意的静态镜，忽略本行）')
         }

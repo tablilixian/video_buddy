@@ -39,6 +39,8 @@ import { NodeDetailDrawer } from './canvas/NodeDetailDrawer.js'
 import { VideoPlayerModal } from './canvas/VideoPlayerModal.js'
 import { AudioPlayerModal } from './canvas/AudioPlayerModal.js'
 import { ImagePreviewModal } from './canvas/ImagePreviewModal.js'
+// CV-500/T-27：web_preview_open 触发的逐镜网页预览浮层（模块级 store 订阅）。
+import { WebPreviewModal } from './canvas/WebPreviewModal.js'
 // CV-311：故事板「点开看原图」的应用内缩放浮层（点图放大不再跳系统浏览器）。
 import { ImageZoomModal } from './canvas/ImageZoomModal.js'
 import { CanvasContextMenu } from './canvas/CanvasContextMenu.js'
@@ -3204,6 +3206,7 @@ export function StudioFrame(props: StudioFrameProps) {
           />
         )
       })()}
+      <WebPreviewModal />
       {menu !== null && projectId !== null && (
         <CanvasContextMenu
           ref={menuRef}

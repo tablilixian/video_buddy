@@ -194,7 +194,7 @@ export const FILE_WHITELIST = {
   // 2026-11-06 会话 18（任务 17）：12 处 catch 接 `studioErrorCodeOf`（错误码不再被 message
   // 吞掉，注册表 uiKind 才真正生效）+ 关闭回调接线，+3（3293 → 3296）显式登记。
   // 消化路径同上：随「显示外提 → 抽 hooks」第二阶段一起外提。
-  'src/client/StudioFrame.tsx': 3363,
+  'src/client/StudioFrame.tsx': 3366,
   // REQ-037（2026-11-03）：divertAttachments 改「暂存 + 占位说明」（附件不再发送时
   // 自动落卡）+ LOBBY_LAND_STASH_EVENT 消费监听 +25，2983 → 3008 显式登记。
   // CV-435（2026-11-04）：读图能力恢复的客户端侧措辞接线 +2，3008 → 3010 补登。
@@ -204,7 +204,7 @@ export const FILE_WHITELIST = {
   // 2026-11-26 附件直发模型批（反转 CV-407）：divertAttachments 改「先落卡 + 正文只改写、
   // 附件原样放行」+ registerLandedUserRefs 抽共用（landLobbyStash 改为复用），+76（3051 → 3127）
   // 显式登记。消化路径同上：随「附件改道链路外提」拆分时把 divert 段整体外提。
-  'src/client/index.ts': 3127,
+  'src/client/index.ts': 3133,
   'src/client/canvas/NodeInputCard.tsx': 2129,
   // chart 轨（2026-10-31，能力基准 #04 收口）：ChartTrack 接口 + 类型集/字段白名单 +
   // 校验分支 ≈ +74 净行。1928 → 2002 显式登记。
@@ -317,10 +317,10 @@ export const FUNC_WHITELIST = {
   // 订阅与积分（2026-11-02）：billing 状态/信号/两处入口/全屏页 +54（2764 → 2818）。
   // REQ-037（2026-11-03）：素材托盘重启用 + 待落画布条 +26（2818 → 2844）。
   // 2026-11-06 会话 18（任务 17）：12 处 catch 带错误码 + 关闭回调 +2（2871 → 2873）。
-  'src/client/StudioFrame.tsx#StudioFrame': { lines: 2937, note: '阶段 3 两步走（先展示外提再抽 hooks）；含 S3 混音接线 7 行、订阅积分 54 行、REQ-037 26 行、CV-444 +23 补登；P1-1 里程碑 +4；会话18 错误码接线 +2' },
+  'src/client/StudioFrame.tsx#StudioFrame': { lines: 2938, note: '阶段 3 两步走（先展示外提再抽 hooks）；含 S3 混音接线 7 行、订阅积分 54 行、REQ-037 26 行、CV-444 +23 补登；P1-1 里程碑 +4；会话18 错误码接线 +2' },
   // REQ-037（2026-11-03）：divertAttachments 暂存改写 + 落卡事件监听 +26（2719 → 2745）。
   // CV-435（2026-11-04）：读图能力恢复客户端侧 +2（2745 → 2747）补登。
-  'src/client/index.ts#studioClient': { lines: 2859, note: '阶段 3 同层两半；REQ-037 附件暂存改写 +26；CV-435 +2；借鉴翻拍 3v3 接线 +8；CV-459 落盘→§07 登记接线 +32（2026-11-10，含登记成功 bump 覆盖层刷新）；2026-11-26 附件直发模型 +72（divert 改写 + registerLandedUserRefs 抽共用）' },
+  'src/client/index.ts#studioClient': { lines: 2862, note: '阶段 3 同层两半；REQ-037 附件暂存改写 +26；CV-435 +2；借鉴翻拍 3v3 接线 +8；CV-459 落盘→§07 登记接线 +32（2026-11-10，含登记成功 bump 覆盖层刷新）；2026-11-26 附件直发模型 +72（divert 改写 + registerLandedUserRefs 抽共用）' },
   // CV-394：+image_matting（func +47：2436 → 2483）显式登记。
   // 复刻提效批（2026-11-02）：spotFrames 参数 + spot 载荷 + alpha 标记接线（func +29：2483 → 2512）。
   // B3 拆解回核（2026-11-02）：+verify_teardown（func +84：2512 → 2596）。

@@ -24,6 +24,9 @@ import { buildLobbyPlan } from '../lobby-spec.js'
 import { DEFAULT_RESOLUTION_ID, normalizeResolutionId, type ResolutionId } from '../resolution-tiers.js'
 import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
 import { createAssetCaptureDefinition } from '../asset-capture.js'
+// CV-500/T-27：web_preview_open 的结果只开弹层，不落卡、不触发画布重载。
+import { createWebPreviewCaptureDefinition } from '../web-preview-capture.js'
+import { openWebPreview } from './web-preview-store.js'
 import { isRenderSettledTool } from '../render-settled-tools.js'
 import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。
@@ -2334,7 +2337,10 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         notifySegmentMediaRefresh(projectId)
       },
     }))
-    return disposeCapture
+    const disposeWebPreview = ctx.uiConversation.events.register(
+      createWebPreviewCaptureDefinition(openWebPreview),
+    )
+    return () => { disposeCapture(); disposeWebPreview() }
   }, 'canvas-studio: reload canvas on generated assets')
 
   // Drama 异步任务恢复（后端 0.5.0）：启动时先探一次队列快照——若 Host 正在

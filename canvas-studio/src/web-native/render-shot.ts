@@ -216,8 +216,9 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       await cleanup()
       return {
         started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
-        note: `镜页 ${String(READY_TIMEOUT_MS / 1000)}s 内未就绪（seek runtime 未上线）—— 检查页面是否有语法错、`
-          + '`data-shot-seconds` 是否缺失、以及下发路由有没有注入 runtime',
+        note: `镜页 ${String(READY_TIMEOUT_MS / 1000)}s 内未就绪（seek runtime 未上线）—— 先查桌面壳 renderer token 闸：`
+          + '镜页跑在 `sandbox="allow-scripts"` 的 opaque iframe 里，若 `frame.origin="null"` 的子框架请求被桌面壳判 403，'
+          + '页面会白页且 runtime 永不 ready（真机已复现）；排除后再查页面语法错、`data-shot-seconds` 缺失、下发路由没注入 runtime',
       }
     }
     if (isAborted()) return await cancel('准备阶段收到取消')

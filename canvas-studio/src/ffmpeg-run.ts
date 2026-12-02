@@ -1,4 +1,11 @@
 /**
+ * 移植署名 · HyperFrames（https://github.com/heygen-com/hyperframes，Apache-2.0）
+ * 上游路径：packages/engine/src/services/streamingEncoder.ts
+ * 上游 commit：740b389（v0.10.4）
+ * 本文件为定向移植/同构改写，非逐字节复制；对账见
+ * docs/plans/HTML原生渲染路线-需求文档-20261201.md §13-E。
+ */
+/**
  * Canvas Studio ffmpeg 运行基础设施（P8.4 抽出 / P9 复用）。
  *
  * 解析本机可用的 ffmpeg 可执行文件，并封装一次 ffmpeg 子进程调用（超时强杀、

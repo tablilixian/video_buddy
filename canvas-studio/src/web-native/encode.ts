@@ -1,12 +1,16 @@
 /**
- * 逐帧编码（CV-500 · T-12）。
+ * 逐帧编码（CV-500 · T-12，T-29 改预转 yuv420p）。
  *
- * ## 为什么是 BGRA 直喂而不是 PNG
+ * ## 为什么是 rawvideo 预转 yuv420p，而不是 PNG 或 BGRA 直喂
  *
  * 前置标定实测：900 帧 4K —— BGRA **108.1s** vs PNG **286s**（§14.1 第 2 条）。差别不在
  * 编码器，在编码这一步之前：PNG 要在**主线程**里压一遍（Electron 的 `toPNG()` 是同步的），
  * 900 帧 × (压缩 + 解码) 直接把主线程占满，还会让每帧多一次全量拷贝。
- * `toBitmap()` 给出的是原生 BGRA 缓冲，ffmpeg 的 `-pix_fmt bgra` 直接吃，一跳到底。
+ *
+ * T-29 的 D-24 真测再推翻「BGRA 一跳到底」：预转 `yuv420p` 后喂管道，1080p 吞吐
+ * **1.19×**、4K **1.52×**，写管道阻塞降 78–88%；搬 worker 反而 0.82×@1080p
+ * （多一次 33MB 线程拷贝）。所以转换留在主线程，用可复用的 scratch 缓冲，
+ * 具体纯函数在 `pixel-format.ts`。
  *
  * ## 边界：本模块**不碰 Electron**
  *
@@ -19,6 +23,7 @@
 import { throwError } from '../error-system.js'
 import { writeFile } from 'node:fs/promises'
 import { runFfmpegPipe, type FfmpegPipeSession } from '../ffmpeg-run.js'
+import { bgraToI420, i420BytesOf } from './pixel-format.js'
 
 /** 编码器档位（A 档 2x 直出 4K / C 档 1x 1080p；B 档降采样已取消，§6.2）。 */
 export type EncodeTier = 'A-4k' | 'C-1080p'
@@ -64,9 +69,9 @@ export function encodeArgs(options: Pick<EncodeOptions, 'outputPath' | 'width' |
     '-y',
     '-hide_banner',
     '-loglevel', 'error',
-    // 输入：裸 BGRA，尺寸/帧率由参数给定（不是从容器读）。
+    // 输入：宿主线程预转的裸 I420，尺寸/帧率由参数给定（不是从容器读）。
     '-f', 'rawvideo',
-    '-pix_fmt', 'bgra',
+    '-pix_fmt', 'yuv420p',
     '-s', `${String(options.width)}x${String(options.height)}`,
     '-r', String(options.fps),
     '-i', 'pipe:0',
@@ -88,6 +93,8 @@ export function startEncode(options: EncodeOptions): EncodeSession {
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
+  // 复用同一块 I420 缓冲：每帧新建 33MB（4K）会让 GC 吃掉 D-24 实测的吞吐收益。
+  const yuv = new Uint8Array(i420BytesOf(options.width, options.height))
 
   return {
     get frames() { return frames },
@@ -97,7 +104,7 @@ export function startEncode(options: EncodeOptions): EncodeSession {
           expected, actual: bgra.length, width: options.width, height: options.height,
         })
       }
-      await session.feed(bgra)
+      await session.feed(bgraToI420(bgra, options.width, options.height, yuv))
       frames += 1
     },
     async finish(): Promise<EncodeResult> {

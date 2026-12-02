@@ -60,6 +60,12 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   // REQ-034：代码驱动合成（Remotion CSR）。与 compose_video 同为「出成片」但来源不同
   // —— 前者拼已有视频片段，后者按 manifest 渲染字幕卡/数据卡/转场/图文幻灯片。
   render_composition: { tier: 'A', title: '代码合成成片', icon: '合' },
+  // CV-500/T-25：web-native 四工具（HTML 逐镜渲染路线），与 render_composition 同级 A ——
+  // 都真的落盘产出媒体/镜页，用户需要看到它发生了。
+  web_write_shot_html: { tier: 'A', title: '写镜页 HTML', icon: '页' },
+  web_render_shot: { tier: 'A', title: '网页渲染单镜', icon: '网' },
+  web_render_timeline: { tier: 'A', title: '网页串接成片', icon: '合' },
+  web_preview_open: { tier: 'A', title: '打开网页预览', icon: '预' },
   // REQ-041 第 2 批（2026-11-25）：单段重渲 —— 「只换这一屏」，与「代码合成成片」同档 A
   // （两者都真的动了盘上的媒体产物，用户需要看到它发生了）。
   rerender_segment: { tier: 'A', title: '重渲这一屏', icon: '段' },

@@ -54,7 +54,9 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // REQ-041 F6（2026-11-26）：+patch_segment_tracks（段级手工轨，重编不丢）—— 55 / 关模板 54
 // 配方正确用法 D1（2026-11-26）：+list_recipes（配方五判据适配判定）—— 56 / 关模板 55
 // 卡片体系批 2（CV-493）：+list_cards（卡级五判据检索，单镜头选卡的机器入口）—— 57 / 关模板 56
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 57 : 56
+// CV-500/T-25（2026-12-01）：+web_write_shot_html / web_render_shot / web_render_timeline /
+// web_preview_open（web-native 四工具）—— 57 → 61 / 关模板 56 → 60。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 61 : 60
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -117,6 +119,11 @@ const EXPECTED_TOOL_NAMES = [
   'snap_cuts_to_beats',
   'qc_shot',
   'render_composition',
+  // CV-500/T-25：web-native 四工具。
+  'web_write_shot_html',
+  'web_render_shot',
+  'web_render_timeline',
+  'web_preview_open',
   'scaffold_manifest',
   'submit_keyframes_for_approval',
   'subtitle_burn',

@@ -19,7 +19,8 @@
  * 引用完整性交给 `WN-07`（同一个结论，两处不能各说一套）。
  */
 
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { throwError } from '../error-system.js'
 
 /** token 名允许的形态：标识符，可带 `.` 前缀/后缀（`hero.title` / `kpi.value.2024`）。 */
@@ -198,7 +199,7 @@ export async function writeDataContractFile(
   if (!verdict.ok || verdict.contract === undefined) {
     throwError('CS-WEB-003', { detail: `data.json 校验未过，拒绝写入：${verdict.issues.map((issue) => issue.message).join('；')}` })
   }
-  await writeFile(path, `${JSON.stringify(values, null, 2)}\n`, 'utf8')
+  await writeFileAtomic(path, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
   return verdict.contract
 }
 

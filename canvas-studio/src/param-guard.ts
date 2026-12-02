@@ -129,6 +129,13 @@ const HANDLE_PARAMS: readonly string[] = [
   // 合法值只能来自画布上真实存在的分镜卡（模型会写 `shot-1` / `card_2`）。
   // 填错的代价不是「改错一处」而是「改错一屏」，所以这里按句柄从严。
   'shotNodeId',
+  // CV-500/T-25 web-native 四工具：镜 id 只能来自已落盘的 web_write_shot_html
+  // 产物，音频路径只能来自 tts_narration / music_generation 产物 —— 与 nodeId /
+  // bgmUrl 同属「别处产出的真实对象」，模型爱写 `shot-1` / `待生成` 这类占位。
+  'shotId',
+  'shotIds',
+  'narrationPath',
+  'bgmPath',
 ]
 
 /**
@@ -169,6 +176,9 @@ const PROSE_PARAMS: readonly string[] = [
   // CV-445（S4）：make_compare 的对比片左右标签（模型自撰短文本，烧录进画面）。
   'leftLabel',
   'rightLabel',
+  // CV-500：镜页 HTML 全文与成片文件名，都是模型自撰文本。
+  'html',
+  'outputName',
 ]
 
 /**
@@ -177,6 +187,13 @@ const PROSE_PARAMS: readonly string[] = [
  * 「豁免」不等于「不重要」—— 每一类都写明为什么本守卫管不了它，而不是笼统略过。
  */
 const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
+  // —— CV-500 web-native 四工具 ——
+  dataJson: '对象（data-bind 变量表）而非字符串，占位串尺子不适用；键值类型由 data-contract.ts 校验',
+  shotSeconds: '数值（镜时长），越界由 execute 校验',
+  withCover: '布尔（是否落首帧封面），schema 校验',
+  withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',
+  atFrame: '数值（预览起始帧），execute 钳到非负整数',
+  bgmVolume: '数值（BGM 混音音量 0-1），越界由 mux 侧钳制',
   // —— S5（2026-10-28）：节拍分析 / 抽卡 ——
   variants: '数值（抽卡份数 2-3，D-06 仅显式请求），越界由 execute 钳制',
   // —— 4.2（2026-11-04）：import_csv ——（limit 复用上方「返回条数上限」既有豁免，同语义）

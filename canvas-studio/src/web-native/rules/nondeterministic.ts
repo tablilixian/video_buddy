@@ -1,4 +1,11 @@
 /**
+ * 移植署名 · HyperFrames（https://github.com/heygen-com/hyperframes，Apache-2.0）
+ * 上游路径：packages/lint/src/rules/core.ts
+ * 上游 commit：740b389（v0.10.4）
+ * 本文件为定向移植/同构改写，非逐字节复制；对账见
+ * docs/plans/HTML原生渲染路线-需求文档-20261201.md §13-E。
+ */
+/**
  * WN-02 动画可枚举 + 零不确定源（CV-500 · T-05）。
  *
  * 文档 §5.3 把 HyperFrames 的 `non_deterministic_code` 粒度照搬为 **8 类不确定源**

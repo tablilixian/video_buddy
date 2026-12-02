@@ -1,4 +1,11 @@
 /**
+ * 移植署名 · HyperFrames（https://github.com/heygen-com/hyperframes，Apache-2.0）
+ * 上游路径：packages/engine/src/services/frameCapture.ts
+ * 上游 commit：740b389（v0.10.4）
+ * 本文件为定向移植/同构改写，非逐字节复制；对账见
+ * docs/plans/HTML原生渲染路线-需求文档-20261201.md §13-E。
+ */
+/**
  * seek 协议 + 帧就绪双门（CV-500 · T-10）。
  *
  * ## 为什么 seek 之后不能立刻截图

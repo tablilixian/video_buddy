@@ -1,4 +1,11 @@
 /**
+ * 移植署名 · HyperFrames（https://github.com/heygen-com/hyperframes，Apache-2.0）
+ * 上游路径：packages/engine/src/utils/gpuEncoder.ts
+ * 上游 commit：740b389（v0.10.4）
+ * 本文件为定向移植/同构改写，非逐字节复制；对账见
+ * docs/plans/HTML原生渲染路线-需求文档-20261201.md §13-E。
+ */
+/**
  * 编码器探测（CV-500 · T-15）。
  *
  * ## 默认仍用 libx264，这跟「有没有硬件编码器」无关

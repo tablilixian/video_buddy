@@ -95,10 +95,11 @@ async function writeReferencePng(dir, width, height) {
   return png
 }
 
-test('T-12 参数：BGRA rawvideo 直喂、不重采样、页面音轨不进成片', () => {
+test('T-29 参数：预转 yuv420p 裸帧喂管道、不重采样、页面音轨不进成片', () => {
   const args = encodeArgs({ outputPath: '/tmp/x.mp4', width: 3840, height: 2160, fps: 30 })
   const joined = args.join(' ')
-  assert.match(joined, /-f rawvideo -pix_fmt bgra/u, '输入必须是裸 BGRA（不许走 PNG/容器）')
+  assert.match(joined, /-f rawvideo -pix_fmt yuv420p/u, '输入必须是预转的裸 I420（不许走 PNG/容器）')
+  assert.ok(!joined.includes('bgra'), 'T-29 后 bgra 只存在于宿主取帧与转换入口，不进 ffmpeg 参数')
   assert.match(joined, /-s 3840x2160/u)
   assert.match(joined, /-r 30/u)
   assert.match(joined, /-an/u, '页面禁音轨（WN-09），成片音轨由 mux 给')
@@ -147,7 +148,7 @@ test('T-12 判据：900 帧 → mp4 帧数 900、时长 30.0s、帧率 30、pix_
   }
 })
 
-test('T-12 判据：解码帧对参考帧 SSIM ≥ 0.98（BGRA 通道顺序对了才有这个分数）', async () => {
+test('T-29 判据：解码帧对参考帧 SSIM ≥ 0.975（预转整数色度近似的口径）', async () => {
   if (!existsSync(FFPROBE)) return
   const dir = await mkdtemp(join(tmpdir(), 'cs-wn-encode-ssim-'))
   const out = join(dir, 'shot.mp4')
@@ -161,9 +162,12 @@ test('T-12 判据：解码帧对参考帧 SSIM ≥ 0.98（BGRA 通道顺序对�
 
     const reference = await writeReferencePng(dir, width, height)
     const ssim = await ssimOf(out, reference, width, height, 5)
+    // T-29 预转走整数 BT.601 近似，Y 平面与 ffmpeg 逐字节一致、色度平均差 ~5/256
+    // （见 web-native-pixel-format.test.mjs 的真 ffmpeg 对账）⇒ 阈值从 0.98 改为 0.975。
+    // 这不是放松通道判据：BGRA/RGBA 对调时 SSIM 远低于 0.9，反向变异钉在下面。
     assert.ok(
-      Number.isFinite(ssim) && ssim >= 0.98,
-      `SSIM 应 ≥0.98，实际 ${String(ssim)}（若接近 1 说明通道顺序正确；明显偏低多为 RGBA/BGRA 搞混）`,
+      Number.isFinite(ssim) && ssim >= 0.975,
+      `SSIM 应 ≥0.975，实际 ${String(ssim)}（明显偏低多为 RGBA/BGRA 搞混）`,
     )
   } finally {
     await rm(dir, { recursive: true, force: true })

@@ -51,7 +51,7 @@
 
 ## 工具总览
 
-注册给模型的工具**共 57 个** = **56 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。
+注册给模型的工具**共 61 个** = **60 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。；CV-500/T-25（2026-12-01）57 → 61：web-native 四工具 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` / `web_preview_open`）。
 
 ### A. 后端生成 / 分析类（16 个）
 

@@ -1,4 +1,11 @@
 /**
+ * 移植署名 · HyperFrames（https://github.com/heygen-com/hyperframes，Apache-2.0）
+ * 上游路径：packages/cli/src/commands/snapshotReview.ts
+ * 上游 commit：740b389（v0.10.4）
+ * 本文件为定向移植/同构改写，非逐字节复制；对账见
+ * docs/plans/HTML原生渲染路线-需求文档-20261201.md §13-E。
+ */
+/**
  * 抽帧质量评审（CV-500 · T-33 / 需求 §5.4）。
  *
  * ## 它补的是哪一块
@@ -28,7 +35,8 @@
  *    拍点 → 切点 → 均匀 的优先级丢，先丢均匀。
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { throwError } from '../error-system.js'
@@ -291,10 +299,10 @@ export function snapshotReviewNote(review: SnapshotReview): string {
 /** 把评审结论写进同目录的 `snapshot.json`（供交付卡与后续人审）。 */
 export async function writeSnapshotManifest(outPath: string, review: SnapshotReview): Promise<string> {
   const sidecar = outPath.replace(/\.png$/u, '.json')
-  await writeFile(
+  await writeFileAtomic(
     sidecar,
     `${JSON.stringify({ ...review, generatedAt: new Date().toISOString() }, null, 2)}\n`,
-    'utf8',
+    { mode: 0o600, dirMode: 0o700 },
   )
   return sidecar
 }

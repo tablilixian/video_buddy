@@ -197,8 +197,10 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 |---|---|---|---|
 | `web_write_shot_html` | 逐镜 HTML 的**唯一写入通道**：把这一镜的页面落到 `<project>/web-native/<shotId>/`，首次写入自动生成 `tokens.css` 与随包字体 | `shotId`、`html`、`dataJson?`、`shotSeconds?`、`width?`/`height?`（画幅）、`fps?` | **预检不过也照样写入**（改稿是循环），但回执点名哪几条 WN 规则没过、该镜不会被渲染。路径锁死：`shotId` 只许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒 |
 | `web_render_shot` | 单镜出片：预检 → 隐藏 Chromium 逐帧渲染 → 随包 ffmpeg 编码 → 落 `build/web-native/<shotId>.mp4` | `shotId`、`quality?`（`high` 2x 直出 / `standard` 2x crf23 / `draft` 1x 快速草稿）、`shotSeconds?` | **预检有 error 时不启动渲染**（回执会说过不了哪几条）。回执七字段：预检 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注 |
-| `web_render_timeline` | 多镜串成一条片：已有 mp4 复用、缺的当场渲，然后 `-f concat -c copy` **零重编码**拼接 | `shotIds[]`（顺序即播放顺序）、`quality?`、`fps?`、`outputName?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频不在这一步**（mux 阶段加） |
+| `web_render_timeline` | **纯 web-native 片**的多镜串片：已有 mp4 复用、缺的当场渲，然后 `-f concat -c copy` **零重编码**拼接（混了 Remotion 镜的片不走它，见下「混排成片」） | `shotIds[]`（顺序即播放顺序）、`quality?`、`fps?`、`outputName?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频不在这一步**（mux 阶段加） |
 | `web_preview_open` | 弹层预览某一镜（拖动条 + 播放/暂停），改完 HTML 刷新即生效 | `shotId`、`atFrame?` | 预览与成片吃**同一份下发内容**（seek runtime 由路由注入），所以「预览第 N 帧 = 成片第 N 帧」成立 |
+
+**混排成片（§2.3 / 决策 D=A）**：同一支片可以逐镜路由（视觉风格镜 web-native、数据讲解镜 Remotion），硬边界 = **同 fps + 同画幅 + 硬切**；跨 fps / 跨画幅由消费端点名拒跑，不做隐式重采样。装配路径：web-native 镜 mp4 用 `attach_canvas_asset` 带 `shotRefs` 入分镜托盘 → 拼装层（`compose_video` / manifest video 轨）统一拼；**只有纯 web-native 片**才用 `web_render_timeline`（它只做 `concat -c copy`）。转场不归镜内，`xfade` 在拼装层另立 CV。
 
 **写 HTML 的规范在分册**：`references/web-native-authoring.md`（§0 是 `data-bind` 正例、
 §2 是可抄的过闸骨架、§8 是交稿自检十条）。下面四条只是提要，别拿它当全部：

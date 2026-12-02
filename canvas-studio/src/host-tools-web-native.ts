@@ -38,6 +38,7 @@ import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
+import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -98,8 +99,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
         + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 动画只走 CSS animation/keyframes。'
-        + '**路由判据（§2.4）**：本通道只服务 web-native 路线 —— 走模板/配方/卡体系（`list_*` 有五判据 ✅）'
-        + '或要转场编排 / 多轨音画帧级对齐时，改走 `render_composition` + manifest，不要在这里手写 HTML 绕开机器判定。',
+        + '**路由（§2.4）**：本通道只服务 web-native 路线。数据 / 图表 / 讲解类镜若模板 / 配方 / 卡'
+        + '（`list_*` 有五判据 ✅）命中，仍走 `render_composition` + manifest，不要在这里手写 HTML 绕开机器判定；'
+        + '视觉风格类镜（渐变 / 光效 / 复杂排版 / 复刻网页 / 观感优先）不查模板、不改道。'
+        + WEB_ROUTE_SUMMARY,
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（只允许字母数字下划线连字符，1–64 字符）' },
         html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）' },
@@ -171,10 +174,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         '**渲染一镜 HTML 成 mp4**（web-native 路线；Remotion 路线用 `render_composition`，两者不要混用）。'
         + '流程：预检 → 隐藏窗口逐帧 seek + 截帧 → 随包 ffmpeg 编码 → 回执。**预检有 error 时不启动渲染**'
         + '（先在 `web_write_shot_html` 的回执里改完再渲）。'
-        + '**路由判据（§2.4，先判再动手）**：① 画面是网页式排版 / 图表 / 字卡 / 落版 / UI 动效 → web-native 路线；'
-        + '② 已有 manifest / 模板 / 配方 / 卡（`list_templates` / `list_recipes` / `list_cards` 有五判据 ✅）→ 走 `render_composition`，'
-        + '不要为了「试试新路线」绕开机器判定；③ 要转场编排 / 多轨叠加 / 帧级音画对齐 → 走 `render_composition`（web-native v1 只做硬切单镜）；'
-        + '④ **同一支片不要两条路线混拼**（`web_render_timeline` 只接 web-native 产物，帧率/容器对不上会拒跑）。'
+        + '**路由（§2.4，先判再动手）**：' + WEB_ROUTE_SUMMARY
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
         + '`quality`: `high`（默认，2x 直出）/ `standard`（2x，crf23）/ `draft`（1x 原生，快速草稿）。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。',
@@ -387,6 +387,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         '**把多镜 HTML 串成一条成片**（web-native 路线；不走 `compose_video`，避免 25fps 重采样）。'
         + '逐镜：已有 mp4 就用现成的，缺的当场渲（等同 `web_render_shot`）；然后 `-f concat -c copy` 零重编码拼接。'
         + '判据：成片总时长 = 各镜之和 ±1 帧；帧率与分辨率必须全一致（混了 1x 降级镜会点名拒跑）。'
+        + '**边界：只接纯 web-native 片**（本工具只做 `concat -c copy`，不认 Remotion 产物）；'
+        + '与 Remotion 镜混排的成片由拼装层统一拼（`attach_canvas_asset` 带 `shotRefs` 入托盘 → 拼装层，§2.3）。'
         + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注。'
         + '**音频在后（mux 阶段）**：这条链路只接画面，旁白/BGM 由后续混音加。',
       parameters: {

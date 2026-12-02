@@ -94,6 +94,60 @@ export function requestRidesRendererSession(
   return ids.length > 0 && ids.every(id => sessionOf(id)?.session === rendererSession)
 }
 
+/** Frame metadata the renderer-header gate actually reads (Electron's Frame is a superset). */
+export interface RendererRequestFrame {
+  readonly origin: string
+  readonly detached?: boolean
+  readonly top?: RendererRequestFrame | null
+  readonly parent?: RendererRequestFrame | null
+}
+
+/** Request metadata the renderer-header gate actually reads. */
+export interface RendererRequestDetails {
+  readonly url?: string
+  readonly resourceType?: string
+  readonly frame?: RendererRequestFrame | null
+}
+
+/**
+ * Narrow exception for host-assembled shell pages that embed user HTML in a
+ * `sandbox="allow-scripts"` iframe (no `allow-same-origin`). Chromium reports
+ * that frame's origin as the literal string `"null"`, so ordinary origin
+ * equality rejects the iframe's own document request even though the top frame
+ * is our own renderer page. Without this exception the local HTML renderer
+ * gets a 403 from the Desktop WebServer, paints a white page, and never signals
+ * readiness.
+ *
+ * Deliberately constrained — this is not a general opaque-origin bypass:
+ * - only a request whose top frame is the renderer origin qualifies;
+ * - only allowlisted local page paths qualify (never `/api/*` or arbitrary URLs);
+ * - `mainFrame` requests are handled by the ordinary rule and never reach here;
+ * - path traversal (raw or percent-encoded) is rejected.
+ */
+export function requestComesFromOpaqueSandboxFrame(
+  details: RendererRequestDetails,
+  origin: string,
+  pathPrefixes: readonly string[],
+): boolean {
+  if (details.resourceType === 'mainFrame') return false
+  const frame = details.frame
+  if (frame === undefined || frame === null || frame.detached || frame.origin !== 'null') return false
+  const top = frame.top ?? (frame.parent === null ? frame : undefined)
+  if (top === undefined || top.detached || top.origin !== origin) return false
+  let pathname: string
+  try {
+    const request = new URL(details.url ?? '', origin)
+    // Fail closed here too: never rely on the caller's carrier-origin check
+    // to keep a same-path URL on a foreign host out of the exception.
+    if (request.origin !== origin) return false
+    pathname = request.pathname
+  } catch {
+    return false
+  }
+  if (/%2e|[.]{2}/iu.test(pathname)) return false
+  return pathPrefixes.some(prefix => pathname.startsWith(prefix))
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Launcher-owned request gate present only in a Desktop Host generation. */

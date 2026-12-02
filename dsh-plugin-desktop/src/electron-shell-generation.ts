@@ -24,6 +24,7 @@ import {
 } from './window-material.ts'
 import { setWindowsAcrylic } from './windows-acrylic.ts'
 import {
+  requestComesFromOpaqueSandboxFrame,
   requestRidesRendererSession,
   type DesktopRendererAccessHeader,
 } from './desktop-browser-access.ts'
@@ -70,13 +71,24 @@ function sessionOfWebContents(id: number): Electron.WebContents | undefined {
   return webContents.fromId(id)
 }
 
+/**
+ * Local page paths allowed to use the opaque-sandbox exception. Keep this list
+ * explicit: a generic "opaque origin is fine" rule would hand the renderer
+ * capability to every sandboxed iframe on a host page.
+ */
+const OPAQUE_SANDBOX_PATH_PREFIXES: readonly string[] = [
+  '/canvas-studio/web-native/',
+]
+
 function requestComesFromRendererOrigin(
   details: Electron.OnBeforeSendHeadersListenerDetails,
   origin: string,
 ): boolean {
   if (details.resourceType === 'mainFrame') return true
   const frame = details.frame
-  if (frame === undefined || frame === null || frame.detached || frame.origin !== origin) return false
+  if (frame === undefined || frame === null || frame.detached || frame.origin !== origin) {
+    return requestComesFromOpaqueSandboxFrame(details, origin, OPAQUE_SANDBOX_PATH_PREFIXES)
+  }
   const top = frame.top ?? (frame.parent === null ? frame : undefined)
   return top !== undefined && !top.detached && top.origin === origin
 }

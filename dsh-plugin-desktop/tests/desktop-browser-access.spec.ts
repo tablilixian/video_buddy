@@ -4,6 +4,7 @@ import {
   decideDesktopBrowserAccess,
   DESKTOP_RENDERER_ACCESS_HEADER,
   desktopBrowserUrlHasRendererMarkers,
+  requestComesFromOpaqueSandboxFrame,
   requestRidesRendererSession,
 } from '../src/desktop-browser-access.ts'
 
@@ -97,5 +98,65 @@ describe('Renderer-session qualification for the capability filter', () => {
 
   it('fails closed for unknown or already-destroyed webContents ids', () => {
     expect(requestRidesRendererSession([3, undefined], () => undefined, rendererSession)).toBe(false)
+  })
+})
+
+describe('Opaque sandbox exception for locally hosted shot pages', () => {
+  const ORIGIN = 'http://127.0.0.1:56806'
+  const PREFIXES = ['/canvas-studio/web-native/']
+  const shotUrl = `${ORIGIN}/canvas-studio/web-native/project-1/cv500a/index.html?from=shot`
+  const opaqueFrame = {
+    origin: 'null',
+    top: { origin: ORIGIN },
+  }
+
+  it('admits the shot document and its subresources from a sandbox iframe whose top is the renderer', () => {
+    for (const resourceType of ['subFrame', 'stylesheet', 'image', 'font', 'script']) {
+      expect(requestComesFromOpaqueSandboxFrame(
+        { url: shotUrl, resourceType, frame: opaqueFrame }, ORIGIN, PREFIXES,
+      )).toBe(true)
+    }
+  })
+
+  it('never extends the exception to other paths or the main frame', () => {
+    for (const url of [
+      `${ORIGIN}/api/events`,
+      `${ORIGIN}/canvas-studio/other/page`,
+      `${ORIGIN}/canvas-studio/web-native-shell/project-1/cv500a`,
+      'https://example.test/canvas-studio/web-native/x/index.html',
+    ]) {
+      expect(requestComesFromOpaqueSandboxFrame(
+        { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, PREFIXES,
+      )).toBe(false)
+    }
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: shotUrl, resourceType: 'mainFrame', frame: opaqueFrame }, ORIGIN, PREFIXES,
+    )).toBe(false)
+  })
+
+  it('requires an opaque frame, a live top frame on the renderer origin, and no traversal', () => {
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: shotUrl, resourceType: 'subFrame', frame: { origin: ORIGIN, top: { origin: ORIGIN } } }, ORIGIN, PREFIXES,
+    )).toBe(false)
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: shotUrl, resourceType: 'subFrame', frame: { origin: 'null', top: { origin: 'https://evil.test' } } }, ORIGIN, PREFIXES,
+    )).toBe(false)
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: shotUrl, resourceType: 'subFrame', frame: { origin: 'null', top: { origin: ORIGIN, detached: true } } }, ORIGIN, PREFIXES,
+    )).toBe(false)
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: shotUrl, resourceType: 'subFrame', frame: { origin: 'null', detached: true, top: { origin: ORIGIN } } }, ORIGIN, PREFIXES,
+    )).toBe(false)
+    for (const url of [
+      `${ORIGIN}/canvas-studio/web-native/../admin/index.html`,
+      `${ORIGIN}/canvas-studio/web-native/%2e%2e/admin/index.html`,
+    ]) {
+      expect(requestComesFromOpaqueSandboxFrame(
+        { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, PREFIXES,
+      )).toBe(false)
+    }
+    expect(requestComesFromOpaqueSandboxFrame(
+      { url: 'not a url', resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, PREFIXES,
+    )).toBe(false)
   })
 })

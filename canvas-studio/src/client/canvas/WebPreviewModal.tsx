@@ -57,7 +57,13 @@ function WebPreviewDialog(props: DialogProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const pendingSince = useRef<number | null>(null)
+  // 拖动样本必须绑定**目标帧号**：播放中每秒 30 次 seek，它们回来的 ack 会把
+  // pendingSince 抢先清掉 —— 样本记成 10ms 而用户真实等了 200ms，p95 看起来很好。
+  const pendingFrame = useRef<number | null>(null)
   const gotAck = useRef(false)
+  // iframe 重载（改完 HTML 刷新）后 ack 链会断，重发定时器必须重启 —— 否则「改了稿
+  // 刷新一下」看到的是空画面，只能关掉弹层重开。
+  const [loadSeq, setLoadSeq] = useState(0)
   const frameRef = useRef(frame)
   frameRef.current = frame
 
@@ -87,7 +93,10 @@ function WebPreviewDialog(props: DialogProps) {
   const sendSeek = useCallback((target: number, measure: boolean): void => {
     const win = iframeRef.current?.contentWindow
     if (win === null || win === undefined) return
-    if (measure) pendingSince.current = performance.now()
+    if (measure) {
+      pendingSince.current = performance.now()
+      pendingFrame.current = target
+    }
     win.postMessage(previewSeekRequest(shotId, target, fps, totalFrames), PREVIEW_TARGET_ORIGIN)
   }, [shotId, fps, totalFrames])
 
@@ -98,7 +107,7 @@ function WebPreviewDialog(props: DialogProps) {
       sendSeek(frameRef.current, false)
     }, 150)
     return () => { window.clearInterval(retry) }
-  }, [sendSeek])
+  }, [sendSeek, loadSeq])
 
   // 消息归属只认 shotId；ack 到达才把拖动延迟计入样本。
   useEffect(() => {
@@ -109,7 +118,13 @@ function WebPreviewDialog(props: DialogProps) {
       gotAck.current = true
       setAckCount((count) => count + 1)
       const since = pendingSince.current
+      // 只认拖动目标帧的 ack：别的帧（播放节拍 / 首帧重发）回来时不许清 pending。
+      const ackFrame = typeof (event.data as { frame?: unknown }).frame === 'number'
+        ? (event.data as { frame: number }).frame
+        : null
+      if (since !== null && pendingFrame.current !== null && ackFrame !== null && ackFrame !== pendingFrame.current) return
       pendingSince.current = null
+      pendingFrame.current = null
       if (since === null) return
       const latency = performance.now() - since
       setSamples((previous) => [...previous.slice(-(SAMPLE_LIMIT - 1)), latency])
@@ -195,6 +210,13 @@ function WebPreviewDialog(props: DialogProps) {
               title={`网页预览 ${shotId}`}
               src={url}
               sandbox="allow-scripts"
+              onLoad={() => {
+                // 重载 = 新的文档上下文，旧 ack 链作废：把 gotAck 复位并重启首帧重发。
+                gotAck.current = false
+                pendingSince.current = null
+                pendingFrame.current = null
+                setLoadSeq((seq) => seq + 1)
+              }}
               style={{
                 width: `${String(width)}px`,
                 height: `${String(height)}px`,

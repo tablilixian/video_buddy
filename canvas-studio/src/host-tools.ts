@@ -22,6 +22,7 @@ import { approvalGateMessage } from './approval-gate.js'
 // REQ-022（CV-293）：拍摄定稿 —— 形状与判定在 contracts/storyboard.ts，
 // 落盘在 storyboard-store.ts，渲染在 storyboard-render.ts（工具只负责收参 + 组装 + 落盘）。
 import { loadStoryboard, saveStoryboard, updateStoryboard } from './storyboard-store.js'
+import { resolveDeliveryTargetDuration } from './delivery-target.js'
 import { landStoryboard } from './storyboard-land.js'
 import { assertStoryboardLanded, enforceAssetReadinessEnabled, withStoryboardGate } from './storyboard-gate.js'
 import { sectionsFromShotCards } from './storyboard-adopt.js'
@@ -1431,32 +1432,13 @@ export function assertSpotFrameCount(frames: readonly unknown[], limit: number =
 }
 
 /**
- * REQ-041 F4：交付卡的时长断言按谁判（唯一实现点）。
+ * REQ-041 F4：交付卡的时长断言按谁判。
  *
- * 口径：`plan.targetDuration` 是产出规格的唯一事实源；但**故事板后写**，它声明的目标
- * 总时长是更近的一次决定 —— 两者不一致时以故事板为准，并顺手把 plan 自愈回来
- *（本修复之前写的故事板不会经过 `write_storyboard` 的回写，老项目只能靠这里对齐）。
- *
- * 真机事故（2026-11-25）：plan=15（建项目锁的）、故事板=60、成片=80.02 ⇒ 交付卡
- * `delta 65s / durationMismatch` 每版必红，把注意力全引到「片子超长」这个假结论上。
+ * 2026-12-03 外提到 `delivery-target.ts`（CV-500 收尾）：HTML 路线的权威交付也要判
+ * 时长，而 `host-tools-web-native.ts` 已经 import 本文件 —— 反向 import 会成环。
+ * 口径与自愈逻辑一个字没动，这里只把它留在本文件的导出面上。
  */
-export async function resolveDeliveryTargetDuration(
-  registry: ProjectRegistry,
-  projectId: string,
-): Promise<number | null> {
-  const project = await registry.getProject(projectId)
-  const planTarget = typeof project?.plan?.targetDuration === 'number' ? project.plan.targetDuration : null
-  const storyboardTarget = await loadStoryboard(registry, projectId)
-    .then((load) => (load.status === 'ok' && Number.isFinite(load.document.meta.targetDuration) && load.document.meta.targetDuration > 0
-      ? load.document.meta.targetDuration
-      : null))
-    .catch(() => null)
-  if (storyboardTarget === null) return planTarget
-  if (planTarget === storyboardTarget) return planTarget
-  // 自愈：写失败不影响断言（仍按故事板判，那是更近的决定）。
-  await registry.setPlanTargetDuration(projectId, storyboardTarget).catch(() => null)
-  return storyboardTarget
-}
+export { resolveDeliveryTargetDuration }
 
 /**
  * `value` 是不是**本项目画布上真实存在**的节点 id（CS-USER-002 的唯一判据）。

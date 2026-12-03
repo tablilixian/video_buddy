@@ -82,12 +82,16 @@ test('T-30 产物命名与拼接顺序：片号从 1 起、升序拼，不依赖
 })
 
 test('T-30 分片数选择：不值得并行时要说「不值得」，而不是硬并行变慢', () => {
+  // `defaultShardCount` 是「按核数能开多少片」的**上界计算**，不是默认行为。
   assert.equal(defaultShardCount(10), 8, '核数多也要封顶（再多只在等核）')
   assert.equal(defaultShardCount(4), 4)
   assert.equal(defaultShardCount(0), 1)
-  assert.equal(parseShardCount(undefined, 6), 6)
-  assert.throws(() => parseShardCount(0, 6), /分片数非法/u)
-  assert.throws(() => parseShardCount(99, 6), /分片数非法/u)
+  // 默认必须**关**（用户 2026-12-03 拍板「默认关，显式开」）：不传 shards = 单实例。
+  // 这里曾断言 `parseShardCount(undefined, 6) === 6`，即「不传就按核数开满」——
+  // 与拍板相反，且拼接链路尚未真机验收。核数是性能参数，不是授权。
+  assert.equal(parseShardCount(undefined), 1, '不显式传 shards 就不得分片')
+  assert.throws(() => parseShardCount(0), /分片数非法/u)
+  assert.throws(() => parseShardCount(99), /分片数非法/u)
 
   // 60% 判据：单实例 124s（T-17 实测）⇒ 2 片即可（124/2 + 1.5s = 63.5s ≤ 74.4s）。
   // 1 片是 124s+1.5s，不达标 —— 判据本身推动「至少切开」，但不会要求过度切片。

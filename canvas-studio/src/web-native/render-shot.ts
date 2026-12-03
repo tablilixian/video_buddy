@@ -33,7 +33,7 @@ import { frameBytesOf, outputSizeOf, startEncode, writeCoverFrame, type EncodeSe
 import { DEFAULT_CANVAS, preflightFile, type PreflightResult } from './preflight.js'
 import { loadHtmlDocument } from './document.js'
 import { shotPaths } from './workspace.js'
-import { createProgressBridge } from './progress.js'
+import { createProgressBridge, judgeStall } from './progress.js'
 import {
   bitrateMbps,
   receiptLines,
@@ -46,6 +46,12 @@ import {
 
 /** 页面就绪（seek runtime 上线）的最长等待。冷启 + 61 个动画的真机实测 < 8s，留足余量。 */
 export const READY_TIMEOUT_MS = 30_000
+
+/**
+ * 停滞看门狗的轮询间隔。比 `PROGRESS_STALL_MS`（90s）小两个量级就够了 ——
+ * 看门狗只负责「发现得及时」，判据本身在 `progress.ts`，两处别各写一套阈值。
+ */
+export const STALL_POLL_MS = 5_000
 
 /** 宿主侧与 Electron 的**最小接触面**（生产实现见 `render-window.ts`）。 */
 export interface ShotRenderWindow {
@@ -75,6 +81,11 @@ export interface RenderShotDeps {
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
   readonly log?: (message: string) => void
+  /**
+   * 看门狗轮询间隔（缺省 `STALL_POLL_MS`）。注入点只为一个理由：让「挂死会释放窗口」
+   * 这条能跑成秒级的行为测试 —— 真等 90s 才判死的用例没人会在冒烟里留着。
+   */
+  readonly stallPollMs?: number
 }
 
 export interface RenderShotRequest {
@@ -93,6 +104,16 @@ export interface RenderShotRequest {
   readonly coverPath?: string | undefined
   readonly signal?: AbortSignal | undefined
   readonly onProgress?: (info: { readonly frame: number; readonly totalFrames: number }) => void
+  /**
+   * 只渲一段帧区间（T-30 分片并行用；缺省 = 全片）。
+   *
+   * 语义是**绝对帧号**：`fromFrame` 含、`toFrameExclusive` 不含，`seek` 直接跳到绝对帧，
+   * 不做「片内从 0 开始」的换算 —— 页面动画只认绝对时间，片内相对帧会让每片的第 0 帧
+   * 都变成片头（拼出来一段一段重播）。
+   *
+   * 分片时 `totalFrames` 仍是全片帧数：进度桥报的是「全片完成到几成」，不是「本片」。
+   */
+  readonly frameRange?: { readonly fromFrame: number; readonly toFrameExclusive: number }
 }
 
 export interface RenderShotOutcome {
@@ -162,6 +183,17 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   // 画幅：调用方给的优先，其次页面声明，最后出厂默认（与预检同一套回退，两处不许各说一套）。
   const canvas = request.canvas ?? doc.declaredCanvas ?? DEFAULT_CANVAS
   const totalFrames = frameCountOf(shotSeconds, request.fps)
+  // T-30 分片：帧区间缺省是全片。越界一律拒 —— 静默钳到全片会让「分片拼起来比计划
+  // 少一截」看起来像成功（拼接那侧只比总时长，差一帧内也算过）。
+  const fromFrame = request.frameRange?.fromFrame ?? 0
+  const endFrame = request.frameRange?.toFrameExclusive ?? totalFrames
+  if (!Number.isInteger(fromFrame) || !Number.isInteger(endFrame)
+    || fromFrame < 0 || endFrame > totalFrames || fromFrame >= endFrame) {
+    throwError('CS-WEB-004', {
+      detail: `帧区间非法：[${String(fromFrame)}, ${String(endFrame)}) —— 必须落在 [0, ${String(totalFrames)}) 内且起小于止`,
+    })
+  }
+  const expectedFrames = endFrame - fromFrame
   const quality = request.quality ?? 'high'
   const planInfo = renderPlanOf(quality)
   let windowPlan = planWindowForTier(canvas, deps.displayDpr, planInfo.tier)
@@ -177,6 +209,10 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   let windowReleased = false
   let tempCleaned = false
   let encode: EncodeSession | undefined
+  // T-14 收尾：看门狗状态放在 try 外 —— catch 要读 `stallDetail` 才能把「页面挂死」
+  // （可重跑）与「其他异常」（要改代码）分开报，否则只会抛出「Object has been destroyed」。
+  let stallDetail = ''
+  let watchdog: ReturnType<typeof setInterval> | undefined
 
   const release = async (reason: string): Promise<void> => {
     if (!windowReleased) {
@@ -285,17 +321,48 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     })
     const bridge = createProgressBridge({
       totalFrames,
+      // 看门狗拿 `now()` 算「距上次进度多久」，桥必须用**同一个时钟**记账 ——
+      // 不传的话桥走 `Date.now`，两个时钟一比就是两套时间轴（测试注入虚拟时钟时
+      // 直接算出负数 idle，判据永远不成立，退化成永久挂死）。
+      now,
       report: (progress) => {
         log(`[canvas-studio] ${shot} 进度 ${String(Math.round(progress * 0.1) * 10)}%`)
       },
     })
 
+    // ── 停滞看门狗（T-14 收尾，2026-12-03）──
+    //
+    // 为什么必须是**独立定时器**，而不是在循环里顺手判一下：主循环卡在
+    // `await win.evaluate(...)` 上，页面挂死时那个 promise **永不 settle** ——
+    // 把 judgeStall 放进循环等于让挂死的帧自己报挂死，那行代码永远不会执行。
+    // 唯一能解开的手段是销毁窗口：evaluate 会以「对象已销毁」reject，主循环的
+    // await 才返回，catch 才有机会判 stalled 并给可照做的告警。
+    //
+    // 判据只看「上次进度变化距今多久」（progress.ts 的口径），不看到底跑了多久：
+    // 长片本来就慢，按墙钟判会把正常渲染误杀。
+    watchdog = setInterval(() => {
+      if (stallDetail !== '') return
+      const verdict = judgeStall({
+        renderedFrames: Math.floor(bridge.maxProgress() * totalFrames),
+        totalFrames,
+        lastProgressAt: bridge.lastReportAt(),
+        now: now(),
+      })
+      if (!verdict.stalled) return
+      stallDetail = verdict.detail
+      log(`[canvas-studio] ${shot} ${verdict.detail} ⇒ 销毁窗口释放`)
+      try { win.destroy() } catch { /* 已在销毁中 */ }
+    }, deps.stallPollMs ?? STALL_POLL_MS)
+
     let badAck = 0
     let firstAckDetail = ''
-    for (let frame = 0; frame < totalFrames; frame += 1) {
+    for (let frame = fromFrame; frame < endFrame; frame += 1) {
       if (isAborted()) return await cancel(`第 ${String(frame)} 帧处收到取消`)
       const raw = await win.evaluate(
-        `window.__wn.seek(${String(frame)}, ${String(frameToMs(frame, request.fps))}, ${frame === 0 ? 'true' : 'false'})`,
+        // 门① 的预热必须给**本次渲染的第一帧**，不是绝对第 0 帧：分片时第 1 片从第 360 帧
+        // 开窗，`frame === 0` 永远为假 ⇒ 那一片整片缺少固定次数预热 tick，而合成的首帧
+        // 恰好是最容易「合成层还没提交」的一帧。分片默认关，所以这条只在显式开片时踩到。
+        `window.__wn.seek(${String(frame)}, ${String(frameToMs(frame, request.fps))}, ${frame === fromFrame ? 'true' : 'false'})`,
       )
       const ack = judgeSeekAck(typeof raw === 'string' ? raw : undefined, frame)
       if (!ack.ok) {
@@ -305,6 +372,7 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       const bitmap = await win.captureBitmap()
       if (bitmap.length !== expectedBytes) {
         // 尺寸不符会让整片错位，且只在播放时才发现 ⇒ 立刻停，不吞。
+        if (watchdog !== undefined) clearInterval(watchdog)
         await encode.abort('frame-size-mismatch').catch(() => undefined)
         await release('frame-size-mismatch')
         await cleanup()
@@ -352,15 +420,16 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       route: ROUTE_LABEL,
     }
     const notes = [receiptLines(receipt).join('\n')]
-    if (encoded.frames !== totalFrames) {
-      notes.push(`⚠ 编码帧数 ${String(encoded.frames)} ≠ 计划 ${String(totalFrames)}（管道中途丢帧，需重跑）`)
+    if (watchdog !== undefined) clearInterval(watchdog)
+    if (encoded.frames !== expectedFrames) {
+      notes.push(`⚠ 编码帧数 ${String(encoded.frames)} ≠ 计划 ${String(expectedFrames)}（管道中途丢帧，需重跑）`)
     }
     if (badAck > 0) {
       notes.push(`⚠ ${String(badAck)} 帧 seek 回执未过（首个：${firstAckDetail}）—— 成片可能有个别帧错位`)
     }
     return {
       started: true,
-      ok: encoded.frames === totalFrames && badAck === 0,
+      ok: encoded.frames === expectedFrames && badAck === 0,
       cancelled: false,
       preflight,
       receipt,
@@ -369,9 +438,21 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       note: notes.join('\n'),
     }
   } catch (cause) {
+    if (watchdog !== undefined) clearInterval(watchdog)
     await encode?.abort(cause).catch(() => undefined)
     await release('error')
     await cleanup()
+    // 停滞是可重跑的问题，不是代码 bug：给一条能照做的告警，别把
+    // 「Object has been destroyed」这种内部异常原样抛给模型（它只会照着编一个理由）。
+    if (stallDetail !== '') {
+      return {
+        started: true, ok: false, cancelled: false, preflight, windowReleased, tempCleaned,
+        note: `渲染停滞：${stallDetail}\n`
+          + '窗口已销毁、ffmpeg 已终止、临时产物已清理，该镜未产出。两条排查方向：'
+          + '① 用 `web_preview_open` 打开这镜，把进度条拖到停滞帧附近看是否卡死（多半是无限循环或同步长任务）；'
+          + '② 把该帧附近的动画改成纯函数插值（WN-02 只查不确定性，查不出死循环）。改完直接重跑，不用清缓存。',
+      }
+    }
     throw cause
   }
 }

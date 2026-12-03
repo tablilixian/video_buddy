@@ -23,6 +23,13 @@ export interface NodeActionBarProps {
   onOpenPreview?(node: StudioCanvasNode): void
   /** REQ-031 F4：video 节点「预览」—— CV-044 播放浮层通道。 */
   onOpenPlayback?(node: StudioCanvasNode): void
+  /**
+   * CV-500：重开最近一次的**网页预览**（活 HTML 弹层，可拖帧/播放）。
+   *
+   * 只在「本次会话真的开过预览」时由父层传入 —— 没有记录就没有按钮，
+   * 而不是摆一个点了没反应的入口。
+   */
+  onOpenWebPreview?(): void
   /** image「添加到资产库」（CV-283）：LibImportDialog 通路（同右键菜单 onAddToLibrary）。 */
   onAddToLibrary?(id: string): void
   /** REQ-031 F4：「下载资产」—— 与右键菜单同一 Host 通路（按 id）。 */
@@ -70,7 +77,7 @@ export interface NodeActionBarProps {
  * 空药丸比没有工具条更糟 —— 它会占着节点上方那块地方，还让人以为点得动。
  */
 export function NodeActionBar(props: NodeActionBarProps) {
-  const { node, view, viewport, onRetry, onEditPrompt, onReferenceToChat, onOpenPreview, onOpenPlayback, onAddToLibrary, onDownload, segmentVideoUrl, anchorBox } = props
+  const { node, view, viewport, onRetry, onEditPrompt, onReferenceToChat, onOpenPreview, onOpenPlayback, onAddToLibrary, onDownload, onOpenWebPreview, segmentVideoUrl, anchorBox } = props
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
@@ -174,6 +181,16 @@ export function NodeActionBar(props: NodeActionBarProps) {
           onClick={() => { if (isImage) onOpenPreview?.(node); else onOpenPlayback?.(node) }}
         >
           预览
+        </button>
+      )}
+      {onOpenWebPreview !== undefined && (
+        <button
+          type="button"
+          className="csNodeActionBarBtn"
+          title="网页预览：重开最近一次打开的活网页（拖帧 / 播放，与成片同帧）"
+          onClick={() => { onOpenWebPreview() }}
+        >
+          网页预览
         </button>
       )}
       {slots.includes('download') && (

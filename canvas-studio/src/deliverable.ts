@@ -140,6 +140,8 @@ export interface DeliverableInput {
   assetFile: string
   /** 画布节点 id（成片节点；探针/spot 单没有，但那些也不会走到这里）。 */
   nodeId: string | null
+  /** 渲染路线标签（CV-500：`web-native`）。缺省不写 —— Remotion 与混编保持原样。 */
+  routeLabel?: string
   durationSec: number
   width?: number
   height?: number
@@ -204,6 +206,12 @@ export interface DeliverableResult {
 /** 交付卡形状（card.json 的唯一事实源；下游读它不要猜）。 */
 export interface DeliveryCard {
   generatedAt: number
+  /**
+   * CV-500 收尾：这支片是哪条渲染路线出的（`web-native` / 缺省 = Remotion 或混编）。
+   * 为什么要有：HTML 路线与 Remotion 路线共用同一个 `deliver/final.mp4`（用户 2026-12-03
+   * 拍板「无条件写」），读卡的人必须能分清手里这支片是谁产的，否则排查问题要先翻日志。
+   */
+  route?: { label: string }
   spec: { fps: number; width?: number; height?: number; durationSec: number; quality: string }
   version: { anchorVersion: number | null; manifestHash: string }
   pending: { openIssues: string; deliveredWithGaps: boolean }
@@ -273,8 +281,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   const blockers: string[] = [...(gate?.blockers ?? [])]
   if (durationMismatch) {
     blockers.push(
-      `成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
-      + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）—— 这不是目标片长的成片，不覆盖 deliver/final.mp4。`
+      `时长断言：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
+      + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）—— 这不是目标片长的成片，deliver/final.mp4 **未覆盖**。`
       + '两条修法：① 缺的段补进**同一份** manifest 再渲（多镜混编请走 compose_video 统一拼装）；'
       + '② 目标时长本来就变了 ⇒ 更新项目目标时长后再交付',
     )
@@ -289,6 +297,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
     if (!rejected) copyFileSync(input.sourceFile, finalPath)
     const card: DeliveryCard = {
       generatedAt: input.now,
+      ...(input.routeLabel === undefined ? {} : { route: { label: input.routeLabel } }),
       spec: {
         fps: input.fps,
         durationSec: input.durationSec,
@@ -384,15 +393,9 @@ export function deliveryReceiptLines(result: DeliverableResult | null): string[]
   // A1/D1：硬 blocker 逐条 ❌（响度/音轨/时长；每条自带修法）—— 理由不能只躺在 card.json 里
   for (const blocker of result.blockers) lines.push(`❌ ${blocker}`)
   for (const warning of result.loudness?.warnings ?? []) lines.push(`⚠️ ${warning}`)
-  if (result.durationMismatch) {
-    // CV-500 批 D1：这条已是 blocker ⇒ 回执必须用 ❌ 且说清「没覆盖」，不能再当软标注
-    // （旧文案「混规格会话请显性化处理」把责任推给读者，成片已经被换掉了）。
-    lines.push(
-      `${result.rejected ? '❌' : '⚠️'} 时长断言：成片与目标相差 ${String(result.deltaSec)}s`
-      + `（> ${String(DELIVER_DURATION_TOLERANCE_SEC)}s 容忍）`
-      + (result.rejected ? ' —— deliver/final.mp4 **未覆盖**（见上）' : ' —— 已标进 card.json'),
-    )
-  }
+  // 2026-12-03：删掉这里的「时长断言」二次播报 —— D1 之后时长失配**必然**进 `blockers`，
+  // 上面那个 for 已经用 ❌ 打过一遍（带 deltaSec、容忍值与两条修法）。同一事实播报两次，
+  // 读的人会以为有两个问题。判据本身没动，只是不再重复说（`durationMismatch` 字段照旧写卡）。
   if (result.deliveredWithGaps) {
     lines.push('⚠️ 交付卡未决项为空——把未决项写进 PROGRESS「已知未决」再交付，下一会话的续接靠它（card.json 已标 deliveredWithGaps）')
   }

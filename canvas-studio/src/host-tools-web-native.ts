@@ -21,21 +21,29 @@
 
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
 import { resolveFfmpegPath } from './ffmpeg-run.js'
 import { renderTextResult } from './tool-result-text.js'
 import { throwError } from './error-system.js'
-import { parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality } from './web-native/render-receipt.js'
-import { renderShot } from './web-native/render-shot.js'
+import { bitrateMbps, parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality, type RenderReceipt } from './web-native/render-receipt.js'
+import { renderShot, type RenderShotDeps, type RenderShotOutcome, type RenderShotRequest } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
 import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
 import { concatTimeline, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+// T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
+import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
+import { frameCountOf } from './web-native/render-seek.js'
 import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
 import { DEFAULT_CANVAS } from './web-native/preflight.js'
-import { recordMetricsEvent } from './web-native/metrics.js'
+import { judgeConvergence, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
+// CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
+import { deliverWebNativeFilm } from './web-native-delivery.js'
+import { resolveDeliveryTargetDuration } from './delivery-target.js'
+import { readAnchorState } from './render-anchor.js'
 import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
@@ -199,6 +207,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           type: 'boolean' as const,
           description: '可选：是否出抽帧评审拼版图（缺省 true，约 +1s；拼版图 ≤25 格，人眼一次扫完接缝与残影）',
         },
+        shards: {
+          type: 'number' as const,
+          description: '可选：分片并行数（缺省 1 = 单实例）。≥2 时按帧区间并行渲染再拼接；'
+            + '只在你确实要压墙钟时传 —— 拼接路径尚未真机验收，不值得分片时会被自动回落到单实例',
+        },
       },
       output: {
         schema: {
@@ -222,6 +235,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const declaration = await readShotDeclaration({ projectDir, projectId, shotId })
         const canvas = explicitCanvas ?? declaration.canvas ?? DEFAULT_CANVAS
         const fps = a.fps === undefined ? 30 : Number(a.fps)
+        // 镜时长只解析一次：原来在 request 里调了两次 parseShotSeconds，分片分支还要用第三次。
+        const resolvedShotSeconds = parseShotSeconds(a.shotSeconds, 'shotSeconds') ?? declaration.shotSeconds
         const withCover = a.withCover !== false
         const withSnapshot = a.withSnapshot !== false
         const paths = shotPaths(projectDir, projectId, shotId)
@@ -231,31 +246,40 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const coverPath = join(outDir, `${shotId}.png`)
         const shellUrl = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas)
 
-        const outcome = await renderShot(
-          {
-            projectDir,
-            projectId,
-            shotId,
-            canvas,
-            fps,
-            ...(parseShotSeconds(a.shotSeconds, 'shotSeconds') === undefined
-              ? {}
-              : { shotSeconds: parseShotSeconds(a.shotSeconds, 'shotSeconds') as number }),
-            // quality 归一后是确定值（未识别时回落 high 并带 fellBack 标记，见 parseRenderQuality）。
-            quality: quality.quality as RenderQuality,
-            shellUrl,
-            outputPath,
-            ...(withCover ? { coverPath } : {}),
-            ...(exec.signal === undefined ? {} : { signal: exec.signal }),
-          },
-          {
-            createWindow: createRenderWindowFactory(),
-            displayDpr: displayScaleFactor(),
-            ffmpegPath: resolveFfmpegPath(),
-            // 渲染细节走宿主日志（`[canvas-studio]` 前缀便于真机 grep），不回灌工具回执。
-            log: (message) => { console.info(message) },
-          },
-        )
+        const renderDeps = {
+          createWindow: createRenderWindowFactory(),
+          displayDpr: displayScaleFactor(),
+          ffmpegPath: resolveFfmpegPath(),
+          // 渲染细节走宿主日志（`[canvas-studio]` 前缀便于真机 grep），不回灌工具回执。
+          log: (message: string) => { console.info(message) },
+        }
+        const renderRequest = {
+          projectDir,
+          projectId,
+          shotId,
+          canvas,
+          fps,
+          ...(resolvedShotSeconds === undefined ? {} : { shotSeconds: resolvedShotSeconds }),
+          // quality 归一后是确定值（未识别时回落 high 并带 fellBack 标记，见 parseRenderQuality）。
+          quality: quality.quality as RenderQuality,
+          shellUrl,
+          outputPath,
+          ...(withCover ? { coverPath } : {}),
+          ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+        }
+        // T-30 分片并行：**默认关**（用户 2026-12-03 拍板）。只有显式传 shards≥2 才走 ——
+        // 拼接路径还没真机验收过，默认开等于让所有长片去承担一个没验过的风险。
+        const shardCount = parseShardCount(a.shards)
+        const outcome = shardCount >= 2 && resolvedShotSeconds !== undefined
+          ? await renderShotSharded({
+              request: renderRequest,
+              deps: renderDeps,
+              shardCount,
+              fps,
+              ffmpegPath: renderDeps.ffmpegPath,
+              ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+            })
+          : await renderShot(renderRequest, renderDeps)
 
         void recordMetricsEvent(deps.registry.projectDir(projectId), {
           ts: Date.now(),
@@ -523,7 +547,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
-        if (typeof a.narrationPath === 'string' || typeof a.bgmPath === 'string') {
+        const hasAudioSource = typeof a.narrationPath === 'string' || typeof a.bgmPath === 'string'
+        // 交付的源：混音成功用混音版（带音轨），混音失败或没给音源就用纯拼接版。
+        let filmPath = outputPath
+        if (hasAudioSource) {
           const mixedPath = outputPath.replace(/\.mp4$/u, '-mix.mp4')
           try {
             const mixed = await muxWebNativeFilm({
@@ -539,10 +566,42 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             lines.push(`**混音**：${mixedPath}`, `**响度（复测）**：${mixed.verdict.ok ? '✅' : '❌'} ${mixed.verdict.detail}`)
             if (!mixed.verdict.ok) lines.push(`⚠ 响度未达标：${mixed.verdict.issues.join('；')} —— 换音源或调 bgmVolume 后重混`)
             lines.push(...mixed.warnings.map((warning) => `⚠ ${warning}`))
+            filmPath = mixedPath
           } catch (cause) {
             lines.push(`⚠ 混音失败（画面成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
           }
         }
+        // CV-500 收尾（2026-12-03 用户拍板「无条件写」）：拼完就交付。
+        // 用户手里的东西是「这支片」，不是「build 目录里某个 mp4」—— 没有
+        // deliver/final.mp4 与 card.json，下游只能翻目录猜哪支是最终版，
+        // 响度与时长断言也无处落盘。与 compose_video 同判据，差异只有 route 标注。
+        const baselineTarget = (await deps.registry.getProject(projectId))?.plan?.baselineTargetDuration
+        const delivery = await deliverWebNativeFilm({
+          registry: deps.registry,
+          projectId,
+          filmPath,
+          durationSec: result.probedSeconds,
+          ...(typeof result.width === 'number' ? { width: result.width } : {}),
+          ...(typeof result.height === 'number' ? { height: result.height } : {}),
+          fps: typeof result.fps === 'number' ? result.fps : fps,
+          hasAudio: hasAudioSource,
+          targetDurationSec: await resolveDeliveryTargetDuration(deps.registry, projectId),
+          ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
+          openIssues: readAnchorState(projectDir).openIssues ?? null,
+          ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+        })
+        lines.push('', '**交付**：', ...delivery.lines)
+
+        // T-34 收尾（2026-12-03）：指标从「只写不读」变成「每次拼片报一次」。
+        // §2.5 的收敛条件本来就是「≥3 个真机轮次」累计出来的结论，不报出来就永远得
+        // 手工 grep metrics.jsonl —— 而没人会为一个「顺手看一眼」去翻 JSONL。
+        try {
+          const summary = summarizeMetrics(await readMetrics(projectDir))
+          lines.push('', `**收敛（§2.5）**：${metricsNote(summary)}`, `**收敛判定**：${judgeConvergence(summary).detail}`)
+        } catch {
+          // 指标是旁证：读不出来不该让拼片失败（拼片本身的结论已经在上面了）。
+        }
+
         lines.push(
           '',
           `**路线**：${TIMELINE_ROUTE_LABEL}`,
@@ -558,4 +617,150 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
       },
     }),
   ]
+}
+
+interface ShardedRenderInput {
+  readonly request: RenderShotRequest
+  readonly deps: RenderShotDeps
+  readonly shardCount: number
+  readonly fps: number
+  readonly ffmpegPath: string
+  readonly signal?: AbortSignal | undefined
+}
+
+/**
+ * T-30 分片并行：按帧区间并发渲染，再按片号拼接（2026-12-03 接线）。
+ *
+ * 只在调用方**显式**传 `shards >= 2` 时进入（用户拍板默认关）。三道自检：
+ *
+ * 1. **不值得分就不分**：`judgeWorthSharding` 算「每片省下的墙钟 vs 开窗口的启动开销」，
+ *    短片分片只会更慢。判据在 `shard.ts`，这里不另算一套。
+ * 2. **任一片失败就整镜失败**：半截分片拼出来的片子比没有更坏 —— 它看起来是成片，
+ *    实际中间少一段。失败时把所有分片清掉，不留垃圾给下一次渲染。
+ * 3. **拼接帧数必须等于计划帧数**：`concatTimeline` 的时长判据给 ±1 帧容差，
+ *    「少一片」刚好能落在容差边缘看起来通过，所以这里单独比帧数。
+ *
+ * 回执的来源：`plan` / `preflight` / `route` / `degraded` 取第 0 片（三片同参数渲染，
+ * 这几项必然一致）；`frames` / `durationSeconds` / `bytes` / `bitrateMbps` / 尺寸取
+ * **拼接后的真值** —— 报分片的数字等于报了个局部。
+ */
+async function renderShotSharded(input: ShardedRenderInput): Promise<RenderShotOutcome> {
+  const { request } = input
+  const shotSeconds = request.shotSeconds
+  // 兜底：镜时长未知时单实例会给出准确报错，这里不抢它的台词。
+  if (shotSeconds === undefined) return renderShot(request, input.deps)
+
+  const totalFrames = frameCountOf(shotSeconds, input.fps)
+  const plan = buildChunkSlices(totalFrames, input.fps, input.shardCount)
+  if (!plan.ok) return renderShot(request, input.deps)
+  const worth = judgeWorthSharding(plan)
+  if (!worth.worth) {
+    // 不值得分：直接把判断留在日志里，回执与单实例完全一致（模型不必理解分片）。
+    console.info(`[canvas-studio] 分片跳过（回落单实例）：${worth.detail}`)
+    return renderShot(request, input.deps)
+  }
+  console.info(`[canvas-studio] 分片 ${String(plan.slices.length)} 片：${worth.detail}`)
+
+  const startedAll = Date.now()
+  const { coverPath, ...baseRequest } = request
+  type Part = {
+    readonly slice: ShardSlice
+    readonly partPath: string
+    readonly outcome?: RenderShotOutcome | undefined
+    readonly error?: unknown
+  }
+
+  const parts: readonly Part[] = await Promise.all(plan.slices.map(async (slice): Promise<Part> => {
+    const partPath = shardPathOf(request.outputPath, slice.index)
+    const partRequest: RenderShotRequest = {
+      ...baseRequest,
+      outputPath: partPath,
+      frameRange: { fromFrame: slice.fromFrame, toFrameExclusive: slice.toFrameExclusive },
+      // 封面只由第 0 片落（它包含第 0 帧）—— 否则三片会互相覆盖同一个 PNG。
+      ...(slice.index === 0 && coverPath !== undefined ? { coverPath } : {}),
+    }
+    try {
+      return { slice, partPath, outcome: await renderShot(partRequest, input.deps) }
+    } catch (cause) {
+      return { slice, partPath, error: cause }
+    }
+  }))
+
+  const cleanupParts = async (): Promise<void> => {
+    for (const part of parts) await rm(part.partPath, { force: true }).catch(() => undefined)
+  }
+
+  const failed = parts.find((part) => part.outcome === undefined || part.outcome.receipt === undefined)
+  if (failed !== undefined) {
+    await cleanupParts()
+    if (failed.outcome === undefined) throw failed.error
+    return {
+      ...failed.outcome,
+      note: `分片渲染中断（片 ${String(failed.slice.index + 1)}/${String(plan.slices.length)}）：${failed.outcome.note}\n`
+        + '整镜不产出，全部分片已清理 —— 修完直接重跑，不会读到半截分片。',
+    }
+  }
+
+  const segments = []
+  for (const slice of assembleOrder(plan.slices)) {
+    const part = parts.find((item) => item.slice.index === slice.index)
+    if (part === undefined) continue
+    segments.push(await probeSegment(`${request.shotId}-p${String(slice.index + 1)}`, part.partPath, input.ffmpegPath))
+  }
+  const joined = await concatTimeline({
+    segments,
+    outputPath: request.outputPath,
+    ffmpegPath: input.ffmpegPath,
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  })
+  await cleanupParts()
+
+  const first = parts[0]
+  const firstOutcome = first?.outcome
+  if (firstOutcome === undefined || firstOutcome.receipt === undefined) {
+    // 不可达：上面的 `failed` 已经逐片要求了 receipt，first 必然在其中。真走到这里
+    // 说明并行装配那段被改坏了 —— 但**裸抛内部异常**是更坏的选择：模型会照着
+    // `Cannot read properties of undefined` 编一个理由。如实判失败 + 点名内部契约。
+    await cleanupParts()
+    return {
+      started: true, ok: false, cancelled: false,
+      // 预检结论未取得：如实报「没拿到」，不假装 ok。
+      preflight: { ok: false, results: [], errors: ['分片回执缺失：预检结论未取得'], warnings: [] },
+      windowReleased: true, tempCleaned: true,
+      note: '分片结果装配失败：第 1 片缺回执（内部契约违反，分片链路的缺陷，不是你的页面问题）。'
+        + '该镜未产出，去掉 `shards` 参数按单实例重跑即可拿到成片；若单实例也复现再查页面。',
+    }
+  }
+  const frames = Math.round(joined.probedSeconds * input.fps)
+  const allPartsOk = parts.every((part) => part.outcome?.ok === true)
+  const receipt: RenderReceipt = {
+    ...firstOutcome.receipt,
+    frames,
+    durationSeconds: joined.probedSeconds,
+    durationProbed: true,
+    outputPath: request.outputPath,
+    width: joined.width,
+    height: joined.height,
+    bytes: joined.bytes,
+    bitrateMbps: bitrateMbps(joined.bytes, joined.probedSeconds),
+    ...(coverPath === undefined ? {} : { coverPath }),
+    elapsedMs: Date.now() - startedAll,
+  }
+  const notes = [
+    `分片：${String(plan.slices.length)} 片并行（${plan.slices.map((slice) => `${String(slice.frames)}帧`).join(' + ')}），墙钟 ${(receipt.elapsedMs / 1000).toFixed(1)}s`,
+    `拼接：${joined.verdict.ok ? '✅' : '❌'} ${joined.verdict.detail}`,
+  ]
+  if (frames !== totalFrames) {
+    notes.push(`⚠ 拼接帧数 ${String(frames)} ≠ 计划 ${String(totalFrames)} —— 逐片帧数有丢，按整镜重跑`)
+  }
+  return {
+    started: true,
+    ok: allPartsOk && joined.verdict.ok && frames === totalFrames,
+    cancelled: false,
+    preflight: firstOutcome.preflight,
+    receipt,
+    windowReleased: true,
+    tempCleaned: true,
+    note: notes.join('\n'),
+  }
 }

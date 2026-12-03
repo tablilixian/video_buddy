@@ -417,3 +417,72 @@ test('T-22 绑卡前置：不完整的成片不许成为「这一镜的成片」
   assert.match(bad.note, /未绑分镜托盘/u)
   assert.match(bad.note, /重渲/u)
 })
+
+// ── 2026-12-03 收尾：T-14「页面某帧挂死」从来没人判死 ──
+// judgeStall 写了几个月，但零调用方 —— 进度桥只往日志写。页面在某一帧卡住时
+// `await win.evaluate(...)` 的 promise **永不 settle**，没有超时也没有释放，
+// 用户看到的就是「渲染中」永远转下去，只能杀进程。
+//
+// 这条用例用假窗口精确复现「第 2 帧挂死」：检查窗口是否被销毁（唯一能解开
+// 挂死的手段）、是否判成失败、告警能不能照着做。判据钉在**行为**上，不是源码里有没有
+// setInterval。
+test('T-14 停滞看门狗：某帧挂死 → 销毁窗口释放、判失败、告警可照做', { timeout: 5000 }, async () => {
+  const { root } = await makeShot({ shotId: 'shot-01', seconds: 6 })
+  // 兜底定时器：这条用例验的就是「挂死能不能被解开」，一旦看门狗失效，主循环会永久卡在
+  // 那个永不 settle 的 promise 上 —— 连带 `node --test` **整个进程退不出去**。第一版就是
+  // 这样把全量冒烟挂死的（13 分钟零输出）。所以这里自备一个 3s 的救援：它要是先于看门狗
+  // 触发，用例照红，但进程能收尾。
+  //
+  // 注意**不能用 `unref()` 去治这个问题**：挂死时事件循环里只剩这个定时器，unref 掉它
+  // 等于让进程直接退出，看门狗永远不响 —— 那是把一个 bug 换成另一个 bug。
+  let rescued = false
+  let rescue
+  try {
+    // 虚拟时钟：只在「挂死那一帧」跳 100s，模拟「进度 100 秒没动」。
+    // 用真时钟这条用例得等 90s —— 冒烟里没人会留这样的用例。
+    // 起点取**当前真时钟**而不是写死的历史时间戳：看门狗拿 `now()` 与进度桥的记账相减，
+    // 写死 2023 年的时间戳会算出负数 idle（判据永不成立），看起来像看门狗失效。
+    let vt = Date.now()
+    let destroyed = 0
+    const pending = []
+    const win = {
+      async load() {},
+      setZoom() {},
+      async evaluate(script) {
+        if (script.includes('ready')) return true
+        if (script.includes('geometry')) return JSON.stringify({ innerWidth: CANVAS.width, innerHeight: CANVAS.height, dpr: 2 })
+        const frame = Number(/__wn\.seek\((\d+)/u.exec(script)?.[1] ?? '-1')
+        if (frame <= 0) return JSON.stringify({ frame, ok: true, animations: 0, seeked: 0, driftMs: 0 })
+        // 第 2 帧：时间已过阈值，且这个 promise 永不 settle（页面挂死的真实形态）。
+        vt += 100_000
+        return new Promise((_, reject) => { pending.push(reject) })
+      },
+      async captureBitmap() { return Buffer.alloc(FRAME_BYTES) },
+      async captureSize() { return { width: OUT_W, height: OUT_H } },
+      async capturePng() { return Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+      destroy() {
+        destroyed += 1
+        // 真 Electron 的行为：窗口销毁后 executeJavaScript 的 promise 以这条消息 reject。
+        for (const reject of pending) reject(new Error('Object has been destroyed'))
+      },
+    }
+    rescue = setTimeout(() => { rescued = true; win.destroy() }, 3000)
+    const h = deps({ windowFactory: () => win, deps: { now: () => vt, stallPollMs: 10 } })
+
+    const outcome = await renderShot(request(root), h.deps)
+
+    assert.equal(rescued, false, '看门狗没在 3s 内判死 —— 是兜底定时器替它解开的挂死')
+    assert.equal(outcome.started, true, '渲染已经开始，不能报「没开始」')
+    assert.equal(outcome.ok, false, '挂死的渲染不是成功')
+    assert.equal(outcome.cancelled, false, '不是用户取消，别混为一谈（两者的下一步完全不同）')
+    assert.ok(destroyed >= 1, '必须销毁窗口 —— 这是唯一能让挂死的 evaluate 返回的手段')
+    assert.match(outcome.note, /渲染停滞/u, '要明确说是停滞，而不是把内部异常原样抛出去')
+    assert.match(outcome.note, /未产出/u, '用户要知道这一镜没有产物，可以直接重跑')
+    assert.match(outcome.note, /web_preview_open|纯函数插值/u, '告警必须给出可照做的排查方向')
+    assert.equal(outcome.tempCleaned, true, '半截 mp4 必须清掉，否则下一次「产物存在即成功」会误判')
+    assert.equal(existsSync(request(root).outputPath), false)
+  } finally {
+    clearTimeout(rescue)
+    await rm(root, { recursive: true, force: true })
+  }
+})

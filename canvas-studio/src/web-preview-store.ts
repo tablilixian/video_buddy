@@ -76,6 +76,20 @@ function loadHandledCallIds(): void {
 let current: WebPreviewRequest | null = null
 const listeners = new Set<Listener>()
 const handledCallIds = new Set<string>()
+/**
+ * 每镜最近一次的预览请求，供「从分镜卡重新打开」用（2026-12-03）。
+ *
+ * 为什么必须有：此前预览只有 `web_preview_open` 一个入口 —— 模型不调，用户关掉弹层
+ * 之后就再也打不开那次预览（连一个「重开」按钮都没有）。纯内存即可：URL 带宿主端口，
+ * 跨重启本来就不能复用，落盘反而会给出一个 404 地址。
+ */
+const lastByShot = new Map<string, WebPreviewRequest>()
+/**
+ * 最近一次打开过的预览（任意镜）。给画布上的「重开上次预览」入口用 ——
+ * 按镜精确匹配需要一个 `shotId ↔ 分镜卡` 的映射，而分镜卡上只有 `segmentRef`
+ * （分镜号），与 `shotId` 不是同一个号，硬凑会做出一个永远不显示的按钮。
+ */
+let lastOpened: WebPreviewRequest | null = null
 loadHandledCallIds()
 
 function emit(): void {
@@ -111,12 +125,46 @@ export function openWebPreview(request: WebPreviewRequest, callId?: string): voi
   }
   const previous = current
   current = request
+  lastByShot.set(request.shotId, request)
+  lastOpened = request
   if (previous === null
     || previous.url !== request.url
     || previous.frame !== request.frame
     || previous.shotId !== request.shotId) {
     emit()
   }
+}
+
+/** 有没有可重开的预览（画布据此决定要不要显示入口；布尔快照稳定，适合 useSyncExternalStore）。 */
+export function hasAnyWebPreview(): boolean {
+  return lastOpened !== null
+}
+
+/** 重开最近一次的预览。返回 `false` = 一次都没有过。 */
+export function reopenLastWebPreview(): boolean {
+  if (lastOpened === null) return false
+  current = { ...lastOpened }
+  emit()
+  return true
+}
+
+/** 这镜有没有可重开的预览（按 shotId 精确匹配；当前 UI 尚未使用）。 */
+export function hasWebPreviewFor(shotId: string): boolean {
+  return lastByShot.has(shotId)
+}
+
+/**
+ * 重开某镜最近一次的预览。返回 `false` = 这镜没有记录（入口该隐藏）。
+ *
+ * 有意绕过死账：死账挡的是「会话事件重放」，用户手点按钮是一次**新的显式意图**。
+ * 用新对象引用，保证 `useSyncExternalStore` 一定看到变化（同引用会被 React 判为没变）。
+ */
+export function reopenWebPreviewFor(shotId: string): boolean {
+  const request = lastByShot.get(shotId)
+  if (request === undefined) return false
+  current = { ...request }
+  emit()
+  return true
 }
 
 /** 关闭弹层。 */
@@ -130,6 +178,8 @@ export function closeWebPreview(): void {
 export function resetWebPreviewForTests(): void {
   current = null
   handledCallIds.clear()
+  lastByShot.clear()
+  lastOpened = null
   const storage = storageOf()
   if (storage !== null) {
     try { storage.removeItem(HANDLED_STORAGE_KEY) } catch { /* 只读存储：无副作用 */ }

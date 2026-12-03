@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
 import { centerViewOf, computeFitView, computeShotLanes, computeShotSegmentSlots, fitsViewport, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
@@ -14,6 +14,9 @@ import { CanvasNode, type ResizeCorner } from './CanvasNode.js'
 import { SegmentCell } from './SegmentCell.js'
 import { Minimap } from './Minimap.js'
 import { NodeActionBar } from './NodeActionBar.js'
+// CV-500：网页预览入口 —— 只订阅「有没有可重开的记录」这个布尔，不订阅请求本身
+// （订阅请求会让每次拖动都重渲染整张画布）。
+import { hasAnyWebPreview, reopenLastWebPreview, subscribeWebPreview } from '../../web-preview-store.js'
 import { NodeInputCard } from './NodeInputCard.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
@@ -1455,6 +1458,9 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
    * `primaryDragId` 而不是 `spotDragIds`：前者在 pointerdown 就置位，后者要等真正
    * 位移 —— 用后者会出现「按住节点停一下，工具条从手指底下长出来」。
    */
+  // 布尔快照：open/close 才变，拖动不变 ⇒ 正常情况下零额外渲染。
+  const anyWebPreview = useSyncExternalStore(subscribeWebPreview, hasAnyWebPreview)
+
   const actionBarNode = useMemo(() => {
     if (selectedNodeIds.length !== 1 || primaryDragId !== null) return null
     const target = selectedNodeIds[0]
@@ -1993,6 +1999,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           {...(onNodeOpenPlayback !== undefined ? { onOpenPlayback: onNodeOpenPlayback } : {})}
           {...(onNodeAddToLibrary !== undefined ? { onAddToLibrary: onNodeAddToLibrary } : {})}
           {...(onNodeDownload !== undefined ? { onDownload: onNodeDownload } : {})}
+          {...(anyWebPreview ? { onOpenWebPreview: () => { void reopenLastWebPreview() } } : {})}
         />
       )}
       {/* REQ-029 拍板⑧（CV-281 Step 5）：节点输入框卡 = 唯一编辑面 —— 单击节点与

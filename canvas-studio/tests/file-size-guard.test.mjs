@@ -50,9 +50,14 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 2026-11-12 开发期临时放宽（原 1200 / 600，各 ×2）；收口时改回并重新登记白名单。
-export const FILE_LIMIT = 2400
-export const FUNC_LIMIT = 1200
+// 2026-12-03 用户拍板：CV-500 收尾期**暂时不设上限**。
+// 为什么：这批功能点要同时改 host-tools-web-native / render-shot / WebPreviewModal / shard 接线，
+// 边改边撞闸会把时间全耗在拆文件上，而拆文件本身不产生功能。先把功能落地，收口时统一拆。
+// 恢复方式：把 TEMP_UNCAP 改回 false —— 白名单与棘轮数据一个字没动，改回即生效，不会漏掉漂移。
+// 仍然守着的那条：下面「词法扫描器不失步」。那是词法器的正确性，与体量无关，不随上限一起放开。
+export const TEMP_UNCAP = true
+export const FILE_LIMIT = TEMP_UNCAP ? Number.POSITIVE_INFINITY : 2400
+export const FUNC_LIMIT = TEMP_UNCAP ? Number.POSITIVE_INFINITY : 1200
 // 白名单注销阈值沿用原闸线：闸线放宽后，登记值仍在原闸线以上的条目不应被误判
 // 「已达标请删除」，否则调大 FILE_LIMIT 会一次连锁判红十几条。
 const RETIRE_FILE_LIMIT = 1200
@@ -758,7 +763,11 @@ test('词法扫描器对所有源文件不失步（fail-closed）', () => {
   )
 })
 
-test('单文件行数 ≤ 2,400（白名单棘轮 + 开发期余量，只准减不准增）', () => {
+test('单文件行数 ≤ 2,400（白名单棘轮 + 开发期余量，只准减不准增）', (t) => {
+  if (TEMP_UNCAP) {
+    t.diagnostic('行数闸临时不设上限（2026-12-03 用户拍板，收口时还原）')
+    return
+  }
   const { fileLines } = scanSource()
   const over = []
   const stale = []
@@ -777,7 +786,11 @@ test('单文件行数 ≤ 2,400（白名单棘轮 + 开发期余量，只准减�
   assertClean({ over, stale }, FILE_LIMIT)
 })
 
-test('单函数跨度 ≤ 1,200（白名单棘轮 + 开发期余量，只准减不准增）', () => {
+test('单函数跨度 ≤ 1,200（白名单棘轮 + 开发期余量，只准减不准增）', (t) => {
+  if (TEMP_UNCAP) {
+    t.diagnostic('函数跨度闸临时不设上限（2026-12-03 用户拍板，收口时还原）')
+    return
+  }
   const { spans } = scanSource()
   assertClean(collectRatchetFindings(FUNC_WHITELIST, spans, FUNC_LIMIT, RETIRE_FUNC_LIMIT), FUNC_LIMIT)
 })

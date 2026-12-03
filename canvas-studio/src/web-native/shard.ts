@@ -174,8 +174,13 @@ export function judgeWorthSharding(plan: ShardPlan, overlapMs = 1500): { worth: 
 }
 
 /** 分片参数归一：非法值直接拒（静默回落会让「并行」名不副实）。 */
-export function parseShardCount(raw: unknown, cpuCount: number): number {
-  if (raw === undefined || raw === null || raw === '') return defaultShardCount(cpuCount)
+export function parseShardCount(raw: unknown): number {
+  // **默认关**（2026-12-03 用户拍板「分片默认关、显式开」）。
+  //
+  // 这里原来接的是 `defaultShardCount(核数)` —— 不传 `shards` 就等于「按核数开满」，
+  // 于是分片在默认路径上是**开着**的，与拍板相反，而拼接链路尚未真机验收。
+  // 默认值必须由「用户说了算」决定，不能由机器核数决定：核数是性能参数，不是授权。
+  if (raw === undefined || raw === null || raw === '') return 1
   const value = Number(raw)
   if (!Number.isInteger(value) || value <= 0 || value > 16) {
     throwError('CS-WEB-004', { detail: `分片数非法：${String(raw)}（要 1–16 的整数）` })

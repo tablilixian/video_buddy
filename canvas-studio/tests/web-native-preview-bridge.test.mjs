@@ -18,7 +18,7 @@ const LIB = join(dirname(fileURLToPath(import.meta.url)), '../lib/web-native')
 const {
   previewUrlOf, clampFrame, frameFromSlider, sliderFromFrame, nextFrame,
   playbackIntervalMs, previewSeekRequest, acceptPreviewInbound, PREVIEW_TARGET_ORIGIN, PREVIEW_SANDBOX,
-  fitScaleOf, withPreviewTimeline, parsePreviewTimeline, PREVIEW_FALLBACK_FRAMES, PREVIEW_FALLBACK_FPS,
+  fitScaleOf, fitScaleOfBox, withPreviewTimeline, parsePreviewTimeline, PREVIEW_FALLBACK_FRAMES, PREVIEW_FALLBACK_FPS,
 } = await import(join(LIB, 'preview-bridge.js'))
 const { SEEK_MESSAGE } = await import(join(LIB, 'render-seek.js'))
 
@@ -113,7 +113,7 @@ test('T-27 缩放不改变语义：iframe 元素尺寸仍是画幅（源码接�
   assert.match(source, /height: `\$\{String\(height\)\}px`/u, 'iframe 高必须是画幅 px')
   assert.match(source, /transform: `scale\(\$\{String\(scale\)\}\)`/u, '只能靠 transform 缩小')
   assert.doesNotMatch(source, /width:\s*'100%'/u, "iframe 一旦 `width:100%`，shell 视口就小于画幅，画面被裁成左上角")
-  assert.match(source, /fitScaleOf\(/u, '缩放比必须走纯函数（可测），不在组件里另算一套')
+  assert.match(source, /fitScaleOfBox\(/u, '缩放比必须走纯函数（可测），不在组件里另算一套')
 })
 
 // ── 2026-12-03 复查：弹层把总帧数/帧率写死成 90/30，超过 3s 的镜滑块拖不到后面 ──
@@ -133,4 +133,27 @@ test('T-27 帧时间线：帧数/帧率挂在 URL 上，往返一致；非法值
   assert.deepEqual(parsePreviewTimeline(`${base}&frames=abc&fps=-2`), {})
   assert.equal(PREVIEW_FALLBACK_FRAMES, 90)
   assert.equal(PREVIEW_FALLBACK_FPS, 30)
+})
+
+// ── 2026-12-03 真机（shot-a-portrait）：竖屏预览只露出画面中段，大字标题在视野外 ──
+// 只按宽度算适配比 ⇒ 9:16 在 1080 宽的弹层里 k=1，显示高 1920px，stage 是 flex 居中的
+// 滚动容器 ⇒ 顶部滚不到（经典溢出裁剪）。帧号、ack 全正常，所以看起来像「预览好了，
+// 就是标题没了」——这条判据必须钉在「高度也要塞得进」。
+test('竖屏适配：宽高都要算，只按宽度会让标题顶出视野', () => {
+  const portrait = { width: 1080, height: 1920 }
+  // 弹层 1080 宽 / 800 高：一维算法给出 1，正是真机那个 bug。
+  assert.equal(fitScaleOf(1080, 1080), 1, '一维算法在竖屏下必然返回 1（历史行为）')
+  assert.equal(fitScaleOfBox({ width: 1080, height: 800 }, portrait), 800 / 1920)
+  const k = fitScaleOfBox({ width: 1080, height: 800 }, portrait)
+  assert.ok(1920 * k <= 800 + 1e-9, '缩放后必须塞得进容器高度，否则顶部不可达')
+  assert.ok(1080 * k < 1080, '宽度自然也被压下来（等比）')
+
+  // 横屏：高度足够时仍由宽度决定（不能因为加了高度就把画面缩得比必要更小）。
+  assert.equal(fitScaleOfBox({ width: 960, height: 800 }, { width: 1920, height: 1080 }), 0.5)
+  // 容器比画幅大 ⇒ 不放大。
+  assert.equal(fitScaleOfBox({ width: 3000, height: 3000 }, { width: 1920, height: 1080 }), 1)
+  // 未量到尺寸（首帧 clientHeight 可能为 0）⇒ 1，不许 NaN。
+  assert.equal(fitScaleOfBox({ width: 0, height: 0 }, portrait), 1)
+  // 单维脏值不污染另一维：宽是 NaN 时交给高度决定（0.4167），而不是整体退回 1。
+  assert.equal(fitScaleOfBox({ width: Number.NaN, height: 800 }, portrait), 800 / 1920)
 })

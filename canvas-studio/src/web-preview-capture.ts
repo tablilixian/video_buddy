@@ -82,7 +82,25 @@ export function parsePreviewResult(blocks: unknown): WebPreviewRequest | null {
 export interface StudioPreviewEvent {
   readonly type: 'tool/call' | 'tool/result' | string
   readonly data: unknown
+  /**
+   * 宿主写入这条事件的时间（`SessionEvent.time`，毫秒）。会话恢复时历史事件会**全量重放**，
+   * 靠它与本进程启动时刻比大小来区分「真发生」和「重播」。
+   */
+  readonly time?: number
 }
+
+/**
+ * 本进程（Web 客户端）启动时刻，用作「历史回放 vs 实时事件」的分界。
+ *
+ * 真机 2026-12-03：每次打开客户端都会自己弹出上一次的网页预览。原因是会话恢复把历史
+ * `tool/result` 重新喂进 capture，而 `handled` 标记活在内存 state 里、`handledCallIds`
+ * 死账也在内存里 —— 重启一次全清空，于是「上次那条预览」被当成新事件重演一遍。
+ * 预览是**工具调用的即时副作用**（用户此刻要看这一镜），不是会话内容，重启不该重播。
+ *
+ * 只挡「有明确时间且早于启动」的事件：事件不带 time 时放行（宁可按旧行为弹，也不让
+ * 预览能力整体失效）。
+ */
+const CLIENT_BOOT_MS = Date.now()
 
 interface PreviewState {
   readonly callId: string
@@ -146,6 +164,9 @@ export function createWebPreviewCaptureDefinition(onOpen: (request: WebPreviewRe
       // CV-500 P0-4：同一 callId 只允许触发一次弹层。事件重放 / 组件重挂载会把同一条
       // tool/result 再喂进来，没有这道标记「关掉就重弹」修不干净（store 层还有第二道）。
       if (state.handled) return state
+      // 2026-12-03 真机：重启客户端会自弹上次的预览（会话恢复全量重放历史事件）。
+      // 早于本进程启动的事件一律不弹 —— 它是历史，不是「此刻要你看这一镜」。
+      if (typeof match.event.time === 'number' && match.event.time < CLIENT_BOOT_MS) return state
       const data = match.event.data as {
         error?: unknown
         message?: { source?: { callId?: unknown }; content?: unknown }

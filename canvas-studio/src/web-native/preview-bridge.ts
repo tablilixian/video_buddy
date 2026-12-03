@@ -133,6 +133,27 @@ export function fitScaleOf(availableWidth: number, canvasWidth: number): number 
   return Math.min(1, availableWidth / canvasWidth)
 }
 
+/**
+ * 二维适配比：宽和高都要塞进容器，取两者更严的那个。
+ *
+ * 只按宽度算会漏掉竖屏：9:16 的镜在 1080px 宽的弹层里算出 k=1，显示高度 1920px，
+ * 竖直方向远超出卡片（`.csModal` max-height 约一屏减 48），而 stage 是
+ * `align-items:center` 的滚动容器 ⇒ **顶部不可达**（flex 居中的经典溢出裁剪）：
+ * 用户看到的是画面中部，大字标题滚到视野外，但帧号、ack 全都正常 —— 看起来像
+ * 「预览好了，就是标题没了」。真机 2026-12-03 的 shot-a-portrait 就是这个现象。
+ *
+ * 语义不变：算出来的仍是「显示缩放」，iframe 元素尺寸依旧是画幅 px。
+ */
+export function fitScaleOfBox(
+  available: { readonly width: number; readonly height: number },
+  canvas: { readonly width: number; readonly height: number },
+): number {
+  return Math.min(
+    fitScaleOf(available.width, canvas.width),
+    fitScaleOf(available.height, canvas.height),
+  )
+}
+
 /** iframe 的 sandbox 取值：H2 红线 —— 只要 allow-scripts，**绝不**给 allow-same-origin。 */
 export const PREVIEW_SANDBOX = 'allow-scripts'
 

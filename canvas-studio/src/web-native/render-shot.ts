@@ -268,7 +268,10 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     const expectedBytes = frameBytesOf(outW, outH)
     // CV-500 批 D2：C 档在 Retina 上截到的是「画幅 × DPR」，产物必须是画幅 ——
     // 交给编码器 `scale` 回去（唯一换算点 `outputSizeOf`，别在调用方各乘一次）。
-    const finalSize = outputSizeOf(planInfo.tier, canvas)
+    // 2026-12-03：规格必须取**降级后的实际档位**。用 `planInfo.tier` 时，1x 屏降 C 档那条路
+    // 会按 A-4k 算出 3840×2160，把 1920 的采集图放大成 4K 糊片，回执还写着「已出 4K」。
+    const effectiveTier = windowPlan.degraded === '1x' ? 'C-1080p' : planInfo.tier
+    const finalSize = outputSizeOf(effectiveTier, canvas)
     const scaleTo = finalSize.width === outW && finalSize.height === outH ? undefined : finalSize
     encode = (deps.startEncode ?? startEncode)({
       ffmpegPath: deps.ffmpegPath,
@@ -330,8 +333,11 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       durationSeconds,
       durationProbed: probed > 0,
       outputPath: request.outputPath,
-      width: outW,
-      height: outH,
+      // 2026-12-03 真机：draft 档在 Retina 上是「采集 2160×3840 → 缩到 1080×1920 出片」，
+      // 回执却报了采集尺寸（2160×3840），与盘上的 mp4 对不上 —— 判据「回执要诚实」当场挂。
+      // 上报**产物**尺寸：缩放过就是 `finalSize`，没缩过才等于采集尺寸。
+      width: finalSize.width,
+      height: finalSize.height,
       bytes: encoded.bytes,
       bitrateMbps: bitrateMbps(encoded.bytes, durationSeconds),
       // 降级时档位标注必须跟着变：A 档的标签配 1080p 的尺寸，回执自相矛盾（真机最容易

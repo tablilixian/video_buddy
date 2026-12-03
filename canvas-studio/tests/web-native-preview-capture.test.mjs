@@ -136,3 +136,67 @@ test('P0-4 store 层：弹层关掉后同 callId 重放 ⇒ 不再弹（死账�
 
   unsubscribe()
 })
+
+// ── 2026-12-03 真机：每次打开客户端都自己弹出上一次的网页预览 ──────────────────
+// 会话恢复会把历史 tool/result 全量重放，而 capture 的 handled 标记与 store 死账都活在
+// 内存里 —— 重启一次全清空，「上次那条预览」就被当成新事件重演。预览是工具调用的即时
+// 副作用（此刻要你看这一镜），不是会话内容，重启不该重播。
+test('重启不重播：早于本进程启动的事件不弹，实时事件照弹', () => {
+  const opened = []
+  const definition = createWebPreviewCaptureDefinition((request) => { opened.push(request) })
+  const content = resultBlocks(previewResultTextOf(REQUEST, true))
+  const old = Date.now() - 3_600_000
+
+  const staleCall = { type: 'tool/call', data: { callId: 'c-old', name: 'web_preview_open' }, time: old }
+  const staleState = definition.start({}, { event: staleCall })
+  definition.update({ state: staleState }, {
+    event: { type: 'tool/result', time: old, data: { message: { source: { callId: 'c-old' }, content } } },
+  })
+  assert.equal(opened.length, 0, '历史回放不得自弹上一次的预览（真机就是这里弹的）')
+
+  const liveCall = { type: 'tool/call', data: { callId: 'c-new', name: 'web_preview_open' }, time: Date.now() }
+  const liveState = definition.start({}, { event: liveCall })
+  definition.update({ state: liveState }, {
+    event: { type: 'tool/result', time: Date.now(), data: { message: { source: { callId: 'c-new' }, content } } },
+  })
+  assert.equal(opened.length, 1, '本次运行产生的预览必须照常弹')
+
+  // 事件不带时间（老的宿主 / 测试桩）：放行，不许因为判不出就把能力关掉。
+  const bareState = definition.start({}, { event: { type: 'tool/call', data: { callId: 'c-bare', name: 'web_preview_open' } } })
+  definition.update({ state: bareState }, {
+    event: { type: 'tool/result', data: { message: { source: { callId: 'c-bare' }, content } } },
+  })
+  assert.equal(opened.length, 2, '没有时间戳时按旧行为弹（宁可重弹，不能整体失效）')
+})
+
+test('重启不重播（store 层）：死账落盘，另一个「进程」实例里同 callId 不再弹', async () => {
+  // 用 query 造出第二个模块实例，模拟「客户端重启」；localStorage 由本测试注入。
+  const map = new Map()
+  globalThis.localStorage = {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)) },
+    removeItem: (key) => { map.delete(key) },
+  }
+  try {
+    const boot1 = await import(`${join(LIB, 'web-preview-store.js')}?boot=1`)
+    let emits1 = 0
+    boot1.subscribeWebPreview(() => { emits1 += 1 })
+    boot1.openWebPreview(REQUEST, 'c-restart')
+    assert.equal(emits1, 1, '首次打开必须弹')
+    assert.ok(map.size > 0, '死账必须落盘，否则重启后没人记得这条弹过')
+    boot1.closeWebPreview()
+
+    const boot2 = await import(`${join(LIB, 'web-preview-store.js')}?boot=2`)
+    let emits2 = 0
+    boot2.subscribeWebPreview(() => { emits2 += 1 })
+    boot2.openWebPreview(REQUEST, 'c-restart')
+    assert.equal(boot2.getWebPreviewSnapshot(), null, '重启后同 callId 的历史重放不得自弹')
+    assert.equal(emits2, 0)
+
+    // 模型真的又调一次（新 callId）照常弹 —— 去重不许杀合法重开。
+    boot2.openWebPreview(REQUEST, 'c-fresh')
+    assert.equal(emits2, 1, '新 callId 必须照常弹')
+  } finally {
+    delete globalThis.localStorage
+  }
+})

@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   acceptPreviewInbound,
   clampFrame,
-  fitScaleOf,
+  fitScaleOfBox,
   frameFromSlider,
   nextFrame,
   playbackIntervalMs,
@@ -64,18 +64,25 @@ function WebPreviewDialog(props: DialogProps) {
   // 「适配窗口」只缩显示、不改语义：iframe 元素始终是画幅尺寸（shell 的 innerWidth 才等于
   // 画幅，seek 与成片同帧）。容器一变就重量一次 —— 绝不给 iframe 写 `width:100%`：
   // 那会让 shell 视口小于画幅，`overflow:hidden` 把画面裁成左上角一块（真机黑屏就是这么来的）。
+  // 2026-12-03 真机补一刀：**宽高都要算**。竖屏 9:16 只按宽度得 k=1（显示高 1920px），
+  // 竖直溢出后 flex 居中把顶部顶到滚不到的地方，大字标题「消失」。
   useEffect(() => {
     const stage = stageRef.current
     if (stage === null) return
     const measure = (): void => {
-      setScale(oneToOne ? 1 : fitScaleOf(stage.clientWidth, width))
+      setScale(oneToOne
+        ? 1
+        : fitScaleOfBox(
+          { width: stage.clientWidth, height: stage.clientHeight },
+          { width, height },
+        ))
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(stage)
     return () => { observer.disconnect() }
-  }, [oneToOne, width])
+  }, [oneToOne, width, height])
 
   const sendSeek = useCallback((target: number, measure: boolean): void => {
     const win = iframeRef.current?.contentWindow
@@ -171,6 +178,11 @@ function WebPreviewDialog(props: DialogProps) {
           ref={stageRef}
           style={{
             overflow: 'auto',
+            // 定高是「按高度适配」的前提：stage 高度若由内容撑开，算 k 要用高度、
+            // 而高度又等于 k×画幅高 ⇒ 自己算自己（首帧量到 0 就永远 scale=1）。
+            // 与 `.csVideoStage` 的 A-11 同一条教训，用内联避免动 styles.ts 的棘轮。
+            height: 'max(240px, calc(100vh - 200px))',
+            flex: 'none',
             // 1:1 时内容比容器大，居中会让左上角滚不到（flex 居中的经典裁剪坑）。
             alignItems: oneToOne ? 'flex-start' : 'center',
             justifyContent: oneToOne ? 'flex-start' : 'center',

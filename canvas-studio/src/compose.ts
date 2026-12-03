@@ -39,6 +39,7 @@ import { resolveAudioTimeline, compositionFromTimeline, buildAudioGraph, AUDIO_D
 import {
   timelineFromComposeClips,
   buildAudioTrackArgs,
+  DELIVERY_LOUDNORM_FILTER,
   buildMuxArgs,
   bgmAutopadDecision,
   buildBgmFade,
@@ -718,7 +719,7 @@ export async function composeStudioVideo(
       const audioTrackPath = join(tempDir, 'audio-track.m4a')
       const trackResult = await runFfmpeg(
         ffmpegPath,
-        buildAudioTrackArgs(resolvedTimeline.timeline.segments.map((segment) => segment.url), graph.filterComplex, audioTrackPath, filmDuration),
+        buildAudioTrackArgs(resolvedTimeline.timeline.segments.map((segment) => segment.url), graph.filterComplex, audioTrackPath, filmDuration, DELIVERY_LOUDNORM_FILTER),
         COMPOSE_TIMEOUT_MS,
         composed,
       )

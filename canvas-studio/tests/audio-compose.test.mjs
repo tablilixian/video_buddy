@@ -18,7 +18,10 @@ import {
   bgmAutopadDecision,
   bgmFadeSecondsOf,
   BGM_SHORTFALL_TOLERANCE_SEC,
+  DELIVERY_LOUDNORM_FILTER,
+  withDeliveryLoudnorm,
 } from '../lib/audio-compose.js'
+import { DELIVER_TRUE_PEAK_CEILING_DBTP } from '../lib/deliverable.js'
 import { compositionFromTimeline } from '../lib/audio-timeline.js'
 
 const CLIPS = [
@@ -122,6 +125,27 @@ test('buildAudioTrackArgs：-i × N + filter_complex + aac 48k 立体声 + 钉�
   const tIndex = args.indexOf('-t')
   assert.equal(args[tIndex + 1], '6.020')
   assert.equal(args[args.length - 1], '/t/a.m4a')
+})
+
+test('CV-500 优化：交付归一化 filter 口径与交付闸逐字对齐（−16 LUFS / −1.5 dBTP）', () => {
+  assert.match(DELIVERY_LOUDNORM_FILTER, /loudnorm=I=-16/u)
+  assert.ok(
+    DELIVERY_LOUDNORM_FILTER.includes(`TP=${String(DELIVER_TRUE_PEAK_CEILING_DBTP)}`),
+    '装配层的真峰目标必须与交付闸同源，否则真机 −1.4 dBTP 被拒两次的故事会重演',
+  )
+})
+
+test('CV-500 优化：withDeliveryLoudnorm 只插在 [out] 之前，不匹配则原样返回', () => {
+  assert.equal(withDeliveryLoudnorm('[a]amix=inputs=2[out]'), `[a]amix=inputs=2,${DELIVERY_LOUDNORM_FILTER}[out]`)
+  assert.equal(withDeliveryLoudnorm('ANULLSRC[out]'), `ANULLSRC,${DELIVERY_LOUDNORM_FILTER}[out]`)
+  assert.equal(withDeliveryLoudnorm('NO_BUS'), 'NO_BUS', '不该猜着改坏上游图')
+})
+
+test('CV-500 优化：buildAudioTrackArgs 传 normalization 才归一，不传逐字不变', () => {
+  const plain = buildAudioTrackArgs(['/x/a.mp4'], 'A[out]', '/t/a.m4a', 6.02)
+  assert.equal(plain[plain.indexOf('-filter_complex') + 1], 'A[out]', '缺省零变化——兼容路径不受影响')
+  const normalized = buildAudioTrackArgs(['/x/a.mp4'], 'A[out]', '/t/a.m4a', 6.02, DELIVERY_LOUDNORM_FILTER)
+  assert.equal(normalized[normalized.indexOf('-filter_complex') + 1], `A,${DELIVERY_LOUDNORM_FILTER}[out]`)
 })
 
 test('buildMuxArgs：母版视频流 + 装配音轨 -c:v copy 合流（音频替换母版音轨）', () => {

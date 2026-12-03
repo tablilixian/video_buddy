@@ -276,16 +276,49 @@ export function timelineFromComposeClips(input: ComposeTimelineInput): ComposeTi
   return { timeline: resolved.timeline, notices, summary: describeTimeline(resolved.timeline) }
 }
 
-/** 装配音轨的 ffmpeg 参数（`-i` × N → filter_complex → aac 48k 立体声 → 钉片长）。 */
+/**
+ * 交付响度归一化 filter（CV-500 真机回灌 · 2026-12-03）。
+ *
+ * 真机 session-f5535cf0 的 `render_composition` 音轨装配链（`buildAudioGraph`）**没有
+ * loudnorm**，旁白实测 −11.8 LUFS / 真峰 −1.4 dBTP，交付闸拒收两次，agent 手工跑了
+ * 9 步 ffmpeg 预降 3.2dB 才过（PROGRESS.md 已记「改旁白必须重走这条补偿」）。
+ *
+ * 口径与 `deliverable.ts` 的交付闸**逐字对齐**（−16 LUFS / −1.5 dBTP），不再像
+ * `web-native/mux.ts` 那样各自用 −2 dBTP（那套更严判据是 mux 自己的，别混进装配层）。
+ * 单遍 `loudnorm` 在短片上会偏（mux.ts:230 已注明），所以**装配后仍必须复测**——
+ * 这里只把「完全没归一化」的 −11.8 拉到 −16 附近，不假装一步到位。
+ */
+export const DELIVERY_LOUDNORM_FILTER = 'loudnorm=I=-16:TP=-1.5:LRA=11'
+
+/**
+ * 把归一化 filter 插到装配总线 `[out]` 之前（纯函数；`[out]` 恒在 filterComplex 末尾）。
+ * 末段不匹配时原样返回 —— 不猜、不改坏上游的图。
+ */
+export function withDeliveryLoudnorm(filterComplex: string, filter: string = DELIVERY_LOUDNORM_FILTER): string {
+  if (!/\[out\]$/u.test(filterComplex)) return filterComplex
+  return filterComplex.replace(/\[out\]$/u, `,${filter}[out]`)
+}
+
+/**
+ * 装配音轨的 ffmpeg 参数（`-i` × N → filter_complex → aac 48k 立体声 → 钉片长）。
+ *
+ * `loudnormFilter` 不传 = 行为逐字不变（老单测与兼容路径）；交付装配显式传
+ * `DELIVERY_LOUDNORM_FILTER`，把响度归一化做进**产生音轨的地方**，而不是交付被拒后
+ * 让 agent 手搓 ffmpeg。
+ */
 export function buildAudioTrackArgs(
   segmentInputs: readonly string[],
   filterComplex: string,
   output: string,
   filmDurationSec: number,
+  loudnormFilter?: string | undefined,
 ): string[] {
+  const graph = loudnormFilter === undefined || loudnormFilter === ''
+    ? filterComplex
+    : withDeliveryLoudnorm(filterComplex, loudnormFilter)
   return [
     ...segmentInputs.flatMap((path) => ['-i', path]),
-    '-filter_complex', filterComplex,
+    '-filter_complex', graph,
     '-map', '[out]',
     '-c:a', 'aac', '-ar', String(AUDIO_DELIVERY_SAMPLE_RATE), '-ac', String(AUDIO_DELIVERY_CHANNELS),
     ...(filmDurationSec > 0 ? ['-t', filmDurationSec.toFixed(3)] : []),

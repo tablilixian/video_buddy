@@ -31,6 +31,7 @@
 import type { CompositionManifest } from './remotion/manifest.js'
 import {
   buildAudioTrackArgs,
+  DELIVERY_LOUDNORM_FILTER,
   buildMuxArgs,
   timelineFromManifestAudio,
 } from './audio-compose.js'
@@ -126,7 +127,7 @@ export async function muxManifestAudio(input: MuxManifestAudioInput): Promise<Mu
     // 误判成「读了未登记的 track 字段」。用 audioTrack 与 compose.ts 同口径。
     const audioTrack = await run(
       ffmpegPath,
-      buildAudioTrackArgs(segmentInputs, graph.filterComplex, audioTrackPath, filmDurationSec),
+      buildAudioTrackArgs(segmentInputs, graph.filterComplex, audioTrackPath, filmDurationSec, DELIVERY_LOUDNORM_FILTER),
       MUX_TIMEOUT_MS,
       input.signal,
     )

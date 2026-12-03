@@ -24,7 +24,14 @@ import { probeLoudness, parseFfmpegDuration, runFfmpeg, type LoudnessProbeResult
 import { DELIVER_LUFS_TARGET } from '../deliverable.js'
 import { BGM_MIX_VOLUME, VOICE_VOLUME } from '../audio-compose.js'
 
-/** 交付判据（与 §6.4 一致）：响度 ±1 LU、真峰上限 −2 dBTP。 */
+/**
+ * 交付判据（与 §6.4 一致）：响度 ±1 LU、真峰上限 −2 dBTP。
+ *
+ * 注意：`−2` 是 **mux 自己的质量余量**（给有损编码留 0.5 dB 头寸），**不是**交付闸
+ * 口径 —— 交付闸在 `deliverable.ts` 用 −1.5 dBTP。mux 达标（≤−2）必然过闸（≤−1.5），
+ * 单向包含，别把两者改成同一个数：mux 收严是故意的。真机 2026-12-03 的混编路径不走
+ * mux（走 `audio-compose`），那里才用 −1.5 对齐闸（`DELIVERY_LOUDNORM_FILTER`）。
+ */
 export const LUFS_TOLERANCE_LU = 1
 export const TRUE_PEAK_LIMIT_DBTP = -2
 

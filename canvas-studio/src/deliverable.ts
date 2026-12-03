@@ -115,8 +115,20 @@ export function evaluateLoudnessGate(input: LoudnessGateInput): LoudnessGateResu
   }
 }
 
-/** 定稿判定（D1）：standard/high 且非 probe/spot 的渲染才落 deliver/。 */
-export function isDeliverableRender(quality: string | undefined, probe: boolean, spot: boolean): boolean {
+/**
+ * 定稿判定（D1）：standard/high 且非 probe/spot 的渲染才落 deliver/。
+ *
+ * CV-500 批 C：`scope === 'segment'` 一律不落 —— 段产物不是成片。这条判据必须和
+ * 工具侧「跳过 deliver / 画布节点 / PROGRESS」的四个分支同批改，否则「段渲染覆盖成片」
+ * 会从另一条路回来。
+ */
+export function isDeliverableRender(
+  quality: string | undefined,
+  probe: boolean,
+  spot: boolean,
+  scope?: 'film' | 'segment',
+): boolean {
+  if (scope === 'segment') return false
   return !probe && !spot && (quality === 'standard' || quality === 'high')
 }
 
@@ -176,6 +188,11 @@ export interface DeliverableResult {
    * final.mp4 是上一版（读卡的人别把它当本次产物）。
    */
   rejected: boolean
+  /**
+   * CV-500 批 D1：**本次交付的全部拒绝理由**（响度/音轨/时长；空数组 = 没有拒绝）。
+   * 回执直接逐条 `❌` 输出 —— 理由必须带修法，不能只写进 card.json 让人去翻。
+   */
+  blockers: string[]
   /** rejected 时 deliver/final.mp4 是否残留上一版（未被本次覆盖）。 */
   finalIsStale: boolean
   /** 响度闸结论；没传 loudness 时为 null（不判）。 */
@@ -244,7 +261,25 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   const deliveredWithGaps = input.openIssues == null || input.openIssues.trim() === ''
   // A1：只在调用方真的测过时才判（缺省 = 不判，行为与 A1 之前一致）。
   const gate = input.loudness === undefined ? null : evaluateLoudnessGate(input.loudness)
-  const rejected = gate !== null && !gate.deliverable
+  // CV-500 批 D1（2026-12-03）：**时长断言从警告升级成 blocker**。
+  //
+  // 真机 session-9fdc64e6：16.02s 的单镜被当成 60s 整片的交付 —— card.json 明写
+  // `durationMismatch: true, deltaSec: -44`，但判据只进 warnings，`deliverable` 照样
+  // true，`deliver/final.mp4` 被 16s 覆盖。用户打开成片看到的就是「一分钟的片子只剩一屏」。
+  //
+  // 为什么它不是「混规格显性化」而必须拒收：交付面的语义是「这就是这支片子」。
+  // 差 44s 的东西不是这支片子，覆盖掉上一版等于把用户手里的东西换没了。片子本身
+  // 仍在 assets/ 与画布节点上，不陪葬（沿用 D4）。
+  const blockers: string[] = [...(gate?.blockers ?? [])]
+  if (durationMismatch) {
+    blockers.push(
+      `成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
+      + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）—— 这不是目标片长的成片，不覆盖 deliver/final.mp4。`
+      + '两条修法：① 缺的段补进**同一份** manifest 再渲（多镜混编请走 compose_video 统一拼装）；'
+      + '② 目标时长本来就变了 ⇒ 更新项目目标时长后再交付',
+    )
+  }
+  const rejected = blockers.length > 0
   const finalIsStale = rejected && existsSync(finalPath)
   try {
     mkdirSync(deliverDir, { recursive: true })
@@ -275,8 +310,9 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
         durationMismatch,
       },
       verdict: {
-        deliverable: gate === null ? true : gate.deliverable,
-        blockers: gate === null ? [] : gate.blockers,
+        // CV-500 批 D1：不再只看响度闸 —— 时长断言也在 blockers 里。
+        deliverable: blockers.length === 0,
+        blockers,
         finalIsStale,
       },
       ...(input.loudness === undefined || gate === null ? {} : {
@@ -307,6 +343,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       durationMismatch,
       deltaSec,
       rejected,
+      blockers,
       finalIsStale,
       loudness: gate,
     }
@@ -320,6 +357,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       durationMismatch,
       deltaSec,
       rejected,
+      blockers,
       finalIsStale,
       loudness: gate,
       note: `权威交付写入失败（成片不受影响）：${note}`,
@@ -340,14 +378,20 @@ export function deliveryReceiptLines(result: DeliverableResult | null): string[]
       // 交付档（quality standard/high）即自动重写 final.mp4 与卡（isDeliverableRender
       // 的语义：每次交付档渲染都是一次权威交付尝试）。会话现场 agent 靠猜成功，
       // 回执没告诉它路径（2026-11-27 L626）。
-      + '再交付路径：修复上面 ❌ 列出的 blocker（响度/音轨），再渲一次交付档（quality standard/high）即自动重写 deliver/final.mp4 与卡',
+      + '再交付路径：修复上面 ❌ 列出的 blocker（响度/音轨/时长），再渲一次交付档（quality standard/high）即自动重写 deliver/final.mp4 与卡',
     ]
     : ['📦 权威交付：deliver/final.mp4 + card.json（版本 / 时长断言 / 未决项见卡）']
-  // A1：响度闸的分级文案 —— ❌ 硬 blocker（拒收原因）/ ⚠️ 软标注（照交付但要修）
-  for (const blocker of result.loudness?.blockers ?? []) lines.push(`❌ ${blocker}`)
+  // A1/D1：硬 blocker 逐条 ❌（响度/音轨/时长；每条自带修法）—— 理由不能只躺在 card.json 里
+  for (const blocker of result.blockers) lines.push(`❌ ${blocker}`)
   for (const warning of result.loudness?.warnings ?? []) lines.push(`⚠️ ${warning}`)
   if (result.durationMismatch) {
-    lines.push(`⚠️ 时长断言：成片与目标相差 ${String(result.deltaSec)}s（> ${String(DELIVER_DURATION_TOLERANCE_SEC)}s 容忍）—— 混规格会话请显性化处理（durationMismatch 已标进 card.json）`)
+    // CV-500 批 D1：这条已是 blocker ⇒ 回执必须用 ❌ 且说清「没覆盖」，不能再当软标注
+    // （旧文案「混规格会话请显性化处理」把责任推给读者，成片已经被换掉了）。
+    lines.push(
+      `${result.rejected ? '❌' : '⚠️'} 时长断言：成片与目标相差 ${String(result.deltaSec)}s`
+      + `（> ${String(DELIVER_DURATION_TOLERANCE_SEC)}s 容忍）`
+      + (result.rejected ? ' —— deliver/final.mp4 **未覆盖**（见上）' : ' —— 已标进 card.json'),
+    )
   }
   if (result.deliveredWithGaps) {
     lines.push('⚠️ 交付卡未决项为空——把未决项写进 PROGRESS「已知未决」再交付，下一会话的续接靠它（card.json 已标 deliveredWithGaps）')

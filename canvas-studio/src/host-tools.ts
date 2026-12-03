@@ -33,6 +33,8 @@ import { prepareRenderManifest } from './prepare-render-manifest.js'
 import { readAnchorState, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
 import { resolveAssetPathIn } from './asset-path.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
+// CV-500 批 C2：拼装成片的交付面（写卡 + 响度闸；实现外置，避免 host-tools 体积棘轮）。
+import { deliverComposedVideo } from './compose-delivery.js'
 import { auditManifestFile, formatManifestAudit } from './manifest-audit.js'
 import { frameCountNote, noteFrameRender } from './render-probe-budget.js'
 import { lintEscalationNote } from './lint-consumption.js'
@@ -72,10 +74,11 @@ import { scaffoldFromTemplate } from './template-scaffold.js'
 // R7（REQ-038 · RQ-27）· 起点 D：内容规格（屏表）。逻辑在 host-tools-spec.ts ——
 // 这里只接线，避免又给本文件的函数长度闸加压。
 import { OUTPUT_ASPECT_SIZES, readContentSpecFile, resolveOutputAspect, scaffoldFromSpec } from './host-tools-spec.js'
+// CV-500 批 C3：段表事实源（spec.json / manifest.meta.segments）—— 只读，不发明段。
+import { readProjectSections } from './spec-sections.js'
 import type { SpecPatchSet } from './host-tools-spec-patch.js'
 import { patchSpecSection, resolveSegmentIdFromNode } from './host-tools-spec-patch.js'
-import type { SegmentBrief } from './segment-binding.js'
-import { applySegmentBindings, planSegmentBindings } from './segment-binding.js'
+import { bindSegmentsToCanvas } from './segment-bind-canvas.js'
 import { attachStoryboardImage, createStoryboard, mergeStoryboardWrite, normalizeStoryboard, shouldAutoAttachLook, STORYBOARD_SECTION_KEYS, validateForSeed } from './contracts/storyboard.js'
 import { filledSectionCount, STORYBOARD_SECTION_TABS, summarizeStoryboard } from './storyboard-render.js'
 // CV-308：故事板回写附注的**唯一写法** —— 与客户端触发覆盖层重载的判据共用一个模块
@@ -2269,45 +2272,6 @@ export interface StudioRuntimeConfig {
   autoSaveInterval: () => number
 }
 
-/**
- * B3（O-1）· 把「屏 ↔ 分镜卡」的对位写回画布（`segmentRef` + 卡面 `【段】` 行）。
- *
- * 为什么落在 scaffold 这一步：分镜卡是落地时落的，spec 是**之后**才写的 —— 两条数据
- * 在时间上不同源，唯一的交汇点就是「spec 编译成 manifest」的那一刻。在这里对位，
- * 用户随后对某张卡说「这段改一句」才有确定的目标。
- *
- * 三条纪律：
- * 1. **不阻断** —— 写画布失败只回一行警告（spec 已落盘，manifest 已可渲）；
- * 2. **不自作聪明** —— 数量不等就不对位（错一位就会改错屏），理由随回执带出；
- * 3. **幂等** —— 段行替换不追加，重跑 scaffold 不会让卡面无限变长。
- */
-async function bindSegmentsToCanvas(
-  registry: ProjectRegistry,
-  projectId: string,
-  sections: readonly SegmentBrief[],
-): Promise<string[]> {
-  try {
-    const canvas = await registry.readCanvas(projectId)
-    const cards = canvas.nodes
-      .filter((node) => isShotCard(node))
-      .map((node) => ({ id: node.id, title: node.title ?? node.id, createdAt: node.createdAt }))
-    const plan = planSegmentBindings(sections, cards)
-    if (plan.bindings.length === 0) {
-      return [`段指针未写入：${plan.reason ?? '无对位结果（按段改请直接给 segmentId）'}`]
-    }
-    const applied = applySegmentBindings(canvas.nodes, plan.bindings)
-    if (applied.changed > 0) {
-      await registry.writeCanvas(projectId, applied.nodes, undefined, canvas.assets, { author: 'host' })
-    }
-    const pairs = plan.bindings.map((binding) => `${binding.segmentId}→「${binding.nodeTitle}」`).join('，')
-    return [
-      `段指针已写入 ${String(plan.bindings.length)} 张分镜卡（${applied.changed === 0 ? '内容未变' : `更新 ${String(applied.changed)} 张`}）：${pairs}`
-        + ' —— 之后可以直接对某张卡说「这段改一句」，只会动它对应的那一屏。',
-    ]
-  } catch (cause) {
-    return [`⚠️ 段指针未写入（画布读写失败，不影响已生成的 manifest）：${cause instanceof Error ? cause.message : String(cause)}`]
-  }
-}
 
 // `write_storyboard` 在**已落地**项目上的拒收文案（模块级：函数内一改就撞体积棘轮）。
 // 三句都有代价，别删：①不许指路到不存在的工具（CV-304/SB-04 —— 旧文案让 agent 去找
@@ -3847,10 +3811,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         scriptId: { type: 'string' as const, description: '可选：文案节点 id（write_script 产物），成片详情展示广告词/对白/字幕' },
         voiceOverNodeIds: COMPOSE_VOICE_OVER_PARAM,
         colorGrade: { type: 'boolean' as const, description: '可选：统一调色开关（默认开）。各镜统一叠加中性调色 preset 治色调漂移；片段已色调一致时传 false 关闭' },
+        fps: { type: 'number' as const, description: '可选：成片帧率。缺省取各段实测一致值（同 fps 时零重采样）；**各段帧率不一致时必须显式给**，否则拒收 —— 混编硬边界要求同 fps，宿主不会替你猜一个帧率' },
       },
       output: { schema: resultSchema, render: renderComposeResult },
       async execute(args, exec) {
-        const a = args as { clipIds?: string[]; bgmNodeId?: string; scriptId?: string; colorGrade?: boolean; voiceOverNodeIds?: string[] }
+        const a = args as { clipIds?: string[]; bgmNodeId?: string; scriptId?: string; colorGrade?: boolean; fps?: number; voiceOverNodeIds?: string[] }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'compose_video', false)
         const doc = await registry.readCanvas(projectId)
@@ -3869,7 +3834,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           projectId,
           clipIds,
           a.bgmNodeId,
-          { ...(a.colorGrade === false ? { colorGrade: false } : {}), ...(Array.isArray(a.voiceOverNodeIds) && a.voiceOverNodeIds.length > 0 ? { voiceOverNodeIds: a.voiceOverNodeIds } : {}) },
+          { ...(a.colorGrade === false ? { colorGrade: false } : {}), ...(typeof a.fps === 'number' && a.fps > 0 ? { fps: a.fps } : {}), ...(Array.isArray(a.voiceOverNodeIds) && a.voiceOverNodeIds.length > 0 ? { voiceOverNodeIds: a.voiceOverNodeIds } : {}) },
           exec.signal,
         )
         const composedNode = await appendComposedVideoNode(registry, projectId, {
@@ -3880,6 +3845,26 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(result.height !== undefined ? { height: result.height } : {}),
           sourceIds: composedSourceIds(clipIds, a.bgmNodeId, a.scriptId, a.voiceOverNodeIds),
           ...(script !== undefined ? { script } : {}),
+        })
+        // CV-500 批 C2：拼装成片**过交付闸**。此前 `compose_video` 只落画布节点 ——
+        // 混编是成片的唯一出口之一，却从来不写 `deliver/`：卡里的时长断言与响度闸对
+        // 拼装结果一无所知（真机 16s 单镜顶 60s 整片那次的 card.json 就是这么来的）。
+        const baselineTarget = (await registry.getProject(projectId))?.plan?.baselineTargetDuration
+        const delivery = await deliverComposedVideo({
+          registry,
+          projectId,
+          url: result.url,
+          assetFile: result.url.split('/').pop() ?? '',
+          nodeId: composedNode.id,
+          durationSec: result.duration,
+          ...(result.width === undefined ? {} : { width: result.width }),
+          ...(result.height === undefined ? {} : { height: result.height }),
+          fps: result.fps ?? 30,
+          audioComposition: result.audioComposition,
+          targetDurationSec: await resolveDeliveryTargetDuration(registry, projectId),
+          ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
+          openIssues: readAnchorState(registry.projectDir(projectId)).openIssues ?? null,
+          ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         const totalShots = doc.nodes.filter((node) => node.kind === 'video' && node.toolName !== 'compose').length
         // CV-277：缺省选片只收到 1 段、但画布上有多条逐镜视频时，明说「其余是失效
@@ -3893,6 +3878,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + '若本次只想出一镜整出可忽略；若应多镜全入片，请调 list_shots(includeRetired=true) 核对后用 clipIds 显式指定全部有效片段的 id。',
           ]
           : []
+        const extraLines = [...staleClipNote, ...delivery.lines]
         // 显式标注类型：既让编译期守卫能覆盖它，也做一层 excess property 检查。
         const payload: ComposeToolResult = {
           url: result.url,
@@ -3903,7 +3889,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           clipCount: clipIds.length,
           skippedCount: Math.max(0, totalShots - clipIds.length),
           audioComposition: result.audioComposition,
-          ...(result.warnings !== undefined ? { warnings: [...staleClipNote, ...result.warnings] } : {}),
+          ...(result.warnings !== undefined || extraLines.length > 0
+            ? { warnings: [...extraLines, ...(result.warnings ?? [])] }
+            : {}),
         }
         return payload
       },
@@ -3924,6 +3912,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '④ 不要传 `projectId`（省略即当前项目）；'
         + '⑤ `box` 区域声明（video / image / textCard / shape / chart / caption 通用）：画布百分比，**x/y 是区域中心**：铺满全屏写 {x:50,y:50,w:100,h:100}（写成 0,0 只占左上四分之一），右半区写 {x:71,y:50,w:58,h:100}；box 与 transform / animate 的 x/y 互斥（scale/rotation/opacity 可同用；shape 轨豁免互斥与出画布检查），出画布会被拒收。分屏 / 画中画等常见布局直接抄 skill 的 `canvas-studio-creation/references/layout-recipes.md`，不要手算 transform.scale。'
         + '质量档 `quality`：draft（半分辨率 + 低码率 + 不抢主线程，快 2.5×+；画布上只保留一个草稿节点、反复迭代不堆卡）/ standard（缺省）/ high（交付）。'
+        + '**只渲其中一段时必须在 manifest 的 meta 里写 `scope: "segment"`**：宿主据此不写 deliver/final.mp4、不建画布「成片」节点、不写 PROGRESS 锚点、也不覆盖 build/manifest.json（快照落 build/manifest-segment-<id>.json）。段产物用 `attach_canvas_asset({ path, shotRefs })` 登记后再 `compose_video` 统一拼装 —— 混编片只有拼装层能出成片；把一段当整片渲会覆盖用户手里的成片。'
         + '调试用 `probe:true`：不落画布节点、不抽帧、跳过体检 —— 反复调参时用它，否则成片节点会被试错产物覆盖。'
         + '返回：成片 url / 真实时长与像素 / warnings（时长校正、上采样、体检提示）/ frames[] 抽帧 / report{}（quality、帧数、总耗时、准备、渲染、msPerFrame、码率、体检命中）/ `工单：…` 诊断行（谁认领、有没有出首帧、是否改派过）。'
         + '看到「[编排体检 ML-xx]」是**只提示不拒收**的观感体检，照建议改即可，别当渲染失败。',
@@ -4045,6 +4034,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           projectId,
         })
         const source = prepared.manifest
+        // CV-500 批 C1（2026-12-03）：**这份 manifest 是整片还是一段**，由 manifest 自己声明
+        // （`meta.scope`，缺省 film）。宿主不靠「一段的时长 / 轨数」去猜 —— 猜错一次就是
+        // 拿 16s 单镜覆盖 60s 成片（真机 session-9fdc64e6 的机制）。
+        const scope: 'film' | 'segment' = source.meta.scope === 'segment' ? 'segment' : 'film'
+        const segmentScoped = scope === 'segment'
         // 音轨构成由宿主派生（非 Manifest 输入），避免模型编一个骗过校验。
         const audioComposition = deriveAudioComposition(source)
         const renderManifest: CompositionManifest = source
@@ -4134,15 +4128,21 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           const persisted = writeRenderedManifest({
             projectDir: registry.projectDir(projectId),
             manifest: withoutOverrideTracks(renderManifest, overrides.trackIds),
+            // CV-500 批 C1：段渲染改写 `build/manifest-segment-<id>.json`，
+            // **不碰** `build/manifest.json`（整片事实源 + 下一次渲染的输入）。
+            scope,
           })
           if (persisted.note !== undefined) shotReceipt.push(`ℹ️ ${persisted.note}`)
+          if (segmentScoped) {
+            shotReceipt.push(`ℹ️ 段级渲染（meta.scope=segment）：manifest 快照落 ${persisted.path}，未动 build/manifest.json`)
+          }
           // P2-1：渲后快照覆盖 `build/manifest.json` 时对旧文件跑丢轨点名（override 轨豁免）。
           if (persisted.droppedNote !== undefined) shotReceipt.push(persisted.droppedNote)
         }
         // REQ-041 P0-b/P1：整片路径（含带 audio 的片子）渲完后，从段缓存按帧窗
         // 旁路发布无声段 + 合成带声预览副本。失败全部收敛成一行 note，成片不陪葬。
         // probe/spot 是诊断单，不发段；分镜路径已自己发过，不重复。
-        if (shotOutcome === null && !probe && !spot) {
+        if (shotOutcome === null && !probe && !spot && !segmentScoped) {
           // REQ-041 P0-3（方案 c，2026-11-25）：带 audio 的片子走整片路径 ⇒ 一段都
           // 没渲过 ⇒ 缓存空 ⇒ 下面只读缓存的旁路发不出任何段（「新项目带旁白一段都
           // 没有」的根因）。这里先用客户端 CSR 把**缓存里没有的段**渲一遍（无声、
@@ -4204,8 +4204,17 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             shotReceipt.push(`ℹ️ 段预览旁路失败（成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
           }
         }
-        // 4) 落节点（复用 compose.ts 的落节点逻辑，不重复实现）；探针 / spot-check 不落。
-        const composedNode = probe || spot
+        if (segmentScoped) {
+          shotReceipt.push(
+            'ℹ️ 段级渲染（meta.scope=segment）：这次产出的是一**段**，不是成片 —— '
+            + '未写 deliver/、未建画布成片节点、未写 PROGRESS。把它交给拼装层：'
+            + "`attach_canvas_asset({ path: '<段 mp4>', shotRefs: [<镜号>] })` 登记，再由 `compose_video` 统一出片。",
+          )
+        }
+        // 4) 落节点（复用 compose.ts 的落节点逻辑，不重复实现）；探针 / spot-check / 段级渲染不落。
+        //    段级渲染产品**不是成片**：建「成片」节点会让画布角标、缺省选片（isShotClip 排除
+        //    compose 节点）与交付卡全都把它当成这支片子。
+        const composedNode = probe || spot || segmentScoped
           ? null
           : await appendComposedVideoNode(registry, projectId, {
             url: job.url,
@@ -4231,7 +4240,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // `anchorVersion: 7`，同一秒落盘的快照却是 `build/versions/v8.json`）。
         let anchor: ComposeToolResult['anchor']
         let anchorVersion: number | null = null
-        if (!probe && !spot) {
+        // CV-500 批 C1：段级渲染不写「当前最佳成片」锚点（PROGRESS 会被单镜顶掉，
+        // 下一会话读到的「当前最好的一版」就是那条 16s 的单镜）。
+        if (!probe && !spot && !segmentScoped) {
           try {
             const written = writeRenderAnchor({
               projectDir: registry.projectDir(projectId),
@@ -4255,7 +4266,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           }
         }
         let delivery: ReturnType<typeof writeDeliverable> | null = null
-        if (isDeliverableRender(job.quality, probe === true, spot)) {
+        // CV-500 批 C1：段产物不是成片 ⇒ 不进交付面（`isDeliverableRender` 的 scope 判据在这里收口）。
+        if (isDeliverableRender(job.quality, probe === true, spot, scope)) {
           try {
             const anchorState = readAnchorState(registry.projectDir(projectId))
             // REQ-041 F4：时长断言按「故事板优先、plan 自愈」判（唯一实现点）。
@@ -4311,6 +4323,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               durationMismatch: false,
               deltaSec: null,
               rejected: false,
+              blockers: [],
               finalIsStale: false,
               loudness: null,
               note: `权威交付前置读取失败（成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`,
@@ -5212,6 +5225,14 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             compactJson,
             trackCount: (manifest.tracks as unknown[]).length,
           })
+          // CV-500 批 C3：**标题起点也写段指针**。此前只有 specPath 分支调 bindSegmentsToCanvas，
+          // 于是非 spec 片的分镜卡 segmentRef 恒空 ⇒ 镜进不了托盘、「对着这张卡改一句」没有落点。
+          // 段 id 只认事实源（build/spec.json 的 sections 或渲后 manifest 的 meta.segments）；
+          // 都没有就什么都不写（不发明段，见 spec-sections.ts 头注）。
+          const sections = readProjectSections(registry.projectDir(projectId))
+          const bindingLines = sections === null
+            ? []
+            : await bindSegmentsToCanvas(registry, projectId, sections)
           return {
             text: [
               `已写入 ${written.path}（${written.trackCount} 轨 · ${written.bytes.toLocaleString('en-US')} 字节），已通过 validateManifest；`
@@ -5224,6 +5245,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
                 ? []
                 : [droppedTracksNote(written.droppedTracks, { exempt: overrideTrackIds(registry.projectDir(projectId)) })]),
               ...hints,
+              ...bindingLines,
               `下一步：直接 \`render_composition({ manifestPath: ${JSON.stringify(written.path)}, quality: "draft" })\` 出片 —— 不要先美化、不要先读源码。`,
               `改文案/加轨请改这个小文件；改末尾轨时长仍要同步 \`meta.durationInFrames\`（当前 ${String(total)}，必须始终 = 最大结束帧）。`,
             ].join('\n'),

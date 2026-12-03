@@ -25,6 +25,7 @@
 - `backgroundColor`?: string
 - `look`?: ManifestLook — 三期 W2-4：**全片调色**（对比 / 饱和 / 亮度 / 色温 / 暗角 / 颗粒）。
 - `quality`?: RenderQuality — 三期 W5-3：渲染质量档（也可由工具参数覆盖）。缺省 `standard`。
+- `scope`?: 'film' | 'segment' — CV-500 批 C（2026-12-03）：**这份 manifest 是整片还是一段**。缺省 `film`（旧行为零变化）。
 - `generatedBy`?: string
 - `templateId`?: string — 1（CV-463）：产出这份 manifest 的模板 id（`family/id`）。手写 / 自由编排没有这一项。
 - `family`?: string — 1（CV-463，P-7）：模板家族（`science` / `product` / `report`）。**G2 段组合的判据** ——

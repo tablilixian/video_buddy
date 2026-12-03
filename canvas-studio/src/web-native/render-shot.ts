@@ -29,7 +29,7 @@ import { throwError } from '../error-system.js'
 import { probeMediaDuration } from '../ffmpeg-run.js'
 import { frameCountOf, frameToMs, judgeSeekAck } from './render-seek.js'
 import { degradeTo1x, judgeGeometry, planWindowForTier, settleGeometry, type GeometryProbe, type GeometryVerdict, type WindowPlan } from './render-host.js'
-import { frameBytesOf, startEncode, writeCoverFrame, type EncodeSession } from './encode.js'
+import { frameBytesOf, outputSizeOf, startEncode, writeCoverFrame, type EncodeSession } from './encode.js'
 import { DEFAULT_CANVAS, preflightFile, type PreflightResult } from './preflight.js'
 import { loadHtmlDocument } from './document.js'
 import { shotPaths } from './workspace.js'
@@ -266,6 +266,10 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     const outW = windowPlan.expectedWidth
     const outH = windowPlan.expectedHeight
     const expectedBytes = frameBytesOf(outW, outH)
+    // CV-500 批 D2：C 档在 Retina 上截到的是「画幅 × DPR」，产物必须是画幅 ——
+    // 交给编码器 `scale` 回去（唯一换算点 `outputSizeOf`，别在调用方各乘一次）。
+    const finalSize = outputSizeOf(planInfo.tier, canvas)
+    const scaleTo = finalSize.width === outW && finalSize.height === outH ? undefined : finalSize
     encode = (deps.startEncode ?? startEncode)({
       ffmpegPath: deps.ffmpegPath,
       outputPath: request.outputPath,
@@ -273,6 +277,7 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       height: outH,
       fps: request.fps,
       quality: planInfo.encodeQuality,
+      ...(scaleTo === undefined ? {} : { scaleTo }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     })
     const bridge = createProgressBridge({

@@ -39,6 +39,18 @@ export function renderedManifestPath(projectDir: string): string {
 }
 
 /**
+ * CV-500 批 C：**段级**渲染的 manifest 快照路径（`build/manifest-segment-<id>.json`）。
+ *
+ * 段渲染不许碰 `build/manifest.json` —— 那份文件是整片事实源，也是下一次渲染的输入；
+ * 一段顶掉整份，后续所有派生（段清单、段媒体、时长断言）都按单镜帧窗算。
+ * 文件名里的 id 只作区分用：非法字符一律换成 `-`，避免模型给的 id 带 `/` 或空格。
+ */
+export function renderedSegmentManifestPath(projectDir: string, manifestId: string): string {
+  const safe = manifestId.replace(/[^A-Za-z0-9_-]/gu, '-').slice(0, 40)
+  return join(projectDir, 'build', `manifest-segment-${safe === '' ? 'seg' : safe}.json`)
+}
+
+/**
  * 把**实际渲出去的那份** manifest 落盘。返回 `note` 表示没写成（原因），调用方
  * 把它并进回执，不要抛。`droppedNote` 是 P2-1（2026-11-27 审查）的丢轨点名：
  * 渲后快照整份覆盖 `build/manifest.json`，此前**不跑** `diffOverwrittenTracks` ——
@@ -49,8 +61,15 @@ export function renderedManifestPath(projectDir: string): string {
 export function writeRenderedManifest(input: {
   projectDir: string
   manifest: CompositionManifest
+  /**
+   * CV-500 批 C：`segment` = 这次渲的是一段，快照落 `build/manifest-segment-<id>.json`，
+   * **不动** `build/manifest.json`（整片事实源）。缺省 `film`。
+   */
+  scope?: 'film' | 'segment'
 }): { path: string; note?: string; droppedNote?: string } {
-  const path = renderedManifestPath(input.projectDir)
+  const path = input.scope === 'segment'
+    ? renderedSegmentManifestPath(input.projectDir, input.manifest.id)
+    : renderedManifestPath(input.projectDir)
   let previous: string | undefined
   try {
     previous = readFileSync(path, 'utf8')

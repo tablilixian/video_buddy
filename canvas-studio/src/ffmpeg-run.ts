@@ -223,6 +223,12 @@ export function runFfmpeg(
 export interface FfmpegStreamInfo {
   width?: number
   height?: number
+  /**
+   * CV-500 批 C（2026-12-03）：视频流帧率（`…, 30 fps, …` 或 `30000/1001`）。
+   * 混编的前提是「同 fps」，而旧解析只看分辨率 ⇒ 30fps 镜被拼进 25fps 成片时
+   * 静默重采样，宿主连「哪段不一致」都说不出来。
+   */
+  fps?: number
   hasAudio: boolean
 }
 
@@ -232,11 +238,33 @@ export function parseFfmpegStreams(stderr: string): FfmpegStreamInfo {
   const resolution = videoLine === undefined ? null : /(\d{2,5})x(\d{2,5})/u.exec(videoLine)
   const width = resolution === null ? undefined : Number(resolution[1])
   const height = resolution === null ? undefined : Number(resolution[2])
+  const fps = videoLine === undefined ? undefined : parseStreamFps(videoLine)
   const hasAudio = stderr.split('\n').some((line) => /Audio:/.test(line))
   const info: FfmpegStreamInfo = { hasAudio }
   if (width !== undefined) info.width = width
   if (height !== undefined) info.height = height
+  if (fps !== undefined) info.fps = fps
   return info
+}
+
+/**
+ * 从视频流行解析帧率。两种写法都要吃：
+ * `… 1920x1080, 30 fps, 30 tbr, …`（整数）与 `…, 30000/1001, …`（NTSC 分数）。
+ * 解析不出返回 undefined（调用方按「未知」处理，不猜）。
+ */
+export function parseStreamFps(videoLine: string): number | undefined {
+  const direct = /(\d+(?:\.\d+)?)\s*fps/u.exec(videoLine)
+  if (direct !== null) {
+    const value = Number(direct[1])
+    return Number.isFinite(value) && value > 0 ? value : undefined
+  }
+  const rational = /(\d{2,6})\/(\d{2,6})\s*tbr/u.exec(videoLine)
+  if (rational !== null) {
+    const den = Number(rational[2])
+    const value = den > 0 ? Number(rational[1]) / den : undefined
+    return value !== undefined && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : undefined
+  }
+  return undefined
 }
 
 /**

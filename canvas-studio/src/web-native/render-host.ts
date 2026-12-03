@@ -121,14 +121,21 @@ export function planWindowForTier(
 ): WindowPlan {
   const plan = planWindow(canvas, displayDpr)
   if (tier === 'A-4k') return plan
+  const captureScale = Math.max(1, displayDpr)
+  // CV-500 批 D2（2026-12-03）：**期望截图尺寸 = 画幅 × DPR**。
+  //
+  // 旧写法把期望值写成画幅本身，可 `capturePage()` 返的是**物理像素** —— Retina（DPR 2）
+  // 上窗口 1920 DIP 截出来就是 3840，几何判据必判 fail ⇒ draft 档在 Retina 上首次必失败
+  // （真机 draft 全军覆没的根因）。这里按真实几何期望，编码阶段再 `scale` 回画幅
+  //（`encode.ts` 的 `scaleTo`），产物仍是 1080p，只是用了 2× 超采样（画质更好）。
   return {
     tier: 'C-1080p',
     canvas: plan.canvas,
     windowWidth: canvas.width,
     windowHeight: canvas.height,
     zoomFactor: 1,
-    expectedWidth: canvas.width,
-    expectedHeight: canvas.height,
+    expectedWidth: canvas.width * captureScale,
+    expectedHeight: canvas.height * captureScale,
     displayDpr,
     supersized: false,
   }
@@ -185,6 +192,15 @@ export function judgeGeometry(probe: GeometryProbe, plan: WindowPlan): GeometryV
   const scale = probe.captureWidth / canvas.width
   if (plan.degraded === '1x') {
     return { kind: 'ok', detail: `已显式降级到 C 档 1x：${String(probe.captureWidth)}×${String(probe.captureHeight)}（degraded:'1x'）` }
+  }
+  if (plan.tier === 'C-1080p') {
+    // CV-500 批 D2：C 档的产物是**画幅**，截帧可能是 DPR 倍的超采样 —— 编码阶段缩回去。
+    return {
+      kind: 'ok',
+      detail: `C 档：窗口 ${String(plan.windowWidth)}×${String(plan.windowHeight)} DIP、zoom=1 ⇒ 截帧 `
+        + `${String(probe.captureWidth)}×${String(probe.captureHeight)}（DPR ${String(probe.dpr)}）`
+        + `，编码缩放回 ${String(canvas.width)}×${String(canvas.height)}`,
+    }
   }
   return {
     kind: 'ok',

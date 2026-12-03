@@ -34,6 +34,14 @@ export interface EncodeOptions {
   readonly width: number
   readonly height: number
   readonly fps: number
+  /**
+   * CV-500 批 D2：**编码时缩放到的目标尺寸**（缺省 = 输入尺寸，零缩放）。
+   *
+   * 为什么需要：`capturePage()` 返物理像素，C 档（draft）在 Retina 上截到的是
+   * 画幅 × DPR。产物必须是画幅（1080p），所以这一跳在编码器里做 —— 用 2× 截帧再缩，
+   * 等效超采样，画质只会更好，码率/时长不受影响。
+   */
+  readonly scaleTo?: { readonly width: number; readonly height: number }
   /** 画质：`high` = crf 18（默认），`standard` = crf 23。分辨率靠画幅，不靠码率。 */
   readonly quality?: 'high' | 'standard'
   readonly timeoutMs?: number
@@ -63,8 +71,11 @@ export function frameBytesOf(width: number, height: number): number {
 }
 
 /** ffmpeg 参数（纯函数，便于断言「没有偷偷换成 PNG / 没有重采样」）。 */
-export function encodeArgs(options: Pick<EncodeOptions, 'outputPath' | 'width' | 'height' | 'fps' | 'quality'>): string[] {
+export function encodeArgs(options: Pick<EncodeOptions, 'outputPath' | 'width' | 'height' | 'fps' | 'quality' | 'scaleTo'>): string[] {
   const crf = options.quality === 'standard' ? '23' : '18'
+  const scale = options.scaleTo === undefined
+    ? []
+    : ['-vf', `scale=${String(options.scaleTo.width)}:${String(options.scaleTo.height)}:flags=lanczos`]
   return [
     '-y',
     '-hide_banner',
@@ -77,6 +88,7 @@ export function encodeArgs(options: Pick<EncodeOptions, 'outputPath' | 'width' |
     '-i', 'pipe:0',
     // 页面禁自带音轨（WN-09），成片音轨由 mux 阶段给。
     '-an',
+    ...scale,
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', crf,
@@ -118,8 +130,9 @@ export function startEncode(options: EncodeOptions): EncodeSession {
         path: options.outputPath,
         frames,
         durationSeconds: frames / options.fps,
-        width: options.width,
-        height: options.height,
+        // CV-500 批 D2：上报**产物**尺寸（缩放过的是 scaleTo），调用方据此判「1080p 出片」。
+        width: options.scaleTo?.width ?? options.width,
+        height: options.scaleTo?.height ?? options.height,
         bytes: size,
       }
     },

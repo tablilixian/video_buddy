@@ -28,6 +28,9 @@ import { deriveNodePlacement } from './canvas-placement.js'
  *  与 project-store / generate / video-frames 同源。 */
 const COMPOSED_FALLBACK_SIZE = { ...DEFAULT_NODE_SIZE }
 import { resolveFfmpegPath, runFfmpeg, parseFfmpegStreams, parseFfmpegDuration, FFMPEG_TIMEOUT_MS } from './ffmpeg-run.js'
+// CV-500 批 C2：混编硬边界判据（同 fps / 同画幅）+ 项目目标画幅换算表。
+import { judgeComposeMedia } from './compose-media-guard.js'
+import { OUTPUT_ASPECT_SIZES } from './host-tools-spec.js'
 import { audioCompositionFrom } from './remotion/manifest.js'
 import { throwError } from './error-system.js'
 import { resolveAssetPathIn } from './asset-path.js'
@@ -61,8 +64,14 @@ export { resolveAudioMixRole, type AudioMixRole } from './compose-selection.js'
 
 /** 合成整体超时上限（毫秒）：本地拼接几十秒视频应远小于此，超时报中文错误。 */
 const COMPOSE_TIMEOUT_MS = 240_000
-/** 统一转码目标帧率。 */
-const TARGET_FPS = 25
+/**
+ * 内部兜底帧率（仅当各段都探不到 fps 时用）。
+ *
+ * CV-500 批 C2（2026-12-03）：此前这里是 `TARGET_FPS = 25` 且被当成**缺省目标**——
+ * 30fps 的镜进拼装被静默重采样成 25，回执里看不出任何痕迹。现在缺省取「各段一致的
+ * 真值」，25 只在探不到时兜底，且回执必报「源 → 目标」。
+ */
+const FALLBACK_FPS = 25
 /**
  * v1 中性默认调色（统一 eq 滤镜，治各镜色调漂移）：轻微提对比 + 饱和归一，
  * 所有片段应用同一滤镜链，把逐镜生成的色调差异拉到同一基线。传 false 关闭，
@@ -84,6 +93,8 @@ export interface ComposeResult {
    * CV-143：成片音轨构成。让验收一眼看出环境声有没有被丢掉、BGM 有没有混进去。
    */
   audioComposition: StudioAudioComposition
+  /** CV-500 批 C2：成片帧率（与交付卡 `spec.fps` 同源，别再让调用方回探）。 */
+  fps?: number
   /**
    * CV-138 / CV-141：需要让用户与 agent 知道的降级说明（探测失败回退、
    * 多镜无 BGM 导致成片无声等）。空数组不写入结果。
@@ -137,6 +148,11 @@ export interface ComposeClip {
   declaredDuration?: number
   /** S2a（2026-10-28）：探测到的片段真实时长（秒）。探测失败记 0（不伪造）。 */
   realDurationSec?: number
+  /** CV-500 批 C2：探测到的分辨率（判混编画幅统一目标）。 */
+  mediaWidth?: number
+  mediaHeight?: number
+  /** CV-500 批 C2：探测到的帧率（判 §2.3 硬边界；缺省 = 没探到）。 */
+  mediaFps?: number
 }
 
 /**
@@ -451,7 +467,6 @@ export async function composeStudioVideo(
   const keepNativeAudio = true
 
   const ffmpegPath = resolveFfmpegPath(options.ffmpegPath)
-  const fps = Math.max(1, options.fps ?? TARGET_FPS)
   // C5：统一调色预设解析 —— false 关闭，字符串覆盖，缺省用中性默认。
   const colorGrade = options.colorGrade === false
     ? undefined
@@ -466,20 +481,48 @@ export async function composeStudioVideo(
     // 1) 探针首个 clip 分辨率 + 每段音轨存在性。
     const firstProbe = await runFfmpeg(ffmpegPath, ['-i', resolvedClips[0]!.inputPath], FFMPEG_TIMEOUT_MS, composed)
     const firstStreams = parseFfmpegStreams(firstProbe.stderr)
-    const width = firstStreams.width
-    const height = firstStreams.height
-    if (width === undefined || height === undefined) {
+    if (firstStreams.width === undefined || firstStreams.height === undefined) {
       throwError('CS-USER-ERR', { message: '无法识别片段分辨率，请重新生成片段' })
     }
     const probeTasks = resolvedClips.map(async (clip) => {
       const probe = await runFfmpeg(ffmpegPath, ['-i', clip.inputPath], FFMPEG_TIMEOUT_MS, composed)
-      clip.hasAudio = parseFfmpegStreams(probe.stderr).hasAudio
+      const streams = parseFfmpegStreams(probe.stderr)
+      clip.hasAudio = streams.hasAudio
+      // CV-500 批 C2：分辨率与帧率真值一并留下 —— 混编的「同 fps / 同画幅」判据靠它们。
+      if (streams.width !== undefined) clip.mediaWidth = streams.width
+      if (streams.height !== undefined) clip.mediaHeight = streams.height
+      if (streams.fps !== undefined) clip.mediaFps = streams.fps
       // S2a：`Duration:` 就在同一次探测的 stderr 里——顺带解析拿段真实时长（零额外进程），
       // 供无音轨段补等长静音轨。探测失败记 0（不伪造，转码时退 `-shortest` 兜底）。
       clip.realDurationSec = parseFfmpegDuration(probe.stderr)
       return clip
     })
     await Promise.all(probeTasks)
+
+    // CV-500 批 C2：**混编硬边界判据**（§2.3：同 fps / 同画幅 / 硬切）。
+    // 目标画幅取项目意图卡（plan.aspectRatio），不取首段 —— 首段是 4K 时把整片
+    // 拉到 4K 只是表象正确：项目要的是 1080p 交付，混进来的每段都该往同一个画框里放。
+    const projectAspect = project.plan?.aspectRatio
+    const targetSize = projectAspect === undefined ? undefined : OUTPUT_ASPECT_SIZES[projectAspect]
+    const media = judgeComposeMedia(
+      resolvedClips.map((clip) => ({
+        id: clip.id,
+        ...(clip.mediaWidth === undefined ? {} : { width: clip.mediaWidth }),
+        ...(clip.mediaHeight === undefined ? {} : { height: clip.mediaHeight }),
+        ...(clip.mediaFps === undefined ? {} : { fps: clip.mediaFps }),
+      })),
+      {
+        ...(options.fps === undefined ? {} : { fps: options.fps }),
+        ...(targetSize === undefined ? {} : { target: targetSize }),
+        fallbackFps: FALLBACK_FPS,
+      },
+    )
+    if (!media.ok) {
+      throwError('CS-USER-ERR', { message: media.reason ?? '片段媒体规格不一致' })
+    }
+    const fps = Math.max(1, media.fps)
+    const width = media.width ?? firstStreams.width
+    const height = media.height ?? firstStreams.height
 
     // S2a：无原生音轨的段逐段回显（模型能自查、用户能看见）——「哪段缺声、补了多久」。
     // 补静音轨本身在 buildTranscodeArgs 内完成；这里只负责把事实说出口。
@@ -544,6 +587,11 @@ export async function composeStudioVideo(
     // amix 分支的语义必须维持「至少一段真有声」（与补静音前行为一致，不静默漂移）。
     const hasNativeAudio = hasConcatAudio && resolvedClips.some((clip) => clip.hasAudio)
     const warnings: string[] = useAssembly ? [] : [...paddedNotices]
+    // CV-500 批 C2：帧率与目标画幅的事实永远回显 —— 重采样可以是选择，但绝不能是静默。
+    warnings.push(media.note)
+    if (projectAspect !== undefined && width !== undefined && height !== undefined) {
+      warnings.push(`画幅：项目目标 ${projectAspect} ⇒ ${String(width)}×${String(height)}（各段按等比缩放 + 黑边补齐）`)
+    }
     if (filmDuration <= 0) {
       warnings.push('未能探测成片真实时长，本次按 -shortest 收尾（音画对齐可能不精确）。')
     }
@@ -776,6 +824,8 @@ export async function composeStudioVideo(
       url: `/canvas-studio/assets/${projectId}/${outputName}`,
       duration,
       audioComposition,
+      // CV-500 批 C2：成片帧率随回执出（交付卡与混编验收都要它，别再让调用方去猜）。
+      fps,
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(finalStreams.width !== undefined ? { width: finalStreams.width } : {}),
       ...(finalStreams.height !== undefined ? { height: finalStreams.height } : {}),

@@ -97,6 +97,19 @@ export interface ManifestMeta {
   look?: ManifestLook
   /** 三期 W5-3：渲染质量档（也可由工具参数覆盖）。缺省 `standard`。 */
   quality?: RenderQuality
+  /**
+   * CV-500 批 C（2026-12-03）：**这份 manifest 是整片还是一段**。缺省 `film`（旧行为零变化）。
+   *
+   * 为什么需要：真机 session-9fdc64e6 里模型把「第三镜的数据版面」渲成 standard 档，
+   * 宿主照旧执行交付副作用 —— 16s 单镜覆盖了 `deliver/final.mp4`、把整片的
+   * `build/manifest.json` 冲成单镜、还建了一个「成片」节点。**段级渲染必须自己声明段级**，
+   * 而不是靠宿主从时长/轨数去猜（猜错一次就是覆盖用户手里的成片）。
+   *
+   * `segment` 的语义（判据在 `host-tools.ts` 的 render_composition 与 `deliverable.ts`）：
+   * 产物留 assets/、manifest 落 `build/manifest-segment-<id>.json`、不写 deliver/、
+   * 不建画布成片节点、不写 PROGRESS 锚点、不进交付卡。
+   */
+  scope?: 'film' | 'segment'
   generatedBy?: string // 批 2-1.2：builder 产物标记；缺失 ⇒ render 侧观察期 warning（P-06 观测口）
   /** 1（CV-463）：产出这份 manifest 的模板 id（`family/id`）。手写 / 自由编排没有这一项。 */
   templateId?: string
@@ -1275,7 +1288,7 @@ function isFinitePositive(value: unknown): value is number {
 
 /** 顶层 / 各层已知键表（用于"契约外字段"告警的唯一事实源）。 */
 const KNOWN_MANIFEST_KEYS = new Set(['id', 'meta', 'tracks', 'audio', 'global'])
-const KNOWN_META_KEYS = new Set(['title', 'width', 'height', 'fps', 'durationInFrames', 'backgroundColor', 'look', 'quality', 'lint', 'generatedBy', 'templateId', 'family', 'segments'])
+const KNOWN_META_KEYS = new Set(['title', 'width', 'height', 'fps', 'durationInFrames', 'backgroundColor', 'look', 'quality', 'lint', 'generatedBy', 'templateId', 'family', 'segments', 'scope'])
 /** P-02 漂移检查数据面（见 KNOWN_TRACK_KEYS 注释）。 */
 export const KNOWN_BASE_TRACK_KEYS = new Set([
   'id', 'type', 'startFrame', 'durationInFrames', 'transform', 'animate', 'fadeFrames',
@@ -1901,6 +1914,10 @@ export function validateManifest(
   }
   if (meta.lint !== undefined && meta.lint !== 'off') {
     errors.push(`meta.lint 只允许 "off"（缺省开启体检）`)
+  }
+  // CV-500 批 C：段/片声明值域收口 —— 拼错一个字母就静默当成整片，代价是覆盖成片。
+  if (meta.scope !== undefined && meta.scope !== 'film' && meta.scope !== 'segment') {
+    errors.push(`meta.scope 只允许 "film" / "segment"（收到 ${String(meta.scope)}）`)
   }
 
   if (!Array.isArray(input.tracks)) {

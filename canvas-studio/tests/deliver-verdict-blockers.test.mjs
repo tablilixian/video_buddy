@@ -1,0 +1,94 @@
+/**
+ * CV-500 批 D1（2026-12-03）· **时长断言进 blockers**（交付闸不再 fail-open）。
+ *
+ * 真机 session-9fdc64e6 的 card.json 白纸黑字：`durationCheck.durationMismatch: true`、
+ * `deltaSec: -44`，而 `verdict.deliverable: true`、`deliver/final.mp4` 已被 16s 覆盖 ——
+ * 判据只进 warnings 就等于没有判据。这组钉三件事：
+ *   ① 时长失配 ⇒ `deliverable:false` + final.mp4 **不写**（片子仍在 assets/）；
+ *   ② 回执用 ❌ 且说清「未覆盖」，并给出两条可执行的再交付路径；
+ *   ③ **未决项为空仍是软提醒**（不进 blockers）—— 原因见下方注释，这是本批唯一的
+ *      刻意偏离方案文档处。
+ *
+ * 反向变异靶：把 `if (durationMismatch)` 那段 blocker 删掉 ⇒ ①② 红。
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+
+const LIB = join(dirname(fileURLToPath(import.meta.url)), '../lib')
+const { deliveryReceiptLines, writeDeliverable } = await import(join(LIB, 'deliverable.js'))
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'd1-blockers-'))
+  writeFileSync(join(dir, 'source.mp4'), 'fake-mp4-bytes', 'utf8')
+  return dir
+}
+
+const baseInput = (dir, overrides = {}) => ({
+  projectDir: dir,
+  sourceFile: join(dir, 'source.mp4'),
+  url: '/canvas-studio/assets/p/x.mp4',
+  assetFile: 'x.mp4',
+  nodeId: 'node-1',
+  durationSec: 60.0,
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  quality: 'standard',
+  manifestHash: createHash('sha256').update('{}').digest('hex').slice(0, 16),
+  anchorVersion: 3,
+  targetDurationSec: 60,
+  openIssues: '音色未锁',
+  now: 1796000000000,
+  ...overrides,
+})
+
+test('D1 ①：16s 单镜 vs 60s 目标 ⇒ 拒收，final.mp4 不写（上一版不被换掉）', () => {
+  const dir = fixture()
+  const result = writeDeliverable(baseInput(dir, { durationSec: 16.02 }))
+  assert.equal(result.durationMismatch, true)
+  assert.equal(result.rejected, true)
+  assert.equal(existsSync(join(dir, 'deliver', 'final.mp4')), false, '差 44s 的东西不许覆盖成片')
+  const card = JSON.parse(readFileSync(result.cardPath, 'utf8'))
+  assert.equal(card.verdict.deliverable, false)
+  assert.ok(card.verdict.blockers.some((line) => line.includes('时长')), '拒绝理由必须落盘')
+  assert.equal(card.durationCheck.deltaSec, -44)
+})
+
+test('D1 ②：回执用 ❌ 且给两条再交付路径（补段 / 改目标时长）', () => {
+  const dir = fixture()
+  const lines = deliveryReceiptLines(writeDeliverable(baseInput(dir, { durationSec: 16.02 })))
+  assert.ok(lines.some((line) => line.startsWith('❌ 权威交付被拒')), `首行必须是拒收：${lines.join(' / ')}`)
+  const durationLine = lines.find((line) => line.includes('时长断言'))
+  assert.ok(durationLine !== undefined && durationLine.startsWith('❌'), `时长行必须是 ❌：${String(durationLine)}`)
+  assert.match(String(durationLine), /未覆盖/u)
+  assert.ok(lines.some((line) => line.includes('补进')), '要给出「补段」路径')
+})
+
+test('D1 ②b：容忍带内（60.5 vs 60）照常交付 —— 闸不能把正常片子挡在门外', () => {
+  const dir = fixture()
+  const result = writeDeliverable(baseInput(dir, { durationSec: 60.5 }))
+  assert.equal(result.durationMismatch, false)
+  assert.equal(result.rejected, false)
+  assert.equal(existsSync(join(dir, 'deliver', 'final.mp4')), true)
+})
+
+test('D1 ③：未决项为空**不**进 blockers（软提醒 + 卡上 flag 保留）', () => {
+  // 偏离方案文档的理由：`openIssues` 来自 PROGRESS 的「已知未决」，占位符
+  // 「- （无记录）」在 render-anchor 被归一成 null ⇒ 每个干净项目首次交付都会被拒。
+  // 而且它判的是「文档写没写」，与片子对不对无关 —— 拿它挡住 final.mp4 是罚错了对象
+  // （D4 的「已渲好的片子不陪葬」）。倒逼点应在 PROGRESS 写作侧，不在交付闸。
+  const dir = fixture()
+  const result = writeDeliverable(baseInput(dir, { openIssues: null }))
+  assert.equal(result.deliveredWithGaps, true)
+  assert.equal(result.rejected, false, '不能因为没写未决项就不给出片')
+  assert.equal(existsSync(join(dir, 'deliver', 'final.mp4')), true)
+  const card = JSON.parse(readFileSync(result.cardPath, 'utf8'))
+  assert.equal(card.pending.deliveredWithGaps, true, '卡上必须留痕')
+  assert.equal(card.verdict.deliverable, true)
+  assert.ok(deliveryReceiptLines(result).some((line) => line.includes('未决项为空')), '回执仍要提醒')
+})

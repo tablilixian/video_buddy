@@ -26,7 +26,7 @@ import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryUpdateReq
 import { createAssetCaptureDefinition } from '../asset-capture.js'
 // CV-500/T-27：web_preview_open 的结果只开弹层，不落卡、不触发画布重载。
 import { createWebPreviewCaptureDefinition } from '../web-preview-capture.js'
-import { openWebPreview } from './web-preview-store.js'
+import { openWebPreview } from '../web-preview-store.js'
 import { isRenderSettledTool } from '../render-settled-tools.js'
 import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。

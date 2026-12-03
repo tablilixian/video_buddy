@@ -18,10 +18,11 @@
 import { isIP } from 'node:net'
 import { BlockList } from 'node:net'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { extname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir, WEB_NATIVE_ID_PATTERN } from './paths.js'
+import { applyBindings } from './bindings.js'
 import { injectSeekRuntime } from './inject-runtime.js'
 import { shellCsp, shotCsp } from './csp.js'
 import { shellPageHtml } from './shell-page.js'
@@ -239,7 +240,21 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
       // seek runtime 在**下发时**注入（文件保持原样，见 `inject-runtime.ts`）：
       // 渲染窗口与预览弹层吃同一份下发结果 ⇒「预览第 N 帧 = 成片第 N 帧」天然成立。
       if (type.startsWith('text/html')) {
-        data = Buffer.from(injectSeekRuntime(data.toString('utf8'), parsed.target.shotId), 'utf8')
+        // CV-500 P0-2：`data-bind` 绑定也在下发时注入。写盘走原始 HTML（改数据不重写
+        // HTML），但 workspace 的 `applyBindings` 只用来生成回执摘要 —— 此前渲染链路上
+        // 没有任何一处真注入，data.json 是死数据、`___` 占位符直接进画面。顺序固定：
+        // **先换文本、后插 seek runtime**，渲染窗口与预览弹层吃同一次下发。
+        // data.json 缺失 / 解析失败 / 注入抛错（token 缺失等，CS-WEB-003）一律按原样
+        // 下发 —— 闸在写入侧的预检（预检不过的镜不会被渲染），下发层不陪葬；
+        // 占位符可见反而便于排查「数据为什么没进去」。
+        let html = data.toString('utf8')
+        try {
+          const dataJson = JSON.parse(await readFile(join(base, 'data.json'), 'utf8')) as Record<string, unknown>
+          html = applyBindings(html, dataJson).html
+        } catch {
+          // 原样下发（含 seek runtime 照插）。
+        }
+        data = Buffer.from(injectSeekRuntime(html, parsed.target.shotId), 'utf8')
       }
       if (res.destroyed) return
       res.setHeader('content-type', type)

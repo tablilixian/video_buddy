@@ -20,6 +20,8 @@ import { registerStudioRoutes } from '../lib/routes.js'
 
 const SANDBOX_HEADERS = { origin: 'null', 'sec-fetch-site': 'cross-site' }
 const HTML = '<!DOCTYPE html><html><body>shot</body></html>'
+// CV-500 P0-2：带 data-bind 占位符的样本页（`___` 是真机会话里进画面的那个占位符形态）。
+const BINDING_HTML = '<!DOCTYPE html><html><body><h1 data-bind="headline">___</h1><p>static</p></body></html>'
 const CSS = ':root{--wn-color-bg:#0b1220}'
 const FONT_BYTES = Buffer.from('wOF2fake-font-bytes')
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -39,6 +41,26 @@ async function startHarness() {
   await writeFile(join(shotDir, 'clip.mp4'), MP4_BYTES)
   await writeFile(join(shotDir, 'evil.xyz'), 'unknown-extension')
   await writeFile(join(shotDir, 'fonts', 'noto-sans-sc-400.woff2'), FONT_BYTES)
+  // CV-500 P0-2（下发时注入绑定）的四个样本镜：
+  //   s2 = data.json 与 token 齐全 ⇒ 注入生效；
+  //   s3 = data.json 坏 JSON ⇒ 原样下发（不 500）；
+  //   s4 = data.json 缺 token ⇒ applyBindings 抛错被兜住，占位符可见；
+  //   s5 = 根本没有 data.json ⇒ 原样下发。
+  const bindingShotDir = join(root, 'p1', 'web-native', 's2')
+  await mkdir(bindingShotDir, { recursive: true })
+  await writeFile(join(bindingShotDir, 'index.html'), BINDING_HTML)
+  await writeFile(join(bindingShotDir, 'data.json'), JSON.stringify({ headline: '128,000' }))
+  const badJsonDir = join(root, 'p1', 'web-native', 's3')
+  await mkdir(badJsonDir, { recursive: true })
+  await writeFile(join(badJsonDir, 'index.html'), BINDING_HTML)
+  await writeFile(join(badJsonDir, 'data.json'), 'not-json{')
+  const missingTokenDir = join(root, 'p1', 'web-native', 's4')
+  await mkdir(missingTokenDir, { recursive: true })
+  await writeFile(join(missingTokenDir, 'index.html'), BINDING_HTML)
+  await writeFile(join(missingTokenDir, 'data.json'), JSON.stringify({ unrelated: 1 }))
+  const noDataDir = join(root, 'p1', 'web-native', 's5')
+  await mkdir(noDataDir, { recursive: true })
+  await writeFile(join(noDataDir, 'index.html'), BINDING_HTML)
   // 软链逃逸样本：词法上在 shot 目录内，realpath 之后在外面。
   await writeFile(join(root, 'secret.html'), SECRET)
   await symlink(join(root, 'secret.html'), join(shotDir, 'escape.html'))
@@ -351,4 +373,41 @@ test('T-20 shell 路由：画幅缺失/非法 ⇒ 400；穿越与非法段 ⇒ 4
   assert.equal(badSeg.status, 403, '段名只认 [A-Za-z0-9_-]')
   const threeSegs = await call('/canvas-studio/web-native-shell/p1/s1/extra?w=1920&h=1080')
   assert.equal(threeSegs.status, 403, '段数必须是 2（多一段就是别的东西）')
+})
+
+// ── CV-500 P0-2：下发时注入 data-bind 绑定 ──
+// 为什么闸在下发而不是写盘：写盘走原始 HTML（改 data.json 不重写 HTML），workspace 的
+// applyBindings 只生成回执摘要 —— 真机 session-9fdc64e6 里渲出来的大字标题是 `___`，
+// 根因就是渲染链路上没有任何一处真注入。这里钉的是行为：HTML 经本路由下发后，
+// 占位符必须已被 data.json 的值替换，且 seek runtime 仍然在。
+test('P0-2 下发注入：data-bind 占位符被 data.json 值替换，seek runtime 仍注入且在其后', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s2/index.html')
+  assert.equal(r.status, 200)
+  const body = r.buffer.toString('utf8')
+  assert.ok(body.includes('>128,000</h1>'), `占位符必须被 data.json 的值替换，实得：${body}`)
+  assert.ok(!body.includes('___'), '占位符不许残留在下发结果里')
+  assert.match(body, /<script data-wn-seek="1">/u, '绑定注入不许挤掉 seek runtime')
+  // 顺序判据：先换文本、后插 runtime（渲染窗口与预览弹层吃同一份下发，顺序颠倒会把
+  // runtime 的 DOM 改动抹掉）。runtime 注入在 </body> 前，绑定替换在正文 ⇒ 值必先出现。
+  const valueAt = body.indexOf('128,000')
+  const seekAt = body.indexOf('<script data-wn-seek="1">')
+  assert.ok(valueAt > -1 && seekAt > valueAt, 'seek runtime 必须在绑定替换之后注入')
+})
+
+test('P0-2 兜底：坏 data.json / token 缺失 / 无 data.json ⇒ 原样下发，不 500、不丢 runtime', async () => {
+  const badJson = await call('/canvas-studio/web-native/p1/s3/index.html')
+  assert.equal(badJson.status, 200, '坏 JSON 不许让下发层陪葬')
+  const badBody = badJson.buffer.toString('utf8')
+  assert.ok(badBody.includes('___'), '兜底 = 原样下发（占位符可见便于排查），但 runtime 要在')
+  assert.match(badBody, /<script data-wn-seek="1">/u)
+
+  const missingToken = await call('/canvas-studio/web-native/p1/s4/index.html')
+  assert.equal(missingToken.status, 200, 'applyBindings 抛错（CS-WEB-003）也要兜住')
+  assert.match(missingToken.buffer.toString('utf8'), /<script data-wn-seek="1">/u)
+
+  const noData = await call('/canvas-studio/web-native/p1/s5/index.html')
+  assert.equal(noData.status, 200)
+  const noBody = noData.buffer.toString('utf8')
+  assert.ok(noBody.includes('___'))
+  assert.match(noBody, /<script data-wn-seek="1">/u)
 })

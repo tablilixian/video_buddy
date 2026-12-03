@@ -46,7 +46,12 @@ test('T-22 `segmentRef` 为空 ⇒ 拒绑并给修法（这是那条真机事故
   const verdict = judgeShotCardPointer(nodes, 'shot-03')
   assert.equal(verdict.ok, false)
   assert.match(verdict.issues.join('；'), /segmentRef.*为空/u)
-  assert.match(String(verdict.fixHint), /bindSegmentRefs|scaffold_from_spec/u)
+  // CV-500 P1-1：修法必须只写**工具表里真实存在**的名字，且立刻能解决的动作打头。
+  // 旧文案的 `scaffold_from_spec` / `bindSegmentRefs` 是不存在的工具 —— 模型照着修
+  // 只会撞墙后躺平（session-9fdc64e6 实测），别再把错文案钉成断言。
+  assert.match(String(verdict.fixHint), /attach_canvas_asset/u)
+  assert.match(String(verdict.fixHint), /scaffold_manifest|patch_spec_section/u)
+  assert.doesNotMatch(String(verdict.fixHint), /scaffold_from_spec|bindSegmentRefs/u)
 })
 
 test('T-22 只有 `sbRef` 缺失不阻断（只提示，老项目里这种卡真实存在）', () => {

@@ -110,6 +110,25 @@ export interface RendererRequestDetails {
 }
 
 /**
+ * Local page paths allowed to use the opaque-sandbox exception (CV-500 A1).
+ * Lives next to the gate so the spec can assert against the real list —
+ * `electron-shell-generation.ts` imports Electron and must stay un-importable
+ * from unit tests.
+ *
+ * Keep this list explicit: a generic "opaque origin is fine" rule would hand
+ * the renderer capability to every sandboxed iframe on a host page.
+ *
+ * `/canvas-studio/web-native-shell/` hosts the shell page that the preview
+ * modal embeds in a sandboxed iframe; without it the modal's iframe receives a
+ * plain-text 403 and paints black (render windows are unaffected — they load
+ * the shell page as mainFrame, which never reaches this gate).
+ */
+export const OPAQUE_SANDBOX_PATH_PREFIXES: readonly string[] = [
+  '/canvas-studio/web-native/',
+  '/canvas-studio/web-native-shell/',
+]
+
+/**
  * Narrow exception for host-assembled shell pages that embed user HTML in a
  * `sandbox="allow-scripts"` iframe (no `allow-same-origin`). Chromium reports
  * that frame's origin as the literal string `"null"`, so ordinary origin

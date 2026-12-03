@@ -24,6 +24,7 @@ import {
 } from './window-material.ts'
 import { setWindowsAcrylic } from './windows-acrylic.ts'
 import {
+  OPAQUE_SANDBOX_PATH_PREFIXES,
   requestComesFromOpaqueSandboxFrame,
   requestRidesRendererSession,
   type DesktopRendererAccessHeader,
@@ -72,13 +73,10 @@ function sessionOfWebContents(id: number): Electron.WebContents | undefined {
 }
 
 /**
- * Local page paths allowed to use the opaque-sandbox exception. Keep this list
- * explicit: a generic "opaque origin is fine" rule would hand the renderer
- * capability to every sandboxed iframe on a host page.
+ * Local page paths allowed to use the opaque-sandbox exception are owned by
+ * `desktop-browser-access.ts` (`OPAQUE_SANDBOX_PATH_PREFIXES`) so the unit spec
+ * can assert against the real list; this module only consumes it.
  */
-const OPAQUE_SANDBOX_PATH_PREFIXES: readonly string[] = [
-  '/canvas-studio/web-native/',
-]
 
 function requestComesFromRendererOrigin(
   details: Electron.OnBeforeSendHeadersListenerDetails,

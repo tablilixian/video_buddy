@@ -22,7 +22,7 @@ import {
   previewSeekRequest,
   PREVIEW_TARGET_ORIGIN,
 } from '../../web-native/preview-bridge.js'
-import { closeWebPreview, getWebPreviewSnapshot, subscribeWebPreview } from '../web-preview-store.js'
+import { closeWebPreview, getWebPreviewSnapshot, subscribeWebPreview } from '../../web-preview-store.js'
 import type { WebPreviewRequest } from '../../web-preview-capture.js'
 
 const SAMPLE_LIMIT = 100

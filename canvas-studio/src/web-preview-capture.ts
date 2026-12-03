@@ -75,6 +75,12 @@ export interface StudioPreviewEvent {
 
 interface PreviewState {
   readonly callId: string
+  /**
+   * 该 callId 的 tool/result 已触发过弹层（CV-500 P0-4 的去重标记）。
+   * 必须原地 mutate（与 asset-capture 同款）：框架在多次 update 之间持有的是
+   * **同一个 state 对象**，返回新对象不会回灌进下一轮 context.state。
+   */
+  handled: boolean
 }
 
 interface PreviewMatchResult {
@@ -102,7 +108,7 @@ interface WebPreviewDefinition {
 }
 
 /** 从 tool/call 记 callId；tool/result 用同一个 callId 配对，避免别的工具结果误开弹层。 */
-export function createWebPreviewCaptureDefinition(onOpen: (request: WebPreviewRequest) => void): WebPreviewDefinition {
+export function createWebPreviewCaptureDefinition(onOpen: (request: WebPreviewRequest, callId: string) => void): WebPreviewDefinition {
   return {
     kind: 'canvas-studio-web-preview',
     target: 'chat',
@@ -121,11 +127,14 @@ export function createWebPreviewCaptureDefinition(onOpen: (request: WebPreviewRe
     },
     start: (_context: unknown, match: PreviewMatch): PreviewState => {
       const data = match.event.data as { callId: unknown }
-      return { callId: String(data.callId) }
+      return { callId: String(data.callId), handled: false }
     },
     update: (context: { state: unknown }, match: PreviewMatch): PreviewState => {
       const state = context.state as PreviewState
       if (match.event.type !== 'tool/result') return state
+      // CV-500 P0-4：同一 callId 只允许触发一次弹层。事件重放 / 组件重挂载会把同一条
+      // tool/result 再喂进来，没有这道标记「关掉就重弹」修不干净（store 层还有第二道）。
+      if (state.handled) return state
       const data = match.event.data as {
         error?: unknown
         message?: { source?: { callId?: unknown }; content?: unknown }
@@ -133,7 +142,10 @@ export function createWebPreviewCaptureDefinition(onOpen: (request: WebPreviewRe
       if (data.error !== undefined) return state
       if (String(data.message?.source?.callId ?? '') !== state.callId) return state
       const request = parsePreviewResult(data.message?.content)
-      if (request !== null) onOpen(request)
+      if (request !== null) {
+        onOpen(request, state.callId)
+        state.handled = true
+      }
       return state
     },
     buildViewNode: () => null,

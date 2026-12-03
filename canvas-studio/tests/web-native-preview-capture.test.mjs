@@ -16,6 +16,9 @@ const {
 } = await import(join(LIB, 'web-preview-capture.js'))
 const { previewSeekRequest } = await import(join(LIB, 'web-native', 'preview-bridge.js'))
 const { SEEK_MESSAGE } = await import(join(LIB, 'web-native', 'render-seek.js'))
+const {
+  openWebPreview, closeWebPreview, getWebPreviewSnapshot, subscribeWebPreview, resetWebPreviewForTests,
+} = await import(join(LIB, 'web-preview-store.js'))
 
 const REQUEST = {
   url: 'http://127.0.0.1:43120/canvas-studio/web-native-shell/p1/s1?w=1920&h=1080',
@@ -77,4 +80,59 @@ test('T-27 接缝：解析出的帧号喂进同一 seek 协议，帧时钟不漂
   assert.equal(seek.frame, 30)
   assert.equal(seek.timeMs, 1000, '第 30 帧 @30fps = 1.000s')
   assert.equal(seek.warmup, false)
+})
+
+// ── CV-500 P0-4 · 关掉就重弹 ────────────────────────────────────────────────
+
+function previewFlow(callId) {
+  const definition = createWebPreviewCaptureDefinition(() => {})
+  const call = { type: 'tool/call', data: { callId, name: 'web_preview_open' } }
+  const state = definition.start({}, { event: call })
+  const result = { type: 'tool/result', data: { message: { source: { callId }, content: resultBlocks(previewResultTextOf(REQUEST, true)) } } }
+  return { definition, state, result }
+}
+
+test('P0-4 capture 层：同一 tool/result 重放两次 ⇒ onOpen 只触发一次', () => {
+  const opened = []
+  const definition = createWebPreviewCaptureDefinition((request) => { opened.push(request) })
+  const { state, result } = previewFlow('c1')
+  definition.update({ state }, { event: result })
+  definition.update({ state }, { event: result })
+  assert.equal(opened.length, 1, '事件重放不能重开弹层')
+})
+
+test('P0-4 store 层：弹层关掉后同 callId 重放 ⇒ 不再弹（死账挡住重挂载路径）', () => {
+  resetWebPreviewForTests()
+  // 订阅计数是真正的行为判据：store 死账挡的是 **emit**（UI 重渲染），
+  // capture 层重挂载后再触发 onOpen 是合法的 —— 挡不挡弹层由 store 决定。
+  let emits = 0
+  const unsubscribe = subscribeWebPreview(() => { emits += 1 })
+  const spy = createWebPreviewCaptureDefinition((request, callId) => { openWebPreview(request, callId) })
+  const callEvent = (callId) => ({ type: 'tool/call', data: { callId, name: 'web_preview_open' } })
+  const resultFor = (callId) => ({ type: 'tool/result', data: { message: { source: { callId }, content: resultBlocks(previewResultTextOf(REQUEST, true)) } } })
+
+  // 第一轮：capture → store，弹层出现（open emit 一次）。
+  const state1 = spy.start({}, { event: callEvent('c1') })
+  spy.update({ state: state1 }, { event: resultFor('c1') })
+  assert.notEqual(getWebPreviewSnapshot(), null)
+  const afterOpen = emits
+  assert.equal(afterOpen, 1, '首次打开必须 emit')
+
+  closeWebPreview()
+  assert.equal(getWebPreviewSnapshot(), null)
+  const afterClose = emits
+
+  // 第二轮：节点重挂载（state 全新、handled 丢失），同 callId 的结果再放一遍。
+  const state2 = spy.start({}, { event: callEvent('c1') })
+  spy.update({ state: state2 }, { event: resultFor('c1') })
+  assert.equal(getWebPreviewSnapshot(), null, '关掉后事件重放不得自弹')
+  assert.equal(emits, afterClose, '重放不得触发 emit（store 死账按 callId 挡住）')
+
+  // 但模型真的再调一次 web_preview_open（新 callId）⇒ 照常弹，去重不许杀合法重开。
+  const state3 = spy.start({}, { event: callEvent('c2') })
+  spy.update({ state: state3 }, { event: resultFor('c2') })
+  assert.notEqual(getWebPreviewSnapshot(), null)
+  assert.equal(emits, afterClose + 1, '新 callId 必须照常 emit')
+
+  unsubscribe()
 })

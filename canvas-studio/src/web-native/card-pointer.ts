@@ -109,8 +109,12 @@ export function judgeShotCardPointer(
     shotNo,
     cardId: card.id,
     issues,
+    // CV-500 P1-1：这里必须只写**真实存在的工具名**。旧文案指向 `scaffold_from_spec` /
+    // `bindSegmentRefs` —— 工具表里根本没有这两个名字，模型照着修只会撞墙后躺平；
+    // 而立刻能解决的动作（attach_canvas_asset 手动登记）从没出现在回执里。
     fixHint: !blocking
       ? undefined
-      : '重新 `scaffold_from_spec` / `bindSegmentRefs` 让分镜卡与 spec 对位后再绑托盘（指针过期时不要猜一个段）',
+      : '立刻可用的修法：`attach_canvas_asset({ path: \'<镜 mp4 路径>\', shotRefs: [' + String(shotNo) + '] })` 手动登记这一镜（不依赖段指针）；'
+        + '或补段指针后再绑托盘：`scaffold_manifest` 建 spec（每镜一段）后用 `patch_spec_section` 对齐。不要猜一个段',
   }
 }

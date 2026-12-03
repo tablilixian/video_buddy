@@ -4,6 +4,7 @@ import {
   decideDesktopBrowserAccess,
   DESKTOP_RENDERER_ACCESS_HEADER,
   desktopBrowserUrlHasRendererMarkers,
+  OPAQUE_SANDBOX_PATH_PREFIXES,
   requestComesFromOpaqueSandboxFrame,
   requestRidesRendererSession,
 } from '../src/desktop-browser-access.ts'
@@ -158,5 +159,43 @@ describe('Opaque sandbox exception for locally hosted shot pages', () => {
     expect(requestComesFromOpaqueSandboxFrame(
       { url: 'not a url', resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, PREFIXES,
     )).toBe(false)
+  })
+})
+
+// CV-500 A1：预览弹层的壳页前缀必须在**真实白名单**里 —— 生产消费方
+// `electron-shell-generation.ts` 传的就是这份常量，spec 若用本地拷贝，白名单漏了
+// shell 前缀（403 全黑的那个 bug）照样全绿。所以这里直接 import 真常量断言。
+describe('Real opaque-sandbox allowlist covers the preview shell page', () => {
+  const ORIGIN = 'http://127.0.0.1:56806'
+  const opaqueFrame = {
+    origin: 'null',
+    top: { origin: ORIGIN },
+  }
+  const shellUrl = `${ORIGIN}/canvas-studio/web-native-shell/project-1/cv500a?w=1920&h=1080`
+  const shellSubresourceUrl = `${ORIGIN}/canvas-studio/web-native/project-1/cv500a/index.html`
+
+  it('admits the shell page (with its size query) and shot pages from a sandbox iframe', () => {
+    for (const url of [shellUrl, shellSubresourceUrl]) {
+      expect(requestComesFromOpaqueSandboxFrame(
+        { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, OPAQUE_SANDBOX_PATH_PREFIXES,
+      )).toBe(true)
+    }
+  })
+
+  it('keeps the allowlist minimal: non-listed local paths and api routes stay denied', () => {
+    for (const url of [
+      `${ORIGIN}/api/events`,
+      `${ORIGIN}/canvas-studio/other/page`,
+      `${ORIGIN}/canvas-studio/web-native-shellx/project-1/cv500a`,
+      'https://example.test/canvas-studio/web-native-shell/project-1/cv500a',
+    ]) {
+      expect(requestComesFromOpaqueSandboxFrame(
+        { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, OPAQUE_SANDBOX_PATH_PREFIXES,
+      )).toBe(false)
+    }
+    expect(OPAQUE_SANDBOX_PATH_PREFIXES).toEqual([
+      '/canvas-studio/web-native/',
+      '/canvas-studio/web-native-shell/',
+    ])
   })
 })

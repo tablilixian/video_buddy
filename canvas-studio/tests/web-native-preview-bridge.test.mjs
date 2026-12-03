@@ -16,7 +16,7 @@ import '../lib/errors/catalog.js'
 const LIB = join(dirname(fileURLToPath(import.meta.url)), '../lib/web-native')
 
 const {
-  previewUrlOf, clampFrame, frameFromSlider, sliderFromFrame, nextFrame,
+  previewUrlOf, clampFrame, frameFromSlider, sliderFromFrame, nextFrame, isTargetFrameAck,
   playbackIntervalMs, previewSeekRequest, acceptPreviewInbound, PREVIEW_TARGET_ORIGIN, PREVIEW_SANDBOX,
   fitScaleOf, fitScaleOfBox, withPreviewTimeline, parsePreviewTimeline, PREVIEW_FALLBACK_FRAMES, PREVIEW_FALLBACK_FPS,
 } = await import(join(LIB, 'preview-bridge.js'))
@@ -139,6 +139,17 @@ test('T-27 帧时间线：帧数/帧率挂在 URL 上，往返一致；非法值
 // 只按宽度算适配比 ⇒ 9:16 在 1080 宽的弹层里 k=1，显示高 1920px，stage 是 flex 居中的
 // 滚动容器 ⇒ 顶部滚不到（经典溢出裁剪）。帧号、ack 全正常，所以看起来像「预览好了，
 // 就是标题没了」——这条判据必须钉在「高度也要塞得进」。
+// CV-500 覆盖缺口：React 侧 `WebPreviewModal.tsx` 的 ack 帧归属判定原本没有守卫
+// （tsx 在 node 里测不到），抽成 preview-bridge 的纯函数后必须能反向变异打红。
+test('p95 拖动样本：只认目标帧的 ack，播放节拍/首帧重发的 ack 不许清 pending', () => {
+  assert.equal(isTargetFrameAck(1000, 42, 42), true, '目标帧 ack 才算这次拖动完成')
+  assert.equal(isTargetFrameAck(1000, 42, 41), false, '上一帧（播放节拍）的 ack 不算')
+  assert.equal(isTargetFrameAck(1000, 42, 43), false, '下一帧的 ack 不算')
+  assert.equal(isTargetFrameAck(1000, 42, null), false, 'ack 没带帧号 ⇒ 保守不清 pending')
+  assert.equal(isTargetFrameAck(1000, null, 42), false, '没有待定拖动帧 ⇒ 不算')
+  assert.equal(isTargetFrameAck(null, 42, 42), false, '没有待计时起点 ⇒ 不算')
+})
+
 test('竖屏适配：宽高都要算，只按宽度会让标题顶出视野', () => {
   const portrait = { width: 1080, height: 1920 }
   // 弹层 1080 宽 / 800 高：一维算法给出 1，正是真机那个 bug。

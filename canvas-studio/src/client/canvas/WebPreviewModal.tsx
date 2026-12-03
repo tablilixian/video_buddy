@@ -18,6 +18,7 @@ import {
   clampFrame,
   fitScaleOfBox,
   frameFromSlider,
+  isTargetFrameAck,
   nextFrame,
   playbackIntervalMs,
   PREVIEW_FALLBACK_FPS,
@@ -122,7 +123,7 @@ function WebPreviewDialog(props: DialogProps) {
       const ackFrame = typeof (event.data as { frame?: unknown }).frame === 'number'
         ? (event.data as { frame: number }).frame
         : null
-      if (since !== null && pendingFrame.current !== null && ackFrame !== null && ackFrame !== pendingFrame.current) return
+      if (since !== null && !isTargetFrameAck(since, pendingFrame.current, ackFrame)) return
       pendingSince.current = null
       pendingFrame.current = null
       if (since === null) return

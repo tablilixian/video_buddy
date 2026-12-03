@@ -265,6 +265,12 @@ function shotMatchTier(node: StudioCanvasNode, token: string): number {
   if (bareToken !== '' && title.split(SHOT_TITLE_SEPARATOR).map((part) => part.trim()).includes(bareToken)) return 4
   const byNumber = /^分镜\s*(\d+)$/u.exec(bareToken)
   if (byNumber !== null && new RegExp(`^分镜 ${byNumber[1]}(?:\\s|·|$)`, 'u').test(title)) return 5
+  // CV-500 P1-1（2026-12-03 真机）：自动绑卡传的是 `pointer.shotNo` —— 一个**裸数字**
+  // （`3`），上面「分镜 N」的正则不认，于是 seq517 报「分镜卡「3」未找到」，七镜全没绑上。
+  // 裸数字与「分镜 N」是同一个镜号的两种写法，按同一档处理（tier 5）：既不必改三处
+  // 调用点，模型真机手写 `[1]` 也能成功。仍限定整串纯数字，不误命中 id / sbRef 数字。
+  const plainNumber = /^(\d+)$/u.exec(bareToken)
+  if (plainNumber !== null && new RegExp(`^分镜 ${plainNumber[1]}(?:\\s|·|$)`, 'u').test(title)) return 5
   const bareTitle = bareTitleOf(title)
   if (bareToken !== '' && bareTitle !== '' && bareToken !== bareTitle) {
     const shorter = bareToken.length <= bareTitle.length ? bareToken : bareTitle
@@ -339,7 +345,7 @@ export async function resolveShotRefMap(
           ? ''
           : `最接近的候选：${candidates.map((title) => `「${title}」`).join('、')} —— 照抄其中一条重试。`
       throwError('CS-USER-ERR', {
-        message: `分镜卡「${raw}」未找到：先核对写法（卡片标题如「分镜 1 · 特写」、镜号「分镜 1」、sbRef 里的镜号「S1-Sh1」，或节点 id）。${hint}若项目尚未落地（用户还没在覆盖层点「确认落地」），分镜卡还不存在 —— 请停止逐镜出图，等待用户落地后再试；不要换别的参数绕道重试。`,
+        message: `分镜卡「${raw}」未找到：先核对写法（卡片标题如「分镜 1 · 特写」、镜号「分镜 1」或裸数字「1」、sbRef 里的镜号「S1-Sh1」，或节点 id）。${hint}若项目尚未落地（用户还没在覆盖层点「确认落地」），分镜卡还不存在 —— 请停止逐镜出图，等待用户落地后再试；不要换别的参数绕道重试。`,
         detail: `shot card ref not found: ${raw}; cards=${String(cards.length)}`,
       })
     }

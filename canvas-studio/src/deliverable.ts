@@ -140,7 +140,15 @@ export interface DeliverableInput {
   assetFile: string
   /** 画布节点 id（成片节点；探针/spot 单没有，但那些也不会走到这里）。 */
   nodeId: string | null
-  /** 渲染路线标签（CV-500：`web-native`）。缺省不写 —— Remotion 与混编保持原样。 */
+  /**
+   * 渲染路线标签（CV-500：`web-native` / 缺省 `remotion`）。
+   *
+   * 为什么缺省也要写：真机 session-f5535cf0 走 `render_composition`（Remotion 混编）
+   * 出的成片，card.json **没有 route 字段** —— 用户拍板「两条产线共用 deliver/final.mp4，
+   * 靠 card.route.label 分辨」，缺字段就等于分辨不了。缺省 `remotion` 是唯一正解：
+   * 三条调用点（render_composition / compose_video / web_render_timeline）里前两条
+   * 从不传 routeLabel，靠它们自觉补传迟早再漏。
+   */
   routeLabel?: string
   durationSec: number
   width?: number
@@ -207,11 +215,12 @@ export interface DeliverableResult {
 export interface DeliveryCard {
   generatedAt: number
   /**
-   * CV-500 收尾：这支片是哪条渲染路线出的（`web-native` / 缺省 = Remotion 或混编）。
+   * CV-500 收尾：这支片是哪条渲染路线出的（`web-native` / `remotion`）。**恒在**。
    * 为什么要有：HTML 路线与 Remotion 路线共用同一个 `deliver/final.mp4`（用户 2026-12-03
    * 拍板「无条件写」），读卡的人必须能分清手里这支片是谁产的，否则排查问题要先翻日志。
+   * 缺省 `remotion` 由 writeDeliverable 填，不是可选项 —— P1-2 真机教训（混编片无 route）。
    */
-  route?: { label: string }
+  route: { label: string }
   spec: { fps: number; width?: number; height?: number; durationSec: number; quality: string }
   version: { anchorVersion: number | null; manifestHash: string }
   pending: { openIssues: string; deliveredWithGaps: boolean }
@@ -297,7 +306,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
     if (!rejected) copyFileSync(input.sourceFile, finalPath)
     const card: DeliveryCard = {
       generatedAt: input.now,
-      ...(input.routeLabel === undefined ? {} : { route: { label: input.routeLabel } }),
+      // CV-500 P1-2：route 无条件落卡；缺省 = Remotion/混编（web-native 显式覆盖为 'web-native'）。
+      route: { label: input.routeLabel ?? 'remotion' },
       spec: {
         fps: input.fps,
         durationSec: input.durationSec,

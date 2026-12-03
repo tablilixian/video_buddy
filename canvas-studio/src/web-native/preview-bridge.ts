@@ -109,6 +109,26 @@ export function acceptPreviewInbound(raw: unknown, shotId: string): PreviewInbou
   return null
 }
 
+/**
+ * p95 拖动样本的 ack 归属判定（CV-500 覆盖缺口补齐）。
+ *
+ * 拖动后只认**目标帧**的 ack：播放节拍 / 首帧重发回的 ack 不算这次拖动完成，
+ * 提前清 pending 会把播放延迟算成拖动延迟 ⇒ p95 被 10ms 假读数污染。
+ * 组件里原本直接写 `ackFrame !== pendingFrame.current`，无测试守卫；抽成纯函数
+ * 才能反向变异证明它真会红（WebPreviewModal 是 tsx，node 测不到）。
+ *
+ * `since === null` = 没有待计时拖动；`pendingFrame === null` / `ackFrame === null`
+ * = 帧号未知 —— 都按「不对位，不清 pending」保守处理。
+ */
+export function isTargetFrameAck(
+  since: number | null,
+  pendingFrame: number | null,
+  ackFrame: number | null,
+): boolean {
+  if (since === null || pendingFrame === null || ackFrame === null) return false
+  return ackFrame === pendingFrame
+}
+
 /** 发消息用的 targetOrigin：opaque origin 下只能是 `'*'`（能更严就是没有 this 限制）。 */
 export const PREVIEW_TARGET_ORIGIN = '*'
 

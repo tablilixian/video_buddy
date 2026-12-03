@@ -31,7 +31,7 @@ import { layoutTableToManifestSnippet, loadLayoutFile, normalizeLayoutTable, sav
 import { prepareRenderManifest } from './prepare-render-manifest.js'
 // 骨架优先出片（2026-11-05）：真成片落锚点（build/PROGRESS.md + 版本快照）。
 // 核心逻辑在 render-anchor.ts —— 这里只是接线，省掉本文件的行数棘轮压力。
-import { readAnchorState, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
+import { readDeliveryOpenIssues, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
 import { resolveAssetPathIn } from './asset-path.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
 // CV-500 批 C2：拼装成片的交付面（写卡 + 响度闸；实现外置，避免 host-tools 体积棘轮）。
@@ -3845,7 +3845,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           audioComposition: result.audioComposition,
           targetDurationSec: await resolveDeliveryTargetDuration(registry, projectId),
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
-          openIssues: readAnchorState(registry.projectDir(projectId)).openIssues ?? null,
+          // CV-500 P1-3：PROGRESS.md 优先（模型手写的真值），回落 anchor-state.json。
+          openIssues: readDeliveryOpenIssues(registry.projectDir(projectId)),
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         const totalShots = doc.nodes.filter((node) => node.kind === 'video' && node.toolName !== 'compose').length
@@ -4251,7 +4252,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-500 批 C1：段产物不是成片 ⇒ 不进交付面（`isDeliverableRender` 的 scope 判据在这里收口）。
         if (isDeliverableRender(job.quality, probe === true, spot, scope)) {
           try {
-            const anchorState = readAnchorState(registry.projectDir(projectId))
             // REQ-041 F4：时长断言按「故事板优先、plan 自愈」判（唯一实现点）。
             const target = await resolveDeliveryTargetDuration(registry, projectId)
             // S4：时长基准进交付卡（「片子超长」判据的历史锚点；缺省不传 = 老项目无基准）。
@@ -4281,7 +4281,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               ...(typeof baselineTarget === 'number' && baselineTarget > 0
                 ? { baselineTargetDurationSec: baselineTarget }
                 : {}),
-              openIssues: anchorState.openIssues ?? null,
+              // CV-500 P1-3：PROGRESS.md 优先 —— compose_video 路径不写锚点，只读 anchorState 恒 null。
+              openIssues: readDeliveryOpenIssues(registry.projectDir(projectId)),
               // A1：`expectsAudio` 取自这次渲染**声明**的音轨构成（'none' = 本来就无声片）。
               // 声明有轨而实测无轨是真矛盾（旁白/BGM 全丢），那是硬 blocker；判定全在
               // deliverable.ts 的 evaluateLoudnessGate（纯函数，可反向变异）。

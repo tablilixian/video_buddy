@@ -64,6 +64,18 @@ test('CV-376：shotRefs 认标题分段（「分镜 1」/「缓慢推进」）�
   assert.deepEqual(await resolveShotRefs(registry, 'p1', ['缓慢推进']), ['sb-1'], '运镜段同样可引用')
 })
 
+test('CV-500 P1-1：裸数字镜号（自动绑卡传的 [pointer.shotNo]）与「分镜 N」同档命中', async () => {
+  const registry = registryWith([
+    shotCard(),
+    shotCard({ id: 'sb-3', title: '分镜 3 · 地球公转', sbRef: '04:SC1/shots/S1-Sh3' }),
+    shotCard({ id: 'sb-30', title: '分镜 30 · 远景', sbRef: '04:SC1/shots/S1-Sh30' }),
+  ])
+  assert.deepEqual(await resolveShotRefs(registry, 'p1', [1]), ['sb-1'], '裸数字 1 = 分镜 1')
+  assert.deepEqual(await resolveShotRefs(registry, 'p1', [3]), ['sb-3'], '自动绑卡的数字 3 必须绑到第 3 镜')
+  assert.deepEqual(await resolveShotRefs(registry, 'p1', ['3']), ['sb-3'], '字符串裸数字同样认')
+  assert.deepEqual(await resolveShotRefs(registry, 'p1', [30]), ['sb-30'], '不多位截断，也不误命中分镜 3')
+})
+
 test('CV-376：shotRefs 仍认节点 id 与标题全等，并按 id 去重', async () => {
   const registry = registryWith([shotCard(), shotCard({ id: 'sb-2', title: '分镜 2 · 特写', sbRef: '04:SC1/shots/S1-Sh2' })])
   assert.deepEqual(await resolveShotRefs(registry, 'p1', ['sb-1']), ['sb-1'], '节点 id')

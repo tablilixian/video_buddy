@@ -234,7 +234,9 @@ export function stripProgressPlaceholder(body: string | undefined, placeholder: 
  */
 export function readProgressSections(markdown: string): { nextAction?: string; openIssues?: string } {
   const grab = (heading: string, placeholder?: string): string | undefined => {
-    const re = new RegExp(`^## ${heading}\\s*\\n([\\s\\S]*?)(?=\\n## |$)`, 'm')
+    // CV-500 P1-3：`$` 在 m 模式下匹配**每行**行尾 ⇒ 多行未决只取到第一行
+    // （真机三条未决只读回「qc_shot 被跳过」）。文末用 `(?![\s\S])` 表达，才是整段。
+    const re = new RegExp(`^## ${heading}\\s*\\n([\\s\\S]*?)(?=\\n## |(?![\\s\\S]))`, 'm')
     const hit = re.exec(markdown)
     return stripProgressPlaceholder(hit?.[1]?.trim(), placeholder)
   }
@@ -246,6 +248,28 @@ export function readProgressSections(markdown: string): { nextAction?: string; o
       ? {}
       : { openIssues: grab('已知未决', NO_OPEN_ISSUES_PLACEHOLDER) as string }),
   }
+}
+
+/**
+ * 交付卡的「已知未决」唯一读入口（CV-500 P1-3 · 2026-12-03 真机）。
+ *
+ * 真机 session-f5535cf0：PROGRESS.md 的「已知未决」明明写了三条（qc 跳过 / 响度手工
+ * 补偿 / ML-02 有意保留），交付卡却是 `openIssues:"（未填）"` + `deliveredWithGaps:true`。
+ * 根因：web-native 拼片**不写锚点**（那是 render_composition 的职责），模型手写在
+ * PROGRESS.md 的那段从没进 anchor-state.json；而交付只读 `readAnchorState().openIssues`
+ * ⇒ 恒 null。伪命题「卡自相矛盾」的根因在数据入口，不在卡的判据。
+ *
+ * 读序：**PROGRESS.md 优先**（模型手写的真值，宿主每次重写都保留这两段），
+ * 回落 anchor-state.json（老项目 / 没 PROGRESS 时的兜底）。占位符归一沿用
+ * `readProgressSections` 这个唯一判定点，不在这里做二次字符串判断。
+ */
+export function readDeliveryOpenIssues(projectDir: string): string | null {
+  const progressPath = join(projectDir, BUILD_DIR, PROGRESS_FILE)
+  if (existsSync(progressPath)) {
+    const kept = readProgressSections(readFileSync(progressPath, 'utf8')).openIssues
+    if (kept !== undefined) return kept
+  }
+  return readAnchorState(projectDir).openIssues ?? null
 }
 
 function clockText(at: number): string {

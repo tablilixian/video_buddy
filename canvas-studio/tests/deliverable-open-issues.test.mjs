@@ -130,3 +130,26 @@ test('S1 ①b：纯空白等价于未填（判据必须过 trim，只认 null �
     cleanup(dir)
   }
 })
+
+test('CV-500 P1-2：route 恒落卡 —— 缺省 remotion（混编/Remotion 不传 label 也要能辨路线）', () => {
+  const dir = fixtureDir()
+  try {
+    writeDeliverable(baseInput(dir, { openIssues: null }))
+    const card = JSON.parse(readFileSync(join(dir, 'deliver', 'card.json'), 'utf8'))
+    assert.deepEqual(card.route, { label: 'remotion' },
+      'render_composition / compose_video 都不传 routeLabel —— 共用出口必须自己补缺省，否则卡上无 route')
+  } finally {
+    cleanup(dir)
+  }
+})
+
+test('CV-500 P1-2：显式 routeLabel 覆盖缺省（web-native 拼片标记自己的路线）', () => {
+  const dir = fixtureDir()
+  try {
+    writeDeliverable(baseInput(dir, { openIssues: null, routeLabel: 'web-native' }))
+    const card = JSON.parse(readFileSync(join(dir, 'deliver', 'card.json'), 'utf8'))
+    assert.deepEqual(card.route, { label: 'web-native' })
+  } finally {
+    cleanup(dir)
+  }
+})

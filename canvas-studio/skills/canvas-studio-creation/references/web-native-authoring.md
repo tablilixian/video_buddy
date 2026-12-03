@@ -186,7 +186,12 @@ web_render_shot({ shotId: "shot-03", quality: "high" })       ← 定稿 2x 直�
 - 回执里 **error 挡渲染、warning 不挡**（例如 infinite 漏声明 `data-loop`）。别把 warning 当成「等会儿再说」——它每次都会出现在回执里。
 - 改稿 = 再调一次同一工具**覆盖写**（不要新增 `shotId`，那会多出一镜）。
 - `quality`：`draft`（1x 快速，看节奏）→ `standard`（2x crf23）→ `high`（2x crf18，交付）。“先粗后精”在 HTML 路线同样成立。
+- **每一档只渲一次**（CV-500 真机 session-f5535cf0：3 镜渲了 9 次）。改稿后先判断改的是**页面内容**还是**镜 id**：内容改了才重渲，且只渲当前需要的那一档；不要用新 id 重渲已渲过的镜（那是「多出一镜」不是「重渲」）。draft 看过没问题就直接 high，不要 draft→draft、high→high 来回重试。
 - 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑。
+
+## 7.5 渲前绑卡前置（CV-500 真机 session-f5535cf0）
+
+第一镜 `web_render_shot` **之前**先确认分镜卡有 `segmentRef`（`list_shots` 看卡）。没有就先 `scaffold_manifest` + `patch_spec_section` 补段指针，再渲 —— 否则 T-22 守卫会拒绑托盘，渲出来的片只在 `build/web-native/` 里，托盘看不到（真机前 7 镜全踩这个，人工补绑才进托盘）。`shotRefs` 写裸数字 `3` 或「分镜 3」都行（`resolveShotRefs` 两种都认）。
 
 ## 8 交稿自检（10 条，逐条过一遍再调工具）
 

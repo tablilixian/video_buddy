@@ -18,6 +18,7 @@ import {
   formatMilestoneClock,
   nextAnchorVersion,
   readAnchorState,
+  readDeliveryOpenIssues,
   readProgressSections,
   renderProgressMarkdown,
   segmentsOf,
@@ -191,6 +192,47 @@ test('S1 遗留污染：修复前写进 anchor-state 的占位符经 previous �
     assert.equal(state.nextAction, undefined)
     const progress = readFileSync(join(dir, 'build', 'PROGRESS.md'), 'utf8')
     assert.deepEqual(readProgressSections(progress), {}, 'PROGRESS 回读同样归一')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CV-500 P1-3：readDeliveryOpenIssues 优先读 PROGRESS.md 真值（拼片不写锚点的现场）', () => {
+  const dir = freshDir()
+  try {
+    mkdirSync(join(dir, 'build'), { recursive: true })
+    // anchor-state 里没有 openIssues（真机 session-f5535cf0 的形态），PROGRESS.md 里有三条未决。
+    writeFileSync(join(dir, 'build', 'anchor-state.json'), JSON.stringify({ versions: [] }), 'utf8')
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), [
+      '# 进度锚', '', '## 当前最佳成片', '- v4', '', '## 下一步唯一动作', '- 交付',
+      '', '## 已知未决', '- qc_shot 在 auto 被跳过', '- 响度手工补偿 3.2dB', '- ML-02 有意保留', '',
+    ].join('\n'), 'utf8')
+    const got = readDeliveryOpenIssues(dir)
+    assert.ok(got !== null)
+    assert.match(got, /qc_shot/u)
+    assert.match(got, /响度手工补偿/u)
+    assert.match(got, /ML-02/u)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CV-500 P1-3：PROGRESS 占位行 ⇒ 回落 anchor-state（老项目兜底，不假装有未决）', () => {
+  const dir = freshDir()
+  try {
+    mkdirSync(join(dir, 'build'), { recursive: true })
+    writeFileSync(join(dir, 'build', 'anchor-state.json'), JSON.stringify({ versions: [], openIssues: '- 老项目未决' }), 'utf8')
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), '## 已知未决\n- （无记录）\n', 'utf8')
+    assert.equal(readDeliveryOpenIssues(dir), '- 老项目未决')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CV-500 P1-3：PROGRESS 与 anchor 都没有 ⇒ null（交付卡走「（未填）」分支）', () => {
+  const dir = freshDir()
+  try {
+    assert.equal(readDeliveryOpenIssues(dir), null)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

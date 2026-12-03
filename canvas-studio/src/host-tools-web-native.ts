@@ -43,7 +43,7 @@ import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
 import { resolveDeliveryTargetDuration } from './delivery-target.js'
-import { readAnchorState } from './render-anchor.js'
+import { readDeliveryOpenIssues } from './render-anchor.js'
 import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
@@ -587,7 +587,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           hasAudio: hasAudioSource,
           targetDurationSec: await resolveDeliveryTargetDuration(deps.registry, projectId),
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
-          openIssues: readAnchorState(projectDir).openIssues ?? null,
+          // CV-500 P1-3：直接读 PROGRESS.md 的「已知未决」——拼片不写锚点，只读 anchor-state 恒 null。
+          openIssues: readDeliveryOpenIssues(projectDir),
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         lines.push('', '**交付**：', ...delivery.lines)

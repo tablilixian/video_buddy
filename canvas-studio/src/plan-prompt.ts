@@ -9,7 +9,9 @@
  *   首轮就能读到）；provider 内部对未命中 cwd 再做一次兜底自愈刷新（下一轮生效）。
  * - 预置在项目创建后即固定，会话期内不变，无需监听逐次更新。
  *
- * 注意：文本中不得出现 `{{variable}}`——renderPrompt 对未知引用会直接抛错。
+ * 注意：本小节与 `storyboard-discipline-prompt.ts` 同型，注册时带 `interpolate: false`。
+ * 预置文本目前由枚举/数字生成、不含花括号，但这是唯一防止「将来某天数据里出现
+ * `{{token}}` 就把整块 system prompt 打挂」的闸；删掉标志会复现真机报错。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ProjectRegistry } from './projects.js'
@@ -135,6 +137,8 @@ export function registerProjectPlanPrompt(ctx: Pick<Context, 'systemPrompt' | 'o
   const disposeSection = ctx.systemPrompt.section({
     name: PLAN_SECTION_NAME,
     order: PLAN_SECTION_ORDER,
+    // 同故事板纪律：字面文本，不做变量插值。
+    interpolate: false,
     text: (context) => {
       const cwd = agentCwdOf(context)
       if (cwd === undefined) return ''

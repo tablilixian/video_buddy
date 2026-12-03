@@ -9,9 +9,11 @@
  *
  * ### 两条关键不变量
  *
- * 1. **不得出现 `{{variable}}`** —— 两个模块的头注都写明了这条：
- *    `renderPrompt` 对**未知引用会直接抛错**。一旦有人往文案里写了一个花括号变量，
- *    表现是**每次 assemble 抛错**（整块 prompt 挂掉），而不是文案不好看。
+ * 1. **两个小节必须以 `interpolate: false` 注册** —— 落地故事板的 §08 是用户写的
+ *    数据。2026-12-03 真机有一条「不写 `{{token}}`」的警告被抄进约束，
+ *    `renderPrompt` 把 `{{token}}` 当未知变量 ⇒ **每次 assemble 抛错**（整块 prompt
+ *    挂掉），而不是文案不好看。修法不是清洗数据，而是把这两段声明为字面文本。
+ *    守卫③用真实 `renderPrompt` 复现这条报错，不再拿温顺 fixture 假装数据干净。
  * 2. **前缀顺序 = 导演 → 摄影 → 美术** —— `composeImagePrompt` 的注释把它定为契约
  *    （节奏 → 摄像机 → 风格）。顺序变了不会有测试红，但模型读到的提示词语义会变。
  *
@@ -19,9 +21,29 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { composeImagePrompt } from '../lib/prompt-injection.js'
-import { storyboardDisciplineText } from '../lib/storyboard-discipline-prompt.js'
+import {
+  storyboardDisciplineText,
+  registerStoryboardDisciplinePrompt,
+  STORYBOARD_DISCIPLINE_SECTION_NAME,
+} from '../lib/storyboard-discipline-prompt.js'
+import { registerProjectPlanPrompt, PLAN_SECTION_NAME } from '../lib/plan-prompt.js'
 import { emptyStoryboardSections } from '../lib/contracts/storyboard.js'
+
+/** 捕获注册函数交给 ctx 的 section 选项；registry 只在预热里用，空表即可。 */
+function captureRegisteredSection(register, registry) {
+  let captured
+  const ctx = {
+    systemPrompt: {
+      section: (options) => { captured = options; return () => {} },
+    },
+    on: () => () => {},
+  }
+  register(ctx, registry)
+  assert.ok(captured, '注册函数没有调用 ctx.systemPrompt.section')
+  return captured
+}
 
 /** 未落地 / 无故事板 / 三节皆空 —— 都必须不注入（空串）。 */
 const noInjectionCases = [
@@ -67,7 +89,9 @@ test('注入守卫②：已落地的 §00 / §02 / §08 内容必须都出现在
   assert.ok(!text.includes('undefined'), '注入文本里出现了 undefined（漏判空值）')
 })
 
-test('注入守卫③：注入文本不得含 `{{…}}` 变量（renderPrompt 对未知引用会抛错）', () => {
+test('注入守卫③：故事板 §08 含 `{{token}}` 时，字面小节经真实 renderPrompt 仍逐字输出（真机报错复现）', () => {
+  // 真机 2026-12-03 原文：web-native-authoring.md 的「不写 {{token}}」警告被抄进 §08。
+  const constraint = '所有数字与文案逐字 data-bind，不写 `{{token}}`、不硬编码可见正文'
   const text = storyboardDisciplineText({
     landed: {
       at: 1,
@@ -75,11 +99,38 @@ test('注入守卫③：注入文本不得含 `{{…}}` 变量（renderPrompt �
       sections: {
         ...emptyStoryboardSections(),
         '00_creative': { brief: '任意前提' },
-        '08_constraints': ['任意约束'],
+        '08_constraints': [constraint],
       },
     },
   })
-  assert.ok(!/\{\{/.test(text), '注入文本含 `{{` —— renderPrompt 会在 assemble 时抛错')
+  assert.ok(text.includes('{{token}}'), 'fixture 必须保留真机那条含花括号的约束')
+
+  const section = captureRegisteredSection(registerStoryboardDisciplinePrompt, { list: async () => [] })
+  assert.equal(section.name, STORYBOARD_DISCIPLINE_SECTION_NAME)
+  assert.equal(section.interpolate, false, '纪律小节必须以字面文本注册，否则数据里的花括号会被当变量')
+
+  // 用上游真实实现渲染：去掉 interpolate: false 时这里会抛 unknown prompt variable "{{token}}"。
+  const rendered = renderPrompt({
+    sections: [{ name: section.name, text, interpolate: section.interpolate }],
+    contexts: [],
+    tools: [],
+    variables: { provider: 'deepseek', model: 'test' },
+  })
+  assert.equal(rendered, text, 'renderPrompt 必须逐字保留落地数据里的 {{token}}')
+})
+
+test('注入守卫③b：项目预置小节同样以字面文本注册（孪生坑）', () => {
+  const section = captureRegisteredSection(registerProjectPlanPrompt, { list: async () => [] })
+  assert.equal(section.name, PLAN_SECTION_NAME)
+  assert.equal(section.interpolate, false, '预置小节必须与故事板纪律同型，禁变量插值')
+  const probe = '项目预置字面文本 {{token}}'
+  const rendered = renderPrompt({
+    sections: [{ name: section.name, text: probe, interpolate: section.interpolate }],
+    contexts: [],
+    tools: [],
+    variables: { provider: 'deepseek', model: 'test' },
+  })
+  assert.equal(rendered, probe, '字面文本里的 {{token}} 不得被解析')
 })
 
 test('注入守卫④：composeImagePrompt —— 前缀顺序为 节奏 → 摄像机 → 风格，以「，」连接', () => {

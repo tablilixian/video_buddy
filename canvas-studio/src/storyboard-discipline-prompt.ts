@@ -17,7 +17,10 @@
  * 实现照抄 `plan-prompt.ts`：小节 text 必须是**同步** provider，而读故事版是异步的，
  * 所以用模块级 per-cwd 缓存桥接；`agent/created` 预热 + provider 内兜底自愈刷新。
  *
- * 注意：文本中不得出现 `{{variable}}` —— renderPrompt 对未知引用会直接抛错。
+ * 注意：落地故事板的 §08 约束是用户/agent 写的数据，可能原样包含 `{{token}}`
+ * （真机 2026-12-03：`web-native-authoring.md` 的「不写 `{{token}}`」警告被抄进
+ * 约束，导致 assemble 抛 unknown prompt variable）。本小节注册时必须带
+ * `interpolate: false` —— 这段是字面纪律文本，不是模板；删掉这个标志就会复现该报错。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ProjectRegistry } from './projects.js'
@@ -120,6 +123,8 @@ export function registerStoryboardDisciplinePrompt(ctx: Pick<Context, 'systemPro
   const disposeSection = ctx.systemPrompt.section({
     name: STORYBOARD_DISCIPLINE_SECTION_NAME,
     order: STORYBOARD_DISCIPLINE_SECTION_ORDER,
+    // 字面纪律文本：故事板数据里出现 {{token}} 是合法内容，不是待插值变量。
+    interpolate: false,
     text: (context) => {
       const cwd = agentCwdOf(context)
       if (cwd === undefined) return ''

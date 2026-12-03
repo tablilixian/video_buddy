@@ -353,3 +353,27 @@ test('T-13 不回归：宿主 __wn.seek 仍能拿到镜页 ack（渲染路径没
   const raw = await pending
   assert.match(raw, /"frame":30/u, '宿主等的 ack 必须能在 ACKS 里被页内轮询拿到')
 })
+
+// ── 2026-12-03 复查：ack 只按「数量变多」resolve，会把上一帧的迟到回执当成本帧的 ──
+// 后果不是少一帧，而是**从那一刻起每一帧都错位一帧**（本帧 ack 留给下一帧消费），
+// `judgeSeekAck` 只会报「帧号不符」，排查时看不出根因。
+test('T-27 串帧防护：迟到的旧帧 ack 不许当本帧回执，必须等帧号对上', async () => {
+  const bridge = runShellBridge('shot-07')
+  const pending = bridge.api.seek(10, 333, false)
+  assert.equal(bridge.toShot.length, 1, 'seek 先下发')
+
+  // 上一帧（9）的 ack 迟到一步
+  bridge.emit({ type: 'wn:ack', shotId: 'shot-07', frame: 9, ok: true, animations: 1, driftMs: 0 }, bridge.shotWindow)
+  for (const tick of bridge.timers) tick()
+  let settled = false
+  void pending.then(() => { settled = true })
+  await new Promise((done) => setImmediate(done))
+  assert.equal(settled, false, '帧号不符的 ack 不能 resolve —— 否则整片从这里开始错位一帧')
+
+  // 本帧 ack 到达才放行
+  bridge.emit({ type: 'wn:ack', shotId: 'shot-07', frame: 10, ok: true, animations: 1, driftMs: 0 }, bridge.shotWindow)
+  for (const tick of bridge.timers) tick()
+  const raw = await pending
+  assert.match(raw, /"frame":10/u, '拿到的必须是本帧的回执')
+  assert.equal(bridge.api.acks(), '2', 'ack 计数仍要能报到（弹层 header 用它）')
+})

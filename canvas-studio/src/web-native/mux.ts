@@ -20,7 +20,7 @@
  */
 
 import { throwError } from '../error-system.js'
-import { probeLoudness, runFfmpeg, type LoudnessProbeResult } from '../ffmpeg-run.js'
+import { probeLoudness, parseFfmpegDuration, runFfmpeg, type LoudnessProbeResult } from '../ffmpeg-run.js'
 import { DELIVER_LUFS_TARGET } from '../deliverable.js'
 import { BGM_MIX_VOLUME, VOICE_VOLUME } from '../audio-compose.js'
 
@@ -38,6 +38,11 @@ export interface MuxSource {
 export interface MuxPlanInput extends MuxSource {
   readonly filmSeconds: number
   readonly bgmSeconds?: number | undefined
+  /**
+   * 旁白实测时长（秒）。**比成片长必须拒**：`amix duration=longest` + `-c:v copy` 会让
+   * 容器时长跟着音轨走，成片被拖长、画面末尾冻结在最后一帧 —— 而回执只说「混音成功」。
+   */
+  readonly narrationSeconds?: number | undefined
   readonly bgmVolume?: number | undefined
 }
 
@@ -70,6 +75,16 @@ export function planMux(input: MuxPlanInput): MuxPlan {
     warnings.push(
       `BGM 短于成片（${input.bgmSeconds.toFixed(1)}s < ${input.filmSeconds.toFixed(1)}s）：结尾会静音，`
       + '要么重生成更长的 BGM，要么接受尾巴留白',
+    )
+  }
+  // 旁白比成片长：不是「留白」而是「把片子拖长」。`-c:v copy` 不会截断音轨，
+  // mp4 时长取最长流 ⇒ 成片变长、画面停在最后一帧，而回执会写「混音成功」。
+  if (hasNarration && input.narrationSeconds !== undefined && input.narrationSeconds > 0
+    && input.narrationSeconds - input.filmSeconds > 0.5) {
+    issues.push(
+      `旁白 ${input.narrationSeconds.toFixed(1)}s 长于成片 ${input.filmSeconds.toFixed(1)}s：`
+      + '混音会把成片拖长（画面末帧冻结）且时长断言必挂 —— '
+      + '先裁旁白（cut_audio 按成片长度截断）或补足画面（web_render_timeline 增加镜/加时长）再混',
     )
   }
   const volume = input.bgmVolume ?? BGM_MIX_VOLUME
@@ -194,17 +209,35 @@ export interface MuxResult {
 }
 
 /**
+ * 探一段音源的真实时长（秒）。探不到返回 undefined —— 不判、不伪造。
+ *
+ * 只在给了旁白时调用一次：`-i` 的 `Duration:` 行就在 stderr 里，零额外解码。
+ */
+async function mediaSecondsOf(path: string | undefined, ffmpegPath: string): Promise<number | undefined> {
+  if (path === undefined || path === '') return undefined
+  try {
+    const run = await runFfmpeg(ffmpegPath, ['-hide_banner', '-i', path], 30_000)
+    const seconds = parseFfmpegDuration(run.stderr)
+    return seconds > 0 ? seconds : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * 真混音：`-c:v copy` 接音轨 → 复测响度 → 回执。
  *
  * 复测是硬要求：`loudnorm` 单遍在短片上会偏（实测 3s 素材偏差可达 1.5 LU），
  * 只报「已对齐」而不复测等于把误差藏起来。
- */
-export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> {
+ */export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> {
+  // 旁白时长要先探：比成片长的旁白会把成片拖长（见 planMux 的注释）。探不到就不判。
+  const narrationSeconds = await mediaSecondsOf(options.narrationPath, options.ffmpegPath)
   const plan = planMux({
     filmSeconds: options.filmSeconds,
     ...(options.narrationPath === undefined ? {} : { narrationPath: options.narrationPath }),
     ...(options.bgmPath === undefined ? {} : { bgmPath: options.bgmPath }),
     ...(options.bgmSeconds === undefined ? {} : { bgmSeconds: options.bgmSeconds }),
+    ...(narrationSeconds === undefined ? {} : { narrationSeconds }),
     ...(options.bgmVolume === undefined ? {} : { bgmVolume: options.bgmVolume }),
   })
   if (!plan.ok) throwError('CS-WEB-004', { detail: `混音入参不合法：${plan.issues.join('；')}` })

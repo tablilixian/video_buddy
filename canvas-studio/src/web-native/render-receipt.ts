@@ -149,6 +149,40 @@ export function receiptLines(receipt: RenderReceipt): string[] {
 /** 取消失效的最长释放时间（§15.3 T-20 判据：60s 内释放窗口）。 */
 export const CANCEL_RELEASE_BUDGET_MS = 60_000
 
+/** 一次渲染结果的「能不能当这一镜的成片用」三要素（`RenderShotOutcome` 天然满足）。 */
+export interface BindableFacts {
+  readonly ok: boolean
+  readonly cancelled: boolean
+  readonly receipt?: unknown
+}
+
+export interface BindableVerdict {
+  /** true ⇒ 允许绑分镜托盘 / 首帧封面 / 抽帧拼版图。 */
+  readonly bind: boolean
+  /** 不绑时的回执行（**没出片**时为空：预检/取消各有一条自有文案，不重复报）。 */
+  readonly note: string
+}
+
+/**
+ * 成片能不能绑进分镜卡（T-22 自动绑卡的前置判据）。
+ *
+ * ## 为什么 `ok:false` 不能绑
+ *
+ * `ok` 为 false 的两种情形是「管道中途丢帧」与「部分帧 seek 回执未过」—— 文件确实写出来了，
+ * 但画面可能个别帧错位。绑进托盘意味着它成为「这一镜的成片」，封面与拼版图也跟着落卡；
+ * 用户之后点开看到的就是这份不确定的片子。回执已经要求重跑，绑卡必须跟着一起停。
+ */
+export function judgeBindableRender(outcome: BindableFacts): BindableVerdict {
+  // 没出片（预检未过 / 取消 / 就绪或几何失败）：调用方已有对应文案，这里不抢话。
+  if (outcome.receipt === undefined || outcome.cancelled) return { bind: false, note: '' }
+  if (outcome.ok) return { bind: true, note: '' }
+  return {
+    bind: false,
+    note: '⚠ 成片不完整（帧数不足或 seek 回执未过）—— **未绑分镜托盘/封面**：'
+      + '盘上这份别当这一镜的成片，按上面的告警修好后重渲一次即会自动绑卡。',
+  }
+}
+
 export interface CancelFacts {
   /** 从发出取消到工具返回的墙钟毫秒。 */
   readonly elapsedMs: number

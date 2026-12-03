@@ -20,6 +20,8 @@ import {
   frameFromSlider,
   nextFrame,
   playbackIntervalMs,
+  PREVIEW_FALLBACK_FPS,
+  PREVIEW_FALLBACK_FRAMES,
   previewSeekRequest,
   PREVIEW_TARGET_ORIGIN,
 } from '../../web-native/preview-bridge.js'
@@ -41,9 +43,12 @@ interface DialogProps {
 function WebPreviewDialog(props: DialogProps) {
   const { request } = props
   const { url, shotId, width, height } = request
-  const [frame, setFrame] = useState(() => clampFrame(request.frame, 90))
-  const [totalFrames, setTotalFrames] = useState(90)
-  const [fps, setFps] = useState(30)
+  // 帧数/帧率来自回执 URL（`withPreviewTimeline`）。此前写死 90/30 的后果：超过 3s 的镜
+  // 滑块只能拖到第 90 帧，`atFrame: 200` 还会被钳成 89 —— 回执说的位置和画面不一致。
+  const declaredFrames = request.frames ?? PREVIEW_FALLBACK_FRAMES
+  const [frame, setFrame] = useState(() => clampFrame(request.frame, declaredFrames))
+  const [totalFrames, setTotalFrames] = useState(declaredFrames)
+  const [fps, setFps] = useState(request.fps ?? PREVIEW_FALLBACK_FPS)
   const [playing, setPlaying] = useState(false)
   const [oneToOne, setOneToOne] = useState(false)
   const [samples, setSamples] = useState<readonly number[]>([])

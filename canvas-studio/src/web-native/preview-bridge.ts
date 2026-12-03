@@ -135,3 +135,50 @@ export function fitScaleOf(availableWidth: number, canvasWidth: number): number 
 
 /** iframe 的 sandbox 取值：H2 红线 —— 只要 allow-scripts，**绝不**给 allow-same-origin。 */
 export const PREVIEW_SANDBOX = 'allow-scripts'
+
+/** 弹层在拿不到页面时长时的出厂帧数（与工具层缺省 3s@30fps 同一口径）。 */
+export const PREVIEW_FALLBACK_FRAMES = 90
+/** 弹层缺省帧率（与 `web_render_shot` 的 fps 缺省一致）。 */
+export const PREVIEW_FALLBACK_FPS = 30
+
+export interface PreviewTimeline {
+  readonly frames?: number
+  readonly fps?: number
+}
+
+/**
+ * 把「这一镜有多少帧、多少 fps」挂到 shell URL 上。
+ *
+ * ## 为什么必须从 URL 走
+ *
+ * 弹层只拿到工具回执里那几行文本（`web-preview-capture.ts` 的解析），它读不到页面、
+ * 也不该读（H2：opaque origin）。此前帧数/帧率在弹层里被写死成 `90 / 30`，后果是
+ * **任何超过 3 秒的镜，滑块只能拖到第 90 帧**，`atFrame: 200` 还会被钳成 89 ——
+ * 回执说「停在第 200 帧」，画面停在第 89 帧。
+ *
+ * 帧数 = `floor(镜时长 × fps)`，由工具层用页面声明算出来，不在这里猜。
+ */
+export function withPreviewTimeline(url: string, timeline: PreviewTimeline): string {
+  const params: string[] = []
+  if (timeline.frames !== undefined && Number.isInteger(timeline.frames) && timeline.frames > 0) {
+    params.push(`frames=${String(timeline.frames)}`)
+  }
+  if (timeline.fps !== undefined && Number.isFinite(timeline.fps) && timeline.fps > 0) {
+    params.push(`fps=${String(timeline.fps)}`)
+  }
+  if (params.length === 0) return url
+  return `${url}${url.includes('?') ? '&' : '?'}${params.join('&')}`
+}
+
+/** 从 shell URL 取回帧数/帧率（非法或缺省时字段不出现，调用方回退出厂值）。 */
+export function parsePreviewTimeline(url: string): PreviewTimeline {
+  const query = url.indexOf('?')
+  if (query === -1) return {}
+  const search = new URLSearchParams(url.slice(query + 1))
+  const framesRaw = Number(search.get('frames') ?? '')
+  const fpsRaw = Number(search.get('fps') ?? '')
+  return {
+    ...(Number.isInteger(framesRaw) && framesRaw > 0 ? { frames: framesRaw } : {}),
+    ...(Number.isFinite(fpsRaw) && fpsRaw > 0 ? { fps: fpsRaw } : {}),
+  }
+}

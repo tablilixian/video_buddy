@@ -19,18 +19,20 @@
  * 4. 把回执拼成人话（七字段来自 `receiptLines`，不在这里另写一份）。
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
 import { resolveFfmpegPath } from './ffmpeg-run.js'
 import { renderTextResult } from './tool-result-text.js'
 import { throwError } from './error-system.js'
-import { parseRenderQuality, receiptLines, type RenderQuality } from './web-native/render-receipt.js'
+import { parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality } from './web-native/render-receipt.js'
 import { renderShot } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
-import { readShot, shotPaths, writeShot } from './web-native/workspace.js'
-import { concatTimeline, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
+import { concatTimeline, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
+import { DEFAULT_CANVAS } from './web-native/preflight.js'
 import { recordMetricsEvent } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
@@ -75,6 +77,11 @@ export function countBeats(html: string): number {
   const values = new Set<string>()
   for (const match of html.matchAll(/data-beat\s*=\s*["']([^"']*)["']/gu)) values.add(match[1] ?? '')
   return values.size
+}
+
+/** 文件 mtime（毫秒）；读不到返回 undefined（判不出就不拿时间当判据）。 */
+function mtimeOf(path: string): number | undefined {
+  try { return statSync(path).mtimeMs } catch { return undefined }
 }
 
 /** 端口 → base URL（拿不到端口就是宿主还没起 HTTP 服务，渲不了）。 */
@@ -208,7 +215,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         const projectDir = deps.registry.projectDir(projectId)
         const quality = parseRenderQuality(a.quality)
-        const canvas = parseCanvas(a.width, a.height)
+        // 画幅三处必须同源：shell 的 `?w=&h=`、渲染计划的画幅、回执里写的画幅。
+        // 显式参数 > 页面 `data-canvas` 声明 > 出厂 1920×1080（`DEFAULT_CANVAS`）。
+        // 写死 1920×1080 会让竖屏镜在横屏 iframe 里渲染 —— 几何断言过得去，画面是裁的。
+        const explicitCanvas = parseCanvas(a.width, a.height)
+        const declaration = await readShotDeclaration({ projectDir, projectId, shotId })
+        const canvas = explicitCanvas ?? declaration.canvas ?? DEFAULT_CANVAS
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         const withCover = a.withCover !== false
         const withSnapshot = a.withSnapshot !== false
@@ -217,14 +229,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
         const outputPath = join(outDir, `${shotId}.mp4`)
         const coverPath = join(outDir, `${shotId}.png`)
-        const shellUrl = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas ?? { width: 1920, height: 1080 })
+        const shellUrl = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas)
 
         const outcome = await renderShot(
           {
             projectDir,
             projectId,
             shotId,
-            ...(canvas === undefined ? {} : { canvas }),
+            canvas,
             fps,
             ...(parseShotSeconds(a.shotSeconds, 'shotSeconds') === undefined
               ? {}
@@ -249,7 +261,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ts: Date.now(),
           kind: 'render',
           shotId,
-          ok: outcome.receipt !== undefined,
+          // 只有 `ok` 才算「产出成片」：丢帧/回执未过的片子不进一次通过率的分子，
+          // 否则收敛判据会把「渲坏了」统计成「渲成了」。
+          ok: outcome.ok,
           durationMs: outcome.receipt?.elapsedMs ?? 0,
           degraded: outcome.receipt?.degraded === true,
           cancelled: outcome.cancelled,
@@ -292,7 +306,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         // T-22：绑分镜托盘**前**先校验指针（真机教训 session-a9ab6265：指针为空的卡进不了托盘，
         // 模型于是伪造 group 节点冒充托盘，版本链从此两条）。指针不全 ⇒ 不绑，并说清怎么修。
-        if (outcome.receipt !== undefined) {
+        // 另外：成片不完整（ok:false）同样不绑 —— 丢帧/错位的片子不该成为「这一镜的成片」。
+        const bindable = judgeBindableRender(outcome)
+        if (bindable.note !== '') lines.push(bindable.note)
+        if (bindable.bind) {
           const nodes = await deps.registry.readCanvas(projectId).then((canvas) => canvas.nodes ?? []).catch(() => [])
           const pointer = judgeShotCardPointer(nodes as readonly { id: string; title?: string; toolName?: string; segmentRef?: string; sbRef?: string }[], shotId)
           if (!pointer.ok) {
@@ -370,13 +387,30 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             detail: `该镜还没有 HTML：先调 web_write_shot_html({ shotId: "${shotId}", html, dataJson }) 落盘再预览`,
           })
         }
-        const canvas = parseCanvas(a.width, a.height)
-        const atFrame = a.atFrame === undefined ? 0 : Math.max(0, Math.trunc(Number(a.atFrame)))
-        const url = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas ?? { width: 1920, height: 1080 })
+        const explicitCanvas = parseCanvas(a.width, a.height)
+        // 画幅与帧数都来自页面声明（与渲染同一口径）：写死 1920×1080 会让竖屏镜被塞进
+        // 横屏 iframe（画面裁掉下半截），写死 90 帧会让滑块拖不到第 3 秒之后。
+        const declaration = await readShotDeclaration({ projectDir, projectId, shotId })
+        const canvas = explicitCanvas ?? declaration.canvas ?? DEFAULT_CANVAS
+        const fps = PREVIEW_FALLBACK_FPS
+        const frames = declaration.shotSeconds === undefined
+          ? undefined
+          : Math.max(1, Math.floor(declaration.shotSeconds * fps))
+        const atFrame = frames === undefined
+          ? Math.max(0, Math.trunc(Number(a.atFrame ?? 0)))
+          : clampFrame(Number(a.atFrame ?? 0), frames)
+        const url = withPreviewTimeline(shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas), {
+          ...(frames === undefined ? {} : { frames }),
+          fps,
+        })
         return {
           text: [
             `预览地址：${url}`,
-            `镜：${projectId}/${shotId}　画幅：${canvas === undefined ? '页面 data-canvas 声明' : `${String(canvas.width)}×${String(canvas.height)}`}　停在第 ${String(atFrame)} 帧`,
+            `镜：${projectId}/${shotId}　画幅：${String(canvas.width)}×${String(canvas.height)}`
+              + `（${explicitCanvas === undefined ? '页面声明' : '显式参数'}）　停在第 ${String(atFrame)} 帧`
+              + (frames === undefined
+                ? '（页面没写 data-shot-seconds：滑块只能按出厂 90 帧）'
+                : `（共 ${String(frames)} 帧 @ ${String(fps)}fps）`),
             shot.data === undefined
               ? '⚠ 该镜没有 data.json：`data-bind` 会以占位文本显示（有意的静态镜可忽略）'
               : `data.json 已就位（${String(Buffer.byteLength(shot.data))}B）—— 预览里的数字就是成片里的数字`,
@@ -441,16 +475,26 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const segments = []
         for (const shotId of shotIds) {
           const outputPath = join(outDir, `${shotId}.mp4`)
-          if (!existsSync(outputPath)) {
-            lines.push(`· \`${shotId}\` 还没有成片，先渲 …`)
+          const htmlPath = shotPaths(projectDir, projectId, shotId).htmlPath
+          // 「文件存在」不等于「还是这一版」：HTML 改过就必须重渲，否则旧画面会被拼进新片。
+          const reuse = judgeSegmentReuse({
+            mp4Exists: existsSync(outputPath),
+            ...(mtimeOf(outputPath) === undefined ? {} : { mp4MtimeMs: mtimeOf(outputPath) as number }),
+            ...(mtimeOf(htmlPath) === undefined ? {} : { htmlMtimeMs: mtimeOf(htmlPath) as number }),
+          })
+          if (!reuse.reuse) {
+            lines.push(`· \`${shotId}\` ${reuse.note} …`)
+            // 画幅取页面声明（竖屏镜塞进 1920×1080 的 shell 会只渲出上半截）。
+            const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
             const outcome = await renderShot(
               {
                 projectDir,
                 projectId,
                 shotId,
+                canvas: shotCanvas,
                 fps,
                 quality: quality.quality,
-                shellUrl: shellUrlOf(base, projectId, shotId, { width: 1920, height: 1080 }),
+                shellUrl: shellUrlOf(base, projectId, shotId, shotCanvas),
                 outputPath,
                 ...(exec.signal === undefined ? {} : { signal: exec.signal }),
               },
@@ -461,7 +505,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               return { text: lines.join('\n') }
             }
             lines.push(`· \`${shotId}\` 已渲：${String(outcome.receipt.frames)} 帧 / ${outcome.receipt.durationSeconds.toFixed(3)}s / `
-              + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`)
+              + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`
+              + (outcome.ok ? '' : '（⚠ 该镜成片不完整，见上面的告警）'))
+          } else {
+            lines.push(`· \`${shotId}\` ${reuse.note}`)
           }
           segments.push(await probeSegment(shotId, outputPath, renderDeps.ffmpegPath))
         }

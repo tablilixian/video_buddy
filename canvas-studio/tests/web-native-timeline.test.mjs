@@ -22,7 +22,7 @@ const FFMPEG = resolve(HERE, '../lib/ffmpeg-run.js')
 
 const {
   concatArgs, concatListContent, concatTimeline, escapeConcatPath, judgeConcatDuration, parseFfmpegFps,
-  planTimeline, probeSegment, TIMELINE_ROUTE_LABEL,
+  planTimeline, probeSegment, judgeSegmentReuse, SEGMENT_STALE_TOLERANCE_MS, TIMELINE_ROUTE_LABEL,
 } = await import(join(LIB, 'timeline.js'))
 const { resolveFfmpegPath, runFfmpeg } = await import(FFMPEG)
 
@@ -152,4 +152,26 @@ test('T-21 帧率解析：认得 `30 fps` / `23.98 fps`，探不到返回 0', ()
   assert.equal(parseFfmpegFps('  Stream #0:0: Video: h264, yuv420p, 320x180, 30 fps, 30 tbr'), 30)
   assert.equal(parseFfmpegFps('  Stream #0:0: Video: h264, yuv420p, 1920x1080, 23.98 fps'), 23.98)
   assert.equal(parseFfmpegFps('  Stream #0:0: Audio: aac, 44100 Hz'), 0)
+})
+
+// ── 2026-12-03 复查：时间轴只看「mp4 在不在」，改过稿的镜会拿旧画面拼片 ──
+test('T-21 产物新鲜度：HTML 改过就必须重渲，不许拿旧 mp4 拼新片', () => {
+  const t = 1_700_000_000_000
+  assert.equal(judgeSegmentReuse({ mp4Exists: false }).reuse, false, '没成片必须渲')
+  assert.match(judgeSegmentReuse({ mp4Exists: false }).note, /还没有成片/u)
+
+  const fresh = judgeSegmentReuse({ mp4Exists: true, mp4MtimeMs: t, htmlMtimeMs: t - 60_000 })
+  assert.equal(fresh.reuse, true, 'HTML 比成片旧 ⇒ 直接复用')
+  assert.match(fresh.note, /复用/u)
+
+  const stale = judgeSegmentReuse({ mp4Exists: true, mp4MtimeMs: t, htmlMtimeMs: t + 60_000 })
+  assert.equal(stale.reuse, false, 'HTML 比成片新 ⇒ 必须重渲（旧画面拼进新片比缺文件更贵）')
+  assert.match(stale.note, /重渲/u)
+
+  // 同一次操作里的时间戳抖动（写到秒精度）不该判成「改过」。
+  const jitter = judgeSegmentReuse({ mp4Exists: true, mp4MtimeMs: t, htmlMtimeMs: t + SEGMENT_STALE_TOLERANCE_MS - 1 })
+  assert.equal(jitter.reuse, true, '容差内的抖动不算改稿')
+
+  // 时间读不到就退回「复用」—— 判不出时不许假装判过。
+  assert.equal(judgeSegmentReuse({ mp4Exists: true }).reuse, true)
 })

@@ -99,6 +99,43 @@ export function frameSeconds(fps: number): number {
   return fps > 0 ? 1 / fps : 0
 }
 
+/** mtime 比较的容差：同一次操作里「写 HTML → 渲 mp4」，文件系统时间戳精度可能只到秒。 */
+export const SEGMENT_STALE_TOLERANCE_MS = 2_000
+
+export interface SegmentReuseFacts {
+  /** 该镜的 mp4 是否已经在盘上。 */
+  readonly mp4Exists: boolean
+  /** mp4 与源页面（index.html）的 mtime（毫秒）；任一不可读 = 判不出。 */
+  readonly mp4MtimeMs?: number | undefined
+  readonly htmlMtimeMs?: number | undefined
+}
+
+export interface SegmentReuseVerdict {
+  /** true ⇒ 直接用现成 mp4；false ⇒ 必须先重渲这一镜。 */
+  readonly reuse: boolean
+  readonly note: string
+}
+
+/**
+ * 「现成 mp4 还能不能拿来拼片」的判据。
+ *
+ * ## 为什么不能只看「文件存在」
+ *
+ * 改稿循环是「写 HTML → 预览 → 再写 → 出片」。若上一轮的 mp4 还在，而 HTML 已经改过，
+ * 直接复用就是把**旧画面**拼进新片：回执写着「已渲 N 帧」，用户看到的却是上一版。
+ * 这类错误比缺文件更贵 —— 它看起来成功了。所以判据是 mtime 先后，不是存在与否。
+ */
+export function judgeSegmentReuse(facts: SegmentReuseFacts): SegmentReuseVerdict {
+  if (!facts.mp4Exists) return { reuse: false, note: '还没有成片，先渲这一镜' }
+  if (facts.mp4MtimeMs === undefined || facts.htmlMtimeMs === undefined) {
+    return { reuse: true, note: '复用现成成片（源页面时间不可比）' }
+  }
+  if (facts.htmlMtimeMs - facts.mp4MtimeMs > SEGMENT_STALE_TOLERANCE_MS) {
+    return { reuse: false, note: '镜页在上次渲染之后改过（index.html 比 mp4 新）⇒ 重渲这一镜，不拿旧画面拼片' }
+  }
+  return { reuse: true, note: '复用现成成片' }
+}
+
 export interface DurationVerdict {
   readonly ok: boolean
   readonly deltaFrames: number

@@ -223,3 +223,33 @@ export function shotPaths(projectDir: string, projectId: string, shotId: string)
     urlPath: `/canvas-studio/web-native/${projectId}/${shotId}/index.html`,
   }
 }
+
+/**
+ * 读镜页自己声明的画幅与时长（`data-canvas` / `html,body{width:..;height:..}` /
+ * `data-shot-seconds`）。页面不存在时两字段都缺省（由调用方回退出厂值）。
+ *
+ * ## 为什么工具层必须用它来拼 shell URL
+ *
+ * shell 页把镜页 iframe 钉成 URL 里的 `?w=&h=`（`shell-page.ts`：H3 要求镜页视口等于画幅）。
+ * 工具层若写死 `1920×1080`，竖屏镜（1080×1920）会被塞进一个横屏 iframe：镜页 `body`
+ * 仍按自己声明的 1080×1920 排版，超出 iframe 视口的部分直接不可见 —— 而**几何断言照样过**
+ * （它比的是 shell 的 innerWidth 与渲染计划的画幅），于是产出一支「下半截被裁掉」的片子，
+ * 回执却写着「画幅 1920×1080」。这类错误只能靠「声明画幅两侧同源」来根除。
+ */
+export async function readShotDeclaration(options: {
+  /** 项目磁盘目录（`registry.dirOf(projectId)`）。 */
+  readonly projectDir: string
+  readonly projectId: string
+  readonly shotId: string
+}): Promise<{
+  readonly canvas?: { readonly width: number; readonly height: number }
+  readonly shotSeconds?: number
+}> {
+  assertSafeSegment('projectId', options.projectId)
+  assertSafeSegment('shotId', options.shotId)
+  const doc = await loadHtmlDocument(shotPaths(options.projectDir, options.projectId, options.shotId).htmlPath)
+  return {
+    ...(doc.declaredCanvas === undefined ? {} : { canvas: doc.declaredCanvas }),
+    ...(doc.declaredShotSeconds === undefined ? {} : { shotSeconds: doc.declaredShotSeconds }),
+  }
+}

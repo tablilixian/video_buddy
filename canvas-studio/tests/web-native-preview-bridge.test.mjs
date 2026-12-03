@@ -18,7 +18,7 @@ const LIB = join(dirname(fileURLToPath(import.meta.url)), '../lib/web-native')
 const {
   previewUrlOf, clampFrame, frameFromSlider, sliderFromFrame, nextFrame,
   playbackIntervalMs, previewSeekRequest, acceptPreviewInbound, PREVIEW_TARGET_ORIGIN, PREVIEW_SANDBOX,
-  fitScaleOf,
+  fitScaleOf, withPreviewTimeline, parsePreviewTimeline, PREVIEW_FALLBACK_FRAMES, PREVIEW_FALLBACK_FPS,
 } = await import(join(LIB, 'preview-bridge.js'))
 const { SEEK_MESSAGE } = await import(join(LIB, 'render-seek.js'))
 
@@ -114,4 +114,23 @@ test('T-27 缩放不改变语义：iframe 元素尺寸仍是画幅（源码接�
   assert.match(source, /transform: `scale\(\$\{String\(scale\)\}\)`/u, '只能靠 transform 缩小')
   assert.doesNotMatch(source, /width:\s*'100%'/u, "iframe 一旦 `width:100%`，shell 视口就小于画幅，画面被裁成左上角")
   assert.match(source, /fitScaleOf\(/u, '缩放比必须走纯函数（可测），不在组件里另算一套')
+})
+
+// ── 2026-12-03 复查：弹层把总帧数/帧率写死成 90/30，超过 3s 的镜滑块拖不到后面 ──
+// 帧数只能由工具层按页面声明的镜时长算好、挂在 URL 上传给弹层（它读不到页面，也不该读）。
+test('T-27 帧时间线：帧数/帧率挂在 URL 上，往返一致；非法值不许污染 URL', () => {
+  const base = previewUrlOf({ origin: ORIGIN, projectId: 'p1', shotId: 'shot-03', canvas: CANVAS })
+  const url = withPreviewTimeline(base, { frames: 300, fps: 30 })
+  assert.match(url, /[?&]frames=300/u, '帧数必须进 URL（弹层据此决定滑块上限）')
+  assert.match(url, /[?&]fps=30/u, '帧率必须进 URL（播放节拍按它走）')
+  assert.deepEqual(parsePreviewTimeline(url), { frames: 300, fps: 30 })
+
+  // 没有参数的 URL（老回执 / 渲染侧）：不产生字段，弹层回退出厂值。
+  assert.deepEqual(parsePreviewTimeline(base), {})
+  // 脏值不写进 URL：0 / 负数 / 小数 / NaN 都当没给。
+  const dirty = withPreviewTimeline(base, { frames: 0, fps: Number.NaN })
+  assert.equal(dirty, base, '非法帧数/帧率不得写进 URL')
+  assert.deepEqual(parsePreviewTimeline(`${base}&frames=abc&fps=-2`), {})
+  assert.equal(PREVIEW_FALLBACK_FRAMES, 90)
+  assert.equal(PREVIEW_FALLBACK_FPS, 30)
 })

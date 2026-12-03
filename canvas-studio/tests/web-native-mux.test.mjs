@@ -131,3 +131,18 @@ test('T-23 真混音：BGM 比画面短也不会把成片砍短，响度朝 −1
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+// ── 2026-12-03 复查：注释写着「比画长要报」，代码只判了 BGM 短，旁白超长无人管 ──
+// `amix duration=longest` + `-c:v copy` ⇒ 容器时长跟着音轨走，成片被拖长、画面末帧冻结，
+// 而回执只说「混音成功」。
+test('T-23 旁白比成片长：拒（拖长成片 + 末帧冻结），不是「留白」', () => {
+  const bad = planMux({ filmSeconds: 10, narrationPath: '/vo.m4a', narrationSeconds: 15 })
+  assert.equal(bad.ok, false, '旁白长于成片必须拒')
+  assert.match(bad.issues.join('；'), /长于成片/u)
+  assert.match(bad.issues.join('；'), /裁旁白|补足画面/u, '拒绝理由要给修法')
+
+  // 旁白略短 / 等长是正常形态（说完就静，D6）——闸不能把它挡在门外。
+  assert.equal(planMux({ filmSeconds: 10, narrationPath: '/vo.m4a', narrationSeconds: 9.8 }).ok, true)
+  // 探不到时长就不判（探不到 ≠ 超长）。
+  assert.equal(planMux({ filmSeconds: 10, narrationPath: '/vo.m4a' }).ok, true)
+})

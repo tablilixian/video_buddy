@@ -12,7 +12,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const FIXTURES = resolve(HERE, 'fixtures/web-native')
 const LIB = resolve(HERE, '../lib/web-native')
 
-const { writeShot, readShot, shotPaths, assertSafeSegment } = await import(join(LIB, 'workspace.js'))
+const { writeShot, readShot, readShotDeclaration, shotPaths, assertSafeSegment } = await import(join(LIB, 'workspace.js'))
 const { bindingSites } = await import(join(LIB, 'rules/bindings.js'))
 
 const CANVAS = { width: 1920, height: 1080 }
@@ -298,6 +298,36 @@ test('T-39 绑定残留：data 缺键时回执说明「注入无法完成」，�
     assert.match(String(wn07.detail), /kpi_label/u)
     // 页面里三个绑定点仍在（注入不落盘，改数据不必重写 HTML）。
     assert.equal(bindingSites(await readFile(join(result.shotDir, 'index.html'), 'utf8')).length, 3)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// ── 2026-12-03 复查：工具层拼 shell URL 时把画幅写死成 1920×1080 ──
+// 竖屏镜（1080×1920）被塞进横屏 iframe：镜页按自己的 body 排版，超出部分不可见，
+// 而几何断言照样过（它比的是 shell 的 innerWidth 与渲染计划）⇒ 静默裁掉下半截。
+test('画幅声明：竖屏镜读回 1080×1920 与 data-shot-seconds（拼 shell URL 的唯一依据）', async () => {
+  const root = await freshRoot()
+  try {
+    const dir = join(root, 'p1', 'web-native', 'shot-v')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'index.html'),
+      '<!DOCTYPE html><html><head><style>html,body{width:1080px;height:1920px;margin:0}</style></head>'
+      + '<body data-canvas="1080x1920" data-shot-seconds="4"></body></html>', 'utf8')
+    const declaration = await readShotDeclaration({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: 'shot-v' })
+    assert.deepEqual(declaration.canvas, { width: 1080, height: 1920 }, '必须读到竖屏画幅，不能回退出厂横屏')
+    assert.equal(declaration.shotSeconds, 4)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('画幅声明：页面不存在时两字段都缺省（调用方回退出厂值，不抛）', async () => {
+  const root = await freshRoot()
+  try {
+    const declaration = await readShotDeclaration({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: 'ghost' })
+    assert.equal(declaration.canvas, undefined)
+    assert.equal(declaration.shotSeconds, undefined)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

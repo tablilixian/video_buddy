@@ -54,7 +54,10 @@ export interface ShellPageOptions {
 export function shellBridgeScript(shotId: string): string {
   return '(function () {\n'
     + '  var SHOT_ID = ' + JSON.stringify(shotId) + ';\n'
-    + '  var ACKS = [];\n'
+    // 只留**最后一条** ack 与总数，不再累积数组：预览拖几分钟就能攒上万条（无界增长），
+    // 而消费侧只关心「我这一帧的 ack 到了没有」。
+    + '  var LAST = null;\n'
+    + '  var COUNT = 0;\n'
     + '  var READY = false;\n'
     + '  var frame = document.getElementById("shot");\n'
     + '  function json(v) { try { return JSON.stringify(v) } catch (e) { return "" } }\n'
@@ -69,7 +72,8 @@ export function shellBridgeScript(shotId: string): string {
     // 收集这一侧**不按 event.source 过滤**：渲染链路的判据是「有没有 ack」，不是「谁发的」，
     // 多一道来源判断只会在个别 webContents 形态下把 ack 吞掉、让渲染等满 15s 超时。
     + '    if (d.type === "' + SEEK_MESSAGE.ack + '") {\n'
-    + '      ACKS.push(d); try { if (parent !== window) { parent.postMessage(d, "*") } } catch (e) {}\n'
+    + '      COUNT += 1; LAST = d;\n'
+    + '      try { if (parent !== window) { parent.postMessage(d, "*") } } catch (e) {}\n'
     + '      return;\n'
     + '    }\n'
     + '    if (d.type === "' + SEEK_MESSAGE.ready + '") {\n'
@@ -94,16 +98,20 @@ export function shellBridgeScript(shotId: string): string {
     + '    seek: function (frameNo, timeMs, warmup) {\n'
     + '      return new Promise(function (resolve) {\n'
     + '        if (!shotWindow()) { resolve(""); return; }\n'
-    + '        var before = ACKS.length;\n'
+    + '        var before = LAST;\n'
     + '        deliver({ type: "' + SEEK_MESSAGE.seek + '", shotId: SHOT_ID,\n'
     + '          frame: frameNo, timeMs: timeMs, warmup: warmup === true });\n'
     + '        var timer = setInterval(function () {\n'
-    + '          if (ACKS.length > before) { clearInterval(timer); resolve(json(ACKS[ACKS.length - 1])); }\n'
+    // 只认**帧号对得上**的那条 ack。旧写法「数量变多就 resolve」有一处致命后果：
+    // 某一帧 seek 超过 15s 超时后，它的迟到 ack 会让**下一帧**立刻 resolve，而下一帧的
+    // 真 ack 又留给再下一帧 —— 从那一刻起整片每一帧都错位一帧，且 `judgeSeekAck` 只会
+    // 报「帧号不符」，排查时看不出根因。
+    + '          if (LAST !== before && LAST && LAST.frame === frameNo) { clearInterval(timer); resolve(json(LAST)); }\n'
     + '        }, 1);\n'
     + '        setTimeout(function () { clearInterval(timer); resolve("") }, 15000);\n'
     + '      });\n'
     + '    },\n'
-    + '    acks: function () { return String(ACKS.length) }\n'
+    + '    acks: function () { return String(COUNT) }\n'
     + '  };\n'
     + '})();\n'
 }

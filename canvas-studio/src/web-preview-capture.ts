@@ -16,6 +16,7 @@
  * 供 Host 侧复用），改格式时两侧一起跟上。
  */
 import { firstText } from './tool-result-text.js'
+import { parsePreviewTimeline } from './web-native/preview-bridge.js'
 
 /** 弹层需要的全部事实；与 `preview-bridge.ts` 的 PreviewUrlInput 同源。 */
 export interface WebPreviewRequest {
@@ -25,6 +26,12 @@ export interface WebPreviewRequest {
   readonly frame: number
   readonly width: number
   readonly height: number
+  /**
+   * 该镜总帧数与帧率（从 URL 的 `frames` / `fps` 取，见 `withPreviewTimeline`）。
+   * 缺省 = 老回执没有这两个参数，弹层回退出厂值（90 帧 / 30fps）。
+   */
+  readonly frames?: number
+  readonly fps?: number
 }
 
 /** 回执四行的写法唯一实现（Host 侧拼接与这里的解析共用前缀）。 */
@@ -57,6 +64,8 @@ export function parsePreviewResult(blocks: unknown): WebPreviewRequest | null {
   const width = size === null ? 1920 : Number(size[1])
   const height = size === null ? 1080 : Number(size[2])
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null
+  // 帧数/帧率挂在 URL 上（`withPreviewTimeline`）——读回执文本里的 URL，不新增结构化字段。
+  const timeline = parsePreviewTimeline(urlMatch[1]!)
   return {
     url: urlMatch[1]!,
     projectId: shotMatch[1]!,
@@ -64,6 +73,8 @@ export function parsePreviewResult(blocks: unknown): WebPreviewRequest | null {
     frame: Number(frameMatch[1]),
     width,
     height,
+    ...(timeline.frames === undefined ? {} : { frames: timeline.frames }),
+    ...(timeline.fps === undefined ? {} : { fps: timeline.fps }),
   }
 }
 

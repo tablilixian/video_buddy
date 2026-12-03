@@ -25,7 +25,7 @@ const { writeShot } = await import(join(LIB, 'workspace.js'))
 const { renderShot } = await import(join(LIB, 'render-shot.js'))
 const { injectSeekRuntime, hasSeekRuntime, SEEK_RUNTIME_ATTR } = await import(join(LIB, 'inject-runtime.js'))
 const {
-  bitrateMbps, judgeCancelRelease, parseRenderQuality, receiptLines, renderPlanOf, shouldStartRender,
+  bitrateMbps, judgeCancelRelease, judgeBindableRender, parseRenderQuality, receiptLines, renderPlanOf, shouldStartRender,
   CANCEL_RELEASE_BUDGET_MS,
 } = await import(join(LIB, 'render-receipt.js'))
 const { runPreflight } = await import(join(LIB, 'preflight.js'))
@@ -398,4 +398,22 @@ test('T-20 seek runtime 注入：插在 </body> 前、幂等、无 body 时追�
   assert.ok(hasSeekRuntime(injectSeekRuntime(fragment, 's1')), '没有 body 也要注上，否则渲染窗口等不到 ready')
   // shotId 要进 runtime（拒收别的镜的消息）。
   assert.match(once, /"shot-01"/u)
+})
+
+// ── 2026-12-03 复查：`ok:false`（丢帧 / seek 回执未过）仍会自动绑分镜托盘 ──
+// 绑卡等于宣布「这就是这一镜的成片」，封面与拼版图也跟着落卡；而回执同时写着「需重跑」。
+test('T-22 绑卡前置：不完整的成片不许成为「这一镜的成片」', () => {
+  assert.equal(judgeBindableRender({ ok: true, cancelled: false, receipt: { frames: 900 } }).bind, true)
+
+  // 没出片（预检未过 / 就绪失败 / 几何失败）：不绑，但不抢话（调用方已有自有文案）。
+  const none = judgeBindableRender({ ok: false, cancelled: false })
+  assert.equal(none.bind, false)
+  assert.equal(none.note, '')
+  assert.equal(judgeBindableRender({ ok: false, cancelled: true }).bind, false)
+
+  // 出片了但不完整 ⇒ 拒绑 + 一句可执行说明。
+  const bad = judgeBindableRender({ ok: false, cancelled: false, receipt: { frames: 5 } })
+  assert.equal(bad.bind, false, '丢帧的片子绑进托盘，用户点开看到的就是这份不确定的片子')
+  assert.match(bad.note, /未绑分镜托盘/u)
+  assert.match(bad.note, /重渲/u)
 })

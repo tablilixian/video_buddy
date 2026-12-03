@@ -10,8 +10,16 @@
  * 1. `projectId` / `shotId` 各是一段，`^[A-Za-z0-9_-]{1,64}$`；
  * 2. 其余路径段各自 `^[A-Za-z0-9._~-]{1,128}$` 且不得是 `.` / `..`（`%2e%2e%2f`
  *    在调用方 decode 一次后落到这里就是 `..`）；
- * 3. 拼出的绝对路径必须仍在 `<projectsRoot>/<projectId>/web-native/<shotId>/` 内
+ * 3. 拼出的绝对路径必须仍在 `<projectDir>/web-native/<shotId>/` 内
  *    （文本前缀校验；软链逃逸由调用方的 `realpath` 复核兜住，纯函数做不到这件事）。
+ *
+ * ## 为什么这里收的是「已解析项目目录」而不是 projectsRoot + projectId（CV-500 P0-1）
+ *
+ * 真机 session-9fdc64e6：项目的磁盘目录是 `registry.dirOf()` 记录的 `dir`（标题
+ * sanitize），不是 `<projectsRoot>/<projectId>`。旧签名让调用方拿 projectId 当目录名，
+ * write 渲出的镜页落在 `projects/<id>/…` 孤儿目录里，读通道（路由）同样按 id 拼路径 ——
+ * 两条通道「口径一致地错」，拼起来的 URL 全 404。签名收已解析目录后，调用方**必须**先过
+ * registry（路由层项目不存在直接 404 不回退），第二条口径没有存在的位置。
  */
 import { join, sep } from 'node:path'
 
@@ -66,9 +74,9 @@ export function parseWebNativeSegments(segments: readonly string[]): WebNativePa
   return { ok: true, target: { projectId, shotId, segments: file } }
 }
 
-/** `<projectsRoot>/<projectId>/web-native/<shotId>`（不读盘、不建目录）。 */
-export function webNativeShotDir(projectsRoot: string, projectId: string, shotId: string): string {
-  return join(projectsRoot, projectId, WEB_NATIVE_DIR, shotId)
+/** `<projectDir>/web-native/<shotId>`（不读盘、不建目录）。`projectDir` 必须是 registry 解析出的项目目录。 */
+export function webNativeShotDir(projectDir: string, shotId: string): string {
+  return join(projectDir, WEB_NATIVE_DIR, shotId)
 }
 
 /**
@@ -77,8 +85,8 @@ export function webNativeShotDir(projectsRoot: string, projectId: string, shotId
  * 返回 `undefined` = 拼出来的路径不在 shot 目录内（只可能来自调用方绕过
  * `parseWebNativeSegments` 的误用）。软链逃逸必须由调用方再走一次 `realpath`。
  */
-export function resolveWebNativeFile(projectsRoot: string, target: WebNativeTarget): string | undefined {
-  const base = webNativeShotDir(projectsRoot, target.projectId, target.shotId)
+export function resolveWebNativeFile(projectDir: string, target: WebNativeTarget): string | undefined {
+  const base = webNativeShotDir(projectDir, target.shotId)
   const joined = join(base, ...target.segments)
   return joined === base || joined.startsWith(base + sep) ? joined : undefined
 }

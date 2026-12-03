@@ -32,7 +32,6 @@ const SKILL_DIR = resolve(HERE, '../skills/canvas-studio-creation/references')
 function tools() {
   const stub = {
     registry: {
-      projectsRoot: '/tmp',
       projectDir: () => '/tmp/p1',
       readCanvas: async () => ({ version: 4, nodes: [] }),
     },

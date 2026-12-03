@@ -9,7 +9,7 @@
  *
  * | | assets 路由 | 本路由 |
  * |---|---|---|
- * | 服务对象 | 用户目录里的资产 | `<projectsRoot>/<pid>/web-native/<sid>/` 下的镜页 |
+ * | 服务对象 | 用户目录里的资产 | `<projectDir>/web-native/<sid>/` 下的镜页（registry 解析目录） |
  * | 跨站 | 一律 403 | 沙箱 iframe（`Origin: null` 或不带 Origin）放行 |
  * | 扩展名 | `ASSET_CONTENT_TYPES` | 独立白名单（**刻意不把 `.html` 并进去**） |
  *
@@ -138,11 +138,33 @@ export interface WebNativeRouteEntry {
   readonly handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
 }
 
+/** `resolveProjectDirOf` 需要的最小 registry 面（结构化类型，ProjectRegistry 天然满足）。 */
+export interface ProjectDirLookupSource {
+  readonly list: () => Promise<readonly { readonly id: string }[]>
+  readonly dirOf: (projectId: string) => string
+}
+
+/**
+ * CV-500 P0-1 的项目目录解析器（routes.ts 一行接线，判据在这里可单测）。
+ *
+ * 先 `list()` 把 registry 缓存灌进来（`dirOf` 的安全网回退只对「缓存未加载」成立，
+ * 灌过缓存的 registry 不存在这个借口），再按记录判存在：项目不存在返回 `undefined`
+ * —— 路由据此 404。**不许**落进 `dirOf` 的 `projects/<id>` 回退：不存在的项目没有
+ * 可服务的合法目录，任何回退都是在猜（真机孤儿目录事故的另一半）。
+ */
+export function resolveProjectDirOf(registry: ProjectDirLookupSource): (projectId: string) => Promise<string | undefined> {
+  return async (projectId) => {
+    const projects = await registry.list()
+    if (!projects.some((entry) => entry.id === projectId)) return undefined
+    return registry.dirOf(projectId)
+  }
+}
+
 export interface RegisterWebNativeRouteDeps {
   /** 与 `ctx.webServer.register` 同形状：可能返回 dispose，也可能返回 void。 */
   readonly register: (entry: WebNativeRouteEntry) => void | (() => void)
-  /** 项目根目录（每次请求现取：用户可以换工作区）。 */
-  readonly projectsRoot: () => string
+  /** 项目 id → 磁盘目录（registry 解析）。**项目不存在必须返回 undefined**（路由据此 404，不回退）。 */
+  readonly projectDirOf: (projectId: string) => Promise<string | undefined>
   /** 与 `routes.ts` 里同一份请求上下文构造器（照传，不在本模块重复实现）。 */
   readonly requestContext: (req: IncomingMessage) => WebNativeRequestContext
   /** 当前监听端口（`routes.ts` 的 `expectedPort()`）。 */
@@ -199,14 +221,21 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         sendJson(res, 403, { error: 'forbidden web-native path' })
         return
       }
-      const root = deps.projectsRoot()
-      const absolute = resolveWebNativeFile(root, parsed.target)
+      // CV-500 P0-1：项目目录走 registry 解析（标题 sanitize 的 `dir`），**不回退**
+      // `projects/<projectId>`。旧实现拿 projectId 当目录名，和写通道「口径一致地错」；
+      // 项目不存在时 404 —— 不存在的项目没有可服务的合法目录，任何回退都是在猜。
+      const projectDir = await deps.projectDirOf(parsed.target.projectId)
+      if (projectDir === undefined) {
+        sendJson(res, 404, { error: 'web-native project not found' })
+        return
+      }
+      const absolute = resolveWebNativeFile(projectDir, parsed.target)
       if (absolute === undefined) {
         sendJson(res, 403, { error: 'forbidden web-native path' })
         return
       }
       // 软链逃逸的最后一道：两侧都 realpath 后再比前缀（macOS `/var`→`/private/var` 也吃得住）。
-      const base = webNativeShotDir(root, parsed.target.projectId, parsed.target.shotId)
+      const base = webNativeShotDir(projectDir, parsed.target.shotId)
       let baseReal: string
       let fileReal: string
       try {

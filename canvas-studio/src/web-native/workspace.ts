@@ -1,6 +1,6 @@
 /**
  * 镜页工作区（CV-500 · T-39）：把一份 HTML（+ 可选 data.json）落到
- * `<projectsRoot>/<projectId>/web-native/<shotId>/` 并回预检结果。
+ * `<projectDir>/web-native/<shotId>/` 并回预检结果（`projectDir` = registry 解析出的项目目录）。
  *
  * ## 为什么「预检 FAIL 也要写进去」
  *
@@ -21,7 +21,7 @@
 
 import { existsSync } from 'node:fs'
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { throwError } from '../error-system.js'
 import { applyBindings, bindingsNote } from './bindings.js'
 import { validateDataContract, type DataContract } from './data-contract.js'
@@ -31,7 +31,12 @@ import { loadHtmlDocument } from './document.js'
 import { scaffoldShotWorkspace, type TokensCssOptions } from './tokens-css.js'
 
 export interface WriteShotOptions {
-  readonly projectsRoot: string
+  /**
+   * 该项目的磁盘目录（`registry.dirOf(projectId)` 的结果 —— 标题 sanitize 目录）。
+   * **不许**自己拿 projectId 拼 `<projectsRoot>/<id>`：真机 session-9fdc64e6 里
+   * 两条通道各自拼、各自错，镜页落进 `projects/<id>` 孤儿目录（CV-500 P0-1）。
+   */
+  readonly projectDir: string
   readonly projectId: string
   readonly shotId: string
   /**
@@ -101,13 +106,12 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
     })
   }
 
-  const shotDir = webNativeShotDir(options.projectsRoot, options.projectId, options.shotId)
+  const shotDir = webNativeShotDir(options.projectDir, options.shotId)
   await mkdir(shotDir, { recursive: true })
 
-  // 软链劫持检查：目录真实路径必须仍在 `<projectsRoot>/<projectId>/` 之内。
-  // 注意 projectsRoot 自己也可能被软链（macOS `/tmp` → `/private/tmp`），两侧都 realpath。
-  const projectDir = dirname(shotDir)
-  const [projectReal, shotReal] = await Promise.all([realpath(projectDir), realpath(shotDir)])
+  // 软链劫持检查：目录真实路径必须仍在项目目录之内。
+  // 注意项目目录自己也可能被软链（macOS `/tmp` → `/private/tmp`），两侧都 realpath。
+  const [projectReal, shotReal] = await Promise.all([realpath(options.projectDir), realpath(shotDir)])
   if (!isInsideDir(projectReal, shotReal)) {
     throwError('CS-WEB-003', {
       detail: `镜页目录被软链指向项目外：${shotReal}（项目根 ${projectReal}），拒绝写入`,
@@ -119,7 +123,7 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
   // 脚手架是没必要的仪式。**已存在不覆盖**，理由见 `WriteShotOptions.theme`。
   let scaffolded = false
   if (!existsSync(join(shotDir, 'tokens.css'))) {
-    await scaffoldShotWorkspace(options.projectsRoot, options.projectId, options.shotId, options.theme ?? {})
+    await scaffoldShotWorkspace(options.projectDir, options.shotId, options.theme ?? {})
     scaffolded = true
   }
 
@@ -184,13 +188,14 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
 
 /** 读现有镜页（改稿前先看现在的版本）。 */
 export async function readShot(options: {
-  readonly projectsRoot: string
+  /** 项目磁盘目录（`registry.dirOf(projectId)`），见 `WriteShotOptions.projectDir`。 */
+  readonly projectDir: string
   readonly projectId: string
   readonly shotId: string
 }): Promise<{ readonly html: string; readonly data: string | undefined }> {
   assertSafeSegment('projectId', options.projectId)
   assertSafeSegment('shotId', options.shotId)
-  const shotDir = webNativeShotDir(options.projectsRoot, options.projectId, options.shotId)
+  const shotDir = webNativeShotDir(options.projectDir, options.shotId)
   const { readFile } = await import('node:fs/promises')
   const html = await readFile(join(shotDir, 'index.html'), 'utf8')
   let data: string | undefined
@@ -202,14 +207,14 @@ export async function readShot(options: {
   return { html, data }
 }
 
-/** 一镜在盘上的完整路径（供渲染工具拼 URL）。只做拼接，不做校验。 */
-export function shotPaths(projectsRoot: string, projectId: string, shotId: string): {
+/** 一镜在盘上的完整路径（供渲染工具拼 URL）。只做拼接，不做校验；`projectId` 只进 URL 不进盘路径。 */
+export function shotPaths(projectDir: string, projectId: string, shotId: string): {
   readonly dir: string
   readonly htmlPath: string
   readonly dataPath: string
   readonly urlPath: string
 } {
-  const dir = webNativeShotDir(projectsRoot, projectId, shotId)
+  const dir = webNativeShotDir(projectDir, shotId)
   return {
     dir,
     htmlPath: join(dir, 'index.html'),

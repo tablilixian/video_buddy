@@ -256,7 +256,7 @@ test('T-38 脚手架：3 镜样例落盘（tokens.css + 字体）后 WN-01/WN-04
   try {
     const shots = FILM_PRESETS.map((preset, index) => ({ preset, shotId: `shot-${String(index + 1).padStart(2, '0')}` }))
     for (const { preset, shotId } of shots) {
-      const result = await scaffoldShotWorkspace(root, 'p1', shotId, { filmPreset: preset.id })
+      const result = await scaffoldShotWorkspace(join(root, 'p1'), shotId, { filmPreset: preset.id })
       assert.ok(existsSync(result.tokensPath), `${shotId} 应生成 tokens.css`)
       assert.equal(result.themeId, preset.themeId)
       assert.equal(result.fellBack, false)
@@ -311,9 +311,9 @@ test('T-38 脚手架：3 镜样例落盘（tokens.css + 字体）后 WN-01/WN-04
 test('T-38 脚手架：重复调用幂等（tokens.css 覆盖写、字体不重复落）', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cs-wn-tokens-idem-'))
   try {
-    const first = await scaffoldShotWorkspace(root, 'p2', 's1', { themeId: 'ink-press' })
+    const first = await scaffoldShotWorkspace(join(root, 'p2'), 's1', { themeId: 'ink-press' })
     const before = await readTokensCss(first.tokensPath)
-    const second = await scaffoldShotWorkspace(root, 'p2', 's1', { themeId: 'neon-data' })
+    const second = await scaffoldShotWorkspace(join(root, 'p2'), 's1', { themeId: 'neon-data' })
     const after = await readTokensCss(second.tokensPath)
     assert.equal(second.fonts.linked + second.fonts.copied, 0, '字体已存在时不应再链/拷一遍')
     assert.notEqual(before, after, '第二次生成应覆盖 tokens.css（单向生成，不读回）')

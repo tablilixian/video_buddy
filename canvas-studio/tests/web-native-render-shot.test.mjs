@@ -45,7 +45,7 @@ async function makeShot({ shotId = 'shot-01', seconds = 6, data } = {}) {
   await copyFile(join(FIXTURES, 'accept', 'pic.png'), join(shotDir, 'pic.png'))
   const html = await readFile(join(FIXTURES, 'accept', 'clean.html'), 'utf8')
   const result = await writeShot({
-    projectsRoot: root,
+    projectDir: join(root, 'p1'),
     projectId: 'p1',
     shotId,
     currentProjectId: 'p1',
@@ -130,7 +130,7 @@ function deps(overrides = {}) {
 
 function request(root, overrides = {}) {
   return {
-    projectsRoot: root,
+    projectDir: join(root, 'p1'),
     projectId: 'p1',
     shotId: 'shot-01',
     canvas: CANVAS,
@@ -150,7 +150,7 @@ test('T-20 预检 FAIL **不启动渲染**：不建窗、不编码', async () =>
     const shotDir = join(root, 'p1', 'web-native', 'shot-01')
     await mkdir(shotDir, { recursive: true })
     const bad = await readFile(join(FIXTURES, 'reject', 'wn01-external.html'), 'utf8')
-    await writeShot({ projectsRoot: root, projectId: 'p1', shotId: 'shot-01', html: bad, shotSeconds: 6, canvas: CANVAS })
+    await writeShot({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: 'shot-01', html: bad, shotSeconds: 6, canvas: CANVAS })
 
     const { deps: d, created, encoder } = deps()
     const outcome = await renderShot(request(root), d)

@@ -133,7 +133,7 @@ async function main() {
   const root = await mkdtemp(join(tmpdir(), 'cs-wn-tokens-probe-'))
   const expected = {}
   for (const { preset, shotId } of shots) {
-    const result = await scaffoldShotWorkspace(root, 'p1', shotId, { filmPreset: preset.id })
+    const result = await scaffoldShotWorkspace(join(root, 'p1'), shotId, { filmPreset: preset.id })
     await writeFile(join(result.shotDir, 'index.html'), shotHtml(shotId), 'utf8')
     expected[shotId] = {
       themeId: result.themeId,
@@ -156,7 +156,8 @@ async function main() {
     logger: { warn() {}, info() {}, error() {} },
   }
   const registry = {
-    list: async () => [{ id: 'p1', name: 'P1', dir: root, createdAt: 1 }],
+    list: async () => [{ id: 'p1', name: 'P1', dir: join(root, 'p1'), createdAt: 1 }],
+    dirOf: (projectId) => (projectId === 'p1' ? join(root, 'p1') : join(root, 'projects', projectId)),
     getProject: async () => ({ workflow: { mode: 'auto', state: 'idle' } }),
     get projectsRoot() { return root },
     assetsDir: () => join(root, 'assets'),

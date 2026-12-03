@@ -94,7 +94,8 @@ async function main() {
     logger: { warn() {}, info() {}, error() {} },
   }
   const registry = {
-    list: async () => [{ id: 'p1', name: 'P1', dir: root, createdAt: 1 }],
+    list: async () => [{ id: 'p1', name: 'P1', dir: join(root, 'p1'), createdAt: 1 }],
+    dirOf: (projectId) => (projectId === 'p1' ? join(root, 'p1') : join(root, 'projects', projectId)),
     getProject: async () => ({ workflow: { mode: 'auto', state: 'idle' } }),
     get projectsRoot() { return root },
     assetsDir: () => join(root, 'assets'),

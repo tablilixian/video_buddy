@@ -36,7 +36,7 @@ test('T-39 正常写入：落 index.html + data.json + tokens.css，预检全过
 
     const html = await cleanHtml()
     const result = await writeShot({
-      projectsRoot: root,
+      projectDir: join(root, 'p1'),
       projectId: 'p1',
       shotId: 'shot-01',
       currentProjectId: 'p1',
@@ -63,14 +63,14 @@ test('T-39 幂等：二次写入不重生成 tokens.css（改主题不许隐式�
   const root = await freshRoot()
   try {
     const first = await writeShot({
-      projectsRoot: root, projectId: 'p1', shotId: 's1',
+      projectDir: join(root, 'p1'), projectId: 'p1', shotId: 's1',
       html: '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body></body></html>',
       theme: { themeId: 'cold-tech' },
     })
     assert.equal(first.scaffolded, true)
     const css = await readFile(join(first.shotDir, 'tokens.css'), 'utf8')
     const second = await writeShot({
-      projectsRoot: root, projectId: 'p1', shotId: 's1',
+      projectDir: join(root, 'p1'), projectId: 'p1', shotId: 's1',
       html: '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>x</body></html>',
       theme: { themeId: 'warm-ember' },
     })
@@ -86,7 +86,7 @@ test('T-39 应拒：`../` 段 —— 抛错且**不落盘**', async () => {
   try {
     for (const badShot of ['../escape', 'a/../../b', '..']) {
       await assert.rejects(
-        () => writeShot({ projectsRoot: root, projectId: 'p1', shotId: badShot, html: '<html></html>' }),
+        () => writeShot({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: badShot, html: '<html></html>' }),
         (error) => {
           assert.match(String(error.message), /shotId 非法/u, `对 ${badShot} 的报错不对：${String(error.message)}`)
           return true
@@ -106,7 +106,7 @@ test('T-39 应拒：`%2e%2e%2f` 编码穿越 / 绝对路径 / 反斜杠 / NUL', 
   try {
     for (const bad of ['%2e%2e%2fetc', '/etc/passwd', 'a\\b', 'a\u0000b']) {
       await assert.rejects(
-        () => writeShot({ projectsRoot: root, projectId: 'p1', shotId: bad, html: '<html></html>' }),
+        () => writeShot({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: bad, html: '<html></html>' }),
         (error) => {
           assert.match(String(error.message), /非法|穿越/u)
           return true
@@ -127,7 +127,7 @@ test('T-39 应拒：软链逃逸 —— 目录已存在且指向项目外', asyn
     await mkdir(shotParent, { recursive: true })
     await symlink(outside, join(shotParent, 'shot-01'))
     await assert.rejects(
-      () => writeShot({ projectsRoot: root, projectId: 'p1', shotId: 'shot-01', html: '<html></html>' }),
+      () => writeShot({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: 'shot-01', html: '<html></html>' }),
       (error) => {
         assert.match(String(error.message), /软链|项目外/u)
         return true
@@ -146,7 +146,7 @@ test('T-39 应拒：跨项目写入（当前项目 ≠ 目标项目）', async (
   try {
     await assert.rejects(
       () => writeShot({
-        projectsRoot: root,
+        projectDir: join(root, 'p1'),
         projectId: 'p2',
         shotId: 'shot-01',
         currentProjectId: 'p1',
@@ -168,7 +168,7 @@ test('T-39 判据：预检 FAIL **仍然写入**，但回执 ok:false 且带未�
   try {
     const html = await readFile(join(FIXTURES, 'reject', 'wn01-external.html'), 'utf8')
     const result = await writeShot({
-      projectsRoot: root,
+      projectDir: join(root, 'p1'),
       projectId: 'p1',
       shotId: 'shot-bad',
       html,
@@ -205,7 +205,7 @@ test('T-39 判据：三镜连写后 WN-07 无残留（data 齐全时）', async 
         + '<p data-bind="kpi_value">___</p><p data-bind="kpi_unit">___</p>'
         + '</body></html>'
       const result = await writeShot({
-        projectsRoot: root,
+        projectDir: join(root, 'p1'),
         projectId: 'p1',
         shotId: run.shotId,
         currentProjectId: 'p1',
@@ -230,10 +230,10 @@ test('T-39 读回：writeShot 写的东西能被 readShot 原样读回', async (
   try {
     const html = await cleanHtml()
     await writeShot({
-      projectsRoot: root, projectId: 'p1', shotId: 's1', html,
+      projectDir: join(root, 'p1'), projectId: 'p1', shotId: 's1', html,
       data: { title: '标题', note: '说明' }, shotSeconds: 6, canvas: CANVAS,
     })
-    const back = await readShot({ projectsRoot: root, projectId: 'p1', shotId: 's1' })
+    const back = await readShot({ projectDir: join(root, 'p1'), projectId: 'p1', shotId: 's1' })
     assert.equal(back.html, html)
     assert.match(String(back.data), /"title": "标题"/u)
   } finally {
@@ -241,11 +241,34 @@ test('T-39 读回：writeShot 写的东西能被 readShot 原样读回', async (
   }
 })
 
-test('T-39 路径：shotPaths 的 urlPath 与 S1 路由同形', () => {
-  const paths = shotPaths('/root', 'p1', 'shot-01')
+test('T-39 路径：shotPaths 的 urlPath 与 S1 路由同形（盘路径只由 projectDir 决定）', () => {
+  // CV-500 P0-1：项目目录名（标题 sanitize）与 projectId 无关 —— 这里故意用中文目录名。
+  const paths = shotPaths('/data/projects/我的产品片', 'p1', 'shot-01')
   assert.equal(paths.urlPath, '/canvas-studio/web-native/p1/shot-01/index.html')
-  assert.ok(paths.htmlPath.endsWith('/p1/web-native/shot-01/index.html'))
+  assert.ok(paths.htmlPath.endsWith('/我的产品片/web-native/shot-01/index.html'),
+    `盘路径必须挂在 projectDir 下：${paths.htmlPath}`)
+  assert.ok(!paths.htmlPath.includes('/p1/'), '盘路径不许再按 projectId 拼（真机孤儿目录根因）')
   assert.ok(paths.dataPath.endsWith('/data.json'))
+})
+
+test('T-39 P0-1 落点判据：writeShot 落 projectDir，不落 projects/<projectId>（真机孤儿目录根因）', async () => {
+  const root = await freshRoot()
+  try {
+    // registry 的 dir 是标题 sanitize 目录（如「我的产品片」），与 projectId 'p1' 完全不同名。
+    const projectDir = join(root, '我的产品片')
+    const result = await writeShot({
+      projectDir, projectId: 'p1', shotId: 's1',
+      html: '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body></body></html>',
+    })
+    assert.ok(existsSync(join(result.shotDir, 'index.html')), 'index.html 必须落在 projectDir 下')
+    assert.ok(existsSync(join(projectDir, 'web-native', 's1', 'tokens.css')), '脚手架也必须跟 projectDir')
+    // 旧签名按 projectId 拼路径 ⇒ 会造出 projects/p1 孤儿目录 —— 这里钉死它不许再出现。
+    assert.equal(existsSync(join(root, 'p1')), false, '不许按 projectId 造目录（真机孤儿目录根因）')
+    const back = await readShot({ projectDir, projectId: 'p1', shotId: 's1' })
+    assert.match(String(back.html), /<!DOCTYPE html>/u)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('T-39 段名规则：合法段放行、非法段抛错（与路由同一份 pattern）', () => {
@@ -260,7 +283,7 @@ test('T-39 绑定残留：data 缺键时回执说明「注入无法完成」，�
   try {
     const html = await readFile(join(FIXTURES, 'accept', 'wn07-bind.html'), 'utf8')
     const result = await writeShot({
-      projectsRoot: root,
+      projectDir: join(root, 'p1'),
       projectId: 'p1',
       shotId: 's1',
       html,

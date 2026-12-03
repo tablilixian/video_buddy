@@ -131,11 +131,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_write_shot_html 缺 shotId' })
         if (html.trim() === '') throwError('CS-WEB-004', { detail: 'web_write_shot_html 的 html 是空的' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        // CV-500 P0-1：盘路径统一走 registry 解析的项目目录（标题 sanitize），不拿 projectId 拼。
+        const projectDir = deps.registry.projectDir(projectId)
         const canvas = parseCanvas(a.width, a.height)
         // 首写 vs 改稿：一次通过率的分母只算首写（写十遍才过不等于十镜）。
-        const firstWrite = !existsSync(join(shotPaths(deps.registry.projectsRoot, projectId, shotId).dir, 'index.html'))
+        const firstWrite = !existsSync(join(shotPaths(projectDir, projectId, shotId).dir, 'index.html'))
         const result = await writeShot({
-          projectsRoot: deps.registry.projectsRoot,
+          projectDir,
           projectId,
           shotId,
           currentProjectId: projectId,
@@ -204,12 +206,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const shotId = typeof a.shotId === 'string' ? a.shotId.trim() : ''
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_render_shot 缺 shotId' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        const projectDir = deps.registry.projectDir(projectId)
         const quality = parseRenderQuality(a.quality)
         const canvas = parseCanvas(a.width, a.height)
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         const withCover = a.withCover !== false
         const withSnapshot = a.withSnapshot !== false
-        const paths = shotPaths(deps.registry.projectsRoot, projectId, shotId)
+        const paths = shotPaths(projectDir, projectId, shotId)
         // 产物落项目 `build/web-native/`（与成片同处，交付卡能直接指过去）。
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
         const outputPath = join(outDir, `${shotId}.mp4`)
@@ -218,7 +221,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
 
         const outcome = await renderShot(
           {
-            projectsRoot: deps.registry.projectsRoot,
+            projectDir,
             projectId,
             shotId,
             ...(canvas === undefined ? {} : { canvas }),
@@ -266,7 +269,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
         // 读一遍镜页：拍点数（抽帧评审的抽样点）与 data.json 是否真存在，都要从这里看。
-        const back = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
+        const back = await readShot({ projectDir, projectId, shotId }).catch(() => undefined)
         // T-33：抽帧评审（§5.4）。只出拼版图，不做自动阈值 —— WN 判「能不能渲」，
         // 好不好看靠人眼一次扫完。失败不断链：渲染已经成功，图出不来只是少一个入口。
         const snapshotPath = join(outDir, `${shotId}-snapshot.png`)
@@ -359,8 +362,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const shotId = typeof a.shotId === 'string' ? a.shotId.trim() : ''
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_preview_open 缺 shotId' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        const projectDir = deps.registry.projectDir(projectId)
         // 镜页必须存在：否则弹层只会给用户一个 404 的 iframe（比报错更难查）。
-        const shot = await readShot({ projectsRoot: deps.registry.projectsRoot, projectId, shotId }).catch(() => undefined)
+        const shot = await readShot({ projectDir, projectId, shotId }).catch(() => undefined)
         if (shot === undefined) {
           throwError('CS-WEB-004', {
             detail: `该镜还没有 HTML：先调 web_write_shot_html({ shotId: "${shotId}", html, dataJson }) 落盘再预览`,
@@ -420,6 +424,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (shotIds.length === 0) throwError('CS-WEB-004', { detail: 'web_render_timeline 需要至少 1 个 shotId' })
         const dup = shotIds.length !== new Set(shotIds).size
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
+        const projectDir = deps.registry.projectDir(projectId)
         const quality = parseRenderQuality(a.quality)
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
@@ -440,7 +445,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             lines.push(`· \`${shotId}\` 还没有成片，先渲 …`)
             const outcome = await renderShot(
               {
-                projectsRoot: deps.registry.projectsRoot,
+                projectDir,
                 projectId,
                 shotId,
                 fps,

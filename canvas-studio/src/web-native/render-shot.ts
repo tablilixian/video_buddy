@@ -78,7 +78,8 @@ export interface RenderShotDeps {
 }
 
 export interface RenderShotRequest {
-  readonly projectsRoot: string
+  /** 项目磁盘目录（`registry.dirOf(projectId)`），见 `paths.ts` 头注。 */
+  readonly projectDir: string
   readonly projectId: string
   readonly shotId: string
   /** 目标画幅；缺省用页面 `data-canvas` 声明，再缺省 1920×1080（`DEFAULT_CANVAS`）。 */
@@ -133,7 +134,7 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   const now = deps.now ?? (() => Date.now())
   const sleep = deps.sleep ?? sleepDefault
   const log = deps.log ?? (() => {})
-  const paths = shotPaths(request.projectsRoot, request.projectId, request.shotId)
+  const paths = shotPaths(request.projectDir, request.projectId, request.shotId)
   const shot = `${request.projectId}/${request.shotId}`
 
   const preflight = await (deps.probe ?? preflightFile)(paths.htmlPath, {

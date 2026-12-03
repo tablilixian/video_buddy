@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { parseRenderCommitFrame } from './render-protocol.js'
 // CV-500：web-native 的路径规则只有一份实现（写通道与放行路由共用，见模块头注释）。
-import { registerWebNativeRoute } from './web-native/route.js'
+import { registerWebNativeRoute, resolveProjectDirOf } from './web-native/route.js'
 import type { StudioProject, StudioProjectGroup } from './contracts/project.js'
 import { normalizePlan, normalizeWorkflow, normalizeWorkflowMode, resolveSetModePatch } from './contracts/project.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
@@ -2387,7 +2387,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
     // CV-500：web-native 镜页放行路由（实现在 web-native/route.ts，判据见 web-native-route.test）
     registerWebNativeRoute({
       register: ctx.webServer.register.bind(ctx.webServer),
-      projectsRoot: () => registry.projectsRoot,
+      projectDirOf: resolveProjectDirOf(registry),
       requestContext: (req) => requestContext(req, expectedPort()),
       expectedPort,
     }),

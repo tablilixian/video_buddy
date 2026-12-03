@@ -32,7 +32,11 @@ let harness = null
 
 async function startHarness() {
   const root = await mkdtemp(join(tmpdir(), 'cs-webnative-route-'))
-  const shotDir = join(root, 'p1', 'web-native', 's1')
+  // CV-500 P0-1：registry 记录的项目目录是标题 sanitize 目录（与 projectId 无关）。
+  // 真机孤儿目录事故的形态：旧实现拿 projectId 当目录名，两边通道「口径一致地错」。
+  // fixture 故意让目录名 ≠ projectId，并造两个 decoy 目录钉死「不按 projectId 回退」。
+  const projectDir = join(root, '我的产品片')
+  const shotDir = join(projectDir, 'web-native', 's1')
   await mkdir(join(shotDir, 'fonts'), { recursive: true })
   await writeFile(join(shotDir, 'index.html'), HTML)
   await writeFile(join(shotDir, 'tokens.css'), CSS)
@@ -46,27 +50,40 @@ async function startHarness() {
   //   s3 = data.json 坏 JSON ⇒ 原样下发（不 500）；
   //   s4 = data.json 缺 token ⇒ applyBindings 抛错被兜住，占位符可见；
   //   s5 = 根本没有 data.json ⇒ 原样下发。
-  const bindingShotDir = join(root, 'p1', 'web-native', 's2')
+  const bindingShotDir = join(projectDir, 'web-native', 's2')
   await mkdir(bindingShotDir, { recursive: true })
   await writeFile(join(bindingShotDir, 'index.html'), BINDING_HTML)
   await writeFile(join(bindingShotDir, 'data.json'), JSON.stringify({ headline: '128,000' }))
-  const badJsonDir = join(root, 'p1', 'web-native', 's3')
+  const badJsonDir = join(projectDir, 'web-native', 's3')
   await mkdir(badJsonDir, { recursive: true })
   await writeFile(join(badJsonDir, 'index.html'), BINDING_HTML)
   await writeFile(join(badJsonDir, 'data.json'), 'not-json{')
-  const missingTokenDir = join(root, 'p1', 'web-native', 's4')
+  const missingTokenDir = join(projectDir, 'web-native', 's4')
   await mkdir(missingTokenDir, { recursive: true })
   await writeFile(join(missingTokenDir, 'index.html'), BINDING_HTML)
   await writeFile(join(missingTokenDir, 'data.json'), JSON.stringify({ unrelated: 1 }))
-  const noDataDir = join(root, 'p1', 'web-native', 's5')
+  const noDataDir = join(projectDir, 'web-native', 's5')
   await mkdir(noDataDir, { recursive: true })
   await writeFile(join(noDataDir, 'index.html'), BINDING_HTML)
+  // decoy 1：projects/<projectId> 形态的目录（旧实现的错误落点）。里面放可识别假内容 ——
+  // 若路由回退到按 projectId 拼路径，请求 /p1/s1/index.html 会拿到它而不是真页。
+  const decoyDir = join(root, 'p1', 'web-native', 's1')
+  await mkdir(decoyDir, { recursive: true })
+  await writeFile(join(decoyDir, 'index.html'), 'DECOY-projects-fallback')
+  // decoy 2：未注册项目 ghost 的**真 dirOf 回退位**（`projects/<id>`，与真 registry 的
+  // 安全网同形）也摆在盘上 —— 请求必须 404，不许被猜出来；若实现回退到 dirOf，
+  // 这个 decoy 内容会直接出现在响应里。
+  const ghostDir = join(root, 'projects', 'ghost', 'web-native', 's1')
+  await mkdir(ghostDir, { recursive: true })
+  await writeFile(join(ghostDir, 'index.html'), 'DECOY-unregistered-project')
   // 软链逃逸样本：词法上在 shot 目录内，realpath 之后在外面。
   await writeFile(join(root, 'secret.html'), SECRET)
   await symlink(join(root, 'secret.html'), join(shotDir, 'escape.html'))
 
   const registry = {
-    list: async () => [{ id: 'p1', name: 'P1', dir: root, createdAt: 1 }],
+    list: async () => [{ id: 'p1', name: 'P1', dir: projectDir, createdAt: 1 }],
+    // 只会对 list() 里存在的项目被调用（routes.ts 的 projectDirOf 先判存在）。
+    dirOf: (projectId) => (projectId === 'p1' ? projectDir : join(root, 'projects', projectId)),
     getProject: async () => ({ workflow: { mode: 'auto', state: 'idle' } }),
     get projectsRoot() {
       return root
@@ -410,4 +427,44 @@ test('P0-2 兜底：坏 data.json / token 缺失 / 无 data.json ⇒ 原样下�
   const noBody = noData.buffer.toString('utf8')
   assert.ok(noBody.includes('___'))
   assert.match(noBody, /<script data-wn-seek="1">/u)
+})
+
+// ── CV-500 P0-1：项目目录由 registry 解析，不按 projectId 拼路径 ──
+// 真机 session-9fdc64e6：项目的磁盘目录是 registry 记录的标题 sanitize 目录，旧实现
+// 拿 projectId 当目录名，写/读两条通道「口径一致地错」—— 镜页落进 projects/<id>
+// 孤儿目录、URL 全 404。harness 的 fixture 故意让目录名（我的产品片）≠ projectId（p1），
+// 并在两个「旧实现的错误落点」摆了可识别 decoy：任何回退都会拿到 decoy 内容。
+test('P0-1 目录解析：registry dir（标题目录）下的镜页正常下发，不回退 projects/<projectId>', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/index.html')
+  assert.equal(r.status, 200)
+  const body = r.buffer.toString('utf8')
+  assert.ok(body.startsWith('<!DOCTYPE html><html><body>shot'),
+    `必须从「我的产品片」目录下发真页，实得：${body.slice(0, 80)}`)
+  assert.ok(!body.includes('DECOY-projects-fallback'),
+    '不许回退到 projects/<projectId>（decoy 内容出现在响应里 = 回退发生了）')
+})
+
+test('P0-1 未注册项目 ⇒ 404，不回退（盘上有同名目录也猜不出来）', async () => {
+  const r = await call('/canvas-studio/web-native/ghost/s1/index.html')
+  assert.equal(r.status, 404, `ghost 不在 registry 里必须 404，实得 ${r.status}`)
+  assert.ok(!r.buffer.toString('utf8').includes('DECOY-unregistered-project'),
+    '未注册项目的 decoy 目录不许被服务')
+})
+
+// ── resolveProjectDirOf 直测（P0-1 的解析器单元行为；端到端形态由上面 decoy 判据钉）──
+test('P0-1 解析器：命中走 dirOf，未命中返回 undefined 且**不碰** dirOf（不回退）', async () => {
+  const { resolveProjectDirOf } = await import('../lib/web-native/route.js')
+  let dirOfCalls = 0
+  const registry = {
+    list: async () => [{ id: 'p1' }],
+    dirOf: (projectId) => {
+      dirOfCalls += 1
+      return `/data/projects/${projectId}-标题目录`
+    },
+  }
+  const projectDirOf = resolveProjectDirOf(registry)
+  assert.equal(await projectDirOf('p1'), '/data/projects/p1-标题目录')
+  assert.equal(dirOfCalls, 1)
+  assert.equal(await projectDirOf('ghost'), undefined, '未注册项目必须 undefined（路由据此 404）')
+  assert.equal(dirOfCalls, 1, '未命中不许落进 dirOf 的 projects/<id> 安全网回退')
 })

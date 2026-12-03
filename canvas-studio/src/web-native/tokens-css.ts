@@ -5,7 +5,7 @@
  * 缺了它所有镜页一律 WN-03 FAIL，M2 真机验收开不了跑（§15.7 第 4 条不可压缩项）。
  *
  * 三件事，都在这里：
- * 1. 建 `<projectsRoot>/<projectId>/web-native/<shotId>/`（唯一落盘根，§4.0）；
+ * 1. 建 `<projectDir>/web-native/<shotId>/`（唯一落盘根，§4.0；`projectDir` = registry 解析目录）；
  * 2. 写 `tokens.css`（主题基座机械映射 + 风格覆盖 + 两个 `@font-face`）；
  * 3. 字体落位 —— 从包内 `assets/fonts/` **硬链**进 `./fonts/`（同卷 0 字节拷贝；
  *    跨卷/受限时回退复制）。这样「强制 Noto」不需要每镜内联，单镜 HTML 体积不涨。
@@ -171,12 +171,12 @@ export interface ScaffoldResult {
 
 /** 建镜页目录 + 写 tokens.css + 落字体。幂等（已存在的 tokens.css 会被覆盖 = 单向生成）。 */
 export async function scaffoldShotWorkspace(
-  projectsRoot: string,
-  projectId: string,
+  /** 项目磁盘目录（`registry.dirOf(projectId)`），见 `paths.ts` 头注。 */
+  projectDir: string,
   shotId: string,
   options: TokensCssOptions = {},
 ): Promise<ScaffoldResult> {
-  const shotDir = webNativeShotDir(projectsRoot, projectId, shotId)
+  const shotDir = webNativeShotDir(projectDir, shotId)
   await mkdir(shotDir, { recursive: true })
   const fonts = await ensureFonts(shotDir)
   return { ...(await writeTokensCss(shotDir, options)), fonts }

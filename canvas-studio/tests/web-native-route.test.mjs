@@ -340,12 +340,16 @@ test('T-28 纯函数：镜页 CSP 显式分项，且绝不出现 default-src \'s
   const csp = shotCsp('http://127.0.0.1:43120')
   assert.equal(usesSelfAsDefault(csp), false, "镜页不许用 default-src 'self'（opaque origin 下匹配不到任何 URL）")
   for (const directive of [
-    "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'",
+    "default-src 'none'", "script-src 'unsafe-inline'", "style-src http://127.0.0.1:43120 'unsafe-inline'",
     'font-src http://127.0.0.1:43120', 'img-src http://127.0.0.1:43120 data: blob:',
     'media-src http://127.0.0.1:43120', "connect-src 'none'", "frame-src 'none'",
   ]) {
-    assert.ok(csp.includes(directive), `镜页 CSP 缺 ${directive}`)
+    assert.ok(csp.includes(directive), `镜页 CSS 缺 ${directive}`)
   }
+  // 只写 `'unsafe-inline'` 只放行 `<style>`/`style=`，**不放行外部样式表** ——
+  // 镜页的 tokens.css（--wn-* 变量 + @font-face）正是 `<link rel=stylesheet>`，
+  // 漏掉宿主 origin 会让变量全失效、字体掉回系统栈（2026-12-03 真机实测）。
+  assert.doesNotMatch(csp, /(?:^|;\s*)style-src 'unsafe-inline'(?:;|$)/u, "style-src 漏了宿主 origin ⇒ tokens.css 被拦")
   // shell 页是宿主自己拼的同源页，允许 'self'，但必须能嵌镜页 iframe。
   const shell = shellCsp('http://127.0.0.1:43120')
   assert.ok(shell.includes("default-src 'self'"), 'shell 页同源，可用 self')
@@ -363,6 +367,7 @@ test('T-28 真路由：镜页 HTML 带 CSP 头、静态资产不带；shell 页 
   assert.ok(csp !== null, '镜页 HTML 必须带 CSP（否则 connect-src 那道闸不存在）')
   assert.doesNotMatch(csp, /default-src\s+'self'/u, "镜页出现 default-src 'self' ⇒ 字体与图片会全 0")
   assert.match(csp, new RegExp(`font-src http://127\\.0\\.0\\.1:${String(harness.port)}`, 'u'), 'font-src 必须写显式 origin')
+  assert.match(csp, new RegExp(`style-src http://127\\.0\\.0\\.1:${String(harness.port)}`, 'u'), '外部 tokens.css 要能加载：style-src 必须带宿主 origin')
   assert.match(csp, /connect-src 'none'/u, 'connect-src 必须是 none（封相对路径 fetch）')
 
   const css = await call('/canvas-studio/web-native/p1/s1/tokens.css')

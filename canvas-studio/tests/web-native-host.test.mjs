@@ -155,7 +155,9 @@ test('T-13 shell 桥接：脚本可求值，且 seek 只用 postMessage 转发�
   const fn = new Function(script)
   assert.equal(typeof fn, 'function', '必须能被浏览器直接求值')
 
-  assert.match(script, /contentWindow\.postMessage/u, '跨 origin 只有 postMessage 一条路')
+  // 跨 origin 只有 postMessage 一条路（具体的转发行为见下面三条「中继」测试：
+  // 这里只守住「不碰 DOM」这条红线 —— 转发实现可重构，通道不许换）。
+  assert.match(script, /\.postMessage\(/u, '跨 origin 只有 postMessage 一条路')
   assert.match(script, /shotId: SHOT_ID/u, 'ack 要靠 shotId 认来源（opaque origin 下 event.origin 恒为 null）')
   assert.match(script, /setInterval\(function \(\)/u, '等 ack 要在页内轮询（D-14）')
   assert.doesNotMatch(script, /contentDocument|contentWindow\.document/u, '父页读子帧 DOM 在 H2 下不可能，也不该试')
@@ -277,4 +279,77 @@ test('T-14 阈值与工单看门狗对齐（两处不等会导致双写）', () 
 test('T-14 进度桥：总帧数非法直接抛（不许静默算出 NaN 进度）', () => {
   assert.throws(() => createProgressBridge({ totalFrames: 0, report: () => {} }), /总帧数非法/u)
   assert.throws(() => createProgressBridge({ totalFrames: Number.NaN, report: () => {} }), /总帧数非法/u)
+})
+
+// ── 2026-12-03 真机黑屏：预览弹层 → shell → 镜页的消息链断在 shell 这一层 ──
+// 原来的桥只「收」不「转」：父窗口发的 seek 没人往下递，镜页回的 ack 也上不去，
+// 弹层 ackCount 恒 0（拖动条、播放按钮全不动，p95 永远是「—」）。
+// 这里用最小 DOM stub 把脚本真跑起来，断言的是**消息去哪了**，不是源码里有没有那行字。
+function runShellBridge(shotId) {
+  const toShot = []
+  const toParent = []
+  const listeners = []
+  const timers = []
+  const shotWindow = { postMessage: (data, target) => { toShot.push({ data, target }) } }
+  const frame = { contentWindow: shotWindow }
+  const parent = { postMessage: (data, target) => { toParent.push({ data, target }) } }
+  const sandbox = {
+    document: { getElementById: (id) => (id === 'shot' ? frame : null) },
+    addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn) },
+    setInterval: (fn) => { timers.push(fn); return timers.length },
+    setTimeout: () => 0,
+    clearInterval: () => {},
+    JSON, Promise, String, Number, Math, Array, isNaN,
+    parent,
+  }
+  sandbox.window = sandbox
+  const keys = Object.keys(sandbox)
+  new Function(...keys, shellBridgeScript(shotId))(...keys.map((key) => sandbox[key]))
+  const emit = (data, source) => { for (const fn of listeners) fn({ data, source }) }
+  return { toShot, toParent, emit, timers, api: sandbox.__wn, shotWindow, parent }
+}
+
+test('T-27 中继：父窗口发的 seek 必须递到镜页，且只有 parent 发的才算', () => {
+  const bridge = runShellBridge('shot-07')
+  const seek = { type: 'wn:seek', shotId: 'shot-07', frame: 45, timeMs: 1500, warmup: false }
+
+  bridge.emit(seek, bridge.parent)
+  assert.equal(bridge.toShot.length, 1, '父窗口（弹层）发的 seek 必须转发给镜页，否则拖动条按不动')
+  assert.deepEqual(bridge.toShot[0].data, seek, '转发要原样：帧号/时间/暖机标记一个都不能改')
+  assert.equal(bridge.toShot[0].target, '*', 'opaque origin 下只能按 * 投递')
+
+  // 页面里别的 iframe 不该能指挥镜页跳帧。
+  bridge.emit({ ...seek, frame: 60 }, { postMessage: () => {} })
+  assert.equal(bridge.toShot.length, 1, '非 parent 来源的 seek 必须丢掉')
+
+  // 别的镜的 seek 也丢掉（归属只认 shotId）。
+  bridge.emit({ ...seek, shotId: 'shot-08' }, bridge.parent)
+  assert.equal(bridge.toShot.length, 1, '串镜的 seek 必须丢掉')
+})
+
+test('T-27 中继：镜页的 ack/ready 必须往上报给弹层父窗口（同时仍记进 ACKS/READY）', () => {
+  const bridge = runShellBridge('shot-07')
+  const ack = { type: 'wn:ack', shotId: 'shot-07', frame: 45, ok: true, animations: 3, driftMs: 0.2 }
+  bridge.emit(ack, bridge.shotWindow)
+  assert.equal(bridge.toParent.length, 1, 'ack 不往上报，弹层就永远显示 ack 0')
+  assert.deepEqual(bridge.toParent[0].data, ack)
+
+  bridge.emit({ type: 'wn:ready', shotId: 'shot-07' }, bridge.shotWindow)
+  assert.equal(bridge.toParent.length, 2, 'ready 同样要上报（弹层用它判断是否重发首帧）')
+  assert.equal(bridge.toParent[1].data.type, 'wn:ready')
+
+  // 宿主那一侧的判据没被破坏：ack 仍进 ACKS、ready 仍置位。
+  assert.equal(bridge.api.acks(), '1')
+  assert.equal(bridge.api.ready(), '1')
+})
+
+test('T-13 不回归：宿主 __wn.seek 仍能拿到镜页 ack（渲染路径没被中继改坏）', async () => {
+  const bridge = runShellBridge('shot-07')
+  const pending = bridge.api.seek(30, 1000, false)
+  assert.equal(bridge.toShot.length, 1, '宿主 seek 仍要下发给镜页')
+  assert.equal(bridge.toShot[0].data.warmup, false, 'warmup 标记原样带下去（首帧 60 tick 只在首帧做）')
+  bridge.emit({ type: 'wn:ack', shotId: 'shot-07', frame: 30, ok: true, animations: 1, driftMs: 0 }, bridge.shotWindow)
+  for (const tick of bridge.timers) tick()
+  const raw = await pending
+  assert.match(raw, /"frame":30/u, '宿主等的 ack 必须能在 ACKS 里被页内轮询拿到')
 })

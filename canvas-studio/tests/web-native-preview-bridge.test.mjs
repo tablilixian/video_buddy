@@ -18,6 +18,7 @@ const LIB = join(dirname(fileURLToPath(import.meta.url)), '../lib/web-native')
 const {
   previewUrlOf, clampFrame, frameFromSlider, sliderFromFrame, nextFrame,
   playbackIntervalMs, previewSeekRequest, acceptPreviewInbound, PREVIEW_TARGET_ORIGIN, PREVIEW_SANDBOX,
+  fitScaleOf,
 } = await import(join(LIB, 'preview-bridge.js'))
 const { SEEK_MESSAGE } = await import(join(LIB, 'render-seek.js'))
 
@@ -82,4 +83,35 @@ test('T-27 消息归属：只认 shotId 对得上的 ack/ready；origin 校验�
   assert.equal(PREVIEW_TARGET_ORIGIN, '*')
   assert.equal(PREVIEW_SANDBOX, 'allow-scripts')
   assert.doesNotMatch(PREVIEW_SANDBOX, /allow-same-origin/u, 'H2 红线：给了 allow-same-origin 镜页就能反打同源写接口')
+})
+
+// ── T-27 真机黑屏（2026-12-03）：弹层视口 593×333 对画幅 1920×1080，只露出左上 31% ──
+// 判据钉在「缩放比自己」上：iframe 元素必须保持画幅 px（shell 的 innerWidth 才等于画幅），
+// 显示尺寸只能靠 transform 缩。任何「把 iframe 写成 width:100%」的改法都会让这个值失去意义。
+test('T-27 适配缩放：容器比画幅窄才缩，绝不放大、绝不给 NaN', () => {
+  // 真机实测：弹层卡片 595、stage 593。
+  const k = fitScaleOf(593, 1920)
+  assert.ok(Math.abs(k - 593 / 1920) < 1e-9, `593/1920 应得 ${String(593 / 1920)}，实际 ${String(k)}`)
+  assert.ok(k > 0 && k < 1, '必须真的缩小，否则画面只会露出左上角一块')
+  // 缩完的显示高度要落回弹层视野里（1080 × k ≈ 333，与真实 stage 高度一致）。
+  assert.ok(Math.abs(1080 * k - 333.4) < 1, `缩放后高度应约 333px，实际 ${String(1080 * k)}`)
+
+  assert.equal(fitScaleOf(1920, 1920), 1, '正好等宽时不缩')
+  assert.equal(fitScaleOf(2560, 1920), 1, '容器更宽也不放大（放大会糊，且没必要）')
+  // 未量到尺寸 / 脏值：退回 1。返回 NaN 会让 transform: scale(NaN) 直接把 iframe 抹掉。
+  for (const [available, canvas] of [[0, 1920], [-5, 1920], [Number.NaN, 1920], [593, 0], [593, Number.NaN]]) {
+    assert.equal(fitScaleOf(available, canvas), 1, `脏输入 ${String(available)}/${String(canvas)} 必须退回 1`)
+  }
+})
+
+test('T-27 缩放不改变语义：iframe 元素尺寸仍是画幅（源码接线）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const source = readFileSync(new URL('../src/client/canvas/WebPreviewModal.tsx', import.meta.url), 'utf8')
+  // 这条只能源码断言（React 组件没有 DOM 测试环境），但它守的是**行为契约**：
+  // iframe 的 CSS 尺寸必须是画幅 px，缩小只能走 transform。
+  assert.match(source, /width: `\$\{String\(width\)\}px`/u, 'iframe 宽必须是画幅 px')
+  assert.match(source, /height: `\$\{String\(height\)\}px`/u, 'iframe 高必须是画幅 px')
+  assert.match(source, /transform: `scale\(\$\{String\(scale\)\}\)`/u, '只能靠 transform 缩小')
+  assert.doesNotMatch(source, /width:\s*'100%'/u, "iframe 一旦 `width:100%`，shell 视口就小于画幅，画面被裁成左上角")
+  assert.match(source, /fitScaleOf\(/u, '缩放比必须走纯函数（可测），不在组件里另算一套')
 })

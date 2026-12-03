@@ -112,5 +112,26 @@ export function acceptPreviewInbound(raw: unknown, shotId: string): PreviewInbou
 /** 发消息用的 targetOrigin：opaque origin 下只能是 `'*'`（能更严就是没有 this 限制）。 */
 export const PREVIEW_TARGET_ORIGIN = '*'
 
+/**
+ * 「适配窗口」的缩放比（T-27 真机黑屏的修复核心）。
+ *
+ * ## 为什么预览不能直接把 iframe 设成 `width:100%`
+ *
+ * shell 页把镜页 iframe 钉成**画幅 px**且 `overflow:hidden`（`shell-page.ts`：H3 要求
+ * `innerWidth` 严格等于画幅）。所以 shell **自身视口**必须等于画幅，否则它只是把镜页
+ * 左上角一块裁出来给用户看 —— 真机实测弹层视口 593×333 对 1920×1080，只露出 31%×31%，
+ * 那块恰好是纯背景色，于是「弹层黑屏、什么也没有」。
+ *
+ * 正确做法是让 iframe 元素保持画幅尺寸（视口语义不变、seek 帧算术与渲染一致），
+ * 只把它整体 `transform: scale(k)` 缩到容器里。k 由这里算：
+ * - 容器比画幅宽 ⇒ 1（不放大，避免糊）；
+ * - 非法/未量到尺寸 ⇒ 1（`transform: scale(NaN)` 会让 iframe 直接消失）。
+ */
+export function fitScaleOf(availableWidth: number, canvasWidth: number): number {
+  if (!Number.isFinite(availableWidth) || !Number.isFinite(canvasWidth)) return 1
+  if (availableWidth <= 0 || canvasWidth <= 0) return 1
+  return Math.min(1, availableWidth / canvasWidth)
+}
+
 /** iframe 的 sandbox 取值：H2 红线 —— 只要 allow-scripts，**绝不**给 allow-same-origin。 */
 export const PREVIEW_SANDBOX = 'allow-scripts'

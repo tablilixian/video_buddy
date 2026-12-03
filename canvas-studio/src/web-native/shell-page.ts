@@ -42,11 +42,14 @@ export interface ShellPageOptions {
  * shell 页的内联桥接脚本。
  *
  * 写作纪律（本仓铁律）：模板串里不出现反引号与 `${`，全部用 `+` 拼接。
- * 这段脚本只做四件事，**不碰镜页 DOM**（H2 下也碰不到）：
+ * 这段脚本只做五件事，**不碰镜页 DOM**（H2 下也碰不到）：
  * 1. `seek` —— 转发给 iframe 并等 ack（页内 1ms 轮询，见 T-10 的 D-14）；
  * 2. `geometry` —— 回报 shell 页与 iframe 的视口尺寸、DPR；
  * 3. `ready` —— iframe 首帧脚本是否已上线；
- * 4. `probeFonts` —— 让镜页自报字体是否真的加载（跨 origin 时父页 `document.fonts` 查不到子帧）。
+ * 4. `probeFonts` —— 让镜页自报字体是否真的加载（跨 origin 时父页 `document.fonts` 查不到子帧）；
+ * 5. **双向中继** —— 弹层预览（T-27）的父窗口既不是宿主也不是镜页，它只认识这一层：
+ *    父窗口发来的 `seek` 要往下递给镜页，镜页回的 `ack`/`ready` 要往上转给父窗口。
+ *    此前只做了「收」没做「转」，预览侧 `ackCount` 恒 0（拖动与播放全部失效）。
  */
 export function shellBridgeScript(shotId: string): string {
   return '(function () {\n'
@@ -55,12 +58,27 @@ export function shellBridgeScript(shotId: string): string {
     + '  var READY = false;\n'
     + '  var frame = document.getElementById("shot");\n'
     + '  function json(v) { try { return JSON.stringify(v) } catch (e) { return "" } }\n'
+    // 每次现取 contentWindow：iframe 重载后旧引用会指向死窗口。
+    + '  function shotWindow() { return frame ? frame.contentWindow : null }\n'
+    + '  function deliver(d) { var w = shotWindow(); if (w) { w.postMessage(d, "*") } }\n'
     + '  addEventListener("message", function (event) {\n'
     // 不校验 event.origin：opaque origin 下它恒为 "null"，校验等于没校验；用 shotId 认来源。
     + '    var d = event.data;\n'
     + '    if (!d || d.shotId !== SHOT_ID) return;\n'
-    + '    if (d.type === "' + SEEK_MESSAGE.ack + '") { ACKS.push(d); return; }\n'
-    + '    if (d.type === "' + SEEK_MESSAGE.ready + '") { READY = true; return; }\n'
+    // 镜页 → 本页：记进 ACKS/READY（宿主的 __wn.seek 等它），并**向上**转给弹层父窗口。
+    // 收集这一侧**不按 event.source 过滤**：渲染链路的判据是「有没有 ack」，不是「谁发的」，
+    // 多一道来源判断只会在个别 webContents 形态下把 ack 吞掉、让渲染等满 15s 超时。
+    + '    if (d.type === "' + SEEK_MESSAGE.ack + '") {\n'
+    + '      ACKS.push(d); try { if (parent !== window) { parent.postMessage(d, "*") } } catch (e) {}\n'
+    + '      return;\n'
+    + '    }\n'
+    + '    if (d.type === "' + SEEK_MESSAGE.ready + '") {\n'
+    + '      READY = true; try { if (parent !== window) { parent.postMessage(d, "*") } } catch (e) {}\n'
+    + '      return;\n'
+    + '    }\n'
+    // 弹层父窗口 → 本页：**向下**递给镜页（宿主走 __wn.seek，不经过这里）。
+    // 只认 parent 这一个来源：页面里若还有别的 iframe，它不该能指挥镜页跳帧。
+    + '    if (d.type === "' + SEEK_MESSAGE.seek + '" && event.source === parent) { deliver(d) }\n'
     + '  });\n'
     + '  window.__wn = {\n'
     + '    geometry: function () {\n'
@@ -75,10 +93,10 @@ export function shellBridgeScript(shotId: string): string {
     // 等 ack 必须在页内轮询：宿主侧 20ms 粒度轮询会把每帧成本抬高 8ms（T-10 实测 D-14）。
     + '    seek: function (frameNo, timeMs, warmup) {\n'
     + '      return new Promise(function (resolve) {\n'
-    + '        if (!frame || !frame.contentWindow) { resolve(""); return; }\n'
+    + '        if (!shotWindow()) { resolve(""); return; }\n'
     + '        var before = ACKS.length;\n'
-    + '        frame.contentWindow.postMessage({ type: "' + SEEK_MESSAGE.seek + '", shotId: SHOT_ID,\n'
-    + '          frame: frameNo, timeMs: timeMs, warmup: warmup === true }, "*");\n'
+    + '        deliver({ type: "' + SEEK_MESSAGE.seek + '", shotId: SHOT_ID,\n'
+    + '          frame: frameNo, timeMs: timeMs, warmup: warmup === true });\n'
     + '        var timer = setInterval(function () {\n'
     + '          if (ACKS.length > before) { clearInterval(timer); resolve(json(ACKS[ACKS.length - 1])); }\n'
     + '        }, 1);\n'

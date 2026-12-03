@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   acceptPreviewInbound,
   clampFrame,
+  fitScaleOf,
   frameFromSlider,
   nextFrame,
   playbackIntervalMs,
@@ -47,11 +48,29 @@ function WebPreviewDialog(props: DialogProps) {
   const [oneToOne, setOneToOne] = useState(false)
   const [samples, setSamples] = useState<readonly number[]>([])
   const [ackCount, setAckCount] = useState(0)
+  const [scale, setScale] = useState(1)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
   const pendingSince = useRef<number | null>(null)
   const gotAck = useRef(false)
   const frameRef = useRef(frame)
   frameRef.current = frame
+
+  // 「适配窗口」只缩显示、不改语义：iframe 元素始终是画幅尺寸（shell 的 innerWidth 才等于
+  // 画幅，seek 与成片同帧）。容器一变就重量一次 —— 绝不给 iframe 写 `width:100%`：
+  // 那会让 shell 视口小于画幅，`overflow:hidden` 把画面裁成左上角一块（真机黑屏就是这么来的）。
+  useEffect(() => {
+    const stage = stageRef.current
+    if (stage === null) return
+    const measure = (): void => {
+      setScale(oneToOne ? 1 : fitScaleOf(stage.clientWidth, width))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(stage)
+    return () => { observer.disconnect() }
+  }, [oneToOne, width])
 
   const sendSeek = useCallback((target: number, measure: boolean): void => {
     const win = iframeRef.current?.contentWindow
@@ -117,7 +136,6 @@ function WebPreviewDialog(props: DialogProps) {
   }, [totalFrames, sendSeek])
 
   const p95 = percentile95(samples)
-  const aspect = width > 0 && height > 0 ? width / height : 16 / 9
 
   return (
     <div className="csModalBackdrop csMediaPreviewBackdrop" role="presentation" onClick={closeWebPreview}>
@@ -126,6 +144,10 @@ function WebPreviewDialog(props: DialogProps) {
         role="dialog"
         aria-modal="true"
         aria-label={`网页预览 ${shotId}`}
+        // `.csVideoModalCard` 是 `width:auto`（视频卡靠内容撑开），而这里的内容是
+        // 「一个画幅像素级的 iframe + 一条控制条」—— auto 会被控制条的 max-content 撑成
+        // 595px 的窄条。预览要的是「按画幅给足宽度」，所以就地覆盖，不动共享类。
+        style={{ width: 'min(1080px, calc(100vw - 48px))', maxWidth: 'min(1080px, calc(100vw - 48px))' }}
         onClick={(event) => { event.stopPropagation() }}
       >
         <header className="csModalHeader">
@@ -141,21 +163,31 @@ function WebPreviewDialog(props: DialogProps) {
         </header>
         <div
           className="csImagePreviewStage"
-          style={{ overflow: oneToOne ? 'auto' : 'hidden' }}
+          ref={stageRef}
+          style={{
+            overflow: 'auto',
+            // 1:1 时内容比容器大，居中会让左上角滚不到（flex 居中的经典裁剪坑）。
+            alignItems: oneToOne ? 'flex-start' : 'center',
+            justifyContent: oneToOne ? 'flex-start' : 'center',
+          }}
         >
-          <iframe
-            ref={iframeRef}
-            title={`网页预览 ${shotId}`}
-            src={url}
-            sandbox="allow-scripts"
-            style={{
-              width: oneToOne ? `${String(width)}px` : '100%',
-              height: oneToOne ? `${String(height)}px` : 'auto',
-              aspectRatio: String(aspect),
-              border: 0,
-              display: 'block',
-            }}
-          />
+          {/* 占位盒尺寸 = 缩放后的显示尺寸；iframe 自己仍是画幅 px，由 transform 缩小。 */}
+          <div style={{ width: width * scale, height: height * scale, flex: 'none' }}>
+            <iframe
+              ref={iframeRef}
+              title={`网页预览 ${shotId}`}
+              src={url}
+              sandbox="allow-scripts"
+              style={{
+                width: `${String(width)}px`,
+                height: `${String(height)}px`,
+                transform: `scale(${String(scale)})`,
+                transformOrigin: 'top left',
+                border: 0,
+                display: 'block',
+              }}
+            />
+          </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => { setPlaying((value) => !value) }}>

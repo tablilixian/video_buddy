@@ -50,13 +50,20 @@ export function assertLoopbackOrigin(origin: string): string {
  *
  * `frame-src 'none'`：镜页自己不该嵌任何 iframe（嵌了就是绕开沙箱的第二条路）。
  * `base-uri` / `form-action` 收死，避免相对路径被 `<base>` 改道。
+ *
+ * ## 为什么 `style-src` 必须带宿主 origin（2026-12-03 真机黑屏面里的第二个坑）
+ *
+ * 只写 `'unsafe-inline'` 只放行 `<style>` 与 `style=`，**不放行外部样式表** ——
+ * 而镜页的 `tokens.css`（`--wn-*` 变量 + `@font-face`）正是 `<link rel=stylesheet>`。
+ * 被拦之后 `var(--wn-color-muted)` / `var(--wn-font-body)` / `var(--wn-ease)` 全部失效：
+ * 小字退化成近黑色、字体掉回系统栈、缓动退回 `ease` —— 画面「看着像对的」但每一处都偏。
  */
 export function shotCsp(origin: string): string {
   const host = assertLoopbackOrigin(origin)
   return [
     "default-src 'none'",
     "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
+    `style-src ${host} 'unsafe-inline'`,
     `font-src ${host}`,
     `img-src ${host} data: blob:`,
     `media-src ${host}`,

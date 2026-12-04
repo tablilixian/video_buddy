@@ -1,0 +1,37 @@
+HyperFrames — vendored skill text (read-only archive)
+=====================================================
+
+Upstream:  https://github.com/heygen-com/hyperframes
+Commit:    740b389 (v0.10.4)
+License:   Apache License 2.0 (full text in ./LICENSE alongside this file)
+
+What is archived here
+---------------------
+The *text layer only* of nine upstream skills — each skill's `SKILL.md` plus every
+`references/` directory found under it (recursively, including nested ones such as
+`media-use/audio/references/`). 95 files, 719,308 bytes of Markdown.
+
+Deliberately NOT archived: upstream `scripts/`, `assets/`, `*.mjs`, `*.mp3`,
+`*.woff2`, and any CLI wrapper. Those are upstream *runtime*, not knowledge; this
+repository never executes them.
+
+Modifications
+-------------
+None. Every file is a byte-for-byte copy; `manifest.json` records a SHA-256 per
+file so drift is detectable (`tests/vendor-manifest.test.mjs`).
+
+Why vendor instead of installing
+--------------------------------
+The upstream skills assume their own CLI (`npx hyperframes ...`), their own
+telemetry/feedback endpoints, and their own approval flow. Installing all nine as
+independent skills would (a) register nine competing `description` entries in the
+model's routing surface and (b) invite the model to run commands this product does
+not have. Instead, exactly one hand-written adapter skill
+(`skills/hyperframes-mechanics/SKILL.md`) exposes the *mechanics* and maps the few
+commands that have real equivalents onto this product's own tools.
+
+Trademark / attribution
+-----------------------
+"HyperFrames" and any upstream marks belong to their respective owners. This
+archive carries no endorsement claim; it is a license-compliant redistribution of
+text under Apache-2.0 with attribution preserved above.

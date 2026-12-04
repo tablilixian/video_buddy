@@ -1,0 +1,24 @@
+# 技能广场展示元数据（CV-324 单一事实源）。
+# 本文件是 hyperframes-mechanics 的展示元数据唯一载体：广场卡片、skill 侧栏、推荐横滚都从这里派生。
+# 改展示字段只改本文件，不要再改 src/skill-catalog.ts 里的快照。
+# 边界：同目录 meta.yaml 是许可与来源署名（Apache-2.0 / 上游 commit）的唯一载体，
+#       一个字节都不许往里塞平台展示字段（tests/skill-platform-meta.test.mjs 有守卫）。
+# 字段契约见 src/skill-catalog.ts 文件头；role/slot 为放开用户上传预留（CV-325）。
+#
+# 为什么 hidden + 不写 stage（CV-500 · B5-2）：本 skill 是**技术机制手册**，不是体裁门类。
+# 它只在上游知识需要被查（镜头怎么搭、动效怎么排）时才该被读到，不该出现在广场上让用户
+# 以为「这里有 9 个新体裁」。CV-118 现行语义：`stage === 'ga'` 才不得 hidden，无 stage +
+# hidden = 技术类永久隐藏（tests/skill-catalog.test.mjs 有守卫）。
+# slot 用 general：专用槽位（video-prompt / image-t2i / image-edit / audio-music /
+# audio-voice / camera-language）已被 6 个内置 knowledge skill 占满，general 允许多条。
+
+name: "hyperframes-mechanics"
+title: "网页动画机制手册"
+summary: "逐镜 HTML 的机制摘要：镜头结构、动效节拍、字号几何，与 9 册上游只读归档的路由表。"
+category: "spec"
+icon: "puzzle"
+hue: 200
+featured: false
+hidden: true
+role: "knowledge"
+slot: "general"

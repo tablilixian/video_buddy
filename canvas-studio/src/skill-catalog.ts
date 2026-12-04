@@ -353,6 +353,20 @@ function readCatalogFromDisk(): readonly SkillCatalogEntry[] | null {
  * 逐字段深相等 —— 改 platform.yaml 忘了同步这里，直接红。
  */
 export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
+  // ---- 机制手册（CV-500 · B5-2，2026-12-04）----
+  // 9 份上游 HyperFrames skill 的**文本**只读归档 + 1 份自写适配器。归档本身不注册
+  // （不然会给模型路由面塞进 9 份互相竞争的 description）；广场上只出这 1 条，且永久
+  // hidden —— 它是查机制用的书，不是一个体裁入口。
+  {
+    name: 'hyperframes-mechanics',
+    title: '网页动画机制手册',
+    summary: '逐镜 HTML 的机制摘要：镜头结构、动效节拍、字号几何，与 9 册上游只读归档的路由表。',
+    category: 'spec',
+    icon: 'puzzle',
+    hue: 200,
+    featured: false,
+    hidden: true,
+  },
   // ---- MV / 音乐（S4 · 2026-10-28）----
   {
     name: 'mv-production',

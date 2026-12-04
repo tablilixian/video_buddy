@@ -1,0 +1,15 @@
+# 版权与来源署名（唯一载体，不放平台展示字段）。
+#
+# 本 skill 的正文是自写的；`vendor/hyperframes/` 下是**逐字节未改**的上游文本归档。
+# 逐文件 sha256 见 vendor/hyperframes/manifest.json（生成物，勿手改）。
+
+display-name-zh: 网页动画机制手册
+version: 1.0.0
+author-en: "canvas-studio"
+author-cn: "canvas-studio"
+source: bundled
+license: "Apache-2.0"
+vendored-from: "https://github.com/heygen-com/hyperframes"
+vendored-commit: "740b389"
+vendored-version: "v0.10.4"
+notice: "vendor/hyperframes/NOTICE（含归档范围、未改动声明与商标归属）"

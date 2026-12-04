@@ -61,11 +61,24 @@ const SKILLS_DIR = join(ROOT, 'skills')
 // 漏列会让 skill 正文里**正确**引用它们被误判成幽灵工具。
 const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'skills/placeholder-tools.ts']
 
+/**
+ * 扫 `skills/**` 收集候选文件。
+ *
+ * **`/vendor/` 必须跳过**（CV-500 · B5-3）：上游 HyperFrames 的 9 份 skill 文本以只读归档
+ * 形式躺在 `skills/hyperframes-mechanics/vendor/hyperframes/`，它们的正文引用的是**上游
+ * 自己的** CLI 与字段（实测 161 个 snake_case 词，去掉 `media-use/audio/references` 仍有
+ * 144 个）。这些词一个都不是本仓工具，也一个都不该进豁免表 —— 它们是「别人的文档」，
+ * 不是「我们的引用」。豁免表只登记本仓写的内容；拿它在别人的归档上打补丁，等于把归档
+ * 变成需要维护的代码。归档的完整性另有一道门（`tests/vendor-manifest.test.mjs`，逐文件
+ * sha256），职责不重叠。
+ */
 function collectFiles(dir, out = []) {
   for (const entry of readdirSync(dir)) {
     const p = join(dir, entry)
-    if (statSync(p).isDirectory()) collectFiles(p, out)
-    else if (/\.(md|txt|yaml)$/u.test(entry)) out.push(p)
+    if (statSync(p).isDirectory()) {
+      if (entry === 'vendor') continue
+      collectFiles(p, out)
+    } else if (/\.(md|txt|yaml)$/u.test(entry)) out.push(p)
   }
   return out
 }

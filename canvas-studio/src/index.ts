@@ -42,6 +42,7 @@ import {
 } from './gateway.js'
 // 统一错误系统：Host 入口是「注册一次即全局生效」的唯一登记点（设计文档 §9）。
 import { resolveDevModeFromProcess, setDevMode, setErrorVisibility } from './error-system.js'
+import { registerBashCommandPolicy } from './bash-command-policy.js'
 import { registerStudioToolErrorBoundary, wrapStudioToolDefinition } from './tool-error-boundary.js'
 // 骨架优先出片（2026-11-05）：里程碑时钟 —— 「故事板落地后 20 分钟内必须有一条成片」
 // 的可见性来源。每次 canvas 工具返回都会带一行 T+ / 剩余分钟 / 当前最佳版本。
@@ -441,6 +442,10 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
       .filter((text): text is string => text !== null && text !== '')
     return lines.length === 0 ? null : lines.join('\n')
   })
+  // CV-500 · B5-4：上游 CLI 的**执行拒绝**。适配器把「51 个动作不可执行、遥测一条不发」
+  // 写成了文档，但文档是建议 —— 模型可以直接敲 bash。判据窄到「正在调 hyperframes 这个
+  // CLI」才拒（读文档 / grep 放行），拒绝发生在 `tools/pre-execute` ⇒ 命令根本不执行。
+  registerBashCommandPolicy(ctx)
   // P2-1（2026-11-05）：max-tokens 兜底（降级版，不 steer）。
   //
   // 事故形状：11-05 第 2、3 个 turn 的 `turn/end.reason.kind` 都是 max-tokens 且该轮

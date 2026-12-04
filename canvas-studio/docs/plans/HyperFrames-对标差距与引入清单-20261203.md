@@ -43,7 +43,18 @@ HyperFrames 的核心手法：**短而硬的 SKILL.md（5–8KB）+ What-to-read
 
 ## 4. 剩余项建议（不在本轮）
 
-1. **SKILL.md 瘦身**：把「审批语义 / 安全协议 / 工程卫生」之外的大段细则搬进分册，目标从 19KB 降到 8–10KB；保留路由表与硬契约。
-2. **具名效果 registry**：把 `list_templates` 的五判据从 manifest 扩到 HTML/CSS 具名效果，命中就给可复制骨架。
-3. **scaffold 直接 cp**：给 `web_write_shot_html` 提供可直接复制的合规骨架（`data-canvas` / `data-shot-seconds` / `data-bind` / CSP 安全写法），减少每次自由发挥。
+> **2026-12-04 校正（CV-500 · B5-5）**：`HyperFrames-skill全量引入方案-20261204.md` 已经把
+> 9 份上游 skill 的**文本**只读归档进来（`skills/hyperframes-mechanics/vendor/hyperframes/`）
+> 并写了 1 份自写适配器。**那是知识面的补齐，不是工具能力的补齐** —— 下表第 1/2/3 项
+> 一项都没落地，三项仍是 ⏳。尤其不要因为「引入全量 skill」就写成「已对标」：归档进的是
+> 上游的**说法**，我们的**实现**没变一个字节。
+
+1. **SKILL.md 瘦身**（§1 #4，**仍 ⏳**）：把「审批语义 / 安全协议 / 工程卫生」之外的大段细则搬进分册，目标从 19KB 降到 8–10KB；保留路由表与硬契约。
+   - 引入方案**不涉及**这一项：它只新增了一个 hidden 适配器 skill（11KB，自带路由表），总纲 `canvas-studio-creation/SKILL.md` 一个字没动。
+2. **具名效果 registry**（§1 #5，**仍 ⏳**）：把 `list_templates` 的五判据从 manifest 扩到 HTML/CSS 具名效果，命中就给可复制骨架。
+   - 引入方案只归档了上游的 `hyperframes-registry` 文本（结构可参考），**没有**建立本仓自己的具名效果索引，也没有可复制骨架。
+3. **scaffold 直接 cp**（§1 #6，**仍 ⏳**）：给 `web_write_shot_html` 提供可直接复制的合规骨架（`data-canvas` / `data-shot-seconds` / `data-bind` / CSP 安全写法），减少每次自由发挥。
+   - 引入方案写的是「读上游怎么做」，没有把骨架变成 `cp` 级事实。
 4. **review 前置**：HyperFrames 在渲染前跑 `snapshot --review`；我们有 `qc_shot` 但只在成片后，需在交付前加一次「帧级自检」的硬闸。
+   - 引入方案里 `snapshot` 已映射为「`web_preview_open` 拖帧 + `web_render_shot` 封面」，仍是**人看**，不是硬闸 —— 本项同样未落地。
+

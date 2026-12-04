@@ -43,7 +43,7 @@ import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
 import { resolveDeliveryTargetDuration } from './delivery-target.js'
-import { readDeliveryOpenIssues } from './render-anchor.js'
+import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues } from './render-anchor.js'
 import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
@@ -464,7 +464,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
         narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物）。给了就在拼接后混音并复测响度' },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频绝对路径（`music_generation` 产物）' },
-        bgmVolume: { type: 'number' as const, description: '可选：BGM 混音音量（缺省 0.35）' },
+        bgmVolume: {
+          type: 'number' as const,
+          description: '可选：BGM 混音音量（缺省 0.35）——这是**人声与 BGM 的创作比例**，不是响度旋钮。'
+            + '响度对齐（−16 LUFS / 真峰 ≤ −2 dBTP）由 mux 在混完后自动校正，不需要你手调这个值；'
+            + '调它只会改变旁白与 BGM 的相对大小',
+        },
       },
       output: {
         schema: {
@@ -563,8 +568,18 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               ffmpegPath: renderDeps.ffmpegPath,
               ...(exec.signal === undefined ? {} : { signal: exec.signal }),
             })
-            lines.push(`**混音**：${mixedPath}`, `**响度（复测）**：${mixed.verdict.ok ? '✅' : '❌'} ${mixed.verdict.detail}`)
-            if (!mixed.verdict.ok) lines.push(`⚠ 响度未达标：${mixed.verdict.issues.join('；')} —— 换音源或调 bgmVolume 后重混`)
+            lines.push(
+              `**混音**：${mixedPath}`,
+              ...mixed.receipt.map((line) => `· ${line}`),
+              `**响度判据**：${mixed.verdict.ok ? '✅' : '❌'} ${mixed.verdict.detail}`,
+            )
+            if (!mixed.verdict.ok) {
+              lines.push(
+                `⚠ 响度未达标：${mixed.verdict.issues.join('；')} —— 首混偏差已由 mux 自动校正过一轮；`
+                + '仍不达标说明是**音源本身**的问题（电平过轻 / 只有 BGM / 音源被削波），换音源或重配 TTS 后重混。'
+                + '不要手写 ffmpeg 试 `bgmVolume` —— 它改的是人声与 BGM 的比例，不是响度校正旋钮。',
+              )
+            }
             lines.push(...mixed.warnings.map((warning) => `⚠ ${warning}`))
             filmPath = mixedPath
           } catch (cause) {
@@ -575,6 +590,33 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 用户手里的东西是「这支片」，不是「build 目录里某个 mp4」—— 没有
         // deliver/final.mp4 与 card.json，下游只能翻目录猜哪支是最终版，
         // 响度与时长断言也无处落盘。与 compose_video 同判据，差异只有 route 标注。
+        //
+        // B2-3：交付前先把「本轮未决项」落到 PROGRESS 的「已知未决」。
+        // 真机 T1/S68 的回执就是「⚠️ 交付卡未决项为空——把未决项写进 PROGRESS 再交付」，
+        // 然后模型没写、照样交付 ⇒ `deliveredWithGaps` 成了永远 true 的装饰字段。
+        // 读入口早就有（B2-3 的缺口是**写**），所以这里补写；写不进去就阻断并点名。
+        const openIssuesBefore = readDeliveryOpenIssues(projectDir)
+        const gapPlan = planDeliveryGaps(openIssuesBefore, lines.filter((line) => line.startsWith('⚠')))
+        let openIssues = openIssuesBefore
+        if (gapPlan.kind === 'already-filled') {
+          const count = gapPlan.openIssues.split('\n').filter((line) => line.trim() !== '').length
+          lines.push(`**未决项**：沿用 PROGRESS「已知未决」已写的 ${String(count)} 条（未改动你写的内容）`)
+        } else if (gapPlan.kind === 'write') {
+          const written = appendDeliveryOpenIssues(projectDir, gapPlan.issues)
+          if (!written.ok) {
+            // 写不进去就**不交付**：让 deliveredWithGaps 保持诚实，而不是写一个永远 true 的字段。
+            throwError('CS-USER-ERR', {
+              message: `交付被阻断：本轮有 ${String(gapPlan.issues.length)} 条未决项，但写不进 \`build/PROGRESS.md\` 的「已知未决」`
+                + `（${written.reason ?? '未知原因'}）。成片已在 \`${filmPath}\`，没有丢。`
+                + '两条修法：① 手动把下面这几条写进 `build/PROGRESS.md` 的「## 已知未决」段，再调一次 `web_render_timeline`'
+                + '（已渲的镜会被复用，不会重渲）；② 修好 `build/` 目录的写权限后重试。'
+                + `\n缺的就是这几条：\n${gapPlan.issues.map((item) => `- ${item}`).join('\n')}`,
+            })
+          }
+          openIssues = readDeliveryOpenIssues(projectDir)
+          lines.push(`**未决项**：自动写入 ${String(written.appended.length)} 条到 \`${written.path}\` 的「已知未决」`
+            + '（只追加，不覆盖你写的）')
+        }
         const baselineTarget = (await deps.registry.getProject(projectId))?.plan?.baselineTargetDuration
         const delivery = await deliverWebNativeFilm({
           registry: deps.registry,
@@ -588,7 +630,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           targetDurationSec: await resolveDeliveryTargetDuration(deps.registry, projectId),
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
           // CV-500 P1-3：直接读 PROGRESS.md 的「已知未决」——拼片不写锚点，只读 anchor-state 恒 null。
-          openIssues: readDeliveryOpenIssues(projectDir),
+          // B2-3：读回的是**刚写进去的那几行**（写在上面的分支里），所以卡里不会再是「（未填）」。
+          openIssues,
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         lines.push('', '**交付**：', ...delivery.lines)

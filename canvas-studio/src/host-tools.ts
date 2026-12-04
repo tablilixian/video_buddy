@@ -32,7 +32,7 @@ import { layoutTableToManifestSnippet, loadLayoutFile, normalizeLayoutTable, sav
 import { prepareRenderManifest } from './prepare-render-manifest.js'
 // 骨架优先出片（2026-11-05）：真成片落锚点（build/PROGRESS.md + 版本快照）。
 // 核心逻辑在 render-anchor.ts —— 这里只是接线，省掉本文件的行数棘轮压力。
-import { readDeliveryOpenIssues, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
+import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
 import { resolveAssetPathIn } from './asset-path.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
 // CV-500 批 C2：拼装成片的交付面（写卡 + 响度闸；实现外置，避免 host-tools 体积棘轮）。
@@ -58,6 +58,8 @@ import { concatShots } from './shot-concat.js'
 import { probeLoudness, probeMediaInfo } from './ffmpeg-run.js'
 import { saveLocalAssetBytes } from './generate.js'
 import { sessionKeyOf } from './tool-error-boundary.js'
+// CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
+import { intentRouteOfArgs, routeExitOf } from './spec-gate.js'
 // P1-3（2026-11-05）：scaffold_manifest 的落盘实现（包含校验 / 前 N 行回显）。
 import { MANIFEST_PREVIEW_LINES, writeManifestFile } from './manifest-file.js'
 import { droppedTracksNote } from './manifest-overwrite.js'
@@ -566,6 +568,8 @@ export interface NarrationToolResult {
   voiceOver: { src: string; startFrame: number }[]
   /** 旁白总占帧（最后一段 endFrame）——与 `meta.durationInFrames` 对照。 */
   totalFrames: number
+  /** 合成前的时长估算（秒，按 4 字/秒）；实际时长看 `clips[].duration`。 */
+  estimatedSeconds: number
   warnings: string[]
 }
 
@@ -606,6 +610,7 @@ const narrationResultSchema = {
       description: '**直接抄进 manifest.audio.voiceOver 的数组**（帧号已算好，不要再改数字）',
     },
     totalFrames: { type: 'integer' as const, description: '旁白总占帧（最后一段 endFrame）；manifest 的 durationInFrames 必须 ≥ 它' },
+    estimatedSeconds: { type: 'number' as const, description: '合成前的时长估算（秒，按 4 字/秒）；真实时长看 clips[].duration。估算与真值差得远时以真值为准' },
     warnings: { type: 'array' as const, items: { type: 'string' as const }, description: '非致命提示（时长探测失败 / 段间隔为负 / 后处理未生效）。非空时必须转告用户' },
   },
 }
@@ -1130,6 +1135,7 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
       + '| # | 起帧 | 结束帧 | 时长 | 节点 | 文本 |\n|---|---|---|---|---|---|\n'
       + `${rows.join('\n')}\n\n`
       + `旁白总占 0–${v.totalFrames} 帧（${(v.totalFrames / v.fps).toFixed(2)}s）。\n`
+      + `预计时长（合成前估算，4 字/秒）：${v.estimatedSeconds.toFixed(1)}s —— 与真实总时长差得远说明语速与估算不符，以各段 duration 之和为准。\n`
       + `${warnNote}\n`
       + '**下一步：把下面这个数组原样放进 `render_composition` 的 `manifest.audio.voiceOver`**'
       + '（帧号已算好——**不要再自己加一遍**；`src` 是同源 URL，**不要换成 @ref / 节点 id**，manifest 只认同源 URL 或本地绝对路径）：\n'
@@ -1989,8 +1995,7 @@ export function shotCardNumberOf(title: string | undefined): number | undefined 
 }
 
 /**
- * 新卡落点：批内网格（每行 3 张、与原实现同步距），**格子被占则顺延到下一格**。
- *
+ * 新卡落点：批内网格（每行 3 张、与原实现同步距），**格子被占则顺延到下一格**。 *
  * 为什么必须查占用：重提时旧卡原地不动，新卡若照旧按「第 index 格」摆放，会直接
  * 压在某个被复用的旧卡上（镜号增删后 index 与「这个格子空不空」毫无关系）。
  * 「被占」的判据用共享的 `boxesOverlap`，不在这里另写一份相交判定。
@@ -3267,6 +3272,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           description: 'JSON 字符串：意图卡字段数组，每项 {key,label,value,source,reason?,confidence?,kind?,options?}；source 取 explicit|inferred|conflict|needsUser|defaults，kind 取 choice|text|readonly，options 为 1–8 条候选字符串。1–12 项、key 唯一',
         },
         question: { type: 'string' as const, description: '卡片标题，缺省「请核对本次制作的意图与假设」' },
+        route: {
+          type: 'string' as const,
+          description: '可选：本片产出路线 —— `web-native`（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）'
+            + ' | `remotion`（manifest：scaffold_manifest → render_composition）'
+            + ' | `mixed`（同片逐镜混排）。**强烈建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
+            + '不填则路线只活在对话里，工具层不做任何判断。也可以把它作为 fields 里 key=route 的一项。',
+        },
       },
       output: {
         schema: {
@@ -3279,7 +3291,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         render: renderTextResult,
       },
       async execute(args, exec) {
-        const a = args as { fields: string; question?: string }
+        const a = args as { fields: string; question?: string; route?: string }
         let parsedFields: unknown
         try {
           parsedFields = JSON.parse(a.fields)
@@ -3312,9 +3324,18 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const question = (a.question ?? '').trim() || '请核对本次制作的意图与假设'
         const defaultAnswers = Object.fromEntries(fields.map(field => [field.key, field.value]))
         const defaultJson = JSON.stringify(defaultAnswers)
+        // CV-500 B1-1：路线声明必须在回执里被复述 —— 工具层会用同一份 route 拒另一条路的
+        // 工具（见 tool-error-boundary 的 guardRouteLock）。不写出来的约束等于没有约束。
+        const declaredRoute = intentRouteOfArgs(a)
+        const routeLine = declaredRoute === undefined
+          ? '\n**路线**：本次没有声明 `route`（工具层不做路线判断）。若已想清楚走哪条路，重调本工具并传 `route`。'
+          : `\n**路线已锁定：${declaredRoute}** —— 出口是 ${routeExitOf(declaredRoute)}。`
+            + '工具层会按这条路线拒收另一条路的工具（例如 web-native 片调 `render_composition` 会被拦）；'
+            + '要改路线就重调本工具并换成新的 `route`。'
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
-            + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，然后直接写故事板，不要重新规划。',
+            + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，然后直接写故事板，不要重新规划。'
+            + routeLine,
         })
         // S2（2026-11-28）：resolveProjectId → getProject → auto 判定 → 落卡 → 轮询整段
         // 包进同一个兜底——此前三个前置调用裸奔在 try 外，抛非打断错误会直穿边界；
@@ -3549,7 +3570,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '返回值里 `voiceOver` 的 `src` 已经是同源 URL，**禁止改成 @ref / 节点 id**（manifest 的 `validateAssetRefField` 只认同源 URL）。'
         + '⚠️ **不是事务**：第 k 段失败时前 k-1 段已落卡、额度已花（回滚不退），报错里会给出已完成节点，**不要整批重跑**，用剩下的文本再调一次（锚传已完成的第一段）。'
         + '**逐句绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一句属于哪一镜。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
-        + '时长仍由文本决定（无时长参数，按每秒约 4 字估）；要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
+        + '时长仍由文本决定（没有「拉伸/压缩时长」的参数，按每秒约 4 字估）；但给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍，明显放不下就直接拒收并告诉你删到多少字 —— 一段都不合成、额度不花。'
+        + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
@@ -3582,6 +3604,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         gapSeconds: { type: 'number' as const, description: `可选：全局段间隔（秒）。缺省 ${DEFAULT_VOICE_GAP_SECONDS}（≈一句换气的停顿）` },
         speed: { type: 'number' as const, description: '可选：全片语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1' },
         pitchSemitones: { type: 'number' as const, description: '可选：全片音高偏移半音 -12 ~ +12（负数 = 更低沉；只调基频，沙哑/气声仍靠 instructPrompt）' },
+        maxSeconds: {
+          type: 'number' as const,
+          description: '可选：目标时长上限（秒）——**合成前**预检用。超了直接拒收并给「删到多少字 / 拆几段」，'
+            + '一段都不会合成（额度不花）。缺省取本片的交付目标时长；两者都有时取更严的一个。'
+            + '它不是「拉伸/压缩时长」的参数，真实时长仍由文本决定',
+        },
       },
       output: { schema: narrationResultSchema, render: renderNarrationResult },
       async execute(args, exec) {
@@ -3593,6 +3621,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           gapSeconds?: number
           speed?: number
           pitchSemitones?: number
+          maxSeconds?: number
         }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'tts_narration', false)
@@ -3611,6 +3640,17 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ? await resolveRefValue(registry, projectId, rawRef, library, 'audio')
           : undefined
         const instruct = a.voice?.instructPrompt
+        // CV-500 B2-2：目标时长上限 = min(交付目标时长, 显式 maxSeconds)。
+        // 取更严的那个而不是让显式参数覆盖项目目标 —— 否则「传个大数」就能绕过预检，
+        // 而超时长的旁白最终仍会在混音阶段被拒（那时额度已经花了）。
+        const deliveryTargetRaw = await resolveDeliveryTargetDuration(registry, projectId).catch(() => null)
+        const deliveryTarget = deliveryTargetRaw === null || !(deliveryTargetRaw > 0) ? undefined : deliveryTargetRaw
+        const explicitMax = typeof a.maxSeconds === 'number' && Number.isFinite(a.maxSeconds) && a.maxSeconds > 0
+          ? a.maxSeconds
+          : undefined
+        const maxSeconds = deliveryTarget === undefined
+          ? explicitMax
+          : explicitMax === undefined ? deliveryTarget : Math.min(deliveryTarget, explicitMax)
         return generateNarration({
           synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
           resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
@@ -3638,6 +3678,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(a.gapSeconds !== undefined ? { gapSeconds: a.gapSeconds } : {}),
           ...(a.speed !== undefined ? { speed: a.speed } : {}),
           ...(a.pitchSemitones !== undefined ? { pitchSemitones: a.pitchSemitones } : {}),
+          ...(maxSeconds === undefined ? {} : { maxSeconds }),
         })
       },
     }),
@@ -3833,6 +3874,24 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 混编是成片的唯一出口之一，却从来不写 `deliver/`：卡里的时长断言与响度闸对
         // 拼装结果一无所知（真机 16s 单镜顶 60s 整片那次的 card.json 就是这么来的）。
         const baselineTarget = (await registry.getProject(projectId))?.plan?.baselineTargetDuration
+        // B2-3（CV-500）：交付前把「本轮未决项」写进 PROGRESS 的「已知未决」。
+        // 与 web-native 路线同一条纪律：模型没写、但这一轮确实有告警 ⇒ 宿主代写；
+        // 代写不进去就阻断并点名，别让 `deliveredWithGaps` 变成永远 true 的装饰字段。
+        const deliveryProjectDir = registry.projectDir(projectId)
+        const gapPlan = planDeliveryGaps(readDeliveryOpenIssues(deliveryProjectDir), result.warnings ?? [])
+        let deliveryOpenIssues = readDeliveryOpenIssues(deliveryProjectDir)
+        if (gapPlan.kind === 'write') {
+          const written = appendDeliveryOpenIssues(deliveryProjectDir, gapPlan.issues)
+          if (!written.ok) {
+            throwError('CS-USER-ERR', {
+              message: `交付被阻断：本轮有 ${String(gapPlan.issues.length)} 条未决项，但写不进 \`build/PROGRESS.md\` 的「已知未决」`
+                + `（${written.reason ?? '未知原因'}）。成片已落画布节点 \`${composedNode.id}\`，没有丢。`
+                + `请手动把下面几条写进 \`build/PROGRESS.md\` 的「## 已知未决」段后重跑 \`compose_video\`：\n`
+                + gapPlan.issues.map((item) => `- ${item}`).join('\n'),
+            })
+          }
+          deliveryOpenIssues = readDeliveryOpenIssues(deliveryProjectDir)
+        }
         const delivery = await deliverComposedVideo({
           registry,
           projectId,
@@ -3847,7 +3906,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           targetDurationSec: await resolveDeliveryTargetDuration(registry, projectId),
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
           // CV-500 P1-3：PROGRESS.md 优先（模型手写的真值），回落 anchor-state.json。
-          openIssues: readDeliveryOpenIssues(registry.projectDir(projectId)),
+          // B2-3：读的是上面可能刚代写进去的那几条。
+          openIssues: deliveryOpenIssues,
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         const totalShots = doc.nodes.filter((node) => node.kind === 'video' && node.toolName !== 'compose').length

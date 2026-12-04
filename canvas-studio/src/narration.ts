@@ -87,6 +87,14 @@ export interface NarrationParams {
   speed?: number
   /** 全片统一的音高偏移（半音，宿主 ffmpeg 后处理）。 */
   pitchSemitones?: number
+  /**
+   * 目标时长上限（秒）——**预检用**，不改变成片时长。
+   *
+   * 超了就抛错且**一段都不合成**（额度一分不花）。真机 2026-12-03：26.2s 旁白配 20s
+   * 目标，合成完才在混音阶段被拒，两段额度和两张卡白花；随后缩短重配 18.7s 才过。
+   * 这个参数就是为那一次加的：先在纸上算，别在账上算。
+   */
+  maxSeconds?: number
 }
 
 /** 注入依赖（Host 侧由 `host-tools.ts` 供货，单测给桩）。 */
@@ -95,6 +103,95 @@ export interface NarrationDeps {
   synthesize: (params: SpeechParams) => Promise<SpeechResult>
   /** 把画布音频节点换成可作 `refaudio` 的后端句柄（锚复用用）。 */
   resolveHandle: (nodeId: string) => Promise<string>
+}
+
+/**
+ * 中文播报的经验速率（字/秒）。与 `host-tools.ts` 的既有口径一致（原文「按每秒约 4 字估」）。
+ *
+ * 它**只是估算**：真实时长由后端合成结果 + ffprobe 决定。估算的用途只有一个 ——
+ * 在花钱之前拦住「明显放不下」的文本。
+ */
+export const NARRATION_CHARS_PER_SECOND = 4
+
+/** 估算余量：估算偏保守时不要卡在边界上（5% 或 0.5s，取大者）。 */
+export const NARRATION_ESTIMATE_SLACK_RATIO = 0.05
+export const NARRATION_ESTIMATE_SLACK_MIN_SECONDS = 0.5
+
+export interface NarrationEstimate {
+  /** 每段人声时长（秒，不含段间隔）。 */
+  readonly perLineSeconds: readonly number[]
+  /** 段间隔合计（秒）。 */
+  readonly gapSecondsTotal: number
+  /** 总估算时长（人声 + 段间隔）。 */
+  readonly totalSeconds: number
+  /** 总字数（按 trim 后的字符数）。 */
+  readonly totalChars: number
+}
+
+/** 估算 N 段旁白要占多久（纯函数）。 */
+export function estimateNarration(input: {
+  readonly texts: readonly string[]
+  /** 全局段间隔（秒）。 */
+  readonly gapSeconds?: number | undefined
+  /** 逐段覆盖的段间隔（与 `texts` 对齐）。 */
+  readonly lineGaps?: readonly (number | undefined)[] | undefined
+  readonly charsPerSecond?: number | undefined
+}): NarrationEstimate {
+  const cps = input.charsPerSecond ?? NARRATION_CHARS_PER_SECOND
+  const rate = cps > 0 ? cps : NARRATION_CHARS_PER_SECOND
+  const perLineSeconds = input.texts.map((text) => Number((text.trim().length / rate).toFixed(2)))
+  let gapTotal = 0
+  for (let index = 1; index < input.texts.length; index += 1) {
+    gapTotal += input.lineGaps?.[index] ?? input.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS
+  }
+  const totalSeconds = Number((perLineSeconds.reduce((sum, value) => sum + value, 0) + gapTotal).toFixed(2))
+  return {
+    perLineSeconds,
+    gapSecondsTotal: Number(gapTotal.toFixed(2)),
+    totalSeconds,
+    totalChars: input.texts.reduce((sum, text) => sum + text.trim().length, 0),
+  }
+}
+
+export interface NarrationBudgetVerdict {
+  readonly ok: boolean
+  readonly estimate: NarrationEstimate
+  readonly targetSeconds: number
+  /** 超出目标的秒数（未超为 0）。 */
+  readonly overBySeconds: number
+  /** 塞进目标时长最多能念多少字（给「删到多少字」用）。 */
+  readonly maxChars: number
+  /** 按当前文本量要几段才放得下（给「拆成几段」用）。 */
+  readonly suggestedSegments: number
+}
+
+/**
+ * 判「这条旁白塞不塞得进目标时长」（纯函数）。
+ *
+ * 目标时长是**硬约束**：旁白比成片长，混音阶段要么被砍掉半句、要么把成片拖长
+ * （`mux.ts` 的 `planMux` 会直接拒）。所以两条路都得拦：合成后拒是浪费额度，
+ * 这里在**合成之前**拒。
+ */
+export function judgeNarrationBudget(input: {
+  readonly texts: readonly string[]
+  readonly targetSeconds: number
+  readonly gapSeconds?: number | undefined
+  readonly lineGaps?: readonly (number | undefined)[] | undefined
+  readonly charsPerSecond?: number | undefined
+}): NarrationBudgetVerdict {
+  const estimate = estimateNarration(input)
+  const cps = input.charsPerSecond ?? NARRATION_CHARS_PER_SECOND
+  const slack = Math.max(NARRATION_ESTIMATE_SLACK_MIN_SECONDS, input.targetSeconds * NARRATION_ESTIMATE_SLACK_RATIO)
+  const overBy = estimate.totalSeconds - input.targetSeconds
+  const usable = Math.max(0, input.targetSeconds - estimate.gapSecondsTotal)
+  return {
+    ok: overBy <= slack,
+    estimate,
+    targetSeconds: input.targetSeconds,
+    overBySeconds: Number(Math.max(0, overBy).toFixed(2)),
+    maxChars: Math.floor(usable * cps),
+    suggestedSegments: Math.max(1, Math.ceil(estimate.totalSeconds / Math.max(0.1, input.targetSeconds))),
+  }
 }
 
 /** 单段结果（含排期）。 */
@@ -125,6 +222,8 @@ export interface NarrationResult {
   voiceOver: VoiceOverEntry[]
   /** 旁白总占帧（最后一段的 endFrame）—— 与 `meta.durationInFrames` 对照。 */
   totalFrames: number
+  /** 合成前的时长估算（秒，按 {@link NARRATION_CHARS_PER_SECOND} 算）。 */
+  estimatedSeconds: number
   warnings: string[]
 }
 
@@ -198,6 +297,34 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   }
 
   const texts = lines.map((line, index) => requireText(line.text, index))
+  // CV-500 B2-2：**合成前**预检。这一步必须早于任何一个 `deps.synthesize` ——
+  // 合成之后再拒，额度已经花掉、卡已经落盘，和「没修」没有区别。
+  const lineGaps = lines.map((line) => line.gapSeconds)
+  const estimate = estimateNarration({
+    texts,
+    ...(params.gapSeconds !== undefined ? { gapSeconds: params.gapSeconds } : {}),
+    lineGaps,
+  })
+  if (params.maxSeconds !== undefined) {
+    const budget = judgeNarrationBudget({
+      texts,
+      targetSeconds: params.maxSeconds,
+      ...(params.gapSeconds !== undefined ? { gapSeconds: params.gapSeconds } : {}),
+      lineGaps,
+    })
+    if (!budget.ok) {
+      throwError('CS-USER-ERR', {
+        message: `旁白估算 ${budget.estimate.totalSeconds.toFixed(1)}s，超出目标 ${budget.targetSeconds.toFixed(1)}s 共 `
+          + `${budget.overBySeconds.toFixed(1)}s —— **本次一段都没有合成，额度未花**（预检在花钱之前）。`
+          + `当前 ${String(budget.estimate.totalChars)} 字，目标时长最多放得下约 ${String(budget.maxChars)} 字。`
+          + '三选一：① 删到约 ' + String(budget.maxChars) + ' 字（先删结论性重复句，别删信息点）；'
+          + `② 拆成 ${String(budget.suggestedSegments)} 段、每段单独控制（或分两次调用）；`
+          + '③ 若用户其实要更长的片子，先把目标时长改大（故事板/交付目标）再来配旁白。'
+          + `（估算按 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒，真实时长以合成后的 ffprobe 为准，已留 ${
+            String(Math.round(Math.max(NARRATION_ESTIMATE_SLACK_MIN_SECONDS, budget.targetSeconds * NARRATION_ESTIMATE_SLACK_RATIO) * 10) / 10)}s 余量）`,
+      })
+    }
+  }
   const anchorSource: NarrationAnchorSource = params.voice?.refaudio !== undefined ? 'given' : 'first-line'
   let anchorRef = params.voice?.refaudio
   let anchorNodeId = ''
@@ -273,6 +400,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
     clips,
     voiceOver: voiceOverEntries(results.map((entry) => entry.url), timings),
     totalFrames: totalVoiceFrames(timings),
+    estimatedSeconds: estimate.totalSeconds,
     warnings,
   }
 }

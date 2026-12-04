@@ -16,11 +16,19 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { deliveryReceiptLines, writeDeliverable } from '../lib/deliverable.js'
+import {
+  NO_OPEN_ISSUES_PLACEHOLDER,
+  appendDeliveryOpenIssues,
+  mergeOpenIssuesSection,
+  planDeliveryGaps,
+  readDeliveryOpenIssues,
+  renderProgressMarkdown,
+} from '../lib/render-anchor.js'
 
 function cleanup(dir) {
   try {
@@ -149,6 +157,95 @@ test('CV-500 P1-2：显式 routeLabel 覆盖缺省（web-native 拼片标记自�
     writeDeliverable(baseInput(dir, { openIssues: null, routeLabel: 'web-native' }))
     const card = JSON.parse(readFileSync(join(dir, 'deliver', 'card.json'), 'utf8'))
     assert.deepEqual(card.route, { label: 'web-native' })
+  } finally {
+    cleanup(dir)
+  }
+})
+
+// ── CV-500 B2-3：缺口在「写」不在「读」──────────────────────────────────────
+// 真机 T1/S68：回执「⚠️ 交付卡未决项为空——把未决项写进 PROGRESS『已知未决』再交付」，
+// 模型没写、照样交付 ⇒ `deliveredWithGaps` 成了永远 true 的装饰字段。
+// 下面这组钉住「宿主代写」的三条纪律：只追加 / 不覆盖 / 去重。
+
+test('B2-3 计划：已填 ⇒ 一个字都不改；没填且有告警 ⇒ 待写；两者皆无 ⇒ 无事可做', () => {
+  const filled = planDeliveryGaps('- 响度手工补偿过', ['⚠ 某某告警'])
+  assert.equal(filled.kind, 'already-filled')
+  assert.match(filled.openIssues, /响度手工补偿过/u)
+
+  assert.equal(planDeliveryGaps(null, []).kind, 'nothing-to-record')
+  assert.equal(planDeliveryGaps('   ', []).kind, 'nothing-to-record')
+  assert.equal(planDeliveryGaps(NO_OPEN_ISSUES_PLACEHOLDER, []).kind, 'nothing-to-record', '占位符不算已填')
+
+  const write = planDeliveryGaps(null, ['⚠ 响度未达标', '- 响度未达标', '⚠ ML-02 有意保留', '   '])
+  assert.equal(write.kind, 'write')
+  assert.deepEqual(write.issues, ['响度未达标', 'ML-02 有意保留'], '同一句去重、去掉列表符号与告警图标、丢空白')
+})
+
+test('B2-3 合并：只追加到「已知未决」，别的段一行不动，已写过的条目不重复', () => {
+  const before = [
+    '# 进度锚 · 测试片',
+    '',
+    '## 下一步唯一动作',
+    '- 补第 5 镜',
+    '',
+    '## 已知未决',
+    '- 响度手工补偿过',
+    '',
+    '## 备注',
+    '- 别动这一行',
+    '',
+  ].join('\n')
+  const { markdown, appended } = mergeOpenIssuesSection(before, ['响度手工补偿过', 'qc_shot 被跳过'])
+  assert.deepEqual(appended, ['qc_shot 被跳过'])
+  assert.match(markdown, /## 下一步唯一动作\n- 补第 5 镜/u)
+  assert.match(markdown, /## 备注\n- 别动这一行/u, '段后的内容不能被吃掉')
+  assert.match(markdown, /## 已知未决\n- 响度手工补偿过\n- qc_shot 被跳过/u)
+})
+
+test('B2-3 合并：占位行「（无记录）」当空处理，首次写入替换掉它', () => {
+  const before = `# 进度锚\n\n## 已知未决\n- ${NO_OPEN_ISSUES_PLACEHOLDER}\n`
+  const { markdown, appended } = mergeOpenIssuesSection(before, ['真未决一条'])
+  assert.deepEqual(appended, ['真未决一条'])
+  assert.doesNotMatch(markdown, new RegExp(NO_OPEN_ISSUES_PLACEHOLDER, 'u'), '占位符是展示文本，不能当一条内容留着')
+  assert.match(markdown, /## 已知未决\n- 真未决一条/u)
+})
+
+test('B2-3 合并：文件为空 / 没有这一段 ⇒ 新建（web-native 路线 PROGRESS 常不存在）', () => {
+  assert.match(mergeOpenIssuesSection('', ['第一条']).markdown, /^# 进度锚\n\n## 已知未决\n- 第一条\n$/u)
+  const noSection = mergeOpenIssuesSection('# 进度锚\n\n## 下一步唯一动作\n- 补镜\n', ['第一条'])
+  assert.match(noSection.markdown, /## 已知未决\n- 第一条/u)
+  assert.match(noSection.markdown, /## 下一步唯一动作\n- 补镜/u)
+})
+
+test('B2-3 落盘：写进去之后 readDeliveryOpenIssues 能读回（读/写必须闭环），且幂等', () => {
+  const dir = fixtureDir()
+  try {
+    // 先落一份宿主格式的 PROGRESS（「已知未决」是占位行）。
+    mkdirSync(join(dir, 'build'), { recursive: true })
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), renderProgressMarkdown({ versions: [] }, 1795783624724), 'utf8')
+    const written = appendDeliveryOpenIssues(dir, ['⚠ 响度未达标：−1.9 dBTP', 'ML-10 素材驱动片恒误报'])
+    assert.equal(written.ok, true, written.reason)
+    assert.equal(written.appended.length, 2)
+    const read = readDeliveryOpenIssues(dir)
+    assert.match(String(read), /响度未达标/u)
+    assert.match(String(read), /ML-10/u)
+    assert.equal(appendDeliveryOpenIssues(dir, ['⚠ 响度未达标：−1.9 dBTP']).appended.length, 0, '重复写不该再加一条')
+  } finally {
+    cleanup(dir)
+  }
+})
+
+test('B2-3 落盘：没有 build/ 目录也能建（新建项目第一次交付就是这个形状）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 's1-gaps-'))
+  try {
+    const written = appendDeliveryOpenIssues(dir, ['第一条未决'])
+    assert.equal(written.ok, true, written.reason)
+    assert.match(readFileSync(join(dir, 'build', 'PROGRESS.md'), 'utf8'), /- 第一条未决/u)
+    // 空条目不该凭空造文件。
+    const dir2 = mkdtempSync(join(tmpdir(), 's1-gaps-'))
+    assert.equal(appendDeliveryOpenIssues(dir2, []).appended.length, 0)
+    assert.equal(existsSync(join(dir2, 'build', 'PROGRESS.md')), false)
+    cleanup(dir2)
   } finally {
     cleanup(dir)
   }

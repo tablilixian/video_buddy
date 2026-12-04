@@ -421,6 +421,15 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // 缺省按 1（不分片）—— **没有「伪装成合法值」的路径**，所以不适用占位尺子。
   // 拼接结果另有帧数自检（拼接帧数 ≠ 计划帧数即判失败），脏值不会贯穿到成片。
   shards: '整数片数（1–16），非法值由 parseShardCount 抛 CS-WEB-004 拒收，缺省 1（不分片）；拼接后另有帧数自检',
+  // —— CV-500 · B1-1（2026-12-04）intent card 的路线声明 ——
+  // `route` 是三条路线之一的**枚举**（web-native / remotion / mixed，中文同义词由
+  // parseRenderRoute 归一）。非枚举值不猜、按「未声明」处理（路线的缺席是合法状态：
+  // 意图卡可以不声明路线），所以不存在「占位串伪装成合法路线」这条脏数据路径。
+  route: '枚举（web-native / remotion / mixed 及中文同义词），非法值按未声明处理（parseRenderRoute 不猜），路线缺席是合法状态',
+  // —— CV-500 · B2-2（2026-12-04）旁白合成前时长上限 ——
+  // `maxSeconds` 是数值（秒），越界由 resolveDeliveryTargetDuration + 合成前预检拒收；
+  // 它的作用是「超了就不合成、不花额度」，本身就是一道更严的数值闸。
+  maxSeconds: '数值（本段旁白时长上限，秒），非法/非正值按未给处理，越界由合成前预检抛 CS-USER-ERR 拒收（零额度消耗）',
 }
 
 /** 参数 → 分类（未登记返回 `undefined`，由守卫测试判红）。 */

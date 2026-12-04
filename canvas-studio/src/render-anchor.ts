@@ -272,6 +272,112 @@ export function readDeliveryOpenIssues(projectDir: string): string | null {
   return readAnchorState(projectDir).openIssues ?? null
 }
 
+/** 「已知未决」段标题（写回时的定位锚，唯一字面量）。 */
+const OPEN_ISSUES_HEADING = '## 已知未决'
+
+/**
+ * 把一行未决项归一成「可去重的正文」：去掉列表符号与告警图标。
+ *
+ * 为什么连 `⚠` 也去掉：这一段标题本身就写着「已知未决」，每条再挂一个警告图标只是噪声；
+ * 而且回执里带 `⚠`、模型手写时不带，两边同一条会各存一份（去重失效）。
+ */
+function issueKeyOf(line: string): string {
+  return line
+    .replace(/^\s*[-*]\s*/u, '')
+    .replace(/^\s*(?:⚠\uFE0F?|❗\uFE0F?)\s*/u, '')
+    .trim()
+}
+
+/**
+ * 把未决项并入 PROGRESS 的「已知未决」段（纯函数）。
+ *
+ * 三条纪律：
+ * 1. **只追加，不覆盖** —— 模型手写的那几条是它自己的判断，宿主无权改写；
+ * 2. **去重** —— 同一句话第二轮交付不该再出现一次；
+ * 3. **认占位符为空** —— `- （无记录）` 是展示占位，不是内容（判定复用
+ *    {@link stripProgressPlaceholder}，不在这里另写一套字符串判断）。
+ *
+ * 没有这一段时就新开一段；文件为空时给一个最小标题 —— 交付卡要读得到真值，
+ * 而「PROGRESS.md 不存在」在 web-native 路线是常态（拼片不写锚点）。
+ */
+export function mergeOpenIssuesSection(
+  markdown: string,
+  issues: readonly string[],
+): { markdown: string; appended: string[] } {
+  const wanted = [...new Set(issues.map(issueKeyOf).filter((item) => item !== ''))]
+  if (wanted.length === 0) return { markdown, appended: [] }
+  const sectionRe = new RegExp(`^${OPEN_ISSUES_HEADING}[ \\t]*\\n([\\s\\S]*?)(?=\\n## |(?![\\s\\S]))`, 'mu')
+  const match = sectionRe.exec(markdown)
+  const current = stripProgressPlaceholder(match?.[1]?.trim(), NO_OPEN_ISSUES_PLACEHOLDER) ?? ''
+  const existing = new Set(current.split('\n').map(issueKeyOf).filter((line) => line !== ''))
+  const appended = wanted.filter((item) => !existing.has(item))
+  if (appended.length === 0) return { markdown, appended: [] }
+  const body = [
+    ...(current === '' ? [] : [current]),
+    ...appended.map((item) => `- ${item}`),
+  ].join('\n')
+  if (match !== null) {
+    const head = markdown.slice(0, match.index)
+    const tail = markdown.slice(match.index + match[0].length)
+    return { markdown: `${head}${OPEN_ISSUES_HEADING}\n${body}${tail === '' ? '\n' : tail}`, appended }
+  }
+  const base = markdown.trim() === '' ? '# 进度锚' : markdown.replace(/\s*$/u, '')
+  return { markdown: `${base}\n\n${OPEN_ISSUES_HEADING}\n${body}\n`, appended }
+}
+
+/** 自动写入的结果（`ok:false` 只在 IO 失败时出现 ⇒ 调用方要阻断交付）。 */
+export interface OpenIssuesWriteResult {
+  readonly ok: boolean
+  readonly appended: readonly string[]
+  readonly path: string
+  readonly reason?: string
+}
+
+/**
+ * 把本轮未决项**真的写进** `build/PROGRESS.md` 的「已知未决」。
+ *
+ * 为什么必须由宿主写：真机 T1/S68 的回执是「⚠️ 交付卡未决项为空——把未决项写进
+ * PROGRESS『已知未决』再交付」，然后模型没写、照样交付。**读入口早就存在**
+ * （{@link readDeliveryOpenIssues}），缺的一直是写 —— 指望模型记住一条自己刚违反的
+ * 提示，是把约束建在最不可靠的一环上。
+ */
+export function appendDeliveryOpenIssues(projectDir: string, issues: readonly string[]): OpenIssuesWriteResult {
+  const dir = join(projectDir, BUILD_DIR)
+  const path = join(dir, PROGRESS_FILE)
+  try {
+    const existing = existsSync(path) ? readFileSync(path, 'utf8') : ''
+    const merged = mergeOpenIssuesSection(existing, issues)
+    if (merged.appended.length === 0) return { ok: true, appended: [], path }
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path, merged.markdown, 'utf8')
+    return { ok: true, appended: merged.appended, path }
+  } catch (cause) {
+    return { ok: false, appended: [], path, reason: cause instanceof Error ? cause.message : String(cause) }
+  }
+}
+
+/**
+ * 交付前对「未决项」的处置计划（纯函数）。
+ *
+ * - `already-filled`：模型已经写了 ⇒ 原样沿用，一个字都不改；
+ * - `nothing-to-record`：既没写、本轮也没有告警 ⇒ 无事可做（不是错误：真没有未决项）；
+ * - `write`：没写但有告警 ⇒ 自动写入这些条目。
+ */
+export type DeliveryGapPlan =
+  | { readonly kind: 'already-filled'; readonly openIssues: string }
+  | { readonly kind: 'nothing-to-record' }
+  | { readonly kind: 'write'; readonly issues: readonly string[] }
+
+export function planDeliveryGaps(openIssues: string | null, warnings: readonly string[]): DeliveryGapPlan {
+  // 占位行（`（无记录）`）是最常见的「看起来有内容、实际是空」的形态：`readDeliveryOpenIssues`
+  // 已经归一过一次，但调用方也可能直接喂卡里的历史值，这里按同一判定点再归一。
+  const filled = stripProgressPlaceholder(openIssues?.trim(), NO_OPEN_ISSUES_PLACEHOLDER)?.trim() ?? ''
+  if (filled !== '') return { kind: 'already-filled', openIssues: filled }
+  const issues = [...new Set(warnings.map(issueKeyOf).filter((item) => item !== ''))]
+  if (issues.length === 0) return { kind: 'nothing-to-record' }
+  return { kind: 'write', issues }
+}
+
 function clockText(at: number): string {
   const d = new Date(at)
   const pad = (n: number): string => String(n).padStart(2, '0')

@@ -23,6 +23,7 @@ import { throwError } from '../error-system.js'
 import { probeLoudness, parseFfmpegDuration, runFfmpeg, type LoudnessProbeResult } from '../ffmpeg-run.js'
 import { DELIVER_LUFS_TARGET } from '../deliverable.js'
 import { BGM_MIX_VOLUME, VOICE_VOLUME } from '../audio-compose.js'
+import { rename } from 'node:fs/promises'
 
 /**
  * 交付判据（与 §6.4 一致）：响度 ±1 LU、真峰上限 −2 dBTP。
@@ -208,11 +209,124 @@ export interface MuxOptions extends MuxArgsInput {
   readonly signal?: AbortSignal | undefined
 }
 
+/**
+ * 输出增益校正（CV-500 B2-1）：首混后按复测差值对**最终音轨**做一次线性增益。
+ *
+ * ## 为什么不是再调 `bgmVolume`
+ *
+ * `bgmVolume` 改的是「人声 / BGM 的比例」——它是**创作参数**。用它把综合响度拉到 −16
+ * 会把本来合适的混音平衡改坏（旁白被压、BGM 顶上来）。真机 S69→S73 手写 ffmpeg 试了
+ * 四轮 `bgmVolume` 才落到 −16.0/−2.4，改的其实是响度，代价是混音比例。
+ *
+ * ## 为什么不做第二遍 loudnorm
+ *
+ * 两遍法（先测量再带测量值重跑）确实更准，但要再解一遍全片。短片上单遍 `loudnorm`
+ * 偏 1.5 LU 的残差，用一次线性增益就能收口 —— 首混已经把音频压到目标附近，剩下的
+ * 是「整体高了/低了多少」，线性关系成立。真峰超限时补一道 `alimiter`。
+ *
+ * 校正量上限 {@link GAIN_CAP_DB}：超过就不是「精度问题」而是「混音结构问题」（例如只有
+ * BGM 没有人声、音源本身是哑的），硬校会把噪声一起抬上来 —— 超限就如实报错，不静默。
+ */
+export const GAIN_CAP_DB = 3
+/** 触发出校的偏差阈值（LU）：比交付容差 ±1 严得多，因为这一步几乎不要钱。 */
+export const CORRECTION_TRIGGER_LU = 0.1
+
+export interface LoudnessCorrection {
+  /** 要施加的增益（dB，正 = 抬高）。 */
+  readonly gainDb: number
+  /** 是否需要在增益后压真峰。 */
+  readonly limiter: boolean
+  /** 校正前的实测值（回执用）。 */
+  readonly measuredLufs: number
+  readonly measuredPeakDbtp: number | undefined
+  /** 需要的校正量是否超过上限（true ⇒ 调用方应报错而不是硬校）。 */
+  readonly overCap: boolean
+}
+
+/**
+ * 判「要不要校正、校多少」（纯函数）。
+ *
+ * 不需要校正时返回 `null`（而不是 `gainDb: 0`）—— 0 增益也是一次全片重编码，白花时间。
+ */
+export function planLoudnessCorrection(
+  probe: LoudnessProbeResult,
+  options: {
+    readonly targetLufs?: number
+    readonly peakLimitDbtp?: number
+    readonly triggerLu?: number
+    readonly capDb?: number
+  } = {},
+): LoudnessCorrection | null {
+  if (!probe.hasAudio || probe.lufs === undefined) return null
+  const target = options.targetLufs ?? DELIVER_LUFS_TARGET
+  const peakLimit = options.peakLimitDbtp ?? TRUE_PEAK_LIMIT_DBTP
+  const trigger = options.triggerLu ?? CORRECTION_TRIGGER_LU
+  const cap = options.capDb ?? GAIN_CAP_DB
+  const delta = target - probe.lufs
+  const needsGain = Math.abs(delta) > trigger
+  const peakOver = probe.truePeakDbtp !== undefined && probe.truePeakDbtp > peakLimit
+  if (!needsGain && !peakOver) return null
+  const gainDb = needsGain ? Number(delta.toFixed(2)) : 0
+  const predictedPeak = probe.truePeakDbtp === undefined ? undefined : probe.truePeakDbtp + gainDb
+  return {
+    gainDb,
+    // 增益后真峰仍可能越线（或本来就超）：补一道限幅，而不是把增益调小 ——
+    // 调小增益会把响度留在不达标的位置，等于没修。
+    limiter: predictedPeak === undefined ? peakOver : predictedPeak > peakLimit,
+    measuredLufs: probe.lufs,
+    measuredPeakDbtp: probe.truePeakDbtp,
+    overCap: Math.abs(delta) > cap,
+  }
+}
+
+/** dBTP → 线性幅度（`alimiter` 的 `limit` 只吃线性值）。 */
+function linearOfDbtp(dbtp: number): number {
+  return Number((10 ** (dbtp / 20)).toFixed(4))
+}
+
+/**
+ * 校正用的 ffmpeg 参数（纯函数，便于断言「画面没重编码」「只动音轨」）。
+ *
+ * 画面 `-c:v copy`：校正只该动音频，重编画面既慢又掉画质，还会破坏「成片第 N 帧 =
+ * HTML 第 N 帧」的等价关系。
+ */
+export function loudnessFixArgs(input: {
+  readonly inputPath: string
+  readonly outputPath: string
+  readonly correction: LoudnessCorrection
+  readonly peakLimitDbtp?: number
+}): string[] {
+  const peakLimit = input.peakLimitDbtp ?? TRUE_PEAK_LIMIT_DBTP
+  const filters: string[] = []
+  if (input.correction.gainDb !== 0) filters.push(`volume=${String(input.correction.gainDb)}dB`)
+  if (input.correction.limiter) {
+    // `level=false` 必须显式给：默认会把信号再抬到 limit（等于把刚压下去的又抬回来）。
+    filters.push(`alimiter=limit=${String(linearOfDbtp(peakLimit))}:level=false`)
+  }
+  if (filters.length === 0) filters.push('anull')
+  return [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', input.inputPath,
+    '-map', '0:v:0', '-map', '0:a:0',
+    '-af', filters.join(','),
+    '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '192k',
+    '-movflags', '+faststart',
+    input.outputPath,
+  ]
+}
+
 export interface MuxResult {
   readonly outputPath: string
   readonly probe: LoudnessProbeResult
   readonly verdict: LoudnessVerdict
   readonly warnings: readonly string[]
+  /** 首混（校正前）的实测值；没有音轨 / 未测得时为 undefined。 */
+  readonly firstProbe?: LoudnessProbeResult | undefined
+  /** 实际施加的校正；无需校正时为 undefined。 */
+  readonly correction?: LoudnessCorrection | undefined
+  /** 回执三行（首混 / 校正量 / 复测），由 mux 自己拼 —— 免得调用方再算一遍。 */
+  readonly receipt: readonly string[]
 }
 
 /**
@@ -232,11 +346,13 @@ async function mediaSecondsOf(path: string | undefined, ffmpegPath: string): Pro
 }
 
 /**
- * 真混音：`-c:v copy` 接音轨 → 复测响度 → 回执。
+ * 真混音：`-c:v copy` 接音轨 → 复测响度 →（必要时）输出增益校正 → 再复测 → 回执。
  *
  * 复测是硬要求：`loudnorm` 单遍在短片上会偏（实测 3s 素材偏差可达 1.5 LU），
- * 只报「已对齐」而不复测等于把误差藏起来。
- */export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> {
+ * 只报「已对齐」而不复测等于把误差藏起来。校正之后同样要复测 —— 否则「我修好了」
+ * 和「我以为我修好了」没法区分。
+ */
+export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> {
   // 旁白时长要先探：比成片长的旁白会把成片拖长（见 planMux 的注释）。探不到就不判。
   const narrationSeconds = await mediaSecondsOf(options.narrationPath, options.ffmpegPath)
   const plan = planMux({
@@ -257,11 +373,51 @@ async function mediaSecondsOf(path: string | undefined, ffmpegPath: string): Pro
   if (run.code !== 0) {
     throwError('CS-WEB-006', { detail: `混音失败 exit ${String(run.code)}：${run.stderr.slice(-400)}` })
   }
-  const probe = await probeLoudness(options.outputPath, options.ffmpegPath)
+  // ① 首混复测
+  const firstProbe = await probeLoudness(options.outputPath, options.ffmpegPath)
+  // ② 输出增益校正（只重编音频，画面 -c:v copy）
+  const correction = planLoudnessCorrection(firstProbe)
+  let probe = firstProbe
+  const receipt: string[] = [
+    `首混：${firstProbe.lufs === undefined ? '响度未测得' : `${firstProbe.lufs.toFixed(1)} LUFS`}`
+      + ` / 真峰 ${firstProbe.truePeakDbtp === undefined ? '未测' : `${firstProbe.truePeakDbtp.toFixed(2)} dBTP`}`,
+  ]
+  if (correction === null) {
+    receipt.push('校正：无需（首混已在 ±0.1 LU / 真峰 ≤ −2 dBTP 内）')
+  } else if (correction.overCap) {
+    // 超上限不硬校：那是混音结构问题（音源哑 / 只有 BGM），硬抬只会把噪声一起抬上来。
+    receipt.push(`校正：**未施加** —— 需 ${correction.gainDb > 0 ? '+' : ''}${correction.gainDb.toFixed(1)}dB，`
+      + `超过 ±${String(GAIN_CAP_DB)}dB 上限。这是混音结构问题（音源过轻 / 只有 BGM），`
+      + '请换音源或按创作需要调 `bgmVolume` 后重混，不要靠增益硬抬')
+  } else {
+    const adjusted = options.outputPath.replace(/\.mp4$/u, '-gain.mp4')
+    const fix = await runFfmpeg(
+      options.ffmpegPath,
+      loudnessFixArgs({ inputPath: options.outputPath, outputPath: adjusted, correction }),
+      options.timeoutMs ?? 180_000,
+      options.signal,
+    )
+    if (fix.code !== 0) {
+      // 校正失败不该毁掉已混好的成片：保留首混产物，如实报「校正未生效」。
+      receipt.push(`校正：**失败**（exit ${String(fix.code)}，已保留首混产物）：${fix.stderr.slice(-200)}`)
+    } else {
+      await rename(adjusted, options.outputPath)
+      probe = await probeLoudness(options.outputPath, options.ffmpegPath)
+      receipt.push(`校正：${correction.gainDb > 0 ? '+' : ''}${correction.gainDb.toFixed(2)}dB`
+        + `${correction.limiter ? ' + alimiter(−2 dBTP)' : ''}（只重编音轨，画面未重编码）`)
+    }
+  }
+  // ③ 复测（校正后）
+  receipt.push(`复测：${probe.lufs === undefined ? '响度未测得' : `${probe.lufs.toFixed(1)} LUFS`}`
+    + ` / 真峰 ${probe.truePeakDbtp === undefined ? '未测' : `${probe.truePeakDbtp.toFixed(2)} dBTP`}`
+    + ` → ${Math.abs((probe.lufs ?? Number.NaN) - DELIVER_LUFS_TARGET) <= LUFS_TOLERANCE_LU ? '达标' : '未达标'}`)
   return {
     outputPath: options.outputPath,
     probe,
     verdict: judgeLoudness(probe),
     warnings: plan.warnings,
+    firstProbe,
+    ...(correction === null ? {} : { correction }),
+    receipt,
   }
 }

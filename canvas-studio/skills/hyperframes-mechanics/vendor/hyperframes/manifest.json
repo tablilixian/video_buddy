@@ -11,21 +11,26 @@
   "scope": {
     "included": [
       "*/SKILL.md",
-      "**/references/**/*.md"
+      "**/references/**/*.md",
+      "**/assets/**/*.md",
+      "**/examples/**/*.md"
     ],
     "excluded": [
       "scripts/**",
-      "assets/**",
       "*.mjs",
+      "*.py",
       "*.mp3",
-      "*.woff2"
+      "*.woff2",
+      "*.html",
+      "*.tsx",
+      "*.json（除 manifest 自身）"
     ],
-    "note": "只归档知识（Markdown）；上游运行时一个文件都不带，本仓从不执行它。"
+    "note": "只归档知识（Markdown，含 assets/ 与 examples/ 下的规格与示例）；上游运行时（可执行脚本、字体、音效、HTML 模板）一个文件都不带，本仓从不执行它。"
   },
   "counts": {
     "skills": 9,
-    "files": 95,
-    "bytes": 719308
+    "files": 111,
+    "bytes": 952189
   },
   "perSkill": [
     {
@@ -35,8 +40,8 @@
     },
     {
       "name": "hyperframes",
-      "files": 24,
-      "bytes": 129261
+      "files": 37,
+      "bytes": 358254
     },
     {
       "name": "hyperframes-cli",
@@ -45,13 +50,13 @@
     },
     {
       "name": "hyperframes-registry",
-      "files": 11,
-      "bytes": 82682
+      "files": 13,
+      "bytes": 85387
     },
     {
       "name": "media-use",
-      "files": 24,
-      "bytes": 201688
+      "files": 25,
+      "bytes": 202871
     },
     {
       "name": "remotion-to-hyperframes",
@@ -166,6 +171,18 @@
       "sha256": "29cfc26cfabcf0ae1778012e3eb1fd0deccf79e71525e5ecefdfe2b554c3486e"
     },
     {
+      "path": "hyperframes-registry/examples/add-block.md",
+      "skill": "hyperframes-registry",
+      "bytes": 1232,
+      "sha256": "0e3353755c4ef55e53570d1266a4a43b2c5aef9bbe41276430e38cfa6580b83a"
+    },
+    {
+      "path": "hyperframes-registry/examples/add-component.md",
+      "skill": "hyperframes-registry",
+      "bytes": 1473,
+      "sha256": "d06992d31eec617a91f5c34630c9274c52dd07898bd24f10a869d0d1cab5af29"
+    },
+    {
       "path": "hyperframes-registry/references/component-quality-bar.md",
       "skill": "hyperframes-registry",
       "bytes": 16390,
@@ -230,6 +247,84 @@
       "skill": "hyperframes-registry",
       "bytes": 4761,
       "sha256": "dc17b1d44ad2cf992e5ab7e3edb83ce0d7ad847ebc660ec513b0c40e660abf09"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/biennale-yellow/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17789,
+      "sha256": "76d22cced9c152b0edb520543cf34c4ce772a312caa7211c40d4315b53c053cf"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/blockframe/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 16292,
+      "sha256": "ef8d9d47a209bed4ccc2d928c14a81cdaecb5129f5dc0cdc0dc40afc7ef92931"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/blue-professional/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17202,
+      "sha256": "62e9a445885f6057084493de385a8ce20c3b4a299ae36a553ef54884f06bad68"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/bold-poster/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 15984,
+      "sha256": "af756ef993099f9ac78328f676eb79a6572ff0e9c2aacf12787471cd4525b171"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/broadside/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 16303,
+      "sha256": "3af0a1e5e61bece19841671672d7732082f03d5699b713475e90323a21dbcc89"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/capsule/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17214,
+      "sha256": "f06dba67a3859f7c732b5177f7bcc58c94592caa5d6bbbcc6730a7876f5baa7a"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/cartesian/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17294,
+      "sha256": "3dc6a31813a333b2a7a1509ddbd3b4dabbbd7e12e6479b6cff10d69c185fec95"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/cobalt-grid/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17286,
+      "sha256": "62a6c9e6e5188cc29b9c0098e9bb8e72c23f152d9a99dd92c58139d26b69b19f"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/code-editorial/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 20610,
+      "sha256": "c24f6925cf938b88a93368443091440648e715c75ac38bd90abdaab6130bb4ad"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/coral/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 18950,
+      "sha256": "8530ecb36d1bb2d53392d88d972df35beeba19a5bcb3260fc9b18a58de7cdfe8"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/creative-mode/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 19605,
+      "sha256": "c1a1359502d9fc79ef267305291fe0f651219c72d88088cee32327dd933dead8"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/daisy-days/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17445,
+      "sha256": "42d827dbd279990052e171d04380b5e6bbc111ae391dc283deb7a452e70b9b97"
+    },
+    {
+      "path": "hyperframes/assets/frame-presets/editorial-forest/FRAME.md",
+      "skill": "hyperframes",
+      "bytes": 17019,
+      "sha256": "ceeb2ab768367da1e1f3e1eca36ab9feeb3de3e4d15493319b0044c3d869329c"
     },
     {
       "path": "hyperframes/references/captions.md",
@@ -374,6 +469,12 @@
       "skill": "hyperframes",
       "bytes": 7722,
       "sha256": "6c67ce2bea9d0078b80aeebbf9fdf10f261b541d4e18d04eef9622db81aa9c8e"
+    },
+    {
+      "path": "media-use/audio/assets/sfx/CREDITS.md",
+      "skill": "media-use",
+      "bytes": 1183,
+      "sha256": "79590c7738b0427b10f362f76b02cfd2643158a40e1d5fd787f9ac6b33bcf4ce"
     },
     {
       "path": "media-use/audio/references/bgm.md",

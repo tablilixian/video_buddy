@@ -78,9 +78,10 @@ export function buildManifest(root = VENDOR_DIR) {
       vendorPath: 'skills/hyperframes-mechanics/vendor/hyperframes',
     },
     scope: {
-      included: ['*/SKILL.md', '**/references/**/*.md'],
-      excluded: ['scripts/**', 'assets/**', '*.mjs', '*.mp3', '*.woff2'],
-      note: '只归档知识（Markdown）；上游运行时一个文件都不带，本仓从不执行它。',
+      included: ['*/SKILL.md', '**/references/**/*.md', '**/assets/**/*.md', '**/examples/**/*.md'],
+      excluded: ['scripts/**', '*.mjs', '*.py', '*.mp3', '*.woff2', '*.html', '*.tsx', '*.json（除 manifest 自身）'],
+      note: '只归档知识（Markdown，含 assets/ 与 examples/ 下的规格与示例）；'
+        + '上游运行时（可执行脚本、字体、音效、HTML 模板）一个文件都不带，本仓从不执行它。',
     },
     counts: {
       skills: perSkill.length,

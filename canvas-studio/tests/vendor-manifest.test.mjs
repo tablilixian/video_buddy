@@ -6,7 +6,8 @@
  * 都不会有任何报错。所以这里守四件事：
  *
  * ① 盘上每个文件都在 manifest 里，且 sha256 / 字节数逐一相等（漂移、漏登记、多余登记）；
- * ② 归档里只有 Markdown —— 没有 `scripts/`、`assets/`、`.mjs`、`.mp3`、`.woff2`；
+ * ② 归档里只有 Markdown —— 没有 `scripts/` 目录，没有 `.mjs`、`.mp3`、`.woff2`、`.html`
+ *    （`assets/` 下的设计规格 Markdown 是知识，放行；可执行与二进制一律判红）；
  * ③ LICENSE 与 NOTICE 在位，且 NOTICE 写明来源、commit、许可与「未改动」声明；
  * ④ `manifest.json` 与盘上实际内容一致（生成物过期会红，而不是被当成真相）。
  */
@@ -25,12 +26,12 @@ const { buildManifest, listVendorFiles, ALLOWED_EXT } = await import(pathToFileU
 
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'))
 
-test('B5-1 归档在位：9 个 skill、95 个文件、LICENSE + NOTICE', () => {
+test('B5-1 归档在位：9 个 skill、111 个文件、LICENSE + NOTICE', () => {
   assert.equal(manifest.upstream.repository, 'https://github.com/heygen-com/hyperframes')
   assert.equal(manifest.upstream.commit, '740b389', '上游 commit 是归档可追溯的唯一坐标，不许改')
   assert.equal(manifest.upstream.license, 'Apache-2.0')
   assert.equal(manifest.counts.skills, 9)
-  assert.equal(manifest.counts.files, 95)
+  assert.equal(manifest.counts.files, 111)
   assert.ok(existsSync(join(VENDOR, 'LICENSE')), 'vendor 缺 LICENSE（Apache-2.0 要求随附许可全文）')
   assert.ok(existsSync(join(VENDOR, 'NOTICE')), 'vendor 缺 NOTICE（来源 / commit / 未改动声明）')
   const notice = readFileSync(join(VENDOR, 'NOTICE'), 'utf8')
@@ -51,7 +52,7 @@ test('B5-1 逐文件 sha256 与字节数相等（漂移 = 归档失真，必须�
   assert.deepEqual(manifest.perSkill, fresh.perSkill)
 })
 
-test('B5-1 只归档知识：vendor 里没有运行时（scripts/assets/mjs/mp3/woff2）', () => {
+test('B5-1 只归档知识：vendor 里没有运行时（scripts 目录 + 非 Markdown 扩展名）', () => {
   /** 归档自身的元数据文件（不是上游内容），不算「混进运行时」。 */
   const SELF_FILES = new Set(['LICENSE', 'NOTICE', 'manifest.json'])
   const offenders = []
@@ -59,7 +60,9 @@ test('B5-1 只归档知识：vendor 里没有运行时（scripts/assets/mjs/mp3/
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name === 'scripts' || entry.name === 'assets') offenders.push(`${entry.name}/ 目录`)
+        // 只禁可执行的 scripts/ 目录；assets/ 下的设计规格 Markdown 是知识，
+        // 按扩展名判，不按目录名判（判错维度会把规格文档连坐，见 CV-501）。
+        if (entry.name === 'scripts') offenders.push(`${entry.name}/ 目录`)
         walk(full)
         continue
       }

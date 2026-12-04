@@ -7,13 +7,20 @@ License:   Apache License 2.0 (full text in ./LICENSE alongside this file)
 
 What is archived here
 ---------------------
-The *text layer only* of nine upstream skills — each skill's `SKILL.md` plus every
+The *text layer only* of nine upstream skills — each skill's `SKILL.md`, every
 `references/` directory found under it (recursively, including nested ones such as
-`media-use/audio/references/`). 95 files, 719,308 bytes of Markdown.
+`media-use/audio/references/`), the 13 design-token specs under
+`hyperframes/assets/frame-presets/*/FRAME.md`, the two worked examples under
+`hyperframes-registry/examples/`, and the SFX attribution at
+`media-use/audio/assets/sfx/CREDITS.md`. 111 files, 952,189 bytes of Markdown.
+The Markdown under `assets/**` and `examples/**` is knowledge (design-token specs
+and worked walkthroughs), not runtime; only Markdown is archived.
 
-Deliberately NOT archived: upstream `scripts/`, `assets/`, `*.mjs`, `*.mp3`,
-`*.woff2`, and any CLI wrapper. Those are upstream *runtime*, not knowledge; this
-repository never executes them.
+Deliberately NOT archived: upstream `scripts/`, `*.mjs`, `*.py`, `*.mp3`,
+`*.woff2`, `*.html` (including the per-preset `caption-skin.html` /
+`frame-showcase.html` reference pages, which link remote fonts), fonts, and any
+CLI wrapper. Those are upstream *runtime*, not knowledge; this repository never
+executes or mounts them.
 
 Modifications
 -------------

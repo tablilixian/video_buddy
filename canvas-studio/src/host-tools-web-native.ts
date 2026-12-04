@@ -335,10 +335,28 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (bindable.note !== '') lines.push(bindable.note)
         if (bindable.bind) {
           const nodes = await deps.registry.readCanvas(projectId).then((canvas) => canvas.nodes ?? []).catch(() => [])
-          const pointer = judgeShotCardPointer(nodes as readonly { id: string; title?: string; toolName?: string; segmentRef?: string; sbRef?: string }[], shotId)
+          // CV-500 B3-1：web-native **不把 `segmentRef` 当硬闸**。
+          //
+          // 真机 session-319fdb6e：纯 web-native 片没有 `build/spec.json` 的 `sections`、
+          // 也没有 manifest `meta.segments`（`spec-sections.ts` 原注释就预警过「纯 web-native
+          // 的片子永远没有段指针」），于是每一镜的回执都是「segmentRef 为空」，模型只好手工
+          // `attach_canvas_asset` 绑了 6 次。段指针是「对着这张卡改一段」的前提，不是
+          // 「这一镜有产物」的前提 —— HTML 镜的事实源是盘上的镜页，不是 spec 段。
+          //
+          // 所以只要求「找得到这一镜的分镜卡」（标题镜号对位），`sbRef` 缺失仍然只提示。
+          // 绝不为消警告去伪造 `spec:sN`：编出来的段指针会让「改一段」改到不存在的段。
+          const pointer = judgeShotCardPointer(
+            nodes as readonly { id: string; title?: string; toolName?: string; segmentRef?: string; sbRef?: string }[],
+            shotId,
+            { requireSegmentRef: false },
+          )
           if (!pointer.ok) {
             lines.push(`⚠ 未绑分镜托盘：${pointer.issues.join('；')}`, `修法：${pointer.fixHint ?? ''}`)
           } else {
+            if (pointer.issues.length > 0) {
+              // sbRef 缺失这类「提示级」问题照旧说出来，但不能挡住绑卡。
+              lines.push(`· 分镜卡已对位（\`${String(pointer.cardId)}\` → 分镜 ${String(pointer.shotNo)}）：${pointer.issues.join('；')}`)
+            }
             try {
               const bound = await attachCanvasAsset(deps.registry, projectId, {
                 path: outputPath,

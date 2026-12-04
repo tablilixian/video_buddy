@@ -19,6 +19,7 @@
  * 永远不再弹；模型真的又调了一次 `web_preview_open`（新 callId）照常弹。
  */
 import type { WebPreviewRequest } from './web-preview-capture.js'
+import { cardShotNumberOf, shotNumberOf } from './web-native/card-pointer.js'
 
 type Listener = () => void
 
@@ -85,15 +86,27 @@ const handledCallIds = new Set<string>()
  */
 const lastByShot = new Map<string, WebPreviewRequest>()
 /**
- * 最近一次打开过的预览（任意镜）。给画布上的「重开上次预览」入口用 ——
- * 按镜精确匹配需要一个 `shotId ↔ 分镜卡` 的映射，而分镜卡上只有 `segmentRef`
- * （分镜号），与 `shotId` 不是同一个号，硬凑会做出一个永远不显示的按钮。
+ * 最近一次打开过的预览（任意镜）。给画布上的「重开上次预览」入口用，同时也是
+ * **没有镜号的节点**（不是分镜卡）唯一能用的入口。
  */
 let lastOpened: WebPreviewRequest | null = null
+/**
+ * 状态版本号：**每次变化都 +1**，供 `useSyncExternalStore` 订阅。
+ *
+ * 为什么不能只订 `hasAnyWebPreview` 的布尔：它第一次打开就永远为 true，之后
+ * 「另一镜来了新预览」不会触发重渲染 ⇒ 按镜按钮会停在旧状态上（B3-2 的坑）。
+ */
+let version = 0
 loadHandledCallIds()
 
 function emit(): void {
+  version += 1
   for (const listener of listeners) listener()
+}
+
+/** 版本号快照（数值单调递增，天然是稳定引用）。 */
+export function getWebPreviewVersion(): number {
+  return version
 }
 
 /** 订阅弹层请求（React 侧经 `useSyncExternalStore` 消费）。 */
@@ -148,7 +161,7 @@ export function reopenLastWebPreview(): boolean {
   return true
 }
 
-/** 这镜有没有可重开的预览（按 shotId 精确匹配；当前 UI 尚未使用）。 */
+/** 这镜有没有可重开的预览（按 shotId 精确匹配）。 */
 export function hasWebPreviewFor(shotId: string): boolean {
   return lastByShot.has(shotId)
 }
@@ -161,6 +174,47 @@ export function hasWebPreviewFor(shotId: string): boolean {
  */
 export function reopenWebPreviewFor(shotId: string): boolean {
   const request = lastByShot.get(shotId)
+  if (request === undefined) return false
+  current = { ...request }
+  emit()
+  return true
+}
+
+/**
+ * 台账里镜号对得上的那条记录。
+ *
+ * 为什么不按字符串精确匹配：`shotId` 的形态由模型决定（`shot-03` / `s3` / `分镜3`
+ * 都见过 —— 见 `shotNumberOf` 的注释），而画布节点这边只有标题里的「分镜 3」。
+ * 两边的**共同坐标是镜号**，不是字符串。
+ */
+function findByShotNo(shotNo: number): WebPreviewRequest | undefined {
+  for (const [shotId, request] of lastByShot) {
+    if (shotNumberOf(shotId) === shotNo) return request
+  }
+  return undefined
+}
+
+/** 节点标题里的镜号（`分镜 3` / `S3 开场`）；不是分镜卡则 undefined。 */
+export function webPreviewShotNoOfTitle(title: string | undefined): number | undefined {
+  return cardShotNumberOf(title)
+}
+
+/**
+ * B3-2：这个节点有没有可按镜重开的预览（按钮要不要出现）。
+ *
+ * 判据是「标题镜号 → 台账里同号的记录」，而不是「本次会话开过任意预览」——
+ * 后者会让第 3 镜的卡点开第 1 镜的网页，比没有入口更糟。
+ */
+export function hasWebPreviewForNodeTitle(title: string | undefined): boolean {
+  const shotNo = cardShotNumberOf(title)
+  return shotNo === undefined ? false : findByShotNo(shotNo) !== undefined
+}
+
+/** B3-2：按节点标题里的镜号重开该镜最近一次的预览。返回 `false` = 该镜没有记录。 */
+export function reopenWebPreviewForNodeTitle(title: string | undefined): boolean {
+  const shotNo = cardShotNumberOf(title)
+  if (shotNo === undefined) return false
+  const request = findByShotNo(shotNo)
   if (request === undefined) return false
   current = { ...request }
   emit()

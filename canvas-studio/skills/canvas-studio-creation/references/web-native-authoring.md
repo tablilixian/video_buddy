@@ -189,9 +189,21 @@ web_render_shot({ shotId: "shot-03", quality: "high" })       ← 定稿 2x 直�
 - **每一档只渲一次**（CV-500 真机 session-f5535cf0：3 镜渲了 9 次）。改稿后先判断改的是**页面内容**还是**镜 id**：内容改了才重渲，且只渲当前需要的那一档；不要用新 id 重渲已渲过的镜（那是「多出一镜」不是「重渲」）。draft 看过没问题就直接 high，不要 draft→draft、high→high 来回重试。
 - 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑。
 
-## 7.5 渲前绑卡前置（CV-500 真机 session-f5535cf0）
+## 7.5 渲前绑卡前置（CV-500 真机 session-f5535cf0 与 B3-1 修正）
 
-第一镜 `web_render_shot` **之前**先确认分镜卡有 `segmentRef`（`list_shots` 看卡）。没有就先 `scaffold_manifest` + `patch_spec_section` 补段指针，再渲 —— 否则 T-22 守卫会拒绑托盘，渲出来的片只在 `build/web-native/` 里，托盘看不到（真机前 7 镜全踩这个，人工补绑才进托盘）。`shotRefs` 写裸数字 `3` 或「分镜 3」都行（`resolveShotRefs` 两种都认）。
+第一镜 `web_render_shot` **之前**确认画布上**有这一镜的分镜卡**（`list_shots` 看卡，标题要含「分镜 N」）—— 没有就会被 T-22 守卫拒绑托盘，渲出来的片只在 `build/web-native/` 里，托盘看不到。
+
+- **`segmentRef` 不是前置条件**（CV-500 · B3-1 已放宽）：纯 web-native 片本来就没有 `build/spec.json` 的 `sections`，去造一个 `spec:s1` 只会让版本链多出一条。回执会提示「卡已对位；web-native 不要求 segmentRef」。
+- 找不到分镜卡仍是**硬拒**：先去 `storyboard` 把那几镜建出来，别靠新建 group 节点冒充托盘。
+- 老项目没有 `sbRef` 只会**提示**，不锁死 —— `sbRef` 是版本溯源，不是绑定硬闸。
+
+### 7.6 「对着卡改一句」在 web-native 走故事板（B3-3 决策 A）
+
+web-native 的 SSOT 是**故事板 + 镜目录的 HTML**，没有「段」这一层：
+
+- 要改一句台词 / 一个数字 → 改**故事板**那一镜（或重写这一镜的 HTML 覆盖写），然后按 §7 重渲这一镜；
+- **不要**为了「按段改」去 `scaffold_manifest` + `patch_spec_section` 补 `sections` —— 那会把 web-native 片拖回 Remotion 的段落模型，`bindSegmentsToCanvas` 还会给卡挂上一个永远不更新的段产物；
+- 想按段改（改一段只重渲一段）就选 `route=remotion`。这是**路线能力差异**，不是缺陷。
 
 ## 8 交稿自检（10 条，逐条过一遍再调工具）
 

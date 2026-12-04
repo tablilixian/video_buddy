@@ -16,7 +16,15 @@ import { Minimap } from './Minimap.js'
 import { NodeActionBar } from './NodeActionBar.js'
 // CV-500：网页预览入口 —— 只订阅「有没有可重开的记录」这个布尔，不订阅请求本身
 // （订阅请求会让每次拖动都重渲染整张画布）。
-import { hasAnyWebPreview, reopenLastWebPreview, subscribeWebPreview } from '../../web-preview-store.js'
+import {
+  getWebPreviewVersion,
+  hasAnyWebPreview,
+  hasWebPreviewForNodeTitle,
+  reopenLastWebPreview,
+  reopenWebPreviewForNodeTitle,
+  subscribeWebPreview,
+  webPreviewShotNoOfTitle,
+} from '../../web-preview-store.js'
 import { NodeInputCard } from './NodeInputCard.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
@@ -1451,6 +1459,15 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   }, [view.x, view.y, view.scale, surfaceSize.width, surfaceSize.height])
 
   /**
+   * 网页预览状态版本号 —— **必须订版本号，不能只订布尔**（B3-2 的坑）。
+   *
+   * `hasAnyWebPreview()` 第一次开预览就永远为 true，之后「第 5 镜来了新预览」不会
+   * 触发重渲染 ⇒ 选中的第 5 镜卡片上的按钮停在旧状态（该出现时不出现）。
+   * 版本号是单调递增的 number，天然是 `useSyncExternalStore` 要求的稳定快照。
+   */
+  const webPreviewVersion = useSyncExternalStore(subscribeWebPreview, getWebPreviewVersion)
+
+  /**
    * 就近工具条的目标节点 —— 只有「单选一个可见节点、且没有指针按在节点上」时才出现。
    *
    * 多选时不出：整队拖动与「这一张要不要重试」在同一帧里是两种解释，工具条浮在
@@ -1458,9 +1475,6 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
    * `primaryDragId` 而不是 `spotDragIds`：前者在 pointerdown 就置位，后者要等真正
    * 位移 —— 用后者会出现「按住节点停一下，工具条从手指底下长出来」。
    */
-  // 布尔快照：open/close 才变，拖动不变 ⇒ 正常情况下零额外渲染。
-  const anyWebPreview = useSyncExternalStore(subscribeWebPreview, hasAnyWebPreview)
-
   const actionBarNode = useMemo(() => {
     if (selectedNodeIds.length !== 1 || primaryDragId !== null) return null
     const target = selectedNodeIds[0]
@@ -1469,6 +1483,28 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // ordered，成员与 visibleNodes 相同，行为不变）。
     return waterfallNodes.find(node => node.id === target) ?? null
   }, [selectedNodeIds, primaryDragId, waterfallNodes])
+
+  /**
+   * 工具条上「网页预览」按钮指向哪一次预览（B3-2）。
+   *
+   * 三级判据，顺序不能换：
+   * ① 选中节点的标题里有镜号（`分镜 3` / `S3 开场`）、且台账里**这一镜**有记录
+   *    ⇒ 按镜重开（第 3 镜的卡绝不会打开第 1 镜的网页）；
+   * ② 标题里有镜号但这一镜没有记录 ⇒ 不显示 —— 摆一个点了没反应的按钮比没有更糟；
+   * ③ 标题里没有镜号（角色图 / 场景图这类非分镜卡）⇒ 回退「重开最近一次」，
+   *    与 B3-2 之前的行为一致，否则这些卡会平白丢掉唯一入口。
+   *
+   * `web_preview_open` 只有模型能调（工具侧意图），UI 不伪造调用 —— 所以「没有记录」
+   * 只能是不显示，不能是按钮自己去开一个新的。
+   */
+  const actionBarWebPreview = useMemo((): { readonly shotNo: number } | 'last' | null => {
+    if (actionBarNode === null) return null
+    const title = actionBarNode.title
+    const shotNo = webPreviewShotNoOfTitle(title)
+    if (shotNo !== undefined) return hasWebPreviewForNodeTitle(title) ? { shotNo } : null
+    return hasAnyWebPreview() ? 'last' : null
+    // webPreviewVersion 是台账变化的唯一信号，显式进依赖。
+  }, [actionBarNode, webPreviewVersion])
 
   /**
    * REQ-041：工具条要「这张分镜卡当前这一段」的 URL。段不是节点产物（不写
@@ -1999,7 +2035,14 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           {...(onNodeOpenPlayback !== undefined ? { onOpenPlayback: onNodeOpenPlayback } : {})}
           {...(onNodeAddToLibrary !== undefined ? { onAddToLibrary: onNodeAddToLibrary } : {})}
           {...(onNodeDownload !== undefined ? { onDownload: onNodeDownload } : {})}
-          {...(anyWebPreview ? { onOpenWebPreview: () => { void reopenLastWebPreview() } } : {})}
+          {...(actionBarWebPreview === 'last'
+            ? { onOpenWebPreview: () => { void reopenLastWebPreview() } }
+            : actionBarWebPreview !== null
+              ? {
+                  webPreviewShotNo: actionBarWebPreview.shotNo,
+                  onOpenWebPreview: () => { void reopenWebPreviewForNodeTitle(actionBarNode.title) },
+                }
+              : {})}
         />
       )}
       {/* REQ-029 拍板⑧（CV-281 Step 5）：节点输入框卡 = 唯一编辑面 —— 单击节点与

@@ -34,6 +34,7 @@ import { DEFAULT_CANVAS, preflightFile, type PreflightResult } from './preflight
 import { loadHtmlDocument } from './document.js'
 import { shotPaths } from './workspace.js'
 import { createProgressBridge, judgeStall } from './progress.js'
+import { createStageTimer } from './render-timing.js'
 import {
   bitrateMbps,
   receiptLines,
@@ -157,12 +158,16 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   const log = deps.log ?? (() => {})
   const paths = shotPaths(request.projectDir, request.projectId, request.shotId)
   const shot = `${request.projectId}/${request.shotId}`
+  // B4-1：从**预检之前**就开始记 —— 预检也是墙钟的一部分，不记就会让分母比实际小，
+  // 所有百分比一起偏大。快照里的 totalMs 与本函数的 elapsedMs 口径不同（后者从建窗前
+  // 起算），两处都保留：一个给「本次渲染花在哪」，一个给回执的「耗时」。
+  const timer = createStageTimer(now)
 
-  const preflight = await (deps.probe ?? preflightFile)(paths.htmlPath, {
+  const preflight = await timer.wrap('preflight', async () => (deps.probe ?? preflightFile)(paths.htmlPath, {
     ...(request.shotSeconds === undefined ? {} : { shotSeconds: request.shotSeconds }),
     ...(request.canvas === undefined ? {} : { canvas: request.canvas }),
     fps: request.fps,
-  })
+  }))
   const gate = shouldStartRender(preflight)
   if (!gate.start) {
     log(`[canvas-studio] ${shot} ${gate.note}`)
@@ -250,9 +255,14 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
 
   try {
     // ── 就绪门 ──
-    await win.load(request.shellUrl)
-    await win.setZoom(windowPlan.zoomFactor)
-    if (!await waitReady(win, sleep, now)) {
+    // B4-1：`load` 含 load + setZoom + waitReady —— 三者都是「一次性的环境成本」，
+    // 拆开记没有意义（分片并行也得每片付一次，正是要观察的那笔固定开销）。
+    const ready = await timer.wrap('load', async () => {
+      await win.load(request.shellUrl)
+      await win.setZoom(windowPlan.zoomFactor)
+      return await waitReady(win, sleep, now)
+    })
+    if (!ready) {
       await release('ready-timeout')
       await cleanup()
       return {
@@ -270,6 +280,9 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     // retry-1x 折成 fail**（「决定降级但没采到降级后的几何不能当通过」）。这里要先用
     // `judgeGeometry` 问「是不是该降级」，降级 → 重建 → 采第二份 → 再交给 `settleGeometry`。
     const aPlan = windowPlan
+    // B4-1：几何段包含「量 → 可能降级重建 → 再量」，降级那条路的重建成本算在这里
+    // （不算 `load`）：它由几何断言触发，混进加载会让「加载为什么忽快忽慢」查不清。
+    const geometryStartedAt = now()
     const first = await geometryOf(win)
     let verdict: GeometryVerdict = judgeGeometry(first, aPlan)
     if (verdict.kind === 'retry-1x') {
@@ -301,6 +314,7 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       }
     }
     log(`[canvas-studio] ${shot} 几何：${verdict.detail}`)
+    timer.add('geometry', now() - geometryStartedAt)
 
     // ── 编码 + 逐帧 ──
     const outW = windowPlan.expectedWidth
@@ -323,6 +337,9 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       ...(scaleTo === undefined ? {} : { scaleTo }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     })
+    // 局部别名：`encode` 是可选的模块级变量，进入箭头函数后 TS 收窄会失效
+    // （`timer.wrap('encode', () => encode.pushFrame(...))` 直接报 possibly undefined）。
+    const encoder = encode
     const bridge = createProgressBridge({
       totalFrames,
       // 看门狗拿 `now()` 算「距上次进度多久」，桥必须用**同一个时钟**记账 ——
@@ -362,18 +379,20 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     let firstAckDetail = ''
     for (let frame = fromFrame; frame < endFrame; frame += 1) {
       if (isAborted()) return await cancel(`第 ${String(frame)} 帧处收到取消`)
-      const raw = await win.evaluate(
+      // B4-1：三段分开记 —— seek（页面内脚本）、抓帧（宿主 BGRA 拷贝）、编码推送（管道写）
+      // 是三种完全不同的成本。合成一个「逐帧循环耗时」就查不出瓶颈在哪一段。
+      const raw = await timer.wrap('seek', async () => win.evaluate(
         // 门① 的预热必须给**本次渲染的第一帧**，不是绝对第 0 帧：分片时第 1 片从第 360 帧
         // 开窗，`frame === 0` 永远为假 ⇒ 那一片整片缺少固定次数预热 tick，而合成的首帧
         // 恰好是最容易「合成层还没提交」的一帧。分片默认关，所以这条只在显式开片时踩到。
         `window.__wn.seek(${String(frame)}, ${String(frameToMs(frame, request.fps))}, ${frame === fromFrame ? 'true' : 'false'})`,
-      )
+      ))
       const ack = judgeSeekAck(typeof raw === 'string' ? raw : undefined, frame)
       if (!ack.ok) {
         badAck += 1
         if (firstAckDetail === '') firstAckDetail = `第 ${String(frame)} 帧：${ack.detail}`
       }
-      const bitmap = await win.captureBitmap()
+      const bitmap = await timer.wrap('capture', async () => win.captureBitmap())
       if (bitmap.length !== expectedBytes) {
         // 尺寸不符会让整片错位，且只在播放时才发现 ⇒ 立刻停，不吞。
         if (watchdog !== undefined) clearInterval(watchdog)
@@ -388,14 +407,14 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       if (frame === 0 && request.coverPath !== undefined) {
         await writeCoverFrame(await win.capturePng(), request.coverPath)
       }
-      await encode.pushFrame(bitmap)
+      await timer.wrap('encode', async () => encoder.pushFrame(bitmap))
       bridge.onFrame(frame)
       request.onProgress?.({ frame, totalFrames })
     }
 
-    const encoded = await encode.finish()
+    const encoded = await timer.wrap('finish', async () => encoder.finish())
     await release('rendered')
-    const probed = await (deps.probeDuration ?? probeMediaDuration)(request.outputPath, deps.ffmpegPath)
+    const probed = await timer.wrap('probe', async () => (deps.probeDuration ?? probeMediaDuration)(request.outputPath, deps.ffmpegPath))
     const durationSeconds = probed > 0 ? probed : encoded.frames / request.fps
     const receipt: RenderReceipt = {
       shot,
@@ -421,6 +440,8 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
       ...(windowPlan.degradeReason === undefined ? {} : { degradeReason: windowPlan.degradeReason }),
       ...(request.coverPath === undefined ? {} : { coverPath: request.coverPath }),
       elapsedMs: now() - startedAt,
+      // B4-1：逐段计时（**帧数用本片的**，分片时才算得出真的每帧均摊）。
+      timings: timer.snapshot(expectedFrames),
       route: ROUTE_LABEL,
     }
     const notes = [receiptLines(receipt).join('\n')]

@@ -24,6 +24,7 @@
  */
 
 import type { PreflightResult } from './preflight.js'
+import { timingLines, type RenderTimings } from './render-timing.js'
 
 /** 路线标注（回执里那一行「这条片是谁渲的」）。 */
 export const ROUTE_LABEL = 'web-native（内置 Chromium 逐帧）'
@@ -119,6 +120,11 @@ export interface RenderReceipt {
   readonly degradeReason?: string | undefined
   readonly coverPath?: string | undefined
   readonly elapsedMs: number
+  /**
+   * B4-1 逐段计时。可选：回执的**七字段判据**（T-20）不含它，缺了不影响「回执合格」；
+   * 只在真渲染路径上填 —— 测试与探针构造的假回执不必伪造时间分布。
+   */
+  readonly timings?: RenderTimings | undefined
   readonly route: string
 }
 
@@ -143,6 +149,7 @@ export function receiptLines(receipt: RenderReceipt): string[] {
     lines.push(`**⚠ 降级到 1x**：${receipt.degradeReason ?? '原因未记录'}（成片分辨率按实际值交付，不要声称 4K）`)
   }
   if (receipt.coverPath !== undefined) lines.push(`**封面**：${receipt.coverPath}`)
+  if (receipt.timings !== undefined) lines.push(...timingLines(receipt.timings))
   return lines
 }
 

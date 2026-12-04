@@ -15,7 +15,7 @@ description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。�
 | 一份**自写**的机制摘要 + 路由表 + 命令映射 | 9 份上游 `description` 的复制。注册面只有本 skill 一条 |
 | 工具调用的**建议来源**（该读哪一册、该走哪个 `web_*`） | 审批、交付、计费的决定者。那些在 `canvas-studio-creation` 总纲 |
 
-**上游文本一个字节都没改**：`vendor/` 里只放 `SKILL.md` 与递归 `references/`（95 个 Markdown、719,308 字节），不放上游 `scripts/`、`assets/`、`*.mjs`、`*.mp3`、`*.woff2`。漂移由 `tests/vendor-manifest.test.mjs` 守，改了会红。
+**上游文本一个字节都没改**：`vendor/` 里放 `SKILL.md` + 全部 `references/` + `assets/frame-presets/*/FRAME.md` + `examples/` 下两份写法走查 + 音效署名（111 个 Markdown、952,189 字节）；仍不含任何可执行文件与二进制（上游 `scripts/`、字体、音效、HTML 模板一律不进）。漂移由 `tests/vendor-manifest.test.mjs` 守，改了会红。
 
 ## 1. 十二条硬契约
 
@@ -51,8 +51,12 @@ description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。�
 | 音频、音乐、音效与节拍卡点 | `vendor/hyperframes/media-use/SKILL.md`（含 `audio/references/`） | 选曲、卡点、混音前后的检查项 |
 | 组件 / 效果清单（有哪些现成效果可抄结构） | `vendor/hyperframes/hyperframes-registry/SKILL.md` | 效果分类与形态（**不可下载，只抄结构**） |
 | 已有 Remotion 工程想转成网页路线 | `vendor/hyperframes/remotion-to-hyperframes/SKILL.md` | 概念映射：Composition → 镜页、帧号 → 秒 |
+| 要套一套现成的视觉风格（13 套：biennale-yellow / blockframe / blue-professional / bold-poster / broadside / capsule / cartesian / cobalt-grid / code-editorial / coral / creative-mode / daisy-days / editorial-forest） | `vendor/hyperframes/hyperframes/assets/frame-presets/<name>/FRAME.md` | 色板、字号阶梯、版式比例与动效边界 —— **只抄结构（令牌与比例），不挂它的 HTML**（预设目录里的 `caption-skin.html` / `frame-showcase.html` 未归档：内含外链字体，撞 §1 契约 4） |
+| 要抄一个具体组件/效果的写法（shimmer、计数器、卡片…） | `vendor/hyperframes/hyperframes-registry/examples/add-component.md`、`add-block.md` | 从 HTML 包裹 → CSS → timeline 调用的完整走查（同样只抄结构，不下载组件） |
 
 **渐进披露**：先读上表指向的 `SKILL.md`，只有在那一册明确让你去读某个分册时才打开 `references/` 下的文件。分册路径由上游 `SKILL.md` 自己路由，本 skill 不复述。
+
+**相对引用基准**（上游正文里的分册引用最容易拼错，读前先算一遍基准）：各册分册都挂在自己那层 `references/` 子树下，上游正文里的裸文件名相对**那一册的该子树**解析，别把层级重复一层；`../assets/…` 相对那一册目录的**上级**（即 `vendor/hyperframes/`）。例：`look.md`（hyperframes 册）写 `../assets/frame-presets/` ⇒ 实际是 `vendor/hyperframes/hyperframes/assets/frame-presets/`。上游 `look.md` 里「读两个 html 学手法」的指示在本仓按「读 `FRAME.md` 的令牌与版式」替代 —— 两类 html 未归档。
 
 ## 3. 上游 CLI → 本仓工具
 
@@ -121,14 +125,14 @@ description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。�
 
 ## 6. 调研预算（硬上限）
 
-这份 vendor 有 719KB。**通读它等于把整轮预算烧在看文档上**，而且看完也还得动手。
+这份 vendor 有 952KB。**通读它等于把整轮预算烧在看文档上**，而且看完也还得动手。
 
 | 限制 | 值 | 说明 |
 |---|---|---|
 | 最多读几册 | **2 册** | 一册主路径 + 最多一册补充；第三册开始必须有工具调用夹在中间 |
 | 最多读几个文件 | **4 个** | 含 `SKILL.md` 与分册，`vendor/hyperframes/manifest.json` 不算（它是清单，不是知识） |
 | 多久必须转工具 | **6 分钟** | 从第一次读 vendor 起算；到点无论读没读完，先去 `web_write_shot_html` 落第一版 |
-| 禁止行为 | 通读整树 | `planning` 阶段把 95 个文件都过一遍是失败模式，不是勤奋 |
+| 禁止行为 | 通读整树 | `planning` 阶段把 111 个文件都过一遍是失败模式，不是勤奋 |
 
 **判据**：读完两册后如果还答不出「这一镜的第一版 HTML 长什么样」，就不要再读了 —— 缺的不是知识，是决定。直接写一版、渲 `draft`、看回执里的 WN 规则，比继续读快得多。
 

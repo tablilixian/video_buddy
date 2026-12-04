@@ -23,6 +23,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { throwError } from '../error-system.js'
+import { withParamFixHint } from '../param-fix-hints.js'
 import { applyBindings, bindingsNote } from './bindings.js'
 import { validateDataContract, type DataContract } from './data-contract.js'
 import { isInsideDir, looksTraversing, WEB_NATIVE_ID_PATTERN, webNativeShotDir } from './paths.js'
@@ -83,7 +84,7 @@ export interface WriteShotRejection {
 export function assertSafeSegment(label: string, value: string): void {
   if (!WEB_NATIVE_ID_PATTERN.test(value)) {
     throwError('CS-WEB-003', {
-      detail: `${label} 非法：${JSON.stringify(value)}（只允许 [A-Za-z0-9_-]，1–64 字符）`,
+      detail: withParamFixHint(`${label} 非法：${JSON.stringify(value)}（只允许 [A-Za-z0-9_-]，1–64 字符）`),
     })
   }
   if (looksTraversing(value)) {

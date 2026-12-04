@@ -29,6 +29,7 @@ import { formatMotionLint, lintMotion } from './motion-lint.js'
 import { captionAudioWarnings } from './caption-audio-audit.js'
 import type { SpriteRect } from './sprite.js'
 import { validateSpriteRect } from './sprite.js'
+import { withParamFixHint } from '../param-fix-hints.js'
 import { countSpokenChars } from './word-timing.js'
 import { collectAnchorIssues, KNOWN_ANCHOR_KEYS } from './anchor.js'
 import {
@@ -3002,7 +3003,7 @@ function validateTransitions(
 function validateAssetRefField(value: unknown, label: string, errors: string[]): void {
   if (value === undefined) return
   if (!isNonEmptyString(value) || !isAllowedManifestAssetRef(value)) {
-    errors.push(`${label} 必须是 /canvas-studio/assets/ 同源 URL 或本地绝对路径`)
+    errors.push(withParamFixHint(`${label} 必须是 /canvas-studio/assets/ 同源 URL 或本地绝对路径`))
   }
 }
 

@@ -34,6 +34,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
 import type { CompositionManifest, RenderQuality } from './remotion/manifest.js'
 import { throwError } from './error-system.js'
+import { withParamFixHint } from './param-fix-hints.js'
 import { matchSegmentVoices } from './segment-audio.js'
 import { mergeSegmentVoice } from './segment-voice-merge.js'
 import { rerenderSegmentArtifact, type SegmentRenderIo } from './segment-render.js'
@@ -191,7 +192,7 @@ export function defineRerenderSegmentTool(ctx: RerenderSegmentContext) {
       }
       const qualityArg = a.quality
       if (qualityArg !== undefined && qualityArg !== 'draft' && qualityArg !== 'standard' && qualityArg !== 'high') {
-        throwError('CS-USER-ERR', { message: `quality 非法（${String(qualityArg)}）—— 只允许 draft / standard / high` })
+        throwError('CS-USER-ERR', { message: withParamFixHint(`quality 非法（${String(qualityArg)}）—— 只允许 draft / standard / high`) })
       }
       const quality: RenderQuality = qualityArg === undefined ? 'standard' : qualityArg
 

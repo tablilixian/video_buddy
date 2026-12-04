@@ -9,7 +9,7 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 
 > **加载时机铁律**：本规范必须在任务第一步被加载。若你已在提问或调用工具之后才读到本段，立即停止，向用户说明「已加载创作规范，按规范重走需求澄清」，从「需求澄清」第 ① 步重开始。
 
-> **分册一览**（均在 `references/` 下）：**契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链与**能力槽位绑定表** `toolchain.md` · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look `look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
+> **分册一览**（均在 `references/` 下）：**契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链与**能力槽位绑定表** `toolchain.md` · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look（含**形容词→数字 + 默认审美禁用**）`look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
 >
 > **开工第一读 `quick-reference.md`**：真机 session-f5535cf0 前 17 分钟全花在 grep 源码确认工具参数（`shotRefs` 形态 / `narrationPath` / `segmentRef` / `voiceOver` / 响度口径……）。**契约类问题只认速查页与 `toolchain.md`，不要翻 `lib/` 或 `src/` 实现**——实现会变，翻出来"看似可用"的用法经常是错的。速查页里还有「症状→修法对照表」，遇错先查它。
 >

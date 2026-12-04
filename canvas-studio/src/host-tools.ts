@@ -19,6 +19,7 @@ import { isActiveShot, isShotClip, shotStatusOf } from './shot-versions.js'
 import { composedSourceIds } from './compose-selection.js'
 import { BRIEF_NODE_TOOL, AUDIO_COMPOSITION_LABELS, STORYBOARD_NODE_TOOL, isShotCard, AUDIO_NODE_WIDTH, AUDIO_NODE_HEIGHT } from './contracts/canvas.js'
 import { approvalGateMessage } from './approval-gate.js'
+import { withParamFixHint } from './param-fix-hints.js'
 // REQ-022（CV-293）：拍摄定稿 —— 形状与判定在 contracts/storyboard.ts，
 // 落盘在 storyboard-store.ts，渲染在 storyboard-render.ts（工具只负责收参 + 组装 + 落盘）。
 import { loadStoryboard, saveStoryboard, updateStoryboard } from './storyboard-store.js'
@@ -4032,7 +4033,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const quality: RenderQuality | undefined =
           a.quality === 'draft' || a.quality === 'standard' || a.quality === 'high' ? a.quality : undefined
         if (a.quality !== undefined && quality === undefined) {
-          throwError('CS-USER-ERR', { message: `quality 非法（${String(a.quality)}）—— 只允许 draft / standard / high` })
+          throwError('CS-USER-ERR', { message: withParamFixHint(`quality 非法（${String(a.quality)}）—— 只允许 draft / standard / high`) })
         }
         // REQ-035 F-05：探针渲染 —— 不落节点 / 不抽帧 / 跳过体检。
         // 2026-10-24 事故里 6 次成功全写同一个画布节点，最后把成片节点覆盖成 10 帧黑屏。

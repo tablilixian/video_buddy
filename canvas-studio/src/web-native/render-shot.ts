@@ -233,6 +233,10 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   }
   const cancel = async (why: string): Promise<RenderShotOutcome> => {
     const reason = why === '' ? '用户取消' : why
+    // 取消也要停看门狗：它是 ref 着的 interval，漏停会让**进程永远退不出去**
+    // （取消后的等待者早已返回，没人再需要它判停滞）。真机侧表现为渲染进程残留；
+    // 冒烟侧表现为 `node --test` 跑到最后一批就不再前进（零输出、无失败）。
+    if (watchdog !== undefined) clearInterval(watchdog)
     await encode?.abort(reason).catch(() => undefined)
     await release(`cancelled: ${reason}`)
     await cleanup()

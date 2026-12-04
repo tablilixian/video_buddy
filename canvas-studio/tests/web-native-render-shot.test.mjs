@@ -254,6 +254,45 @@ test('T-20 取消：释放窗口 + 终止编码 + 清临时产物，且不再继
   }
 })
 
+// 取消之后看门狗必须停：它是 ref 着的 interval，漏停会让进程永远退不出去
+// （冒烟侧的真实症状：全量跑到这一批就零输出停滞；真机侧是渲染进程残留）。
+// 判据钉在行为上：取消后把时钟推过停滞阈值，看门狗若还活着就会再判一次停滞、
+// 二次销毁窗口 —— 而不是去源码里找 clearInterval。
+test('T-20 取消后看门狗已停：不再误判停滞、不二次销毁窗口', { timeout: 10_000 }, async () => {
+  const { root } = await makeShot()
+  try {
+    const controller = new AbortController()
+    let vt = Date.now()
+    const { deps: d, created } = deps({
+      windowFactory: () => {
+        const win = fakeWindow()
+        const seek = win.evaluate.bind(win)
+        win.evaluate = async (script) => {
+          const result = await seek(script)
+          if (win.log.seeks.length === 10) controller.abort()
+          return result
+        }
+        return win
+      },
+      deps: { now: () => vt, stallPollMs: 5 },
+    })
+
+    const outcome = await renderShot(request(root, { signal: controller.signal }), d)
+    assert.equal(outcome.cancelled, true)
+    assert.equal(created[0].log.destroyed, 1)
+
+    // 取消已返回；此刻没有任何人再需要看门狗。
+    vt += 200_000
+    await new Promise((done) => { setTimeout(done, 40) })
+    assert.equal(
+      created[0].log.destroyed, 1,
+      '取消后看门狗仍在跑：它会再判一次停滞并二次销毁窗口，且让进程无法退出',
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 // ── 失败路径都要在「写第一帧之前」或「当场」停下 ──
 
 test('T-20 位图尺寸不符：当场停下并清产物（不带错帧继续编码）', async () => {

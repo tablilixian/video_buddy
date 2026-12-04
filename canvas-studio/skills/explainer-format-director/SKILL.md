@@ -13,6 +13,8 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——具体手法与 manifest 字段见其 SKILL.md 与 references/。
 
+> **路线前提（CV-500，先读这一条）**：本 skill 的定向三问与「记住哪一件事」对任何路线都成立；但**下游链路只对 `route=remotion` / `route=mixed` 有效**。若意图卡 `route=web-native`（逐镜 HTML），不要把任务派给 `code-driven-explainer` 的 manifest 分支，也不要在本片引入 `build/manifest.json`；那条路的出口是 `web_write_shot_html` → `web_render_shot` → `web_render_timeline`，本 skill 在此只贡献叙事结构与卡片信息层级。
+
 ## 1. 定向三问（对齐 Direction 阶段）
 
 开工前对齐三件事（`ask_user_choice`；放手跑模式改为自列假设）。**可与 §2 的路由选择合并成一次提问**——先问呈现方式，受众/记忆点再补问或交由 executor 的澄清流接手；项目已有时长/画幅预设则沿用预设，不重复问：

@@ -9,6 +9,8 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 本 skill 是 `canvas-studio-creation` 总纲的**下游分支**：总纲负责需求澄清、拍摄定稿与审批语义，本 skill 只负责「已定稿之后，怎么把素材组装成 manifest 并交给 `render_composition`」。
 
+> **路线前提（CV-500，先读这一条）**：若意图卡 `route=web-native`（逐镜 HTML），本 skill **只提供叙事结构**（受众 / 记忆点 / 分镜节奏 / 卡片信息层级），**不提供 manifest 与 Remotion 工具链**：不要据本 skill 写 `build/manifest.json`，不要调 `scaffold_manifest` / `render_composition`。那条路的出口是 `web_write_shot_html` → `web_render_shot` → `web_render_timeline`。只有在 `route=remotion` 或 `route=mixed`（本片确实有 manifest 镜）时才用本 skill 的工具链。
+
 ## 何时用（trigger）
 
 - 用户要「科普 / 教育 / 讲解 / 知识短片 / 数据可视化」，或明确要**带字幕卡 / 数据卡 / 图文幻灯片**的成片。

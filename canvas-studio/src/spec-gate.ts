@@ -15,7 +15,21 @@
  * - `render_composition`：storyboardLanded=false ⇒ 放行（无故事板的流不受限）；
  *   intentCardSeen=false ⇒ 拒收；scaffoldSeen=false ⇒ 拒收（文案给 scaffold→spec→builder 正路）。
  *
- * 与 probe budget 的差别：闸的是「流程顺序」不是「次数」——见一次成功即置位、永不清零。
+ * ## 路线锁（CV-500 B1-1）
+ *
+ * 真机会话 `session-319fdb6e` 的 14 分钟返工是这么来的：意图卡 0.9 分钟就判了
+ * `route=web-native 逐镜 HTML`，但 `code-driven-explainer` 在 S2 就被加载（触发词「科普」），
+ * 于是 S56–S65 读 62KB 的 `manifest-contract.md`、手写 `build/manifest.json`、被工具拒、
+ * 再改回 `web_render_timeline`。根因不在模型「不听话」，而在**路线判定只活在自由文本里**：
+ * 工具层没有任何地方知道「这一片是 web-native」。所以意图卡要**持久化结构化 route**。
+ *
+ * 判据（{@link SpecGateVerdict.route}）：
+ * - `'web-native'`：`scaffold_manifest` 与 `render_composition` 都拒，回执指向
+ *   `web_write_shot_html` / `web_render_shot` / `web_render_timeline`；
+ * - `'mixed'`：`render_composition` 放行（保留原 intent/scaffold 闸）——`routing.ts` 的
+ *   `MIX_RULE` 明确同片允许逐镜混排，**整片一刀切会误杀混排片**；
+ * - `'remotion'`：`render_composition` 放行；`web_render_timeline` 只警告不硬拒；
+ * - `undefined`：完全保持旧行为（fail-open，老会话 / 模型不填 route 都不受影响）。
  *
  * 已知边界（有意为之，登记备查）：
  * - 状态按**会话键**隔离 ⇒ 同一会话先后做多个项目时，前一个项目置位的 intent/scaffold
@@ -25,10 +39,15 @@
  *   （auto 下零成本、confirm 下本就是设计中的 HITL）；拒收文案自带出口，模型可自愈。
  */
 
+/** 本片的产出路线（由意图卡显式声明）。`undefined` = 没声明 ⇒ 一切旧行为。 */
+export type RenderRoute = 'web-native' | 'remotion' | 'mixed'
+
 export interface SpecGateVerdict {
   readonly intentCardSeen: boolean
   readonly storyboardLanded: boolean
   readonly scaffoldSeen: boolean
+  /** 意图卡声明的产出路线（未声明为 undefined）。 */
+  readonly route: RenderRoute | undefined
   /** render_composition 是否放行（storyboard 未落地 ⇒ 一律放行）。 */
   readonly renderAllowed: boolean
   /** renderAllowed=false 时的缺项（'intent' | 'scaffold'）。 */
@@ -39,6 +58,7 @@ interface SpecGateState {
   intentCardSeen: boolean
   storyboardLanded: boolean
   scaffoldSeen: boolean
+  route?: RenderRoute
 }
 
 const states = new Map<string, SpecGateState>()
@@ -56,9 +76,16 @@ function keyOf(key?: string): string {
   return key === undefined || key === '' ? '_current' : key
 }
 
-/** confirm_intent_card 成功返回（auto 下 = 直接拿到默认卡）⇒ 置位。 */
-export function noteIntentCard(key?: string): void {
-  stateOf(keyOf(key)).intentCardSeen = true
+/**
+ * confirm_intent_card 成功返回（auto 下 = 直接拿到默认卡）⇒ 置位。
+ *
+ * `route` 是本片声明的产出路线：给了就写入（此后想改只能再确认一次意图卡），
+ * 没给就保持原值 —— **不清空**，避免第二次不带 route 的确认把路线锁抹掉。
+ */
+export function noteIntentCard(key?: string, route?: RenderRoute): void {
+  const state = stateOf(keyOf(key))
+  state.intentCardSeen = true
+  if (route !== undefined) state.route = route
 }
 
 /** write_storyboard 成功返回 ⇒ 置位。 */
@@ -81,6 +108,7 @@ export function specGateSnapshot(key?: string): SpecGateVerdict {
     intentCardSeen: state.intentCardSeen,
     storyboardLanded: state.storyboardLanded,
     scaffoldSeen: state.scaffoldSeen,
+    route: state.route,
     renderAllowed: !state.storyboardLanded || (state.intentCardSeen && state.scaffoldSeen),
     missing: state.storyboardLanded ? missing : 'none',
   }
@@ -89,4 +117,63 @@ export function specGateSnapshot(key?: string): SpecGateVerdict {
 /** 测试辅助：清空全部状态（生产不调用）。 */
 export function resetSpecGateForTests(): void {
   states.clear()
+}
+
+/**
+ * 路线 → 出口链路（B1-1 回执用）。
+ *
+ * 与 `tool-error-boundary.ts` 的 `guardRouteLock` **必须说同一件事**：回执教它走哪条路，
+ * 护栏按同一条路拦另一条路的工具。放在本模块而不是工具文件里，是因为它是纯文本映射，
+ * 要能被单测直接打到（工具文件一 import 就拖着 ffmpeg / 注册表，测不动）。
+ */
+export function routeExitOf(route: RenderRoute): string {
+  if (route === 'web-native') {
+    return '`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片并交付'
+  }
+  if (route === 'remotion') return '`scaffold_manifest` 出骨架 → `render_composition` 出片'
+  return '逐镜混排：HTML 镜走 `web_write_shot_html` / `web_render_shot`，manifest 镜走 Remotion 侧；整片由拼装层统一收口'
+}
+
+/**
+ * 从意图卡字段里猜路线（`fields` 是自由文本，模型会写「web-native 逐镜 HTML」这种带后缀的值）。
+ *
+ * 只在**能明确认出**时返回；认不出返回 undefined（fail-open，不硬拒）。
+ * 顺序有意义：先认 `mixed` —— 混排片最容易被写成「web-native + Remotion 混排」，
+ * 若先命中 `web-native` 就会把混排片误锁成纯 web（正是本闸要避免的误杀）。
+ */
+export function parseRenderRoute(raw: unknown): RenderRoute | undefined {
+  if (typeof raw !== 'string') return undefined
+  const text = raw.trim().toLowerCase()
+  if (text === '') return undefined
+  if (text.includes('mixed') || text.includes('混排') || text.includes('混合')) return 'mixed'
+  if (text.includes('web-native') || text.includes('web_native') || text.includes('webnative')
+    || text.includes('web 原生') || text.includes('逐镜 html') || text.includes('逐镜html')) {
+    return 'web-native'
+  }
+  if (text.includes('remotion')) return 'remotion'
+  return undefined
+}
+
+/**
+ * 从 `confirm_intent_card` 的入参里取路线：显式参数优先，其次 `fields` 里 key 为 `route`
+ * 的那一项（模型不一定知道有显式参数，但它一定会填意图卡字段）。
+ */
+export function intentRouteOfArgs(args: unknown): RenderRoute | undefined {
+  const a = (args ?? {}) as { route?: unknown; fields?: unknown }
+  const explicit = parseRenderRoute(a.route)
+  if (explicit !== undefined) return explicit
+  if (typeof a.fields !== 'string') return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(a.fields)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(parsed)) return undefined
+  for (const field of parsed as { key?: unknown; value?: unknown }[]) {
+    if (typeof field?.key === 'string' && field.key.trim().toLowerCase() === 'route') {
+      return parseRenderRoute(field.value)
+    }
+  }
+  return undefined
 }

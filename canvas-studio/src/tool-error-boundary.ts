@@ -31,7 +31,8 @@ import { assertNoPlaceholderParams, withPlaceholderParamRule } from './param-gua
 import { assertRequiredToolParams } from './tool-required-params.js'
 import { assertBillableBalance, isBillingTool } from './billing-gate.js'
 import { commitProbeBudget, guardProbeBudget } from './render-probe-budget.js'
-import { noteIntentCard, noteScaffold, noteStoryboard, specGateSnapshot } from './spec-gate.js'
+import { noteIntentCard, noteScaffold, noteStoryboard, specGateSnapshot, intentRouteOfArgs } from './spec-gate.js'
+import { noteRemotionSeen, noteShotRoute, remotionSeenOf, shotRouteOf } from './web-native/route-ledger.js'
 import { throwError } from './error-system.js'
 import { assertKnownToolParams, type ToolShapeForParams } from './tool-unknown-params.js'
 import './errors/catalog.js'
@@ -210,9 +211,21 @@ async function isAutoMode(exec: unknown): Promise<boolean> {
   }
 }
 
-export async function guardSpecGate(toolName: string, sessionKey?: string, exec?: unknown): Promise<string | null> {
-  if (toolName !== 'write_storyboard' && toolName !== 'render_composition') return null
+export async function guardSpecGate(toolName: string, sessionKey?: string, exec?: unknown, args?: unknown): Promise<string | null> {
+  // `let` 而不是 `const`：自动确认 intent 之后**必须重取快照**，否则下面的拒收文案
+  // 会用确认前的 `missing`（本该报 scaffold 缺项，却报成 intent —— 实测红过一次）。
   let gate = specGateSnapshot(sessionKey)
+  // CV-500 B1-1：路线锁。**只锁「整片已声明」的两条路**，不做任何逐镜一刀切
+  // —— `routing.ts` 的 `MIX_RULE` 明确同片允许逐镜混排，混排片必须放行。
+  const routeNote = guardRouteLock(toolName, sessionKey, gate.route)
+  if (routeNote.reject !== undefined) {
+    throwError('CS-USER-ERR', { message: routeNote.reject })
+  }
+  if (routeNote.note !== undefined) return routeNote.note
+  // CV-500 B1-3：按镜台账只做定向提醒（fail-open），绝不因为台账缺失去拒渲染。
+  const ledgerNote = guardShotRouteLedger(toolName, sessionKey, args)
+  if (ledgerNote !== null) return ledgerNote
+  if (toolName !== 'write_storyboard' && toolName !== 'render_composition') return null
   if (toolName === 'write_storyboard' && !gate.intentCardSeen) {
     if (await isAutoMode(exec)) {
       noteIntentCard(sessionKey)
@@ -237,11 +250,92 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
   return null
 }
 
+/**
+ * 路线锁的判据（纯函数形态，便于单测与复用）。
+ *
+ * 返回 `reject`（要抛的文案）或 `note`（要追加到回执的一行，不阻断），两者互斥；
+ * 都不成立时返回空对象 = 走原流程。`route === undefined` ⇒ 全空（fail-open，老行为）。
+ *
+ * 关键设计：`route === 'web-native'` 时 `scaffold_manifest` 也拒 —— 手写 manifest 的
+ * 返工正是从「先 scaffold 出一份骨架看看」开始的（真机 S63）。拒收回执里必须给
+ * 三条真实存在的出口与一条「确实要混排怎么办」，否则模型只会改道去猜。
+ */
+function guardRouteLock(
+  toolName: string,
+  sessionKey: string | undefined,
+  route: 'web-native' | 'remotion' | 'mixed' | undefined,
+): { reject?: string; note?: string } {
+  if (route === undefined) return {}
+  if (route === 'web-native') {
+    if (toolName === 'scaffold_manifest') {
+      return {
+        reject: '这一片意图卡已判定 **web-native 路线**（逐镜 HTML），不走 Remotion manifest，因此不建 `build/manifest.json` 骨架。'
+          + '正路：`web_write_shot_html({ shotId, html, dataJson, shotSeconds })` 写镜 → '
+          + '`web_render_shot({ shotId })` 出片 → `web_render_timeline({ shotIds })` 拼片并交付。'
+          + '若你确实需要**混排**（部分镜走 Remotion manifest），先重调 `confirm_intent_card` 并传 `route: "mixed"`，'
+          + '已经写好的 HTML 镜不会丢。',
+      }
+    }
+    if (toolName === 'render_composition') {
+      return {
+        reject: '这一片意图卡已判定 **web-native 路线**，`render_composition`（渲 manifest）不是它的出口。'
+          + '正路：`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片（顺序即成片顺序）。'
+          + '混排片（一镜 HTML、一镜 manifest）请先重调 `confirm_intent_card` 传 `route: "mixed"`；'
+          + '纯 manifest 片请传 `route: "remotion"`。不要为了绕过本闸去手写 `build/manifest.json`。',
+      }
+    }
+    return {}
+  }
+  // remotion：manifest 侧放行；web 侧的拼片工具只提醒（它只做 concat -c copy，不认 Remotion 产物）。
+  if (route === 'remotion' && toolName === 'web_render_timeline') {
+    return {
+      note: '⚠ 意图卡路线是 **Remotion**，但本步用了 `web_render_timeline`（只接纯 web-native 镜）。'
+        + '整片收口请用 `render_composition`；`web_render_timeline` 只在「这几镜确实都是 HTML 镜」时才合适。',
+    }
+  }
+  // mixed：两侧都放行（保留原 intent/scaffold 闸）。
+  void sessionKey
+  return {}
+}
+
 /** 成功返回后置位（顺序闸：见一次成功即置位、永不清零）。 */
-function commitSpecGate(toolName: string, sessionKey?: string): void {
-  if (toolName === 'confirm_intent_card') noteIntentCard(sessionKey)
+function commitSpecGate(toolName: string, sessionKey?: string, args?: unknown): void {
+  if (toolName === 'confirm_intent_card') noteIntentCard(sessionKey, intentRouteOfArgs(args))
   else if (toolName === 'write_storyboard') noteStoryboard(sessionKey)
   else if (toolName === 'scaffold_manifest') noteScaffold(sessionKey)
+}
+
+/**
+ * 按镜路线台账的**唯一写入点**（成功后置位）。
+ *
+ * 为什么写在边界而不写在各工具里：这是所有工具的唯一入口，写点只有一处，
+ * 工具文件不必知道台账存在；漏接也只有一个地方会漏（测试直接打这一层）。
+ */
+function commitRouteLedger(toolName: string, sessionKey?: string, args?: unknown): void {
+  const shotId = (args as { shotId?: unknown } | undefined)?.shotId
+  if (typeof shotId === 'string' && shotId.trim() !== '') {
+    if (toolName === 'web_write_shot_html') noteShotRoute(sessionKey, shotId, 'web-native')
+  }
+  // `scaffold_manifest` 是项目级事实：本会话出现过 Remotion 骨架。
+  if (toolName === 'scaffold_manifest') noteRemotionSeen(sessionKey)
+}
+
+/**
+ * 按镜台账的**读**判据：只回一句提示，不阻断。
+ *
+ * 场景：本会话已走过 Remotion 骨架，而这一镜从没被 `web_write_shot_html` 写过 ——
+ * 大概率是 Remotion 镜被误用 web 渲染，给它一句「该镜若属 manifest 路线请用
+ * `render_composition`」。反之（该镜写过 HTML、或本会话没有 Remotion）闭嘴。
+ */
+function guardShotRouteLedger(toolName: string, sessionKey: string | undefined, args: unknown): string | null {
+  if (toolName !== 'web_render_shot') return null
+  if (!remotionSeenOf(sessionKey)) return null
+  const shotId = (args as { shotId?: unknown } | undefined)?.shotId
+  if (typeof shotId !== 'string' || shotId.trim() === '') return null
+  if (shotRouteOf(sessionKey, shotId) !== undefined) return null
+  return `⚠ 这一镜（\`${shotId.trim()}\`）没有 web-native 写入记录，而本会话已建过 Remotion 骨架`
+    + '（`scaffold_manifest`）—— 若它属于 manifest 路线，请用 `render_composition` 出片；'
+    + '若确实是 HTML 镜，忽略本行（本次照常渲染）。'
 }
 
 /**
@@ -284,7 +378,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       // 批 2-1.2 / 2.1：spec 编排闸 —— write_storyboard 前须见过意图卡（auto 下零成本）；
       // render_composition 前须走过 scaffold（storyboard 已落地时）。会话 19 实证：
       // 无闸时模型手搓 spec 68 步零产出。删掉本行即失去守卫（反向变异靶）。
-      const gateNote = await guardSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), exec)
+      const gateNote = await guardSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), exec, args)
       assertNoPlaceholderParams(typeof source.name === 'string' ? source.name : '未知工具', args)
       // OPT-12：按工具的必填参数校验（同样零副作用，先于一切 execute 逻辑）。
       assertRequiredToolParams(typeof source.name === 'string' ? source.name : '未知工具', args)
@@ -299,9 +393,13 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       // 放在这里而不是各工具内部，同样因为这是唯一实现点。
       const result = await original.call(source, args, exec)
       commitProbeBudget(typeof source.name === 'string' ? source.name : '', args, sessionKeyOf(exec))
-      commitSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec))
-      // E1：auto 模式下闸自动代办时，结果尾部带一行透明说明（看不见的决定等于没做）
-      return gateNote === null ? result : appendClockLine(result as ToolExecutionSuccess, `ℹ️ ${gateNote}`)
+      commitSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), args)
+      commitRouteLedger(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), args)
+      // E1：auto 模式下闸自动代办时，结果尾部带一行透明说明（看不见的决定等于没做）。
+      // B1-3 起回执还可能带 `⚠` 开头的定向提醒 —— 那种行自带图标，不再叠 `ℹ️`。
+      if (gateNote === null) return result
+      const noteLine = gateNote.startsWith('⚠') ? gateNote : `ℹ️ ${gateNote}`
+      return appendClockLine(result as ToolExecutionSuccess, noteLine)
     } catch (cause) {
       throw recordStudioToolFailure(cause, exec)
     }

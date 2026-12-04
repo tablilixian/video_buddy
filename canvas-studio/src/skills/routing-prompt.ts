@@ -59,6 +59,13 @@ export const SKILL_ROUTING_SECTION_TEXT = `## Canvas Studio 创作任务路由�
 - 若你在读到本段之前已经提问或调用过工具：立即停止当前即兴流程，向用户说明「已加载创作规范，按规范重走需求澄清」，然后从该规范的需求澄清重新开始。
 - 若加载失败：重试一次；两次仍失败，则向用户声明「未按原版 skill 细节执行」，并按你已知的最佳流程继续，不要卡住。
 
+## 意图卡之前的加载纪律（路线锁，CV-500）
+
+- 调 \`confirm_intent_card\` 之前**只允许**加载 ${CREATION_SKILL_NAME} 这一个 skill。**不要**提前加载路线专用知识 skill —— 典型是 \`code-driven-explainer\` 与 \`explainer-format-director\`：它们讲的是 Remotion manifest 分支，一旦意图卡把路线判成 web-native 逐镜 HTML，这些知识会把你拽去读 62KB 的 manifest 契约、手写 \`build/manifest.json\`，被工具拒收后再改回来（真机实测：一步没产出、净返工 14 分钟）。
+- 「科普 / 讲解 / 知识短片」这类**体裁触发词不足以决定路线**。体裁回答「给谁看、怎么讲」，路线回答「用什么工具出片」，后者由意图卡定。
+- 意图卡请**显式填 \`route\`**：\`web-native\`（逐镜 HTML）/ \`remotion\`（manifest）/ \`mixed\`（同片逐镜混排）。填了工具层就会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不做判断。
+- 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
+
 本段只约束创作任务的执行顺序，不改变你的身份、语气与能力范围。`
 
 /**

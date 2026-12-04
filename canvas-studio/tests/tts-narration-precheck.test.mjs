@@ -87,8 +87,9 @@ test('B2-2 合成前拒收：超时长时 generateNarration 抛错，且 synthes
       assert.equal(error.code, 'CS-USER-ERR')
       assert.match(error.message, /一段都没有合成/u, '必须明确告诉模型「额度没花」')
       assert.match(error.message, /80 字/u, '必须给「删到多少字」')
-      assert.match(error.message, /拆成 2 段/u, '必须给「拆几段」')
+      assert.match(error.message, /拆成 2 次调用/u, '必须给「拆几段」，且明确仍用本工具')
       assert.match(error.message, /26\.\d+s/u, '必须给估算值')
+      assert.match(error.message, /不要改用 tts_voiceover/u, '真机 2026-12-04 绕过预检白合 9 段，拒收回执必须堵住换工具这条路')
       return true
     },
   )

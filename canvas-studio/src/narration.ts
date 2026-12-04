@@ -318,8 +318,11 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
           + `${budget.overBySeconds.toFixed(1)}s —— **本次一段都没有合成，额度未花**（预检在花钱之前）。`
           + `当前 ${String(budget.estimate.totalChars)} 字，目标时长最多放得下约 ${String(budget.maxChars)} 字。`
           + '三选一：① 删到约 ' + String(budget.maxChars) + ' 字（先删结论性重复句，别删信息点）；'
-          + `② 拆成 ${String(budget.suggestedSegments)} 段、每段单独控制（或分两次调用）；`
+          + `② 仍用本工具拆成 ${String(budget.suggestedSegments)} 次调用，每次都传 maxSeconds，各次文本合计不超过 ${String(budget.maxChars)} 字；`
           + '③ 若用户其实要更长的片子，先把目标时长改大（故事板/交付目标）再来配旁白。'
+          + '⛔ **不要改用 tts_voiceover 逐段合成来绕过本预检**——它没有预算检查，逐段调用照样花钱，'
+          + '真机 2026-12-04 就是这样白合了 9 段才发现超时长。预算约束不因换工具而消失；'
+          + '「不擅自删用户稿子」不是先花钱的理由——先问用户删稿还是加长片子。'
           + `（估算按 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒，真实时长以合成后的 ffprobe 为准，已留 ${
             String(Math.round(Math.max(NARRATION_ESTIMATE_SLACK_MIN_SECONDS, budget.targetSeconds * NARRATION_ESTIMATE_SLACK_RATIO) * 10) / 10)}s 余量）`,
       })

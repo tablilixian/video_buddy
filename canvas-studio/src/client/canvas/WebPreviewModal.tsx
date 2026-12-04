@@ -194,11 +194,13 @@ function WebPreviewDialog(props: DialogProps) {
           ref={stageRef}
           style={{
             overflow: 'auto',
-            // 定高是「按高度适配」的前提：stage 高度若由内容撑开，算 k 要用高度、
-            // 而高度又等于 k×画幅高 ⇒ 自己算自己（首帧量到 0 就永远 scale=1）。
-            // 与 `.csVideoStage` 的 A-11 同一条教训，用内联避免动 styles.ts 的棘轮。
-            height: 'max(240px, calc(100vh - 200px))',
-            flex: 'none',
+            // stage 必须吃「卡片扣掉标题栏与控制条后的剩余高度」，并且自己是唯一可收缩项。
+            // 此前定高 + flex:none 把收缩压力全推给控制条（默认 flex:0 1 auto ⇒ 压成 0 高
+            // 被 `.csModal` 的 overflow:hidden 裁掉）——2026-12-04 真机表现就是弹层里
+            // 一个按钮都没有。flex:1 1 auto + minHeight:0 让伸缩只发生在 stage，
+            // `fitScaleOfBox` 量到的 clientHeight 也就是真实可视高度，不会「自己算自己」。
+            flex: '1 1 auto',
+            minHeight: 0,
             // 1:1 时内容比容器大，居中会让左上角滚不到（flex 居中的经典裁剪坑）。
             alignItems: oneToOne ? 'flex-start' : 'center',
             justifyContent: oneToOne ? 'flex-start' : 'center',
@@ -229,7 +231,7 @@ function WebPreviewDialog(props: DialogProps) {
             />
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', flexWrap: 'wrap', flex: '0 0 auto' }}>
           <button type="button" onClick={() => { setPlaying((value) => !value) }}>
             {playing ? '暂停' : '播放'}
           </button>

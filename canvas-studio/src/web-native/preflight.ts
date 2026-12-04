@@ -22,6 +22,7 @@ import { WN_06_RULE } from './rules/timing.js'
 import { WN_07_RULE } from './rules/bindings.js'
 import { WN_08_RULE } from './rules/idempotent.js'
 import { WN_09_RULE } from './rules/audio.js'
+import { WN_10_RULE } from './rules/script-purity.js'
 
 export type PreflightSeverity = 'error' | 'warning'
 
@@ -105,6 +106,7 @@ export const PREFLIGHT_RULES: readonly PreflightRule[] = [
   WN_07_RULE,
   WN_08_RULE,
   WN_09_RULE,
+  WN_10_RULE,
 ]
 
 export const DEFAULT_CANVAS: CanvasBox = { width: 1920, height: 1080 }

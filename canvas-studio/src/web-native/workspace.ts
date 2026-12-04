@@ -30,6 +30,7 @@ import { isInsideDir, looksTraversing, WEB_NATIVE_ID_PATTERN, webNativeShotDir }
 import { runPreflight, type PreflightResult } from './preflight.js'
 import { loadHtmlDocument } from './document.js'
 import { scaffoldShotWorkspace, type TokensCssOptions } from './tokens-css.js'
+import { assembleSceneScript } from './script-assembly.js'
 
 export interface WriteShotOptions {
   /**
@@ -46,6 +47,12 @@ export interface WriteShotOptions {
    */
   readonly currentProjectId?: string | undefined
   readonly html: string
+  /**
+   * 可选：作者 3D 脚本（纯 JS 文本）。给了就内联进 HTML、补 `data-wn-three` 标记（见 `script-assembly.ts`）。
+   * 与 `html` 分开传，agent 不必自己拼 `<script>` 标签 / 处理 `</script>` 转义 / 找 body 注入位。
+   * 不给（普通 HTML 镜）时落盘内容一字不变。
+   */
+  readonly script?: string | undefined
   /** 可选：与 HTML 同批写入的 `data.json`。给了就同时做注入校验。 */
   readonly data?: Readonly<Record<string, unknown>> | undefined
   /** 分镜时长（预检 WN-06 需要）。 */
@@ -65,6 +72,8 @@ export interface WriteShotResult {
   readonly shotDir: string
   readonly htmlBytes: number
   readonly dataBytes: number
+  /** 注入的作者脚本字节数（0 = 非 3D 镜）。 */
+  readonly scriptBytes: number
   readonly preflight: PreflightResult
   /** 注入了几个字段 / 缺哪些（没给 data 时为 undefined）。 */
   readonly bindings: { readonly injected: number; readonly note: string } | undefined
@@ -154,8 +163,11 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
     }
   }
 
+  // 作者脚本在落盘前组装进 HTML：预检随后读盘，WN-10 自然审到脚本；渲染/预览下发同一份。
+  // 没给 script 时 assembleSceneScript 原样返回 —— 普通 HTML 镜的落盘字节一字不变。
+  const assembled = assembleSceneScript(options.html, options.script)
   const htmlPath = join(shotDir, 'index.html')
-  await writeFile(htmlPath, options.html, 'utf8')
+  await writeFile(htmlPath, assembled.html, 'utf8')
 
   // 写完之后才跑预检：预检要读文件（与运行时同一路径，避免「内存里的 HTML 过了、盘上的没过」）。
   const doc = await loadHtmlDocument(htmlPath)
@@ -168,9 +180,13 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
 
   const failed = preflight.results.filter((entry) => !entry.skipped && !entry.ok && entry.severity === 'error')
   const scaffoldNote = scaffolded ? '；已生成 tokens.css 与字体' : ''
+  // 脚本回执：让「写代码→看错误→改稿」闭环里 agent 一眼看到脚本是否落盘、是否被转义。
+  const scriptNote = assembled.three
+    ? `；3D 脚本 ${String(assembled.scriptBytes)}B 已内联${assembled.escaped ? '（`</script>` 已安全转义）' : ''}、data-wn-three 已标记`
+    : ''
   const note = failed.length === 0
-    ? `已写入 ${options.projectId}/${options.shotId}（${String(Buffer.byteLength(options.html))}B）`
-      + `${scaffoldNote}${bindingSummary === undefined ? '' : `；${bindingSummary.note}`}；预检全过`
+    ? `已写入 ${options.projectId}/${options.shotId}（${String(Buffer.byteLength(assembled.html))}B）`
+      + `${scriptNote}${scaffoldNote}${bindingSummary === undefined ? '' : `；${bindingSummary.note}`}；预检全过`
     : `已写入 ${options.projectId}/${options.shotId}，但预检未过 ${String(failed.length)} 条：`
       + failed.map((entry) => `${entry.id}（${entry.detail ?? ''}）`).join('；')
       + '。可继续改稿，但该镜不会被渲染'
@@ -178,8 +194,9 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
   return {
     ok: preflight.ok,
     shotDir,
-    htmlBytes: Buffer.byteLength(options.html),
+    htmlBytes: Buffer.byteLength(assembled.html),
     dataBytes,
+    scriptBytes: assembled.scriptBytes,
     preflight,
     bindings: bindingSummary,
     scaffolded,

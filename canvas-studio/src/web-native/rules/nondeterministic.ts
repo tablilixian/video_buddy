@@ -30,6 +30,7 @@
  */
 import type { PreflightRule, RuleOutcome } from '../preflight.js'
 import type { HtmlDocument } from '../document.js'
+import { declaresWn3d } from './script-purity.js'
 
 /** 内联库的判据：单块 > 4KB 且含 `random` 字样（HF 的 `blankInlinedGsapLibrary` 同口径）。 */
 const LIBRARY_MIN_BYTES = 4096
@@ -131,12 +132,20 @@ export function stripStringLiterals(code: string): string {
   return out
 }
 
-/** 内联库屏蔽：>4KB 且含 `random` 的脚本块整块置空。 */
+/**
+ * 内联库屏蔽：>4KB 且含 `random` 的脚本块整块置空。
+ *
+ * Layer 2 修正：作者 3D 场景脚本（脚本路）同样可能 >4KB 且含 `random`（种子化 PRNG），
+ * 若照旧整块置空，WN-02 对它等于没跑 —— 原方案 §3.5 判「不可预检」的直接成因之一。
+ * 判据补一条：**声明 `__wn3d` 的块是作者代码，不屏蔽**（WN-10 另做 AST 纯度预检）。
+ * 第三方库（GSAP/three）不会声明 `__wn3d`，既有豁免保持不变。
+ */
 export function maskInlineLibraries(blocks: readonly { readonly text: string; readonly src: string | undefined }[]): string[] {
   return blocks.map((block) => {
     if (block.src !== undefined) return ''
     if (block.text.length < LIBRARY_MIN_BYTES) return block.text
-    return /random/iu.test(block.text) ? '' : block.text
+    if (!/random/iu.test(block.text)) return block.text
+    return declaresWn3d(block.text) ? block.text : ''
   })
 }
 

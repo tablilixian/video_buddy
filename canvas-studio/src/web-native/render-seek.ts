@@ -86,8 +86,28 @@ export function seekRequestOf(shotId: string, frame: number, fps: number, warmup
  * 生成的是一段**自求值**代码（`new Function` 可直接跑），不是模块：沙箱下不能外链，
  * 也不该依赖任何全局变量。`shotId` 用来拒收别的镜页发来的消息（预览同时开多个镜）。
  */
-export function seekRuntimeScript(shotId: string): string {
+export function seekRuntimeScript(shotId: string, hasThree = false): string {
   // 注意：模板串里不能出现反引号/`${`（本仓铁律），下面的拼接全部用 + 。
+  // hasThree=false 时三个条件片段全是空串 ⇒ 输出与历史一字不变（既有镜回归承诺）。
+  // 3D 分支照 S0 探针已验 9/9 的同构接线：applyTime 后调 renderAt(t 秒)，ready 等 buildReady，
+  // ack 带 webgl:true。作者脚本不碰 currentTime，时间轴仍由本 runtime 独占（§3.5 受控白名单）。
+  // 契约门（L2-d）：作者脚本声明了 data-wn-three 却没暴露 renderAt(t) 函数 ⇒ 每帧静默黑屏。
+  // 显式发 ok=false 的 ack 并 return（不抛裸 Error：src/ 全局禁裸抛守卫），
+  // 渲染侧 judgeSeekAck 立刻拒收，而不是渲完 576 帧才发现全黑。
+  const threeRender = hasThree
+    ? '      if (!window.__wn3d || typeof window.__wn3d.renderAt !== "function") {\n'
+      + '        parent.postMessage({ type: "' + SEEK_MESSAGE.ack + '", shotId: SHOT_ID, frame: data.frame, ok: false, reason: "data-wn-three 镜缺 renderAt(t) 函数" }, "*");\n'
+      + '        busy = false; return;\n'
+      + '      }\n'
+      + '      window.__wn3d.renderAt(data.timeMs / 1000);\n'
+    : ''
+  const threeAck = hasThree ? '        webgl: true,\n' : ''
+  // ready 时序不能被契约门破坏：`waitReady()` 只认 wn:ready（ack 不置 READY），
+  // 缺 renderAt 时若改发 ack，渲染侧会等满 15s 超时。所以这里照常发 ready，
+  // 让首帧 seek 的 threeRender 抛错 → ack.ok=false 明确报错（渲染侧立刻拒收）。
+  const readyLine = hasThree
+    ? '  try { if (window.__wn3d && window.__wn3d.buildReady && typeof window.__wn3d.buildReady.then === "function") { window.__wn3d.buildReady.then(function () { parent.postMessage({ type: "' + SEEK_MESSAGE.ready + '", shotId: SHOT_ID }, "*") }) } else { parent.postMessage({ type: "' + SEEK_MESSAGE.ready + '", shotId: SHOT_ID }, "*") } } catch (e) {}\n'
+    : '  try { parent.postMessage({ type: "' + SEEK_MESSAGE.ready + '", shotId: SHOT_ID }, "*") } catch (e) {}\n'
   return '(function () {\n'
     + '  var SHOT_ID = ' + JSON.stringify(shotId) + ';\n'
     + '  var WARMUP = ' + String(WARMUP_TICKS) + ';\n'
@@ -124,6 +144,7 @@ export function seekRuntimeScript(shotId: string): string {
     + '    try {\n'
     + '      var total = pauseAll();\n'
     + '      var applied = applyTime(data.timeMs);\n'
+    + threeRender
     // 门 ①（仅首帧，由调用方显式声明）：固定次数预热 tick，次数锁死、跨机一致。
     // 逐帧做它是 1.1s/帧（实测），900 帧会从 3.5 分钟变成 16 分钟 —— 见 WARMUP_TICKS 注释。
     + '      if (data.warmup === true) { for (var t = 0; t < WARMUP; t += 1) await nextFrame(); }\n'
@@ -132,6 +153,7 @@ export function seekRuntimeScript(shotId: string): string {
     + '      parent.postMessage({\n'
     + '        type: "' + SEEK_MESSAGE.ack + '", shotId: SHOT_ID, frame: data.frame, ok: true,\n'
     + '        animations: total, seeked: applied.seeked, driftMs: applied.driftMs,\n'
+    + threeAck
     + '        warmupTicks: data.warmup === true ? WARMUP : 0\n'
     + '      }, "*");\n'
     + '    } catch (err) {\n'
@@ -139,7 +161,7 @@ export function seekRuntimeScript(shotId: string): string {
     + '    } finally { busy = false }\n'
     + '  }\n'
     + '  addEventListener("message", function (event) { handle(event.data) });\n'
-    + '  try { parent.postMessage({ type: "' + SEEK_MESSAGE.ready + '", shotId: SHOT_ID }, "*") } catch (e) {}\n'
+    + readyLine
     + '})();\n'
 }
 

@@ -1,0 +1,9 @@
+{
+  "$comment": "生成物，勿手改；重算命令：node scripts/build-three-iife.mjs",
+  "file": "three.iife.js",
+  "globalName": "THREE",
+  "bytes": 684853,
+  "sha256": "3fd2faf12130a457bac85a54b02366b333b8566d99d129c66f49b31f89d3d897",
+  "source": "scripts/capability-bench/node_modules/three@0.170/build/three.module.js",
+  "esbuild": "主包 0.28.x，format=iife, minify, target=chrome100/safari16"
+}

@@ -510,9 +510,10 @@ const REJECT_CASES = [
   ['WN-07', 'wn07-residue.html'],
   ['WN-07', 'wn07-empty-bind.html'],
   ['WN-09', 'wn09-audio.html'],
+  ['WN-10', 'wn10-timeline.html'],
 ]
 
-test('T-08 覆盖闸：9 条规则里 7 条静态规则都有仓库内应拒样本，且真的判红', async () => {
+test('T-08 覆盖闸：所有静态规则都有仓库内应拒样本，且真的判红', async () => {
   const { PREFLIGHT_RULES } = await import('../lib/web-native/preflight.js')
   const covered = new Set(REJECT_CASES.map(([id]) => id))
 

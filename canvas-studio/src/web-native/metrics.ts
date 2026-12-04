@@ -140,6 +140,49 @@ export function summarizeMetrics(events: readonly MetricsEvent[]): MetricsSummar
   }
 }
 
+/**
+ * 单镜改稿软上限（Layer 3）：预检失败累计到这个次数就提醒 agent 停下来换思路。
+ *
+ * 为什么是软上限而不是硬拒写：工作区铁律是「预检 FAIL 也照样写」（改稿循环要留着），
+ * 硬拒会把 agent 卡在「改不了也看不了」的死状态。软上限在回执置顶醒目提示，
+ * 给出「第几次改稿 / 失败几次 / 最常犯哪条」，让 agent 自己判断要不要换方向。
+ */
+export const REWRITE_BUDGET_LIMIT = 10
+
+export interface RewriteBudgetVerdict {
+  readonly shotId: string
+  /** 该镜累计写次数（首写 + 改稿）。 */
+  readonly writes: number
+  /** 其中预检未过的次数。 */
+  readonly failures: number
+  readonly limit: number
+  readonly exceeded: boolean
+  /** 置顶回执文案（未超限也报「第 N 次改稿」，让 agent 看得见自己在打转）。 */
+  readonly note: string
+}
+
+/**
+ * 单镜改稿预算判定（纯函数）。统计口径：`kind==='write' && shotId 匹配` 的事件，
+ * `ok:false` 记一次预检失败。渲染事件不计（渲失败是另一个问题，不占改稿预算）。
+ */
+export function judgeRewriteBudget(
+  events: readonly MetricsEvent[],
+  shotId: string,
+  limit: number = REWRITE_BUDGET_LIMIT,
+): RewriteBudgetVerdict {
+  const writes = events.filter((event) => event.kind === 'write' && event.shotId === shotId)
+  const failures = writes.filter((event) => !event.ok).length
+  const exceeded = failures >= limit
+  const note = exceeded
+    ? `⚠ 改稿上限：该镜已写入 ${String(writes.length)} 次、预检失败 ${String(failures)} 次（上限 ${String(limit)}）。`
+      + '继续照原思路改大概率不会收敛 —— 停下来检查：脚本是否反复违反同一条 WN-10 契约、'
+      + '画幅/时长声明是否自相矛盾、素材依赖是否真在盘上。确认要继续可照常重写（这是软提示，不拦截）。'
+    : writes.length === 0
+      ? ''
+      : `该镜第 ${String(writes.length + 1)} 次写入（此前预检失败 ${String(failures)} 次）。`
+  return { shotId, writes: writes.length, failures, limit, exceeded, note }
+}
+
 /** 回执/报告用的一句话（§2.5 的四个指标 + 最常犯的规则）。 */
 export function metricsNote(summary: MetricsSummary): string {
   if (summary.shots === 0) return '收敛指标：还没有样本（首写一个镜页后开始累计）'

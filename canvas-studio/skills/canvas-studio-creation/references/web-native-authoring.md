@@ -59,7 +59,7 @@
 | 3 | 画幅固定 | WN-05 | `body` 上写 `data-canvas="1920x1080"`（竖屏 `1080x1920`），`overflow:hidden`，不许滚动 |
 | 4 | 数字/文案绑定 | WN-07 | 见 §0 |
 | 5 | 共享风格底座 | WN-01 / WN-03 / WN-04 | `<link rel="stylesheet" href="tokens.css">`；字体族与颜色只从 token 取，不写系统字体名 |
-| 6 | 脚本白名单 | WN-02 / WN-08 | 页面里**一个 `<script>` 都不要写**：seek 运行时由下发路由注入，自己写会与它抢 `currentTime`、让 ack 翻倍 |
+| 6 | 脚本白名单 | WN-02 / WN-08 / WN-10 | **非 3D 镜一个 `<script>` 都不要写**：seek 运行时由下发路由注入，自己写会与它抢 `currentTime`、让 ack 翻倍。**3D 镜例外**：`body` 加 `data-wn-three`，只允许写一段脚本暴露 `window.__wn3d = { buildReady, renderAt(t) }`（契约见 §2.5），仍不许碰 `currentTime` / `postMessage` |
 | 7 | 零音频 | WN-09 | `<audio>`、`new AudioContext()`、带音轨的 `<video>` ⇒ error。声音唯一来源是后置 mux（§6.4），页面上做了也进不了成片 |
 
 ## 2 可直接抄的骨架
@@ -130,6 +130,40 @@
 1. `data-canvas`、`data-shot-seconds` 写在 **`body`** 上 —— 渲染与预检都从这里读画幅与镜时长（决策 I：镜时长以分镜为准，页面声明是它的落地形态）。
 2. 有 `infinite` 动画就必须有 `data-loop="true"`（漏了只告警，不阻断，但会出现在回执里）。
 3. `<link rel="stylesheet" href="tokens.css">` 不能少：`tokens.css` 里带着 `@font-face` 与全部 `--wn-*`，本镜目录首次写入时自动生成。
+
+## 2.5 3D 镜脚本契约（仅 `data-wn-three` 镜，WN-10 逐条拦）
+
+需要 three.js 3D 场景时，用 `web_write_shot_html` 的 **`script` 参数**写纯 JS 场景代码，工具自动内联进 HTML、补 `data-wn-three` 标记、处理 `</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。
+
+```js
+// web_write_shot_html({ shotId, html, script }) 的 script 参数：
+window.__wn3d = {
+  buildReady: Promise.resolve(),          // 场景/纹理全部建好后 resolve
+  renderAt: function (t) {                // t = 秒，纯函数：同一个 t 永远同一帧
+    mesh.rotation.y = t;
+    renderer.render(scene, camera);
+  }
+};
+```
+
+`html` 参数里只留结构（`<body data-canvas="1920x1080" data-shot-seconds="5"><canvas id="scene"></canvas></body>`），不写脚本、不写 `data-wn-three`（工具会补）。下发时路由自动在作者脚本**之前**注入 three.js IIFE（`window.THREE` 可用），在脚本之后注入 seek runtime。**不要自己引入 three.js**——外链会被 WN-01 拦，内联库会白付 684KB 且没有 sha 守。
+
+**写代码 → 看错误 → 改稿闭环**：
+1. `web_write_shot_html({ shotId, html, script })` —— 回执报脚本字节数、预检逐条结果、这是第几次改稿（触 10 次上限会醒目标醒，提示换思路）；
+2. 预检有 WN-10 错误 ⇒ 改 `script` 参数重写（不是改 html），回执直接点名违反哪条契约；
+3. 预检全过后 `web_render_shot({ shotId })` —— 若 3D 脚本运行时抛错 / 缺 `renderAt`，渲染回执的 seek 失败会带 **frame + reason**（`judgeSeekAck` 把 `renderAt` 的错误原样透出），照那个 reason 改 `script` 重来；
+4. 改稿是循环、不硬拦：连续失败只是软提示，确认方向没问题的照常重写即可。
+
+四条硬禁（WN-10 AST 预检，命中即 error，改稿回执直接点名）：
+
+| 禁止 | 原因 | 正确写法 |
+|---|---|---|
+| `el.currentTime = t` / `++` | 时间轴由注入 runtime 独占，双写让 `driftMs` 校验失效 | 只暴露 `renderAt(t)`，由 runtime 拨动画 |
+| `postMessage(...)` / `parent.postMessage(...)` | 一帧两个 ack，`judgeSeekAck` 取最后一个会误判 | 不发消息，ack 由 runtime 发 |
+| `new THREE.WebGLRenderer({ antialias:true / alpha:true })` | 破坏位级确定性，同帧幂等掉档 | 不传这两个参数（runtime 侧固定） |
+| `renderer.setPixelRatio(...)` | 按设备比缩放，跨机不同帧 | 不调用 |
+
+`Math.random()` / `Date.now()` / `requestAnimationFrame` 仍按 §3 的 WN-02 禁令处理——**3D 镜不豁免**，随机布局用固定种子（如 mulberry32）在 `buildReady` 之前展开。声明了 `data-wn-three` 却没暴露 `renderAt(t)` 函数：首帧 seek 会回 `ok:false` 并点名原因，不会静默黑屏。
 
 ## 3 动画：能枚举、能 seek、动作要撑到片尾
 

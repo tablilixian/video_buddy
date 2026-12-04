@@ -24,6 +24,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isInsideDir, looksTraversing, parseWebNativeSegments, resolveWebNativeFile, webNativeShotDir, WEB_NATIVE_ID_PATTERN } from './paths.js'
 import { applyBindings } from './bindings.js'
 import { injectSeekRuntime } from './inject-runtime.js'
+import { readThreeIife } from './three-asset.js'
 import { shellCsp, shotCsp } from './csp.js'
 import { shellPageHtml } from './shell-page.js'
 
@@ -283,7 +284,10 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         } catch {
           // 原样下发（含 seek runtime 照插）。
         }
-        data = Buffer.from(injectSeekRuntime(html, parsed.target.shotId), 'utf8')
+        // 3D 镜（脚本路）：镜页写 data-wn-three 声明页内脚本暴露 window.__wn3d。
+        // three IIFE 惰性读（非 3D 镜不付 684KB 读盘），注入点自己判标记并决定注不注。
+        const threeIife = html.includes('data-wn-three') ? await readThreeIife() : undefined
+        data = Buffer.from(injectSeekRuntime(html, parsed.target.shotId, threeIife), 'utf8')
       }
       if (res.destroyed) return
       res.setHeader('content-type', type)

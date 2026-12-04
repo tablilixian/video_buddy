@@ -37,7 +37,7 @@ import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, s
 import { frameCountOf } from './web-native/render-seek.js'
 import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
 import { DEFAULT_CANVAS } from './web-native/preflight.js'
-import { judgeConvergence, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics } from './web-native/metrics.js'
+import { judgeConvergence, judgeRewriteBudget, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
@@ -113,14 +113,23 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**预检不过也照样写入**（改稿是循环：写入 → 看报错 → 改 → 再写），但回执会说清哪几条没过、该镜不会被渲染。'
         + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
-        + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 动画只走 CSS animation/keyframes。'
+        + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 非 3D 镜动画只走 CSS animation/keyframes。'
+        + '**3D 镜（three.js）**：传可选 `script` 参数写纯 JS 场景代码（暴露 `window.__wn3d = { buildReady, renderAt(t) }`），'
+        + '工具自动内联进 HTML、补 `data-wn-three`、处理 `</script>` 转义，不必自己拼标签。'
+        + '脚本只暴露 `renderAt(t)`：禁碰 `currentTime`、禁自己发 `postMessage`、禁 `Math.random`/`Date.now`（WN-10 逐条拦）。'
         + '**路由（§2.4）**：本通道只服务 web-native 路线。数据 / 图表 / 讲解类镜若模板 / 配方 / 卡'
         + '（`list_*` 有五判据 ✅）命中，仍走 `render_composition` + manifest，不要在这里手写 HTML 绕开机器判定；'
         + '视觉风格类镜（渐变 / 光效 / 复杂排版 / 复刻网页 / 观感优先）不查模板、不改道。'
         + WEB_ROUTE_SUMMARY,
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（只允许字母数字下划线连字符，1–64 字符）' },
-        html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）' },
+        html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）。非 3D 镜一个 <script> 都不要写' },
+        script: {
+          type: 'string' as const,
+          description: '可选：3D 镜的作者脚本（纯 JS，暴露 window.__wn3d = { buildReady, renderAt(t) }）。'
+            + '给了就自动内联并标 data-wn-three；不要自己把 <script> 写进 html。'
+            + 'renderAt(t) 必须是纯函数（同一 t 同一帧）；随机布局用固定种子在 buildReady 前展开',
+        },
         dataJson: {
           type: 'object' as const,
           additionalProperties: true,
@@ -151,12 +160,17 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const canvas = parseCanvas(a.width, a.height)
         // 首写 vs 改稿：一次通过率的分母只算首写（写十遍才过不等于十镜）。
         const firstWrite = !existsSync(join(shotPaths(projectDir, projectId, shotId).dir, 'index.html'))
+        // L3 改稿闭环：写入前读该镜改稿预算，回执置顶报「第几次/失败几次/是否触上限」。
+        // 软提示不拦截（铁律：预检 FAIL 也要写），但要让 agent 看见自己在不在打转。
+        const budget = judgeRewriteBudget(await readMetrics(projectDir), shotId)
+        const script = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
         const result = await writeShot({
           projectDir,
           projectId,
           shotId,
           currentProjectId: projectId,
           html,
+          ...(script === undefined ? {} : { script }),
           ...(a.dataJson === undefined || a.dataJson === null ? {} : { data: a.dataJson as Record<string, unknown> }),
           ...(parseShotSeconds(a.shotSeconds, 'shotSeconds') === undefined
             ? {}
@@ -173,14 +187,26 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           }),
         })
         const lines = [
+          ...(budget.note === '' ? [] : [budget.note]),
           result.note,
-          `落点：\`${result.shotDir}\`（HTML ${String(result.htmlBytes)}B${result.dataBytes === 0 ? '' : ` · data.json ${String(result.dataBytes)}B`}）`,
+          `落点：\`${result.shotDir}\`（HTML ${String(result.htmlBytes)}B${result.dataBytes === 0 ? '' : ` · data.json ${String(result.dataBytes)}B`}`
+            + `${result.scriptBytes === 0 ? '' : ` · 内联脚本 ${String(result.scriptBytes)}B`}）`,
         ]
         if (result.bindings !== undefined) lines.push(result.bindings.note)
+        // 3D 脚本镜的改稿闭环：WN-10 的错误要连「怎么改」一起回，不能只报规则 id。
+        // 这样 agent 拿到回执就知道改 script 参数重传，而不是去改 html 里的 <script>。
+        const scriptFailed = result.preflight.results.some(
+          (entry) => entry.id === 'WN-10' && !entry.skipped && !entry.ok && entry.severity === 'error',
+        )
         lines.push(...(result.ok
-          ? ['下一步：`web_render_shot({ shotId })` 出片（预检已过，会真渲）。']
+          ? [script === undefined
+            ? '下一步：`web_render_shot({ shotId })` 出片（预检已过，会真渲）。'
+            : '下一步：`web_render_shot({ shotId })` 出片（3D 脚本预检已过）。脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可。']
           : [
             '**该镜当前不会被渲染**（预检有 error）。逐条改完再写一次即可 —— 不要为了过预检把 `data-bind` 删掉改成硬编码文案。',
+            ...(scriptFailed
+              ? ['3D 脚本违反 WN-10 接口契约：改 `script` 参数重传（不是改 html）。只暴露 `renderAt(t)`、不碰 `currentTime`/`postMessage`、renderer 固定 `antialias:false`。']
+              : []),
           ]))
         return { text: lines.join('\n') }
       },
@@ -308,6 +334,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
         // 读一遍镜页：拍点数（抽帧评审的抽样点）与 data.json 是否真存在，都要从这里看。
         const back = await readShot({ projectDir, projectId, shotId }).catch(() => undefined)
+        // L3 闭环：3D 镜渲染失败（含 renderAt 抛错/缺入口 → seek ack.ok=false）
+        // 时，把「改 script 参数重写」这个可照做的动作明确回给 agent。
+        // ack 的 reason 已由 judgeSeekAck 透进 outcome.note（上面已回），这里只补动作。
+        const isThreeShot = back?.html.includes('data-wn-three') === true
+        if (isThreeShot && outcome.receipt !== undefined && !outcome.ok && !outcome.cancelled) {
+          lines.push('**3D 脚本镜渲染未过**：上面的 seek 失败带 frame 与 reason —— 改 `script` 参数重写该镜（'
+            + '确认 `renderAt(t)` 是纯函数、不碰 `currentTime`、renderer 固定 `antialias:false`），不要改 html 里的脚本。')
+        }
         // T-33：抽帧评审（§5.4）。只出拼版图，不做自动阈值 —— WN 判「能不能渲」，
         // 好不好看靠人眼一次扫完。失败不断链：渲染已经成功，图出不来只是少一个入口。
         const snapshotPath = join(outDir, `${shotId}-snapshot.png`)

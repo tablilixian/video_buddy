@@ -31,7 +31,8 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -139,20 +140,17 @@ test('CV-322：渐进披露真实性 —— references/ 分册正文里的引用
   // `references/` 前缀不带 owner，从当前 skill 解析必然误报成断链。因此这里按
   // **存在性**判定：被点名的分册必须真的躺在某个 `skills/*/references/` 下。
   // 严格的按 owner 解析仍由 minimax-skill.test.mjs 在 SKILL.md 层守着。
-  const allBooklets = new Set()
-  for (const entry of skillEntries()) {
-    for (const name of referenceFiles(entry.name)) allBooklets.add(name)
-  }
+  //
+  // 2026-12-04（CV-500 B0-2）：原先只列顶层 `references/`，任何嵌套分册都会被误报。
+  // 上游 HyperFrames 的 `media-use/audio/references/tts.md` 就是这种形态 —— 解析器
+  // 太窄会把「上游内容没问题」误判成断链，进而诱导人去改上游正文。现在递归。
+  const booklets = allBookletBasenames(SKILLS_DIR)
   const broken = []
   for (const entry of skillEntries()) {
-    for (const ref of referenceFiles(entry.name)) {
-      const body = readFileSync(join(SKILLS_DIR, entry.name, 'references', ref), 'utf8')
-      for (const m of body.matchAll(/references\/([a-z0-9./_-]+)/giu)) {
-        const file = m[1].split('/').pop()
-        if (!existsSync(join(SKILLS_DIR, entry.name, 'references', file))
-          && !allBooklets.has(file)) {
-          broken.push(`skills/${entry.name}/references/${ref} → references/${m[1]}（skills/ 下任何 skill 都没有这个分册）`)
-        }
+    for (const ref of referenceFiles(SKILLS_DIR, entry.name)) {
+      const body = readFileSync(join(SKILLS_DIR, entry.name, ref), 'utf8')
+      for (const hit of brokenReferences(SKILLS_DIR, entry.name, body, booklets)) {
+        broken.push(`skills/${entry.name}/${ref} → references/${hit}（skills/ 下任何 skill 都没有这个分册）`)
       }
     }
   }
@@ -161,6 +159,61 @@ test('CV-322：渐进披露真实性 —— references/ 分册正文里的引用
     '以下 references 分册引用了 skills/ 下不存在的分册 —— 模型 read 不到，细则链即断：\n'
     + broken.join('\n'),
   )
+})
+
+/**
+ * CV-500 B0-2 正向取证 + 负向变异：解析器必须认嵌套分册、末尾标点、占位名。
+ *
+ * 这三条不是「上游内容坏了」，是门禁解析规则太窄 —— 如果不先修解析器，把上游文本
+ * 放进来只会得到 3 条假断链（`tts.md` / `sfx.md` / `X.md`），然后有人会去改上游正文，
+ * 违反「不改原版一个字节」。所以这里用临时 skills 根目录把三种形态都跑一遍：
+ *
+ * 1. **嵌套分册**：`references/audio.md` 里写 `audio/references/tts.md`，文件真的在
+ *    `<skill>/audio/references/tts.md` —— 必须判为不断链（旧解析器只看顶层，必红）。
+ * 2. **末尾标点**：`见 references/captions.md.` 里的句号不是文件名的一部分。
+ * 3. **占位名**：`references/X.md` 是文档里的示意路径，不是真链接。
+ *
+ * 负向变异：把 `tts.md` 改成 `tts-missing.md`，同一个解析器必须报断链 —— 否则
+ * 「不断链」只是因为解析器什么都没解析出来（恒真的门不值得留）。
+ */
+test('CV-500 B0-2：引用解析器认嵌套分册 / 末尾标点 / 占位名，且负向变异必红', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cs-refs-'))
+  try {
+    const write = (rel, body) => {
+      const full = join(root, rel)
+      mkdirSync(dirname(full), { recursive: true })
+      writeFileSync(full, body, 'utf8')
+    }
+    write('demo/SKILL.md', '# demo\n')
+    write('demo/references/audio.md', '声音细则见 `audio/references/tts.md` 与 `audio/references/sfx.md`。\n')
+    write('demo/references/overview.md', '字幕按 references/captions.md. 处理；接口形状见 references/X.md。\n')
+    write('demo/audio/references/tts.md', '# tts\n')
+    write('demo/audio/references/sfx.md', '# sfx\n')
+    write('demo/references/captions.md', '# captions\n')
+
+    const booklets = allBookletBasenames(root)
+    // 嵌套：顶层分册 audio.md 引用子目录里的分册。
+    assert.deepEqual(
+      brokenReferences(root, 'demo', readFileSync(join(root, 'demo/references/audio.md'), 'utf8'), booklets),
+      [],
+      '嵌套 references 被误报成断链 —— 这会诱导人去改上游正文',
+    )
+    // 末尾标点 + 占位名。
+    assert.deepEqual(
+      brokenReferences(root, 'demo', readFileSync(join(root, 'demo/references/overview.md'), 'utf8'), booklets),
+      [],
+      '`captions.md.` 的句号被吞进文件名 / `X.md` 占位名被当成真链接',
+    )
+    // 负向变异：真断链必须被抓住。
+    const mutated = '声音细则见 `audio/references/tts-missing.md`。\n'
+    assert.deepEqual(
+      brokenReferences(root, 'demo', mutated, booklets),
+      ['tts-missing.md'],
+      '解析器把真断链放过了 —— 上面两条「不断链」的断言就是恒真的',
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('CV-322：不得引用已下线的审批工具（审批语义只有 canvas-studio-creation 一处事实源）', () => {
@@ -221,16 +274,85 @@ test('CV-322：风格 skill 的分册必须真在位（声明了 references/ 却
     const entry = skillEntries().find((e) => e.name === name)
     if (!entry) continue
     if (!existsSync(join(SKILLS_DIR, name, 'references'))) continue // 没有分册的风格 skill 合法
-    if (referenceFiles(name).length === 0) missing.push(`${name}（references/ 是空目录）`)
+    if (referenceFiles(SKILLS_DIR, name).length === 0) missing.push(`${name}（references/ 是空目录）`)
   }
   assert.deepEqual(missing, [], `以下风格 skill 有 references/ 目录却一个分册都没有：\n${missing.join('\n')}`)
 })
 
-/** 列出某 skill references/ 下的分册文件名。 */
-function referenceFiles(skill) {
-  const dir = join(SKILLS_DIR, skill, 'references')
-  if (!existsSync(dir)) return []
-  return readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile())
+/**
+ * 列出某 skill 下的**全部分册**（递归所有名为 `references` 的目录，返回相对 skill 根的路径）。
+ *
+ * 为什么要递归（CV-500 B0-2）：上游 HyperFrames 的 `media-use` 把音频分册放在
+ * `audio/references/` 里（与顶层 `references/` **平级**，不是它的子目录），顶层
+ * `references/audio.md` 直接引用它们。只扫 `references/` 顶层会把这些真存在的分册
+ * 误报成断链 —— 而误报的后果是有人去改上游正文，违反「不改原版一个字节」。
+ *
+ * 跳过 `vendor/`：那是适配器下的只读归档（9 个上游 skill 的 86 个分册），
+ * 不是本 skill 自己的分册；它的完整性由 `vendor-manifest.test.mjs` 守哈希。
+ */
+function referenceFiles(skillsRoot, skill) {
+  const skillDir = join(skillsRoot, skill)
+  if (!existsSync(skillDir)) return []
+  const out = []
+  const walk = (dir, prefix) => {
+    for (const name of readdirSync(dir)) {
+      if (name === 'vendor') continue
+      const full = join(dir, name)
+      const rel = `${prefix}${name}`
+      if (statSync(full).isDirectory()) {
+        walk(full, `${rel}/`)
+        continue
+      }
+      if (rel.includes('references/')) out.push(rel)
+    }
+  }
+  walk(skillDir, '')
+  return out.sort()
+}
+
+/** `skills/` 下**所有** skill 的分册基名（散文式跨 skill 指路按存在性判定用）。 */
+function allBookletBasenames(skillsRoot) {
+  const names = new Set()
+  if (!existsSync(skillsRoot)) return names
+  for (const name of readdirSync(skillsRoot)) {
+    if (!statSync(join(skillsRoot, name)).isDirectory()) continue
+    for (const ref of referenceFiles(skillsRoot, name)) names.add(ref.split('/').pop())
+  }
+  return names
+}
+
+/** 引用末尾的句读不是文件名的一部分（`见 references/captions.md.` 那个句号）。 */
+const TRAILING_PUNCT = /[.,;:]+$/u
+/** 占位名（`X.md` / `Y.md`）：文档里的示意路径，不是真链接。 */
+const PLACEHOLDER_REF = /^[A-Za-z]\.md$/u
+
+/**
+ * 解析一段正文里的 `references/…` 引用，返回**断链**清单（空数组 = 全通）。
+ *
+ * 判据（任一成立即算存在）：
+ * 1. 本 skill 里的直接相对路径（`references/x.md` / `audio/references/tts.md`）；
+ * 2. 同尾路径或同基名（上游把 `audio/references/tts.md` 写成 `references/tts.md`
+ *    —— 前缀丢了，东西在）；
+ * 3. `skills/` 下任意 skill 的同名分册（散文式跨 skill 指路）。
+ *
+ * 跳过两类**不是链接**的写法：目录指路（`references/shots/`、`audio/references/`
+ * 这类没有扩展名的写法）与占位名。硬去校验它们只会制造假红。
+ */
+function brokenReferences(skillsRoot, skill, body, booklets) {
+  const own = referenceFiles(skillsRoot, skill)
+  const broken = []
+  for (const m of body.matchAll(/references\/([A-Za-z0-9./_-]+)/gu)) {
+    const raw = m[1].replace(TRAILING_PUNCT, '')
+    const base = raw.split('/').pop()
+    if (base === '' || base === undefined) continue // 目录指路（末尾是 /）
+    if (!base.includes('.')) continue // 没有扩展名 = 目录 / 前缀提法，不是可校验的文件
+    if (PLACEHOLDER_REF.test(base)) continue // 占位示意，不是链接
+    if (own.includes(raw)) continue
+    if (own.some((ref) => ref.endsWith(`/${raw}`) || ref.split('/').pop() === base)) continue
+    if (booklets.has(base)) continue
+    broken.push(raw)
+  }
+  return broken
 }
 
 /**

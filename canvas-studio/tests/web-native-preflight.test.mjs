@@ -424,6 +424,24 @@ test('WN-07 不该误报：___ 下划线占位与真实文案都放行；<pre> �
   assert.doesNotMatch(resultOf(preResult, 'WN-07').detail, /\{\{/, '<pre> 里的模板串不该被算成残留')
 })
 
+test('S1 盘上 data.json 读不出来（bindingsError）⇒ WN-07 判 error：渲染时注入必然失败', async () => {
+  const doc = await loadHtmlDocument(accept('wn07-bind.html'))
+  const broken = runPreflight(doc, {
+    only: ['WN-07'],
+    bindingsError: 'data.json 不是合法 JSON（Unexpected end of JSON input）',
+  })
+  const wn07 = resultOf(broken, 'WN-07')
+  assert.equal(wn07.ok, false)
+  assert.equal(wn07.severity, 'error', '必须是 error（要挡渲染），不能是告警')
+  assert.match(wn07.detail ?? '', /不是合法 JSON/u, '要带上读不出来的原因')
+  assert.match(wn07.detail ?? '', /原样入片/u, '要说清后果')
+  assert.equal(broken.ok, false)
+
+  // 反向对照：不给 bindingsError 时同一样本照旧按「未提供 data」放行。
+  const untouched = runPreflight(doc, { only: ['WN-07'] })
+  assert.equal(resultOf(untouched, 'WN-07').ok, true)
+})
+
 test('WN-07 给了 data 才做键名对账：缺键判红、多键告警、齐了对上', async () => {
   const doc = await loadHtmlDocument(accept('wn07-bind.html'))
 

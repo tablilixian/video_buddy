@@ -275,14 +275,19 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         // 没有任何一处真注入，data.json 是死数据、`___` 占位符直接进画面。顺序固定：
         // **先换文本、后插 seek runtime**，渲染窗口与预览弹层吃同一次下发。
         // data.json 缺失 / 解析失败 / 注入抛错（token 缺失等，CS-WEB-003）一律按原样
-        // 下发 —— 闸在写入侧的预检（预检不过的镜不会被渲染），下发层不陪葬；
-        // 占位符可见反而便于排查「数据为什么没进去」。
+        // 下发 —— 闸在渲染前的预检（CV-502 · S1 起预检读的就是这份盘上文件，缺键 /
+        // 坏文件都会挡渲染），下发层不陪葬；占位符可见反而便于排查「数据为什么没进去」。
+        // 但**不再静默**：预览弹层也走这条路，预览时没有预检拦着，注入失败必须留痕。
         let html = data.toString('utf8')
-        try {
-          const dataJson = JSON.parse(await readFile(join(base, 'data.json'), 'utf8')) as Record<string, unknown>
-          html = applyBindings(html, dataJson).html
-        } catch {
-          // 原样下发（含 seek runtime 照插）。
+        const dataText = await readFile(join(base, 'data.json'), 'utf8').catch(() => undefined)
+        if (dataText !== undefined) {
+          try {
+            const dataJson = JSON.parse(dataText) as Record<string, unknown>
+            html = applyBindings(html, dataJson).html
+          } catch (cause) {
+            console.warn(`[canvas-studio] web-native 镜页注入失败，已原样下发（${parsed.target.projectId}/${parsed.target.shotId}）：`
+              + `${cause instanceof Error ? cause.message : String(cause)}`)
+          }
         }
         // 3D 镜（脚本路）：镜页写 data-wn-three 声明页内脚本暴露 window.__wn3d。
         // three IIFE 惰性读（非 3D 镜不付 684KB 读盘），注入点自己判标记并决定注不注。

@@ -18,8 +18,9 @@
  *
  * ## 分层与可测性
  *
- * 依赖注入 `synthesize` / `resolveHandle`，本模块不 import registry、不碰网络 ——
- * 单测可以喂一个「固定返回 2.0s」的假合成器，把排期与锚传递逐条钉死。
+ * 依赖注入 `synthesize` / `resolveHandle` / `measureCharsPerSecond`，本模块不碰网络 ——
+ * 单测可以喂一个「固定返回 2.0s」的假合成器，把排期与锚传递逐条钉死。对 `ProjectRegistry`
+ * 只有 type import（`readMeasuredNarrationCps` 读的是本地画布文件），运行时零依赖。
  *
  * ## 一个必须如实告知用户的限制：**不是事务**
  *
@@ -28,6 +29,7 @@
  */
 
 import type { SpeechParams, SpeechResult } from './generate.js'
+import type { ProjectRegistry } from './projects.js'
 import { throwError } from './error-system.js'
 import { placeholderParamReason } from './text-guard.js'
 import './errors/catalog.js'
@@ -95,6 +97,11 @@ export interface NarrationParams {
    * 这个参数就是为那一次加的：先在纸上算，别在账上算。
    */
   maxSeconds?: number
+  /**
+   * 拆批台账的键（= 项目 id）。给了才做「拆成多次调用合计不放宽预算」的判定；
+   * 不给 = 无状态（单测 / 旧调用方）。
+   */
+  budgetKey?: string
 }
 
 /** 注入依赖（Host 侧由 `host-tools.ts` 供货，单测给桩）。 */
@@ -103,19 +110,52 @@ export interface NarrationDeps {
   synthesize: (params: SpeechParams) => Promise<SpeechResult>
   /** 把画布音频节点换成可作 `refaudio` 的后端句柄（锚复用用）。 */
   resolveHandle: (nodeId: string) => Promise<string>
+  /**
+   * 本项目的实测语速（字/秒），预算预检优先用它估算；样本不足 / 读不了返回 `undefined`
+   * （Host 侧接 {@link readMeasuredNarrationCps}）。不给 = 一律按默认语速估。
+   */
+  measureCharsPerSecond?: () => Promise<number | undefined> | undefined
 }
 
 /**
- * 中文播报的经验速率（字/秒）。与 `host-tools.ts` 的既有口径一致（原文「按每秒约 4 字估」）。
+ * 估算用的默认语速（字/秒）。
  *
- * 它**只是估算**：真实时长由后端合成结果 + ffprobe 决定。估算的用途只有一个 ——
- * 在花钱之前拦住「明显放不下」的文本。
+ * CV-502 · S5（拍板 D4）：原值 4 是「中文中速」的保守经验值。真机 2026-12-04 实测同一条
+ * 音色 **6.85 字/秒** —— 低估 41% 的后果不是「多留了余量」，而是把放得下的 373 字稿子拒了，
+ * 模型只能删稿、拆批绕过，还白合成了 170.8s 的额度。现在：
+ * - 默认 **5.0**（无实测样本时的折中：同一后端不同音色实测过 4.1–6.9）；
+ * - **优先用本项目的实测语速**（`measureNarrationCps` 从画布上已合成的配音节点反推）；
+ * - 估算**乘 `speed`**（提速 1.2 倍 = 同样的字只占 1/1.2 的时间）。
+ *
+ * 它**仍然只是估算**：真实时长由后端合成结果 + ffprobe 决定。估算的用途只有一个 ——
+ * 在花钱之前拦住「明显放不下」的文本，所以放行带也比以前宽（见 `NARRATION_BUDGET_TOLERANT_RATIO`）。
  */
-export const NARRATION_CHARS_PER_SECOND = 4
+export const NARRATION_CHARS_PER_SECOND = 5
 
-/** 估算余量：估算偏保守时不要卡在边界上（5% 或 0.5s，取大者）。 */
-export const NARRATION_ESTIMATE_SLACK_RATIO = 0.05
-export const NARRATION_ESTIMATE_SLACK_MIN_SECONDS = 0.5
+/**
+ * 预算放行带（拍板 D4）：估算超过目标的 15% 以内**放行但带警告**，超过才拒。
+ * 估算本身有误差（同一后端实测 4.1–6.9 字/秒），卡在 1.0 倍上 = 拿估算当真值拒稿。
+ */
+export const NARRATION_BUDGET_TOLERANT_RATIO = 0.15
+
+/** 实测语速的样本门槛：至少这么多段合格配音（每段 ≥ `MIN_SAMPLE_CHARS` 字、≥ `MIN_SAMPLE_SECONDS` 秒）。 */
+export const NARRATION_MEASURE_MIN_SAMPLES = 3
+const MIN_SAMPLE_CHARS = 10
+const MIN_SAMPLE_SECONDS = 1
+/** 实测语速的合理区间：超出按边界取（脏数据 / 被裁过的音频不该把估算带偏到离谱）。 */
+const MEASURED_CPS_MIN = 2.5
+const MEASURED_CPS_MAX = 10
+
+/**
+ * 拆批台账的有效期：一次拒收之后这段时间内的后续调用，才算「同一份稿子拆着配」。
+ * 台账只驻内存（插件重载即清），过期自动失效。
+ */
+export const NARRATION_BUDGET_LEDGER_TTL_MS = 30 * 60_000
+
+/** `speed` 归一：正有限数才认，其余（缺省 / 0 / NaN）按 1 算。 */
+function speedOf(raw: number | undefined): number {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : 1
+}
 
 export interface NarrationEstimate {
   /** 每段人声时长（秒，不含段间隔）。 */
@@ -126,6 +166,8 @@ export interface NarrationEstimate {
   readonly totalSeconds: number
   /** 总字数（按 trim 后的字符数）。 */
   readonly totalChars: number
+  /** 估算用的语速（字/秒，已乘 speed）。 */
+  readonly charsPerSecond: number
 }
 
 /** 估算 N 段旁白要占多久（纯函数）。 */
@@ -136,9 +178,11 @@ export function estimateNarration(input: {
   /** 逐段覆盖的段间隔（与 `texts` 对齐）。 */
   readonly lineGaps?: readonly (number | undefined)[] | undefined
   readonly charsPerSecond?: number | undefined
+  /** 语速倍率（`speed`）：估算按它折算。 */
+  readonly speed?: number | undefined
 }): NarrationEstimate {
   const cps = input.charsPerSecond ?? NARRATION_CHARS_PER_SECOND
-  const rate = cps > 0 ? cps : NARRATION_CHARS_PER_SECOND
+  const rate = (cps > 0 ? cps : NARRATION_CHARS_PER_SECOND) * speedOf(input.speed)
   const perLineSeconds = input.texts.map((text) => Number((text.trim().length / rate).toFixed(2)))
   let gapTotal = 0
   for (let index = 1; index < input.texts.length; index += 1) {
@@ -150,19 +194,33 @@ export function estimateNarration(input: {
     gapSecondsTotal: Number(gapTotal.toFixed(2)),
     totalSeconds,
     totalChars: input.texts.reduce((sum, text) => sum + text.trim().length, 0),
+    charsPerSecond: Number(rate.toFixed(3)),
   }
 }
 
+/** 预算三档（拍板 D4）：`within` 放行 / `tolerant` 放行带警告 / `over` 拒收。 */
+export type NarrationBudgetTier = 'within' | 'tolerant' | 'over'
+
 export interface NarrationBudgetVerdict {
+  /** 未被拒（`within` / `tolerant` 都是 true）。 */
   readonly ok: boolean
+  readonly tier: NarrationBudgetTier
   readonly estimate: NarrationEstimate
   readonly targetSeconds: number
   /** 超出目标的秒数（未超为 0）。 */
   readonly overBySeconds: number
-  /** 塞进目标时长最多能念多少字（给「删到多少字」用）。 */
+  /** 放行带上限（秒）= 目标 × (1 + {@link NARRATION_BUDGET_TOLERANT_RATIO})。 */
+  readonly limitSeconds: number
+  /** 塞进目标时长最多能念多少字（给「删到多少字」用；已按语速与 speed 折算）。 */
   readonly maxChars: number
-  /** 按当前文本量要几段才放得下（给「拆成几段」用）。 */
+  /** 按当前文本量要几段才放得下（只作参考：拆批不放宽预算，见 `generateNarration`）。 */
   readonly suggestedSegments: number
+  /** 本次估算用的语速（字/秒，已乘 speed）。 */
+  readonly charsPerSecond: number
+  /** 估算时采用的 speed 倍率（没传 = 1）。 */
+  readonly speed: number
+  /** 语速来源：`measured` = 本项目已合成配音的实测值；`default` = 默认值。 */
+  readonly rateSource: 'default' | 'measured'
 }
 
 /**
@@ -171,6 +229,8 @@ export interface NarrationBudgetVerdict {
  * 目标时长是**硬约束**：旁白比成片长，混音阶段要么被砍掉半句、要么把成片拖长
  * （`mux.ts` 的 `planMux` 会直接拒）。所以两条路都得拦：合成后拒是浪费额度，
  * 这里在**合成之前**拒。
+ *
+ * 三档（拍板 D4）：估算 ≤ 目标放行；超出 15% 以内放行带警告；超过 15% 拒收。
  */
 export function judgeNarrationBudget(input: {
   readonly texts: readonly string[]
@@ -178,20 +238,165 @@ export function judgeNarrationBudget(input: {
   readonly gapSeconds?: number | undefined
   readonly lineGaps?: readonly (number | undefined)[] | undefined
   readonly charsPerSecond?: number | undefined
+  readonly speed?: number | undefined
 }): NarrationBudgetVerdict {
   const estimate = estimateNarration(input)
-  const cps = input.charsPerSecond ?? NARRATION_CHARS_PER_SECOND
-  const slack = Math.max(NARRATION_ESTIMATE_SLACK_MIN_SECONDS, input.targetSeconds * NARRATION_ESTIMATE_SLACK_RATIO)
   const overBy = estimate.totalSeconds - input.targetSeconds
+  // 上限取整到毫秒：20 × 1.15 在浮点里可能落在 23 的下沿，恰好 23.0s 的估算会被误判成「超」。
+  const limitSeconds = Number((input.targetSeconds * (1 + NARRATION_BUDGET_TOLERANT_RATIO)).toFixed(3))
+  const tier: NarrationBudgetTier = overBy <= 0 ? 'within' : estimate.totalSeconds <= limitSeconds ? 'tolerant' : 'over'
   const usable = Math.max(0, input.targetSeconds - estimate.gapSecondsTotal)
   return {
-    ok: overBy <= slack,
+    ok: tier !== 'over',
+    tier,
     estimate,
     targetSeconds: input.targetSeconds,
     overBySeconds: Number(Math.max(0, overBy).toFixed(2)),
-    maxChars: Math.floor(usable * cps),
+    limitSeconds,
+    maxChars: Math.floor(usable * estimate.charsPerSecond),
     suggestedSegments: Math.max(1, Math.ceil(estimate.totalSeconds / Math.max(0.1, input.targetSeconds))),
+    charsPerSecond: estimate.charsPerSecond,
+    speed: speedOf(input.speed),
+    rateSource: input.charsPerSecond === undefined ? 'default' : 'measured',
   }
+}
+
+/** 实测语速的样本：画布上的配音节点里与「念了多久」有关的字段。 */
+export interface SpeechSampleNode {
+  readonly kind?: string | undefined
+  readonly toolName?: string | undefined
+  /** 念的原文（配音节点复用歌词位）。 */
+  readonly lyrics?: string | undefined
+  /** ffprobe 实测时长（秒）。 */
+  readonly duration?: number | undefined
+  readonly retired?: boolean | undefined
+  readonly supersededBy?: string | undefined
+}
+
+/**
+ * 从项目里**已合成的配音节点**反推实测语速（字/秒，纯函数）。
+ *
+ * 取中位数而不是合计：被 `speed` 提速过的片段语速偏高（节点上没记 speed），逐段取中位
+ * 能把这种离群值挡掉；短句的起音 / 收尾静音会把单段语速拉低，中位同样扛得住。
+ * 样本不足（< {@link NARRATION_MEASURE_MIN_SAMPLES} 段合格配音）⇒ `undefined`，调用方回落默认值。
+ */
+export function measureNarrationCps(nodes: readonly SpeechSampleNode[]): number | undefined {
+  const rates: number[] = []
+  for (const node of nodes) {
+    if (node.kind !== 'audio' || node.toolName !== 'tts_voiceover') continue
+    if (node.retired === true || node.supersededBy !== undefined) continue
+    const chars = typeof node.lyrics === 'string' ? node.lyrics.trim().length : 0
+    const seconds = typeof node.duration === 'number' && Number.isFinite(node.duration) ? node.duration : 0
+    if (chars < MIN_SAMPLE_CHARS || seconds < MIN_SAMPLE_SECONDS) continue
+    rates.push(chars / seconds)
+  }
+  if (rates.length < NARRATION_MEASURE_MIN_SAMPLES) return undefined
+  rates.sort((left, right) => left - right)
+  const middle = Math.floor(rates.length / 2)
+  const median = rates.length % 2 === 1 ? (rates[middle] as number) : ((rates[middle - 1] as number) + (rates[middle] as number)) / 2
+  return Math.min(MEASURED_CPS_MAX, Math.max(MEASURED_CPS_MIN, Number(median.toFixed(2))))
+}
+
+/**
+ * 读项目画布上的配音节点、反推实测语速；读不了 / 样本不足 ⇒ `undefined`（回落默认值）。
+ * 校准是辅助设施：任何失败都只是「按默认值估」，绝不让预检本身出错。
+ */
+export async function readMeasuredNarrationCps(
+  registry: Pick<ProjectRegistry, 'readCanvas'>,
+  projectId: string,
+): Promise<number | undefined> {
+  try {
+    return measureNarrationCps((await registry.readCanvas(projectId)).nodes ?? [])
+  } catch {
+    return undefined
+  }
+}
+
+// ── 拆批台账（拍板 D4：拆成多次调用不放宽预算） ──
+
+interface BudgetLedgerEntry {
+  readonly targetSeconds: number
+  /** 按镜记的已配时长（秒）；键 = 排序后的分镜卡 id。同一镜重配 ⇒ 覆盖，不重复累计。 */
+  readonly takes: Map<string, number>
+  /** 没写 `shotRef` 的通铺段落累计（秒）：判不出是重配还是新增，只能累加。 */
+  unassignedSeconds: number
+  updatedAt: number
+}
+
+/** `budgetKey`（= projectId）→ 一次拒收之后、有效期内的已配时长。只驻内存。 */
+const budgetLedger = new Map<string, BudgetLedgerEntry>()
+
+/** 测试辅助：清空拆批台账（生产不调用）。 */
+export function resetNarrationBudgetLedger(): void {
+  budgetLedger.clear()
+}
+
+/** 取仍然有效的台账：目标变了 / 过期 ⇒ 清掉并视为没有。 */
+function liveLedgerEntry(key: string, targetSeconds: number, now: number): BudgetLedgerEntry | undefined {
+  const entry = budgetLedger.get(key)
+  if (entry === undefined) return undefined
+  if (entry.targetSeconds !== targetSeconds || now - entry.updatedAt > NARRATION_BUDGET_LEDGER_TTL_MS) {
+    budgetLedger.delete(key)
+    return undefined
+  }
+  return entry
+}
+
+/** 一段的台账键：写了 `shotRef` 的按镜记（多镜取排序后的 id 串），没写 = 通铺。 */
+function takeKeyOf(line: NarrationLine): string | undefined {
+  const ids = line.shotNodeIds
+  return ids === undefined || ids.length === 0 ? undefined : [...ids].sort().join(',')
+}
+
+/**
+ * 把新一批旁白并进台账后，整片旁白会占多久（秒）。
+ *
+ * 本批写到某一镜 ⇒ 那一镜以本批为准（覆盖台账里的旧值）；本批没碰的镜沿用台账值；
+ * 通铺段落一律相加。
+ */
+function projectedSeconds(entry: BudgetLedgerEntry, lines: readonly NarrationLine[], estimate: NarrationEstimate, gapSeconds: number): number {
+  const touched = new Set<string>()
+  let here = 0
+  lines.forEach((line, index) => {
+    const key = takeKeyOf(line)
+    if (key !== undefined) touched.add(key)
+    here += (estimate.perLineSeconds[index] ?? 0) + (index > 0 ? (line.gapSeconds ?? gapSeconds) : 0)
+  })
+  let carried = entry.unassignedSeconds
+  for (const [key, seconds] of entry.takes) {
+    if (!touched.has(key)) carried += seconds
+  }
+  return carried + here
+}
+
+/** 单批超预算的拒收文案（必须带「额度没花」与三条出路，并堵住换工具与拆批两条绕路）。 */
+function budgetRejectMessage(budget: NarrationBudgetVerdict): string {
+  const rateNote = budget.rateSource === 'measured'
+    ? `本项目已合成配音的实测语速 ${budget.charsPerSecond.toFixed(2)} 字/秒`
+    : `默认语速 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒 —— 本项目还没有可用的实测样本`
+  return `旁白估算 ${budget.estimate.totalSeconds.toFixed(1)}s，超出目标 ${budget.targetSeconds.toFixed(1)}s 共 ${budget.overBySeconds.toFixed(1)}s`
+    + ' —— **本次一段都没有合成，额度未花**（预检在花钱之前）。'
+    + `当前 ${String(budget.estimate.totalChars)} 字，按 ${rateNote} 估算${budget.speed === 1 ? '' : `（已含 speed ${String(budget.speed)}）`}，`
+    + `目标时长最多放得下约 ${String(budget.maxChars)} 字。`
+    + '三选一：① 提速：传 `speed`（如 1.2 —— 估算会按倍率折算）；'
+    + `② 删到约 ${String(budget.maxChars)} 字（先删结论性重复句，别删信息点）；`
+    + '③ 若用户其实要更长的片子，先把目标时长改大（故事板/交付目标）再来配旁白。'
+    + '⛔ **不要改用 tts_voiceover 逐段合成来绕过本预检**——它没有预算检查，逐段调用照样花钱，'
+    + '真机 2026-12-04 就是这样白合了 9 段才发现超时长。预算约束不因换工具而消失。'
+    + '⛔ **也不要把同一份稿子拆成多次调用**——拆批后合计仍受同一预算约束，超了照样拒收。'
+    + '放手跑模式下不能向用户提问：按 ① → ② 的顺序自行处理，并在回执里如实说明改了什么；确认模式下先问用户删稿还是加长片子。'
+    + `（估算落在目标的 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 以内会放行并带警告；真实时长以合成后的 ffprobe 为准）`
+}
+
+/** 拆批累计超预算的拒收文案。 */
+function splitRejectMessage(budget: NarrationBudgetVerdict, carriedSeconds: number, entry: BudgetLedgerEntry): string {
+  const usedSeconds = Math.max(0, carriedSeconds - budget.estimate.totalSeconds)
+  return `拆批累计超预算：目标 ${budget.targetSeconds.toFixed(1)}s，本会话此前已配约 ${usedSeconds.toFixed(1)}s，`
+    + `加本批估算 ${budget.estimate.totalSeconds.toFixed(1)}s 共 ${carriedSeconds.toFixed(1)}s，超过上限 ${budget.limitSeconds.toFixed(1)}s`
+    + `（目标的 ${String(Math.round((1 + NARRATION_BUDGET_TOLERANT_RATIO) * 100))}%）—— **本次一段都没有合成，额度未花**。`
+    + '拆成多次调用不会放宽预算。出路：① 本批若是重配已有的镜：给每段写 `shotRef`（同一镜以最新一次计，不重复累计）；'
+    + '② 删稿或传 `speed` 提速；③ 确认要更长的片子就先改目标时长再来。'
+    + `（台账：已配 ${String(entry.takes.size)} 镜${entry.unassignedSeconds > 0 ? `，另有通铺 ${entry.unassignedSeconds.toFixed(1)}s` : ''}）`
 }
 
 /** 单段结果（含排期）。 */
@@ -222,8 +427,12 @@ export interface NarrationResult {
   voiceOver: VoiceOverEntry[]
   /** 旁白总占帧（最后一段的 endFrame）—— 与 `meta.durationInFrames` 对照。 */
   totalFrames: number
-  /** 合成前的时长估算（秒，按 {@link NARRATION_CHARS_PER_SECOND} 算）。 */
+  /** 合成前的时长估算（秒，按 {@link estimatedCharsPerSecond} 算）。 */
   estimatedSeconds: number
+  /** 估算用的语速（字/秒，已乘 speed）。 */
+  estimatedCharsPerSecond: number
+  /** 语速来源：`measured` = 本项目已合成配音的实测值；`default` = 默认值。 */
+  charsPerSecondSource: 'default' | 'measured'
   warnings: string[]
 }
 
@@ -297,35 +506,56 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   }
 
   const texts = lines.map((line, index) => requireText(line.text, index))
-  // CV-500 B2-2：**合成前**预检。这一步必须早于任何一个 `deps.synthesize` ——
-  // 合成之后再拒，额度已经花掉、卡已经落盘，和「没修」没有区别。
+  // CV-502 · S5：估算语速**优先用本项目的实测值**（画布上已合成的配音节点反推），没有样本
+  // 才回落默认值；再乘 `speed`（真机 2026-12-04：373 字被按 4 字/秒估成 95.5s 拒掉，而该音色
+  // 实测 6.85 字/秒、实际约 55s 放得进；带 speed 1.2 提交也被按原速拒）。
+  let measuredCps: number | undefined
+  if (deps.measureCharsPerSecond !== undefined) {
+    try {
+      const raw = await deps.measureCharsPerSecond()
+      // 脏值（NaN / 负数 / 0）一律当「没有实测」，绝不把估算变成 0 秒或 Infinity。
+      measuredCps = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined
+    } catch {
+      measuredCps = undefined
+    }
+  }
+  const rateInput = {
+    ...(measuredCps === undefined ? {} : { charsPerSecond: measuredCps }),
+    ...(params.speed === undefined ? {} : { speed: params.speed }),
+  }
   const lineGaps = lines.map((line) => line.gapSeconds)
-  const estimate = estimateNarration({
-    texts,
+  const gapInput = {
     ...(params.gapSeconds !== undefined ? { gapSeconds: params.gapSeconds } : {}),
     lineGaps,
-  })
+  }
+  // CV-500 B2-2：**合成前**预检。这一步必须早于任何一个 `deps.synthesize` ——
+  // 合成之后再拒，额度已经花掉、卡已经落盘，和「没修」没有区别。
+  const estimate = estimateNarration({ texts, ...gapInput, ...rateInput })
+  let ledger: BudgetLedgerEntry | undefined
+  let tolerantNote: string | undefined
   if (params.maxSeconds !== undefined) {
-    const budget = judgeNarrationBudget({
-      texts,
-      targetSeconds: params.maxSeconds,
-      ...(params.gapSeconds !== undefined ? { gapSeconds: params.gapSeconds } : {}),
-      lineGaps,
-    })
-    if (!budget.ok) {
-      throwError('CS-USER-ERR', {
-        message: `旁白估算 ${budget.estimate.totalSeconds.toFixed(1)}s，超出目标 ${budget.targetSeconds.toFixed(1)}s 共 `
-          + `${budget.overBySeconds.toFixed(1)}s —— **本次一段都没有合成，额度未花**（预检在花钱之前）。`
-          + `当前 ${String(budget.estimate.totalChars)} 字，目标时长最多放得下约 ${String(budget.maxChars)} 字。`
-          + '三选一：① 删到约 ' + String(budget.maxChars) + ' 字（先删结论性重复句，别删信息点）；'
-          + `② 仍用本工具拆成 ${String(budget.suggestedSegments)} 次调用，每次都传 maxSeconds，各次文本合计不超过 ${String(budget.maxChars)} 字；`
-          + '③ 若用户其实要更长的片子，先把目标时长改大（故事板/交付目标）再来配旁白。'
-          + '⛔ **不要改用 tts_voiceover 逐段合成来绕过本预检**——它没有预算检查，逐段调用照样花钱，'
-          + '真机 2026-12-04 就是这样白合了 9 段才发现超时长。预算约束不因换工具而消失；'
-          + '「不擅自删用户稿子」不是先花钱的理由——先问用户删稿还是加长片子。'
-          + `（估算按 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒，真实时长以合成后的 ffprobe 为准，已留 ${
-            String(Math.round(Math.max(NARRATION_ESTIMATE_SLACK_MIN_SECONDS, budget.targetSeconds * NARRATION_ESTIMATE_SLACK_RATIO) * 10) / 10)}s 余量）`,
-      })
+    const budget = judgeNarrationBudget({ texts, targetSeconds: params.maxSeconds, ...gapInput, ...rateInput })
+    const budgetKey = params.budgetKey
+    ledger = budgetKey === undefined ? undefined : liveLedgerEntry(budgetKey, params.maxSeconds, Date.now())
+    if (budget.tier === 'over') {
+      // 单批就超 ⇒ 这是一份**新稿**：台账从这次拒收起重新记（此前批次不算在这份稿子上）。
+      if (budgetKey !== undefined) {
+        budgetLedger.set(budgetKey, { targetSeconds: params.maxSeconds, takes: new Map(), unassignedSeconds: 0, updatedAt: Date.now() })
+      }
+      throwError('CS-USER-ERR', { message: budgetRejectMessage(budget) })
+    }
+    if (ledger !== undefined) {
+      const carried = projectedSeconds(ledger, lines, budget.estimate, params.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS)
+      if (carried > budget.limitSeconds) {
+        // 累计超 ⇒ 台账**不动**：清掉它等于「再被拒一次就又能配一批」。
+        throwError('CS-USER-ERR', { message: splitRejectMessage(budget, carried, ledger) })
+      }
+    }
+    if (budget.tier === 'tolerant') {
+      const overPercent = Math.round((budget.overBySeconds / budget.targetSeconds) * 100)
+      tolerantNote = `预算贴线：估算 ${budget.estimate.totalSeconds.toFixed(1)}s，目标 ${budget.targetSeconds.toFixed(1)}s`
+        + `（超 ${String(overPercent)}%，在 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 放行带内）`
+        + ' —— 真实时长以合成后的 ffprobe 为准；若混音阶段超长，提速或删句后重配。'
     }
   }
   const anchorSource: NarrationAnchorSource = params.voice?.refaudio !== undefined ? 'given' : 'first-line'
@@ -383,6 +613,19 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   })
 
   const warnings: string[] = []
+  if (tolerantNote !== undefined) warnings.push(tolerantNote)
+  // 拆批台账记账（按 ffprobe 真值；探测失败的段回落估算值）：同镜重配覆盖旧值，通铺累加。
+  const activeLedger = ledger
+  if (activeLedger !== undefined) {
+    activeLedger.updatedAt = Date.now()
+    lines.forEach((line, index) => {
+      const probed = durations[index] ?? 0
+      const seconds = probed > 0 ? probed : (estimate.perLineSeconds[index] ?? 0)
+      const key = takeKeyOf(line)
+      if (key === undefined) activeLedger.unassignedSeconds += seconds
+      else activeLedger.takes.set(key, seconds)
+    })
+  }
   results.forEach((result, index) => {
     if (result.warnings !== undefined && result.warnings.length > 0) {
       warnings.push(`第 ${index + 1} 段：${result.warnings.join('；')}`)
@@ -404,6 +647,8 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
     voiceOver: voiceOverEntries(results.map((entry) => entry.url), timings),
     totalFrames: totalVoiceFrames(timings),
     estimatedSeconds: estimate.totalSeconds,
+    estimatedCharsPerSecond: estimate.charsPerSecond,
+    charsPerSecondSource: measuredCps === undefined ? 'default' : 'measured',
     warnings,
   }
 }

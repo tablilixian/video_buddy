@@ -106,7 +106,7 @@ import { AssetLibrary, collectNodeMediaSources, libraryIdOfHandle, materializeLi
 import { LIB_CATEGORIES, LIB_CATEGORY_LABELS } from './contracts/asset-library.js'
 // P1-1（2026-10-26）：多段旁白批量合成 + 帧级排期。排帧是纯函数（`voice-timeline.ts`），
 // 编排（锚传递 / 串行 / 进度报错）在 `narration.ts`，工具层只做引用解析与结果渲染。
-import { generateNarration } from './narration.js'
+import { generateNarration, readMeasuredNarrationCps } from './narration.js'
 import { DEFAULT_VOICE_GAP_SECONDS, MAX_NARRATION_LINES, VOICE_FPS, type VoiceFps } from './voice-timeline.js'
 import { DEFAULT_RESOLUTION, OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_VIDEO_ASYNC_HINT } from './config.js'
 import { generationParamsOf } from './node-params.js'
@@ -568,8 +568,12 @@ export interface NarrationToolResult {
   voiceOver: { src: string; startFrame: number }[]
   /** 旁白总占帧（最后一段 endFrame）——与 `meta.durationInFrames` 对照。 */
   totalFrames: number
-  /** 合成前的时长估算（秒，按 4 字/秒）；实际时长看 `clips[].duration`。 */
+  /** 合成前的时长估算（秒，按 `estimatedCharsPerSecond` 算）；实际时长看 `clips[].duration`。 */
   estimatedSeconds: number
+  /** 估算用的语速（字/秒，已乘 speed）：优先取本项目已合成配音的实测值，没有样本用默认值。 */
+  estimatedCharsPerSecond: number
+  /** 语速来源：`measured` = 本项目已合成配音的实测值；`default` = 默认值。 */
+  charsPerSecondSource: 'default' | 'measured'
   warnings: string[]
 }
 
@@ -610,8 +614,10 @@ const narrationResultSchema = {
       description: '**直接抄进 manifest.audio.voiceOver 的数组**（帧号已算好，不要再改数字）',
     },
     totalFrames: { type: 'integer' as const, description: '旁白总占帧（最后一段 endFrame）；manifest 的 durationInFrames 必须 ≥ 它' },
-    estimatedSeconds: { type: 'number' as const, description: '合成前的时长估算（秒，按 4 字/秒）；真实时长看 clips[].duration。估算与真值差得远时以真值为准' },
-    warnings: { type: 'array' as const, items: { type: 'string' as const }, description: '非致命提示（时长探测失败 / 段间隔为负 / 后处理未生效）。非空时必须转告用户' },
+    estimatedSeconds: { type: 'number' as const, description: '合成前的时长估算（秒，按 estimatedCharsPerSecond 算）；真实时长看 clips[].duration。估算与真值差得远时以真值为准' },
+    estimatedCharsPerSecond: { type: 'number' as const, description: '估算用的语速（字/秒，已乘 speed）。优先取本项目已合成配音的实测值；没有实测样本时是默认值 5' },
+    charsPerSecondSource: { type: 'string' as const, enum: ['default', 'measured'] as const, description: '语速来源：measured = 本项目已合成配音的实测值；default = 默认值（本项目还没有足够的实测样本）' },
+    warnings: { type: 'array' as const, items: { type: 'string' as const }, description: '非致命提示（时长探测失败 / 段间隔为负 / 后处理未生效 / 预算贴线）。非空时必须转告用户' },
   },
 }
 /** CV-146 同款守卫：`tts_narration` 结果字段必须全部出现在 schema 里。 */
@@ -1135,7 +1141,7 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
       + '| # | 起帧 | 结束帧 | 时长 | 节点 | 文本 |\n|---|---|---|---|---|---|\n'
       + `${rows.join('\n')}\n\n`
       + `旁白总占 0–${v.totalFrames} 帧（${(v.totalFrames / v.fps).toFixed(2)}s）。\n`
-      + `预计时长（合成前估算，4 字/秒）：${v.estimatedSeconds.toFixed(1)}s —— 与真实总时长差得远说明语速与估算不符，以各段 duration 之和为准。\n`
+      + `预计时长（合成前估算，${v.estimatedCharsPerSecond.toFixed(2)} 字/秒${v.charsPerSecondSource === 'measured' ? '，本项目实测语速' : '，默认语速'}）：${v.estimatedSeconds.toFixed(1)}s —— 与真实总时长差得远说明语速与估算不符，以各段 duration 之和为准。\n`
       + `${warnNote}\n`
       + '**下一步：把下面这个数组原样放进 `render_composition` 的 `manifest.audio.voiceOver`**'
       + '（帧号已算好——**不要再自己加一遍**；`src` 是同源 URL，**不要换成 @ref / 节点 id**，manifest 只认同源 URL 或本地绝对路径）：\n'
@@ -3511,9 +3517,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**这句话属于某一镜时必须传 `shotRefs`**（「分镜 N · 景别」标题 / 「分镜 N」镜号 / 节点 id）：配音按镜绑定后才会进该镜那一行（历程视图「一行一镜」的配音格、排在该镜视频之后）；不绑就只落「音频」节，用户会看到「这镜没有配音」。**只有整片通铺、不属于任何单镜的旁白才不传**——拿不准就传。'
         + '**instruct_prompt 声音设计**用自然语言写（语言 / 性别 / 年龄 / 语气 / 情感 / 语速 / 方言，支持 30 种语言 + 9 种中文方言，如「60岁女人笑着说，慢速，四川话」）；'
         + '写法见技能 voiceover-writing——写配音前先加载它。'
-        + '⚠️ **时长由文本长度决定，无时长参数**——要控时长只能增删文本（旁白写稿时按「每秒约 4 字」估）。'
+        + '⚠️ **时长由文本长度决定，无时长参数**——要控时长只能增删文本或 `speed`（写稿可按「每秒约 4 字」保守估；`tts_narration` 的预算预检默认按 5 字/秒、有本项目实测语速时用实测）。'
         + '⛔ **超长稿不许改用本工具逐段合成**：`tts_narration` 的预算预检拒收后，换本工具一段段配 = 绕过预检，'
-        + '本工具无预算检查，钱照花、超时长照样到最后才发现（真机 2026-12-04 白合 9 段）。先按拒收回执删稿或加长目标时长。'
+        + '本工具无预算检查，钱照花、超时长照样到最后才发现（真机 2026-12-04 白合 9 段）。先按拒收回执提速、删稿或加长目标时长。'
         + '**O-09：音色/语速的真实边界** —— 后端没有 `voiceId` 参数，音色（年龄/沙哑/气声）只能靠 instructPrompt 自然语言引导，超出音域时用 `speed`（变速不变调）与 `pitchSemitones`（变调不变速，负数更低沉）补，**不要为「60 岁沙哑」反复重试烧额度**：重试两次音色没变就说明这条路到顶了，改用 pitchSemitones:-3 + speed:0.9 这类确定性参数，或如实告知用户需要后处理。'
         + 'refaudio 传参考音频（`upload_image` 句柄 / `@ref[音频节点标题]` / 节点 id / `lib:<资产库音色id>` / `local:<项目内文件名>`）克隆其音色；**克隆已实测生效且稳定**。'
         + '⚠️ **多段旁白必须同音色（音色锚流程）**：先合成第一句作锚（首句语气中性时零额外成本；首句是哭喊/耳语就单造一条中性锚卡，节点名「音色锚 · 角色」），后段每段传**同一个 refaudio** + 与锚**逐字相同**的 instructPrompt。'
@@ -3572,7 +3578,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '返回值里 `voiceOver` 的 `src` 已经是同源 URL，**禁止改成 @ref / 节点 id**（manifest 的 `validateAssetRefField` 只认同源 URL）。'
         + '⚠️ **不是事务**：第 k 段失败时前 k-1 段已落卡、额度已花（回滚不退），报错里会给出已完成节点，**不要整批重跑**，用剩下的文本再调一次（锚传已完成的第一段）。'
         + '**逐句绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一句属于哪一镜。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
-        + '时长仍由文本决定（没有「拉伸/压缩时长」的参数，按每秒约 4 字估）；但给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍，明显放不下就直接拒收并告诉你删到多少字 —— 一段都不合成、额度不花。'
+        + '时长仍由文本决定（没有「拉伸/压缩时长」的参数）；预算预检的估算语速**优先用本项目已合成配音的实测值**，没有实测样本时按每秒约 5 字估，传了 `speed` 会按倍率折算。'
+        + '给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍：估算超出目标 15% 以内放行并带警告，超过就直接拒收并告诉你能放多少字 —— 一段都不合成、额度不花。'
+        + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '\n\n' + DRAMA_SERIAL_HINT,
@@ -3604,7 +3612,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         fps: { type: 'integer' as const, required: true, enum: VOICE_FPS, description: '成片帧率（24/25/30/60）。必须与 render_composition 的 manifest.meta.fps 相同——帧号只在同 fps 下成立' },
         startFrame: { type: 'integer' as const, description: '可选：第一段的起始帧（旁白不从头开始时用，如 `round(3.5 × fps)`）。缺省 0' },
         gapSeconds: { type: 'number' as const, description: `可选：全局段间隔（秒）。缺省 ${DEFAULT_VOICE_GAP_SECONDS}（≈一句换气的停顿）` },
-        speed: { type: 'number' as const, description: '可选：全片语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1' },
+        speed: { type: 'number' as const, description: '可选：全片语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1。预算预检的估算按它折算（1.2 倍速 ⇒ 同样的字只占 1/1.2 的时间）' },
         pitchSemitones: { type: 'number' as const, description: '可选：全片音高偏移半音 -12 ~ +12（负数 = 更低沉；只调基频，沙哑/气声仍靠 instructPrompt）' },
         maxSeconds: {
           type: 'number' as const,
@@ -3656,6 +3664,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         return generateNarration({
           synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
           resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
+          // CV-502 · S5：估算语速优先用本项目已合成配音的实测值（画布节点反推），没有样本回落默认值。
+          measureCharsPerSecond: () => readMeasuredNarrationCps(registry, projectId),
         }, {
           lines: a.lines.map((line, index) => {
             const shotCardId = shotRefMap.get(lineShotRefs[index] ?? '')
@@ -3680,7 +3690,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(a.gapSeconds !== undefined ? { gapSeconds: a.gapSeconds } : {}),
           ...(a.speed !== undefined ? { speed: a.speed } : {}),
           ...(a.pitchSemitones !== undefined ? { pitchSemitones: a.pitchSemitones } : {}),
-          ...(maxSeconds === undefined ? {} : { maxSeconds }),
+          ...(maxSeconds === undefined ? {} : { maxSeconds, budgetKey: projectId }),
         })
       },
     }),

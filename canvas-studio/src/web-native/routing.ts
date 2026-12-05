@@ -73,8 +73,8 @@ export const SHOT_ROUTE_RULES: readonly ShotRouteRule[] = [
 
 /**
  * 混排纪律（§2.3 / 【v6】 / 决策 D=A）：同片逐镜路由是允许的，硬边界只有三条。
- * `web_render_timeline` 只做 `concat -c copy`，所以只接**纯 web-native** 片；
- * 混排成片由拼装层统一拼，转场不归镜内。
+ * `web_render_timeline` 的画面轨只做 `concat -c copy`（音轨与响度在它自己的 mux 阶段加），
+ * 所以只接**纯 web-native** 片；混排成片由拼装层统一拼，转场不归镜内。
  */
 export const MIX_RULE =
   '**混排（§2.3）**：同片允许逐镜混排，硬边界 = 同 fps + 同画幅 + 硬切（跨 fps / 跨画幅会拒跑，不隐式重采样）；'

@@ -43,6 +43,11 @@ export interface RuleContext {
   readonly doc: HtmlDocument
   /** `data.json` 的内容（可选）。给了 WN-07 才做键名对账；没给只判残留。 */
   readonly bindings: Readonly<Record<string, unknown>> | undefined
+  /**
+   * `data.json` **在盘上但读不出来**（JSON 解析失败 / 不是对象）时的原因（可选）。
+   * 给了 WN-07 直接判 error：渲染时注入必然失败，占位文本会原样入片（CV-502 · S1）。
+   */
+  readonly bindingsError: string | undefined
   /** 分镜先定的镜时长（秒）。缺失 = 调用方没给且页面没声明。 */
   readonly shotSeconds: number | undefined
   /** 目标画幅（分镜 spec 的画幅，不是页面自称的画幅）。 */
@@ -86,6 +91,8 @@ export interface PreflightOptions {
   readonly fps?: number
   /** `data.json` 内容；给了 WN-07 才能做键名对账（少键 = 渲染时留占位）。 */
   readonly bindings?: Readonly<Record<string, unknown>>
+  /** `data.json` 在盘上但读不出来时的原因；给了 WN-07 判 error（见 {@link RuleContext.bindingsError}）。 */
+  readonly bindingsError?: string
   /** 只跑这些规则（T-07 用样本判单条规则时必需）。 */
   readonly only?: readonly string[]
   /** 跳过这些规则。 */
@@ -127,6 +134,7 @@ export function runPreflight(doc: HtmlDocument, options: PreflightOptions = {}):
   const context: RuleContext = {
     doc,
     bindings: options.bindings,
+    bindingsError: options.bindingsError,
     shotSeconds: options.shotSeconds ?? doc.declaredShotSeconds,
     canvas: options.canvas ?? doc.declaredCanvas ?? DEFAULT_CANVAS,
     fps: options.fps ?? DEFAULT_FPS,

@@ -20,8 +20,8 @@
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { throwError } from '../error-system.js'
 import { withParamFixHint } from '../param-fix-hints.js'
 import { applyBindings, bindingsNote } from './bindings.js'
@@ -230,6 +230,8 @@ export function shotPaths(projectDir: string, projectId: string, shotId: string)
   readonly dir: string
   readonly htmlPath: string
   readonly dataPath: string
+  /** 首次写入时脚手架落的样式变量表（WN-04 把它算成本地资产；渲染时由页面 `<link>` 引用）。 */
+  readonly tokensPath: string
   readonly urlPath: string
 } {
   const dir = webNativeShotDir(projectDir, shotId)
@@ -237,9 +239,51 @@ export function shotPaths(projectDir: string, projectId: string, shotId: string)
     dir,
     htmlPath: join(dir, 'index.html'),
     dataPath: join(dir, 'data.json'),
+    tokensPath: join(dir, 'tokens.css'),
     // 与 S1 放行路由同形（`route.ts` 的 `ROUTE_WEB_NATIVE`）。
     urlPath: `/canvas-studio/web-native/${projectId}/${shotId}/index.html`,
   }
+}
+
+/** `readShotBindings` 的结果：三者至多出现一个（文件不存在 ⇒ 全空）。 */
+export interface ShotBindingsOnDisk {
+  /** 解析成功且是对象时的内容（直接喂给预检的 `bindings`）。 */
+  readonly bindings?: Readonly<Record<string, unknown>>
+  /** 文件在、但读不出来时的原因（直接喂给预检的 `bindingsError`）。 */
+  readonly error?: string
+  /** 文件字节数（回执用）。 */
+  readonly bytes?: number
+}
+
+/**
+ * 读镜目录里**盘上**的 `data.json`（CV-502 · S1：渲染前预检要看盘上真值）。
+ *
+ * 为什么渲染前要再读一遍：写入侧的预检对的是「这次传进来的 data」，而渲染注入
+ * （`route.ts`）对的是盘上的文件。两者之间隔着整个改稿循环 —— 真机 2026-12-04 的
+ * 会话里 agent 用脚本直改 `data.json` 41 步，占位文本入了片，渲染回执却写着「预检全过」。
+ *
+ * - 文件不存在 ⇒ 全空（有意的静态镜，不判）；
+ * - 解析失败 / 不是对象 ⇒ 只回 `error`（渲染时必然注入不了）；
+ * - 解析成功 ⇒ 回 `bindings`（WN-07 据此做键名对账，少键 = error，挡渲染）。
+ */
+export async function readShotBindings(dataPath: string): Promise<ShotBindingsOnDisk> {
+  let text: string
+  try {
+    text = await readFile(dataPath, 'utf8')
+  } catch {
+    return {}
+  }
+  const name = basename(dataPath)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (cause) {
+    return { error: `${name} 不是合法 JSON（${cause instanceof Error ? cause.message : String(cause)}）`, bytes: Buffer.byteLength(text) }
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { error: `${name} 的顶层必须是对象（收到${Array.isArray(parsed) ? '数组' : typeof parsed}）`, bytes: Buffer.byteLength(text) }
+  }
+  return { bindings: parsed as Record<string, unknown>, bytes: Buffer.byteLength(text) }
 }
 
 /**

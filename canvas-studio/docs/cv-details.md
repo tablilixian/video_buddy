@@ -2997,3 +2997,39 @@
 - **B6 门禁**：typecheck / build / verify:loader / `test:smoke` 全 rc=0，**4636 pass / 0 fail**（开工基线 4553；+83 条新测试，基线名单零新增红）。
 - **中途修掉的真回归**：`guardSpecGate` 里我把「自动确认 intent 后重取快照」改成了 `const after`，导致拒收文案用**确认前**的 `missing`（该报 scaffold 缺项却报成 intent）—— `tests/req038-r7-spec-gate-auto.test.mjs` 当场咬住，已还原为 `let gate` + 重取快照。
 - **⚑ 待真机验收（六项，验法与通过标准见执行总方案 §9 B6-1）**：① 预览控制条 `clientHeight ≥41px` 且不被裁；② 20s 科普片意图卡选 `route=web-native` 后不再读 `manifest-contract.md` / 不写 `build/manifest.json`；③ 同片混排能交付（`render_composition` 不被误杀）；④ 带 BGM 的 web-native 片首混偏差被自动校正；⑤ 超 20s 旁白在**合成前**报错且额度未花；⑥ 分片 A/B 真机数据（`shards` 1 vs 4 两份回执喂 `scripts/ab-shards.mjs`）。
+
+#### CV-501 · HyperFrames 文本补全 16 份 + TTS 预算绕过堵漏（2026-12-04，2026-12-05 补登）
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1）。**补登说明**：本批方案文档 [`plans/HyperFrames-资源补全-20261204.md`](./plans/HyperFrames-资源补全-20261204.md) §6 原定「未验收前不写 STATUS」；2026-12-05 经用户拍板（CV-502 拍板点 D1）按台账词汇补登，与 CV-498–500 同口径。
+- **优先级**：P1
+- **提交**（5 笔，均已在 origin/dev）：`98ee2dc704` HyperFrames vendor 补全 16 份知识 Markdown；`bd76661b59` 适配器口径补全（路由表两行指针 + 相对引用基准）；`30f6043e49` NOTICE 白名单口径与资源补全方案文档；`b996e26d7c` 适配器 §2 口径 719KB → 952KB 自查补漏；`bb8a1c60cc` 堵住 `tts_narration` 预算拒收后换工具绕过（真机④）。
+- **待验收**：真机验收项见方案文档 §6 与 CV-500 B6-1 第 ⑤ 项（超 20s 旁白在合成前报错且额度未花）。
+- **已知后续**（不属本批）：日晷会话 `ca6489da` 实测预算预检**误拒**了放得下的稿子（373 字按 4 字/秒估成 95.5s，该音色实测 6.85 字/秒）且不认 `speed`，「拆成两次调用」成了绕过口径 —— 校准方案见 CV-502 的 S5（默认 5.0 + 项目实测校准 + 1–1.15 倍放行带）。
+
+#### CV-502 · 日晷会话回灌批：管线回工具 + 判据补盲 + 能力补缺（2026-12-05）
+
+- **状态**：进行中 —— **第 1 批（S1–S5）已落地·待真机验收**（2026-12-05，见下方第 1 批小节）；第 2、3 批未开工；追加候选 T/F/Q 组待拍板。权威见 [STATUS.md](./STATUS.md) §4.1
+- **优先级**：P0
+- **起点**：会话 `ca6489da`（2026-12-04 19:37 → 12-05 10:22，「从古到今的计时方式」60s 科普片）复盘 [`plans/日晷会话复盘-20261205.md`](./plans/日晷会话复盘-20261205.md)（核验修订版：初稿 20 处勘误见其附录 A）；开发文档 [`plans/日晷会话回灌批-开发文档-20261205.md`](./plans/日晷会话回灌批-开发文档-20261205.md)（逐项现状行号 / 做法 / 反向测试 + 拍板 D1–D12 + 追加候选 T/F/Q 组）。
+- **规模**：327 步 / 有效轮次 4h33m43s / 321 次工具调用 / 46 次逐镜渲染；终版 60.000s / 3840×2160 / 30fps，可用。
+- **范围**（三批，D12 先做第 1 批）：
+  - **第 1 批 稳定性小修 S1–S6**：渲染前预检带上盘上 `data.json`（S1）/ timeline 旧产物判定纳入 `data.json` 与 `tokens.css`（S2）/ `web_render_timeline` 描述 ↔ 参数 ↔ 实现 ↔ skill 四处统一 + 文档↔schema 一致性闸（S3）/ 绕过有回执、只提示（S4）/ TTS 预算校准（S5）/ 补登 CV-501（S6，本次已完成）。
+  - **第 2 批 判据与可观测 J1–J7**：首帧与切点判据（J1）/ 401 自愈（J2）/ 改稿预算计入渲染（J3）/ 档位自动升级（J4）/ 回执指引统一（J5）/ 预检扩面（J6）/ 会话体检脚本（J7）。
+  - **第 3 批 能力补缺 N1–N7**：按镜排旁白进 timeline（N1）/ 覆盖度闸（N2）/ hook 音画对齐（N3）/ 评审图大格版（N4）/ 脚本化改稿通道（N5，先出设计）/ skill 机制镜写镜前检查（N6）/ 首 token 延迟取证（N7）。
+  - **追加候选（⛔ 待拍板）**：托盘版本收纳 T 组（`web_render_shot` 产物不进版本链，138 个托盘成员全部可见）/ 失败节点分层 F 组（拒收撤占位、「谁来修」归位、自愈标记）/ 首稿质量门槛 Q 组（自检表加内容项、评审图原分辨率、意图卡验收要素）。拍板点 D13–D20 见开发文档 §7.4。
+- **涉及文件**：`src/web-native/{render-shot,route,timeline,mux,snapshot-review,metrics}.ts`、`src/web-native/rules/bindings.ts`、`src/host-tools-web-native.ts`、`src/host-tools-canvas-asset.ts`、`src/narration.ts`、`src/bash-policy.ts` + `src/bash-command-policy.ts`、`src/tool-error-boundary.ts`、`src/errors/catalog.ts`、`src/asset-capture.ts`、`src/client/index.ts`、skill `references/{toolchain,intent-card,quick-reference,web-native-authoring}.md`、新 `scripts/session-review.mjs`。
+- **验收素材**：会话产物夹具 —— `canvas.json`（181 节点 / 138 托盘成员）、终版成片（5 个压黑切点里的 4 个 + 39s 干净切点）、TTS 373 字稿、镜 2 / 5 / 6 镜页（`var()` 进 SVG 属性 / `<svg>` 内 `<div>` / `stroke-dasharray` 不符）。
+- **验证**：未开工。DoD = 每条反向测试 + 每笔 smoke 绿 + 批次尾全量闸 + 用上述夹具回灌复跑；真机 = 同一需求重跑日晷片（开发文档 §6.3）。
+
+##### CV-502 · 第 1 批 稳定性小修 S1–S5（2026-12-05，已落地·待真机验收）
+
+- **S1 渲染前预检读盘上 `data.json`**：`render-shot.ts` 预检前经 `readShotBindings()`（`workspace.ts` 新增）读镜目录的 `data.json` —— 存在即传 `bindings`（WN-07 做键名对账，缺键 = error、不建窗）；文件在但读不出来（非法 JSON / 顶层不是对象）经新增的 `PreflightOptions.bindingsError` 判 error。`route.ts` 下发时注入失败不再静默（`console.warn` 留痕；文件缺失的静态镜照旧静默）。
+- **S2 timeline 旧产物判定纳入 `data.json` / `tokens.css`**：`judgeSegmentReuse` 的源文件从 1 份扩到 3 份，任一比 mp4 新即重渲并在回执点名是哪几份改过；`shotPaths()` 增 `tokensPath`。
+- **S3 契约统一 + 一致性闸**：`web_render_timeline` 描述按实现改写（就地混音 / 自动校正响度 / 自动交付 / 不要手写 ffmpeg）；skill 四处同步（`toolchain.md` 表格行与混排段、`intent-card.md`、`quick-reference.md`、`web-native-authoring.md`）。新增 `tests/web-native-contract-sync.test.mjs`：schema ↔ `toolchain.md` 表格行**双向**对账、禁止矛盾说法回潮、S2 接线守卫。**闸一上来就咬出存量漂移**：`web_write_shot_html.script`、`web_render_shot` 的 `width / height / fps / withCover / withSnapshot / shards`、`web_preview_open` 的 `width / height` 共 9 个参数从未登记，已补。
+- **S4 绕过有回执（拍板 D2：只提示不拦截）**：新模块 `web-native/bypass-notes.ts`。
+  - bash：`tools/execute` 环绕中间件（`bash-command-policy.ts`，`index.ts` 传入 `projectDirOf`）在**成功结果尾部**追加提示。判据 = 命令段的命令词是 ffmpeg，且命中 `-f concat` / 滤镜图 `concat=` / `amix|amerge|adelay|loudnorm` / 「≥2 路 `-i` + `-map`」手工封装；输出 `-f null` 的纯测量不算。切段时引号内的 `; | &` 与换行不切（滤镜图跨行写在引号里）。**用会话 `ca6489da` 的 138 条真实 bash 命令校准**：手工拼片 / 混音 / 封装 19 步全部命中，另 2 步纯测量按设计不提示，裁图 / 抽帧 / 探测 119 条零误报。
+  - `attach_canvas_asset`：web-native 项目 + 整片级视频（未绑 `shotRefs`）+ `deliver/card.json` 没有 web-native 路线 ⇒ 回执尾行指回 `web_render_timeline`（已渲的镜会复用）。同时删掉回执里不成立的「版本齐备」（这条路径不写版本链）。
+- **S5 TTS 预算校准（拍板 D4）**：默认语速 4 → **5 字/秒**；**优先用本项目实测语速**（`measureNarrationCps`：画布上 ≥3 段合格配音节点的中位数，夹在 2.5–10；`readMeasuredNarrationCps` 读画布）；估算**乘 `speed`**；三档 = ≤ 目标放行 / 超出 **15%** 以内放行并带「预算贴线」警告 / 超过才拒（原「5% 或 0.5s」静默余量并入放行带）。拒收文案重写：出路 ① 提速 ② 删稿 ③ 加长目标；堵住「换 `tts_voiceover`」与「拆成多次调用」两条绕路；放手跑模式下给自助出路、确认模式才先问用户。**拆批台账**（`budgetKey` = projectId，内存态、30 分钟过期）：一次拒收之后，同项目同目标的后续批次合计受同一上限约束；写了 `shotRef` 的段同一镜以最新一次计（重配不重复累计）；累计拒收不清台账。回执新增 `estimatedCharsPerSecond` / `charsPerSecondSource`（schema 同步）。
+  - 「4 字/秒」口径：`host-tools.ts` 5 处、`toolchain.md`、`docs/canvas-studio-tools.md` 统一为「写稿按 4 字/秒保守估；预算预检默认 5、有实测用实测」。写稿类 skill（`voiceover-writing` / `bible-story-director`）与字幕回退速率（`remotion/timing.ts`）**未动** —— 它们是写稿与字幕的保守口径，不是预算预检。
+- **验证**：typecheck 三套 tsconfig 全 rc=0；build rc=0；`test:smoke` **4708 / 4708**（开工基线 4636，+72 条：新文件 `web-native-contract-sync` / `web-native-bypass-notes`，扩 `web-native-render-shot` / `web-native-preflight` / `web-native-timeline` / `tts-narration-precheck`）。**反向变异 9 处逐一验红**：S1 不传盘上 data / S2 只比 index.html / S3 描述回潮 / S3 表格漏登记 / S4 探测器失效 / S4 不接中间件 / S5 默认回 4 / S5 不乘 speed / S5 不接实测。
+- **⚑ 待真机验收**：① 同一需求重跑日晷片，看 `web_render_timeline` 是否被调用、S4 提示命中率（连续两个会话提示无效再议升级为拦截）；② 只改 `data.json` 文案后拼片，该镜应自动重渲；③ 脚本改坏 `data.json` 后 `web_render_shot` 应被预检挡下；④ TTS 373 字 / 60s 在项目有已合成样本后不再被拒，回执显示「本项目实测语速」；⑤ 拆成两批合计超限时第二批被拒。

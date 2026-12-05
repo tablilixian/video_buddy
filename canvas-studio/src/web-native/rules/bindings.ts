@@ -98,6 +98,16 @@ export const WN_07_RULE: PreflightRule = {
       }
     }
 
+    // CV-502 · S1：盘上的 data.json 读不出来（解析失败 / 不是对象）⇒ 渲染时注入必然失败，
+    // 占位文本会原样入片。写入侧永远不会给出这种 data（契约校验先拒），它只出现在
+    // 「写入之后被脚本改坏」的镜上 —— 而那正是渲染前预检要看盘上真值的原因。
+    if (context.bindingsError !== undefined) {
+      return {
+        ok: false,
+        detail: `${context.bindingsError}（渲染时无法注入，页面里的占位文本会原样入片）—— 修好 data.json 再渲`,
+      }
+    }
+
     const sites = bindingSites(context.doc.html)
     if (sites.length === 0) {
       return { ok: false, severity: 'warning', detail: '页面没有任何 data-bind：文案与数字全部写死在 HTML 里，数据无法随分镜更新（不阻断渲染）' }

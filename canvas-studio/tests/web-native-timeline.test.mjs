@@ -175,3 +175,38 @@ test('T-21 产物新鲜度：HTML 改过就必须重渲，不许拿旧 mp4 拼�
   // 时间读不到就退回「复用」—— 判不出时不许假装判过。
   assert.equal(judgeSegmentReuse({ mp4Exists: true }).reuse, true)
 })
+
+// ── CV-502 · S2：只改 data.json / tokens.css 的镜，旧 mp4 不能复用 ──
+//
+// 渲染注入读的是盘上 data.json、样式读的是 tokens.css：改一句文案、换一个全局色，
+// index.html 一个字节都不动，画面却变了。旧判定只比 index.html ⇒ 这类镜被当成
+// 「复用现成成片」拼进新片，回执写着复用，用户看到的是上一版的文字。
+test('S2 产物新鲜度：data.json 或 tokens.css 比成片新 ⇒ 重渲，回执点名改过的是哪份文件', () => {
+  const t = 1_700_000_000_000
+  const base = { mp4Exists: true, mp4MtimeMs: t, htmlMtimeMs: t - 60_000 }
+
+  const dataStale = judgeSegmentReuse({ ...base, dataMtimeMs: t + 60_000 })
+  assert.equal(dataStale.reuse, false, '只改文案（data.json）也必须重渲')
+  assert.match(dataStale.note, /data\.json/u, '要点名是 data.json 改过')
+
+  const tokensStale = judgeSegmentReuse({ ...base, tokensMtimeMs: t + 60_000 })
+  assert.equal(tokensStale.reuse, false, '只换全局色（tokens.css）也必须重渲')
+  assert.match(tokensStale.note, /tokens\.css/u)
+
+  const both = judgeSegmentReuse({ ...base, dataMtimeMs: t + 60_000, tokensMtimeMs: t + 60_000 })
+  assert.equal(both.reuse, false)
+  assert.match(both.note, /data\.json、tokens\.css/u, '两份都改过要一起点名')
+
+  // 反向对照：三份源文件都不比成片新 ⇒ 复用；容差内的抖动不算改稿。
+  const fresh = judgeSegmentReuse({ ...base, dataMtimeMs: t - 1_000, tokensMtimeMs: t + SEGMENT_STALE_TOLERANCE_MS - 1 })
+  assert.equal(fresh.reuse, true, `都没改过不该重渲：${fresh.note}`)
+  assert.match(fresh.note, /复用现成成片/u)
+
+  // index.html 的时间读不到时，仍按 data.json / tokens.css 判（判得出就判，不整体放弃）。
+  const noHtmlTime = judgeSegmentReuse({ mp4Exists: true, mp4MtimeMs: t, dataMtimeMs: t + 60_000 })
+  assert.equal(noHtmlTime.reuse, false)
+  // 一份源文件的时间都没有 ⇒ 判不出，照旧复用（不假装判过）。
+  const nothingComparable = judgeSegmentReuse({ mp4Exists: true, mp4MtimeMs: t })
+  assert.equal(nothingComparable.reuse, true)
+  assert.match(nothingComparable.note, /时间不可比/u)
+})

@@ -108,6 +108,15 @@ export interface SegmentReuseFacts {
   /** mp4 与源页面（index.html）的 mtime（毫秒）；任一不可读 = 判不出。 */
   readonly mp4MtimeMs?: number | undefined
   readonly htmlMtimeMs?: number | undefined
+  /**
+   * `data.json` / `tokens.css` 的 mtime（毫秒，CV-502 · S2）。
+   *
+   * 渲染注入读的是**盘上 data.json**、样式读的是 **tokens.css**：只改一句文案、换一个
+   * 全局色，`index.html` 一个字节都不动，画面却变了。旧判定只比 index.html，这类镜会被
+   * 当成「复用现成成片」拼进新片 —— 回执写着「复用」，用户看到的却是上一版的文字。
+   */
+  readonly dataMtimeMs?: number | undefined
+  readonly tokensMtimeMs?: number | undefined
 }
 
 export interface SegmentReuseVerdict {
@@ -124,16 +133,32 @@ export interface SegmentReuseVerdict {
  * 改稿循环是「写 HTML → 预览 → 再写 → 出片」。若上一轮的 mp4 还在，而 HTML 已经改过，
  * 直接复用就是把**旧画面**拼进新片：回执写着「已渲 N 帧」，用户看到的却是上一版。
  * 这类错误比缺文件更贵 —— 它看起来成功了。所以判据是 mtime 先后，不是存在与否。
+ *
+ * 参与比较的是**三份会改变画面的源文件**：index.html、data.json、tokens.css，任一比 mp4
+ * 新就要重渲，回执点名是哪几份改过。
  */
 export function judgeSegmentReuse(facts: SegmentReuseFacts): SegmentReuseVerdict {
   if (!facts.mp4Exists) return { reuse: false, note: '还没有成片，先渲这一镜' }
-  if (facts.mp4MtimeMs === undefined || facts.htmlMtimeMs === undefined) {
+  const mp4MtimeMs = facts.mp4MtimeMs
+  const sources: ReadonlyArray<readonly [string, number | undefined]> = [
+    ['index.html', facts.htmlMtimeMs],
+    ['data.json', facts.dataMtimeMs],
+    ['tokens.css', facts.tokensMtimeMs],
+  ]
+  const comparable = mp4MtimeMs === undefined
+    ? []
+    : sources.filter((entry): entry is readonly [string, number] => entry[1] !== undefined)
+  if (comparable.length === 0) {
     return { reuse: true, note: '复用现成成片（源页面时间不可比）' }
   }
-  if (facts.htmlMtimeMs - facts.mp4MtimeMs > SEGMENT_STALE_TOLERANCE_MS) {
-    return { reuse: false, note: '镜页在上次渲染之后改过（index.html 比 mp4 新）⇒ 重渲这一镜，不拿旧画面拼片' }
+  const changed = comparable
+    .filter(([, mtimeMs]) => mtimeMs - (mp4MtimeMs as number) > SEGMENT_STALE_TOLERANCE_MS)
+    .map(([name]) => name)
+  if (changed.length === 0) return { reuse: true, note: '复用现成成片' }
+  return {
+    reuse: false,
+    note: `镜页在上次渲染之后改过（${changed.join('、')} 比 mp4 新）⇒ 重渲这一镜，不拿旧画面拼片`,
   }
-  return { reuse: true, note: '复用现成成片' }
 }
 
 export interface DurationVerdict {

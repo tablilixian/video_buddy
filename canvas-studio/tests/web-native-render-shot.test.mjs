@@ -165,6 +165,88 @@ test('T-20 预检 FAIL **不启动渲染**：不建窗、不编码', async () =>
   }
 })
 
+// ── CV-502 · S1：渲染前预检对的是**盘上**的 data.json ──
+//
+// 真机 2026-12-04（会话 ca6489da）：15 次写入预检全过，随后 agent 用脚本直改镜页与
+// data.json 41 步；渲染前预检不带 data ⇒ WN-07 直接放行 ⇒ 占位文本入片，回执写「预检全过」。
+// 这三条把「写入时合格、渲染时盘上已变」的三种形态钉住。
+
+test('S1 盘上 data.json 缺键 ⇒ 渲染前预检 FAIL（WN-07 点名缺的 token），不建窗', async () => {
+  const { root, shotDir } = await makeShot()
+  try {
+    // 写入时两键齐全；之后脚本把盘上的 data.json 改少了。
+    await writeFile(join(shotDir, 'data.json'), `${JSON.stringify({ title: '凌晨三点的门外人' })}\n`, 'utf8')
+    const { deps: d, created, encoder } = deps()
+    const outcome = await renderShot(request(root), d)
+    assert.equal(outcome.started, false, '盘上缺键的镜不该启动渲染')
+    assert.equal(created.length, 0)
+    assert.equal(encoder.state.frames, 0)
+    assert.equal(outcome.preflight.ok, false)
+    const wn07 = outcome.preflight.results.find((entry) => entry.id === 'WN-07')
+    assert.equal(wn07?.ok, false, 'WN-07 必须是失败项')
+    assert.equal(wn07?.severity, 'error')
+    assert.match(wn07?.detail ?? '', /subtitle/u, '要点名缺的是哪个 token')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('S1 盘上 data.json 改坏（不是合法 JSON / 顶层不是对象）⇒ 预检 FAIL，回执说明注入不了', async () => {
+  const cases = [
+    ['{ oops', /不是合法 JSON/u],
+    ['[1, 2, 3]', /顶层必须是对象/u],
+  ]
+  for (const [bad, expected] of cases) {
+    const { root, shotDir } = await makeShot()
+    try {
+      await writeFile(join(shotDir, 'data.json'), bad, 'utf8')
+      const { deps: d, created } = deps()
+      const outcome = await renderShot(request(root), d)
+      assert.equal(outcome.started, false, `坏文件形态 ${JSON.stringify(bad)} 不该启动渲染`)
+      assert.equal(created.length, 0)
+      assert.match(outcome.note, /WN-07/u)
+      assert.match(outcome.note, expected)
+      assert.match(outcome.note, /原样入片/u, '要说清后果：占位文本会进成片')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('S1 反向对照：data.json 齐全照常渲染；没有 data.json 的静态镜照常渲染（不判）', async () => {
+  const { root } = await makeShot()
+  try {
+    const { deps: d, created } = deps()
+    const outcome = await renderShot(request(root), d)
+    assert.equal(outcome.started, true, `键齐全不该被挡：${outcome.note}`)
+    assert.equal(created.length, 1)
+    assert.equal(outcome.preflight.ok, true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+
+  // 静态镜：页面没有任何 data-bind，也没有 data.json ⇒ WN-07 只给告警，不挡渲染。
+  const root2 = await mkdtemp(join(tmpdir(), 'cs-wn-render-static-'))
+  try {
+    const shotDir = join(root2, 'p1', 'web-native', 'shot-01')
+    await mkdir(shotDir, { recursive: true })
+    await copyFile(join(FIXTURES, 'accept', 'pic.png'), join(shotDir, 'pic.png'))
+    const html = (await readFile(join(FIXTURES, 'accept', 'clean.html'), 'utf8')).replace(/\s+data-bind="[^"]*"/gu, '')
+    const written = await writeShot({
+      projectDir: join(root2, 'p1'), projectId: 'p1', shotId: 'shot-01', currentProjectId: 'p1',
+      html, shotSeconds: 6, canvas: CANVAS,
+    })
+    assert.equal(written.ok, true, `静态样本不该有预检 error：${written.preflight.errors.join(' | ')}`)
+    const { deps: d, created } = deps()
+    const outcome = await renderShot(request(root2), d)
+    assert.equal(outcome.started, true, `没有 data.json 的静态镜不该被挡：${outcome.note}`)
+    assert.equal(created.length, 1)
+  } finally {
+    await rm(root2, { recursive: true, force: true })
+  }
+})
+
+// ── 回执七字段 ──
 // ── 回执七字段 ──
 
 test('T-20 回执七字段齐全：预检/帧数/时长真值/产物/实际分辨率/码率/路线', async () => {

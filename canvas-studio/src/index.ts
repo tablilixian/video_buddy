@@ -445,7 +445,18 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // CV-500 · B5-4：上游 CLI 的**执行拒绝**。适配器把「51 个动作不可执行、遥测一条不发」
   // 写成了文档，但文档是建议 —— 模型可以直接敲 bash。判据窄到「正在调 hyperframes 这个
   // CLI」才拒（读文档 / grep 放行），拒绝发生在 `tools/pre-execute` ⇒ 命令根本不执行。
-  registerBashCommandPolicy(ctx)
+  // CV-502 · S4：同一处再挂一道**只提示不拦截**的绕过回执 —— web-native 项目里 bash 手工
+  // ffmpeg 拼片 / 混音（真机 2026-12-04：timeline 0 次调用，21 步手写 ffmpeg）时，在回执尾部
+  // 指回 `web_render_timeline`。项目目录与会话 cwd 同一口径解析（解析不出 = 不提示）。
+  registerBashCommandPolicy(ctx, {
+    projectDirOf: async (cwd) => {
+      try {
+        return registry.projectDir(await resolveProjectId(registry, cwd))
+      } catch {
+        return undefined
+      }
+    },
+  })
   // P2-1（2026-11-05）：max-tokens 兜底（降级版，不 steer）。
   //
   // 事故形状：11-05 第 2、3 个 turn 的 `turn/end.reason.kind` 都是 max-tokens 且该轮

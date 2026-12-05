@@ -13,6 +13,7 @@ import type { ProjectRegistry } from './projects.js'
 import { throwError } from './error-system.js'
 import { renderTextResult } from './tool-result-text.js'
 import { attachCanvasAsset, type AttachCanvasAssetInput } from './canvas-asset-attach.js'
+import { attachFilmBypassNote, readPipelineFacts } from './web-native/bypass-notes.js'
 
 export interface CanvasAssetToolsDeps {
   registry: ProjectRegistry
@@ -88,18 +89,26 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
         // S3：绑定结果当场说清——「✅ 已登记」曾被读成「已进托盘」（六次调用全绑空，
         // agent 当场以为做对了，等用户第三次纠正才查到真相）。
         const binding = result.shotCardIds !== undefined && result.shotCardIds.length > 0
-          ? `✅ 已并入分镜托盘（分镜 ${String(result.shotNo ?? '')} · sourceIds=${result.shotCardIds.join(', ')}）`
+          ? `✅ 已并入分镜托盘（分镜 ${String(result.shotNo ?? '')} · sourceIds=${result.shotCardIds.join(', ')})`
           : 'ℹ️ 仅登记到自由画布（未绑分镜）——要进分镜托盘，重新调用并传 shotRefs'
+        // CV-502 · S4（只提示不拦截）：web-native 项目里登记一支「不是工具拼出来的」整片
+        // （没走 `web_render_timeline`，交付卡上没有 web-native 路线）⇒ 回执尾行指回正路。
+        // 真机 2026-12-04：终版就是这样登记的，响度判据 / 真峰复测 / 交付卡 / 未决项全部落空。
+        const bypassNote = attachFilmBypassNote(readPipelineFacts(registry.projectDir(projectId)), {
+          kind: result.kind,
+          bound: result.shotCardIds !== undefined && result.shotCardIds.length > 0,
+        })
         return {
           text: [
             `✅ 已登记到画布：${result.title}（节点 ${result.nodeId}）`,
             `类型：${result.kind} · ${detail}`,
             binding,
             `同源 URL：${result.url}`,
-            '该节点由 Host 经画布唯一写口落盘（合并保护 / 资产账 / 版本齐备）。下一步直接用节点 id 或 URL 引用它，**不要**再手写 manifest 或改 canvas.json。',
+            '该节点由 Host 经画布唯一写口落盘（合并保护 / 资产账）。下一步直接用节点 id 或 URL 引用它，**不要**再手写 manifest 或改 canvas.json。',
             result.kind === 'image'
               ? '要拿 Drama 后端句柄做生成输入时，再对它调 upload_image（本工具只登记、不上传）。'
               : '已经是本地同源资产：合成 / 抽帧 / 对比可直接吃它的路径或 URL。',
+            ...(bypassNote === null ? [] : [bypassNote]),
           ].join('\n'),
         }
       },

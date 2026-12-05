@@ -499,12 +499,22 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
       name: 'web_render_timeline',
       description:
         '**把多镜 HTML 串成一条成片**（web-native 路线；不走 `compose_video`，避免 25fps 重采样）。'
-        + '逐镜：已有 mp4 就用现成的，缺的当场渲（等同 `web_render_shot`）；然后 `-f concat -c copy` 零重编码拼接。'
+        + '逐镜：已有 mp4 就用现成的（`index.html` / `data.json` / `tokens.css` 任一改过就重渲），缺的当场渲（等同 `web_render_shot`）；'
+        + '然后画面轨 `-f concat -c copy` 零重编码拼接。'
         + '判据：成片总时长 = 各镜之和 ±1 帧；帧率与分辨率必须全一致（混了 1x 降级镜会点名拒跑）。'
-        + '**边界：只接纯 web-native 片**（本工具只做 `concat -c copy`，不认 Remotion 产物）；'
+        + '**边界：只接纯 web-native 片**（不认 Remotion 产物）；'
         + '与 Remotion 镜混排的成片由拼装层统一拼（`attach_canvas_asset` 带 `shotRefs` 入托盘 → 拼装层，§2.3）。'
-        + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注。'
-        + '**音频在后（mux 阶段）**：这条链路只接画面，旁白/BGM 由后续混音加。',
+        // CV-502 · S3：原描述把画面与音频写成两步（旁白/BGM 留给「后续混音」），与下面的参数和实现
+        // （给了音源就地混音 + 自动校正响度）自相矛盾；真机 2026-12-04 模型推理里计划调用本工具，
+        // 下一步却改走手写 ffmpeg。描述必须与实现说同一件事（一致性闸见 tests/web-native-contract-sync）。
+        + '**音频就在本工具里加**：给了 `narrationPath` / `bgmPath`，拼接后就地混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP'
+        + '（复测的是编码后的成片）；没给音源就是无声纯拼接。'
+        + '拼完自动交付：`deliver/final.mp4` + `card.json`（时长断言、未决项登记都在这里）。'
+        + '⛔ **成片的拼片、混音、响度都交给本工具，不要自己用 ffmpeg 做** —— 手工管线会跳过响度判据、真峰复测与交付卡'
+        + '（真机 2026-12-04：手工拼的成片真峰 −1.5 dBTP 超标）。'
+        + '`tts_narration` 出的多段旁白：先把各段合成一个音频文件，再把它的绝对路径传 `narrationPath`；'
+        + '不要因为「旁白要拼接」就整条管线手写。'
+        + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。',
       parameters: {
         shotIds: {
           type: 'array' as const,
@@ -514,7 +524,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         quality: { type: 'string' as const, description: 'high | standard | draft（只对本次要渲的镜生效）' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
-        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物）。给了就在拼接后混音并复测响度' },
+        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物；多段先合成一个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP' },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频绝对路径（`music_generation` 产物）' },
         bgmVolume: {
           type: 'number' as const,
@@ -556,12 +566,19 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const segments = []
         for (const shotId of shotIds) {
           const outputPath = join(outDir, `${shotId}.mp4`)
-          const htmlPath = shotPaths(projectDir, projectId, shotId).htmlPath
-          // 「文件存在」不等于「还是这一版」：HTML 改过就必须重渲，否则旧画面会被拼进新片。
+          // 「文件存在」不等于「还是这一版」：源文件改过就必须重渲，否则旧画面会被拼进新片。
+          // 参与比较的是三份会改变画面的源文件（CV-502 · S2）：只改 data.json 的文案、
+          // 或只改 tokens.css 的全局色，index.html 一个字节都不动，画面却变了。
+          const shotFiles = shotPaths(projectDir, projectId, shotId)
+          const [mp4Mtime, htmlMtime, dataMtime, tokensMtime] = [
+            mtimeOf(outputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
+          ]
           const reuse = judgeSegmentReuse({
             mp4Exists: existsSync(outputPath),
-            ...(mtimeOf(outputPath) === undefined ? {} : { mp4MtimeMs: mtimeOf(outputPath) as number }),
-            ...(mtimeOf(htmlPath) === undefined ? {} : { htmlMtimeMs: mtimeOf(htmlPath) as number }),
+            ...(mp4Mtime === undefined ? {} : { mp4MtimeMs: mp4Mtime }),
+            ...(htmlMtime === undefined ? {} : { htmlMtimeMs: htmlMtime }),
+            ...(dataMtime === undefined ? {} : { dataMtimeMs: dataMtime }),
+            ...(tokensMtime === undefined ? {} : { tokensMtimeMs: tokensMtime }),
           })
           if (!reuse.reuse) {
             lines.push(`· \`${shotId}\` ${reuse.note} …`)

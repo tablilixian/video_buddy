@@ -32,7 +32,7 @@ import { degradeTo1x, judgeGeometry, planWindowForTier, settleGeometry, type Geo
 import { frameBytesOf, outputSizeOf, startEncode, writeCoverFrame, type EncodeSession } from './encode.js'
 import { DEFAULT_CANVAS, preflightFile, type PreflightResult } from './preflight.js'
 import { loadHtmlDocument } from './document.js'
-import { shotPaths } from './workspace.js'
+import { readShotBindings, shotPaths } from './workspace.js'
 import { createProgressBridge, judgeStall } from './progress.js'
 import { createStageTimer } from './render-timing.js'
 import {
@@ -163,10 +163,18 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
   // 起算），两处都保留：一个给「本次渲染花在哪」，一个给回执的「耗时」。
   const timer = createStageTimer(now)
 
+  // CV-502 · S1：预检对的是**盘上**的 data.json，不是「上次写入时传的那份」。
+  // 此前这里不传 `bindings`，WN-07 在没给 data 时直接放行，键名对账被留给下发时的
+  // `applyBindings` —— 而它抛的错被路由吞掉、页面原样下发 ⇒ 占位文本入片，回执却写
+  // 「预检全过」（真机 2026-12-04：15 次写入预检全过，文字没了是用户看出来的）。
+  // 文件不存在 = 有意的静态镜，照旧不判；文件在但读不出来 ⇒ `bindingsError` 判 error。
+  const dataOnDisk = await readShotBindings(paths.dataPath)
   const preflight = await timer.wrap('preflight', async () => (deps.probe ?? preflightFile)(paths.htmlPath, {
     ...(request.shotSeconds === undefined ? {} : { shotSeconds: request.shotSeconds }),
     ...(request.canvas === undefined ? {} : { canvas: request.canvas }),
     fps: request.fps,
+    ...(dataOnDisk.bindings === undefined ? {} : { bindings: dataOnDisk.bindings }),
+    ...(dataOnDisk.error === undefined ? {} : { bindingsError: dataOnDisk.error }),
   }))
   const gate = shouldStartRender(preflight)
   if (!gate.start) {

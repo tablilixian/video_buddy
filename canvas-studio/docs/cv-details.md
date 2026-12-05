@@ -3008,7 +3008,7 @@
 
 #### CV-502 · 日晷会话回灌批：管线回工具 + 判据补盲 + 能力补缺（2026-12-05）
 
-- **状态**：进行中 —— **第 1 批（S1–S5）已落地·待真机验收**（2026-12-05，见下方第 1 批小节）；第 2、3 批未开工；追加候选 T/F/Q 组待拍板。权威见 [STATUS.md](./STATUS.md) §4.1
+- **状态**：进行中 —— **第 1 批（S1–S5）已落地·待真机验收**（2026-12-05，见下方第 1 批小节；真机验收五项尚未跑）；**第 2 批开工前核实已落档**（2026-12-05，见下方小节，未动码），第 2、3 批未开工；追加候选 T/F/Q 组 **D13–D20 已拍板**（2026-12-05，归第 4 批、未开工）。权威见 [STATUS.md](./STATUS.md) §4.1
 - **优先级**：P0
 - **起点**：会话 `ca6489da`（2026-12-04 19:37 → 12-05 10:22，「从古到今的计时方式」60s 科普片）复盘 [`plans/日晷会话复盘-20261205.md`](./plans/日晷会话复盘-20261205.md)（核验修订版：初稿 20 处勘误见其附录 A）；开发文档 [`plans/日晷会话回灌批-开发文档-20261205.md`](./plans/日晷会话回灌批-开发文档-20261205.md)（逐项现状行号 / 做法 / 反向测试 + 拍板 D1–D12 + 追加候选 T/F/Q 组）。
 - **规模**：327 步 / 有效轮次 4h33m43s / 321 次工具调用 / 46 次逐镜渲染；终版 60.000s / 3840×2160 / 30fps，可用。
@@ -3016,10 +3016,10 @@
   - **第 1 批 稳定性小修 S1–S6**：渲染前预检带上盘上 `data.json`（S1）/ timeline 旧产物判定纳入 `data.json` 与 `tokens.css`（S2）/ `web_render_timeline` 描述 ↔ 参数 ↔ 实现 ↔ skill 四处统一 + 文档↔schema 一致性闸（S3）/ 绕过有回执、只提示（S4）/ TTS 预算校准（S5）/ 补登 CV-501（S6，本次已完成）。
   - **第 2 批 判据与可观测 J1–J7**：首帧与切点判据（J1）/ 401 自愈（J2）/ 改稿预算计入渲染（J3）/ 档位自动升级（J4）/ 回执指引统一（J5）/ 预检扩面（J6）/ 会话体检脚本（J7）。
   - **第 3 批 能力补缺 N1–N7**：按镜排旁白进 timeline（N1）/ 覆盖度闸（N2）/ hook 音画对齐（N3）/ 评审图大格版（N4）/ 脚本化改稿通道（N5，先出设计）/ skill 机制镜写镜前检查（N6）/ 首 token 延迟取证（N7）。
-  - **追加候选（⛔ 待拍板）**：托盘版本收纳 T 组（`web_render_shot` 产物不进版本链，138 个托盘成员全部可见）/ 失败节点分层 F 组（拒收撤占位、「谁来修」归位、自愈标记）/ 首稿质量门槛 Q 组（自检表加内容项、评审图原分辨率、意图卡验收要素）。拍板点 D13–D20 见开发文档 §7.4。
-- **涉及文件**：`src/web-native/{render-shot,route,timeline,mux,snapshot-review,metrics}.ts`、`src/web-native/rules/bindings.ts`、`src/host-tools-web-native.ts`、`src/host-tools-canvas-asset.ts`、`src/narration.ts`、`src/bash-policy.ts` + `src/bash-command-policy.ts`、`src/tool-error-boundary.ts`、`src/errors/catalog.ts`、`src/asset-capture.ts`、`src/client/index.ts`、skill `references/{toolchain,intent-card,quick-reference,web-native-authoring}.md`、新 `scripts/session-review.mjs`。
-- **验收素材**：会话产物夹具 —— `canvas.json`（181 节点 / 138 托盘成员）、终版成片（5 个压黑切点里的 4 个 + 39s 干净切点）、TTS 373 字稿、镜 2 / 5 / 6 镜页（`var()` 进 SVG 属性 / `<svg>` 内 `<div>` / `stroke-dasharray` 不符）。
-- **验证**：未开工。DoD = 每条反向测试 + 每笔 smoke 绿 + 批次尾全量闸 + 用上述夹具回灌复跑；真机 = 同一需求重跑日晷片（开发文档 §6.3）。
+  - **追加候选（D13–D20 已拍板 2026-12-05 → 第 4 批，未开工）**：托盘版本收纳 T 组（`web_render_shot` 产物不进版本链，138 个托盘成员全部可见）/ 失败节点分层 F 组（拒收撤占位、「谁来修」归位、自愈标记）/ 首稿质量门槛 Q 组（自检表加内容项、评审图原分辨率、意图卡验收要素）。拍板结论见开发文档 §7.4。
+- **涉及文件**：`src/web-native/{render-shot,route,timeline,mux,snapshot-review,metrics}.ts`、`src/web-native/rules/bindings.ts`、`src/host-tools-web-native.ts`、`src/gateway.ts`（J2 重试策略挂点）、`src/inspect-image.ts`（J1 像素统计复用）、`src/host-tools-canvas-asset.ts`、`src/narration.ts`、`src/bash-policy.ts` + `src/bash-command-policy.ts`、`src/tool-error-boundary.ts`、`src/errors/catalog.ts`、`src/asset-capture.ts`、`src/client/index.ts`、skill `references/{toolchain,intent-card,quick-reference,web-native-authoring}.md`、新 `scripts/session-review.mjs`。
+- **验收素材**：会话产物夹具 —— `canvas.json`（181 节点 / 138 托盘成员）、终版成片（5 个压黑切点里的 4 个 + 39s 干净切点）、TTS 373 字稿、镜 2 / 5 / 6 镜页（`var()` 进 SVG 属性 / `<svg>` 内 `<div>` / `stroke-dasharray` 不符）。位置与精确计数见开发文档 §10.4 / §10.5。
+- **验证**：第 1 批见上方小节；第 2、3 批未开工。DoD = 每条反向测试 + 每笔 smoke 绿 + 批次尾全量闸 + 用上述夹具回灌复跑；真机 = 同一需求重跑日晷片（开发文档 §6.3）。
 
 ##### CV-502 · 第 1 批 稳定性小修 S1–S5（2026-12-05，已落地·待真机验收）
 
@@ -3033,3 +3033,10 @@
   - 「4 字/秒」口径：`host-tools.ts` 5 处、`toolchain.md`、`docs/canvas-studio-tools.md` 统一为「写稿按 4 字/秒保守估；预算预检默认 5、有实测用实测」。写稿类 skill（`voiceover-writing` / `bible-story-director`）与字幕回退速率（`remotion/timing.ts`）**未动** —— 它们是写稿与字幕的保守口径，不是预算预检。
 - **验证**：typecheck 三套 tsconfig 全 rc=0；build rc=0；`test:smoke` **4708 / 4708**（开工基线 4636，+72 条：新文件 `web-native-contract-sync` / `web-native-bypass-notes`，扩 `web-native-render-shot` / `web-native-preflight` / `web-native-timeline` / `tts-narration-precheck`）。**反向变异 9 处逐一验红**：S1 不传盘上 data / S2 只比 index.html / S3 描述回潮 / S3 表格漏登记 / S4 探测器失效 / S4 不接中间件 / S5 默认回 4 / S5 不乘 speed / S5 不接实测。
 - **⚑ 待真机验收**：① 同一需求重跑日晷片，看 `web_render_timeline` 是否被调用、S4 提示命中率（连续两个会话提示无效再议升级为拦截）；② 只改 `data.json` 文案后拼片，该镜应自动重渲；③ 脚本改坏 `data.json` 后 `web_render_shot` 应被预检挡下；④ TTS 373 字 / 60s 在项目有已合成样本后不再被拒，回执显示「本项目实测语速」；⑤ 拆成两批合计超限时第二批被拒。
+
+##### CV-502 · 第 2 批开工前核实 + D13–D20 拍板（2026-12-05，已落档·未动码）
+
+- **核实结论**（逐条现状、符号定位与订正见开发文档 §10.1）：J1 / J5 / J6 / J7 与方案一致，可直接做；J3 的预算触顶条件实为「预检失败次数」而非写入次数，渲染事件既不计预算也不带档位；J4 盘上没有逐镜档位记录，需按分辨率推断并把档位记进渲染事件；J7 要新写 `scripts/session-review.mjs`（`analyze-session.mjs` 是后端接口画像，六项都不覆盖）。
+- **J2（401 自愈）三项事实**：① 挂点在 `src/gateway.ts` 的 `gatewayProfile()`，不在 dsh-plugin-desktop；上游 `retryableCodes` 是整体替换、退避全码共享；凭据每次请求重新解析，重试能拿到新 token。② 唯一真实样本里凭据靠渲染端推新 token 恢复（宿主日志 20:28:45），距首个 401 约 5 分 50 秒，D5 的重试窗口约 110 秒，推演只能把手动失败从 5 次降到约 2 次。③ 转录里的 `Error: 401` 桌面侧改不了（上游 `RequestErrorAction` 只能重试或放行），失败提示落 run 结算桥的 `lastRun.reason`（左栏徽标 hover 可见；显眼的动作条属第 4 批 F4）。
+- **拍板**：D13–D20 全部按开发文档 §7.4 建议执行（T / F / Q 组并入第 4 批、未开工；D18 使 J5 与 N4、Q3 合做，N4 从第 3 批提前）；J2 本批按 D5 原样 + 失败提示落地，「首次 401 时渲染端主动刷新 token」先出设计（开发文档 §10.3），待过目。
+- **交接**：第 2 批内部建议顺序 J3+J4 → J6 → J1 → J5（+N4+Q3）→ J7 → J2（未拍板）；夹具与校准数据见开发文档 §10.4 / §10.5；第 1 批真机验收五项尚未跑。

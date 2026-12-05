@@ -4495,7 +4495,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
-        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；非备份 shot 建议同镜出 2 条互为备份；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」）'
+        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；非备份 shot 建议同镜出 2 条互为备份；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）'
         + '\n- characters：[{"id":"C1","label":"ROLE A","name":"苏婉","tags":["女","26岁"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"英文冻结主体段","negativePrompt":"…"}}]（profile 人读；gen 机读、要落画布，**lockedPrompt 必填**）'
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
@@ -4506,7 +4506,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅' },
         creative: { type: 'string' as const, description: 'JSON：创意理解（对用户原始创意的理解，**以用户原话为锚不偏离**；一句话意图 + 季节/时间/地域前提）' },
         visual: { type: 'string' as const, description: 'JSON：视觉规范 5 项 tokens（`{"tokens":[{"k":"色彩","v":"…"}]}`）。基调样张引用 `lookRef` 由 Host 维护，不用你传' },
-        storyboard: { type: 'string' as const, description: 'JSON：两级分镜脚本（scenes[].shots[]）' },
+        storyboard: { type: 'string' as const, description: 'JSON：两级分镜脚本（scenes[].shots[]）；每个 shot 建议带 `acceptance`（1–6 条验收要素，每条 ≤80 字）' },
         narration: { type: 'string' as const, description: '可选 JSON：逐句旁白（无旁白片省略）' },
         characters: { type: 'string' as const, description: '可选 JSON：角色设定数组（人读 profile 与机读 gen 分离）' },
         sound: { type: 'string' as const, description: '可选 JSON：声音设计（BGM 参数 + 音效点）' },

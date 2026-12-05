@@ -3071,4 +3071,13 @@
 - **F1 拒收撤占位**：`error-system` 新增 `codeRecoverableBy(code)`；`asset-capture` 在「无 user 受众」之外再判「恢复者不是用户（AI 自愈 / 无人可恢复）⇒ 撤占位」，同时清占位计时器与在飞渲染计数。`canvas-node-state-map.md` 的待修条目标记已修；`CS-USER-ERR` 中真正需要用户处理的（素材缺失 / 登录 / 余额）保持红卡。
 - **F2「谁来修」归位**：新错误码 **`CS-AGENT-FIX`**（audience `['agent']`、`recoverableBy: 'ai'`）：TTS 预算预检 / 拆批超限 / 空文本 / 非法 fps / lines 空或超段数 / 首段锚解析失败 / 参考句柄误用 / 意图卡字段数超限，从 `CS-USER-ERR` 迁出；执行期失败与用户类错误保持原受众。
 - **验证**：typecheck / build / verify:loader 通过；`test:smoke` **4755 / 4755**（第 3 批 4749，+6）。新 `tests/web-native-render-version.test.mjs`（三连渲 / 伴随图 / 恢复链尾 / 误伤对照 / 接线守卫）、扩 `asset-capture` / `error-system` / `shot-versions` / `tts-narration-precheck`。
-- **⚑ 待真机验收**：① 同镜连渲 3 次托盘只剩最新版、封面/评审图一起折叠、废弃节点可回显与清理；② agent 自愈类拒收后画布不留红标、转录仍有 `Error:`；③ 用户类失败仍留可重试红卡；④ 恢复旧版只保留一份 active。F3 / Q4 设计稿已出（[`plans/自愈失败标记-F3-设计-20261205.md`](./plans/自愈失败标记-F3-设计-20261205.md) / [`plans/意图卡验收要素-Q4-设计-20261205.md`](./plans/意图卡验收要素-Q4-设计-20261205.md)），待过目；F4 / Q1 / Q2 / Q5 未开工。
+- **⚑ 待真机验收**：① 同镜连渲 3 次托盘只剩最新版、封面/评审图一起折叠、废弃节点可回显与清理；② agent 自愈类拒收后画布不留红标、转录仍有 `Error:`；③ 用户类失败仍留可重试红卡；④ 恢复旧版只保留一份 active。
+
+##### CV-502 · 第 4 批（续）F3a 自愈失败标记 + Q4 验收要素（2026-12-05，已落地·待真机验收）
+
+- **F3a 数据层**：新 `src/turn-failure-summary.ts`（`TurnToolEvent` / `summarizeTurnFailures` / `failureSummaryNote`）。`recoverableBy === 'ai'` 只在**同轮同名工具后续成功**后记 `healed`，否则 `agentPending`；`user` / `none` / `unknown` 分桶；取消忽略。
+- **F3a 接线与展示**：`asset-capture` 新可选 hooks `onToolFailure` / `onToolSuccess`；`client/index.ts` 在会话投影 `running` 翻转时轮初清空、轮末结算写入 store `turnFailures`（无失败写 `null`）；`MilestoneBar` 新可选 `failureSummary`（默认开关关闭 ⇒ 用户界面零变化）；`StudioFrame` 传当前项目 summary。
+- **Q4 契约与校验**：`StoryboardShot.acceptance?: readonly string[]` + `normalizeAcceptance`（只收 string / trim / 去空去重 / 6 条 / 每条 80 字）；§04 加两条 warning（未写总数、机制镜点名），**不阻断**存量项目。
+- **Q4 展示与口径**：`storyboard-render` 在 shot「画面」格追加 `<ul class="acceptance">`（转义 + 差异标记），覆盖层只读可见；`write_storyboard` 示例/说明与 `shot-format.md` / `web-native-authoring.md` 同步。设计稿 §3.3 的 `list_shots` 输出与 `web_render_shot` 回执条数**未实现**（前者是画布视频列表，后者留 Q5）。
+- **验证**：typecheck / build / verify:loader 通过；`test:smoke` **4765 / 4765**（T1/F1/F2 时 4755，+10）。新 `tests/turn-failure-summary.test.mjs`（8 例）+ 扩 `asset-capture` / `storyboard-contract` / `storyboard-render`。
+- **⚑ 待真机验收**：① `CS-AGENT-FIX` 被 agent 自行修好后，内部里程碑行说「已由 agent 自行处理，无需操作」；② 用户可修失败说「N 处需要你处理」且不被后续成功抹掉；③ 覆盖层逐镜可见 `acceptance` 且只读；④ 缺字段存量项目照常落地、只有 warning。F3b 并入 F4；F4 / Q1 / Q2 / Q5 未开工。

@@ -233,6 +233,17 @@ export interface AssetCaptureHooks {
    * 登录路径同样不该在画布上留「生成失败」的坑。
    */
   onAuthError?(projectId: string, runId: string): void
+  /**
+   * F3：任意画布媒体工具的失败信号（取消也上报，带 `cancelled` 标记由消费方
+   * 决定是否忽略）。**只做累积**，不改变占位节点的任何行为 —— 轮末
+   * `summarizeTurnFailures` 据此给出「这一轮要不要用户动手」。
+   */
+  onToolFailure?(projectId: string, failure: { toolName: string; code?: string | undefined; cancelled?: boolean | undefined }): void
+  /**
+   * F3：画布媒体工具**成功**结算信号（同一轮内同名工具的后续成功用于把
+   * `recoverableBy === 'ai'` 的失败标成「已处理」）。
+   */
+  onToolSuccess?(projectId: string, toolName: string): void
 }
 
 /** definition 自身维护的节点状态：记录发起调用的工具名与参考图 URL。 */
@@ -402,6 +413,12 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           //（TOOL_ABORTED）、本仓统一的生成取消码（CS-GEN-207，executor / 排队等待 /
           // dramaPost 的 abort 归一）。
           const rawCode = typeof info.code === 'string' ? info.code : undefined
+          // F3：先把失败信号交给轮末总结（取消也上报 —— 纯函数会按 cancelled 忽略）。
+          hooks.onToolFailure?.(projectId, {
+            toolName: state.toolName,
+            code: rawCode,
+            cancelled: rawCode !== undefined && CANCELLED_ERROR_CODES.has(rawCode),
+          })
           // P2 401 自愈链：登录态问题先于一切展示判定 —— 占位直接移除（静默续期
           // 后 agent 会原样重试，不该留红卡），自愈（续期或弹登录窗）交给 hook。
           // 与 CANCELLED 分支同款：无 onToolCancelled 的消费方退回普通错误展示。
@@ -451,6 +468,8 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 让客户端从单一真相源拿到最新节点（含血缘 sourceIds），不再依赖
           // 解析事件渲染文本里的 URL —— 那在后端异常 / 渲染差异时并不可靠。
           hooks.reloadCanvas(projectId)
+          // F3：成功结算信号（用于把同轮同名工具的可自愈失败标成「已处理」）。
+          hooks.onToolSuccess?.(projectId, state.toolName)
           // 2026-10-23：渲染类工具**成功**结算 ⇒ 放掉渲染轮询的在飞计数
           // （失败/取消已由 onToolError/onToolCancelled 覆盖，成功此前没有任何
           // 带 runId 的信号 —— 轮询会一直空转）。

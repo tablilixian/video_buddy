@@ -39,6 +39,8 @@ import { defaultLobbySpec, type LobbySpecDraft } from '../lobby-spec.js'
 import type { MediaKind } from '../media-extension.js'
 // CV-220：生成队列的对外投影类型（与 Host 侧 queue-view.ts 同一份定义）。
 import type { GenerationQueueState } from '../queue-view.js'
+// F3：轮末工具失败总结（纯函数模块，只取类型）。
+import type { TurnFailureSummary } from '../turn-failure-summary.js'
 
 /** Snapshot-history cap (reference: MAX_HISTORY = 20). */
 const MAX_HISTORY = 20
@@ -339,6 +341,11 @@ export interface ProjectStoreState {
    * 当前打开的项目显示）。null = 无绑定项目 / 未观测。
    */
   sessionActivity: { projectId: string; running: boolean; since: number } | null
+  /**
+   * F3：每个项目**上一轮**的工具失败总结（内存态，轮初清空）。
+   * 只有里程碑内部行读取；用户可见结论留给 F4 动作条共用。
+   */
+  turnFailures: Readonly<Record<string, TurnFailureSummary>>
   /** Undo/redo snapshot history (global, entries carry their project). */
   history: HistoryEntry[]
   historyIndex: number
@@ -410,6 +417,11 @@ export type ProjectStoreActions = {
   setGenerationQueue: (draft: ProjectStoreState, state: GenerationQueueState | null) => void
   /** CV-467：写入会话运行活动（左栏徽标的 running 信号源；projectId=null 即清空）。 */
   setSessionActivity: (draft: ProjectStoreState, projectId: string | null, running: boolean) => void
+  /**
+   * F3：写入某项目上一轮的工具失败总结。传 `null` = 清掉该项目记录
+   * （轮初清空 / 本轮无失败时都不留旧结论）。
+   */
+  setTurnFailures: (draft: ProjectStoreState, projectId: string, summary: TurnFailureSummary | null) => void
   /** 捕获一条 agent 资产 → 自动布局 + 血缘链接后写入节点列表。 */
   addAsset: (draft: ProjectStoreState, projectId: string, asset: StudioCaptureAsset) => void
   /** 选中节点（ctrl/cmd 追加多选；null 清空）。 */
@@ -667,6 +679,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
       autoTest: null,
       generationQueue: null,
       sessionActivity: null,
+      turnFailures: {},
       history: [],
       historyIndex: -1,
       clipboard: [],
@@ -723,6 +736,8 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         draft.pendingRemovedIds = {}
         // CV-467：旧根 projectId 的会话活动一并作废（同projectId 索引态同纪律）。
         draft.sessionActivity = null
+        // F3：轮末失败总结按 projectId 索引，换库同样作废。
+        draft.turnFailures = {}
         // 全局编辑态：撤销栈条目自带 projectId，跨库保留只会串味。
         draft.effectTest = null
         draft.autoTest = null
@@ -815,6 +830,16 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         }
         if (prev !== null && prev.projectId === projectId && prev.running === running) return
         draft.sessionActivity = { projectId, running, since: Date.now() }
+      },
+      setTurnFailures: (draft, projectId, summary) => {
+        if (summary === null) {
+          if (!(projectId in draft.turnFailures)) return
+          const next = { ...draft.turnFailures }
+          delete next[projectId]
+          draft.turnFailures = next
+          return
+        }
+        draft.turnFailures = { ...draft.turnFailures, [projectId]: summary }
       },
       patchEffectTest: (draft, patch) => {
         draft.effectTest = { ...(draft.effectTest ?? {

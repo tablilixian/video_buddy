@@ -402,6 +402,36 @@ test('F1：CS-AGENT-FIX / 终态码撤占位；CS-USER-ERR（用户可修）仍�
   assert.deepEqual(errors.map((entry) => entry.message), ['参考音频文件不存在，请重新上传'], '用户能修的仍留红卡')
 })
 
+test('F3：失败与成功都上报轮末总结信号（取消带 cancelled 标记）', () => {
+  const failures = []
+  const successes = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolFailure: (projectId, failure) => failures.push({ projectId, ...failure }),
+    onToolSuccess: (projectId, toolName) => successes.push({ projectId, toolName }),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c30')))
+  // 成功结算。
+  def.update({ state }, matchOf(toolResultEvent('c30', [{ type: 'text', text: '已生成' }], 'append')))
+  // 失败结算（AI 可修）。
+  def.update(
+    { state },
+    matchOf(toolResultEvent('c30', [{ type: 'text', text: 'Error: 参数超限' }], 'append', { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' })),
+  )
+  // 取消结算。
+  def.update(
+    { state },
+    matchOf(toolResultEvent('c30', [{ type: 'text', text: 'Error: 已取消' }], 'append', { name: 'CanvasStudioError', code: 'CS-GEN-207' })),
+  )
+
+  assert.deepEqual(successes, [{ projectId: 'p1', toolName: 'image_generate' }])
+  assert.deepEqual(failures, [
+    { projectId: 'p1', toolName: 'image_generate', code: 'CS-AGENT-FIX', cancelled: false },
+    { projectId: 'p1', toolName: 'image_generate', code: 'CS-GEN-207', cancelled: true },
+  ])
+})
+
 test('C-15/A-12：未提供 onToolCancelled 的消费方保持旧行为（预检失败标红）', () => {
   const errors = []
   const def = createAssetCaptureDefinition({

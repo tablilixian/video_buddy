@@ -32,6 +32,9 @@ export const STORYBOARD_MAX_SHOTS = 15
 /** 落地偏差容忍度：Σ shot 时长与 `meta.targetDuration` 相对偏差超过此值即告警（契约 §7.1）。 */
 export const STORYBOARD_DURATION_TOLERANCE = 0.1
 
+/** Q4：机制镜关键词（最小集）—— 缺验收要素时点名，避免「看不懂也算过」。 */
+const MECHANISM_VISUAL_HINTS = ['齿轮', '日晷', '滴漏', '水位', '电路', '摆', '轨道'] as const
+
 // ────────────────────────────── sections 各节 ──────────────────────────────
 
 /** §01 事实核验状态；`pending` 的条目在 seed 时被显式丢弃（契约 §7.4）。 */
@@ -84,6 +87,13 @@ export interface StoryboardShot {
    */
   readonly refImage?: StoryboardAssetRef
   readonly backup: boolean
+  /**
+   * Q4：本镜**验收要素** —— 出片前写、出片后逐项对照（观众必须看见什么 / 几何是否成立）。
+   *
+   * 1–6 条、每条 ≤80 字；缺省 = 没写（不阻断存量项目）。归一化只收非空字符串、
+   * 去重后截断，避免脏数据把故事板撑坏。意图卡 12 字段上限不为它让路。
+   */
+  readonly acceptance?: readonly string[]
 }
 
 /** §04 一个分镜（叙事单元，含 ≥1 shot）。 */
@@ -612,11 +622,23 @@ function normalizeAssetRef(value: unknown): StoryboardAssetRef | undefined {
   return { kind: oneOf(ref.kind, ['canvasNode', 'file'] as const, 'canvasNode'), id }
 }
 
+/** Q4：验收要素归一化 —— 只收 string、trim、去空去重、截 6 条 / 每条 80 字。 */
+function normalizeAcceptance(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const cleaned = [...new Set(value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item !== ''))]
+  if (cleaned.length === 0) return undefined
+  return cleaned.slice(0, 6).map((item) => item.slice(0, 80))
+}
+
 function normalizeShot(value: unknown): StoryboardShot {
   const record = isRecord(value) ? value : {}
   const narrationRef = str(record.narrationRef)
   const promptEn = str(record.promptEn)
   const refImage = normalizeAssetRef(record.refImage)
+  const acceptance = normalizeAcceptance(record.acceptance)
   return {
     id: str(record.id),
     duration: num(record.duration),
@@ -630,6 +652,7 @@ function normalizeShot(value: unknown): StoryboardShot {
     ...(record.facesVisible === false ? { facesVisible: false } : {}),
     ...(refImage === undefined ? {} : { refImage }),
     backup: record.backup === true,
+    ...(acceptance === undefined ? {} : { acceptance }),
   }
 }
 
@@ -903,6 +926,8 @@ export function validateForSeed(
   let shotCount = 0
   let totalDuration = 0
   let missingPrompt = 0
+  let missingAcceptance = 0
+  const mechanismMissing: string[] = []
   for (const scene of scenes) {
     if (scene.id.trim() === '') blockers.push('存在未编号的分镜（scene.id 为空）')
     if (scene.shots.length === 0) blockers.push(`分镜 ${scene.id || '(未命名)'} 至少要 1 个 shot`)
@@ -914,12 +939,23 @@ export function validateForSeed(
       if (!(shot.duration > 0)) blockers.push(`shot ${label} 的时长必须大于 0`)
       if (shot.visual.trim() === '') blockers.push(`shot ${label} 缺少画面描述（visual）`)
       if (shot.promptEn === undefined || shot.promptEn.trim() === '') missingPrompt += 1
+      // Q4：缺验收要素只 warning（存量项目不能被挡），机制镜额外点名。
+      if (shot.acceptance === undefined) {
+        missingAcceptance += 1
+        if (MECHANISM_VISUAL_HINTS.some((hint) => shot.visual.includes(hint))) mechanismMissing.push(label)
+      }
     }
   }
   if (shotCount > STORYBOARD_MAX_SHOTS) {
     warnings.push(`shot 数 ${shotCount} 超过建议上限 ${STORYBOARD_MAX_SHOTS}`)
   }
   if (missingPrompt > 0) warnings.push(`${missingPrompt} 个 shot 缺英文 prompt（promptEn）`)
+  if (missingAcceptance > 0) {
+    warnings.push(`${missingAcceptance} 个 shot 未写验收要素（建议每镜 3–5 条：观众必须看见什么 / 几何是否成立）`)
+  }
+  if (mechanismMissing.length > 0) {
+    warnings.push(`机制镜 ${mechanismMissing.join('、')} 缺验收要素（Q4）：渲后无法逐项对照`)
+  }
 
   // ── §03 旁白引用 ──
   const narrationIds = new Set(sections['03_narration'].lines.map((line) => line.id))

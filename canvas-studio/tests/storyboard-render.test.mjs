@@ -91,6 +91,34 @@ test('XSS：来源 URL 走属性转义，引号不能逃逸', () => {
   assert.ok(html.includes('&quot;'), '必须出现转义后的引号')
 })
 
+test('Q4：验收要素逐条渲染（只读、转义）；缺省不占位', () => {
+  const html = renderStoryboard(docWith(sectionsWith({
+    '04_storyboard': {
+      scenes: [{
+        id: 'S1', title: '开场',
+        shots: [{
+          id: 'S1-Sh1', duration: 1, frames: 24, camera: 'Static', visual: '日晷', audio: '风声', backup: false,
+          acceptance: ['太阳在画面内', '<b>影长</b>随高度角变化'],
+        }],
+      }],
+    },
+  })))
+  assert.ok(html.includes('class="acceptance"'), '有验收要素时逐条列出')
+  assert.ok(html.includes('太阳在画面内'))
+  assert.ok(html.includes('&lt;b&gt;影长&lt;/b&gt;'), '验收要素必须转义')
+  assert.ok(!html.includes('<b>影长</b>'), '未转义的标签不得进 DOM')
+
+  const bare = renderStoryboard(docWith(sectionsWith({
+    '04_storyboard': {
+      scenes: [{
+        id: 'S1', title: '开场',
+        shots: [{ id: 'S1-Sh1', duration: 1, frames: 24, camera: 'Static', visual: 'v', audio: 'a', backup: false }],
+      }],
+    },
+  })))
+  assert.ok(!bare.includes('class="acceptance"'), '缺省不渲染空列表')
+})
+
 test('v1 与活副本同构：同一份数据、同一模板，标签形状完全一致', () => {
   const sections = sectionsWith({
     '03_narration': { lines: [{ id: 'V1', text: '旁白', duration: 2.5, shotRef: 'S1-Sh1' }] },

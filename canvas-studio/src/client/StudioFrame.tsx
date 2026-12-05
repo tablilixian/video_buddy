@@ -579,6 +579,8 @@ export function StudioFrame(props: StudioFrameProps) {
   const view = viewEntry.view
   // P7：当前项目的工作流（模式 + 审批门禁状态），驱动工作流条与审批按钮。
   const workflow = useStudio(store => store.selectedProjectId === null ? undefined : store.workflows[store.selectedProjectId])
+  // F3：上一轮工具失败总结（只喂里程碑内部行；默认开关下不渲染任何东西）。
+  const failureSummary = useStudio(store => store.selectedProjectId === null ? undefined : store.turnFailures[store.selectedProjectId])
   /**
    * CV-305：「已落地但没落完」—— `landed` 已写（落地一开始就不该换料，版本操作照冻结），
    * 但 workflow 还没进 `executing` ⇒ 画布上要么没有 seed 节点、要么只是状态缺一步。
@@ -2772,7 +2774,7 @@ export function StudioFrame(props: StudioFrameProps) {
           {/* P1-1：里程碑状态行。挂在工作条里而不是独立浮层 —— 让「已产出 N 个节点」
               和「距 M1 剩多少」并排，同一件事的产出维度与时间维度。组件内部自判 debug
               开关，关闭时返回 null，这里不写条件。 */}
-          <MilestoneBar workflow={workflow} />
+          <MilestoneBar workflow={workflow} failureSummary={failureSummary} />
           {workflow?.state === 'keyframe_review' && (
             <div className="csWorkflowApproval">
               {clapIcon}

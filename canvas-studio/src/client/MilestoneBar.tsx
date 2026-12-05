@@ -19,6 +19,8 @@
  */
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react'
 import { milestoneState, type MilestoneState } from '../milestone-clock.js'
+// F3：上一轮工具失败的归因回执（只在本内部件展示；用户可见结论并入 F4）。
+import { failureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
 
 /** 独立开关；`canvas-studio.dev` 也认，省得自测时开两个键。 */
 const ENABLE_KEY = 'canvas-studio.milestone'
@@ -53,9 +55,11 @@ const STYLE: CSSProperties = {
 export interface MilestoneBarProps {
   /** `workflow` 只要这两个时间戳；不引整个契约类型，保持本组件与 store 解耦。 */
   workflow?: { landedAt?: number | undefined; firstDraftAt?: number | undefined } | undefined
+  /** F3：上一轮工具失败总结；无失败 / 未结算时为 undefined（不渲染）。 */
+  failureSummary?: TurnFailureSummary | undefined
 }
 
-export function MilestoneBar({ workflow }: MilestoneBarProps): ReactElement | null {
+export function MilestoneBar({ workflow, failureSummary }: MilestoneBarProps): ReactElement | null {
   const [on] = useState(switchOn)
   const [now, setNow] = useState(() => Date.now())
 
@@ -73,11 +77,14 @@ export function MilestoneBar({ workflow }: MilestoneBarProps): ReactElement | nu
     landedAt: workflow?.landedAt,
     firstDraftAt: workflow?.firstDraftAt,
   })
-  if (!state.visible) return null
+  // F3：上一轮失败归因单独一行；时钟未起算（还没落故事板）时也照常展示。
+  const note = failureSummary === undefined ? '' : failureSummaryNote(failureSummary)
+  if (!state.visible && note.length === 0) return null
 
   const suffix = state.phase === 'overdue'
     ? ' · 停美化，先出片'
     : state.hasDraft ? '' : ' · 尚无成片'
+  const clock = state.visible ? `${state.headline} · ${state.detail}${suffix}` : ''
 
   return (
     <span
@@ -85,7 +92,7 @@ export function MilestoneBar({ workflow }: MilestoneBarProps): ReactElement | nu
       title={'里程碑时钟（内部验收件）· 起算 = 故事板落画布 landedAt，M1 硬线 20min\n'
         + '关闭：localStorage.removeItem(\'canvas-studio.milestone\') 后刷新'}
     >
-      {state.headline} · {state.detail}{suffix}
+      {[clock, note].filter((part) => part.length > 0).join(' · ')}
     </span>
   )
 }

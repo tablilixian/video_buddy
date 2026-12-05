@@ -124,6 +124,27 @@ test('validateForSeed：最小合法文档 → 无 blocker', () => {
   assert.deepEqual([...result.blockers], [])
 })
 
+// Q4：验收要素是可选字段 —— 归一化要抗脏数据，缺省只能 warning，不能挡落地。
+test('Q4 acceptance：归一化去空去重截断；缺省 warning 不阻断；机制镜点名', () => {
+  const doc = JSON.parse(JSON.stringify(validDoc()))
+  doc.sections['04_storyboard'].scenes[0].shots[0].acceptance = [
+    '  太阳在画面内  ', '太阳在画面内', '', '杆与地面接触', 42,
+    '影子方向随高度角变化', '第4条', '第5条', '第6条', '第7条',
+  ]
+  const shot = normalizeStoryboard(doc).sections['04_storyboard'].scenes[0].shots[0]
+  assert.deepEqual(shot.acceptance, ['太阳在画面内', '杆与地面接触', '影子方向随高度角变化', '第4条', '第5条', '第6条'])
+
+  const missing = validateForSeed(validDoc())
+  assert.deepEqual([...missing.blockers], [], '缺 acceptance 不许阻断')
+  assert.ok(missing.warnings.some((w) => /未写验收要素/u.test(w)))
+
+  const mechanism = JSON.parse(JSON.stringify(validDoc()))
+  mechanism.sections['04_storyboard'].scenes[0].shots[0].visual = '日晷与杆影，太阳划过天空'
+  const result = validateForSeed(mechanism)
+  assert.deepEqual([...result.blockers], [])
+  assert.ok(result.warnings.some((w) => /机制镜 S1-Sh1/u.test(w)), '机制镜缺失要点名')
+})
+
 test('validateForSeed：空文档把该拦的都说清楚（且逐条可定位）', () => {
   const empty = createStoryboard({
     projectId: 'p1',

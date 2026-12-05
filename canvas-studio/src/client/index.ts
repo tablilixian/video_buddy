@@ -37,6 +37,8 @@ import { createBriefCaptureDefinition } from './brief-capture.js'
 import { cancelStudioRenderJob, fetchPendingStudioRenderJob, fetchStudioRenderJobViews, registerStoryboardUserRefs, reportStudioRenderProgress, type PendingStudioRenderJob } from './api.js'
 // 2026-10-23：渲染轮询的拍内决策表（纯函数，tests/render-poll-gate.test.mjs 钉住）。
 import { decideRenderPollStep } from '../render-poll-gate.js'
+// F3：轮末工具失败归因（纯函数；客户端只负责收集事件与展示）。
+import { summarizeTurnFailures, type TurnToolEvent } from '../turn-failure-summary.js'
 import { clearRenderProgress, setRenderProgress } from './render-progress.js'
 // REQ-041：渲染结算后刷新分镜卡的段清单（段产物属于渲染态，不进项目文档）。
 import { notifySegmentMediaRefresh } from '../segment-media-signal.js'
@@ -1348,6 +1350,19 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   // **静默**刷一次项目列表：turn/end 刚落盘的 lastRun（done/failed/stopped）随
   // GET /projects 回来，just-done / failed 徽标立刻亮起 —— 事件驱动，不轮询。
   let lastActivityRunning = false
+  /**
+   * F3：本轮画布媒体工具的失败/成功事件（轮初清空、轮末结算）。
+   * 记录归属项目 —— 轮末按它写 `turnFailures`，避免结算时选中态已漂移。
+   */
+  let turnToolEvents: TurnToolEvent[] = []
+  let turnEventsProjectId: string | null = null
+  const recordTurnToolEvent = (projectId: string, event: TurnToolEvent): void => {
+    if (turnEventsProjectId !== projectId) {
+      turnEventsProjectId = projectId
+      turnToolEvents = []
+    }
+    turnToolEvents.push(event)
+  }
   const syncSessionActivity = (): void => {
     const projectId = resolveActiveProjectId()
     const sessions = sessionSvc.list.getSnapshot()
@@ -1355,7 +1370,23 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     const current = projectId === null ? undefined : currentSessionOf(sessions)
     const running = current?.running === true
     storeInstance.actions.setSessionActivity(projectId, running)
-    if (lastActivityRunning && !running) void refreshProjects({ quiet: true })
+    // F3：轮初清空累计（客户端拿不到 turn/end，`running true→false` 就是轮末）。
+    if (running && !lastActivityRunning) {
+      turnToolEvents = []
+      turnEventsProjectId = projectId
+    }
+    if (lastActivityRunning && !running) {
+      const summaryProjectId = turnEventsProjectId ?? projectId
+      if (summaryProjectId !== null) {
+        const summary = summarizeTurnFailures(turnToolEvents)
+        const failed = summary.healed + summary.agentPending + summary.needsUser + summary.terminal + summary.unknown
+        // 无失败 = 清掉上一轮结论，避免旧提示挂在新一轮上。
+        storeInstance.actions.setTurnFailures(summaryProjectId, failed > 0 ? summary : null)
+      }
+      turnToolEvents = []
+      turnEventsProjectId = null
+      void refreshProjects({ quiet: true })
+    }
     lastActivityRunning = running
   }
 
@@ -2249,6 +2280,13 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       getSelectedProjectId: () => resolveActiveProjectId(),
       // P2：CS-AUTH-001 的占位移除在 definition 内完成，这里只负责续期/弹窗。
       onAuthError: () => { handleAuthError() },
+      // F3：本轮失败/成功事件累计，轮末统一结算成 turnFailures（见 syncSessionActivity）。
+      onToolFailure: (projectId, failure) => {
+        recordTurnToolEvent(projectId, { type: 'failure', ...failure })
+      },
+      onToolSuccess: (projectId, toolName) => {
+        recordTurnToolEvent(projectId, { type: 'success', toolName })
+      },
       // P7：工作流工具（submit_storyboard_for_approval / ask_user_choice）结算后
       // 刷新工作流状态与画布 —— 审批条与分镜表节点即时出现。
       onToolFinished: (projectId, toolName) => {

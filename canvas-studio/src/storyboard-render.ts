@@ -356,11 +356,15 @@ function renderShot(
   const vo = shot.narrationRef === undefined || shot.narrationRef === ''
     ? '<span class="dash">—</span>'
     : `<span class="vo mono-key">${marked(ctx, at('旁白引用'), escapeHtml(shot.narrationRef))}</span>`
+  // Q4：验收要素逐条列出（只读）。缺省不占位；「未写」的提示由校验 warning 负责。
+  const acceptance = shot.acceptance === undefined || shot.acceptance.length === 0
+    ? ''
+    : `<ul class="acceptance">${shot.acceptance.map((item) => `<li>${marked(ctx, at('验收要素'), escapeHtml(item))}</li>`).join('')}</ul>`
   return `<tr${shot.backup ? ' class="backup"' : ''}>
       <th scope="row" class="c-id"><span class="shot-id">${marked(ctx, `04 分镜.${sceneId}.${shot.id}`, orDash(shot.id))}</span>${shot.backup ? ' <span class="tag-backup">备份拍</span>' : ''}</th>
       <td class="c-tc" data-lab="起">${timecode(start)}</td>
       <td class="c-dur" data-lab="时长"><b>${num(shot.duration)}s</b><small>${Number.isFinite(shot.frames) ? `${String(shot.frames)}f` : '—'} · 镜 ${String(mirror)}</small></td>
-      <td class="c-visual" data-lab="画面">${marked(ctx, at('画面'), orDash(shot.visual))}${prompt}</td>
+      <td class="c-visual" data-lab="画面">${marked(ctx, at('画面'), orDash(shot.visual))}${prompt}${acceptance}</td>
       <td class="c-cam" data-lab="运镜">${marked(ctx, at('运镜'), `<span class="cam">${orDash(shot.camera)}</span>`)}</td>
       <td class="c-vo" data-lab="旁白">${vo}</td>
       <td class="c-sound" data-lab="声音">${marked(ctx, at('声音'), orDash(shot.audio))}</td>
@@ -799,6 +803,9 @@ border-radius:8px;background:var(--code-bg);font-size:12px;color:var(--tx2);line
 .vo{color:var(--amber)}
 details.prompt{margin-top:8px}
 details.prompt summary{cursor:pointer;color:var(--tx3);font-size:11.5px}
+ul.acceptance{margin:9px 0 0;padding-left:16px;font-size:11.5px;color:var(--tx2);line-height:1.55}
+ul.acceptance li{margin:2px 0}
+ul.acceptance li::marker{color:var(--tx3)}
 details.prompt pre{margin-top:6px;background:var(--code-bg);border:1px solid var(--line);border-radius:8px;
 padding:9px 12px;font-size:11.5px;color:var(--code-tx);white-space:pre-wrap;overflow-wrap:anywhere}
 .roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(286px,1fr));gap:12px}

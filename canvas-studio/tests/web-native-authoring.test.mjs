@@ -86,8 +86,21 @@ test('N6 机制镜写镜前检查：三件套必须在 skill 分册里，且点�
   assert.match(section, /机位/u, '必须要求写机位并逐项核对可见性')
   assert.match(section, /看不见就换机位/u, '必须给出「机位导致不可见」的处理动作')
   assert.match(section, /acceptable|good enough/u, '必须点名禁止用「还行」放行')
-  assert.match(body, /交稿自检（11 条/u, '§8 自检条数要同步')
+  assert.match(body, /交稿自检（13 条/u, '§8 自检条数要同步')
   assert.match(body, /机制镜\*\*（§3\.5）/u, '§8 必须有机制镜那一条')
+})
+
+// ── CV-502 · Q1 / Q2 / Q5：内容项、重复渲边界、首稿逐镜自评 ──
+test('Q1/Q2/Q5：内容自检、重复渲边界与首稿自评都写进了 skill 分册', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const selfCheck = body.slice(body.indexOf('## 8 交稿自检'))
+  assert.match(selfCheck, /内容项（Q1/u, 'Q1：自检表必须有内容项分组')
+  assert.match(selfCheck, /acceptance/u, 'Q1：内容项要对照故事板 acceptance')
+  assert.match(selfCheck, /内容三问/u, 'Q1：非机制镜也要过内容三问')
+  assert.match(body, /边界（Q2）/u, 'Q2：重复渲约束要写清边界')
+  assert.match(body, /不算违规/u, 'Q2：清单不齐的重渲不算违规')
+  assert.match(body, /### 7\.7 首稿齐后先逐镜自评/u, 'Q5：首稿齐后先自评再交付')
+  assert.match(body, /❌/u, 'Q5：自评要允许标记缺项并重写')
 })
 
 test('T-24 分册骨架必须真过闸（抽出来配真 tokens.css 跑全规则预检）', async () => {

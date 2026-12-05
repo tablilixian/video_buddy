@@ -40,6 +40,8 @@ export interface TurnFailureSummary {
   readonly terminal: number
   /** 无码 / 非本系统码：不归类。 */
   readonly unknown: number
+  /** 需要用户处理的具体错误码（去重、出现序；F4 动作条据此选动作）。 */
+  readonly userCodes: readonly string[]
   /** 最多 3 条「工具名 · code」，供内部验收定位。 */
   readonly hints: readonly string[]
 }
@@ -85,6 +87,7 @@ export function summarizeTurnFailures(events: readonly TurnToolEvent[]): TurnFai
   let needsUser = 0
   let terminal = 0
   let unknown = 0
+  const userCodes: string[] = []
   const hints: string[] = []
   for (const failure of pending) {
     if (failure.kind === 'agent') {
@@ -92,6 +95,7 @@ export function summarizeTurnFailures(events: readonly TurnToolEvent[]): TurnFai
       else agentPending += 1
     } else if (failure.kind === 'user') {
       needsUser += 1
+      if (failure.code !== undefined && !userCodes.includes(failure.code)) userCodes.push(failure.code)
     } else if (failure.kind === 'terminal') {
       terminal += 1
     } else {
@@ -101,7 +105,7 @@ export function summarizeTurnFailures(events: readonly TurnToolEvent[]): TurnFai
       hints.push(`${failure.toolName}${failure.code === undefined ? '' : ` · ${failure.code}`}`)
     }
   }
-  return { healed, agentPending, needsUser, terminal, unknown, hints }
+  return { healed, agentPending, needsUser, terminal, unknown, userCodes, hints }
 }
 
 /** 回执一句话；没有失败时返回空串（调用方不渲染）。 */

@@ -3081,3 +3081,12 @@
 - **Q4 展示与口径**：`storyboard-render` 在 shot「画面」格追加 `<ul class="acceptance">`（转义 + 差异标记），覆盖层只读可见；`write_storyboard` 示例/说明与 `shot-format.md` / `web-native-authoring.md` 同步。设计稿 §3.3 的 `list_shots` 输出与 `web_render_shot` 回执条数**未实现**（前者是画布视频列表，后者留 Q5）。
 - **验证**：typecheck / build / verify:loader 通过；`test:smoke` **4765 / 4765**（T1/F1/F2 时 4755，+10）。新 `tests/turn-failure-summary.test.mjs`（8 例）+ 扩 `asset-capture` / `storyboard-contract` / `storyboard-render`。
 - **⚑ 待真机验收**：① `CS-AGENT-FIX` 被 agent 自行修好后，内部里程碑行说「已由 agent 自行处理，无需操作」；② 用户可修失败说「N 处需要你处理」且不被后续成功抹掉；③ 覆盖层逐镜可见 `acceptance` 且只读；④ 缺字段存量项目照常落地、只有 warning。F3b 并入 F4；F4 / Q1 / Q2 / Q5 未开工。
+
+##### CV-502 · 第 4 批（收尾）F4 + Q1 / Q2 / Q5（2026-12-05，已落地·待真机验收）
+
+- **F3b / F4 动作条**：`TurnFailureSummary` 加 `userCodes`；新 `src/turn-notice.ts` 把用户可修码映射成动作（`CS-AUTH-001` → 重新登录、`CS-BILL-001` → 订阅与积分、素材类码 → 素材库，最多两个），无入口时只给「在画布红卡重试 / 补齐素材」指引。新 `TurnNoticeBar` 挂在画布工作条下方：warn 态 = 有需要用户处理的事，中性态 = 本轮失败已由 agent 处理，`×` 收起；无专门按钮时不伪造重试入口。
+- **Q1 自检内容项**：`web-native-authoring.md` §8 自检 11 → 13 条，新增「内容项（Q1）」：对照故事板 `acceptance` 逐项给证据、非机制镜也要过内容三问，禁止 `acceptable` / `good enough` 放行。
+- **Q2 重复渲边界**：§7「每一档只渲一次」补边界 —— 约束同内容重复渲；发现要素缺失 / 几何不成立 / 机位看不见时改页面再渲**不算违规**，首稿允许并期待一轮「清单不齐就重写」。
+- **Q5 首稿自评**：新增 §7.7 —— 首稿齐后逐镜对照清单写「✅ 证据 / ❌ 缺什么」，有 ❌ 直接重写，全 ✅ 才进交稿自检并交付；交付回复用一行说明自评镜数与重写镜数。
+- **验证**：typecheck / build / verify:loader 通过；`test:smoke` **4770 / 4770**（F3a/Q4 时 4765，+5）。新 `tests/turn-notice.test.mjs`、扩 `turn-failure-summary` / `web-native-authoring`。
+- **⚑ 待真机验收**：① 401 出现「重新登录」并可弹登录窗；② 余额不足出现「查看积分 / 订阅」；③ 素材缺失出现「打开素材库」；④ 全自愈时只有灰字、无按钮；⑤ 首稿不齐时 agent 自行重写而非交付。至此第 4 批开工项全部落地，剩第 1–4 批真机验收。

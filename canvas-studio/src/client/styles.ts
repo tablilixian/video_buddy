@@ -5715,6 +5715,53 @@ button.csNodeHeadAlert:hover {
 .csPendingLandingButton:hover {
   border-color: var(--dsw-alias-label-primary);
 }
+/* F4：轮末用户动作条。中性态 = 本轮失败已由 agent 处理；warn 态 = 有需要用户动手的事。 */
+.csTurnNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-fill-l1, rgba(127, 127, 127, 0.08));
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csTurnNotice-warn {
+  border-color: var(--cs-gold, #e8b45a);
+  color: var(--dsw-alias-label-primary);
+}
+.csTurnNoticeText {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.csTurnNoticeAction {
+  padding: 3px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  font-size: 12px;
+}
+.csTurnNoticeAction:hover {
+  border-color: var(--dsw-alias-label-primary);
+}
+.csTurnNoticeDismiss {
+  margin-left: auto;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.csTurnNoticeDismiss:hover {
+  color: var(--dsw-alias-label-primary);
+}
 .csReferenceList {
   display: flex;
   flex-direction: column;

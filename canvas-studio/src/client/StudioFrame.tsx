@@ -24,6 +24,8 @@ import { getRenderPreviewSnapshot, subscribeRenderPreview } from './render-previ
 import { RenderProgressBadge } from './RenderProgressBadge.js'
 // P1-1（骨架优先出片）：里程碑状态行 —— **内部验收件**，默认不渲染（开关见组件头注释）。
 import { MilestoneBar } from './MilestoneBar.js'
+// F4：轮末用户动作条（有需要用户处理的事才显示；动作来自 turn-notice 纯函数）。
+import { TurnNoticeBar } from './TurnNoticeBar.js'
 // 2026-08-31：画布顶部工具栏按组做入口可见性控制（功能全部保留）——哪些组显示由
 // CanvasToolbar 内部的 TOOLBAR_VISIBILITY 常量决定，见 canvas/CanvasToolbar.tsx。
 import { CanvasToolbar } from './canvas/CanvasToolbar.js'
@@ -2795,6 +2797,22 @@ export function StudioFrame(props: StudioFrameProps) {
             </div>
           )}
         </div>
+        {/* F4：轮末用户动作条 —— 用户需要知道「这一轮要不要我动手」。
+            有失败才出现（无失败时 store 里是 null），下一轮开始或点 × 清掉。 */}
+        {mode === 'work' && projectId !== null && failureSummary !== undefined && (
+          <TurnNoticeBar
+            summary={failureSummary}
+            onAction={(kind) => {
+              if (kind === 'login') setLoginOpen(true)
+              else if (kind === 'billing') openBilling()
+              else {
+                setLibOpen(true)
+                void refreshLibrary()
+              }
+            }}
+            onDismiss={() => { actions.setTurnFailures(projectId, null) }}
+          />
+        )}
         {/* CV-066：已装载技能 chip 行（仅 work 态且有装载时显示；空态不占位）。 */}
         {mode === 'work' && projectId !== null && activeSkills.length > 0 && (
           <ActiveSkillChips

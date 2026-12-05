@@ -9,7 +9,7 @@ test('取消类失败被忽略（不是故障）', () => {
     { type: 'failure', toolName: 'image_generate', code: 'CS-GEN-207', cancelled: true },
     { type: 'failure', toolName: 'image_generate', code: 'TOOL_ABORTED', cancelled: true },
   ])
-  assert.deepEqual(summary, { healed: 0, agentPending: 0, needsUser: 0, terminal: 0, unknown: 0, hints: [] })
+  assert.deepEqual(summary, { healed: 0, agentPending: 0, needsUser: 0, terminal: 0, unknown: 0, userCodes: [], hints: [] })
 })
 
 test('AI 可修失败只有在同轮同名工具后续成功后才算已处理', () => {
@@ -54,6 +54,7 @@ test('需要用户处理与终态错误分别归类，且不被后续成功自�
   assert.equal(summary.needsUser, 2)
   assert.equal(summary.terminal, 1)
   assert.equal(summary.healed, 0)
+  assert.deepEqual(summary.userCodes, ['CS-STORY-001'], '用户可修码去重并按出现序保留')
 })
 
 test('无码 / 非本系统码归 unknown，不声称已自愈', () => {

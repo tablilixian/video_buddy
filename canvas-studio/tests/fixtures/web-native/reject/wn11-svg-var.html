@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-11 SVG 表现属性里写 var()</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <!-- 真机复现：var() 在 fill / font-family 这类表现属性里不生效，属性会落回默认值。 -->
+  <svg width="800" height="600" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="300" cy="300" r="120" fill="var(--ds-amber)"></circle>
+    <g font-family="var(--wn-font-display)">
+      <text x="80" y="80">日晷</text>
+    </g>
+  </svg>
+</body>
+</html>

@@ -529,6 +529,9 @@ const REJECT_CASES = [
   ['WN-07', 'wn07-empty-bind.html'],
   ['WN-09', 'wn09-audio.html'],
   ['WN-10', 'wn10-timeline.html'],
+  ['WN-11', 'wn11-svg-var.html'],
+  ['WN-12', 'wn12-div-in-svg.html'],
+  ['WN-13', 'wn13-dasharray.html'],
 ]
 
 test('T-08 覆盖闸：所有静态规则都有仓库内应拒样本，且真的判红', async () => {
@@ -559,6 +562,53 @@ test('T-08 覆盖闸：WN-08 是 runtime 规则，必须带 runtimeNote（skippe
   assert.deepEqual(runtime, ['WN-08'], '目前只有 seek 幂等是运行时规则；多出来的必须有人给 runtimeNote')
   const wn08 = PREFLIGHT_RULES.find((rule) => rule.id === 'WN-08')
   assert.ok((wn08?.runtimeNote ?? '').length > 10, 'WN-08 缺 runtimeNote：回执里 skipped 会被读成通过')
+})
+
+// ── CV-502 · J6：三条质量 warning（真机 ca6489da 的缺陷全在旧预检射程外）──
+test('WN-11 告警：SVG 表现属性里的 var() 必须命中（style 里的 var() 是合法写法）', async () => {
+  const r = await runOnly(reject('wn11-svg-var.html'), ['WN-11'])
+  const entry = resultOf(r, 'WN-11')
+  assert.equal(entry.ok, false, '表现属性里的 var() 必须报出来')
+  assert.equal(entry.severity, 'warning', 'J6 第一条：只告警，不挡渲染')
+  assert.equal(r.ok, true, 'warning 不该改变 preflight.ok')
+  assert.match(entry.detail, /fill/u)
+  assert.match(entry.detail, /style=/u, '要给出可照做的改法')
+
+  const { findDivInSvg, findDashLengthIssues } = await import('../lib/web-native/rules/authoring.js')
+  assert.deepEqual(findDivInSvg('<svg><foreignObject><div>x</div></foreignObject></svg>'), [], 'foreignObject 里的 div 合法')
+  assert.deepEqual(findDashLengthIssues([]), [])
+})
+
+test('WN-12 告警：svg 内游离的 div 命中；foreignObject 内的 div 不误报', async () => {
+  const r = await runOnly(reject('wn12-div-in-svg.html'), ['WN-12'])
+  const entry = resultOf(r, 'WN-12')
+  assert.equal(entry.ok, false)
+  assert.equal(entry.severity, 'warning')
+  assert.match(entry.detail, /<div>/u)
+  assert.equal(r.ok, true)
+})
+
+test('WN-13 告警：虚线周期贴近线长却不相等时命中；装饰性虚线不误报', async () => {
+  const r = await runOnly(reject('wn13-dasharray.html'), ['WN-13'])
+  const entry = resultOf(r, 'WN-13')
+  assert.equal(entry.ok, false, '1084 vs 1424 这类「想画满却没对上」必须报')
+  assert.equal(entry.severity, 'warning')
+  assert.match(entry.detail, /stroke-dasharray/u)
+  assert.equal(r.ok, true)
+
+  const { findDashLengthIssues, shapeLength } = await import('../lib/web-native/rules/authoring.js')
+  const elements = (attrs) => [{ tag: 'line', attributes: attrs, raw: '' }]
+  // 装饰性虚线：周期 10、线长 1424 —— 本来就该重复，不提示。
+  assert.deepEqual(findDashLengthIssues(elements([
+    { name: 'x1', value: '0' }, { name: 'y1', value: '0' }, { name: 'x2', value: '1424' }, { name: 'y2', value: '0' },
+    { name: 'stroke-dasharray', value: '10' },
+  ])), [])
+  // 画满整条：周期 = 线长 ⇒ 通过。
+  assert.deepEqual(findDashLengthIssues(elements([
+    { name: 'x1', value: '0' }, { name: 'y1', value: '0' }, { name: 'x2', value: '1424' }, { name: 'y2', value: '0' },
+    { name: 'stroke-dasharray', value: '1424' },
+  ])), [])
+  assert.equal(shapeLength({ tag: 'circle', attributes: [{ name: 'r', value: '100' }], raw: '' }), 2 * Math.PI * 100)
 })
 
 test('T-08 accept 0 误报：accept/ 下每个文件全规则跑都不得有 error', async () => {

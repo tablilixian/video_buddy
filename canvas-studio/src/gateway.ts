@@ -107,6 +107,34 @@ export interface GatewayRow {
 }
 
 /** 折进 `llm-pi-ai` 的 `providers` 路由对象（与 Models 页的配置形状一致）。 */
+/** 上游 provider 行的重试策略形状（只声明本仓用到的字段）。 */
+export interface GatewayRetryPolicy {
+  mode: 'normal'
+  maxRetries: number
+  retryableCodes: string[]
+  backoff: { initialDelayMs: number; maxDelayMs: number }
+}
+
+/**
+ * 网关重试策略（CV-502 · J2 / D5）。
+ *
+ * 真机会话 ca6489da：401 每次 0.1s 即败，8m55s 内用户手动重试 5 次（含新建项目）。
+ * 上游默认码表不含 `AUTH`，所以登录态短暂失效时不会自愈。这里：
+ *
+ * - 把 `AUTH` 加进可重试码（**整体替换**语义，默认 5 个码必须一起带上）；
+ * - 10s 起、上限 40s、最多 4 次（标称 10 → 20 → 40 → 40，窗口约 110s）；
+ * - 凭据每次请求重新解析，重试能拿到渲染端后续推来的新 token（§10.2 已核实）。
+ *
+ * 代价（已知）：上游没有按码区分退避，429 / 5xx / 超时的首等也从 0.5s 变 10s。
+ * 本会话这类瞬时重试只有 1 次，影响可接受；若真机上重试风暴明显，再回退。
+ */
+export const GATEWAY_RETRY_POLICY: GatewayRetryPolicy = {
+  mode: 'normal',
+  maxRetries: 4,
+  retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'AUTH'],
+  backoff: { initialDelayMs: 10_000, maxDelayMs: 40_000 },
+}
+
 export interface GatewayProviderProfile {
   displayName: string
   apiKeyEnv: string
@@ -114,6 +142,8 @@ export interface GatewayProviderProfile {
   baseURL: string
   /** llm-pi-ai provider 级字段：图片字节预算，超出即抛 IMAGE_OFFLOAD_REQUIRED 触发自动 offload。 */
   maxRequestImageBytes?: number
+  /** llm-pi-ai provider 级字段：失败重试策略（见 `GATEWAY_RETRY_POLICY`）。 */
+  retryPolicy?: GatewayRetryPolicy
   models: {
     id: string
     name: string
@@ -134,6 +164,7 @@ export function gatewayProfile(gateway: GatewayRow): GatewayProviderProfile {
     api: 'openai-completions',
     baseURL: `${gateway.apiBaseUrl.replace(/\/+$/, '')}/v1/llm`,
     maxRequestImageBytes: GATEWAY_MAX_REQUEST_IMAGE_BYTES,
+    retryPolicy: GATEWAY_RETRY_POLICY,
     models: gateway.models.map((model) => ({
       id: model.code,
       name: model.displayName,
@@ -233,6 +264,8 @@ export function gatewayFingerprint(gateway: GatewayRow | null): string {
     apiBaseUrl: gateway.apiBaseUrl,
     // 纳入指纹：常量调整后下一次 reconcile 即命中形状差异重写网关行，不等重启。
     maxRequestImageBytes: GATEWAY_MAX_REQUEST_IMAGE_BYTES,
+    // J2：指纹不含重试策略时，登录路径的 reconcile 会因指纹不变跳过重写（§10.2）。
+    retryPolicy: GATEWAY_RETRY_POLICY,
     reasoningEfforts: gatewayReasoningEfforts(),
     reasoningModels: [...GATEWAY_REASONING_MODELS],
     models: gateway.models.map((model) => [model.code, model.displayName, model.input]),

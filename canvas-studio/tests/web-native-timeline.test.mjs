@@ -22,7 +22,7 @@ const FFMPEG = resolve(HERE, '../lib/ffmpeg-run.js')
 
 const {
   concatArgs, concatListContent, concatTimeline, escapeConcatPath, judgeConcatDuration, parseFfmpegFps,
-  planTimeline, probeSegment, judgeSegmentReuse, SEGMENT_STALE_TOLERANCE_MS, TIMELINE_ROUTE_LABEL,
+  planTimeline, probeSegment, judgeSegmentReuse, judgeArtifactTier, SEGMENT_STALE_TOLERANCE_MS, TIMELINE_ROUTE_LABEL,
 } = await import(join(LIB, 'timeline.js'))
 const { resolveFfmpegPath, runFfmpeg } = await import(FFMPEG)
 
@@ -174,6 +174,19 @@ test('T-21 产物新鲜度：HTML 改过就必须重渲，不许拿旧 mp4 拼�
 
   // 时间读不到就退回「复用」—— 判不出时不许假装判过。
   assert.equal(judgeSegmentReuse({ mp4Exists: true }).reuse, true)
+})
+
+// ── CV-502 · J4：现成 mp4 是哪一档，只能按分辨率推断 ──
+test('J4 档位推断：画幅 1x = 草稿/降级，2x = 正式，其它判不出', () => {
+  const canvas = { width: 1920, height: 1080 }
+  assert.equal(judgeArtifactTier({ width: 1920, height: 1080 }, canvas).tier, 'draft')
+  assert.equal(judgeArtifactTier({ width: 3840, height: 2160 }, canvas).tier, 'full')
+  assert.equal(judgeArtifactTier({ width: 0, height: 0 }, canvas).tier, 'unknown')
+  assert.equal(judgeArtifactTier({ width: 1600, height: 900 }, canvas).tier, 'unknown')
+  // 判不出时必须是 unknown（调用方据此「不升级、只提示」），不能猜成草稿去无谓重渲。
+  assert.match(judgeArtifactTier({ width: 1600, height: 900 }, canvas).note, /判不出/u)
+  assert.match(judgeArtifactTier({ width: 1920, height: 1080 }, canvas).note, /1x/u)
+  assert.match(judgeArtifactTier({ width: 3840, height: 2160 }, canvas).note, /2x/u)
 })
 
 // ── CV-502 · S2：只改 data.json / tokens.css 的镜，旧 mp4 不能复用 ──

@@ -21,7 +21,7 @@
 
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
 import { resolveFfmpegPath } from './ffmpeg-run.js'
@@ -31,14 +31,19 @@ import { bitrateMbps, parseRenderQuality, judgeBindableRender, receiptLines, typ
 import { renderShot, type RenderShotDeps, type RenderShotOutcome, type RenderShotRequest } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
 import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
-import { concatTimeline, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
 import { frameCountOf } from './web-native/render-seek.js'
 import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
 import { DEFAULT_CANVAS } from './web-native/preflight.js'
-import { judgeConvergence, judgeRewriteBudget, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics } from './web-native/metrics.js'
+import {
+  judgeConvergence, judgeRenderBudget, judgeRewriteBudget, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics,
+} from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
+import {
+  cutTimesOf, judgeFrameCoverage, measureCoverageAtTime, measureCoverageOfPng, MIN_SUBJECT_COVERAGE,
+} from './web-native/frame-coverage.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
@@ -109,7 +114,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
       name: 'web_write_shot_html',
       description:
         '**写一镜的 HTML 到项目里（web-native 路线的唯一写入通道）**。落 `<project>/web-native/<shotId>/index.html`'
-        + '（+ 可选 `data.json`），首次写入自动生成 `tokens.css` 与随包字体，写完立即跑 WN 九条预检并回执。'
+        + '（+ 可选 `data.json`），首次写入自动生成 `tokens.css` 与随包字体，写完立即跑 WN 预检并回执'
+        + '（含 WN-11/12/13 三条质量 warning：SVG 属性里的 var()、svg 内游离 div、虚线周期与线长不符 —— 不挡渲染，但会让画面错）。'
         + '**预检不过也照样写入**（改稿是循环：写入 → 看报错 → 改 → 再写），但回执会说清哪几条没过、该镜不会被渲染。'
         + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
@@ -307,6 +313,19 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             })
           : await renderShot(renderRequest, renderDeps)
 
+        // CV-502 · J3：同一镜渲到第 6 次就提示（D7：只提示不拦截）。
+        // 在本次渲染**之前**读 —— 含本次的次数由 judgeRenderBudget 内部 +1。
+        const renderBudget = judgeRenderBudget(await readMetrics(deps.registry.projectDir(projectId)), shotId)
+        const lines: string[] = []
+        let snapshotNote: SnapshotReview | undefined
+        if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
+        if (!outcome.started) {
+          lines.push(outcome.note)
+          lines.push(`（镜页仍在 \`${paths.dir}\`，改完再调 \`web_render_shot\` 即可 —— 本轮没有启动渲染，零耗时）`)
+          return { text: lines.join('\n') }
+        }
+        if (renderBudget.exceeded) lines.push(renderBudget.note)
+        // 只有真启动过渲染才记事件：预检挡下的不算「渲染尝试」，否则渲染次数会被预检失败撑大。
         void recordMetricsEvent(deps.registry.projectDir(projectId), {
           ts: Date.now(),
           kind: 'render',
@@ -317,19 +336,21 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           durationMs: outcome.receipt?.elapsedMs ?? 0,
           degraded: outcome.receipt?.degraded === true,
           cancelled: outcome.cancelled,
+          // CV-502 · J4：从本批起把档位落进事件，历史产物才不用再按分辨率猜。
+          quality: quality.quality,
         })
-        const lines: string[] = []
-        let snapshotNote: SnapshotReview | undefined
-        if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
-        if (!outcome.started) {
-          lines.push(outcome.note)
-          lines.push(`（镜页仍在 \`${paths.dir}\`，改完再调 \`web_render_shot\` 即可 —— 本轮没有启动渲染，零耗时）`)
-          return { text: lines.join('\n') }
-        }
         if (outcome.receipt !== undefined) {
           lines.push(...receiptLines(outcome.receipt))
         } else {
           lines.push(outcome.note)
+        }
+        // CV-502 · J1：封面就是第 0 帧，顺手判「画面是不是空的」（D3：<2% 只 warning）。
+        if (withCover && existsSync(coverPath)) {
+          const cover = measureCoverageOfPng(await readFile(coverPath))
+          if (cover !== undefined) {
+            const verdict = judgeFrameCoverage(cover, '首帧')
+            lines.push(`**首帧自检**：${verdict.note}`)
+          }
         }
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
         // 读一遍镜页：拍点数（抽帧评审的抽样点）与 data.json 是否真存在，都要从这里看。
@@ -345,11 +366,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // T-33：抽帧评审（§5.4）。只出拼版图，不做自动阈值 —— WN 判「能不能渲」，
         // 好不好看靠人眼一次扫完。失败不断链：渲染已经成功，图出不来只是少一个入口。
         const snapshotPath = join(outDir, `${shotId}-snapshot.png`)
+        // CV-502 · N4：大格图（2×2 @960px）与手机口径小图各司其职。
+        const largeSnapshotPath = join(outDir, `${shotId}-snapshot-large.png`)
         const beatCount = countBeats(back?.html ?? '')
         if (outcome.receipt !== undefined && withSnapshot) {
           const review = await reviewShotSnapshot({
             sourcePath: outputPath,
             outPath: snapshotPath,
+            largeOutPath: largeSnapshotPath,
+            sourceSize: { width: outcome.receipt.width, height: outcome.receipt.height },
             durationSec: outcome.receipt.durationSeconds,
             beatCount,
             ffmpegPath: resolveFfmpegPath(),
@@ -416,6 +441,16 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                   shotRefs: [pointer.shotNo],
                 }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
                 lines.push(`抽帧拼版图已落卡：\`${grid.nodeId}\`（人眼判接缝与残影，机器不判质量）`)
+                // CV-502 · Q3：大格图看「要素是否可见 / 几何是否成立」，缩略图看不清不等于没问题。
+                if (snapshotNote.largeMontagePath !== undefined) {
+                  const large = await attachCanvasAsset(deps.registry, projectId, {
+                    path: largeSnapshotPath,
+                    kind: 'image',
+                    title: `${shotId} 评审大图（2×2）`,
+                    shotRefs: [pointer.shotNo],
+                  }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
+                  lines.push(`评审大图已落卡：\`${large.nodeId}\`（单格 960px，看原分辨率关键区）`)
+                }
               }
             } catch (cause) {
               lines.push(`⚠ 绑卡失败（成片已在盘上，不影响使用）：${cause instanceof Error ? cause.message : String(cause)}`)
@@ -425,6 +460,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // data.json 是否存在，决定「绑定是否真的注入了」（渲染走的是页面自带 data-bind）。
         if (back?.data === undefined) {
           lines.push('⚠ 该镜没有 data.json：页面里的 `data-bind` 会以占位文本直接入片（若这是有意的静态镜，忽略本行）')
+        }
+        // CV-502 · J5：回执统一两段式，说清「机器判了什么、人眼还要判什么」。
+        if (outcome.receipt !== undefined) {
+          lines.push(
+            '',
+            '**机器已判**：预检 / 帧数与时长真值 / 首帧有效像素（<2% 已告警）'
+              + `${snapshotNote === undefined ? '' : ' / 抽帧拼版图已生成'}`,
+            '**人眼只判**：要素是否可见 / 几何是否成立（看原分辨率关键区或大格图；缩略图看不清 ≠ 没问题）',
+          )
         }
         return { text: lines.join('\n') }
       },
@@ -521,7 +565,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           items: { type: 'string' as const },
           description: '按播放顺序排列的镜 id（≥1；顺序即成片顺序，不是文件名的字典序）',
         },
-        quality: { type: 'string' as const, description: 'high | standard | draft（只对本次要渲的镜生效）' },
+        quality: {
+          type: 'string' as const,
+          description: 'high | standard | draft（缺省 high）。只对本次要渲的镜生效；'
+            + '**显式传 high / standard 时，盘上的 1x 草稿镜也会按该档重渲**（避免草稿画面混进成片），'
+            + '缺省不升、只在回执里提示含几镜草稿档',
+        },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
         narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物；多段先合成一个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP' },
@@ -564,6 +613,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (dup) lines.push('⚠ shotIds 里有重复镜：会按原样重复拼接（有意重复请忽略本行）')
 
         const segments = []
+        // CV-502 · J4：显式传 quality 时，盘上的 1x 草稿镜按该档重渲；缺省只提示。
+        const explicitQuality = a.quality !== undefined
+        const draftShots: string[] = []
         for (const shotId of shotIds) {
           const outputPath = join(outDir, `${shotId}.mp4`)
           // 「文件存在」不等于「还是这一版」：源文件改过就必须重渲，否则旧画面会被拼进新片。
@@ -573,6 +625,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           const [mp4Mtime, htmlMtime, dataMtime, tokensMtime] = [
             mtimeOf(outputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
           ]
+          // 画幅提前读：复用判定还要用它判「现成片是 1x 草稿还是 2x 正式」。
+          // 竖屏镜塞进 1920×1080 的 shell 会只渲出上半截，所以渲染与档位推断同源。
+          const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
           const reuse = judgeSegmentReuse({
             mp4Exists: existsSync(outputPath),
             ...(mp4Mtime === undefined ? {} : { mp4MtimeMs: mp4Mtime }),
@@ -580,35 +635,49 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             ...(dataMtime === undefined ? {} : { dataMtimeMs: dataMtime }),
             ...(tokensMtime === undefined ? {} : { tokensMtimeMs: tokensMtime }),
           })
-          if (!reuse.reuse) {
-            lines.push(`· \`${shotId}\` ${reuse.note} …`)
-            // 画幅取页面声明（竖屏镜塞进 1920×1080 的 shell 会只渲出上半截）。
-            const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
-            const outcome = await renderShot(
-              {
-                projectDir,
-                projectId,
-                shotId,
-                canvas: shotCanvas,
-                fps,
-                quality: quality.quality,
-                shellUrl: shellUrlOf(base, projectId, shotId, shotCanvas),
-                outputPath,
-                ...(exec.signal === undefined ? {} : { signal: exec.signal }),
-              },
-              renderDeps,
-            )
-            if (outcome.receipt === undefined) {
-              lines.push(`✗ \`${shotId}\` 渲染未产出（${outcome.note.split('\n')[0] ?? ''}）—— 整条时间轴不拼`)
-              return { text: lines.join('\n') }
+          if (reuse.reuse) {
+            const existing = await probeSegment(shotId, outputPath, renderDeps.ffmpegPath)
+            const tier = judgeArtifactTier(existing, shotCanvas)
+            const upgrade = explicitQuality && quality.quality !== 'draft' && tier.tier === 'draft'
+            if (tier.tier === 'draft' && !upgrade) draftShots.push(shotId)
+            if (!upgrade) {
+              lines.push(`· \`${shotId}\` ${reuse.note}`)
+              segments.push(existing)
+              continue
             }
-            lines.push(`· \`${shotId}\` 已渲：${String(outcome.receipt.frames)} 帧 / ${outcome.receipt.durationSeconds.toFixed(3)}s / `
-              + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`
-              + (outcome.ok ? '' : '（⚠ 该镜成片不完整，见上面的告警）'))
+            lines.push(`· \`${shotId}\` ${tier.note} ⇒ 按显式 quality=${quality.quality} 重渲`)
           } else {
-            lines.push(`· \`${shotId}\` ${reuse.note}`)
+            lines.push(`· \`${shotId}\` ${reuse.note} …`)
           }
+          const outcome = await renderShot(
+            {
+              projectDir,
+              projectId,
+              shotId,
+              canvas: shotCanvas,
+              fps,
+              quality: quality.quality,
+              shellUrl: shellUrlOf(base, projectId, shotId, shotCanvas),
+              outputPath,
+              ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+            },
+            renderDeps,
+          )
+          if (outcome.receipt === undefined) {
+            lines.push(`✗ \`${shotId}\` 渲染未产出（${outcome.note.split('\n')[0] ?? ''}）—— 整条时间轴不拼`)
+            return { text: lines.join('\n') }
+          }
+          lines.push(`· \`${shotId}\` 已渲：${String(outcome.receipt.frames)} 帧 / ${outcome.receipt.durationSeconds.toFixed(3)}s / `
+            + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`
+            + (outcome.ok ? '' : '（⚠ 该镜成片不完整，见上面的告警）'))
           segments.push(await probeSegment(shotId, outputPath, renderDeps.ffmpegPath))
+        }
+        if (draftShots.length > 0 && !explicitQuality) {
+          lines.push(
+            `⚠ 含 ${String(draftShots.length)} 镜草稿档（1x）：${draftShots.join('、')}。`
+            + '草稿镜的人物/文字边缘会比正式档软；要统一成正式档，显式传 `quality: "high"` 重跑一次'
+            + '（只会重渲这几镜草稿镜，已正式档的不动）。',
+          )
         }
 
         const outputPath = join(outDir, typeof a.outputName === 'string' && a.outputName.trim() !== ''
@@ -620,6 +689,28 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ffmpegPath: renderDeps.ffmpegPath,
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
+        // CV-502 · J1：拼完逐切点取「切后首帧」，压黑的切点汇总成一行（D3：只 warning）。
+        // 取切点后连续 2 帧的最低占比：按前缀和取整可能取到上一镜的末帧（§10.1 实现提示）。
+        const cuts = cutTimesOf(segments.map((segment) => segment.durationSeconds))
+        if (cuts.length > 0) {
+          const frameSec = fps > 0 ? 1 / fps : 0.033
+          const measured = await Promise.all(cuts.map(async (cut) => {
+            const values: number[] = []
+            for (const offset of [0, frameSec]) {
+              const coverage = await measureCoverageAtTime(outputPath, cut + offset, renderDeps.ffmpegPath)
+              if (coverage !== undefined) values.push(coverage.coverage)
+            }
+            return values.length === 0 ? undefined : Math.min(...values)
+          }))
+          const blank = measured
+            .map((coverage, index) => ({ coverage, cut: cuts[index] ?? 0 }))
+            .filter((entry) => entry.coverage !== undefined && entry.coverage < MIN_SUBJECT_COVERAGE)
+          lines.push(blank.length === 0
+            ? `**切点自检**：${String(cuts.length)} 个切点有效像素均 ≥ ${String(MIN_SUBJECT_COVERAGE * 100)}%（全部通过）`
+            : `⚠ **切点自检**：${String(cuts.length)} 个切点中 ${String(blank.length)} 个压黑（< ${String(MIN_SUBJECT_COVERAGE * 100)}%）：`
+              + blank.map((entry) => `${entry.cut.toFixed(1)}s ${((entry.coverage ?? 0) * 100).toFixed(1)}%`).join(' / ')
+              + ' —— 若这些是**有意黑场**可忽略；否则检查切点两侧镜页的首帧/末帧是否用了 `opacity:0` 或长 delay 入场。')
+        }
         // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
         const hasAudioSource = typeof a.narrationPath === 'string' || typeof a.bgmPath === 'string'
         // 交付的源：混音成功用混音版（带音轨），混音失败或没给音源就用纯拼接版。
@@ -725,6 +816,16 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           `**分辨率 / 帧率**：${String(result.width)}×${String(result.height)} @ ${String(result.fps)}fps（未重采样）`,
           `**产物**：${result.outputPath}（${(result.bytes / 1024 / 1024).toFixed(2)}MB）`,
           result.verdict.ok ? '' : '⚠ 差值超 1 帧：多半是有镜的 `data-shot-seconds` 与实际帧数不一致，重渲该镜再拼。',
+        )
+        // CV-502 · J5：与 `web_render_shot` 同一套两段式；只列真的判过的项。
+        const judged = ['逐镜时长', '拼接总时长']
+        if (hasAudioSource) judged.push('响度与真峰')
+        if (cuts.length > 0) judged.push('切点有效像素')
+        judged.push('交付卡')
+        lines.push(
+          '',
+          `**机器已判**：${judged.join(' / ')}`,
+          '**人眼只判**：要素是否可见 / 几何是否成立（看原分辨率关键区；缩略图看不清 ≠ 没问题）',
         )
         return { text: lines.filter((line) => line !== '').join('\n') }
       },

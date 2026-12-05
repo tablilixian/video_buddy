@@ -124,8 +124,9 @@ test('S3 skill 四处不再把 web_render_timeline 说成「只做拼接、音�
 test('S2 接线：web_render_timeline 调 judgeSegmentReuse 时传入 dataMtimeMs 与 tokensMtimeMs', () => {
   const start = SOURCE.indexOf('judgeSegmentReuse({')
   assert.ok(start >= 0, '找不到 judgeSegmentReuse 的调用')
-  // 调用体一直取到紧随其后的 `if (!reuse.reuse)`：参数里散布着 `… : { … })`，非贪婪正则会在第一个 `})` 就停。
-  const end = SOURCE.indexOf('if (!reuse.reuse)', start)
+  // 调用体一直取到紧随其后的复用分支（J4 起是 `if (reuse.reuse)`）：
+  // 参数里散布着 `… : { … })`，非贪婪正则会在第一个 `})` 就停。
+  const end = SOURCE.indexOf('if (reuse.reuse)', start)
   assert.ok(end > start, '找不到 judgeSegmentReuse 调用的结束位置（接线形态变了？）')
   const call = SOURCE.slice(start, end)
   assert.match(call, /dataMtimeMs:/u, '只比 index.html 会把「只改文案」的镜当成现成成片复用')

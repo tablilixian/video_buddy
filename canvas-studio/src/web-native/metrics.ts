@@ -41,6 +41,13 @@ export interface MetricsEvent {
   readonly degraded?: boolean
   /** render：是否被取消。 */
   readonly cancelled?: boolean
+  /**
+   * render：本次渲染的档位（CV-502 · J4）。
+   *
+   * 盘上没有「这一镜是哪一档」的记录，历史产物只能按分辨率推断（见 `timeline.ts` 的
+   * `judgeArtifactTier`）；从本批起把档位记进事件，后续不必再猜。
+   */
+  readonly quality?: 'high' | 'standard' | 'draft'
   /** 预检未过的规则 id（便于按规则聚合「最常犯哪条」）。 */
   readonly failedRules?: readonly string[]
 }
@@ -164,6 +171,9 @@ export interface RewriteBudgetVerdict {
 /**
  * 单镜改稿预算判定（纯函数）。统计口径：`kind==='write' && shotId 匹配` 的事件，
  * `ok:false` 记一次预检失败。渲染事件不计（渲失败是另一个问题，不占改稿预算）。
+ *
+ * 触顶条件是「累计写入 ≥ 上限 **或** 预检失败 ≥ 上限」（CV-502 · J3 / D7 原文：
+ * 写入 10 次就提示）。调用方在**本次写入前**判，所以 `writes.length + 1` 才是含本次的次数。
  */
 export function judgeRewriteBudget(
   events: readonly MetricsEvent[],
@@ -172,15 +182,54 @@ export function judgeRewriteBudget(
 ): RewriteBudgetVerdict {
   const writes = events.filter((event) => event.kind === 'write' && event.shotId === shotId)
   const failures = writes.filter((event) => !event.ok).length
-  const exceeded = failures >= limit
+  const totalWrites = writes.length + 1
+  const exceeded = totalWrites >= limit || failures >= limit
   const note = exceeded
-    ? `⚠ 改稿上限：该镜已写入 ${String(writes.length)} 次、预检失败 ${String(failures)} 次（上限 ${String(limit)}）。`
+    ? `⚠ 改稿上限：该镜已写入 ${String(totalWrites)} 次、预检失败 ${String(failures)} 次（上限 ${String(limit)}）。`
       + '继续照原思路改大概率不会收敛 —— 停下来检查：脚本是否反复违反同一条 WN-10 契约、'
       + '画幅/时长声明是否自相矛盾、素材依赖是否真在盘上。确认要继续可照常重写（这是软提示，不拦截）。'
     : writes.length === 0
       ? ''
-      : `该镜第 ${String(writes.length + 1)} 次写入（此前预检失败 ${String(failures)} 次）。`
+      : `该镜第 ${String(totalWrites)} 次写入（此前预检失败 ${String(failures)} 次）。`
   return { shotId, writes: writes.length, failures, limit, exceeded, note }
+}
+
+/** 单镜渲染次数软上限（CV-502 · J3 / D7：渲染 6 次就提示，不拦截）。 */
+export const RENDER_BUDGET_LIMIT = 6
+
+export interface RenderBudgetVerdict {
+  readonly shotId: string
+  /** 该镜此前累计渲染次数（不含本次）。 */
+  readonly renders: number
+  readonly limit: number
+  readonly exceeded: boolean
+  /** 回执行（未触顶也报「累计渲染 N 次」，让 agent 看见自己在打转）。 */
+  readonly note: string
+}
+
+/**
+ * 单镜渲染预算（纯函数）。调用方在**本次渲染前**判，所以含本次的次数是 `renders + 1`。
+ *
+ * 为什么和改稿预算分开：写入与渲染是两种成本信号 —— 写 12 次但只渲 1 次的镜不贵，
+ * 只渲不写（脚本直改镜页）的镜更贵（N5 之前脚本改稿根本不进写入通道）。
+ */
+export function judgeRenderBudget(
+  events: readonly MetricsEvent[],
+  shotId: string,
+  limit: number = RENDER_BUDGET_LIMIT,
+): RenderBudgetVerdict {
+  const renders = events.filter((event) => event.kind === 'render' && event.shotId === shotId).length
+  const total = renders + 1
+  const exceeded = total >= limit
+  const note = exceeded
+    ? `⚠ 渲染上限：该镜已渲染 ${String(total)} 次（上限 ${String(limit)}）。`
+      + '同一页渲到第 6 次还没过，先别再调参数瞎试 —— 停下来：'
+      + '裁原分辨率关键区确认缺陷位置、换机位重写这一镜、或改走 `script` 脚本通道（3D 镜）。'
+      + '确认要继续可照常渲染（这是软提示，不拦截）。'
+    : renders === 0
+      ? ''
+      : `该镜累计渲染 ${String(total)} 次。`
+  return { shotId, renders, limit, exceeded, note }
 }
 
 /** 回执/报告用的一句话（§2.5 的四个指标 + 最常犯的规则）。 */

@@ -35,7 +35,8 @@
  *    拍点 → 切点 → 均匀 的优先级丢，先丢均匀。
  */
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -48,6 +49,16 @@ export const MAX_REVIEW_CELLS = 25
 export const CELL_WIDTH_PX = 360
 /** 网格列数。 */
 export const GRID_COLUMNS = 5
+/**
+ * 大格评审图（CV-502 · N4 / Q3）：2×2 @960px。
+ *
+ * 369px 的单格看不出齿轮是否啮合、几何是否成立（真机 T6 S40：拼版图缩到 1848px 宽，
+ * 单格仅 369px，细节看不清）。两张图分工：小图手机一屏扫接缝，大图看原分辨率关键区。
+ */
+export const LARGE_CELL_WIDTH_PX = 960
+export const LARGE_COLUMNS = 2
+export const LARGE_ROWS = 2
+export const LARGE_SAMPLES = LARGE_COLUMNS * LARGE_ROWS
 /** 拍点后多久取帧：入场动画落定所需的最小余量。 */
 export const BEAT_OFFSET_SEC = 0.3
 /** 切点前后的取帧偏移（秒）。 */
@@ -154,6 +165,22 @@ export function gridShape(count: number): { columns: number; rows: number } {
   return { columns: GRID_COLUMNS, rows: Math.ceil(capped / GRID_COLUMNS) }
 }
 
+/**
+ * 大格图取哪 4 帧：从已排好的样本里等距挑（首、1/3、2/3、末）——
+ * 覆盖开场 / 中段 / 结尾，又不重新抽帧（复用主图抽出来的文件）。
+ */
+export function pickLargeSampleIndices(count: number): number[] {
+  if (count <= 0) return []
+  if (count <= LARGE_SAMPLES) return Array.from({ length: count }, (_, index) => index)
+  const picks = [
+    0,
+    Math.round((count - 1) / 3),
+    Math.round(((count - 1) * 2) / 3),
+    count - 1,
+  ]
+  return [...new Set(picks)]
+}
+
 /** 单帧抽取 argv：`-ss` 放 `-i` 前（快，且现代 ffmpeg 会解码到目标帧）。 */
 export function extractFrameArgs(sourcePath: string, timeSec: number, outPath: string): string[] {
   return [
@@ -166,10 +193,15 @@ export function extractFrameArgs(sourcePath: string, timeSec: number, outPath: s
   ]
 }
 
-/** 拼版图 argv：图片序列 → `tile` 网格 → 单张 PNG。 */
-export function montageArgs(framePattern: string, outPath: string, shape: { columns: number; rows: number }): string[] {
+/** 拼版图 argv：图片序列 → `tile` 网格 → 单张 PNG。`cellWidth` 缺省 360（大格图传 960）。 */
+export function montageArgs(
+  framePattern: string,
+  outPath: string,
+  shape: { columns: number; rows: number },
+  cellWidth: number = CELL_WIDTH_PX,
+): string[] {
   const filter = [
-    `scale=${String(CELL_WIDTH_PX)}:-2`,
+    `scale=${String(cellWidth)}:-2`,
     'setsar=1',
     `tile=${String(shape.columns)}x${String(shape.rows)}:margin=8:padding=8:color=0x141414`,
   ].join(',')
@@ -194,6 +226,10 @@ export interface SnapshotReviewOptions {
   readonly ffmpegPath?: string | undefined
   /** 单帧抽取并发（默认 4）：ffmpeg 启动开销远大于抽一帧。 */
   readonly concurrency?: number | undefined
+  /** 大格图输出路径（CV-502 · N4；缺省不出大图）。 */
+  readonly largeOutPath?: string | undefined
+  /** 源成片尺寸（Q3：回执标注「单格实际多少像素 / 原分辨率几成」）。 */
+  readonly sourceSize?: { readonly width: number; readonly height: number } | undefined
 }
 
 export interface SnapshotReview {
@@ -204,6 +240,10 @@ export interface SnapshotReview {
   /** 实际抽到的帧数（可能少于计划：源片比声明的短、或某帧解码失败）。 */
   readonly extracted: number
   readonly note: string
+  /** 2×2 @960px 大格图（N4；出图失败或缺省时为 undefined）。 */
+  readonly largeMontagePath?: string | undefined
+  readonly largeGrid?: { columns: number; rows: number } | undefined
+  readonly sourceSize?: { readonly width: number; readonly height: number } | undefined
 }
 
 /**
@@ -269,14 +309,59 @@ export async function reviewShotSnapshot(options: SnapshotReviewOptions): Promis
         note: `拼版失败：${run.stderr.trim().split('\n').pop() ?? '未知'}`,
       }
     }
+    // CV-502 · N4：再从已抽好的帧里等距挑 4 张，出一张 2×2 @960px 大格图。
+    // 复用同一批帧文件，不重新抽 —— 两份图判的是同一时刻，避免「小图和大图不是一帧」。
+    let largeMontagePath: string | undefined
+    let largeGrid: { columns: number; rows: number } | undefined
+    let largeIssue = ''
+    if (options.largeOutPath !== undefined) {
+      const largeDir = join(workDir, 'large')
+      await mkdir(largeDir, { recursive: true })
+      let copied = 0
+      for (const index of pickLargeSampleIndices(samples.length)) {
+        const source = join(workDir, `f-${String(index + 1).padStart(2, '0')}.png`)
+        if (!existsSync(source)) continue
+        copied += 1
+        await copyFile(source, join(largeDir, `f-${String(copied).padStart(2, '0')}.png`))
+      }
+      if (copied >= 2) {
+        const shape = { columns: LARGE_COLUMNS, rows: Math.ceil(copied / LARGE_COLUMNS) }
+        await mkdir(dirname(options.largeOutPath), { recursive: true })
+        const largeRun = await runFfmpeg(
+          ffmpegPath,
+          montageArgs(join(largeDir, 'f-%02d.png'), options.largeOutPath, shape, LARGE_CELL_WIDTH_PX),
+          60_000,
+        )
+        if (largeRun.code === 0) {
+          largeMontagePath = options.largeOutPath
+          largeGrid = shape
+        } else {
+          largeIssue = `大格图未出：${largeRun.stderr.trim().split('\n').pop() ?? '未知'}`
+        }
+      } else {
+        largeIssue = '可复用帧不足 2 张，未出大格图'
+      }
+    }
+
     const partial = extracted < samples.length ? `（${String(samples.length - extracted)} 帧未抽到）` : ''
+    // Q3：把「单格实际多少像素 / 原分辨率几成」写进回执 —— 缩略图看不清不等于没问题。
+    const sizeNote = options.sourceSize === undefined
+      ? ''
+      : `源 ${String(options.sourceSize.width)}×${String(options.sourceSize.height)}，`
+        + `小图单格 ${String(CELL_WIDTH_PX)}px（约原分辨率 1/${String(Math.max(1, Math.round(options.sourceSize.width / CELL_WIDTH_PX)))}）、`
+        + `大图单格 ${String(LARGE_CELL_WIDTH_PX)}px（约 1/${String(Math.max(1, Math.round(options.sourceSize.width / LARGE_CELL_WIDTH_PX)))}）`
     return {
       ok: true,
       montagePath: options.outPath,
       samples,
       grid,
       extracted,
-      note: `拼版图 ${String(extracted)} 格 ${String(grid.columns)}×${String(grid.rows)}${partial}：${describeReasonCounts(samples)}`,
+      note: `拼版图 ${String(extracted)} 格 ${String(grid.columns)}×${String(grid.rows)}${partial}：${describeReasonCounts(samples)}`
+        + `${sizeNote === '' ? '' : `。${sizeNote}`}`
+        + `${largeMontagePath === undefined ? (largeIssue === '' ? '' : `。${largeIssue}`) : `。大格图 ${largeMontagePath}`}`,
+      ...(largeMontagePath === undefined ? {} : { largeMontagePath }),
+      ...(largeGrid === undefined ? {} : { largeGrid }),
+      ...(options.sourceSize === undefined ? {} : { sourceSize: options.sourceSize }),
     }
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined)
@@ -293,7 +378,8 @@ export function describeReasonCounts(samples: readonly SnapshotSample[]): string
 /** 交付卡上的一行（人眼评审入口，不含任何自动判定）。 */
 export function snapshotReviewNote(review: SnapshotReview): string {
   if (!review.ok) return `抽帧评审未出图：${review.note}`
-  return `抽帧评审：${review.montagePath ?? ''} —— ${review.note}。先看接缝闪与入场残影，机器不判好坏。`
+  return `抽帧评审：${review.montagePath ?? ''} —— ${review.note}。`
+    + '先看接缝闪与入场残影；**缩略图看不清 ≠ 没问题** —— 要素是否可见 / 几何是否成立要看大格图（原分辨率关键区），机器不判好坏。'
 }
 
 /** 把评审结论写进同目录的 `snapshot.json`（供交付卡与后续人审）。 */

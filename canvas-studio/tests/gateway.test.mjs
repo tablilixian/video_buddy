@@ -16,8 +16,9 @@ import {
   gatewayCatalogPath, gatewayFingerprint, gatewayProfile, gatewayProviderOf, gatewayRow,
   publishGatewayCredential, readGatewayCatalog, resolveModelInput, writeGatewayCatalog,
   GATEWAY_CREDENTIAL_REF, GATEWAY_IMAGE_INPUT_OVERRIDES, GATEWAY_MAX_OUTPUT_TOKENS,
-  GATEWAY_MAX_REQUEST_IMAGE_BYTES, GATEWAY_ROUTE_NAME,
+  GATEWAY_MAX_REQUEST_IMAGE_BYTES, GATEWAY_RETRY_POLICY, GATEWAY_ROUTE_NAME,
 } from '../lib/gateway.js'
+import { resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import {
   REASONING_EFFORT_OPTIONS, gatewayReasoningEfforts, reasoningEffortLabel,
 } from '../lib/model-directory.js'
@@ -52,6 +53,7 @@ test('gatewayRow + gatewayProfile：available 过滤、displayName 兜底、行�
     api: 'openai-completions',
     baseURL: 'http://business.test/v1/llm',
     maxRequestImageBytes: 2 * 1024 * 1024,
+    retryPolicy: GATEWAY_RETRY_POLICY,
     models: [
       {
         id: 'deepseek-flash', name: 'DEEPSEEK-FLASH', contextWindow: 262_144, maxTokens: 32_768, input: ['text', 'image'],
@@ -112,6 +114,33 @@ test('网关 provider 必须带 maxRequestImageBytes < 网关 4 MiB 整包上限
   )
   // 常量变化必须反映到指纹，否则 reconcile 门挡住、老安装不重写网关行。
   assert.ok(gatewayFingerprint(gatewayRow(catalogOf([modelOf('deepseek-flash')]))).includes('"maxRequestImageBytes":'))
+})
+
+test('J2 重试策略：AUTH 可重试、10s→40s×4、上游能解析、纳入指纹', () => {
+  const profile = gatewayProfile(gatewayRow(catalogOf([modelOf('deepseek-flash')])))
+  assert.deepEqual(profile.retryPolicy, GATEWAY_RETRY_POLICY)
+
+  // 默认 5 个码必须一起带上：上游是**整体替换**语义，漏了就把瞬时重试关掉了。
+  assert.deepEqual([...GATEWAY_RETRY_POLICY.retryableCodes].sort(), [
+    'AUTH', 'EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT',
+  ])
+  assert.equal(GATEWAY_RETRY_POLICY.maxRetries, 4)
+  assert.ok(GATEWAY_RETRY_POLICY.backoff.initialDelayMs <= GATEWAY_RETRY_POLICY.backoff.maxDelayMs)
+
+  // 形状必须能被上游解析器接受（否则 provider 注册时直接抛，整个网关不可用）。
+  const resolved = resolveRetryPolicy(profile.retryPolicy, 'test.gateway')
+  assert.equal(resolved.mode, 'normal')
+  assert.equal(resolved.maxRetries, 4)
+  assert.ok(resolved.retryableCodes.includes('AUTH'))
+  assert.equal(resolved.initialDelayMs, 10_000)
+  assert.equal(resolved.maxDelayMs, 40_000)
+
+  // 指纹不含策略时，登录路径 reconcile 会跳过重写（§10.2）——必须纳入。
+  assert.ok(gatewayFingerprint(gatewayRow(catalogOf([modelOf('deepseek-flash')]))).includes('"retryPolicy"'))
+  // 存量网关行（无 retryPolicy）与新 profile 深比较必须不等，启动路径才会重写。
+  const legacy = { ...profile }
+  delete legacy.retryPolicy
+  assert.notDeepEqual(legacy, profile)
 })
 
 test('gatewayProviderOf + 指纹：无变化不写的判据', () => {

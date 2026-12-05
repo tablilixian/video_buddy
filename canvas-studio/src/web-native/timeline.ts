@@ -161,6 +161,41 @@ export function judgeSegmentReuse(facts: SegmentReuseFacts): SegmentReuseVerdict
   }
 }
 
+/** 产物档位（CV-502 · J4）：draft = 1x 原生，full = 2x 直出，unknown = 判不出。 */
+export type ArtifactTier = 'draft' | 'full' | 'unknown'
+
+export interface ArtifactTierVerdict {
+  readonly tier: ArtifactTier
+  readonly note: string
+}
+
+/**
+ * 按「产物尺寸 vs 画幅」推断现成 mp4 是哪一档。
+ *
+ * 为什么只能推断：`web_render_shot` 的回执不落盘、历史渲染事件也不带档位（J4 之前）。
+ * 1x = 草稿档或 Retina 降级档，2x = 正式档；其它尺寸（自定义 scale / 旧版本）判不出，
+ * 判不出就不升级、只提示 —— 猜错会把用户满意的片子无谓重渲一遍。
+ */
+export function judgeArtifactTier(
+  artifact: { readonly width: number; readonly height: number },
+  canvas: { readonly width: number; readonly height: number },
+): ArtifactTierVerdict {
+  const { width, height } = artifact
+  if (!(width > 0) || !(height > 0)) {
+    return { tier: 'unknown', note: '产物尺寸探测为 0，判不出档位' }
+  }
+  if (width === canvas.width && height === canvas.height) {
+    return { tier: 'draft', note: `产物 ${String(width)}×${String(height)} 是画幅原生 1x（草稿档或降级档）` }
+  }
+  if (width === canvas.width * 2 && height === canvas.height * 2) {
+    return { tier: 'full', note: `产物 ${String(width)}×${String(height)} 是画幅 2x（正式档）` }
+  }
+  return {
+    tier: 'unknown',
+    note: `产物 ${String(width)}×${String(height)} 既不是画幅 1x 也不是 2x，判不出档位`,
+  }
+}
+
 export interface DurationVerdict {
   readonly ok: boolean
   readonly deltaFrames: number

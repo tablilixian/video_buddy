@@ -26,6 +26,7 @@ const {
   MAX_REVIEW_CELLS, CELL_WIDTH_PX, GRID_COLUMNS, BEAT_OFFSET_SEC, CUT_OFFSETS_SEC, UNIFORM_SAMPLES,
   planSnapshotSamples, gridShape, extractFrameArgs, montageArgs, describeReasonCounts,
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest,
+  LARGE_CELL_WIDTH_PX, LARGE_SAMPLES, pickLargeSampleIndices,
 } = await import(join(LIB, 'snapshot-review.js'))
 const { resolveFfmpegPath, runFfmpeg } = await import(FFMPEG)
 
@@ -91,6 +92,19 @@ test('T-33 网格与 argv：列固定 5、格宽 360、tile 用真形状、切�
   assert.equal(montage[montage.indexOf('-frames:v') + 1], '1', '拼版只出一张图')
 })
 
+// ── CV-502 · N4 / Q3：2×2 @960px 大格图 + 「单格多少像素」写进回执 ──
+test('N4 大格图取帧：等距挑 4 帧（含首尾），不足 4 帧就全用', () => {
+  assert.equal(LARGE_SAMPLES, 4)
+  assert.deepEqual(pickLargeSampleIndices(0), [])
+  assert.deepEqual(pickLargeSampleIndices(3), [0, 1, 2])
+  assert.deepEqual(pickLargeSampleIndices(10), [0, 3, 6, 9])
+  assert.deepEqual(pickLargeSampleIndices(4), [0, 1, 2, 3])
+
+  const montage = montageArgs('/tmp/f-%02d.png', '/tmp/large.png', { columns: 2, rows: 2 }, LARGE_CELL_WIDTH_PX)
+  assert.match(montage[montage.indexOf('-vf') + 1], /scale=960:-2/u)
+  assert.equal(LARGE_CELL_WIDTH_PX, 960)
+})
+
 test('T-33 真跑：3s 成片 ⇒ 一张真 PNG 拼版图，宽度符合 5 列几何', { timeout: 120_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'wn-snapshot-run-'))
   const clip = join(dir, 'shot.mp4')
@@ -104,7 +118,11 @@ test('T-33 真跑：3s 成片 ⇒ 一张真 PNG 拼版图，宽度符合 5 列�
   assert.equal(make.code, 0, `素材生成失败：${make.stderr.slice(-200)}`)
 
   const outPath = join(dir, 'shot-snapshot.png')
-  const review = await reviewShotSnapshot({ sourcePath: clip, outPath, durationSec: 3, beatCount: 2 })
+  const largePath = join(dir, 'shot-snapshot-large.png')
+  const review = await reviewShotSnapshot({
+    sourcePath: clip, outPath, largeOutPath: largePath,
+    sourceSize: { width: 640, height: 360 }, durationSec: 3, beatCount: 2,
+  })
   assert.equal(review.ok, true, `拼版图没出：${review.note}`)
   assert.ok(existsSync(outPath), '成品图必须落到 outPath')
   assert.equal(review.extracted, review.samples.length, `抽帧有缺口：${review.note}`)
@@ -119,8 +137,23 @@ test('T-33 真跑：3s 成片 ⇒ 一张真 PNG 拼版图，宽度符合 5 列�
   assert.ok(Number(size[2]) > 0)
   assert.ok((await stat(outPath)).size > 5000, '图太小，可能只贴了黑底')
 
+  // N4：大格图真出来，宽 = 2 格 × 960 + margin/padding。
+  assert.equal(review.largeMontagePath, largePath)
+  assert.ok(existsSync(largePath), '大格图必须落盘')
+  assert.deepEqual(review.largeGrid, { columns: 2, rows: 2 })
+  const largeProbe = await runFfmpeg(resolveFfmpegPath(), ['-hide_banner', '-i', largePath], 30_000)
+  const largeSize = /,\s(\d{2,5})x(\d{2,5})/u.exec(largeProbe.stderr)
+  assert.ok(largeSize !== null)
+  assert.equal(Number(largeSize[1]), 2 * LARGE_CELL_WIDTH_PX + 2 * 8 + 8)
+  assert.match(review.note, /大格图/u)
+  // Q3：回执必须标注单格实际像素（缩略图看不清 ≠ 没问题）。
+  assert.match(review.note, /小图单格 360px/u)
+  assert.match(review.note, /大图单格 960px/u)
+  assert.deepEqual(review.sourceSize, { width: 640, height: 360 })
+
   // 交付卡那行 + 旁车 json（人审入口，不含自动判定）。
   assert.match(snapshotReviewNote(review), /机器不判好坏/u)
+  assert.match(snapshotReviewNote(review), /缩略图看不清 ≠ 没问题/u)
   const sidecar = await writeSnapshotManifest(outPath, review)
   assert.ok(existsSync(sidecar))
   // 构成摘要：拍点帧一个都不能少；均匀帧可能因与拍点/切点撞时刻被去重，允许少 1–2 格。

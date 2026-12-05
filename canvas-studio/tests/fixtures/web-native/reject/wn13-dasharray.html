@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-13 虚线周期与线长不符</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <!-- 真机复现：进度环想用一条 dash 画满（dasharray 应 = 2πr ≈ 628），实际写了 500。 -->
+  <svg width="800" height="600" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="300" cy="300" r="100" fill="none" stroke="#e9e9f0" stroke-width="8"
+      stroke-dasharray="500"></circle>
+  </svg>
+</body>
+</html>

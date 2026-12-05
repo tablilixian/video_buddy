@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-12 svg 内误留 div</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080">
+  <!-- 真机复现：<div> 直接写在 <svg> 里（不是 foreignObject），浏览器当非法子节点丢弃。 -->
+  <svg width="800" height="600" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+    <g>
+      <div class="label">杆影</div>
+    </g>
+    <rect x="40" y="40" width="200" height="120" fill="#333"></rect>
+  </svg>
+</body>
+</html>

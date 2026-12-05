@@ -23,6 +23,7 @@ import { WN_07_RULE } from './rules/bindings.js'
 import { WN_08_RULE } from './rules/idempotent.js'
 import { WN_09_RULE } from './rules/audio.js'
 import { WN_10_RULE } from './rules/script-purity.js'
+import { WN_11_RULE, WN_12_RULE, WN_13_RULE } from './rules/authoring.js'
 
 export type PreflightSeverity = 'error' | 'warning'
 
@@ -114,6 +115,10 @@ export const PREFLIGHT_RULES: readonly PreflightRule[] = [
   WN_08_RULE,
   WN_09_RULE,
   WN_10_RULE,
+  // CV-502 · J6：三条质量 warning（能渲但画面会错）。
+  WN_11_RULE,
+  WN_12_RULE,
+  WN_13_RULE,
 ]
 
 export const DEFAULT_CANVAS: CanvasBox = { width: 1920, height: 1080 }

@@ -51,6 +51,7 @@ import { setSpecGateAutoResolver } from './tool-error-boundary.js'
 import { formatMilestoneClock, readAnchorState } from './render-anchor.js'
 // P2-1（2026-11-05）：max-tokens 兜底 —— 宿主观察落 build/NEXT.md + 下一轮一次性提醒。
 import { budgetGuardLine, renderBudgetNote, writeBudgetNote } from './budget-note.js'
+import { describeTurnFailure } from './last-run-reason.js'
 import { emptyGuardCounters, guardNote, noteGuardCall, type GuardCounters } from './milestone-guard.js'
 import './errors/catalog.js'
 import {
@@ -538,9 +539,8 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
           endedAt,
         }
         if (kind === 'error') {
-          const detail = reason.error.message.trim().length > 0
-            ? reason.error.message.trim().slice(0, 200)
-            : '回合异常结束'
+          // CV-502 · J2：AUTH 换成可照做的一句（转录里那行 Error 改不了，只能改徽标文案）。
+          const detail = describeTurnFailure(reason)
           await registry.setLastRun(projectId, { status: 'failed', ...timestamps, reason: detail })
           return
         }
@@ -548,7 +548,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
           await registry.setLastRun(projectId, {
             status: 'failed',
             ...timestamps,
-            reason: '输出长度预算用尽（max-tokens）',
+            reason: describeTurnFailure(reason),
           })
           return
         }

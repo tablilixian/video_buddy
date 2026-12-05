@@ -62,6 +62,14 @@
 | 6 | 脚本白名单 | WN-02 / WN-08 / WN-10 | **非 3D 镜一个 `<script>` 都不要写**：seek 运行时由下发路由注入，自己写会与它抢 `currentTime`、让 ack 翻倍。**3D 镜例外**：`body` 加 `data-wn-three`，只允许写一段脚本暴露 `window.__wn3d = { buildReady, renderAt(t) }`（契约见 §2.5），仍不许碰 `currentTime` / `postMessage` |
 | 7 | 零音频 | WN-09 | `<audio>`、`new AudioContext()`、带音轨的 `<video>` ⇒ error。声音唯一来源是后置 mux（§6.4），页面上做了也进不了成片 |
 
+**三条质量 warning（WN-11/12/13，不挡渲染但会让画面错，看到就要改）：**
+
+| 规则 | 查什么 | 正确写法 |
+|---|---|---|
+| WN-11 | SVG **表现属性**里写 `var()`（如 `<circle fill="var(--ds-amber)">`） | SVG 不解析 CSS 变量 ⇒ 属性落回默认值。写进 `style="fill:var(...)"` 或 CSS 类 |
+| WN-12 | `<div>` 等 HTML 元素直接写在 `<svg>` 里（`<foreignObject>` 内合法） | 换成 `<g>`/`<rect>`/`<text>` 等 SVG 元素，或包进 `<foreignObject>` |
+| WN-13 | `stroke-dasharray` 合计与几何长度接近却不相等（想画满整条却没对上） | 画满圆环/描边时 dasharray = 线长（圆 `2πr`、矩形 `2(w+h)`），或用 `pathLength` 统一单位 |
+
 ## 2 可直接抄的骨架
 
 整份复制、只替换 `【】` 里的内容。这段骨架是**过闸的**：`tests/web-native-authoring.test.mjs` 会把下面这个代码块抽出来真跑一遍全规则预检，改坏了就红。

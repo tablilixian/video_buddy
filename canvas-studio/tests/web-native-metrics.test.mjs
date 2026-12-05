@@ -15,8 +15,8 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const LIB = resolve(HERE, '../lib/web-native')
 
 const {
-  METRICS_FILENAME, judgeConvergence, metricsNote, metricsPathOf, readMetrics,
-  recordMetricsEvent, summarizeMetrics,
+  METRICS_FILENAME, RENDER_BUDGET_LIMIT, REWRITE_BUDGET_LIMIT, judgeConvergence, judgeRenderBudget, judgeRewriteBudget,
+  metricsNote, metricsPathOf, readMetrics, recordMetricsEvent, summarizeMetrics,
 } = await import(join(LIB, 'metrics.js'))
 
 const write = (shotId, ok, firstWrite, failedRules) => ({
@@ -101,6 +101,49 @@ test('T-34 metricsNote 把人看的四个指标写全（含最常挡路规则）
   assert.match(note, /降级/u)
   assert.match(note, /WN-01×1/u)
   assert.equal(metricsNote(summarizeMetrics([])), '收敛指标：还没有样本（首写一个镜页后开始累计）')
+})
+
+// ── CV-502 · J3：渲染次数也进预算（D7：写入 10 次或渲染 6 次就提示）──
+
+test('J3 写入预算：累计写入达 10 次即触顶（不再只数预检失败）', () => {
+  const beforeNinth = Array.from({ length: REWRITE_BUDGET_LIMIT - 2 }, (_, i) => write('s1', true, false))
+  assert.equal(judgeRewriteBudget(beforeNinth, 's1').exceeded, false, '第 9 次写入不提示')
+  const beforeTenth = [...beforeNinth, write('s1', true, false)]
+  assert.equal(judgeRewriteBudget(beforeTenth, 's1').exceeded, true, '第 10 次写入必须提示（D7 原文）')
+  assert.match(judgeRewriteBudget(beforeTenth, 's1').note, /已写入 10 次/u, '函数在本次写入前判，含本次')
+
+  const failing = Array.from({ length: REWRITE_BUDGET_LIMIT }, (_, i) => write('s1', false, false))
+  assert.equal(judgeRewriteBudget(failing, 's1').exceeded, true, '原「预检失败达上限」口径保留')
+})
+
+test('J3 渲染预算：第 6 次渲染提示，第 5 次不提示', () => {
+  const renders = (count) => Array.from({ length: count }, (_, i) => render('s1', true, 1000))
+  assert.equal(judgeRenderBudget(renders(RENDER_BUDGET_LIMIT - 2), 's1').exceeded, false, '第 5 次渲染不提示')
+  assert.match(judgeRenderBudget(renders(1), 's1').note, /累计渲染 2 次/u)
+  const sixth = judgeRenderBudget(renders(RENDER_BUDGET_LIMIT - 1), 's1')
+  assert.equal(sixth.exceeded, true, '第 6 次渲染必须提示')
+  assert.match(sixth.note, /渲染上限/u)
+  assert.match(sixth.note, /换机位|脚本通道/u, '提示要给出路，不能只说「别试了」')
+  assert.equal(judgeRenderBudget(renders(0), 's1').note, '', '首渲不啰嗦')
+})
+
+test('J3 反向变异：渲染预算不统计渲染事件 ⇒ 第 6 次渲染的断言必须红', () => {
+  // 变异：judgeRenderBudget 只数 write（把 kind 改错）。
+  const mutated = (events, shotId) => {
+    const renders = events.filter((event) => event.kind === 'write' && event.shotId === shotId).length
+    return { renders, exceeded: renders + 1 >= RENDER_BUDGET_LIMIT }
+  }
+  const events = Array.from({ length: RENDER_BUDGET_LIMIT - 1 }, () => render('s1', true, 1000))
+  assert.equal(mutated(events, 's1').exceeded, false, '变异前提：渲染事件不再被统计')
+  let caught = false
+  try {
+    assert.equal(mutated(events, 's1').exceeded, true, '第 6 次渲染必须触顶')
+  } catch {
+    caught = true
+  }
+  assert.equal(caught, true, '反向变异成立：统计口径被改后断言必须红')
+  // 对照：正式实现下同一条断言必须通过。
+  assert.equal(judgeRenderBudget(events, 's1').exceeded, true)
 })
 
 test('T-34 JSONL 落盘：追加可读、坏行跳过、缺文件返回空', async () => {

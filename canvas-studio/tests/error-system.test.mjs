@@ -5,6 +5,7 @@ import {
   throwError,
   asCanvasError,
   routeError,
+  codeRecoverableBy,
   sanitizeForUser,
   getErrorSpec,
   CanvasStudioError,
@@ -141,4 +142,22 @@ test('generate.ts 超时域：可理解的超时/下载错误展示给用户且�
     assert.equal(prod.kind, 'surface', `${code} 应展示给用户`)
     assert.ok(!prod.message.includes('[dev]'), `${code} 生产文案不应含 dev 细节`)
   }
+})
+
+// CV-502 · F1/F2：恢复者判定是「占位节点留不留红标」的唯一口径。
+test('F2 CS-AGENT-FIX：agent 自愈类拒收必须是 agent 受众 + recoverableBy=ai', () => {
+  const spec = getErrorSpec('CS-AGENT-FIX')
+  assert.ok(spec !== undefined, 'CS-AGENT-FIX 必须登记')
+  assert.deepEqual(spec.audience, ['agent'])
+  assert.equal(spec.recoverableBy, 'ai')
+  assert.equal(codeRecoverableBy('CS-AGENT-FIX'), 'ai')
+
+  // 用户能处理的错误保持 user：登录 / 故事板门禁 / 订阅余额。
+  for (const code of ['CS-AUTH-001', 'CS-STORY-001', 'CS-BILL-001', 'CS-USER-ERR']) {
+    assert.equal(codeRecoverableBy(code), 'user', `${code} 必须仍由用户处理`)
+  }
+  // 终态 / 无人可恢复：不留「点击重试」红卡。
+  assert.equal(codeRecoverableBy('CS-STORY-002'), 'none')
+  // 未登记的码保守按 user 处理。
+  assert.equal(codeRecoverableBy('CS-NOT-REGISTERED'), 'user')
 })

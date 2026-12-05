@@ -366,6 +366,24 @@ const SPECS: CanvasErrorSpec[] = [
   },
 
   {
+    // CV-502 · F2：**agent 自愈类拒收**（预算预检 / 字段数超限 / 参考句柄误用 /
+    // 参数顺序门）从通用 CS-USER-ERR 拆出来。旧口径把「模型改一下就能过」的错误
+    // 归成 user 受众（recoverability guided ⇒ recoverableBy user），界面语义是
+    // 「需要用户处理」，而真机会话里这几次实际都是 agent 自己修好的。
+    // audience 无 user ⇒ 用户界面隐藏；画布占位由 F1 按 recoverableBy 撤掉。
+    code: 'CS-AGENT-FIX',
+    module: 'TOOL',
+    severity: 'S3',
+    audience: ['agent'],
+    recoverability: 'guided',
+    recoverableBy: 'ai',
+    channel: 'conversation',
+    userMessage: '{message}',
+    devMessage: 'agent-fixable rejection: {detail}',
+    recoveryHint: '按回执给出的修法（补字段 / 改句柄 / 删稿或提速）自行修正后重试；不要为此询问用户。',
+  },
+
+  {
     // RQ-R8/E3：参数笔误（不认识的参数名）模型改个名就自愈 —— agent-only
     //（路由规则：audience 无 user ⇒ 用户界面隐藏）；模型仍从 `Error: …` 拿到全部信息。
     // 旧通用 CS-USER-ERR 会画成用户红错（真机会话实证：write_note 不认识 text_note）。

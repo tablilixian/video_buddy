@@ -440,7 +440,7 @@ export interface NarrationResult {
 function requireText(value: unknown, index: number): string {
   const text = typeof value === 'string' ? value.trim() : ''
   if (text.length === 0) {
-    throwError('CS-USER-ERR', { message: `第 ${index + 1} 段旁白的 text 为空——每一段都必须是要念的话，空串会被合成成静音并占一帧。` })
+    throwError('CS-AGENT-FIX', { message: `第 ${index + 1} 段旁白的 text 为空——每一段都必须是要念的话，空串会被合成成静音并占一帧。` })
   }
   // `lines` 是对象数组，中央占位守卫（`param-guard.ts`）看不进嵌套结构，所以在那张表里
   // 归为「豁免」。代价必须在这里补上：占位串会被**真的念出来**并花掉一次合成额度
@@ -495,14 +495,14 @@ async function synthesizeOrThrow(
  */
 export async function generateNarration(deps: NarrationDeps, params: NarrationParams): Promise<NarrationResult> {
   if (!isVoiceFps(params.fps)) {
-    throwError('CS-USER-ERR', { message: `fps 必须是 ${String([24, 25, 30, 60].join(' / '))} 之一（收到 ${String(params.fps)}）——它必须与成片 manifest 的 meta.fps 完全一致。` })
+    throwError('CS-AGENT-FIX', { message: `fps 必须是 ${String([24, 25, 30, 60].join(' / '))} 之一（收到 ${String(params.fps)}）——它必须与成片 manifest 的 meta.fps 完全一致。` })
   }
   const lines = params.lines ?? []
   if (lines.length === 0) {
-    throwError('CS-USER-ERR', { message: 'lines 为空：至少要有一段旁白。只有一句话时直接用 tts_voiceover。' })
+    throwError('CS-AGENT-FIX', { message: 'lines 为空：至少要有一段旁白。只有一句话时直接用 tts_voiceover。' })
   }
   if (lines.length > MAX_NARRATION_LINES) {
-    throwError('CS-USER-ERR', { message: `lines 最多 ${MAX_NARRATION_LINES} 段（收到 ${lines.length}）——更长的旁白请拆成两次调用，或用 tts_voiceover 逐段合成。` })
+    throwError('CS-AGENT-FIX', { message: `lines 最多 ${MAX_NARRATION_LINES} 段（收到 ${lines.length}）——更长的旁白请拆成两次调用，或用 tts_voiceover 逐段合成。` })
   }
 
   const texts = lines.map((line, index) => requireText(line.text, index))
@@ -542,13 +542,13 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
       if (budgetKey !== undefined) {
         budgetLedger.set(budgetKey, { targetSeconds: params.maxSeconds, takes: new Map(), unassignedSeconds: 0, updatedAt: Date.now() })
       }
-      throwError('CS-USER-ERR', { message: budgetRejectMessage(budget) })
+      throwError('CS-AGENT-FIX', { message: budgetRejectMessage(budget) })
     }
     if (ledger !== undefined) {
       const carried = projectedSeconds(ledger, lines, budget.estimate, params.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS)
       if (carried > budget.limitSeconds) {
         // 累计超 ⇒ 台账**不动**：清掉它等于「再被拒一次就又能配一批」。
-        throwError('CS-USER-ERR', { message: splitRejectMessage(budget, carried, ledger) })
+        throwError('CS-AGENT-FIX', { message: splitRejectMessage(budget, carried, ledger) })
       }
     }
     if (budget.tier === 'tolerant') {
@@ -585,7 +585,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
       anchorRef = await deps.resolveHandle(result.nodeId)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      throwError('CS-USER-ERR', {
+      throwError('CS-AGENT-FIX', {
         message: `第一段已合成（节点 ${result.nodeId}），但把它当音色锚时失败：${reason}。`
           + '后续段不要重跑第一段——直接传 refaudio="@ref[该节点标题]"（或先 add_to_library 入库再传 lib:<id>）接着合成剩余段落。',
       })

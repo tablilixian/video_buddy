@@ -34,6 +34,7 @@ import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-nativ
 import { loadHtmlDocument } from './web-native/document.js'
 import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
 import { recheckShot } from './web-native/script-recheck.js'
+import { applyRenderVersion, planRenderVersion, renderVersionNote } from './web-native/render-version.js'
 import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
@@ -426,7 +427,22 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 title: `${shotId} 成片`,
                 shotRefs: [pointer.shotNo],
               }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
-              lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → 分镜 ${String(bound.shotNo ?? pointer.shotNo)}（版本语义按既有 replaces 规则）`)
+              // CV-502 · T1：新成片落卡后补版本链（旧成片 + 伴随图一起取代）。
+              // 只在这条「按分镜渲染」的路径上做；手工 attach_canvas_asset 不自动取代。
+              let versionNote = '版本链未写入'
+              const cardId = pointer.cardId
+              if (cardId !== undefined) {
+                try {
+                  const canvasBefore = await deps.registry.readCanvas(projectId)
+                  const facts = { shotId, shotCardIds: [cardId], newVideoId: bound.nodeId }
+                  const plan = planRenderVersion(canvasBefore.nodes, facts)
+                  await deps.registry.mutateCanvasNodes(projectId, (nodes) => applyRenderVersion(nodes, facts, plan))
+                  versionNote = renderVersionNote(plan)
+                } catch (cause) {
+                  versionNote = `版本链写入失败（不影响产物）：${cause instanceof Error ? cause.message : String(cause)}`
+                }
+              }
+              lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → 分镜 ${String(bound.shotNo ?? pointer.shotNo)}（${versionNote}）`)
               if (withCover && existsSync(coverPath)) {
                 const cover = await attachCanvasAsset(deps.registry, projectId, {
                   path: coverPath,

@@ -369,7 +369,12 @@ export function toggleRetire(nodes: readonly StudioCanvasNode[], id: string): St
   if (isActiveShot(target)) {
     return nodes.map((node) => (node.id === id ? { ...node, retired: true } : node))
   }
-  const takerId = target.supersededBy
+  // 接管者要取**链尾的有效版**，不能只看直接 `supersededBy`：三连渲后
+  // v1←v2←v3 时恢复 v1，直接接管者 v2 早已被 v3 取代，只作废 v2 会留下 v1/v3
+  // 两份同时 active（成片里同一镜出现两次）。链尾由 `latestActiveOf` 唯一解析。
+  const takerId = target.supersededBy === undefined
+    ? undefined
+    : latestActiveOf(nodes, target.id)?.id
   return nodes.map((node) => {
     if (node.id === id) {
       const { retired: _retired, supersededBy: _supersededBy, ...rest } = node

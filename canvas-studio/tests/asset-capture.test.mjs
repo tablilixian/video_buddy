@@ -376,6 +376,32 @@ test('C-15/A-12：预检类失败移除占位（有 onToolCancelled 时），执
   ], '只有执行期失败标红')
 })
 
+// CV-502 · F1：恢复者不是用户 ⇒ 红标重试卡没有意义，占位直接移除。
+test('F1：CS-AGENT-FIX / 终态码撤占位；CS-USER-ERR（用户可修）仍标红', () => {
+  const cancelled = []
+  const errors = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message) => errors.push({ projectId, runId, message }),
+    onToolCancelled: (projectId, runId) => cancelled.push({ projectId, runId }),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('tts_narration', 'c22')))
+  const fail = (text, code) => def.update(
+    { state },
+    matchOf(toolResultEvent('c22', [{ type: 'text', text }], 'append', { name: 'CanvasStudioError', code })),
+  )
+  fail('Error: 预算贴线：373 字按 6.85 字/秒估算超出上限', 'CS-AGENT-FIX')
+  fail('Error: 本项目已落地，版本写操作已冻结', 'CS-STORY-002')
+  fail('Error: 参考音频文件不存在，请重新上传', 'CS-USER-ERR')
+
+  assert.deepEqual(cancelled, [
+    { projectId: 'p1', runId: 'c22' },
+    { projectId: 'p1', runId: 'c22' },
+  ], 'AI 自愈 / 无人可恢复的拒收撤占位')
+  assert.deepEqual(errors.map((entry) => entry.message), ['参考音频文件不存在，请重新上传'], '用户能修的仍留红卡')
+})
+
 test('C-15/A-12：未提供 onToolCancelled 的消费方保持旧行为（预检失败标红）', () => {
   const errors = []
   const def = createAssetCaptureDefinition({

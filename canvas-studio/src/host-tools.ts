@@ -1505,7 +1505,7 @@ async function resolveRefValue(
   // CR-031：单值参数内出现多个 @ref 是歧义（一个 filename 只能解析一个参考），
   // 显式报错而非静默取第一个（此前 resolved[0] 会静默丢弃其余 token）。
   if (tokens.length > 1) {
-    throwError('CS-USER-ERR', { message: `参数 "${value}" 包含多个 @ref 引用（${tokens.join('、')}）；单个 filename 参数只能引用一个参考，请拆分后分别传入。` })
+    throwError('CS-AGENT-FIX', { message: `参数 "${value}" 包含多个 @ref 引用（${tokens.join('、')}）；单个 filename 参数只能引用一个参考，请拆分后分别传入。` })
   }
   const resolved = await resolveRefFilenames(registry, projectId, tokens, library, expectKind)
   return resolved[0] as string
@@ -1540,12 +1540,12 @@ async function anchorHandleOf(
   const document = await registry.readCanvas(projectId)
   const node = document.nodes.find((entry) => entry.id === nodeId)
   if (node === undefined) {
-    throwError('CS-USER-ERR', { message: `音色锚节点 ${nodeId} 不在画布上（可能已被删除）——换一个锚，或直接给 voice.refaudio。` })
+    throwError('CS-AGENT-FIX', { message: `音色锚节点 ${nodeId} 不在画布上（可能已被删除）——换一个锚，或直接给 voice.refaudio。` })
   }
   const key = node.url !== undefined ? assetKeyFromUrl(node.url) : null
   const file = key !== null && key.startsWith(`${projectId}/`) ? key.slice(projectId.length + 1) : null
   if (file === null) {
-    throwError('CS-USER-ERR', { message: `音色锚节点 ${nodeId} 没有可用的本地音频文件（url 缺失或不在本项目资产目录）——换一个锚。` })
+    throwError('CS-AGENT-FIX', { message: `音色锚节点 ${nodeId} 没有可用的本地音频文件（url 缺失或不在本项目资产目录）——换一个锚。` })
   }
   return promoteAssetFile(registry, projectId, file, signal)
 }
@@ -3317,7 +3317,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             ? { options: (raw.options as string[]).filter(o => o.trim() !== '').map(o => o.trim()) }
             : {}),
         }))
-        if (fields.length === 0 || fields.length > 12) throwError('CS-USER-ERR', { message: 'fields 需要 1–12 项' })
+        if (fields.length === 0 || fields.length > 12) throwError('CS-AGENT-FIX', { message: 'fields 需要 1–12 项' })
         if (fields.some(field => (field.options?.length ?? 0) > 8)) {
           throwError('CS-USER-ERR', { message: '每个字段的 options 最多 8 项' })
         }

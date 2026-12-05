@@ -240,6 +240,22 @@ export function codeIsUserFacing(code: string): boolean {
   return spec.audience.includes('user')
 }
 
+/**
+ * 该错误码的**首选恢复者**（CV-502 · F1）。
+ *
+ * 客户端决定「占位节点要不要留红标」时用它：红标的价值是「在失败节点上一键重试」，
+ * 只有 `recoverableBy === 'user'` 时这个动作才对用户有意义。AI 自愈 / 无人可恢复
+ * 的拒收一律撤掉占位（错误本身仍在会话里，叙事不丢）。
+ *
+ * 未登记的码按 `'user'` 处理：宁可多留一张能重试的卡，也不静默吞掉真错误。
+ */
+export function codeRecoverableBy(code: string): RecoverableBy {
+  const spec = REGISTRY.get(code)
+  if (spec === undefined) return 'user'
+  return spec.recoverableBy
+    ?? (spec.recoverability === 'auto' ? 'ai' : spec.recoverability === 'guided' ? 'user' : 'none')
+}
+
 /** 规格一致性校验（约束后续开发）。 */
 function validateSpec(spec: CanvasErrorSpec): void {
   if (spec.audience.length === 0) {

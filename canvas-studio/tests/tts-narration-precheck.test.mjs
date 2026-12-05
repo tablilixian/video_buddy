@@ -13,7 +13,7 @@
  *
  * - 估算语速：**优先用本项目已合成配音的实测值**，没有样本用默认 5 字/秒；估算**乘 speed**。
  * - 三档：估算 ≤ 目标放行；超出 **15% 以内放行带警告**；超过 15% 才拒。
- * - 拒收 ⇒ `CS-USER-ERR`，且 `synthesize` 调用次数必须是 **0**。
+ * - 拒收 ⇒ `CS-AGENT-FIX`（F2：agent 自愈类，不再画成用户红错），且 `synthesize` 调用次数必须是 **0**。
  * - 拆批不放宽预算：一次拒收之后，同一项目同一目标的后续批次**合计**受同一上限约束；
  *   写了 `shotRef` 的段同一镜以最新一次计（重配不重复累计）。
  *
@@ -145,7 +145,7 @@ test('S5 合成前拒收：超时长时 generateNarration 抛错，且 synthesiz
   await assert.rejects(
     () => generateNarration(deps, { lines: [{ text: chars(140) }], fps: 30, maxSeconds: 20 }),
     (error) => {
-      assert.equal(error.code, 'CS-USER-ERR')
+      assert.equal(error.code, 'CS-AGENT-FIX')
       assert.match(error.message, /一段都没有合成/u, '必须明确告诉模型「额度没花」')
       assert.match(error.message, /100 字/u, '必须给「能放多少字」')
       assert.match(error.message, /28\.0s/u, '必须给估算值')
@@ -266,7 +266,7 @@ test('S5 拆批台账：一次拒收之后，两批合计超上限 ⇒ 第二批
   await assert.rejects(
     () => generateNarration(deps, { lines: [{ text: chars(60) }], fps: 30, maxSeconds: 20, budgetKey: 'p1' }),
     (error) => {
-      assert.equal(error.code, 'CS-USER-ERR')
+      assert.equal(error.code, 'CS-AGENT-FIX')
       assert.match(error.message, /拆批累计超预算/u)
       assert.match(error.message, /一段都没有合成/u)
       assert.match(error.message, /拆成多次调用不会放宽预算/u)

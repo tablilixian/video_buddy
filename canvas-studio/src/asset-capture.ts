@@ -21,7 +21,7 @@
  *   节点负责，本节点不重复渲染。
  */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { codeIsUserFacing, isStudioErrorCode } from './error-system.js'
+import { codeIsUserFacing, codeRecoverableBy, isStudioErrorCode } from './error-system.js'
 import { firstText, stripToolErrorPrefix, touchedStoryboard } from './tool-result-text.js'
 import { isRenderSettledTool } from './render-settled-tools.js'
 import './errors/catalog.js'
@@ -426,6 +426,14 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 此前 return state 会留一块洗不掉的加载卡直到下次 reload）。
           if (code !== undefined && !codeIsUserFacing(code)) {
             if (hooks.onToolCancelled !== undefined) onToolCancelled(projectId, runId)
+            return state
+          }
+          // CV-502 · F1：**恢复者不是用户**（AI 自愈 / 无人可恢复）⇒ 红标「点击重试」
+          // 对用户没有意义，占位直接移除。典型：CS-AGENT-FIX（预算预检 / 字段超限 /
+          // 句柄误用）、CS-STORY-002（终态，重试必然复发）、CS-TOOL-PARAMS（auto）。
+          // 用户仍需知道错误本身 —— 它在会话转录里原样保留，只是画布不留坑。
+          if (code !== undefined && codeRecoverableBy(code) !== 'user' && hooks.onToolCancelled !== undefined) {
+            onToolCancelled(projectId, runId)
             return state
           }
           // C-15/A-12：预检类失败（从未发起后端调用、不会有节点落卡）——占位直接

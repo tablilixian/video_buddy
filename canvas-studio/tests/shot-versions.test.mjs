@@ -268,6 +268,16 @@ test('打标与恢复：恢复旧版时接管者自动作废', () => {
   assert.deepEqual(toggleRetire(nodes, '不存在'), nodes, '未知 id 原样返回')
 })
 
+test('恢复旧版：三连链要作废链尾，绝不留下两份 active（CV-502 · T1）', () => {
+  const v1 = shotNode({ id: 'v1', shotVersion: 1, supersededBy: 'v2' })
+  const v2 = shotNode({ id: 'v2', shotVersion: 2, supersededBy: 'v3' })
+  const v3 = shotNode({ id: 'v3', shotVersion: 3 })
+  const restored = toggleRetire([v1, v2, v3], 'v1')
+  assert.equal(isActiveShot(restored[0]), true, 'v1 复活')
+  assert.equal(restored[2].retired, true, '接管链尾 v3 被作废（不是只作废 v2）')
+  assert.equal(restored.filter((node) => isActiveShot(node)).length, 1, '同一镜位只能一份 active')
+})
+
 test('版本链追踪：沿 supersededBy 找到当前有效版（成环不死锁）', () => {
   const v1 = shotNode({ id: 'v1', supersededBy: 'v2' })
   const v2 = shotNode({ id: 'v2', supersededBy: 'v3' })

@@ -66,7 +66,7 @@ opacity: calc(var(--cs-node-opacity, 1) * var(--cs-node-state, 1) * var(--cs-nod
 > （`client/index.ts` 的 `onToolCall` → `setPendingNode`），而 `CS-PARAM-002` 与 `CS-H3IR-001` 都**含 `user` 受众**
 > ⇒ `asset-capture.ts` 的 `update` 分支会走 `onToolError` ⇒ `markPendingError` ⇒ **画布上仍会留一张红标「生成失败」节点**，
 > 尽管这次调用**一次生成都没发起**。⇒ 读到「拒收发生在 execute 之前 ⇒ 零副作用」时要补一句：**那是 Host 侧口径**（不解析项目 / 不落盘 / 不发请求），**UI 侧不成立**。
-> 已记为待修缺陷（方向＝拒收类码单独一档，**撤掉占位**而不画红标）；同类缺陷还有「隐藏受众的失败漏清占位计时器」（占位停「生成中」+ 2s 队列轮询永不停止）。
+> **CV-502 · F1 已修（2026-12-05）**：`asset-capture` 新增一档「恢复者不是用户（`codeRecoverableBy !== 'user'`）⇒ 撤占位」；`onToolCancelled` 同时清占位计时器与在飞渲染计数。拒收类码另经 F2 归位（agent 自愈类改用 `CS-AGENT-FIX`，user 受众不再误标）；`CS-USER-ERR` 里真正需要用户处理的（素材缺失 / 登录 / 余额）保持红卡。**画布不再留「生成失败」坑，对话转录里的 `Error:` 行原样保留。**
 
 > **CV-236 起，H3 预检 R7「`<Picture N>` 编号不连续」不再拦截生成**（ERROR → WARN，只提示）。
 > ⇒ 这类镜**不会再因为跳号而中断**，画布上不会因此出现「生成失败」红标节点（**注意**：真正的越界错误

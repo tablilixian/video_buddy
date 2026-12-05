@@ -187,6 +187,24 @@ window.__wn3d = {
 
 可选但强烈建议：给叙事节拍打 `data-beat="1|2|3"`（第几拍）。抽帧评审按它取「每拍后 0.3s」的帧拼版，没打就退化成均匀抽样。
 
+## 3.5 机制镜写镜前检查（先写清单，再写 HTML）
+
+**适用**：这一镜要讲「东西怎么动 / 为什么成立」—— 日晷影子、滴漏水位、齿轮啮合、电路、
+钟摆、轨道。观感类镜（渐变、光效、排版）不适用。
+
+写 HTML **之前**，先在脑内（或 `write_note`）过这三行，缺一行就别开写：
+
+1. **要素清单**：观众必须看见哪几样东西、它们之间的因果关系是什么。逐项写出来，例如
+   「太阳 / 斜杆 / 影子方向变化 / 地面刻度 —— 影子随太阳高度角改变」。
+2. **机位**：俯视 / 侧视 / 透视，写清选它的理由。**逐项问「这个机位下它还看得见吗」**：
+   日晷选俯视 ⇒ 杆只是一个点、太阳在画面外，因果链天然不可见 —— 这就是真机首稿返工
+   156 分钟的直接原因。看不见就换机位，不要靠文字标签补。
+3. **可见性证据**：渲完后对照评审图 / 大格图，逐项说出「哪一格能看到哪一项」。
+   说不出 = 这一项不可见，重写这一镜；**不允许用 `acceptable` / `good enough` 放行**。
+
+机制镜的第一版宁可多渲一次：清单不齐就重写，不算违反 §7 的「每一档只渲一次」（那条
+约束的是同内容重复渲）。
+
 ## 4 字体与颜色：只从 tokens.css 取
 
 ```css
@@ -211,7 +229,7 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 `<audio>`、`new AudioContext()`、`new OfflineAudioContext()`、带音轨的 `<video>` 全部禁止（WN-09 判红）。
 原因不是洁癖：页面内的音频**按墙钟播放**，逐帧渲染时既不进成片也不同步。
 
-- 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰 ≤ −2 dBTP，并写交付卡）。`tts_narration` 的多段旁白先合成一个音频文件再传；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
+- 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰 ≤ −2 dBTP，并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
 - 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
 
 ## 7 落盘与改稿循环
@@ -229,7 +247,7 @@ web_render_shot({ shotId: "shot-03", quality: "high" })       ← 定稿 2x 直�
 - 改稿 = 再调一次同一工具**覆盖写**（不要新增 `shotId`，那会多出一镜）。
 - `quality`：`draft`（1x 快速，看节奏）→ `standard`（2x crf23）→ `high`（2x crf18，交付）。“先粗后精”在 HTML 路线同样成立。
 - **每一档只渲一次**（CV-500 真机 session-f5535cf0：3 镜渲了 9 次）。改稿后先判断改的是**页面内容**还是**镜 id**：内容改了才重渲，且只渲当前需要的那一档；不要用新 id 重渲已渲过的镜（那是「多出一镜」不是「重渲」）。draft 看过没问题就直接 high，不要 draft→draft、high→high 来回重试。
-- 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑；`index.html` / `data.json` / `tokens.css` 任一改过的镜会自动重渲（只改文案、只换全局色也算改稿）。给了 `narrationPath` / `bgmPath` 就地混音并自动校正响度，拼完自动交付。成片的拼片、混音、响度都交给它，不要手写 ffmpeg。
+- 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑；`index.html` / `data.json` / `tokens.css` 任一改过的镜会自动重渲（只改文案、只换全局色也算改稿）。给了 `narrationPath` / `narrations` / `bgmPath` 就地混音并自动校正响度，拼完自动交付（多段旁白直接传 `narrations: [{ path, shotId }]`，不必先拼成一个文件）。成片的拼片、混音、响度都交给它，不要手写 ffmpeg。
 
 ## 7.5 渲前绑卡前置（CV-500 真机 session-f5535cf0 与 B3-1 修正）
 
@@ -247,7 +265,7 @@ web-native 的 SSOT 是**故事板 + 镜目录的 HTML**，没有「段」这一
 - **不要**为了「按段改」去 `scaffold_manifest` + `patch_spec_section` 补 `sections` —— 那会把 web-native 片拖回 Remotion 的段落模型，`bindSegmentsToCanvas` 还会给卡挂上一个永远不更新的段产物；
 - 想按段改（改一段只重渲一段）就选 `route=remotion`。这是**路线能力差异**，不是缺陷。
 
-## 8 交稿自检（10 条，逐条过一遍再调工具）
+## 8 交稿自检（11 条，逐条过一遍再调工具）
 
 1. `body` 上有 `data-canvas` 与 `data-shot-seconds`，数值与分镜一致。
 2. 页面上每个数字/文案都有 `data-bind`，`dataJson` 同批给出，键名对得上（含点号嵌套）。
@@ -259,3 +277,4 @@ web-native 的 SSOT 是**故事板 + 镜目录的 HTML**，没有「段」这一
 8. 引用的每个本地文件都真的在镜目录里（不确定就改成纯 CSS 画）。
 9. `overflow:hidden`，没有任何元素靠滚动才能看全。
 10. 草稿渲（`quality:"draft"`）看过一遍：入场落定、无残影、末段还在动。
+11. **机制镜**（§3.5）：要素清单、机位、逐项可见性都写过；渲后能指着某一格说「这一项在这里」，没有用 `good enough` 放行。

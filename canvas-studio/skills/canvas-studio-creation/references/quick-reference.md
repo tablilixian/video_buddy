@@ -16,7 +16,7 @@
 | 数字 / 文案怎么落 | `data-bind="token"` + `dataJson`（只放字符串/数字/布尔），不许写死进 HTML | 写死正文 = 改稿时漏改、预览与成片不一致 |
 | `shotRefs` 形态 | 分镜卡节点 id、「分镜 N · 景别」标题、「分镜 N」镜号、**裸数字 `N`**、sbRef 镜号「S1-Sh1」——五种都认（`resolveShotRefs`） | 别再猜"是不是要写 `分镜 N`"；也别传视频节点 id 当镜号 |
 | `segmentRef` | 分镜卡指向 spec 段的指针，**只有 `scaffold_manifest` 会补**；故事板落地时只有 `sbRef` | 没有它 `web_render_shot` 拒绑托盘（T-22）——见 §2 |
-| `narrationPath` | `tts_narration` / 音频资产的**绝对路径**，传给 `web_render_timeline`：给了就在工具内混音 + 自动校正响度 + 交付；`tts_narration` 的多段产物先合成一个音频文件 | 不要传相对路径或 `@ref` 令牌；**不要因为旁白是多段就改用 ffmpeg 手工拼片混音**（拼片、响度、交付卡都在 `web_render_timeline` 里） |
+| `narrationPath` | `tts_narration` / 音频资产的**绝对路径**，传给 `web_render_timeline`：给了就在工具内混音 + 自动校正响度 + 交付；多段产物直接传 `narrations: [{ path, shotId }]`（不必先合成） | 不要传相对路径或 `@ref` 令牌；**不要因为旁白是多段就改用 ffmpeg 手工拼片混音**（拼片、响度、交付卡都在 `web_render_timeline` 里） |
 | `tts_narration` 的 `lines[].shotRef` | 镜内旁白**逐段必填**（镜号三种写法同上），整片通铺才不写 | 不写 = 血缘空，历程视图堆进「音频」节 |
 | `tts_narration` 的 `fps` | 必须与成片 `manifest.meta.fps` **完全一致**（24/25/30/60） | 不一致 = 整条旁白按比例错位 |
 | `voiceOver` 的 `src` | `tts_narration` 返回值里已是同源 URL，**原样抄进 manifest** | 改成 `@ref` / 节点 id 会被 `validateAssetRefField` 拒 |

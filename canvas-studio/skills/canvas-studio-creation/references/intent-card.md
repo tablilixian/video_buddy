@@ -95,7 +95,7 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 **混排纪律（§2.3 / 【v6】 / 决策 D=A）**：同一支片**允许逐镜混排**，硬边界只有三条——
 **同 fps + 同画幅 + 硬切**（跨 fps / 跨画幅会拒跑，不做隐式重采样）。装配：web-native 镜 mp4 经
 `attach_canvas_asset` 带 `shotRefs` 入分镜托盘，成片由拼装层统一拼（`compose_video` / manifest video 轨）；
-`web_render_timeline` 只接**纯 web-native** 片（画面轨 `concat -c copy` 零重编码；给了 `narrationPath` / `bgmPath`
+`web_render_timeline` 只接**纯 web-native** 片（画面轨 `concat -c copy` 零重编码；给了 `narrationPath` / `narrations` / `bgmPath`
 就在工具内混音并自动校正响度，不认 Remotion 产物）。**成片的拼片、混音、响度都交给它，不要自己用 ffmpeg 做。**
 转场不归镜内：两路镜各出硬切 mp4，`xfade` 在拼装层，另立 CV。
 

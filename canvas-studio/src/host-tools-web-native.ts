@@ -24,13 +24,15 @@ import { join } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
-import { resolveFfmpegPath } from './ffmpeg-run.js'
+import { probeMediaDuration, resolveFfmpegPath } from './ffmpeg-run.js'
 import { renderTextResult } from './tool-result-text.js'
 import { throwError } from './error-system.js'
 import { bitrateMbps, parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality, type RenderReceipt } from './web-native/render-receipt.js'
 import { renderShot, type RenderShotDeps, type RenderShotOutcome, type RenderShotRequest } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
 import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
+import { loadHtmlDocument } from './web-native/document.js'
+import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
 import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
@@ -556,8 +558,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '拼完自动交付：`deliver/final.mp4` + `card.json`（时长断言、未决项登记都在这里）。'
         + '⛔ **成片的拼片、混音、响度都交给本工具，不要自己用 ffmpeg 做** —— 手工管线会跳过响度判据、真峰复测与交付卡'
         + '（真机 2026-12-04：手工拼的成片真峰 −1.5 dBTP 超标）。'
-        + '`tts_narration` 出的多段旁白：先把各段合成一个音频文件，再把它的绝对路径传 `narrationPath`；'
-        + '不要因为「旁白要拼接」就整条管线手写。'
+        + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
+        + '（与 `narrationPath` 互斥，单文件旁白仍走 `narrationPath`）；不要因为「旁白要拼接」就整条管线手写。'
+        + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
         + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。',
       parameters: {
         shotIds: {
@@ -573,7 +576,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
-        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物；多段先合成一个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP' },
+        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP。多段旁白用 `narrations`，本参数只收单个文件；两者互斥' },
+        narrations: {
+          type: 'array' as const,
+          items: { type: 'object' as const, additionalProperties: true },
+          description: '可选：逐镜旁白数组（CV-502 · N1）—— 每项 `{ path, shotId }`，按 `shotId` 在 `shotIds` 里的镜起点自动落位。'
+            + '`tts_narration` 的每段产物直接传进来即可，不必先手工拼成一个文件；与 `narrationPath` 互斥。'
+            + '同一镜只能给一段；旁白长于该镜会提示（不拦截）',
+        },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频绝对路径（`music_generation` 产物）' },
         bgmVolume: {
           type: 'number' as const,
@@ -611,6 +621,40 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         const lines: string[] = []
         if (dup) lines.push('⚠ shotIds 里有重复镜：会按原样重复拼接（有意重复请忽略本行）')
+
+        // CV-502 · N1：逐镜旁白（`{ path, shotId }`），与单文件 `narrationPath` 互斥。
+        const narrationSpecs: { path: string; shotId: string }[] = []
+        if (a.narrations !== undefined && a.narrations !== null) {
+          if (!Array.isArray(a.narrations)) {
+            throwError('CS-WEB-004', { detail: 'narrations 必须是数组：[{ path, shotId }, …]' })
+          }
+          const seen = new Set<string>()
+          for (const item of a.narrations) {
+            if (item === null || typeof item !== 'object') {
+              throwError('CS-WEB-004', { detail: 'narrations 的每一项都必须是 { path, shotId }' })
+            }
+            const record = item as Record<string, unknown>
+            const path = typeof record.path === 'string' ? record.path.trim() : ''
+            const shotId = typeof record.shotId === 'string' ? record.shotId.trim() : ''
+            if (path === '' || shotId === '') {
+              throwError('CS-WEB-004', { detail: 'narrations 的每一项都要有非空的 path 与 shotId' })
+            }
+            if (!shotIds.includes(shotId)) {
+              throwError('CS-WEB-004', { detail: `narrations 的 shotId \`${shotId}\` 不在 shotIds 里（旁白只能落在本次要拼的镜上）` })
+            }
+            if (seen.has(shotId)) {
+              throwError('CS-WEB-004', { detail: `镜 \`${shotId}\` 给了多段旁白 —— 同一镜只能落一段（要合并请先合成一个文件）` })
+            }
+            if (!existsSync(path)) {
+              throwError('CS-WEB-004', { detail: `旁白文件不存在：${path}` })
+            }
+            seen.add(shotId)
+            narrationSpecs.push({ path, shotId })
+          }
+        }
+        if (narrationSpecs.length > 0 && typeof a.narrationPath === 'string' && a.narrationPath.trim() !== '') {
+          throwError('CS-WEB-004', { detail: 'narrationPath 与 narrations 互斥：单文件旁白与逐镜旁白只能给一种' })
+        }
 
         const segments = []
         // CV-502 · J4：显式传 quality 时，盘上的 1x 草稿镜按该档重渲；缺省只提示。
@@ -680,6 +724,54 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           )
         }
 
+        // CV-502 · N1 / N2：各镜在成片里的时间窗（前缀和），旁白落位与覆盖度共用。
+        const shotWindows: { shotId: string; startSec: number; endSec: number }[] = []
+        const shotStartById = new Map<string, number>()
+        let cursor = 0
+        for (const segment of segments) {
+          shotWindows.push({ shotId: segment.shotId, startSec: cursor, endSec: cursor + segment.durationSeconds })
+          if (!shotStartById.has(segment.shotId)) shotStartById.set(segment.shotId, cursor)
+          cursor += segment.durationSeconds
+        }
+        // 逐镜旁白：ffprobe 时长用于「超出本镜」提示与 mux 的成片长度校验。
+        const muxNarrations: { path: string; shotId: string; startSec: number; durationSec?: number }[] = []
+        for (const spec of narrationSpecs) {
+          const startSec = shotStartById.get(spec.shotId)
+          if (startSec === undefined) continue
+          const duration = await probeMediaDuration(spec.path, renderDeps.ffmpegPath)
+          const durationSec = duration > 0 ? duration : undefined
+          muxNarrations.push({
+            path: spec.path, shotId: spec.shotId, startSec,
+            ...(durationSec === undefined ? {} : { durationSec }),
+          })
+          const window = shotWindows.find((entry) => entry.shotId === spec.shotId)
+          if (window !== undefined && durationSec !== undefined && durationSec > window.endSec - window.startSec + 0.5) {
+            lines.push(
+              `⚠ 镜 \`${spec.shotId}\` 旁白 ${durationSec.toFixed(1)}s 长于该镜 ${(window.endSec - window.startSec).toFixed(1)}s，`
+              + '会压到下一镜开头（不拦截；要严格对齐请裁短旁白或加长这一镜）',
+            )
+          }
+        }
+        // CV-502 · N3：有旁白的镜，检查 data-hook 的出现时刻是否与旁白起点对齐（>1s warning）。
+        for (const narration of muxNarrations) {
+          try {
+            const doc = await loadHtmlDocument(shotPaths(projectDir, projectId, narration.shotId).htmlPath)
+            const hook = findHook(doc.html, doc.cssText)
+            if (hook === undefined) continue
+            const verdict = judgeHookAlignment({
+              hookText: hook.text,
+              appearanceMs: hook.appearanceMs,
+              narrationStartMs: 0,
+              ...(narration.durationSec === undefined ? {} : { narrationEndMs: narration.durationSec * 1000 }),
+            })
+            lines.push(verdict.ok
+              ? `· hook 对齐：\`${narration.shotId}\` ${verdict.note}`
+              : verdict.note)
+          } catch {
+            // 镜页读不到就不判（渲染那一步会先报错）。
+          }
+        }
+
         const outputPath = join(outDir, typeof a.outputName === 'string' && a.outputName.trim() !== ''
           ? a.outputName.trim()
           : `timeline-${String(shotIds.length)}shots.mp4`)
@@ -712,7 +804,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               + ' —— 若这些是**有意黑场**可忽略；否则检查切点两侧镜页的首帧/末帧是否用了 `opacity:0` 或长 delay 入场。')
         }
         // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
-        const hasAudioSource = typeof a.narrationPath === 'string' || typeof a.bgmPath === 'string'
+        const hasAudioSource = typeof a.narrationPath === 'string'
+          || muxNarrations.length > 0
+          || typeof a.bgmPath === 'string'
         // 交付的源：混音成功用混音版（带音轨），混音失败或没给音源就用纯拼接版。
         let filmPath = outputPath
         if (hasAudioSource) {
@@ -722,7 +816,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               videoPath: outputPath,
               outputPath: mixedPath,
               filmSeconds: result.probedSeconds,
+              // CV-502 · N2：各镜时间窗（前缀和），供 mux 统计逐镜旁白占用率。
+              shotWindows,
               ...(typeof a.narrationPath === 'string' ? { narrationPath: a.narrationPath } : {}),
+              ...(muxNarrations.length === 0 ? {} : { narrations: muxNarrations }),
               ...(typeof a.bgmPath === 'string' ? { bgmPath: a.bgmPath } : {}),
               ...(typeof a.bgmVolume === 'number' ? { bgmVolume: a.bgmVolume } : {}),
               ffmpegPath: renderDeps.ffmpegPath,

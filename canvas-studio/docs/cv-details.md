@@ -3008,7 +3008,7 @@
 
 #### CV-502 · 日晷会话回灌批：管线回工具 + 判据补盲 + 能力补缺（2026-12-05）
 
-- **状态**：进行中 —— **第 1 批（S1–S5）已落地·待真机验收**（2026-12-05，见下方第 1 批小节；真机验收五项尚未跑）；**第 2 批（J1–J7）已落地·待真机验收**（2026-12-05，见下方第 2 批小节）；第 3 批未开工；追加候选 T/F/Q 组 **D13–D20 已拍板**（2026-12-05，归第 4 批、未开工）。权威见 [STATUS.md](./STATUS.md) §4.1
+- **状态**：进行中 —— **第 1 批（S1–S5）已落地·待真机验收**（见下方第 1 批小节）；**第 2 批（J1–J7）已落地·待真机验收**（见下方第 2 批小节）；**第 3 批 N1–N4 / N6 / N7 已落地·待真机验收**（见下方第 3 批小节；N4 已在第 2 批合做，N5 待设计）；三批真机验收均未跑；追加候选 T/F/Q 组 **D13–D20 已拍板**（归第 4 批、未开工）。权威见 [STATUS.md](./STATUS.md) §4.1
 - **优先级**：P0
 - **起点**：会话 `ca6489da`（2026-12-04 19:37 → 12-05 10:22，「从古到今的计时方式」60s 科普片）复盘 [`plans/日晷会话复盘-20261205.md`](./plans/日晷会话复盘-20261205.md)（核验修订版：初稿 20 处勘误见其附录 A）；开发文档 [`plans/日晷会话回灌批-开发文档-20261205.md`](./plans/日晷会话回灌批-开发文档-20261205.md)（逐项现状行号 / 做法 / 反向测试 + 拍板 D1–D12 + 追加候选 T/F/Q 组）。
 - **规模**：327 步 / 有效轮次 4h33m43s / 321 次工具调用 / 46 次逐镜渲染；终版 60.000s / 3840×2160 / 30fps，可用。
@@ -3019,7 +3019,7 @@
   - **追加候选（D13–D20 已拍板 2026-12-05 → 第 4 批，未开工）**：托盘版本收纳 T 组（`web_render_shot` 产物不进版本链，138 个托盘成员全部可见）/ 失败节点分层 F 组（拒收撤占位、「谁来修」归位、自愈标记）/ 首稿质量门槛 Q 组（自检表加内容项、评审图原分辨率、意图卡验收要素）。拍板结论见开发文档 §7.4。
 - **涉及文件**：`src/web-native/{render-shot,route,timeline,mux,snapshot-review,metrics}.ts`、`src/web-native/rules/bindings.ts`、`src/host-tools-web-native.ts`、`src/gateway.ts`（J2 重试策略挂点）、`src/inspect-image.ts`（J1 像素统计复用）、`src/host-tools-canvas-asset.ts`、`src/narration.ts`、`src/bash-policy.ts` + `src/bash-command-policy.ts`、`src/tool-error-boundary.ts`、`src/errors/catalog.ts`、`src/asset-capture.ts`、`src/client/index.ts`、skill `references/{toolchain,intent-card,quick-reference,web-native-authoring}.md`、新 `scripts/session-review.mjs`。
 - **验收素材**：会话产物夹具 —— `canvas.json`（181 节点 / 138 托盘成员）、终版成片（5 个压黑切点里的 4 个 + 39s 干净切点）、TTS 373 字稿、镜 2 / 5 / 6 镜页（`var()` 进 SVG 属性 / `<svg>` 内 `<div>` / `stroke-dasharray` 不符）。位置与精确计数见开发文档 §10.4 / §10.5。
-- **验证**：第 1、2 批见上方小节；第 3 批未开工。DoD = 每条反向测试 + 每笔 smoke 绿 + 批次尾全量闸 + 用上述夹具回灌复跑；真机 = 同一需求重跑日晷片（开发文档 §6.3）。
+- **验证**：第 1、2、3 批见上方小节；N5 待设计。DoD = 每条反向测试 + 每笔 smoke 绿 + 批次尾全量闸 + 用上述夹具回灌复跑；真机 = 同一需求重跑日晷片（开发文档 §6.3）。
 
 ##### CV-502 · 第 1 批 稳定性小修 S1–S5（2026-12-05，已落地·待真机验收）
 
@@ -3052,3 +3052,14 @@
 - **J7 会话体检脚本**：新 `scripts/session-review.mjs` —— 多帧 zstd 解码、轮次表、工具直方图、**管线绕过检查**（timeline 调用 vs 手工 ffmpeg，复用 S4 判据）、逐镜写入/渲染次数、托盘未标记版本与逐镜宽度、整步耗时分桶、封面与切点占比；纯函数 export 供对账测试。**真机对账全中**：12 轮 / 321 工具 / bash 138 / timeline 0 / 手工拼片 19 步 / 逐镜渲染 2·12·6·8·8·10 / 托盘 142 个成员 0 个带版本链 / 封面压黑 5、切点压黑 4。「首 token」日志无时间戳（D11），改报整步耗时并注明。
 - **验证**：typecheck 三套 tsconfig rc=0；build rc=0；`verify:loader` 通过；`test:smoke` **4732 / 4732**（开工基线 4708，+24）。反向变异：J3 渲染预算不数渲染事件 / J1 全黑帧与含主体帧的判据 / J6 三条规则各一 reject 夹具 / J2 AUTH 分支删除 / J5 大图尺寸与单格像素标注 —— 均逐一验红。
 - **⚑ 待真机验收**：① timeline 调用 ≥1 且切点告警被处理；② 第 6 次渲染 / 第 10 次写入出现预算提示；③ 显式 `quality: "high"` 时草稿镜自动重渲；④ 三张历史问题页各命中一条 WN-11/12/13；⑤ 401 自动重试、仍失败时 hover 显示「不要新建项目」；⑥ 体检脚本复跑数字与人工复盘一致。第 1 批五项仍未跑。
+
+##### CV-502 · 第 3 批 能力补缺 N1–N4 / N6 / N7（2026-12-05，已落地·待真机验收；N5 待设计）
+
+- **N1 按镜排旁白**：`web_render_timeline` 新增 `narrations?: [{ path, shotId }]`，按镜起点 `adelay` 落位、多段先 `amix` 再与 BGM 混；与 `narrationPath` 互斥。execute 校验 path 存在、shotId 在 `shotIds` 里、同镜只一段、旁白超镜长只 warning；mux 新增 `narrations` 输入与 `adelay + apad` 链。参数已登记 schema / `param-guard.ts` / `toolchain.md` / 速查页 / 意图卡 / 分册。
+- **N2 覆盖度闸**：新 `src/web-native/narration-coverage.ts` —— `silencedetect` 只跑一遍，按镜窗口求交，**<60% warning**；单文件旁白与逐镜旁白都统计，回执给出逐镜占用率。检测失败按全静音保守处理。
+- **N3 hook 音画对齐**：新 `src/web-native/hook-alignment.ts` —— `data-hook` + 静态 CSS `delay` 推断出现时刻，与旁白起点偏差 **>1s warning**；旁白已结束才出现会额外点名（真机镜 6 形状命中）。只读静态 CSS，`style=""` / JS 动态类判不到。
+- **N4 评审大格图**：已在第 2 批 J5 与 Q3 合做，无重复改动。
+- **N6 机制镜检查**：`web-native-authoring.md` §3.5 新增「要素清单 / 机位逐项可见 / 渲后逐项给证据」，禁止 `acceptable` / `good enough` 放行；§8 自检扩到 11 条，`toolchain.md` 指针同步。
+- **N7 首 token 取证**：新增 [`plans/网关首token延迟-取证与交接-20261205.md`](./plans/网关首token延迟-取证与交接-20261205.md)：现有 321 请求数据、排除假说、`session-review` 整步耗时口径、网关侧需补字段（`firstTokenMs` 等）与验收；仓内不改网关。
+- **验证**：typecheck / build / verify:loader 通过；`test:smoke` **4742 / 4742**（第 2 批 4732，+10）。反向测试：N2 39% 窗口报 warning、87% 放行 + 真音频静音检测；N3 6200ms hook / 6100ms 旁白结束验红、800ms 验绿；N1 互斥 / 未知 shotId / 重复镜 / path 不存在 / 超出成片均拒，真混音验成片不被拖长。
+- **⚑ 待真机验收**：① 6 段 `tts_narration` 直接传 `narrations`，一次 timeline 得到 −16 LUFS / 真峰 ≤ −2 dBTP / 带血缘交付卡；② S5/S6 39% 旁白被报 warning；③ 镜 6 追问句形状被报 warning；④ 机制镜按 §3.5 先写清单；⑤ 网关侧 `firstTokenMs` 与体检脚本整步耗时对账。第 1、2 批真机项仍未跑。

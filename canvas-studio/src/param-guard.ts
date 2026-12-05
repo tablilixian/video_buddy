@@ -189,6 +189,7 @@ const PROSE_PARAMS: readonly string[] = [
 const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // —— CV-500 web-native 四工具 ——
   dataJson: '对象（data-bind 变量表）而非字符串，占位串尺子不适用；键值类型由 data-contract.ts 校验',
+  narrations: '对象数组（逐镜旁白的 path + shotId），path 存在性与 shotId 归属由 execute 校验',
   shotSeconds: '数值（镜时长），越界由 execute 校验',
   withCover: '布尔（是否落首帧封面），schema 校验',
   withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',

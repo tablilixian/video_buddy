@@ -74,6 +74,22 @@ test('T-24 分册的四种 data-bind 正例都在（单值 / 数字+单位 / 嵌
   assert.match(animationSection, /infinite/u, '§3 必须说清 infinite 不豁免这条')
 })
 
+// ── CV-502 · N6：机制镜写镜前先过「要素清单 + 机位 + 可见性」──
+test('N6 机制镜写镜前检查：三件套必须在 skill 分册里，且点名禁止无证据放行', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const start = body.indexOf('## 3.5')
+  const end = body.indexOf('## 4 字体')
+  assert.ok(start >= 0 && end > start, '缺少 §3.5 机制镜写镜前检查')
+  const section = body.slice(start, end)
+  assert.ok(section.length > 300, '§3.5 过短，写不清判据')
+  assert.match(section, /要素清单/u, '必须要求先写要素清单')
+  assert.match(section, /机位/u, '必须要求写机位并逐项核对可见性')
+  assert.match(section, /看不见就换机位/u, '必须给出「机位导致不可见」的处理动作')
+  assert.match(section, /acceptable|good enough/u, '必须点名禁止用「还行」放行')
+  assert.match(body, /交稿自检（11 条/u, '§8 自检条数要同步')
+  assert.match(body, /机制镜\*\*（§3\.5）/u, '§8 必须有机制镜那一条')
+})
+
 test('T-24 分册骨架必须真过闸（抽出来配真 tokens.css 跑全规则预检）', async () => {
   const body = await readFile(BOOKLET, 'utf8')
   const skeleton = skeletonOf(body)

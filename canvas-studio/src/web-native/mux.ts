@@ -24,6 +24,9 @@ import { probeLoudness, parseFfmpegDuration, runFfmpeg, type LoudnessProbeResult
 import { DELIVER_LUFS_TARGET } from '../deliverable.js'
 import { BGM_MIX_VOLUME, VOICE_VOLUME } from '../audio-compose.js'
 import { rename } from 'node:fs/promises'
+import {
+  detectSilences, judgeNarrationCoverage, type ShotWindow, type SilenceInterval, type WindowCoverage,
+} from './narration-coverage.js'
 
 /**
  * 交付判据（与 §6.4 一致）：响度 ±1 LU、真峰上限 −2 dBTP。
@@ -36,9 +39,22 @@ import { rename } from 'node:fs/promises'
 export const LUFS_TOLERANCE_LU = 1
 export const TRUE_PEAK_LIMIT_DBTP = -2
 
+/**
+ * 一段按镜排布的旁白（CV-502 · N1）：`startSec` 是该镜在成片里的起点。
+ * `durationSec` 由调用方 ffprobe 后传入（判「是否超出本镜 / 成片」与覆盖度要用）。
+ */
+export interface MuxNarration {
+  readonly path: string
+  readonly shotId: string
+  readonly startSec: number
+  readonly durationSec?: number | undefined
+}
+
 export interface MuxSource {
-  /** 旁白轨（`tts_narration` 产物）。可缺省 = 只有 BGM 或纯画面。 */
+  /** 旁白轨（`tts_narration` 产物，已合成一个文件）。与 `narrations` 互斥。 */
   readonly narrationPath?: string | undefined
+  /** 逐镜旁白（每段落在对应镜的起点）。与 `narrationPath` 互斥。 */
+  readonly narrations?: readonly MuxNarration[] | undefined
   /** BGM（`music_generation` 产物）。 */
   readonly bgmPath?: string | undefined
 }
@@ -71,10 +87,34 @@ export interface MuxPlan {
 export function planMux(input: MuxPlanInput): MuxPlan {
   const issues: string[] = []
   const warnings: string[] = []
-  const hasNarration = input.narrationPath !== undefined && input.narrationPath !== ''
+  const hasSingleNarration = input.narrationPath !== undefined && input.narrationPath !== ''
+  const narrations = input.narrations ?? []
+  const hasNarrations = narrations.length > 0
+  const hasNarration = hasSingleNarration || hasNarrations
   const hasBgm = input.bgmPath !== undefined && input.bgmPath !== ''
   if (!hasNarration && !hasBgm) {
     issues.push('旁白与 BGM 都没给 —— 纯画面请直接用渲染产物，不必过混音')
+  }
+  if (hasSingleNarration && hasNarrations) {
+    issues.push('`narrationPath` 与 `narrations` 互斥：单文件旁白与逐镜旁白只能给一种')
+  }
+  for (const narration of narrations) {
+    if (narration.path.trim() === '') issues.push(`逐镜旁白的 path 为空（镜 ${narration.shotId}）`)
+    if (!Number.isFinite(narration.startSec) || narration.startSec < 0) {
+      issues.push(`逐镜旁白起点非法（镜 ${narration.shotId}：${String(narration.startSec)}）`)
+    }
+  }
+  if (hasNarrations) {
+    const known = narrations.filter((narration) => narration.durationSec !== undefined)
+    if (known.length === narrations.length && known.length > 0) {
+      const end = Math.max(...known.map((narration) => narration.startSec + (narration.durationSec ?? 0)))
+      if (end - input.filmSeconds > 0.5) {
+        issues.push(
+          `逐镜旁白最晚到 ${end.toFixed(1)}s，长于成片 ${input.filmSeconds.toFixed(1)}s：`
+          + '混音会把成片拖长（画面末帧冻结）—— 裁短对应旁白或加长这一镜再拼',
+        )
+      }
+    }
   }
   if (!Number.isFinite(input.filmSeconds) || input.filmSeconds <= 0) {
     issues.push(`成片时长非法：${String(input.filmSeconds)}（先把画面渲染出来再混音）`)
@@ -130,11 +170,30 @@ export function muxArgs(input: MuxArgsInput): string[] {
   const chains: string[] = []
   const labels: string[] = []
   let index = 1
+  const voices: string[] = []
   if (input.narrationPath !== undefined && input.narrationPath !== '') {
     args.push('-i', input.narrationPath)
-    chains.push(`[${String(index)}:a]volume=${String(VOICE_VOLUME)}[vo]`)
-    labels.push('[vo]')
+    chains.push(`[${String(index)}:a]volume=${String(VOICE_VOLUME)}[vo0]`)
+    voices.push('[vo0]')
     index += 1
+  }
+  // CV-502 · N1：逐镜旁白按 `adelay` 落到各镜起点，再补到成片长度参与混音。
+  for (const narration of input.narrations ?? []) {
+    args.push('-i', narration.path)
+    const delayMs = Math.max(0, Math.round(narration.startSec * 1000))
+    chains.push(
+      `[${String(index)}:a]volume=${String(VOICE_VOLUME)},`
+      + `adelay=${String(delayMs)}|${String(delayMs)},`
+      + `apad=whole_dur=${input.filmSeconds.toFixed(3)}[vo${String(index)}]`,
+    )
+    voices.push(`[vo${String(index)}]`)
+    index += 1
+  }
+  if (voices.length === 1) {
+    labels.push(voices[0] ?? '[vo0]')
+  } else if (voices.length > 1) {
+    chains.push(`${voices.join('')}amix=inputs=${String(voices.length)}:duration=longest:normalize=0[vo]`)
+    labels.push('[vo]')
   }
   if (input.bgmPath !== undefined && input.bgmPath !== '') {
     args.push('-i', input.bgmPath)
@@ -207,6 +266,11 @@ export interface MuxOptions extends MuxArgsInput {
   readonly ffmpegPath: string
   readonly timeoutMs?: number
   readonly signal?: AbortSignal | undefined
+  /**
+   * 各镜在成片里的时间窗（CV-502 · N2）。给了且旁白是单个音轨时，混完按窗口统计
+   * 旁白占用率，<60% 报 warning。不给就不判（不猜）。
+   */
+  readonly shotWindows?: readonly ShotWindow[] | undefined
 }
 
 /**
@@ -325,6 +389,8 @@ export interface MuxResult {
   readonly firstProbe?: LoudnessProbeResult | undefined
   /** 实际施加的校正；无需校正时为 undefined。 */
   readonly correction?: LoudnessCorrection | undefined
+  /** 逐镜旁白占用率（N2；没给窗口 / 没给旁白 / 检测失败时为 undefined）。 */
+  readonly narrationCoverage?: { readonly windows: readonly WindowCoverage[] } | undefined
   /** 回执三行（首混 / 校正量 / 复测），由 mux 自己拼 —— 免得调用方再算一遍。 */
   readonly receipt: readonly string[]
 }
@@ -358,6 +424,7 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
   const plan = planMux({
     filmSeconds: options.filmSeconds,
     ...(options.narrationPath === undefined ? {} : { narrationPath: options.narrationPath }),
+    ...(options.narrations === undefined ? {} : { narrations: options.narrations }),
     ...(options.bgmPath === undefined ? {} : { bgmPath: options.bgmPath }),
     ...(options.bgmSeconds === undefined ? {} : { bgmSeconds: options.bgmSeconds }),
     ...(narrationSeconds === undefined ? {} : { narrationSeconds }),
@@ -411,13 +478,71 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
   receipt.push(`复测：${probe.lufs === undefined ? '响度未测得' : `${probe.lufs.toFixed(1)} LUFS`}`
     + ` / 真峰 ${probe.truePeakDbtp === undefined ? '未测' : `${probe.truePeakDbtp.toFixed(2)} dBTP`}`
     + ` → ${Math.abs((probe.lufs ?? Number.NaN) - DELIVER_LUFS_TARGET) <= LUFS_TOLERANCE_LU ? '达标' : '未达标'}`)
+  // CV-502 · N2：旁白覆盖度（按镜窗口统计非静音占比，<60% 只 warning）。
+  const warnings = [...plan.warnings]
+  let narrationCoverage: MuxResult['narrationCoverage']
+  const windows = options.shotWindows
+  if (windows !== undefined && windows.length > 0
+    && ((options.narrationPath !== undefined && options.narrationPath !== '')
+      || (options.narrations !== undefined && options.narrations.length > 0))) {
+    const silences: SilenceInterval[] = []
+    let detected = false
+    const single = options.narrationPath !== undefined && options.narrationPath !== ''
+    if (single) {
+      const found = await detectSilences(options.narrationPath as string, options.ffmpegPath, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      })
+      if (found !== undefined) {
+        silences.push(...found)
+        detected = true
+      }
+    } else {
+      // 逐镜旁白：每段只覆盖自己那一镜，片段之后的窗口尾巴一律算静音。
+      for (const window of windows) {
+        const narration = (options.narrations ?? []).find((entry) => entry.shotId === window.shotId)
+        if (narration === undefined) {
+          silences.push({ startSec: window.startSec, endSec: window.endSec })
+          continue
+        }
+        const found = await detectSilences(narration.path, options.ffmpegPath, {
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        })
+        if (found === undefined) {
+          // 检测不出来时按「这一镜没有可用旁白」保守处理，不假装达标。
+          silences.push({ startSec: window.startSec, endSec: window.endSec })
+          continue
+        }
+        detected = true
+        for (const interval of found) {
+          silences.push({
+            startSec: interval.startSec + narration.startSec,
+            endSec: interval.endSec + narration.startSec,
+          })
+        }
+        if (narration.durationSec !== undefined) {
+          const clipEnd = narration.startSec + narration.durationSec
+          if (clipEnd < window.endSec) silences.push({ startSec: clipEnd, endSec: window.endSec })
+        }
+      }
+    }
+    if (detected) {
+      const judged = judgeNarrationCoverage(windows, silences)
+      narrationCoverage = { windows: judged.windows }
+      warnings.push(...judged.warnings)
+      receipt.push(
+        `旁白覆盖：${judged.windows.map((row) => `${row.shotId} ${String(Math.round(row.coverage * 100))}%`).join(' · ')}`
+        + `（下限 ${String(Math.round(60))}%）`,
+      )
+    }
+  }
   return {
     outputPath: options.outputPath,
     probe,
     verdict: judgeLoudness(probe),
-    warnings: plan.warnings,
+    warnings,
     firstProbe,
     ...(correction === null ? {} : { correction }),
+    ...(narrationCoverage === undefined ? {} : { narrationCoverage }),
     receipt,
   }
 }

@@ -197,13 +197,13 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 |---|---|---|---|
 | `web_write_shot_html` | 逐镜 HTML 的**唯一写入通道**：把这一镜的页面落到 `<project>/web-native/<shotId>/`，首次写入自动生成 `tokens.css` 与随包字体 | `shotId`、`html`、`dataJson?`、`script?`（3D 镜的作者脚本）、`shotSeconds?`、`width?`/`height?`（画幅）、`fps?` | **预检不过也照样写入**（改稿是循环），但回执点名哪几条 WN 规则没过、该镜不会被渲染。路径锁死：`shotId` 只许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒 |
 | `web_render_shot` | 单镜出片：预检 → 隐藏 Chromium 逐帧渲染 → 随包 ffmpeg 编码 → 落 `build/web-native/<shotId>.mp4` | `shotId`、`quality?`（`high` 2x 直出 / `standard` 2x crf23 / `draft` 1x 快速草稿）、`shotSeconds?`、`width?`/`height?`、`fps?`、`withCover?`、`withSnapshot?`、`shards?` | **预检有 error 时不启动渲染**（回执会说过不了哪几条；渲染前预检读的是**盘上**的 `data.json`，缺键 / 坏文件同样挡渲染）。回执七字段：预检 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注 |
-| `web_render_timeline` | **纯 web-native 片**的成片一步到位：已有 mp4 复用（`index.html` / `data.json` / `tokens.css` 任一改过就重渲）、缺的当场渲，画面轨 `-f concat -c copy` **零重编码**拼接；给了音源就地混音、自动校正响度并交付（混了 Remotion 镜的片不走它，见下「混排成片」） | `shotIds[]`（顺序即播放顺序）、`quality?`（显式传 `high` / `standard` 时，盘上的 1x 草稿镜会按该档重渲；缺省只提示含几镜草稿）、`fps?`、`outputName?`、`narrationPath?`、`bgmPath?`、`bgmVolume?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频在本工具内加**：给了 `narrationPath` / `bgmPath` 就在拼接后混音，成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP（复测编码后成片），并写交付卡 `deliver/final.mp4` + `card.json`；没给音源就是无声纯拼接。**不要自己用 ffmpeg 拼片或混音**（会跳过响度判据与交付卡）；`tts_narration` 的多段旁白先合成一个音频文件再传 `narrationPath` |
+| `web_render_timeline` | **纯 web-native 片**的成片一步到位：已有 mp4 复用（`index.html` / `data.json` / `tokens.css` 任一改过就重渲）、缺的当场渲，画面轨 `-f concat -c copy` **零重编码**拼接；给了音源就地混音、自动校正响度并交付（混了 Remotion 镜的片不走它，见下「混排成片」） | `shotIds[]`（顺序即播放顺序）、`quality?`（显式传 `high` / `standard` 时，盘上的 1x 草稿镜会按该档重渲；缺省只提示含几镜草稿）、`fps?`、`outputName?`、`narrationPath?`、`narrations?`（逐镜旁白 `{ path, shotId }`，按各镜起点自动落位；与 `narrationPath` 互斥）、`bgmPath?`、`bgmVolume?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频在本工具内加**：给了 `narrationPath` / `bgmPath` 就在拼接后混音，成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP（复测编码后成片），并写交付卡 `deliver/final.mp4` + `card.json`；没给音源就是无声纯拼接。**不要自己用 ffmpeg 拼片或混音**（会跳过响度判据与交付卡）；`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`（按各镜起点自动落位，不必先合成）；单文件旁白才用 `narrationPath` |
 | `web_preview_open` | 弹层预览某一镜（拖动条 + 播放/暂停），改完 HTML 刷新即生效 | `shotId`、`atFrame?`、`width?`/`height?` | 预览与成片吃**同一份下发内容**（seek runtime 由路由注入），所以「预览第 N 帧 = 成片第 N 帧」成立 |
 
 **混排成片（§2.3 / 决策 D=A）**：同一支片可以逐镜路由（视觉风格镜 web-native、数据讲解镜 Remotion），硬边界 = **同 fps + 同画幅 + 硬切**；跨 fps / 跨画幅由消费端点名拒跑，不做隐式重采样。装配路径：web-native 镜 mp4 用 `attach_canvas_asset` 带 `shotRefs` 入分镜托盘 → 拼装层（`compose_video` / manifest video 轨）统一拼；**只有纯 web-native 片**才用 `web_render_timeline`（画面轨 `concat -c copy` 零重编码；音轨、响度校正与交付卡在它自己的 mux 阶段加）。转场不归镜内，`xfade` 在拼装层另立 CV。
 
 **写 HTML 的规范在分册**：`references/web-native-authoring.md`（§0 是 `data-bind` 正例、
-§2 是可抄的过闸骨架、§8 是交稿自检十条）。下面四条只是提要，别拿它当全部：
+§2 是可抄的过闸骨架、§3.5 是机制镜写镜前检查、§8 是交稿自检十一条）。下面四条只是提要，别拿它当全部：
 
 **写 HTML 的四条硬约束**（预检会逐条拦，别等渲染才发现）：
 

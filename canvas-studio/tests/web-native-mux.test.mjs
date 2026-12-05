@@ -62,6 +62,59 @@ test('T-23 混音参数：只有旁白时不走 amix（少一层增益损耗）'
   assert.match(filter, /apad=whole_dur=4\.000/u)
 })
 
+// ── CV-502 · N1：逐镜旁白按 adelay 落位后参与混音 ──
+test('N1 多段旁白参数：按镜起点 adelay、多段先 amix、再与 BGM 混', () => {
+  const args = muxArgs({
+    videoPath: 'v.mp4',
+    outputPath: 'o.mp4',
+    filmSeconds: 10,
+    narrations: [
+      { path: 'a.m4a', shotId: 's1', startSec: 0, durationSec: 3 },
+      { path: 'b.m4a', shotId: 's2', startSec: 5, durationSec: 4 },
+    ],
+    bgmPath: 'bgm.m4a',
+  })
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.match(filter, /adelay=0\|0/u, '第一镜从 0s 开始')
+  assert.match(filter, /adelay=5000\|5000/u, '第二镜从 5s 开始')
+  assert.match(filter, /apad=whole_dur=10\.000/u, '每段补到成片长度，避免音频短把片子砍短')
+  assert.match(filter, /amix=inputs=2:duration=longest:normalize=0\[vo\]/u, '两段人声先合并')
+  assert.match(filter, /\[vo\]\[bg\]amix=inputs=2/u, '人声轨再与 BGM 混')
+})
+
+test('N1 入参判定：单文件与逐镜旁白互斥、path 空 / 起点非法 / 超出成片都拒', () => {
+  const base = { videoPath: 'v.mp4', outputPath: 'o.mp4', filmSeconds: 10 }
+  const both = planMux({
+    ...base,
+    narrationPath: 'all.m4a',
+    narrations: [{ path: 'a.m4a', shotId: 's1', startSec: 0 }],
+  })
+  assert.equal(both.ok, false)
+  assert.match(both.issues.join('；'), /互斥/u)
+
+  const empty = planMux({ ...base, narrations: [{ path: ' ', shotId: 's1', startSec: 0 }] })
+  assert.equal(empty.ok, false)
+
+  const badStart = planMux({ ...base, narrations: [{ path: 'a.m4a', shotId: 's1', startSec: -1 }] })
+  assert.equal(badStart.ok, false)
+
+  const overflow = planMux({
+    ...base,
+    narrations: [{ path: 'a.m4a', shotId: 's1', startSec: 8, durationSec: 4 }],
+  })
+  assert.equal(overflow.ok, false)
+  assert.match(overflow.issues.join('；'), /长于成片/u)
+
+  const ok = planMux({
+    ...base,
+    narrations: [
+      { path: 'a.m4a', shotId: 's1', startSec: 0, durationSec: 3 },
+      { path: 'b.m4a', shotId: 's2', startSec: 5, durationSec: 4 },
+    ],
+  })
+  assert.equal(ok.ok, true, ok.issues.join('；'))
+})
+
 test('T-23 入参判定：音源全缺 / 时长为 0 直接拒；BGM 短于成片只告警', () => {
   assert.equal(planMux({ filmSeconds: 6 }).ok, false)
   assert.match(planMux({ filmSeconds: 6 }).issues[0], /旁白与 BGM 都没给/u)
@@ -135,6 +188,53 @@ test('T-23 真混音：BGM 比画面短也不会把成片砍短，响度朝 −1
 // ── 2026-12-03 复查：注释写着「比画长要报」，代码只判了 BGM 短，旁白超长无人管 ──
 // `amix duration=longest` + `-c:v copy` ⇒ 容器时长跟着音轨走，成片被拖长、画面末帧冻结，
 // 而回执只说「混音成功」。
+// ── CV-502 · N1：多段旁白真混音 + N2 覆盖度统计 ──
+test('N1 真混音：两段旁白按镜起点落位，覆盖度按窗口统计', { timeout: 180_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-wn-mux-multi-'))
+  try {
+    const video = await clip(dir, 'v', [
+      '-f', 'lavfi', '-i', 'color=c=black:s=320x180:r=30', '-t', '2',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+    ])
+    const a = await audio(dir, 'a', [
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=0.8',
+      '-af', 'volume=0.3', '-c:a', 'aac', '-b:a', '128k',
+    ])
+    const b = await audio(dir, 'b', [
+      '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=0.8',
+      '-af', 'volume=0.3', '-c:a', 'aac', '-b:a', '128k',
+    ])
+    const outputPath = join(dir, 'out.mp4')
+    const result = await muxWebNativeFilm({
+      videoPath: video, outputPath, filmSeconds: 2,
+      narrations: [
+        { path: a, shotId: 's1', startSec: 0, durationSec: 0.8 },
+        { path: b, shotId: 's2', startSec: 1, durationSec: 0.8 },
+      ],
+      shotWindows: [
+        { shotId: 's1', startSec: 0, endSec: 1 },
+        { shotId: 's2', startSec: 1, endSec: 2 },
+      ],
+      ffmpegPath: FFMPEG,
+    })
+    assert.equal(existsSync(outputPath), true)
+    assert.equal(result.narrationCoverage?.windows.length, 2, '两镜都要有覆盖度行')
+    for (const row of result.narrationCoverage?.windows ?? []) {
+      assert.ok(row.coverage >= 0.6, `${row.shotId} 覆盖 ${row.coverage}`)
+    }
+    const loud = await probeLoudness(outputPath, FFMPEG)
+    assert.equal(loud.hasAudio, true)
+
+    // 成片时长不能被两段旁白拖长（2s ±1 帧量级）。
+    const probe = await runFfmpeg(FFMPEG, ['-hide_banner', '-i', outputPath], 30_000)
+    const duration = /Duration:\s*(\d+):(\d{2}):(\d{2})\.(\d+)/u.exec(probe.stderr)
+    const seconds = duration === null ? 0 : Number(duration[2]) * 60 + Number(duration[3]) + Number(`0.${duration[4]}`)
+    assert.ok(Math.abs(seconds - 2) < 0.15, `成片时长 ${String(seconds)}s（应 ≈ 2s）`)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('T-23 旁白比成片长：拒（拖长成片 + 末帧冻结），不是「留白」', () => {
   const bad = planMux({ filmSeconds: 10, narrationPath: '/vo.m4a', narrationSeconds: 15 })
   assert.equal(bad.ok, false, '旁白长于成片必须拒')

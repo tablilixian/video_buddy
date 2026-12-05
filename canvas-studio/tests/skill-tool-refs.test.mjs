@@ -59,7 +59,9 @@ const SKILLS_DIR = join(ROOT, 'skills')
 // 2026-11-26（REQ-041 F6）：补 host-tools-rerender.ts / host-tools-overrides.ts ——
 // `rerender_segment` / `patch_segment_tracks` 的名字只在这两个文件里（工厂展开注册），
 // 漏列会让 skill 正文里**正确**引用它们被误判成幽灵工具。
-const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'skills/placeholder-tools.ts']
+// 2026-12-05：补 host-tools-voice.ts —— `list_voice_templates` 经 defineVoiceTools 工厂
+// 展开注册，名字只在该文件源文本出现；漏列会让 voiceover-writing 的引用被误判成幽灵。
+const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-voice.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'skills/placeholder-tools.ts']
 
 /**
  * 扫 `skills/**` 收集候选文件。

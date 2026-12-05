@@ -56,7 +56,8 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // 卡片体系批 2（CV-493）：+list_cards（卡级五判据检索，单镜头选卡的机器入口）—— 57 / 关模板 56
 // CV-500/T-25（2026-12-01）：+web_write_shot_html / web_render_shot / web_render_timeline /
 // web_preview_open（web-native 四工具）—— 57 → 61 / 关模板 56 → 60。
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 61 : 60
+// 2026-12-05：+list_voice_templates（真人音色模板发现）—— 61 → 62 / 关模板 60 → 61。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 62 : 61
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -89,6 +90,8 @@ const EXPECTED_TOOL_NAMES = [
   'inspect_image',
   'layout_table',
   'list_library_assets',
+  // 2026-12-05：真人音色模板发现（商业成片唯一合规的 refaudio 来源）。
+  'list_voice_templates',
   'list_references',
   // 配方正确用法 D1（2026-11-26）：片型配方清单 + 五判据适配判定（恒注册，不随模板通道下线）。
   'list_cards',

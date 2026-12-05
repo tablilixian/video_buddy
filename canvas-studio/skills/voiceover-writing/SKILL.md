@@ -1,6 +1,6 @@
 ---
 name: voiceover-writing
-description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→audio.voiceOver[]）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数，文本长度即杠杆，精确时长用 speed 反解）、产物与成片接入边界（单段走 compose_video.bgmNodeId、多句走 render_composition 的 audio.voiceOver[]）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；完整语言/方言清单与示例库见 references/ 分册。
+description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→audio.voiceOver[]）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数，文本长度即杠杆，精确时长用 speed 反解）、产物与成片接入边界（单段走 compose_video.bgmNodeId、多句走 render_composition 的 audio.voiceOver[]）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；选型先看 references/voice-selection.md（30 语言 + 9 方言 + 场景速查 + 真人模板入口），写法看 references/voice-design.md。
 ---
 
 # 配音生成提示词规范（txt2speech / VoxCPM2）
@@ -98,7 +98,8 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
 - `青年男性，平静低沉，标准普通话，中速`
 - `Elderly man, warm and slow, standard English`
 
-完整语言 / 方言清单、维度词速查与示例库见 `references/voice-design.md`。
+完整语言 / 方言清单、维度词速查与示例库见 `references/voice-design.md`；
+**选型（30 语言 + 9 方言 + 场景速查 + 真人模板入口）先看 `references/voice-selection.md`**。
 
 ## 三、text（合成文本）写法
 

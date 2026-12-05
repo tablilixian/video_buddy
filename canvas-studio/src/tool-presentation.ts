@@ -119,6 +119,8 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   // P1-2（2026-10-26）：agent 侧资产库读写（此前只有 UI 能操作）。
   list_library_assets: { tier: 'B', title: '查资产库', icon: '库' },
   add_to_library: { tier: 'B', title: '存入资产库', icon: '库' },
+  // 2026-12-05：真人音色模板发现（商业成片唯一合规的 refaudio 来源）。
+  list_voice_templates: { tier: 'B', title: '查音色模板', icon: '音' },
   ask_user_choice: { tier: 'A', title: '向你提问', icon: '?' },
   // 阶段一一次性字段级意图卡（35→5 轮次预算）。
   confirm_intent_card: { tier: 'A', title: '核对意图卡', icon: '意' },

@@ -66,3 +66,30 @@
    但整段语种最好一致；混排时在 instruct_prompt 里点明（如「中文为主，品牌名
    读英文」不做保证，实测为准）。
 5. **emoji / 特殊符号**：不读或读错，text 里不要出现。
+
+---
+
+## 六、参考音色库（先选再写，可选）
+
+需要「先挑一个参考声音，再反推 instruct_prompt」时，按用途分两条：
+
+**A. 商业成片 / 要克隆 → 真人授权模板（推荐）**
+
+- 先调 **`list_voice_templates`**（可按 `lang` / `gender` / `age` 过滤）拿到 57 条
+  CC0 / Apache-2.0 真人样本的**绝对路径**；
+- 落地三步：`attach_canvas_asset({ path, kind: "audio" })` → `add_to_library({ nodeId, category: "voice" })`
+  → 合成时 `refaudio: "lib:<id>"`；
+- 多段旁白全片共用同一个 `refaudio` + 逐字相同的 `instructPrompt`（见 SKILL.md §零）。
+
+**B. 只要风格 / 本地试听 → Edge TTS 参考库（不要用于商业成片）**
+
+- 说明与选型算法：[`docs/voice-refs/VOICE-GUIDE.md`](../../../docs/voice-refs/VOICE-GUIDE.md)
+- 选型分册（skill 内，发布后可用）：[`voice-selection.md`](./voice-selection.md)
+- 试听页（本地生成，默认 gitignore）：
+  `corepack yarn voice-refs:edge --langs=all --all-voices` →
+  `canvas-studio/docs/voice-refs/edge-tts/index.html`
+
+**边界**：Edge 样本是微软合成语音，**不是运行时音色表**——`tts_voiceover` /
+`tts_narration` 没有 `voiceId`。样本只用来听「语言 × 性别 × 年龄」并反推七维
+`instructPrompt`；拿它当 `refaudio` 克隆只适合本地原型，商业成片请用
+`list_voice_templates` 的真人样本或 Azure Speech 正式订阅。

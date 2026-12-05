@@ -273,6 +273,11 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   speed: '数值（语速倍率，0.5–2），越界由 clampSpeechOptions 夹取并回 warning',
   pitchSemitones: '数值（音高，±12 半音），越界由 clampSpeechOptions 夹取并回 warning',
   language: '语言代码（zh / en / ja / unknown），合法值天然只有 2–7 个字符，不是占位形态（占位工具组的 TTS/配音参数）',
+  // 2026-12-05：list_voice_templates 的筛选条件 —— 受控枚举短值，只用于过滤清单，
+  // 不指向别处产物；非法值由 filterVoiceTemplates 当作「不过滤」，不存在占位回填场景。
+  lang: '受控枚举短值（zh / en / ja…），只作音色模板清单过滤，不指向产物；非法值当不过滤',
+  gender: '受控枚举短值（female / male / 女 / 男），只作音色模板过滤，不指向产物',
+  age: '受控枚举短值（child / teen / young / mid / senior / elder 或中文），只作模板过滤，不指向产物',
   // —— 短代码值：整篇级尺子在这里要么无效、要么会误伤合法短值 ——
   // —— 已有专用守卫，中央守卫再接一手会**把更具体的文案挤掉** ——
   script: '已由 write_script 内部的 CV-217 专用守卫处理（那里的文案逐项列出必须覆盖的构成，比通用文案有用）',

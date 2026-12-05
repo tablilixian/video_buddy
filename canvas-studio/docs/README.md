@@ -128,7 +128,7 @@
 | --- | --- |
 | [api.md](./api.md) | Drama Backend 接口权威清单（**v0.4.0**，2026-09-30：异步任务 / withtxt / txt2speech / 双退役标注） |
 | [canvas-studio-api-usage.md](./canvas-studio-api-usage.md) | 画布侧调用要点薄索引（调用链路 / 上传流程 / 分辨率档位 / image2fix 纪律 / health 语义） |
-| [canvas-studio-tools.md](./canvas-studio-tools.md) | **61 个工具**（60 真实 + 1 占位）的参数与返回说明（**数字由 `tests/tool-registry.test.mjs` 钉死**，增删改名即红；2026-10-12 AR-06 勘误：此前写 26；2026-10-16 REQ-034 加 `render_composition`；2026-10-23 加 `inspect_image`；2026-10-24 REQ-035 加 `scaffold_manifest`；2026-10-25 故事板强约束 L4 加 `adopt_canvas_as_storyboard`；2026-11-02 复刻提效批二/三加 `image_crop`、`write_note`；2026-11-03 REQ-036 复刻客户端能力批加 `media_probe`、`evidence_grid`、`download_video`；2026-11-05 CV-445 rea-video 吸收批加 `plan_generation_units`、`make_compare`，故事板提速 B1 加 `confirm_intent_card`；2026-11-06 CV-448 加 `asr2txt`，同批补登 `analyze_beats` / `snap_cuts_to_beats` 两处漏账、移出 REQ-022 退役三件；2026-11-10 香水样本批加 `attach_canvas_asset`；2026-11-11 视频模板化 1（CV-463）加 `list_templates`；2026-11-14 R9-P1b 加 `validate_manifest`；2026-11-16 R11-B3 加 `patch_spec_section`；2026-11-25 REQ-041 第 2 批加 `rerender_segment`；2026-11-26 REQ-041 F6 加 `patch_segment_tracks`；2026-11-29 卡片体系批 2（CV-493）加 `list_cards`） |
+| [canvas-studio-tools.md](./canvas-studio-tools.md) | **62 个工具**（61 真实 + 1 占位）的参数与返回说明（**数字由 `tests/tool-registry.test.mjs` 钉死**，增删改名即红；2026-10-12 AR-06 勘误：此前写 26；2026-10-16 REQ-034 加 `render_composition`；2026-10-23 加 `inspect_image`；2026-10-24 REQ-035 加 `scaffold_manifest`；2026-10-25 故事板强约束 L4 加 `adopt_canvas_as_storyboard`；2026-11-02 复刻提效批二/三加 `image_crop`、`write_note`；2026-11-03 REQ-036 复刻客户端能力批加 `media_probe`、`evidence_grid`、`download_video`；2026-11-05 CV-445 rea-video 吸收批加 `plan_generation_units`、`make_compare`，故事板提速 B1 加 `confirm_intent_card`；2026-11-06 CV-448 加 `asr2txt`，同批补登 `analyze_beats` / `snap_cuts_to_beats` 两处漏账、移出 REQ-022 退役三件；2026-11-10 香水样本批加 `attach_canvas_asset`；2026-11-11 视频模板化 1（CV-463）加 `list_templates`；2026-11-14 R9-P1b 加 `validate_manifest`；2026-11-16 R11-B3 加 `patch_spec_section`；2026-11-25 REQ-041 第 2 批加 `rerender_segment`；2026-11-26 REQ-041 F6 加 `patch_segment_tracks`；2026-11-29 卡片体系批 2（CV-493）加 `list_cards`） |
 
 ## 五、测试与探针
 
@@ -138,6 +138,9 @@
 | [canvas-studio-skill-regression-matrix.md](./canvas-studio-skill-regression-matrix.md) | skill 放手跑回归矩阵（方案在役、首轮未跑，覆盖 10/22） |
 | [effect-tests/](./effect-tests/) | 视频效果验证测试用例与轮次记录 + runs/（与 `scripts/collect-effect-tests.mjs` 闭环） |
 | [api-probe/INDEX.md](./api-probe/INDEX.md) | 探针报告总索引（在役证据链 + archive 复验链） |
+| [voice-refs/README.md](./voice-refs/README.md) | Edge TTS 音色参考抓取（在役工具）：可抓全量 142 locale（成功 303 条 / 140 locale），输出离线试听页 + manifest + CATALOG；音频不入库 |
+| [voice-refs/VOICE-GUIDE.md](./voice-refs/VOICE-GUIDE.md) | **音色使用说明**（人 + AI）：参考库与运行时 `tts_voiceover` / `tts_narration` 的边界、30 语言 + 9 方言速查、七维 `instructPrompt` 映射、选型算法与反模式 |
+| [voice-templates/manifest.csv](./voice-templates/manifest.csv) | **真人音色模板库**（57 条 CC0 / Apache-2.0，21 语言 × 性别 × 年龄）：商业成片唯一合规的 `refaudio` 音色锚来源；agent 入口是 `list_voice_templates`，选型分册见 `skills/voiceover-writing/references/voice-selection.md` |
 
 ## 六、交接
 

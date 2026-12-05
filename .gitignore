@@ -17,6 +17,9 @@ canvas-studio/lib/
 # 画布插件的本地缓存（字体子集源字体 / 音色模板抓取的 transcript 元数据；均可重建，不入库）
 canvas-studio/.cache/
 
+# Edge TTS 试听产物（本地生成；音色与音频受 Microsoft / Azure 条款约束，不入库）
+canvas-studio/docs/voice-refs/edge-tts/
+
 # 测试/沙箱临时产物（TMPDIR 指向工作区跑全量测试时留下；不是产品产物）
 canvas-studio/.tmp-smoke/
 canvas-studio/codebuddy-toybox.*

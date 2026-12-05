@@ -361,7 +361,9 @@
       "lib/**",
       "package.json",
       "!**/*.map",
-      "!node_modules/node-pty/build/**"
+      "!node_modules/node-pty/build/**",
+      "!node_modules/canvas-studio/docs/voice-refs/edge-tts/**",
+      "!node_modules/canvas-studio/.cache/**"
     ],
     "mac": {
       "target": [

@@ -692,6 +692,10 @@ describe('published package surface', () => {
       'package.json',
       '!**/*.map',
       '!node_modules/node-pty/build/**',
+      // 2026-12-05：Edge TTS 参考音频是本地研发产物（gitignored，微软授权不允许再分发），
+      // 且单个批次可达 78MB；缓存同理。真人模板 voice-templates/ 仍随包。
+      '!node_modules/canvas-studio/docs/voice-refs/edge-tts/**',
+      '!node_modules/canvas-studio/.cache/**',
     ])
     expect(manifest.build?.mac?.icon).toBe('build/app-icon-mac.png')
     expect(manifest.build?.mac?.mergeASARs).toBe(false)

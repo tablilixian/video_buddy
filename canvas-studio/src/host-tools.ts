@@ -128,6 +128,7 @@ import { assertH3IrPrompt, prepareH3IrPrompt } from './h3-ir-validate.js'
 import { extractLastFrame } from './video-frames.js'
 import { composeStudioVideo, appendComposedVideoNode } from './compose.js'
 import { defineAudioTools, generateMusicWithVariants } from './host-tools-audio.js'
+import { defineVoiceTools } from './host-tools-voice.js'
 import { defineArtifactTools } from './host-tools-artifact.js'
 import { defineRemakeTools } from './host-tools-remake.js'
 import { defineDataTools } from './host-tools-data.js'
@@ -3509,6 +3510,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     }),
     // S5：节拍分析 / 卡点吸附两件工具在 host-tools-audio.ts（本文件函数跨度棘轮待拆，新工具外置）。
     ...defineAudioTools({ registry, resolveProjectId, assertApprovalAllowed }),
+    // 真人音色模板发现（list_voice_templates）：与音频工具同批外置，主文件只留 spread。
+    ...defineVoiceTools(),
     defineTool({
       name: 'tts_voiceover',
       description:

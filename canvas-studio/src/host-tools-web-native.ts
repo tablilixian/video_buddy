@@ -33,6 +33,7 @@ import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web
 import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
 import { loadHtmlDocument } from './web-native/document.js'
 import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
+import { recheckShot } from './web-native/script-recheck.js'
 import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
@@ -525,6 +526,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ...(frames === undefined ? {} : { frames }),
           fps,
         })
+        // CV-502 · N5：预览不经过渲染前预检 —— 这里补一次注入自检，用户点开前就知道会不会满屏 `___`。
+        const recheck = await recheckShot({ projectDir, projectId, shotId }).catch(() => undefined)
         return {
           text: [
             `预览地址：${url}`,
@@ -536,6 +539,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             shot.data === undefined
               ? '⚠ 该镜没有 data.json：`data-bind` 会以占位文本显示（有意的静态镜可忽略）'
               : `data.json 已就位（${String(Buffer.byteLength(shot.data))}B）—— 预览里的数字就是成片里的数字`,
+            ...(recheck?.htmlExists === true ? [recheck.compact] : []),
             '改完 HTML 重新 `web_write_shot_html` 再刷新预览即可（不用重渲）；确认观感后再 `web_render_shot` 出片。',
           ].join('\n'),
         }

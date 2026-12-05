@@ -27,6 +27,7 @@ import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import { judgeBashCommand } from './bash-policy.js'
 import { appendClockLine } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
+import { detectShotIdsInPath, detectTouchedShots, recheckTouchedShots } from './web-native/script-recheck.js'
 
 export interface BashPolicyDeps {
   /**
@@ -52,8 +53,17 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
   ctx.effect(
     () => ctx.root.on('tools/execute', async (exec, next) => {
       const result = await next()
-      // 失败的调用不追加：报错本身已经足够吸引注意；这条提示的前提是「命令跑成了、产物落了」。
-      if (result.isError || !isBashCall(exec.name, exec.arguments)) return result
+      // 失败的调用不追加：报错本身已经足够吸引注意；两条提示的前提都是「调用成功了」。
+      if (result.isError) return result
+      const command = commandOf(exec.arguments)
+      const touched = isBashTool(exec.name)
+        ? (command === undefined ? [] : detectTouchedShots(command))
+        : isWriteTool(exec.name)
+          ? detectShotIdsInPath(filePathOf(exec.arguments) ?? '', exec.agent?.session.header.cwd)
+          : []
+      const assembly = isBashTool(exec.name) && command !== undefined && isManualAssemblyCommand(command)
+      if (touched.length === 0 && !assembly) return result
+
       let projectDir: string | undefined
       try {
         projectDir = await projectDirOf(exec.agent?.session.header.cwd)
@@ -61,21 +71,51 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         projectDir = undefined
       }
       if (projectDir === undefined) return result
-      // 提示是辅助设施：判不出来就不提，绝不让工具本身的成功结果陪葬。
-      let note: string | null
-      try {
-        note = bashAssemblyNote(readPipelineFacts(projectDir))
-      } catch {
-        note = null
+
+      const notes: string[] = []
+      // S4：手工拼片 / 混音的正路提示。
+      if (assembly) {
+        try {
+          const note = bashAssemblyNote(readPipelineFacts(projectDir))
+          if (note !== null) notes.push(note)
+        } catch {
+          // 提示是辅助设施：判不出来就不提。
+        }
       }
-      return note === null ? result : appendClockLine(result as ToolExecutionSuccess, note)
+      // N5：脚本改稿后自动复检（只提示、不拦截；指纹没变不重复贴）。
+      if (touched.length > 0) {
+        notes.push(...await recheckTouchedShots({ projectDir, shotIds: touched }))
+      }
+      if (notes.length === 0) return result
+      let output = result as ToolExecutionSuccess
+      for (const note of notes) output = appendClockLine(output, note)
+      return output
     }),
-    'canvas-studio: bash assembly note',
+    'canvas-studio: bash assembly & script recheck notes',
   )
 }
 
-function isBashCall(name: string, args: unknown): boolean {
-  if (name !== 'bash' && name !== 'shell') return false
-  const command = args !== null && typeof args === 'object' ? (args as Record<string, unknown>)['command'] : undefined
-  return typeof command === 'string' && command.trim() !== '' && isManualAssemblyCommand(command)
+function commandOf(args: unknown): string | undefined {
+  if (args === null || typeof args !== 'object') return undefined
+  const command = (args as Record<string, unknown>)['command']
+  return typeof command === 'string' && command.trim() !== '' ? command : undefined
+}
+
+/** `write` / `edit` 的文件路径参数（上游工具用 `file_path`，兼容两种写法）。 */
+function filePathOf(args: unknown): string | undefined {
+  if (args === null || typeof args !== 'object') return undefined
+  const record = args as Record<string, unknown>
+  for (const key of ['file_path', 'filePath', 'path']) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim() !== '') return value
+  }
+  return undefined
+}
+
+function isBashTool(name: string): boolean {
+  return name === 'bash' || name === 'shell'
+}
+
+function isWriteTool(name: string): boolean {
+  return name === 'write' || name === 'edit' || name === 'multi_edit'
 }

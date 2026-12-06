@@ -143,3 +143,55 @@ test('C2 releaseAssetNodes：同名卡覆盖后旧锚点不再冒充该卡归属
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('CV-502 T1：客户端陈旧保存不冲掉版本链 Host 字段', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-asset-'))
+  try {
+    const registry = new ProjectRegistry(dir)
+    const project = await registry.create('版本链保护')
+    const base = { kind: 'video', x: 0, y: 0, width: 100, height: 100, createdAt: 1, origin: 'agent', sourceIds: [] }
+    // Host 落好 v1←v2 链。
+    await registry.writeCanvas(project.id, [
+      { ...base, id: 'v1', title: 'shot-01 成片', url: '/v1.mp4', shotVersion: 1, supersededBy: 'v2' },
+      { ...base, id: 'v2', title: 'shot-01 成片', url: '/v2.mp4', shotVersion: 2, supersedes: ['v1'] },
+    ])
+    // 客户端内存副本还是落链之前的样子（真机 2026-12-06 日晷会话的竞态）。
+    await registry.writeCanvas(project.id, [
+      { ...base, id: 'v1', title: 'shot-01 成片', url: '/v1.mp4' },
+      { ...base, id: 'v2', title: 'shot-01 成片', url: '/v2.mp4' },
+    ], undefined, undefined, { author: 'client' })
+
+    const read = await registry.readCanvas(project.id)
+    const byId = new Map(read.nodes.map((node) => [node.id, node]))
+    assert.equal(byId.get('v1').supersededBy, 'v2', 'supersededBy 不能被陈旧保存冲掉')
+    assert.equal(byId.get('v2').shotVersion, 2, 'shotVersion 不能被陈旧保存冲掉')
+    assert.deepEqual(byId.get('v2').supersedes, ['v1'], 'supersedes 不能被陈旧保存冲掉')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('CV-502 T1：恢复旧版（接管者同批 retired）允许清掉 supersededBy', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-asset-'))
+  try {
+    const registry = new ProjectRegistry(dir)
+    const project = await registry.create('版本链恢复')
+    const base = { kind: 'video', x: 0, y: 0, width: 100, height: 100, createdAt: 1, origin: 'agent', sourceIds: [] }
+    await registry.writeCanvas(project.id, [
+      { ...base, id: 'v1', title: 'shot-01 成片', url: '/v1.mp4', shotVersion: 1, supersededBy: 'v2' },
+      { ...base, id: 'v2', title: 'shot-01 成片', url: '/v2.mp4', shotVersion: 2, supersedes: ['v1'] },
+    ])
+    // toggleRetire：v1 恢复（无 supersededBy），接管者 v2 手动作废。
+    await registry.writeCanvas(project.id, [
+      { ...base, id: 'v1', title: 'shot-01 成片', url: '/v1.mp4', shotVersion: 1 },
+      { ...base, id: 'v2', title: 'shot-01 成片', url: '/v2.mp4', shotVersion: 2, supersedes: ['v1'], retired: true },
+    ], undefined, undefined, { author: 'client' })
+
+    const read = await registry.readCanvas(project.id)
+    const byId = new Map(read.nodes.map((node) => [node.id, node]))
+    assert.equal(byId.get('v1').supersededBy, undefined, '恢复旧版必须能清掉 supersededBy')
+    assert.equal(byId.get('v2').retired, true, '用户手动作废照常生效')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

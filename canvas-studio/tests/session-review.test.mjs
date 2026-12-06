@@ -116,10 +116,11 @@ const FIXTURE_SESSION = join(
 )
 const skip = !existsSync(FIXTURE_SESSION)
 
-test('J7 真机对账：1855 事件 / 12 轮 / 138 bash / timeline 0 / 手工拼片 19 步', { skip }, async () => {
+test('J7 真机对账：1855+ 事件 / 12 轮 / 138 bash / timeline 0 / 手工拼片 19 步', { skip }, async () => {
   const { loadSessionEvents } = await import(SCRIPT)
   const session = await loadSessionEvents(FIXTURE_SESSION)
-  assert.equal(session.events.length, 1855)
+  // 会话是活的：打开 / 标题 / 权限元数据都会追加事件；对账锚点是不变量，不是精确条数。
+  assert.ok(session.events.length >= 1855, `真机会话事件数只增不减，实际 ${String(session.events.length)}`)
   const turns = summarizeTurns(session.events)
   assert.equal(turns.length, 12)
   assert.equal(turns.reduce((sum, turn) => sum + turn.toolCalls, 0), 321)

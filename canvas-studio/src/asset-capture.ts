@@ -324,6 +324,15 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
   const onToolFinished = hooks.onToolFinished ?? (() => {})
   const onWorkflowToolStarted = hooks.onWorkflowToolStarted ?? (() => {})
   const onStoryboardTouched = hooks.onStoryboardTouched ?? (() => {})
+  /**
+   * F3：同一 `runId` 的失败/成功只上报一次。
+   *
+   * 会话节点 `update` 是**可重放**的（assembler 在重建 / compaction 后会从头
+   * replay 每个 context），而 F3 的 hook 是有副作用的累计器。真机 2026-12-06
+   * 日晷会话因此把 2 条用户可修失败放大成「56 处需要你处理」。去重键必须落在
+   * definition 闭包上（跨 context 共享），而不是节点 state 上。
+   */
+  const reportedResults = new Set<string>()
   const match = (event: StudioCaptureEvent): StudioCaptureMatchResult | null => {
     if (event.type === 'tool/call') {
       const data = event.data as { callId: unknown; name: string }
@@ -414,11 +423,15 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // dramaPost 的 abort 归一）。
           const rawCode = typeof info.code === 'string' ? info.code : undefined
           // F3：先把失败信号交给轮末总结（取消也上报 —— 纯函数会按 cancelled 忽略）。
-          hooks.onToolFailure?.(projectId, {
-            toolName: state.toolName,
-            code: rawCode,
-            cancelled: rawCode !== undefined && CANCELLED_ERROR_CODES.has(rawCode),
-          })
+          // 同一 runId 只报一次：update 会在重建 / compaction 时被重放。
+          if (!reportedResults.has(`failure:${runId}`)) {
+            reportedResults.add(`failure:${runId}`)
+            hooks.onToolFailure?.(projectId, {
+              toolName: state.toolName,
+              code: rawCode,
+              cancelled: rawCode !== undefined && CANCELLED_ERROR_CODES.has(rawCode),
+            })
+          }
           // P2 401 自愈链：登录态问题先于一切展示判定 —— 占位直接移除（静默续期
           // 后 agent 会原样重试，不该留红卡），自愈（续期或弹登录窗）交给 hook。
           // 与 CANCELLED 分支同款：无 onToolCancelled 的消费方退回普通错误展示。
@@ -469,7 +482,11 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 解析事件渲染文本里的 URL —— 那在后端异常 / 渲染差异时并不可靠。
           hooks.reloadCanvas(projectId)
           // F3：成功结算信号（用于把同轮同名工具的可自愈失败标成「已处理」）。
-          hooks.onToolSuccess?.(projectId, state.toolName)
+          // 与失败同一去重键：update 重放不得重复累计。
+          if (!reportedResults.has(`success:${runId}`)) {
+            reportedResults.add(`success:${runId}`)
+            hooks.onToolSuccess?.(projectId, state.toolName)
+          }
           // 2026-10-23：渲染类工具**成功**结算 ⇒ 放掉渲染轮询的在飞计数
           // （失败/取消已由 onToolError/onToolCancelled 覆盖，成功此前没有任何
           // 带 runId 的信号 —— 轮询会一直空转）。

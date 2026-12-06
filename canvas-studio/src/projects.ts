@@ -19,6 +19,8 @@ import type { StudioAsset, StudioCanvasDocument, StudioCanvasNode, StudioCanvasV
 import { normalizeCanvasView } from './canvas-view.js'
 import { frameSizeOf, mediaBoxOf } from './canvas-aspect.js'
 import { throwError } from './error-system.js'
+// CV-502 · T1：读取时按 supersedes 回填丢失的 supersededBy（存量画布自愈）。
+import { reconcileSupersedeLinks } from './shot-versions.js'
 import './errors/catalog.js'
 
 /** Registry file format version; bump with a migration when the shape changes. */
@@ -387,7 +389,9 @@ export class ProjectRegistry {
       const normalized = normalizeCanvasDocument(raw)
       // AR-11：把「静默丢弃」变成「丢弃一次就有一条日志」（有界去重，不刷屏）。
       warnOnDroppedCanvasContent(projectId, canvasDropStats(raw, normalized))
-      return { status: 'ok', document: normalized }
+      // CV-502 · T1：反向链接是真相 —— 回填被并发保存冲掉的正向链接。
+      const healed = reconcileSupersedeLinks(normalized.nodes)
+      return { status: 'ok', document: healed === normalized.nodes ? normalized : { ...normalized, nodes: healed } }
     } catch (cause) {
       return await this.quarantineCorruptCanvas(projectId, file, empty, cause)
     }
@@ -508,6 +512,24 @@ export class ProjectRegistry {
     const preserved = existing.nodes
       .filter((node) => !incomingIds.has(node.id) && !removedIds.has(node.id))
     const existingById = new Map(existing.nodes.map((node) => [node.id, node]))
+    const incomingById = new Map(nodes.map((node) => [node.id, node]))
+    /**
+     * CV-502 · T1：盘上是否有「活动的新版」在 `supersedes` 里指向 `id`。
+     *
+     * 版本链字段（`shotVersion` / `supersedes` / `supersededBy`）由 Host 在渲染
+     * 落卡后写入，客户端只读。真机 2026-12-06 日晷会话里，客户端陈旧内存副本
+     * 保存时把刚写上的 `supersededBy` 冲掉，同一镜留下两份 active。判断「新版
+     * 是否仍活动」时以**本次保存**为准：用户恢复旧版会把接管者一起标记
+     * `retired: true` 提交，此时不应再把旧版按 `supersededBy` 弹回去。
+     */
+    const activeSupersederOf = (id: string): string | undefined => {
+      for (const candidate of existing.nodes) {
+        if (candidate.id === id || !(candidate.supersedes ?? []).includes(id)) continue
+        const current = incomingById.get(candidate.id) ?? candidate
+        if (current.retired !== true && current.supersededBy === undefined) return current.id
+      }
+      return undefined
+    }
     const protectedNodes = options.author !== 'client'
       ? nodes
       : nodes.map((node) => {
@@ -525,13 +547,23 @@ export class ProjectRegistry {
           // 读写路径），拖一下画布就会把「这个节点花了多少积分」的唯一索引键冲掉，
           // 表现为「生成完有消耗，拖一下画布消耗就没了」。
           const keepGenerationId = prior.generationId !== undefined && prior.generationId !== node.generationId
-          if (!keepFilename && !keepSbRef && !keepSegmentRef && !keepGenerationId) return node
+          // CV-502 · T1：版本链的 Host 专属字段（见 `activeSupersederOf` 注释）。
+          // `supersededBy` 例外：恢复旧版会显式清空，仅在盘上确有活动新版时保留。
+          const keepShotVersion = prior.shotVersion !== undefined && node.shotVersion === undefined
+          const keepSupersedes = prior.supersedes !== undefined && node.supersedes === undefined
+          const keepSupersededBy = prior.supersededBy !== undefined && node.supersededBy === undefined
+            && activeSupersederOf(node.id) !== undefined
+          if (!keepFilename && !keepSbRef && !keepSegmentRef && !keepGenerationId
+            && !keepShotVersion && !keepSupersedes && !keepSupersededBy) return node
           return {
             ...node,
             ...(keepFilename ? { filename: prior.filename } : {}),
             ...(keepSbRef ? { sbRef: prior.sbRef } : {}),
             ...(keepSegmentRef ? { segmentRef: prior.segmentRef } : {}),
             ...(keepGenerationId ? { generationId: prior.generationId } : {}),
+            ...(keepShotVersion ? { shotVersion: prior.shotVersion } : {}),
+            ...(keepSupersedes ? { supersedes: prior.supersedes } : {}),
+            ...(keepSupersededBy ? { supersededBy: prior.supersededBy } : {}),
           }
         })
     // Host writes omit `view`; keep whatever view the last client save left.

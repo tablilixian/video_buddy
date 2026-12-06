@@ -363,8 +363,45 @@ export function latestActiveOf(
  * - 失效节点 → 清除 `retired` 与 `supersededBy` 复活，**并把接管它的那个节点
  *   作废**，保证同一镜位始终只有一份有效（避免恢复后成片里出现两份同镜）。
  */
-export function toggleRetire(nodes: readonly StudioCanvasNode[], id: string): StudioCanvasNode[] {
-  const target = nodes.find((node) => node.id === id)
+/**
+ * CV-502 · T1 自愈：修复「`supersedes` 反向链接在、`supersededBy` 正向链接丢」的链。
+ *
+ * 真机 2026-12-06 日晷会话：客户端陈旧内存副本保存时冲掉了 Host 刚写的
+ * `supersededBy`，同一镜留下两份 active（托盘重复）。`writeCanvas` 的客户端保护
+ * 已堵住新写入；本函数在读取时按 `supersedes` 真相回填，存量画布也能恢复。
+ *
+ * 规则：只在「链头仍有效（未退休、无 supersededBy）」时回填；用户恢复旧版会把
+ * 接管者标成 `retired`，此时链头已不成立 —— 不能把恢复动作弹回去。
+ */
+export function reconcileSupersedeLinks(nodes: readonly StudioCanvasNode[]): StudioCanvasNode[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  /** 沿 `supersededBy` 找到链尾；遇到环 / 断链返回 undefined。 */
+  const chainHeadOf = (id: string): StudioCanvasNode | undefined => {
+    const seen = new Set<string>()
+    let current = byId.get(id)
+    while (current !== undefined && current.supersededBy !== undefined) {
+      if (seen.has(current.id)) return undefined
+      seen.add(current.id)
+      current = byId.get(current.supersededBy)
+    }
+    return current
+  }
+  let changed = false
+  const healed = nodes.map((node) => {
+    if (node.supersededBy !== undefined || node.retired === true) return node
+    for (const candidate of nodes) {
+      if (candidate.id === node.id || !(candidate.supersedes ?? []).includes(node.id)) continue
+      const head = chainHeadOf(candidate.id)
+      if (head === undefined || head.retired === true || head.supersededBy !== undefined) continue
+      changed = true
+      return { ...node, supersededBy: head.id }
+    }
+    return node
+  })
+  return changed ? healed : [...nodes]
+}
+
+export function toggleRetire(nodes: readonly StudioCanvasNode[], id: string): StudioCanvasNode[] {  const target = nodes.find((node) => node.id === id)
   if (target === undefined) return [...nodes]
   if (isActiveShot(target)) {
     return nodes.map((node) => (node.id === id ? { ...node, retired: true } : node))

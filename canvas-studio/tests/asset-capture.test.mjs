@@ -402,6 +402,29 @@ test('F1：CS-AGENT-FIX / 终态码撤占位；CS-USER-ERR（用户可修）仍�
   assert.deepEqual(errors.map((entry) => entry.message), ['参考音频文件不存在，请重新上传'], '用户能修的仍留红卡')
 })
 
+test('F3：同一 runId 的结果重放不重复上报（assembler 会 replay）', () => {
+  const failures = []
+  const successes = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolFailure: (projectId, failure) => failures.push({ projectId, ...failure }),
+    onToolSuccess: (projectId, toolName) => successes.push({ projectId, toolName }),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c40')))
+  const success = matchOf(toolResultEvent('c40', [{ type: 'text', text: '已生成' }], 'append'))
+  const failure = matchOf(toolResultEvent('c40', [{ type: 'text', text: 'Error: 参数超限' }], 'append', { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' }))
+  // 模拟重建 / compaction 后的整段 replay：同一事件被 update 多次。
+  def.update({ state }, success)
+  def.update({ state }, success)
+  def.update({ state }, failure)
+  def.update({ state }, failure)
+  def.update({ state }, failure)
+
+  assert.equal(successes.length, 1, '同一次成功只累计一次')
+  assert.equal(failures.length, 1, '同一次失败只累计一次')
+})
+
 test('F3：失败与成功都上报轮末总结信号（取消带 cancelled 标记）', () => {
   const failures = []
   const successes = []
@@ -414,15 +437,15 @@ test('F3：失败与成功都上报轮末总结信号（取消带 cancelled 标�
   const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c30')))
   // 成功结算。
   def.update({ state }, matchOf(toolResultEvent('c30', [{ type: 'text', text: '已生成' }], 'append')))
-  // 失败结算（AI 可修）。
+  // 失败结算（AI 可修）。三条结果用不同 runId 模拟三次独立调用（同一 runId 只报一次）。
   def.update(
     { state },
-    matchOf(toolResultEvent('c30', [{ type: 'text', text: 'Error: 参数超限' }], 'append', { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' })),
+    matchOf(toolResultEvent('c31', [{ type: 'text', text: 'Error: 参数超限' }], 'append', { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' })),
   )
   // 取消结算。
   def.update(
     { state },
-    matchOf(toolResultEvent('c30', [{ type: 'text', text: 'Error: 已取消' }], 'append', { name: 'CanvasStudioError', code: 'CS-GEN-207' })),
+    matchOf(toolResultEvent('c32', [{ type: 'text', text: 'Error: 已取消' }], 'append', { name: 'CanvasStudioError', code: 'CS-GEN-207' })),
   )
 
   assert.deepEqual(successes, [{ projectId: 'p1', toolName: 'image_generate' }])

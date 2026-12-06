@@ -18,7 +18,7 @@
  *
  * 展示位置：F3a 只挂里程碑内部行；用户可见结论与 F4 动作条共用一个出口。
  */
-import { codeRecoverableBy, isStudioErrorCode } from './error-system.js'
+import { codeIsUserFacing, codeRecoverableBy, isStudioErrorCode } from './error-system.js'
 
 export type TurnToolEvent =
   | {
@@ -55,6 +55,9 @@ interface PendingFailure {
 
 function classify(code: string | undefined): PendingFailure['kind'] {
   if (code === undefined || !isStudioErrorCode(code)) return 'unknown'
+  // F1/F3 口径一致：用户界面本来就不展示的错误（audience 无 user）不该算到
+  // 「需要你处理」头上。`CS-USER-002` 这类 guided 码的恢复者其实是 agent。
+  if (!codeIsUserFacing(code)) return 'agent'
   const recoverableBy = codeRecoverableBy(code)
   if (recoverableBy === 'ai') return 'agent'
   if (recoverableBy === 'none') return 'terminal'

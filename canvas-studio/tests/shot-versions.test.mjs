@@ -15,6 +15,7 @@ import {
   isActiveShot,
   latestActiveOf,
   planSupersede,
+  reconcileSupersedeLinks,
   shotAnchorCardsOf,
   shotFingerprintOf,
   shotFingerprintOfNode,
@@ -433,4 +434,33 @@ test('CV-159：image_generate 暴露 replaces，list_references 默认滤掉失�
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+// ── CV-502 · T1 自愈：反向链接在、正向链接丢 ────────────────────────────────
+test('reconcileSupersedeLinks：中间版本丢了 supersededBy，按链头回填', () => {
+  const v4 = shotNode({ id: 'v4', createdAt: 4, shotVersion: 4, supersedes: ['v3'] })
+  const v5 = shotNode({ id: 'v5', createdAt: 5, shotVersion: 5, supersedes: ['v4'], supersededBy: 'v6' })
+  const v6 = shotNode({ id: 'v6', createdAt: 6, shotVersion: 6, supersedes: ['v5'] })
+  const healed = reconcileSupersedeLinks([v4, v5, v6])
+  const byId = new Map(healed.map((node) => [node.id, node]))
+  assert.equal(byId.get('v4').supersededBy, 'v6', 'v4 应被链头 v6 取代')
+  assert.equal(byId.get('v5').supersededBy, 'v6', '已有正向链接不动')
+  assert.equal(byId.get('v6').supersededBy, undefined, '链头保持 active')
+})
+
+test('reconcileSupersedeLinks：用户恢复旧版（链头 retired）不回填', () => {
+  const v1 = shotNode({ id: 'v1', createdAt: 1, shotVersion: 1 })
+  const v2 = shotNode({ id: 'v2', createdAt: 2, shotVersion: 2, supersedes: ['v1'], supersededBy: 'v3' })
+  const v3 = shotNode({ id: 'v3', createdAt: 3, shotVersion: 3, supersedes: ['v2'], retired: true })
+  const healed = reconcileSupersedeLinks([v1, v2, v3])
+  const byId = new Map(healed.map((node) => [node.id, node]))
+  assert.equal(byId.get('v1').supersededBy, undefined, '恢复动作不能被自愈弹回去')
+})
+
+test('reconcileSupersedeLinks：一致链与无关节点原样保留', () => {
+  const v1 = shotNode({ id: 'v1', createdAt: 1, shotVersion: 1, supersededBy: 'v2' })
+  const v2 = shotNode({ id: 'v2', createdAt: 2, shotVersion: 2, supersedes: ['v1'] })
+  const note = shotNode({ id: 'n1', kind: 'text', title: '笔记' })
+  const healed = reconcileSupersedeLinks([v1, v2, note])
+  assert.deepEqual(healed, [v1, v2, note])
 })

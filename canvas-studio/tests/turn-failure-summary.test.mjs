@@ -57,6 +57,16 @@ test('需要用户处理与终态错误分别归类，且不被后续成功自�
   assert.deepEqual(summary.userCodes, ['CS-STORY-001'], '用户可修码去重并按出现序保留')
 })
 
+test('仅 agent 受众的错误不算「需要你处理」（F1/F3 口径一致）', () => {
+  const summary = summarizeTurnFailures([
+    { type: 'failure', toolName: 'attach_canvas_asset', code: 'CS-USER-002' },
+    { type: 'failure', toolName: 'write_note', code: 'CS-TOOL-PARAMS' },
+  ])
+  assert.equal(summary.needsUser, 0)
+  assert.deepEqual(summary.userCodes, [])
+  assert.equal(summary.agentPending, 2)
+})
+
 test('无码 / 非本系统码归 unknown，不声称已自愈', () => {
   const summary = summarizeTurnFailures([
     { type: 'failure', toolName: 'image_generate' },

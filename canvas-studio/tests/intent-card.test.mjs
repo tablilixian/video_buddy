@@ -11,6 +11,9 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   AUTO_ANSWER_MARKER,
   AUTO_ANSWER_OPTION_PATTERN,
@@ -148,4 +151,24 @@ test('normalizeWorkflow 透传 options，脏值只留非空字符串', () => {
   })
   assert.deepEqual(workflow.pendingQuestion.fields[0].options, ['男声', '女声'])
   assert.deepEqual(workflow.pendingQuestion.fields[1].options, ['1080p', '720p'])
+})
+
+// ── CV-502 · G/H 路由分流的 skill 文案闸 ──
+
+const SKILL_REFS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'canvas-studio-creation', 'references')
+const clarificationText = readFileSync(join(SKILL_REFS, 'clarification.md'), 'utf8')
+
+test('G 决定性技术约束决胜条款：自定义矢量/旋转轴/精确 transform-origin/自由排版 → web-native', () => {
+  assert.match(clarificationText, /决胜条款（决定性技术约束，CV-502 G）/u)
+  for (const term of ['自定义矢量', '非中心旋转轴', '精确 `transform-origin`', '自由排版']) {
+    assert.ok(clarificationText.includes(term), `决胜表必须点名 ${term}`)
+  }
+  assert.match(clarificationText, /\*\*web-native\*\*（?`web_write_shot_html`/u)
+  assert.match(clarificationText, /标准图表 \/ 字幕卡 \/ 时间轴/u)
+  assert.match(clarificationText, /\*\*按镜判\*\*/u, '按镜判不能退化成整片一刀切')
+  assert.match(clarificationText, /决定性技术约束 > 模板 \/ 配方 \/ 卡的 ✅ 命中数 > 模型偏好/u)
+})
+
+test('G 决胜条款把路线修正指向 route-only 规则，不另开第二套口径', () => {
+  assert.match(clarificationText, /只按 `intent-card\.md` §「路线修正」重问 `route` 字段，禁止重发整张卡/u)
 })

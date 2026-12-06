@@ -3102,6 +3102,8 @@
 - **E TTS 文本+音色 hash 缓存**：新 `src/tts-cache.ts`，key 覆盖文本 / 声音设计 / 音色锚 / 语速 / 音高 / 逐段镜位 / 锚种子，落 `<project>/build/tts-cache/<key>.json` 只存节点句柄、URL、ffprobe 真值时长与 warnings（不存音频二进制）。`generateNarration` 按段读缓存：命中复用画布原节点、不花钱重新合成；首段未给显式锚时用自身文本做种子，后续段改用**首段实际节点 id**（首段改稿/重配换节点 ⇒ 后续段一起 miss，杜绝混入旧锚克隆的音频）；缓存读取异常、版本不符、坏 JSON 一律 fail open。Host 侧命中前查画布，节点被删 / 退休 / 已取代则 miss 重合成。结果新增 `cacheHits` 字段与回执警告，schema / 渲染文本 / `toolchain.md` 同步。新 `tests/narration.test.mjs` 四例（全命中、部分命中、key 七维、首段锚失效连坐）+ `tests/tts-cache.test.mjs` 两例（落盘往返、坏缓存 miss）。门禁全绿，`test:smoke` **4805 / 4805**（+6）。
 - **F 会话体检成本账**：扩 `scripts/session-review.mjs`。新增 `activeIntervals`（相邻事件间隔 >5 分钟整段剔除，过夜 / 离场不算有效工时）、`toolSpans`（`tool/call` 到 tool 结果 / 下一步 / 轮末，未闭环截到最后事件）、`analyzeWorkTime`（有效工时、墙钟、离场时长、长暂停数、模型/工具毫秒与占比；工具区间与有效区间取交集，避免离场挂起算工具占用）、`isCompressionCommand` 与 `analyzeOperationCounts`（每镜渲染 / 压缩命令 / TTS 次数；压缩只认明确压缩器或 `magick|convert` 显式质量参数，不把 ffmpeg 渲染算成压缩）。`review()` 增 `cost` 字段，Markdown 增 §8 成本账。新 4 条测试（长暂停剔除、未闭环截断、压缩/TTS/渲染计数、报告段落）。门禁全绿，`test:smoke` **4809 / 4809**（+4）。
 
+- **G 决定性技术约束决胜条款**：`clarification.md` 入口分流新增「决胜条款」表：自定义矢量 / 手绘路径 / 非中心旋转轴 / 精确 `transform-origin` / CSS transform 链 / 自由排版 → **web-native**；标准图表 / 字幕卡 / 时间轴、数字精确帧级对齐 → **Remotion**。决胜序「决定性技术约束 > 模板 / 配方 / 卡的 ✅ 命中数 > 模型偏好」，**按镜判**（同片可混排），视觉风格镜不因模板命中改道、数据讲解镜不因「想自由排版」丢数字精度；路线写进 `defaults.route` 后续不再重开，改路线只走 H 的 `route`-only 修正。新 `tests/intent-card.test.mjs` 两条文案闸（决胜表点名四类约束 + 决胜顺序 + 按镜判；路线修正指向 route-only 口径）。门禁全绿，`test:smoke` **4811 / 4811**（+2）。
+
 #### CV-503 · 真人音色模板发现 + voice-refs 发布化（2026-12-05）
 
 - **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）

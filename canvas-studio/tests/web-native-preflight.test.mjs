@@ -532,6 +532,7 @@ const REJECT_CASES = [
   ['WN-11', 'wn11-svg-var.html'],
   ['WN-12', 'wn12-div-in-svg.html'],
   ['WN-13', 'wn13-dasharray.html'],
+  ['WN-14', 'wn14-mechanism.html'],
 ]
 
 test('T-08 覆盖闸：所有静态规则都有仓库内应拒样本，且真的判红', async () => {

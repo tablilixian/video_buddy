@@ -69,6 +69,7 @@
 | WN-11 | SVG **表现属性**里写 `var()`（如 `<circle fill="var(--ds-amber)">`） | SVG 不解析 CSS 变量 ⇒ 属性落回默认值。写进 `style="fill:var(...)"` 或 CSS 类 |
 | WN-12 | `<div>` 等 HTML 元素直接写在 `<svg>` 里（`<foreignObject>` 内合法） | 换成 `<g>`/`<rect>`/`<text>` 等 SVG 元素，或包进 `<foreignObject>` |
 | WN-13 | `stroke-dasharray` 合计与几何长度接近却不相等（想画满整条却没对上） | 画满圆环/描边时 dasharray = 线长（圆 `2πr`、矩形 `2(w+h)`），或用 `pathLength` 统一单位 |
+| WN-14 | **日晷镜**几何自洽：太阳与影子同侧 / 影子没接杆底 / 刻度或读数出画幅 / 标签实质重叠 | 见 §3.5 的参数化骨架；只在 `data-mech="sundial"` 时检查，**只告警不阻断**（几何错仍会渲，预览闸门要自己拦住） |
 
 ## 2 可直接抄的骨架
 
@@ -204,6 +205,30 @@ window.__wn3d = {
 
 机制镜的第一版宁可多渲一次：清单不齐就重写，不算违反 §7 的「每一档只渲一次」（那条
 约束的是同内容重复渲）。
+
+**日晷镜参数化骨架（WN-14 只认这些标记）**：把下面的数字换成这一镜的真值，标记名不要改。
+`sx,sy` = 太阳中心；`gx,gy` = 杆底；`tx,ty` = 影端（必须与太阳分处杆底两侧）；
+`x,y,w,h` = 轴对齐包围盒（与 `data-canvas` 同坐标，不是 CSS 像素缩放后的值）。
+
+```html
+<svg data-mech="sundial" viewBox="0 0 1920 1080">
+  <!-- 太阳：sx,sy -->
+  <circle data-mech-role="sun" data-mech-at="360,240" r="80"></circle>
+  <!-- 杆底：gx,gy（俯视图里杆是点，不要拿杆尖当锚） -->
+  <circle data-mech-role="gnomon" data-mech-at="960,720" r="12"></circle>
+  <!-- 影子：from 必须等于杆底，to 必须在太阳的反侧 -->
+  <line data-mech-role="shadow" data-mech-from="960,720" data-mech-to="1240,820"></line>
+  <!-- 刻度 / 读数：包围盒必须完整落在画幅内 -->
+  <g data-mech-role="scale" data-mech-box="700,700,520,120"></g>
+  <text data-mech-role="reading" data-mech-box="1360,300,180,60">10:00</text>
+  <!-- 标签：两两重叠面积 ≤ 较小框的 10%，贴边不算重叠 -->
+  <text data-mech-role="label" data-mech-box="200,120,220,56">太阳</text>
+  <text data-mech-role="label" data-mech-box="520,120,220,56">影子</text>
+</svg>
+```
+
+标记只给预检看，不改变视觉；视觉仍由页面里的 SVG/CSS 决定。WN-14 报 warning 时先改几何
+再走 §7 的三帧预览，不要靠挪标签掩盖影子方向错误。
 
 ## 4 字体与颜色：只从 tokens.css 取
 

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>reject · WN-14 日晷影子与太阳同侧</title>
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6">
+  <!-- 真机首稿复现：太阳在杆底左上，影子也指向左上 —— 因果链不成立。 -->
+  <svg data-mech="sundial" width="1920" height="1080" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+    <circle data-mech-role="sun" data-mech-at="360,240" r="80"></circle>
+    <circle data-mech-role="gnomon" data-mech-at="960,720" r="12"></circle>
+    <line data-mech-role="shadow" data-mech-from="960,720" data-mech-to="680,620"></line>
+    <g data-mech-role="scale" data-mech-box="700,700,520,120"></g>
+    <text data-mech-role="reading" data-mech-box="1360,300,180,60">10:00</text>
+    <text data-mech-role="label" data-mech-box="200,120,220,56">太阳</text>
+    <text data-mech-role="label" data-mech-box="520,120,220,56">影子</text>
+  </svg>
+</body>
+</html>

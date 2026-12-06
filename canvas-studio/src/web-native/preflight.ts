@@ -24,6 +24,7 @@ import { WN_08_RULE } from './rules/idempotent.js'
 import { WN_09_RULE } from './rules/audio.js'
 import { WN_10_RULE } from './rules/script-purity.js'
 import { WN_11_RULE, WN_12_RULE, WN_13_RULE } from './rules/authoring.js'
+import { WN_14_RULE } from './rules/mechanism.js'
 
 export type PreflightSeverity = 'error' | 'warning'
 
@@ -119,6 +120,8 @@ export const PREFLIGHT_RULES: readonly PreflightRule[] = [
   WN_11_RULE,
   WN_12_RULE,
   WN_13_RULE,
+  // CV-502 · B：机制镜几何自洽（日晷），opt-in + 只告警。
+  WN_14_RULE,
 ]
 
 export const DEFAULT_CANVAS: CanvasBox = { width: 1920, height: 1080 }

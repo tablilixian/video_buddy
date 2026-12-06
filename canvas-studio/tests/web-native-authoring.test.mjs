@@ -90,6 +90,21 @@ test('N6 机制镜写镜前检查：三件套必须在 skill 分册里，且点�
   assert.match(body, /机制镜\*\*（§3\.5）/u, '§8 必须有机制镜那一条')
 })
 
+// ── CV-502 · B：日晷几何骨架（WN-14 的标记契约必须写进 skill）──
+test('B WN-14 参数化骨架：四类标记与「只告警不阻断」都写进 §3.5', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const section = body.slice(body.indexOf('## 3.5'), body.indexOf('## 4 字体'))
+  assert.match(body, /WN-14/u, '§1 质量 warning 表要点名 WN-14')
+  assert.match(section, /data-mech="sundial"/u, '骨架必须是 opt-in 日晷镜，不能全局扫描')
+  for (const marker of ['data-mech-role="sun"', 'data-mech-role="gnomon"', 'data-mech-role="shadow"',
+    'data-mech-role="scale"', 'data-mech-role="reading"', 'data-mech-role="label"',
+    'data-mech-at=', 'data-mech-from=', 'data-mech-to=', 'data-mech-box=']) {
+    assert.ok(section.includes(marker), `骨架缺 ${marker} —— WN-14 检查不到这一项`)
+  }
+  assert.match(section, /只告警不阻断|warning/u, '必须说清 WN-14 不挡渲染')
+  assert.match(section, /反侧/u, '必须说清影子锚点与太阳方向关系')
+})
+
 // ── CV-502 · A：渲染前先预览三帧（预览闸门不许被写回「先渲再看」）──
 test('A 渲染前预览闸门：§7 必须先 web_preview_open 三帧再 web_render_shot', async () => {
   const body = await readFile(BOOKLET, 'utf8')

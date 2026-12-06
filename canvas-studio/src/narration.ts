@@ -32,6 +32,7 @@ import type { SpeechParams, SpeechResult } from './generate.js'
 import type { ProjectRegistry } from './projects.js'
 import { throwError } from './error-system.js'
 import { placeholderParamReason } from './text-guard.js'
+import { narrationCacheKeyOf, type SpeechCacheEntry } from './tts-cache.js'
 import './errors/catalog.js'
 import {
   DEFAULT_VOICE_GAP_SECONDS,
@@ -115,6 +116,12 @@ export interface NarrationDeps {
    * （Host 侧接 {@link readMeasuredNarrationCps}）。不给 = 一律按默认语速估。
    */
   measureCharsPerSecond?: () => Promise<number | undefined> | undefined
+  /**
+   * CV-502 · E：按「文本 + 音色」key 读/写已合成段的真值（节点 / URL / 时长）。
+   * 不提供 = 旧行为（每段都合成）；读取异常一律当 miss。
+   */
+  cacheGet?: (key: string) => Promise<SpeechCacheEntry | undefined>
+  cacheSet?: (key: string, entry: SpeechCacheEntry) => Promise<void>
 }
 
 /**
@@ -433,6 +440,8 @@ export interface NarrationResult {
   estimatedCharsPerSecond: number
   /** 语速来源：`measured` = 本项目已合成配音的实测值；`default` = 默认值。 */
   charsPerSecondSource: 'default' | 'measured'
+  /** 命中文本+音色缓存、未花钱重新合成的段数（CV-502 · E）。 */
+  cacheHits: number
   warnings: string[]
 }
 
@@ -563,10 +572,37 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   let anchorNodeId = ''
 
   const results: SpeechResult[] = []
+  let cacheHits = 0
+  const givenAnchor = params.voice?.refaudio
+  // 缓存种子分两截：首段自己不用锚，拿本段文本当种子（改稿 ⇒ 首段 key 变）；
+  // 后续段必须拿**首段实际节点 id**当种子 —— 首段重配换了节点，克隆源就变了，
+  // 后面几段即使文本没动也必须 miss，否则一份稿子里会混进旧锚克隆的音频。
+  // 显式 refaudio 时锚是外部句柄，节点换不换都不影响克隆源，直接用它。
+  const initialAnchorSeed = givenAnchor ?? texts[0]!
+  const asCacheEntry = (value: SpeechResult): SpeechCacheEntry => ({
+    nodeId: value.nodeId,
+    url: value.url,
+    filename: value.filename,
+    duration: value.duration,
+    text: value.text,
+    ...(value.warnings === undefined ? {} : { warnings: [...value.warnings] }),
+  })
   for (let index = 0; index < texts.length; index += 1) {
     const line = lines[index]!
     const instruct = line.instructPrompt ?? params.voice?.instructPrompt
-    const result = await synthesizeOrThrow(index, texts.length, results, () => deps.synthesize({
+    const anchorSeed = index === 0
+      ? initialAnchorSeed
+      : (anchorSource === 'given' ? initialAnchorSeed : (anchorNodeId || texts[0]!))
+    const cacheKey = narrationCacheKeyOf({
+      text: texts[index]!,
+      instructPrompt: instruct,
+      refaudio: givenAnchor,
+      speed: params.speed,
+      pitchSemitones: params.pitchSemitones,
+      shotNodeIds: line.shotNodeIds,
+      anchorSeed,
+    })
+    const synthesizeLine = (): Promise<SpeechResult> => deps.synthesize({
       text: texts[index]!,
       ...(instruct !== undefined && instruct.trim() !== '' ? { instructPrompt: instruct } : {}),
       // 锚已就位就每段都带（第一段在 `first-line` 策略下还没有锚，故不带）。
@@ -575,20 +611,54 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
       ...(params.pitchSemitones !== undefined ? { pitchSemitones: params.pitchSemitones } : {}),
       // D-08：逐段绑镜（每段各绑自己那一镜，不能整批共用一个 id）。
       ...(line.shotNodeIds !== undefined && line.shotNodeIds.length > 0 ? { shotNodeIds: line.shotNodeIds } : {}),
-    }))
+    })
+    let result: SpeechResult | undefined
+    let fromCache = false
+    if (deps.cacheGet !== undefined) {
+      try {
+        const cached = await deps.cacheGet(cacheKey)
+        if (cached !== undefined && cached.text === texts[index]!) {
+          result = {
+            url: cached.url,
+            filename: cached.filename ?? '',
+            nodeId: cached.nodeId,
+            duration: cached.duration,
+            text: cached.text,
+            ...(cached.warnings === undefined ? {} : { warnings: [...cached.warnings] }),
+          }
+          fromCache = true
+        }
+      } catch { /* 缓存读失败 = miss，绝不让缓存故障挡住合成 */ }
+    }
+    const cacheSet = deps.cacheSet
+    if (result === undefined) {
+      result = await synthesizeOrThrow(index, texts.length, results, synthesizeLine)
+      if (cacheSet !== undefined) await cacheSet(cacheKey, asCacheEntry(result)).catch(() => {})
+    } else {
+      cacheHits += 1
+    }
     results.push(result)
     if (index !== 0) continue
     anchorNodeId = result.nodeId
     if (anchorSource !== 'first-line') continue
-    // 首段即锚：把它的产物换成句柄，供后续每段克隆。
+    // 首段即锚：把它的产物换成句柄，供后续每段克隆。命中缓存但节点已不在 ⇒ 重合成首段，
+    // 否则后面每一段都会引用一个不存在的锚。
     try {
       anchorRef = await deps.resolveHandle(result.nodeId)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      throwError('CS-AGENT-FIX', {
-        message: `第一段已合成（节点 ${result.nodeId}），但把它当音色锚时失败：${reason}。`
-          + '后续段不要重跑第一段——直接传 refaudio="@ref[该节点标题]"（或先 add_to_library 入库再传 lib:<id>）接着合成剩余段落。',
-      })
+      if (!fromCache) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throwError('CS-AGENT-FIX', {
+          message: `第一段已合成（节点 ${result.nodeId}），但把它当音色锚时失败：${reason}。`
+            + '后续段不要重跑第一段——直接传 refaudio="@ref[该节点标题]"（或先 add_to_library 入库再传 lib:<id>）接着合成剩余段落。',
+        })
+      }
+      cacheHits -= 1
+      result = await synthesizeOrThrow(index, texts.length, results, synthesizeLine)
+      results[index] = result
+      anchorNodeId = result.nodeId
+      if (cacheSet !== undefined) await cacheSet(cacheKey, asCacheEntry(result)).catch(() => {})
+      anchorRef = await deps.resolveHandle(result.nodeId)
     }
   }
 
@@ -613,6 +683,10 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   })
 
   const warnings: string[] = []
+  if (cacheHits > 0) {
+    warnings.push(`${String(cacheHits)} 段旁白命中文本+音色缓存，未重新合成；只重合成了 ${String(texts.length - cacheHits)} 段。`
+      + '复用的仍是画布上原有音频节点，无需重绑或重排帧号。')
+  }
   if (tolerantNote !== undefined) warnings.push(tolerantNote)
   // 拆批台账记账（按 ffprobe 真值；探测失败的段回落估算值）：同镜重配覆盖旧值，通铺累加。
   const activeLedger = ledger
@@ -649,6 +723,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
     estimatedSeconds: estimate.totalSeconds,
     estimatedCharsPerSecond: estimate.charsPerSecond,
     charsPerSecondSource: measuredCps === undefined ? 'default' : 'measured',
+    cacheHits,
     warnings,
   }
 }

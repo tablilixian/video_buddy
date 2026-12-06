@@ -107,6 +107,7 @@ import { LIB_CATEGORIES, LIB_CATEGORY_LABELS } from './contracts/asset-library.j
 // P1-1（2026-10-26）：多段旁白批量合成 + 帧级排期。排帧是纯函数（`voice-timeline.ts`），
 // 编排（锚传递 / 串行 / 进度报错）在 `narration.ts`，工具层只做引用解析与结果渲染。
 import { generateNarration, readMeasuredNarrationCps } from './narration.js'
+import { readNarrationCache, writeNarrationCache } from './tts-cache.js'
 import { DEFAULT_VOICE_GAP_SECONDS, MAX_NARRATION_LINES, VOICE_FPS, type VoiceFps } from './voice-timeline.js'
 import { DEFAULT_RESOLUTION, OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_VIDEO_ASYNC_HINT } from './config.js'
 import { generationParamsOf } from './node-params.js'
@@ -575,6 +576,8 @@ export interface NarrationToolResult {
   estimatedCharsPerSecond: number
   /** 语速来源：`measured` = 本项目已合成配音的实测值；`default` = 默认值。 */
   charsPerSecondSource: 'default' | 'measured'
+  /** 命中文本+音色缓存、未重新合成的段数（CV-502 · E）。 */
+  cacheHits: number
   warnings: string[]
 }
 
@@ -618,7 +621,8 @@ const narrationResultSchema = {
     estimatedSeconds: { type: 'number' as const, description: '合成前的时长估算（秒，按 estimatedCharsPerSecond 算）；真实时长看 clips[].duration。估算与真值差得远时以真值为准' },
     estimatedCharsPerSecond: { type: 'number' as const, description: '估算用的语速（字/秒，已乘 speed）。优先取本项目已合成配音的实测值；没有实测样本时是默认值 5' },
     charsPerSecondSource: { type: 'string' as const, enum: ['default', 'measured'] as const, description: '语速来源：measured = 本项目已合成配音的实测值；default = 默认值（本项目还没有足够的实测样本）' },
-    warnings: { type: 'array' as const, items: { type: 'string' as const }, description: '非致命提示（时长探测失败 / 段间隔为负 / 后处理未生效 / 预算贴线）。非空时必须转告用户' },
+    cacheHits: { type: 'integer' as const, description: '命中文本+音色缓存、未重新合成的段数（CV-502 · E）。复用的仍是画布上原有节点，没有新增画布节点' },
+    warnings: { type: 'array' as const, items: { type: 'string' as const }, description: '非致命提示（缓存复用 / 时长探测失败 / 段间隔为负 / 后处理未生效 / 预算贴线）。非空时必须转告用户' },
   },
 }
 /** CV-146 同款守卫：`tts_narration` 结果字段必须全部出现在 schema 里。 */
@@ -1142,6 +1146,7 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
       + '| # | 起帧 | 结束帧 | 时长 | 节点 | 文本 |\n|---|---|---|---|---|---|\n'
       + `${rows.join('\n')}\n\n`
       + `旁白总占 0–${v.totalFrames} 帧（${(v.totalFrames / v.fps).toFixed(2)}s）。\n`
+      + `缓存复用 ${v.cacheHits}/${v.clips.length} 段（文本+音色+镜位未变，未重新合成、未新增画布节点）。\n`
       + `预计时长（合成前估算，${v.estimatedCharsPerSecond.toFixed(2)} 字/秒${v.charsPerSecondSource === 'measured' ? '，本项目实测语速' : '，默认语速'}）：${v.estimatedSeconds.toFixed(1)}s —— 与真实总时长差得远说明语速与估算不符，以各段 duration 之和为准。\n`
       + `${warnNote}\n`
       + '**下一步：把下面这个数组原样放进 `render_composition` 的 `manifest.audio.voiceOver`**'
@@ -3584,6 +3589,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '时长仍由文本决定（没有「拉伸/压缩时长」的参数）；预算预检的估算语速**优先用本项目已合成配音的实测值**，没有实测样本时按每秒约 5 字估，传了 `speed` 会按倍率折算。'
         + '给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍：估算超出目标 15% 以内放行并带警告，超过就直接拒收并告诉你能放多少字 —— 一段都不合成、额度不花。'
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
+        + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '\n\n' + DRAMA_SERIAL_HINT,
@@ -3664,11 +3670,32 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const maxSeconds = deliveryTarget === undefined
           ? explicitMax
           : explicitMax === undefined ? deliveryTarget : Math.min(deliveryTarget, explicitMax)
+        // CV-502 · E：缓存只存「文本 + 音色 + 镜位」对应的真值句柄，产物仍是画布节点。
+        // 命中时先查画布：节点被删/退休/被取代 ⇒ 当 miss 重合成，绝不把幽灵节点交给配音轨。
+        const projectDir = registry.projectDir(projectId)
+        let liveNarrationNodeIds: Set<string> | undefined
+        const liveNarrationNodeIdsOf = async (): Promise<Set<string>> => {
+          if (liveNarrationNodeIds === undefined) {
+            const canvas = await registry.readCanvas(projectId)
+            liveNarrationNodeIds = new Set(canvas.nodes
+              .filter((node) => node.kind === 'audio' && node.toolName === 'tts_voiceover'
+                && node.retired !== true && node.supersededBy === undefined)
+              .map((node) => node.id))
+          }
+          return liveNarrationNodeIds
+        }
         return generateNarration({
           synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
           resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
           // CV-502 · S5：估算语速优先用本项目已合成配音的实测值（画布节点反推），没有样本回落默认值。
           measureCharsPerSecond: () => readMeasuredNarrationCps(registry, projectId),
+          cacheGet: async (key) => {
+            const cached = await readNarrationCache(projectDir, key)
+            if (cached === undefined) return undefined
+            const liveIds = await liveNarrationNodeIdsOf()
+            return liveIds.has(cached.nodeId) ? cached : undefined
+          },
+          cacheSet: (key, entry) => writeNarrationCache(projectDir, key, entry, { now: () => Date.now() }),
         }, {
           lines: a.lines.map((line, index) => {
             const shotCardId = shotRefMap.get(lineShotRefs[index] ?? '')

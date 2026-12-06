@@ -3099,6 +3099,7 @@
 - **D 取证顺序（先 J5 大图后裁原图）**：`web-native-authoring.md` §7.7 自评与新增 §7.8 固定三级取证 —— ① 先 `read_image` `build/web-native/<shotId>-snapshot-large.png`（2×2 @960px，同图只读一次）；② 看不清才 `image_crop(rect)` 原抽帧的那一格；③ 仍判不了才读原画幅帧，`IMAGE_OFFLOAD_REQUIRED` 立即停止加图。`toolchain.md` 第 7 条同步。新 `tests/web-native-authoring.test.mjs` 断言三级顺序、路径、rect 与 offload 措辞。门禁全绿，`test:smoke` **4799 / 4799**（+1）。
 
 - **C 无变更不重渲**：新 `src/web-native/source-fingerprint.ts`：对 `index.html` + `data.json` + `tokens.css` + 渲染参数（shotId / quality / fps / shotSeconds / canvas）做 sha256 指纹，sidecar 落 `<mp4>.fingerprint.json`；读不出 / 版本不符 / 产物丢失 / `force:true` 一律 fail open 重渲。`web_render_shot` 在渲染前判复用，命中直接回执「源码未变」并跳过绑卡、版本链与指标计数；失败清缓存、成功写缓存。新增 `force?` 参数同步 schema / `toolchain.md` / `param-guard.ts` / skill §7。新 `tests/web-native-render-fingerprint.test.mjs`（源变更 / 参数变更 / 缺产物 / 坏缓存 / 强渲）+ skill 文案闸，契约双向对账仍绿。门禁全绿，`test:smoke` **4798 / 4798**（+5）。
+- **E TTS 文本+音色 hash 缓存**：新 `src/tts-cache.ts`，key 覆盖文本 / 声音设计 / 音色锚 / 语速 / 音高 / 逐段镜位 / 锚种子，落 `<project>/build/tts-cache/<key>.json` 只存节点句柄、URL、ffprobe 真值时长与 warnings（不存音频二进制）。`generateNarration` 按段读缓存：命中复用画布原节点、不花钱重新合成；首段未给显式锚时用自身文本做种子，后续段改用**首段实际节点 id**（首段改稿/重配换节点 ⇒ 后续段一起 miss，杜绝混入旧锚克隆的音频）；缓存读取异常、版本不符、坏 JSON 一律 fail open。Host 侧命中前查画布，节点被删 / 退休 / 已取代则 miss 重合成。结果新增 `cacheHits` 字段与回执警告，schema / 渲染文本 / `toolchain.md` 同步。新 `tests/narration.test.mjs` 四例（全命中、部分命中、key 七维、首段锚失效连坐）+ `tests/tts-cache.test.mjs` 两例（落盘往返、坏缓存 miss）。门禁全绿，`test:smoke` **4805 / 4805**（+6）。
 
 #### CV-503 · 真人音色模板发现 + voice-refs 发布化（2026-12-05）
 

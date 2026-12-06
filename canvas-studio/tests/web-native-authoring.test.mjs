@@ -90,6 +90,23 @@ test('N6 机制镜写镜前检查：三件套必须在 skill 分册里，且点�
   assert.match(body, /机制镜\*\*（§3\.5）/u, '§8 必须有机制镜那一条')
 })
 
+// ── CV-502 · A：渲染前先预览三帧（预览闸门不许被写回「先渲再看」）──
+test('A 渲染前预览闸门：§7 必须先 web_preview_open 三帧再 web_render_shot', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const section = body.slice(body.indexOf('## 7 落盘与改稿循环'), body.indexOf('## 7.5'))
+  assert.ok(section.length > 200, '§7 缺失或过短')
+  const previewAt = [...section.matchAll(/web_preview_open\(\{[^}]*atFrame:\s*(\d+)/gu)].map((m) => Number(m[1]))
+  assert.equal(previewAt.length, 3, `§7 的示例必须恰好预览三帧，实际 ${previewAt.length} 帧`)
+  assert.deepEqual(previewAt, [...previewAt].sort((a, b) => a - b), '三帧必须按时间正序写')
+  assert.ok(previewAt[0] === 0, '头帧必须从 0 开始')
+  assert.ok(previewAt[2] > previewAt[1], '末帧必须晚于中帧')
+  const firstRender = section.indexOf('web_render_shot')
+  assert.ok(firstRender > section.lastIndexOf('web_preview_open'), '第一处 web_render_shot 必须排在三帧预览之后 —— 不许「先渲再看」')
+  assert.match(section, /渲染前预览闸门/u, '必须写清这是硬前置，不是建议')
+  assert.match(section, /预览不产生 mp4/u, '必须说清预览不落成片、不触发版本链')
+  assert.match(section, /frames-2/u, '必须给末帧的算法，不许只举一个魔数')
+})
+
 // ── CV-502 · Q1 / Q2 / Q5：内容项、重复渲边界、首稿逐镜自评 ──
 test('Q1/Q2/Q5：内容自检、重复渲边界与首稿自评都写进了 skill 分册', async () => {
   const body = await readFile(BOOKLET, 'utf8')

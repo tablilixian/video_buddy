@@ -3092,6 +3092,10 @@
 - **⚑ 待真机验收**：① 401 出现「重新登录」并可弹登录窗；② 余额不足出现「查看积分 / 订阅」；③ 素材缺失出现「打开素材库」；④ 全自愈时只有灰字、无按钮；⑤ 首稿不齐时 agent 自行重写而非交付。至此第 4 批开工项全部落地，剩第 1–4 批真机验收。
 - **2026-12-06 真机首轮回灌修复**：日晷 15s 会话（3 镜 / 119 次工具 / 5 次失败）暴露两处验收级问题 —— ① `update` replays 使 F3 信号重复累计（56 处需处理 vs 实际 2 条），已按 `runId` 去重，并把 agent-only 码从「需要你处理」移到 agent；② 客户端陈旧保存冲掉 `supersededBy`，同镜两份 active，已在 `writeCanvas` 保护版本字段 + `readCanvas` 按 `supersedes` 自愈。Q4 `acceptance` 三镜齐全、Q5 首稿引用要素重写、终片 −16.0 LUFS / −2.00 dBTP 均符合预期；`test:smoke` 4784 / 4784。
 
+##### CV-502 · 优化批 A–H（2026-12-06，逐项落地·待真机验收）
+
+- **A 渲染前预览闸门**：`web-native-authoring.md` §7 的示例从「先 draft 渲 → 后预览」改成 `web_preview_open` 三帧（0 / 90 / 170，算法 0 / `frames*0.5` / `frames-2`）全部通过才 `web_render_shot`；写明预览不产生 mp4、不触发版本链，试错成本远低于渲一遍。新 `tests/web-native-authoring.test.mjs` 断言示例恰好三帧、正序、渲染调用排在三帧之后、`frames-2` 算法在场。门禁 typecheck / build / verify:loader 通过，`test:smoke` **4785 / 4785**（+1）。
+
 #### CV-503 · 真人音色模板发现 + voice-refs 发布化（2026-12-05）
 
 - **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）

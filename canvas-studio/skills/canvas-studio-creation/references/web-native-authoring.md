@@ -237,10 +237,14 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 ```
 web_write_shot_html({ shotId: "shot-03", html, dataJson, shotSeconds: 6 })
   → 回执：落点 / 字节数 / 预检逐条 / 绑定摘要（注入几个字段、缺哪些）
-web_render_shot({ shotId: "shot-03", quality: "draft" })     ← 先出草稿看动效
-web_preview_open({ shotId: "shot-03", atFrame: 90 })          ← 拖到第 90 帧看构图
-web_render_shot({ shotId: "shot-03", quality: "high" })       ← 定稿 2x 直出
+web_preview_open({ shotId: "shot-03", atFrame: 0 })            ← 开场帧：要素是否都在画幅内
+web_preview_open({ shotId: "shot-03", atFrame: 90 })           ← 中段帧：因果/几何是否成立
+web_preview_open({ shotId: "shot-03", atFrame: 170 })          ← 末段帧：动画是否撑到片尾
+web_render_shot({ shotId: "shot-03", quality: "draft" })       ← 三帧都过了才出草稿
+web_render_shot({ shotId: "shot-03", quality: "high" })        ← 草稿看过没问题才定稿 2x
 ```
+
+**渲染前预览闸门（CV-502 · A）**：`web_render_shot` 之前的**三帧预览是硬前置**，不是可选项。三帧取 `0` / `Math.floor(frames*0.5)` / `frames-2`（`frames = shotSeconds*fps`，示例 6s@30fps 即 0 / 90 / 170），逐帧对照 §3.5 的要素清单与故事板 `acceptance`：头帧看构图、中帧看因果、尾帧看动作是否还在。任一看不见就改 HTML 覆盖写 + 再预览；**预览不产生 mp4，也不会触发版本链**，试错成本远低于渲一遍。禁止「先渲 draft 看看再说」——那是把预览闸门倒过来用。
 
 - `ok:false` **不代表写入失败**：改稿是循环（写 → 看哪条没过 → 改 → 再写），预检 FAIL 也照样落盘，只是这一镜不会被渲染。
 - 回执里 **error 挡渲染、warning 不挡**（例如 infinite 漏声明 `data-loop`）。别把 warning 当成「等会儿再说」——它每次都会出现在回执里。

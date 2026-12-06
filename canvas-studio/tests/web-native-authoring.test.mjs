@@ -105,6 +105,22 @@ test('B WN-14 参数化骨架：四类标记与「只告警不阻断」都写进
   assert.match(section, /反侧/u, '必须说清影子锚点与太阳方向关系')
 })
 
+// ── CV-502 · D：先读 J5 大图、按需裁原图（减少 read_image 全图与 offload）──
+test('D 取证顺序：§7.8 必须先 J5 大图，再 image_crop 原图，禁止一上来读全尺寸', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const start = body.indexOf('### 7.8')
+  const end = body.indexOf('## 8 交稿自检')
+  assert.ok(start >= 0 && end > start, '缺 §7.8 取证顺序')
+  const section = body.slice(start, end)
+  assert.match(section, /snapshot-large\.png/u, '一级必须点名 J5 大格图路径')
+  assert.ok(section.indexOf('snapshot-large.png') < section.indexOf('image_crop'), '大图必须排在裁原图之前')
+  assert.match(section, /image_crop\(rect/u, '二级必须给出裁原图工具与 rect 参数')
+  assert.match(section, /IMAGE_OFFLOAD_REQUIRED/u, '三级必须写清 offload 后停止加图')
+  assert.match(section, /同一张图只读一次/u, '必须禁止重复 read_image')
+  const selfReview = body.slice(body.indexOf('### 7.7'), start)
+  assert.match(selfReview, /J5 评审大图/u, '§7.7 自评也要先指到大图')
+})
+
 // ── CV-502 · C：无变更不重渲（三文件指纹 + force 出口）──
 test('C 无变更不重渲：§7 必须写清三文件指纹、复用不写版本节点、force 出口', async () => {
   const body = await readFile(BOOKLET, 'utf8')

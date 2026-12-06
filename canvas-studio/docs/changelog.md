@@ -16,6 +16,7 @@
 
 | 日期 | 变更 | 备注 |
 |---|---|---|
+| 2026-12-06 | **CV-502 优化批 D：先读 J5 大图再裁原图**：`web-native-authoring.md` §7.8 固定三级取证（大图 2×2 @960px → `image_crop` 单格 → 原画幅保底），同图只读一次、offload 即停；§7.7 自评与 `toolchain.md` 第 7 条同步。门禁全绿，smoke **4799·4799**（+1）。 | P0；`skills/canvas-studio-creation/references/web-native-authoring.md` §7.8 |
 | 2026-12-06 | **CV-502 优化批 C：无变更不重渲**：新 `web-native/source-fingerprint.ts`，`web_render_shot` 对三份源文件 + 渲染参数做 sha256，命中 sidecar 就复用旧片、回执说明且不新增版本节点；产物缺失 / 坏缓存 / `force:true` 一律重渲。新增 `force?` 参数同步 schema / toolchain / param-guard / skill。门禁全绿，smoke **4798·4798**（+5）。 | P0；`src/web-native/source-fingerprint.ts` |
 | 2026-12-06 | **CV-502 优化批 B：机制镜 WN-14 几何 warning**：新 `web-native/rules/mechanism.ts` 纯函数查日晷「太阳/影子同侧、影子不锚杆底、刻度/读数出画幅、标签重叠」，opt-in `data-mech="sundial"`、只 warning 不阻断；skill §3.5 给参数化骨架，正反例 + 拒绝夹具 + 文案闸共 8 条。门禁全绿，smoke **4793·4793**。 | P0；`src/web-native/rules/mechanism.ts` |
 | 2026-12-06 | **CV-502 优化批 A：渲染前预览闸门**：`web-native-authoring.md` §7 改成先 `web_preview_open` 三帧（头 / 中 / 尾，`frames-2` 收尾）再 `web_render_shot`，明写预览不产 mp4、不触发版本链；`tests/web-native-authoring.test.mjs` 锁定三帧正序与渲染先后。门禁全绿，smoke **4785·4785**（+1）。 | P0；`skills/canvas-studio-creation/references/web-native-authoring.md` §7 |

@@ -26,7 +26,8 @@ export function defineVoiceTools(): ReturnType<typeof defineTool>[] {
       description:
         '**列出真人音色模板**（`docs/voice-templates/`：57 条 CC0 / Apache-2.0 真人录音，21 种语言 × 性别 × 年龄）。'
         + '这是**商业成片唯一合规**的 `refaudio` 音色锚来源；Edge TTS 合成音（`docs/voice-refs/edge-tts`）只供试听 / 反推，不要拿来做商业成片。'
-        + '\n\n**什么时候用**：需要「先挑一个真人参考声音，再克隆成音色锚」时先调本工具，不要猜路径。'
+        + '\n\n**先查库**：资产库里若已有「音色模板 · …」条目，直接 `list_library_assets(category="voice")` 拿 `lib:<id>` 用，**不要重复入库**。'
+        + '**什么时候用**：库里没有、或要别的语言/年龄，才用本工具取模板路径，不要猜路径。'
         + '可选 `lang`（en / zh / zh-CN / ja / yue…，`zh` 命中全部中文变体）、`gender`（female / male / 女 / 男）、`age`（child / teen / young / mid / senior / elder，或 童声 / 少年 / 青年 / 中年 / 老年）。'
         + '\n\n**返回**：每条样本的相对文件、语言、性别、年龄、时长、来源 / 许可 + **绝对路径**。'
         + '拿到路径后按三步落地：`attach_canvas_asset({ path, kind: "audio" })` → `add_to_library({ nodeId, category: "voice" })` → 合成时 `refaudio: "lib:<id>"`。'

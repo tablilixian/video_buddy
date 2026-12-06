@@ -140,7 +140,7 @@
 | [api-probe/INDEX.md](./api-probe/INDEX.md) | 探针报告总索引（在役证据链 + archive 复验链） |
 | [voice-refs/README.md](./voice-refs/README.md) | Edge TTS 音色参考抓取（在役工具）：可抓全量 142 locale（成功 303 条 / 140 locale），输出离线试听页 + manifest + CATALOG；音频不入库 |
 | [voice-refs/VOICE-GUIDE.md](./voice-refs/VOICE-GUIDE.md) | **音色使用说明**（人 + AI）：参考库与运行时 `tts_voiceover` / `tts_narration` 的边界、30 语言 + 9 方言速查、七维 `instructPrompt` 映射、选型算法与反模式 |
-| [voice-templates/manifest.csv](./voice-templates/manifest.csv) | **真人音色模板库**（57 条 CC0 / Apache-2.0，21 语言 × 性别 × 年龄）：商业成片唯一合规的 `refaudio` 音色锚来源；agent 入口是 `list_voice_templates`，选型分册见 `skills/voiceover-writing/references/voice-selection.md` |
+| [voice-templates/README.md](./voice-templates/README.md) | **真人音色模板库**（57 条 CC0 / Apache-2.0，21 语言 × 性别 × 年龄）：商业成片唯一合规的 `refaudio` 音色锚来源；含重新抓取、灌入本地资产库（`scripts/seed-voice-library.mjs`）与选型入口 |
 
 ## 六、交接
 

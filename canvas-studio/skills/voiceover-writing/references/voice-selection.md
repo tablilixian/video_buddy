@@ -120,7 +120,9 @@
 
 > 表里的 Edge 短名只用于「描述参考」：**不要**把 `zh-CN-YunxiNeural` 传给
 > `tts_voiceover` 的 `refaudio` 或任何 voice 参数（没有这个参数）。要克隆真人样本，
-> 用 `list_voice_templates` → `attach_canvas_asset` → `add_to_library` → `refaudio: "lib:<id>"`。
+> **先查库**：`list_library_assets(category="voice")` 里已有「音色模板 · …」就直接用
+> `refaudio: "lib:<id>"`；库里没有才走 `list_voice_templates` → `attach_canvas_asset`
+> → `add_to_library`。重复入库会多出一套同名条目。
 
 ---
 
@@ -135,13 +137,15 @@
 2. 校验方言
    - 9 种中文方言之一 → 继续；查 Edge 是否有样本（粤 / 陕 / 东北近似）
    - 没有样本 → 只用 instructPrompt，不要硬套 zh-CN 样本
-3. 定参考
-   - 商业成片 / 要克隆 → list_voice_templates 找真人样本（lang / gender / age 过滤）
+3. 定参考（先查库，再查模板）
+   - 先 `list_library_assets(category="voice")`：已有「音色模板 · …」→ 直接记 `lib:<id>`
+   - 库里没有再 `list_voice_templates` 找真人样本（lang / gender / age 过滤）
    - 只要风格 / 本地试听 → 参考 Edge 短名，翻译成七维 instructPrompt（C 路径）
 4. 返回 1–3 个候选：参考名、语言、性别、年龄、年龄依据
 5. 写 instructPrompt（七维，一句自然语言，逗号分隔；见 voice-design.md）
 6. 选择落地方式
-   - 克隆真人样本 → attach_canvas_asset → add_to_library → refaudio "lib:<id>"
+   - 库里已有音色模板 → 直接 `refaudio: "lib:<id>"`（**不要重复入库**）
+   - 库里没有 → attach_canvas_asset → add_to_library → refaudio "lib:<id>"
    - 生产 / 只要风格 → 只传 instructPrompt
 7. 多段旁白
    - 用 tts_narration；全片同一 refaudio + 同一 instructPrompt

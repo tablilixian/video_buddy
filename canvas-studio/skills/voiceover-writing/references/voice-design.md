@@ -75,8 +75,10 @@
 
 **A. 商业成片 / 要克隆 → 真人授权模板（推荐）**
 
-- 先调 **`list_voice_templates`**（可按 `lang` / `gender` / `age` 过滤）拿到 57 条
-  CC0 / Apache-2.0 真人样本的**绝对路径**；
+- **先查库**：`list_library_assets(category="voice")` 里已有「音色模板 · …」条目，
+  直接 `refaudio: "lib:<id>"`，**不要重复入库**；
+- 库里没有，再调 **`list_voice_templates`**（可按 `lang` / `gender` / `age` 过滤）拿
+  57 条 CC0 / Apache-2.0 真人样本的**绝对路径**；
 - 落地三步：`attach_canvas_asset({ path, kind: "audio" })` → `add_to_library({ nodeId, category: "voice" })`
   → 合成时 `refaudio: "lib:<id>"`；
 - 多段旁白全片共用同一个 `refaudio` + 逐字相同的 `instructPrompt`（见 SKILL.md §零）。

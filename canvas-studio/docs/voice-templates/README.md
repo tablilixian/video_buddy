@@ -1,0 +1,76 @@
+# 真人音色模板
+
+57 条可商用真人录音，覆盖 **21 种语言 × 性别 × 年龄段**，用来给画布的
+`tts_voiceover` / `tts_narration` 提供 `refaudio` 音色锚。
+
+> 和 [`../voice-refs/`](../voice-refs/) 的分工：那边是 **Edge TTS 合成音**，语言覆盖全、
+> 适合快速试听和反推风格；这里是 **真人录音**，是商业成片唯一合规的克隆来源。
+> 两套授权不同，不要混用。
+
+## 内容
+
+- `manifest.csv`：每条样本的语言、性别、年龄、时长、来源、许可、来源 ID。
+- `<lang>/<lang>-<f|m>-<age>-<nn>.wav`：24 kHz 单声道 16-bit WAV，响度统一到
+  `-18 LUFS`，方便 A/B。
+- 来源：Common Voice 22.0（CC0-1.0，18 种语言）+ AISHELL-3（Apache-2.0，中文）。
+- 年龄是**录音元数据里的真实年龄段**，没有变声伪造；取不到目标槽位时按
+  `fetch-voice-templates.mjs` 的降级表顺次回退，`manifest.csv` 记录实际年龄。
+
+## 重新抓取
+
+```sh
+# 全量（约 57 条；依赖 ffmpeg / ffprobe）
+node scripts/fetch-voice-templates.mjs
+
+# 只补指定语言
+node scripts/fetch-voice-templates.mjs --langs=zh,en
+```
+
+脚本只从可匿名访问的镜像拉**单条**音频，不下载整包数据集；中间文件落在
+`canvas-studio/.cache/voice-templates/`（已 gitignore）。
+
+## 灌进本地资产库
+
+首次安装或换机器后，资产库里还没有这 57 条。用下面的脚本导入，后续 agent 就能
+直接 `list_library_assets(category="voice")` 找到 `lib:<id>`，不用每次重新入库：
+
+```sh
+# 先看会改什么（不写盘）
+node scripts/seed-voice-library.mjs --library /path/to/asset-root --dry-run
+
+# 正式写入
+node scripts/seed-voice-library.mjs --library /path/to/asset-root
+```
+
+`--library` 是 Canvas Studio 的「资产库位置」，也就是包含
+`assets-library.json` 和 `library/` 的目录。VideoBuddy 桌面版的实际值在
+`~/.videobuddy/profiles/desktop/cordis.patch.yml` 的 `canvas-studio.config.assetDir`；
+CLI 缺省是 `$DSH_HOME/canvas-studio` 或 `~/.dsh/canvas-studio`。
+
+> **建议先退出 app 再执行**。运行中也能写（墓碑会挡住旧条目复活），但 app 的
+> 内存缓存要等重启或一次资产库写盘才刷新。
+
+脚本行为：
+
+1. 备份 `assets-library.json` 到 `<library>/backups/`；
+2. 把名字以 `TEST-` 开头的旧 voice 条目移出索引，媒体目录**移动**到
+   `<library>/backups/removed-*/`，不直接删除；
+3. 为 57 条模板建 `音色模板 · <文件名>` 条目，媒体拷成 `library/<id>/m_0.wav`；
+4. 给被移除的旧条目写墓碑（`deleted`），防止运行中的实例把旧条目合流回来；
+5. 已存在的同名条目只更新元数据，不换 `id`，项目里的 `lib:<id>` 不会断。
+
+想保留旧条目就不加替换：`--keep-old`。默认只替换 `TEST-` 前缀，不会碰用户自己
+建的其他 voice 条目。
+
+> 写入后需要让运行中的 app 重新加载资产库（重启，或触发一次资产库写盘）才会在
+> UI / `list_library_assets` 里看到新列表。
+
+## 在创作里怎么用
+
+1. 先查库：`list_library_assets(category="voice")`，拿到 `lib:<id>`；
+2. 合成时传 `refaudio: "lib:<id>"`；
+3. 多段旁白全片共用同一个 `refaudio` + 逐字相同的 `instructPrompt`。
+
+库里没有目标语言 / 年龄时，才调 `list_voice_templates` 取模板绝对路径，再走
+`attach_canvas_asset` → `add_to_library`。选型方法见
+[`../../skills/voiceover-writing/references/voice-selection.md`](../../skills/voiceover-writing/references/voice-selection.md)。

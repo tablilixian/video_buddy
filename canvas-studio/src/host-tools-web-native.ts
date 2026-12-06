@@ -58,6 +58,9 @@ import {
 } from './web-native/snapshot-review.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
+import {
+  clearRenderFingerprint, computeRenderFingerprint, judgeRenderReuse, readRenderFingerprint, writeRenderFingerprint,
+} from './web-native/source-fingerprint.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -230,7 +233,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**路由（§2.4，先判再动手）**：' + WEB_ROUTE_SUMMARY
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
         + '`quality`: `high`（默认，2x 直出）/ `standard`（2x，crf23）/ `draft`（1x 原生，快速草稿）。'
-        + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。',
+        + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。'
+        + '**无变更不重渲**：三份源文件 + 渲染参数指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（须先由 web_write_shot_html 写过）' },
         quality: { type: 'string' as const, description: 'high | standard | draft（缺省 high）' },
@@ -247,6 +251,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           type: 'number' as const,
           description: '可选：分片并行数（缺省 1 = 单实例）。≥2 时按帧区间并行渲染再拼接；'
             + '只在你确实要压墙钟时传 —— 拼接路径尚未真机验收，不值得分片时会被自动回落到单实例',
+        },
+        force: {
+          type: 'boolean' as const,
+          description: '可选：源码未变时也强制重渲（缺省 false）。默认对 index.html + data.json + tokens.css 做指纹，'
+            + '未变则复用上一次成片并回执说明，不再写新版本节点',
         },
       },
       output: {
@@ -281,6 +290,27 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const outputPath = join(outDir, `${shotId}.mp4`)
         const coverPath = join(outDir, `${shotId}.png`)
         const shellUrl = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas)
+
+        // CV-502 · C：三份源文件 + 渲染参数的指纹。失败一律 fail open（算不出就照旧渲），
+        // 命中则复用上一次成片并**直接返回** —— 后面的绑卡 / 版本链 / 指标计数都不该发生。
+        const forceRerender = a.force === true
+        const fingerprint = await computeRenderFingerprint(paths, {
+          shotId,
+          quality: quality.quality,
+          fps,
+          shotSeconds: resolvedShotSeconds,
+          canvas,
+        }).catch(() => null)
+        const previous = await readRenderFingerprint(outputPath).catch(() => undefined)
+        const reuse = judgeRenderReuse({
+          fingerprint,
+          previous,
+          outputExists: existsSync(outputPath),
+          force: forceRerender,
+        })
+        if (reuse.reuse) {
+          return { text: `${reuse.note}\n产物：\`${outputPath}\`（本次零渲染、零新增版本节点）` }
+        }
 
         const renderDeps = {
           createWindow: createRenderWindowFactory(),
@@ -324,6 +354,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         let snapshotNote: SnapshotReview | undefined
         if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
         if (!outcome.started) {
+          // 预检现在挡下了：旧缓存必须清掉，否则下次源文件修好后 mp4 仍在、指纹仍是旧值，
+          // 会被误当成「源码未变」复用一份本不该存在的片。
+          await clearRenderFingerprint(outputPath).catch(() => {})
           lines.push(outcome.note)
           lines.push(`（镜页仍在 \`${paths.dir}\`，改完再调 \`web_render_shot\` 即可 —— 本轮没有启动渲染，零耗时）`)
           return { text: lines.join('\n') }
@@ -488,6 +521,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               + `${snapshotNote === undefined ? '' : ' / 抽帧拼版图已生成'}`,
             '**人眼只判**：要素是否可见 / 几何是否成立（看原分辨率关键区或大格图；缩略图看不清 ≠ 没问题）',
           )
+        }
+        // 只有成功产出才记指纹；失败 / 取消清掉旧指纹，绝不把半截片留给下一次复用。
+        if (fingerprint !== null) {
+          if (outcome.ok) {
+            await writeRenderFingerprint(outputPath, fingerprint, { shotId, now: () => Date.now() }).catch(() => {})
+          } else {
+            await clearRenderFingerprint(outputPath).catch(() => {})
+          }
         }
         return { text: lines.join('\n') }
       },

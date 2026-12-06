@@ -3096,6 +3096,7 @@
 
 - **A 渲染前预览闸门**：`web-native-authoring.md` §7 的示例从「先 draft 渲 → 后预览」改成 `web_preview_open` 三帧（0 / 90 / 170，算法 0 / `frames*0.5` / `frames-2`）全部通过才 `web_render_shot`；写明预览不产生 mp4、不触发版本链，试错成本远低于渲一遍。新 `tests/web-native-authoring.test.mjs` 断言示例恰好三帧、正序、渲染调用排在三帧之后、`frames-2` 算法在场。门禁 typecheck / build / verify:loader 通过，`test:smoke` **4785 / 4785**（+1）。
 - **B 机制镜 WN-14 几何 warning**：新 `src/web-native/rules/mechanism.ts` 纯函数 `checkSundialGeometry` + `WN_14_RULE`，opt-in `data-mech="sundial"`：太阳/影子同侧、影子起点离杆底 >1% 画幅、刻度/读数框出画幅、标签重叠 >10% 四类只报 warning，不改 `preflight.ok`。`web-native-authoring.md` §1 质量表加 WN-14、§3.5 给参数化 SVG 骨架（`data-mech-at/from/to/box`），说清标记只给预检看。新 `tests/web-native-mechanism-geometry.test.mjs`（正例 + 四反例 + 只 warning + opt-in/脏坐标）与 `reject/wn14-mechanism.html`；扩 skill 文案闸。门禁全绿，`test:smoke` **4793 / 4793**（+8）。
+- **C 无变更不重渲**：新 `src/web-native/source-fingerprint.ts`：对 `index.html` + `data.json` + `tokens.css` + 渲染参数（shotId / quality / fps / shotSeconds / canvas）做 sha256 指纹，sidecar 落 `<mp4>.fingerprint.json`；读不出 / 版本不符 / 产物丢失 / `force:true` 一律 fail open 重渲。`web_render_shot` 在渲染前判复用，命中直接回执「源码未变」并跳过绑卡、版本链与指标计数；失败清缓存、成功写缓存。新增 `force?` 参数同步 schema / `toolchain.md` / `param-guard.ts` / skill §7。新 `tests/web-native-render-fingerprint.test.mjs`（源变更 / 参数变更 / 缺产物 / 坏缓存 / 强渲）+ skill 文案闸，契约双向对账仍绿。门禁全绿，`test:smoke` **4798 / 4798**（+5）。
 
 #### CV-503 · 真人音色模板发现 + voice-refs 发布化（2026-12-05）
 

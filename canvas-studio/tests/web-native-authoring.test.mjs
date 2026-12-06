@@ -105,6 +105,18 @@ test('B WN-14 参数化骨架：四类标记与「只告警不阻断」都写进
   assert.match(section, /反侧/u, '必须说清影子锚点与太阳方向关系')
 })
 
+// ── CV-502 · C：无变更不重渲（三文件指纹 + force 出口）──
+test('C 无变更不重渲：§7 必须写清三文件指纹、复用不写版本节点、force 出口', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const section = body.slice(body.indexOf('## 7 落盘与改稿循环'), body.indexOf('## 7.5'))
+  assert.match(section, /无变更不重渲/u)
+  for (const file of ['index.html', 'data.json', 'tokens.css']) {
+    assert.ok(section.includes(file), `§7 指纹描述必须点名 ${file}`)
+  }
+  assert.match(section, /不新增版本节点/u, '复用不能变成又一张活动成片')
+  assert.match(section, /force:true/u, '必须给同稿强渲的出口')
+})
+
 // ── CV-502 · A：渲染前先预览三帧（预览闸门不许被写回「先渲再看」）──
 test('A 渲染前预览闸门：§7 必须先 web_preview_open 三帧再 web_render_shot', async () => {
   const body = await readFile(BOOKLET, 'utf8')

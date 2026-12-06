@@ -193,6 +193,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   shotSeconds: '数值（镜时长），越界由 execute 校验',
   withCover: '布尔（是否落首帧封面），schema 校验',
   withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',
+  force: '布尔（源码未变时强制重渲），schema 校验',
   atFrame: '数值（预览起始帧），execute 钳到非负整数',
   bgmVolume: '数值（BGM 混音音量 0-1），越界由 mux 侧钳制',
   // —— S5（2026-10-28）：节拍分析 / 抽卡 ——

@@ -16,6 +16,7 @@
 
 | 日期 | 变更 | 备注 |
 |---|---|---|
+| 2026-12-06 | **CV-502 优化批 C：无变更不重渲**：新 `web-native/source-fingerprint.ts`，`web_render_shot` 对三份源文件 + 渲染参数做 sha256，命中 sidecar 就复用旧片、回执说明且不新增版本节点；产物缺失 / 坏缓存 / `force:true` 一律重渲。新增 `force?` 参数同步 schema / toolchain / param-guard / skill。门禁全绿，smoke **4798·4798**（+5）。 | P0；`src/web-native/source-fingerprint.ts` |
 | 2026-12-06 | **CV-502 优化批 B：机制镜 WN-14 几何 warning**：新 `web-native/rules/mechanism.ts` 纯函数查日晷「太阳/影子同侧、影子不锚杆底、刻度/读数出画幅、标签重叠」，opt-in `data-mech="sundial"`、只 warning 不阻断；skill §3.5 给参数化骨架，正反例 + 拒绝夹具 + 文案闸共 8 条。门禁全绿，smoke **4793·4793**。 | P0；`src/web-native/rules/mechanism.ts` |
 | 2026-12-06 | **CV-502 优化批 A：渲染前预览闸门**：`web-native-authoring.md` §7 改成先 `web_preview_open` 三帧（头 / 中 / 尾，`frames-2` 收尾）再 `web_render_shot`，明写预览不产 mp4、不触发版本链；`tests/web-native-authoring.test.mjs` 锁定三帧正序与渲染先后。门禁全绿，smoke **4785·4785**（+1）。 | P0；`skills/canvas-studio-creation/references/web-native-authoring.md` §7 |
 | 2026-12-06 | **CV-503 真机资产库灌入 + 选型先查库（已落地）**：新 `scripts/seed-voice-library.mjs` 把 57 条真人模板写成「音色模板 · …」voice 条目 —— 默认只替换 `TEST-` 前缀旧克隆测试，索引先备份、旧媒体移到 `backups/removed-*`、旧 id 写墓碑防运行中实例合流复活，重复执行不换 id；`scripts/seed-voice-library.test.mjs` 覆盖替换 / 墓碑 / 幂等，根脚本 `test:voice-library` 并入 `check:layout`。真机 `assetDir` 已灌入 57 条 / 21 语言（旧 68 条 `TEST-*` 入备份，项目零处 `lib:<旧id>` 引用）。skill / 工具描述改为「先 `list_library_assets(category="voice")` 拿 `lib:<id>`，库里没有才走 `list_voice_templates`」，`docs/voice-templates/README.md` 记录抓取 / 灌库 / 选型入口。 | P1；`scripts/seed-voice-library.mjs` |

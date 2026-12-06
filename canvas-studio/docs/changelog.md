@@ -16,6 +16,7 @@
 
 | 日期 | 变更 | 备注 |
 |---|---|---|
+| 2026-12-06 | **CV-502 优化批 F：会话体检成本账**：`session-review.mjs` 新增有效工时（相邻事件间隔 >5 分钟整段剔除）/ 模型·工具占比（工具区间与有效区间取交集）/ 每镜渲染 / 压缩命令 / TTS 次数，报告加§8 成本账；压缩只认明确压缩器或显式质量参数，不把 ffmpeg 渲染算进去。新 4 条测试，门禁全绿，smoke **4809·4809**（+4）。 | P1；`scripts/session-review.mjs` |
 | 2026-12-06 | **CV-502 优化批 E：TTS 文本+音色 hash 缓存**：新 `src/tts-cache.ts`，key 覆盖文本 / 音色 / 语速 / 音高 / 逐段镜位 / 锚种子；命中复用画布原节点，只重合成变更镜。首段未给显式锚时后续段按首段实际节点做种子，首段重配即连坐 miss；Host 命中前验节点未删 / 未退休 / 未取代。结果新增 `cacheHits` 与回执提示，schema / 渲染文本 / `toolchain.md` 同步。门禁全绿，smoke **4805·4805**（+6）。 | P1；`src/tts-cache.ts` |
 | 2026-12-06 | **CV-502 优化批 D：先读 J5 大图再裁原图**：`web-native-authoring.md` §7.8 固定三级取证（大图 2×2 @960px → `image_crop` 单格 → 原画幅保底），同图只读一次、offload 即停；§7.7 自评与 `toolchain.md` 第 7 条同步。门禁全绿，smoke **4799·4799**（+1）。 | P0；`skills/canvas-studio-creation/references/web-native-authoring.md` §7.8 |
 | 2026-12-06 | **CV-502 优化批 C：无变更不重渲**：新 `web-native/source-fingerprint.ts`，`web_render_shot` 对三份源文件 + 渲染参数做 sha256，命中 sidecar 就复用旧片、回执说明且不新增版本节点；产物缺失 / 坏缓存 / `force:true` 一律重渲。新增 `force?` 参数同步 schema / toolchain / param-guard / skill。门禁全绿，smoke **4798·4798**（+5）。 | P0；`src/web-native/source-fingerprint.ts` |

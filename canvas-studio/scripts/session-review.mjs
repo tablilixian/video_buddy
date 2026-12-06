@@ -16,6 +16,7 @@
  *   5. 托盘未标记版本数（`canvas.json` 里有成片/封面/评审图却没有版本链的节点）
  *   6. 整步耗时分布（日志不落首 token 时间戳，只能按整步报，见 D11）
  *   7. 封面与成片切点的有效像素占比（<2% 标出来）
+ *   8. 成本账（CV-502 · F）：有效工时 / 模型·工具占比 / 每镜渲染 / 压缩 / TTS 次数
  *
  * 用法
  * ----
@@ -209,6 +210,144 @@ export function stepLatencyBuckets(events) {
   return { buckets, samples: durations.length, p50Sec: p50 }
 }
 
+// ────────────────────────────────────────────── CV-502 · F 成本账
+
+/** 超过这个事件间隔就算「人离场」（过夜 / 离开），整段不计有效工时。 */
+export const DEFAULT_IDLE_THRESHOLD_MS = 5 * 60_000
+
+const roundMs = (value) => Math.round(value)
+const ratioOf = (part, total) => total > 0 ? Math.round((part / total) * 1_000) / 1_000 : 0
+
+/**
+ * 有效区间：相邻事件间隔 ≤ 阈值才计入。返回不重叠的 [start, end] 段。
+ *
+ * 为什么不按 turn/start → turn/end 求：日晷会话一轮跨过 8h29m 过夜暂停，按轮次求和
+ * 会把睡觉时间算成「有效工作」。事件间隔超过 5 分钟即视作人离场，整段跳过。
+ */
+export function activeIntervals(events, idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS) {
+  const points = events
+    .filter((event) => typeof event.time === 'number' && Number.isFinite(event.time))
+    .map((event) => event.time)
+    .sort((a, b) => a - b)
+  const intervals = []
+  for (let index = 1; index < points.length; index += 1) {
+    const gap = points[index] - points[index - 1]
+    if (gap < 0 || gap > idleThresholdMs) continue
+    const previous = intervals[intervals.length - 1]
+    if (previous !== undefined && previous.end === points[index - 1]) previous.end = points[index]
+    else intervals.push({ start: points[index - 1], end: points[index] })
+  }
+  return intervals
+}
+
+/**
+ * 工具占用区间：`tool/call` 起到 tool 结果事件（或下一步 / assistant 回话 / 轮末）止。
+ * 未闭环的调用收到最后一条事件时间，避免把「挂死直到会话结束」算成 0。
+ */
+export function toolSpans(events) {
+  const ordered = events
+    .filter((event) => typeof event.time === 'number' && Number.isFinite(event.time))
+    .slice()
+    .sort((a, b) => a.time - b.time)
+  const endOfLast = ordered.length === 0 ? undefined : ordered[ordered.length - 1].time
+  const spans = []
+  let pending
+  const closePending = (time) => {
+    if (pending === undefined) return
+    pending.end = typeof time === 'number' && time >= pending.start ? time : pending.start
+    pending = undefined
+  }
+  for (const event of ordered) {
+    if (event.type === 'tool/call') {
+      closePending(event.time)
+      pending = { start: event.time, end: undefined, name: event.data?.name ?? 'unknown' }
+      spans.push(pending)
+      continue
+    }
+    if (pending !== undefined && event.type.startsWith('tool/') && event.type !== 'tool/call') {
+      closePending(event.time)
+      continue
+    }
+    if (pending !== undefined && ['assistant/message', 'step/start', 'turn/end'].includes(event.type)) {
+      closePending(event.time)
+    }
+  }
+  closePending(endOfLast)
+  return spans
+    .filter((span) => span.end !== undefined && span.end >= span.start)
+    .map((span) => ({ start: span.start, end: span.end, name: span.name }))
+}
+
+/** 工具区间 ∩ 有效区间：离场时挂着的工具调用不计入模型/工具账。 */
+function intersectLength(spans, intervals) {
+  let total = 0
+  for (const span of spans) {
+    for (const interval of intervals) {
+      const start = Math.max(span.start, interval.start)
+      const end = Math.min(span.end, interval.end)
+      if (end > start) total += end - start
+    }
+  }
+  return total
+}
+
+/** 有效工时 + 模型/工具占比（纯函数）。 */
+export function analyzeWorkTime(events, idleThresholdMs = DEFAULT_IDLE_THRESHOLD_MS) {
+  const times = events
+    .filter((event) => typeof event.time === 'number' && Number.isFinite(event.time))
+    .map((event) => event.time)
+    .sort((a, b) => a - b)
+  const intervals = activeIntervals(events, idleThresholdMs)
+  const activeMs = intervals.reduce((sum, interval) => sum + (interval.end - interval.start), 0)
+  const wallMs = times.length < 2 ? 0 : times[times.length - 1] - times[0]
+  const longPauses = times.slice(1).filter((time, index) => time - times[index] > idleThresholdMs).length
+  const toolMs = Math.min(activeMs, intersectLength(toolSpans(events), intervals))
+  const modelMs = Math.max(0, activeMs - toolMs)
+  return {
+    wallMs: roundMs(Math.max(0, wallMs)),
+    idleMs: roundMs(Math.max(0, wallMs - activeMs)),
+    effectiveMs: roundMs(activeMs),
+    longPauses,
+    modelMs: roundMs(modelMs),
+    toolMs: roundMs(toolMs),
+    modelRatio: ratioOf(modelMs, activeMs),
+    toolRatio: ratioOf(toolMs, activeMs),
+  }
+}
+
+/** 只认明确的压缩器 / 显式质量压缩参数，别把 ffmpeg 渲染算成「压缩」。 */
+export function isCompressionCommand(command) {
+  if (typeof command !== 'string') return false
+  if (/\b(pngquant|optipng|oxipng|zopflipng|advpng|jpegoptim|jpegtran|cwebp|gifski|guetzli|mozjpeg)\b/iu.test(command)) return true
+  return /\b(magick|convert)\b/iu.test(command)
+    && /(-quality|-strip|-define\s+[^ ]*:[^ ]*=)/iu.test(command)
+}
+
+/** 每镜渲染 / 压缩 / TTS 次数（纯函数）。 */
+export function analyzeOperationCounts(events, metricsEvents) {
+  const shots = perShotMetrics(metricsEvents)
+  const compression = bashCommands(events).filter((entry) => isCompressionCommand(entry.command))
+  const counts = new Map()
+  for (const event of events) {
+    if (event.type !== 'tool/call') continue
+    const name = event.data?.name
+    if (name === 'tts_narration' || name === 'tts_voiceover') counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return {
+    renders: shots.map((shot) => ({ shotId: shot.shotId, renders: shot.renders })),
+    rendersTotal: shots.reduce((sum, shot) => sum + shot.renders, 0),
+    compression: {
+      count: compression.length,
+      samples: compression.slice(0, 5).map((entry) => `T${String(entry.turn)}S${String(entry.step)}`),
+    },
+    tts: {
+      narration: counts.get('tts_narration') ?? 0,
+      voiceover: counts.get('tts_voiceover') ?? 0,
+      total: (counts.get('tts_narration') ?? 0) + (counts.get('tts_voiceover') ?? 0),
+    },
+  }
+}
+
 /** 逐镜渲染 / 写入次数（metrics.jsonl 事件 → 表）。 */
 export function perShotMetrics(metricsEvents) {
   const shots = new Map()
@@ -323,6 +462,16 @@ async function coverageReport(projectDir, filmPath, fps, ffmpegPath) {
 
 const percent = (value) => `${(value * 100).toFixed(1)}%`
 
+function durationText(ms) {
+  if (ms >= 3_600_000) {
+    const hours = Math.floor(ms / 3_600_000)
+    const minutes = Math.round((ms % 3_600_000) / 60_000)
+    return `${String(hours)}h${String(minutes)}m`
+  }
+  if (ms >= 60_000) return `${String(Math.round(ms / 60_000))}m`
+  return `${String(Math.round(ms / 1_000))}s`
+}
+
 export async function review({ sessionPath, projectDir, filmPath, fps = 30 }) {
   const session = await loadSessionEvents(sessionPath)
   const events = session.events
@@ -345,6 +494,10 @@ export async function review({ sessionPath, projectDir, filmPath, fps = 30 }) {
     pipeline,
     latency,
     metrics: { summary, shots },
+    cost: {
+      ...analyzeWorkTime(events),
+      ...analyzeOperationCounts(events, metricsEvents),
+    },
     tray,
     coverage: { ...coverage, filmPath: resolvedFilm },
   }
@@ -401,6 +554,17 @@ export function renderMarkdown(report) {
       + (report.coverage.blankCovers === 0 ? '' : `（${report.coverage.covers.filter((entry) => entry.coverage < COVERAGE_WARN).map((entry) => `${entry.name} ${percent(entry.coverage)}`).join('、')}）`),
     `- 切点：成片 \`${report.coverage.filmPath ?? '未找到'}\`，共 ${String(report.coverage.cuts.length)} 个切点，压黑 **${String(report.coverage.blankCuts)}** 个`
       + (report.coverage.blankCuts === 0 ? '' : `（${report.coverage.cuts.filter((entry) => entry.coverage < COVERAGE_WARN).map((entry) => `${entry.atSec.toFixed(1)}s ${percent(entry.coverage)}`).join('、')}）`),
+    '',
+    '## 8 成本账（有效工时 / 重活次数）',
+    '',
+    `- 墙钟 ${durationText(report.cost.wallMs)}；>${String(DEFAULT_IDLE_THRESHOLD_MS / 60_000)} 分钟的事件间隔 ${String(report.cost.longPauses)} 段、共 ${durationText(report.cost.idleMs)} 不计 ⇒ **有效工时 ${durationText(report.cost.effectiveMs)}**`,
+    `- 模型 **${durationText(report.cost.modelMs)}（${percent(report.cost.modelRatio)}）** / 工具 **${durationText(report.cost.toolMs)}（${percent(report.cost.toolRatio)}）**`
+      + '（工具时间 = `tool/call` 到结果/下一步，且与有效区间取交集；日志无首 token 时间戳，模型时间按余量算）',
+    `- 每镜渲染：${report.cost.renders.length === 0 ? '无 metrics 记录' : report.cost.renders.map((entry) => `${entry.shotId} ${String(entry.renders)}`).join(' · ')}`
+      + `，合计 **${String(report.cost.rendersTotal)}** 次`,
+    `- 压缩命令：**${String(report.cost.compression.count)}** 次`
+      + (report.cost.compression.samples.length === 0 ? '' : `（例：${report.cost.compression.samples.join('、')}）`),
+    `- TTS：**${String(report.cost.tts.total)}** 次（\`tts_narration\` ${String(report.cost.tts.narration)} · \`tts_voiceover\` ${String(report.cost.tts.voiceover)}）`,
     '',
     '> 判据：封面/切点 < 2% 只说明「画面近乎全空」，有意黑场可忽略；机器不判好看。',
   ]

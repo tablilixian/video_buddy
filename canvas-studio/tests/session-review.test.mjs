@@ -16,8 +16,9 @@ import { zstdCompressSync } from 'node:zlib'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SCRIPT = resolve(HERE, '../scripts/session-review.mjs')
 const {
-  analyzePipeline, bashCommands, decodeSessionZstd, parseSessionEvents, perShotMetrics,
-  stepLatencyBuckets, summarizeTurns, toolHistogram, trayVersionReport,
+  analyzeOperationCounts, analyzePipeline, analyzeWorkTime, bashCommands, decodeSessionZstd,
+  isCompressionCommand, parseSessionEvents, perShotMetrics, renderMarkdown, stepLatencyBuckets,
+  summarizeTurns, toolHistogram, trayVersionReport,
 } = await import(SCRIPT)
 
 const event = (type, time, data) => ({ type, time, data })
@@ -129,4 +130,93 @@ test('J7 真机对账：1855+ 事件 / 12 轮 / 138 bash / timeline 0 / 手工�
   const pipeline = analyzePipeline(session.events)
   assert.equal(pipeline.timelineCalls, 0)
   assert.equal(pipeline.manualSteps, 19, 'S4 校准口径：138 条命令里手工拼/混/封 19 步')
+})
+
+// ── CV-502 · F 成本账 ──
+
+test('F 有效工时：超过 5 分钟的事件间隔整段剔除，工具时间只算闭环区间', () => {
+  const events = [
+    event('turn/start', 0, { turn: 1 }),
+    event('step/start', 0, { turn: 1, step: 1 }),
+    event('assistant/message', 60_000, { turn: 1, step: 1 }),
+    event('tool/call', 60_000, { turn: 1, step: 1, name: 'bash', arguments: '{}' }),
+    event('tool/result', 70_000, { turn: 1, step: 1, name: 'bash' }),
+    event('assistant/message', 75_000, { turn: 1, step: 1 }),
+    // 40 分钟离场：既不计有效工时，也不让期间「挂着」的工具占用混入
+    event('step/start', 2_575_000, { turn: 1, step: 2 }),
+    event('turn/end', 2_576_000, { turn: 1 }),
+  ]
+  const cost = analyzeWorkTime(events)
+  assert.equal(cost.wallMs, 2_576_000)
+  assert.equal(cost.longPauses, 1)
+  assert.equal(cost.idleMs, 2_500_000)
+  assert.equal(cost.effectiveMs, 76_000, '0→60s、60→70s、70→75s、2575→2576s 四段有效')
+  assert.equal(cost.toolMs, 10_000, '工具时间严格取 tool/call → tool/result')
+  assert.equal(cost.modelMs, 66_000)
+  assert.equal(cost.modelRatio, 0.868)
+  assert.equal(cost.toolRatio, 0.132)
+})
+
+test('F 工具未闭环时截到下一事件，不把离场时间算成工具占用', () => {
+  const events = [
+    event('tool/call', 0, { turn: 1, step: 1, name: 'web_render_shot', arguments: '{}' }),
+    event('assistant/message', 30_000, { turn: 1, step: 1 }),
+    event('assistant/message', 600_000, { turn: 1, step: 2 }),
+  ]
+  const cost = analyzeWorkTime(events)
+  assert.equal(cost.toolMs, 30_000)
+  assert.equal(cost.effectiveMs, 30_000)
+  assert.equal(cost.longPauses, 1)
+  assert.equal(cost.modelMs, 0)
+})
+
+test('F 压缩/TTS/每镜渲染计数：不把 ffmpeg 渲染误算成压缩', () => {
+  assert.equal(isCompressionCommand('ffmpeg -i a.mp4 -c:v libx264 out.mp4'), false)
+  assert.equal(isCompressionCommand('pngquant 64 --output shot.png'), true)
+  assert.equal(isCompressionCommand('magick shot.png -strip -quality 80 out.jpg'), true)
+
+  const events = [
+    event('tool/call', 1, { turn: 1, step: 1, name: 'tts_narration', arguments: '{}' }),
+    event('tool/call', 2, { turn: 1, step: 2, name: 'tts_narration', arguments: '{}' }),
+    event('tool/call', 3, { turn: 1, step: 3, name: 'tts_voiceover', arguments: '{}' }),
+    event('tool/call', 4, { turn: 1, step: 4, name: 'bash', arguments: JSON.stringify({ command: 'pngquant 64 shot.png' }) }),
+    event('tool/call', 5, { turn: 1, step: 5, name: 'bash', arguments: JSON.stringify({ command: 'ffmpeg -i a.mp4 out.mp4' }) }),
+  ]
+  const counts = analyzeOperationCounts(events, [
+    { kind: 'render', shotId: 'shot-01', ok: true },
+    { kind: 'render', shotId: 'shot-01', ok: true },
+    { kind: 'render', shotId: 'shot-02', ok: true },
+  ])
+  assert.equal(counts.compression.count, 1)
+  assert.deepEqual(counts.compression.samples, ['T1S4'])
+  assert.deepEqual(counts.tts, { narration: 2, voiceover: 1, total: 3 })
+  assert.deepEqual(counts.renders, [{ shotId: 'shot-01', renders: 2 }, { shotId: 'shot-02', renders: 1 }])
+  assert.equal(counts.rendersTotal, 3)
+})
+
+test('F 报告必须把成本账打成人能直接读的一段', () => {
+  const events = [
+    event('turn/start', 0, { turn: 1 }),
+    event('assistant/message', 60_000, { turn: 1, step: 1 }),
+    event('tool/call', 60_000, { turn: 1, step: 1, name: 'tts_narration', arguments: '{}' }),
+    event('tool/result', 120_000, { turn: 1, step: 1 }),
+    event('turn/end', 120_000, { turn: 1 }),
+  ]
+  const markdown = renderMarkdown({
+    session: { path: 'fake', events: 5, frames: 0, failedFrames: 0 },
+    turns: [],
+    histogram: [],
+    pipeline: { timelineCalls: 0, attachCalls: 0, manualSteps: 0, manualSamples: [], bypassed: false },
+    latency: { samples: 0, p50Sec: 0, buckets: [] },
+    metrics: { summary: { firstPassRate: 0, firstPass: 0, shots: 0, rendersPerShot: 0, degradeCount: 0 }, shots: [] },
+    cost: { ...analyzeWorkTime(events), ...analyzeOperationCounts(events, []) },
+    tray: { nodes: 0, assets: 0, unmarked: 0, perShot: [] },
+    coverage: { covers: [], blankCovers: 0, cuts: [], blankCuts: 0, filmPath: undefined },
+  })
+  assert.match(markdown, /## 8 成本账/u)
+  assert.match(markdown, /有效工时 2m/u)
+  assert.match(markdown, /模型 \*\*1m（50\.0%）\*\* \/ 工具 \*\*1m（50\.0%）\*\*/u)
+  assert.match(markdown, /每镜渲染：无 metrics 记录/u)
+  assert.match(markdown, /压缩命令：\*\*0\*\* 次/u)
+  assert.match(markdown, /TTS：\*\*1\*\* 次（`tts_narration` 1 · `tts_voiceover` 0）/u)
 })

@@ -16,6 +16,7 @@
 
 | 日期 | 变更 | 备注 |
 |---|---|---|
+| 2026-12-06 | **CV-502 优化批 H：路线修正只重问 route**：`intent-card.md` 新增「路线修正」段（只重调一次 `confirm_intent_card`、只提交一个 `route` 字段 + 显式 route 一致、`question` 写「只需确认路线改动」，禁重发 duration/voice/audience/aspect），堵住 confirm 模式第二张完整卡（真机 113s 零信息增益）；工具描述与路线锁拒收回执同步。新 `tests/route-correction.test.mjs`（2 文案闸）+ `spec-gate-route.test.mjs` 行为测试（单字段改锁后不被旧路线拽回）。G/H 合并门禁全绿，smoke **4814·4814**（G+2、H+3）。 | P3；`skills/canvas-studio-creation/references/intent-card.md` |
 | 2026-12-06 | **CV-502 优化批 G：决定性技术约束决胜条款**：`clarification.md` 入口分流新增按镜裁决表 —— 自定义矢量 / 非中心旋转轴 / 精确 `transform-origin` / 自由排版 → web-native；标准图表 / 字幕卡 / 时间轴 → Remotion。决胜序「技术约束 > 模板✅数 > 模型偏好」，视觉风格镜不因模板命中改道。新增 2 条 skill 文案闸，smoke **4811·4811**（+2）。 | P3；`skills/canvas-studio-creation/references/clarification.md` |
 | 2026-12-06 | **CV-502 优化批 F：会话体检成本账**：`session-review.mjs` 新增有效工时（相邻事件间隔 >5 分钟整段剔除）/ 模型·工具占比（工具区间与有效区间取交集）/ 每镜渲染 / 压缩命令 / TTS 次数，报告加§8 成本账；压缩只认明确压缩器或显式质量参数，不把 ffmpeg 渲染算进去。新 4 条测试，门禁全绿，smoke **4809·4809**（+4）。 | P1；`scripts/session-review.mjs` |
 | 2026-12-06 | **CV-502 优化批 E：TTS 文本+音色 hash 缓存**：新 `src/tts-cache.ts`，key 覆盖文本 / 音色 / 语速 / 音高 / 逐段镜位 / 锚种子；命中复用画布原节点，只重合成变更镜。首段未给显式锚时后续段按首段实际节点做种子，首段重配即连坐 miss；Host 命中前验节点未删 / 未退休 / 未取代。结果新增 `cacheHits` 与回执提示，schema / 渲染文本 / `toolchain.md` 同步。门禁全绿，smoke **4805·4805**（+6）。 | P1；`src/tts-cache.ts` |

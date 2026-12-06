@@ -102,6 +102,21 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 **记录**：路线按镜写进意图卡的 `defaults`（如 `route: web-native（s1,s2） / remotion（s3）` + 依据），
 后续轮次不再重开讨论；`clarification.md` 入口分流 #6 不得推翻本表（它只管「不做逐镜出图」，不管引擎）。
 
+### 路线修正（CV-502 H）：只重问 `route` 字段
+
+路线需要改（工具层路线锁拒收 / 用户改主意 / 发现决定性技术约束判错）时，**只重调一次
+`confirm_intent_card`，并且只提交一个字段**：
+
+```json
+[{"key":"route","label":"产出路线","value":"mixed","source":"conflict","reason":"s1 要精确 transform-origin，s3 是标准图表"}]
+```
+
+同时传显式 `route: "mixed"`，两个值必须一致；`question` 写「只需确认路线改动」。
+**禁止把 `duration` / `voice` / `audience` / `aspect` 等原卡字段再发一遍** —— 已裁决项锁定在原卡里，
+重发等于让用户第二次核对整张卡（真机第二张完整卡耗时 113s，信息增益为零）。confirm 模式这一张只有
+`route` 可改；auto 模式本来就按默认值走，重调零等待。已写好的 HTML 镜 / manifest 不丢，工具层只按新
+`route` 放行对应的出口（`intentRouteOfArgs` 优先读显式参数，其次读这张卡里的 `route` 字段）。
+
 **信息要留下**：意图卡结论分别落到
 `write_note`（完整假设清单，画布持久可见、`list_references.notes` 可读回）·
 `write_storyboard.creative.brief`（一句话意图，契约是字符串，**不塞对象**）·

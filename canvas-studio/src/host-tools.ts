@@ -3276,7 +3276,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '逐项 ask_user_choice 仅作降级路径。放手跑（auto）下本工具**不弹卡、不等待**，直接返回按默认值组装的意图卡。'
         + '用户答案以 JSON 字符串回流（{key: value}）；超时 / 内部错误按默认值继续，不把 turn 带崩。'
         + 'choice 字段请填 options 候选项（1–8 条），客户端渲染成可点选 chip；needsUser/inferred 默认展开，'
-        + 'explicit/conflict/defaults 收进折叠区（显式与缺省只读，冲突可改）。',
+        + 'explicit/conflict/defaults 收进折叠区（显式与缺省只读，冲突可改）。'
+        + '路线修正只重调本工具并提交**一个** key=route 的字段（同时传 route 参数，question 写「只需确认路线改动」）；'
+        + '不要把原卡全字段再发一遍，否则 confirm 模式会多弹一张完整卡。',
       parameters: {
         fields: {
           type: 'string' as const,

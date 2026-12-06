@@ -181,3 +181,20 @@ test('B1-1 混排逃生口可走通：web-native 被拒后改成 mixed 立刻放
   await render.wrapped.execute({}, {})
   assert.equal(render.state.calls, 1)
 })
+
+test('CV-502 H 路线修正只重问 route：单字段卡 + 显式 route 一致即可改锁', async () => {
+  await confirmRoute('web-native')
+  const correction = {
+    route: 'mixed',
+    question: '只需确认路线改动',
+    fields: JSON.stringify([{
+      key: 'route', label: '产出路线', value: 'mixed', source: 'conflict', reason: 's1 要精确 transform-origin，s3 是标准图表',
+    }]),
+  }
+  assert.equal(intentRouteOfArgs(correction), 'mixed', '显式参数与唯一字段一致时路线判据唯一')
+  await tool('confirm_intent_card').wrapped.execute(correction, {})
+  assert.equal(specGateSnapshot().route, 'mixed')
+  await reachScaffolded()
+  await tool('render_composition').wrapped.execute({}, {})
+  assert.equal(specGateSnapshot().route, 'mixed', '改锁后不被旧路线拽回去')
+})

@@ -272,16 +272,16 @@ function guardRouteLock(
         reject: '这一片意图卡已判定 **web-native 路线**（逐镜 HTML），不走 Remotion manifest，因此不建 `build/manifest.json` 骨架。'
           + '正路：`web_write_shot_html({ shotId, html, dataJson, shotSeconds })` 写镜 → '
           + '`web_render_shot({ shotId })` 出片 → `web_render_timeline({ shotIds })` 拼片并交付。'
-          + '若你确实需要**混排**（部分镜走 Remotion manifest），先重调 `confirm_intent_card` 并传 `route: "mixed"`，'
-          + '已经写好的 HTML 镜不会丢。',
+          + '若你确实需要**混排**（部分镜走 Remotion manifest），只重调 `confirm_intent_card` 提交**一个** `route` 字段并传 `route: "mixed"`，'
+          + '不要把原卡全字段再发一遍；已经写好的 HTML 镜不会丢。',
       }
     }
     if (toolName === 'render_composition') {
       return {
         reject: '这一片意图卡已判定 **web-native 路线**，`render_composition`（渲 manifest）不是它的出口。'
           + '正路：`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片（顺序即成片顺序）。'
-          + '混排片（一镜 HTML、一镜 manifest）请先重调 `confirm_intent_card` 传 `route: "mixed"`；'
-          + '纯 manifest 片请传 `route: "remotion"`。不要为了绕过本闸去手写 `build/manifest.json`。',
+          + '混排片（一镜 HTML、一镜 manifest）只重调 `confirm_intent_card` 提交**一个** `route` 字段并传 `route: "mixed"`；'
+          + '纯 manifest 片只改这个字段传 `route: "remotion"`。不要重发整张意图卡，也不要为了绕过本闸去手写 `build/manifest.json`。',
       }
     }
     return {}

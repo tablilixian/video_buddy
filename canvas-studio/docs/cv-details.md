@@ -3103,6 +3103,7 @@
 - **F 会话体检成本账**：扩 `scripts/session-review.mjs`。新增 `activeIntervals`（相邻事件间隔 >5 分钟整段剔除，过夜 / 离场不算有效工时）、`toolSpans`（`tool/call` 到 tool 结果 / 下一步 / 轮末，未闭环截到最后事件）、`analyzeWorkTime`（有效工时、墙钟、离场时长、长暂停数、模型/工具毫秒与占比；工具区间与有效区间取交集，避免离场挂起算工具占用）、`isCompressionCommand` 与 `analyzeOperationCounts`（每镜渲染 / 压缩命令 / TTS 次数；压缩只认明确压缩器或 `magick|convert` 显式质量参数，不把 ffmpeg 渲染算成压缩）。`review()` 增 `cost` 字段，Markdown 增 §8 成本账。新 4 条测试（长暂停剔除、未闭环截断、压缩/TTS/渲染计数、报告段落）。门禁全绿，`test:smoke` **4809 / 4809**（+4）。
 
 - **G 决定性技术约束决胜条款**：`clarification.md` 入口分流新增「决胜条款」表：自定义矢量 / 手绘路径 / 非中心旋转轴 / 精确 `transform-origin` / CSS transform 链 / 自由排版 → **web-native**；标准图表 / 字幕卡 / 时间轴、数字精确帧级对齐 → **Remotion**。决胜序「决定性技术约束 > 模板 / 配方 / 卡的 ✅ 命中数 > 模型偏好」，**按镜判**（同片可混排），视觉风格镜不因模板命中改道、数据讲解镜不因「想自由排版」丢数字精度；路线写进 `defaults.route` 后续不再重开，改路线只走 H 的 `route`-only 修正。新 `tests/intent-card.test.mjs` 两条文案闸（决胜表点名四类约束 + 决胜顺序 + 按镜判；路线修正指向 route-only 口径）。门禁全绿，`test:smoke` **4811 / 4811**（+2）。
+- **H 路线修正只重问 route**：`intent-card.md` 新增「路线修正」段：路线要改（路线锁拒收 / 用户改主意 / 技术约束判错）时只重调一次 `confirm_intent_card`、只提交一个 `route` 字段（给单字段 JSON 示例 + 显式 `route` 必须一致 + `question` 写「只需确认路线改动」），**禁止重发** `duration` / `voice` / `audience` / `aspect` 等已裁决字段（真机第二张完整卡 113s、零信息增益）。`clarification.md` 决胜条款、`host-tools.ts` 工具描述、`tool-error-boundary.ts` 两处路线锁拒收回执统一指向该口径。新 `tests/route-correction.test.mjs`（2 条文案闸：单字段 JSON / 禁重发 / 显式 route / 两处回执同口径）+ `spec-gate-route.test.mjs` 行为测试（单字段改锁生效且不被旧路线拽回）。G/H 合并门禁全绿，`test:smoke` **4814 / 4814**（G +2、H +3）。
 
 #### CV-503 · 真人音色模板发现 + voice-refs 发布化（2026-12-05）
 

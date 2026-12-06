@@ -1,7 +1,7 @@
 /**
  * 真人授权音色参考库（`docs/voice-templates/`）的发现面。
  *
- * 为什么要有：库里已有 57 条 CC0 / Apache-2.0 真人样本（21 种语言 × 性别 × 年龄），
+ * 为什么要有：库里已有一批 CC0 / Apache-2.0 真人样本（语言 × 性别 × 年龄），
  * 是**商业成片唯一合规**的 `refaudio` 音色锚来源；但在 `list_voice_templates` 之前，
  * 模型只能靠猜路径，发现成本高到等于没有。
  *
@@ -48,21 +48,38 @@ const MANIFEST_FILE = 'manifest.csv'
 /** 目录名 → 中文名。manifest 里的 lang 是目录名（zh / zh-CN / zh-TW / yue…）。 */
 const LANG_NAMES: Readonly<Record<string, string>> = {
   ar: '阿拉伯语',
+  as: '阿萨姆语',
+  az: '阿塞拜疆语',
+  bn: '孟加拉语',
+  ckb: '中库尔德语（索拉尼）',
   de: '德语',
   en: '英语',
   es: '西班牙语',
+  fa: '波斯语',
   fr: '法语',
+  he: '希伯来语',
   hi: '印地语',
+  'hy-AM': '亚美尼亚语',
   id: '印尼语',
   it: '意大利语',
   ja: '日语',
+  ka: '格鲁吉亚语',
+  kmr: '北库尔德语（库尔曼吉）',
   ko: '韩语',
+  ml: '马拉雅拉姆语',
+  mr: '马拉地语',
   nl: '荷兰语',
+  or: '奥里亚语',
+  'pa-IN': '旁遮普语',
   pl: '波兰语',
+  ps: '普什图语',
   pt: '葡萄牙语',
   ru: '俄语',
+  ta: '泰米尔语',
+  te: '泰卢固语',
   th: '泰语',
   tr: '土耳其语',
+  ur: '乌尔都语',
   vi: '越南语',
   yue: '粤语',
   zh: '中文（AISHELL-3）',

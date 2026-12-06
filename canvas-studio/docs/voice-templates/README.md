@@ -1,7 +1,12 @@
 # 真人音色模板
 
-57 条可商用真人录音，覆盖 **21 种语言 × 性别 × 年龄段**，用来给画布的
+89 条可商用真人录音，覆盖 **38 种语言 × 性别 × 年龄段**，用来给画布的
 `tts_voiceover` / `tts_narration` 提供 `refaudio` 音色锚。
+
+> 2026-12-06 扩展：新增印度次大陆 9 种（孟加拉 / 泰米尔 / 泰卢固 / 马拉地 / 马拉雅拉姆 /
+> 旁遮普 / 乌尔都 / 阿萨姆 / 奥里亚）与中东 / 高加索 8 种（波斯 / 希伯来 / 中 & 北库尔德 /
+> 普什图 / 阿塞拜疆 / 亚美尼亚 / 格鲁吉亚）。阿萨姆语与阿塞拜疆语在 Common Voice 22
+> 没有足够的女性标注，只保留男声；覆盖明细见选型分册。
 
 > 和 [`../voice-refs/`](../voice-refs/) 的分工：那边是 **Edge TTS 合成音**，语言覆盖全、
 > 适合快速试听和反推风格；这里是 **真人录音**，是商业成片唯一合规的克隆来源。
@@ -12,14 +17,14 @@
 - `manifest.csv`：每条样本的语言、性别、年龄、时长、来源、许可、来源 ID。
 - `<lang>/<lang>-<f|m>-<age>-<nn>.wav`：24 kHz 单声道 16-bit WAV，响度统一到
   `-18 LUFS`，方便 A/B。
-- 来源：Common Voice 22.0（CC0-1.0，18 种语言）+ AISHELL-3（Apache-2.0，中文）。
+- 来源：Common Voice 22.0（CC0-1.0，37 种语言）+ AISHELL-3（Apache-2.0，中文）。
 - 年龄是**录音元数据里的真实年龄段**，没有变声伪造；取不到目标槽位时按
   `fetch-voice-templates.mjs` 的降级表顺次回退，`manifest.csv` 记录实际年龄。
 
 ## 重新抓取
 
 ```sh
-# 全量（约 57 条；依赖 ffmpeg / ffprobe）
+# 全量（约 89 条；依赖 ffmpeg / ffprobe）
 node scripts/fetch-voice-templates.mjs
 
 # 只补指定语言
@@ -31,7 +36,7 @@ node scripts/fetch-voice-templates.mjs --langs=zh,en
 
 ## 灌进本地资产库
 
-首次安装或换机器后，资产库里还没有这 57 条。用下面的脚本导入，后续 agent 就能
+首次安装或换机器后，资产库里还没有这 89 条。用下面的脚本导入，后续 agent 就能
 直接 `list_library_assets(category="voice")` 找到 `lib:<id>`，不用每次重新入库：
 
 ```sh
@@ -55,7 +60,7 @@ CLI 缺省是 `$DSH_HOME/canvas-studio` 或 `~/.dsh/canvas-studio`。
 1. 备份 `assets-library.json` 到 `<library>/backups/`；
 2. 把名字以 `TEST-` 开头的旧 voice 条目移出索引，媒体目录**移动**到
    `<library>/backups/removed-*/`，不直接删除；
-3. 为 57 条模板建 `音色模板 · <文件名>` 条目，媒体拷成 `library/<id>/m_0.wav`；
+3. 为 89 条模板建 `音色模板 · <文件名>` 条目，媒体拷成 `library/<id>/m_0.wav`；
 4. 给被移除的旧条目写墓碑（`deleted`），防止运行中的实例把旧条目合流回来；
 5. 已存在的同名条目只更新元数据，不换 `id`，项目里的 `lib:<id>` 不会断。
 

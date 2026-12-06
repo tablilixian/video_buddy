@@ -63,6 +63,30 @@ const TARGETS = [
   { lang: 'ar', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
   { lang: 'hi', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
   { lang: 'tr', src: 'cv', slots: [['female', 'young'], ['male', 'mid']] },
+  // 印度次大陆（hi 已在上方）：孟加拉 / 泰米尔 / 泰卢固 / 马拉地 / 马拉雅拉姆 /
+  // 旁遮普 / 乌尔都 / 阿萨姆 / 奥里亚。古吉拉特与卡纳达在 Common Voice 22 没有
+  // transcript（404），不能从这里取。
+  { lang: 'bn', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ta', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'te', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'mr', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ml', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  // 旁遮普的女性只有 thirties，走 young 的降级链；manifest 会记录真实 cvAge。
+  { lang: 'pa-IN', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ur', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  // 阿萨姆语的女性标注在 CV22 只有个位数，扫完分片仍取不到；只保留可复现的男声。
+  { lang: 'as', src: 'cv', slots: [['male', 'young']] },
+  { lang: 'or', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  // 中东 / 高加索：波斯 / 希伯来 / 库尔德两种 / 普什图 / 阿塞拜疆 / 亚美尼亚 / 格鲁吉亚。
+  { lang: 'fa', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'he', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ckb', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'kmr', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ps', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  // 阿塞拜疆语在 CV22 没有可用的女性标注，只取男声；缺女声是数据现实，不伪造。
+  { lang: 'az', src: 'cv', slots: [['male', 'young']] },
+  { lang: 'hy-AM', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
+  { lang: 'ka', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
   // vi 的 train 女性标注为空；女性只在 test/other 的 twenties 里出现，50+ 女声不存在。
   { lang: 'vi', src: 'cv', slots: [['male', 'senior'], ['female', 'young'], ['female', 'senior']] },
   { lang: 'th', src: 'cv', slots: [['female', 'young'], ['male', 'young']] },
@@ -475,18 +499,23 @@ async function download(url, destination) {
 
 async function get(url, as = 'text') {
   let lastError
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
       const response = await fetch(url, { headers: { 'user-agent': 'voice-template-fetch/1.0' } })
-      if (response.status === 429) throw new Error(`HTTP 429 ${url}`)
+      // 429 是明确的按分钟限流；503 多数是镜像瞬时限流 / 回源失败，同样要退够久。
+      if (response.status === 429 || response.status === 503) {
+        throw new Error(`HTTP ${response.status} ${url}`)
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status} ${url}`)
       return as === 'buffer' ? Buffer.from(await response.arrayBuffer()) : await response.text()
     } catch (error) {
       lastError = error
-      // 429 要退得更狠：镜像按分钟限流，短退避只会把窗口继续打满。
-      const wait = String(error?.message ?? '').includes('429')
+      const message = String(error?.message ?? '')
+      const wait = message.includes('429')
         ? 5000 * (attempt + 1)
-        : 800 * (attempt + 1)
+        : message.includes('503')
+          ? 15000 * (attempt + 1)
+          : 800 * (attempt + 1)
       await sleep(wait)
     }
   }

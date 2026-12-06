@@ -1,6 +1,12 @@
 file,lang,gender,genderCn,age,ageCn,cvAge,durationSec,source,license,sourceId,note
 ar/ar-f-young-01.wav,ar,female,女,young,青年,teens,6.23,Common Voice 22.0,CC0-1.0,common_voice_ar_24023335.mp3,وَالْمَلَكُ عَلَى أَرْجَائِهَا وَيَحْمِلُ عَرْشَ رَبِّكَ فَوْقَهُمْ يَوْمَئِذٍ ثَمَانِيَةٌ
 ar/ar-m-young-01.wav,ar,male,男,young,青年,twenties,6.22,Common Voice 22.0,CC0-1.0,common_voice_ar_19238781.mp3,يمكن أن يشير عدد من الأشخاص الذين شاركوا بسهولة إلى المشكلة
+as/as-m-young-01.wav,as,male,男,young,青年,,6.95,Common Voice 22.0,CC0-1.0,,既有文件补录（早于清单记录）
+az/az-m-young-01.wav,az,male,男,young,青年,twenties,7.85,Common Voice 22.0,CC0-1.0,common_voice_az_35250049.mp3,Qəbirlərin əksəriyyətinin yerüstü əlamətləri itmiş və baş daşları torpağın altında qalmışdır.
+bn/bn-f-young-01.wav,bn,female,女,young,青年,twenties,8.5,Common Voice 22.0,CC0-1.0,common_voice_bn_31006676.mp3,একইসাথে এই চলচ্চিত্রে অভিনয়ের মধ্য দিয়ে ববিতা বাংলাদেশীদের মধ্যে সর্বপ্রথম বলিউডে প্রবেশ করেন।
+bn/bn-m-young-01.wav,bn,male,男,young,青年,twenties,9.58,Common Voice 22.0,CC0-1.0,common_voice_bn_30662817.mp3,"অর্থাৎ বিজ্ঞানের কঠিন বিষয়গুলো যাতে করে সাধারণ মানুষ অনুধাবন করেন, তিনি তার কাজের মাধ্যমে সে প্রচেষ্টা করেন।"
+ckb/ckb-f-young-01.wav,ckb,female,女,young,青年,thirties,5.94,Common Voice 22.0,CC0-1.0,common_voice_ckb_30528034.mp3,هەموو ساڵێک پاڵاوتن لە کۆتایی مانگی نیسان دادەخرێت
+ckb/ckb-m-young-01.wav,ckb,male,男,young,青年,twenties,7.06,Common Voice 22.0,CC0-1.0,common_voice_ckb_29310695.mp3,هەروەها چەند خاڵێکی گرنگ بە وێنەیەکی جوانەوە لە تۆڕە کۆمەڵایەتییەکان دابنێیت
 de/de-f-young-01.wav,de,female,女,young,青年,thirties,8.54,Common Voice 22.0,CC0-1.0,common_voice_de_17326189.mp3,"Der Flughafen Leipzig/Halle ist so gebaut, dass kleine Flugzeuge notfalls auch auf der Autobahn landen könnten."
 de/de-m-mid-01.wav,de,male,男,mid,中年,twenties,6.38,Common Voice 22.0,CC0-1.0,common_voice_de_17300423.mp3,Valerie wohnt in einem alten Plattenbau aus DDR-Zeiten.
 de/de-m-senior-01.wav,de,male,男,senior,中老年,thirties,6.77,Common Voice 22.0,CC0-1.0,common_voice_de_17304714.mp3,Jetzt fängt es doch tatsächlich an zu hageln.
@@ -12,11 +18,17 @@ en/en-m-young-01.wav,en,male,男,young,青年,thirties,7.13,Common Voice 22.0,CC
 es/es-f-elder-01.wav,es,female,女,elder,老年,fifties,6.26,Common Voice 22.0,CC0-1.0,common_voice_es_18346372.mp3,"retorciéndose las manos , pálida , casi trágica , se adelantaba exclamando :"
 es/es-f-young-01.wav,es,female,女,young,青年,twenties,6.14,Common Voice 22.0,CC0-1.0,common_voice_es_18311718.mp3,"a lo lejos cruzaban por delante de los caballos islas flotantes de gigantescas ninfea ,"
 es/es-m-mid-01.wav,es,male,男,mid,中年,thirties,6.74,Common Voice 22.0,CC0-1.0,common_voice_es_18311459.mp3,sus sangrientas hazañas son las hazañas que en otro tiempo hicieron florecer las epopeyas .
+fa/fa-f-young-01.wav,fa,female,女,young,青年,twenties,4.54,Common Voice 22.0,CC0-1.0,common_voice_fa_24072005.mp3,این اتاق نیاز به تجدید هوا دارد.
+fa/fa-m-young-01.wav,fa,male,男,young,青年,thirties,6.24,Common Voice 22.0,CC0-1.0,common_voice_fa_23708634.mp3,من با این سبک موافق نیستم و انتخاب صد در صد با شماست.
 fr/fr-f-senior-01.wav,fr,female,女,senior,中老年,fourties,5.5,Common Voice 22.0,CC0-1.0,common_voice_fr_17307405.mp3,On constate une forte hausse de la demande avec le temps.
 fr/fr-f-young-01.wav,fr,female,女,young,青年,teens,4.8,Common Voice 22.0,CC0-1.0,common_voice_fr_17306720.mp3,"Elle l'avait repris alors, elle l'avait ramené chez elle avec une joie triomphale."
 fr/fr-m-young-01.wav,fr,male,男,young,青年,thirties,6.36,Common Voice 22.0,CC0-1.0,common_voice_fr_17300270.mp3,Elle va permettre de favoriser durablement une filière riche en emplois non délocalisables.
+he/he-f-young-01.wav,he,female,女,young,青年,fourties,6.34,Common Voice 22.0,CC0-1.0,common_voice_he_41605179.mp3,זה בלתי אפשרי גם מבחינת בעלויות בקרקע וגם מבחינת הטופוגרפיה
+he/he-m-young-01.wav,he,male,男,young,青年,,6.77,Common Voice 22.0,CC0-1.0,,既有文件补录（早于清单记录）
 hi/hi-f-young-01.wav,hi,female,女,young,青年,fourties,7.22,Common Voice 22.0,CC0-1.0,common_voice_hi_23809919.mp3,आतंकवादी लखनऊ को भी दे सकते हैं पठानकोट जैसा घाव!
 hi/hi-m-young-01.wav,hi,male,男,young,青年,twenties,6.98,Common Voice 22.0,CC0-1.0,common_voice_hi_25998260.mp3,"मुख्तार अंसारी, अतीक अहमद के बाद मुन्ना बजरंगी का भी बदला ठिकाना"
+hy-am/hy-am-f-young-01.wav,hy-AM,female,女,young,青年,thirties,8.75,Common Voice 22.0,CC0-1.0,common_voice_hy-AM_26634250.mp3,Մեկական անգամ նվաճել է ֆուտբոլի և լիգայի գավաթները։
+hy-am/hy-am-m-young-01.wav,hy-AM,male,男,young,青年,twenties,6.05,Common Voice 22.0,CC0-1.0,common_voice_hy-AM_39420759.mp3,"Սամոյեդներն ունեն հաստ, ուղիղ, եռանկյունաձև ականջներ, որոնք ծածկված են մորթիով։"
 id/id-f-young-01.wav,id,female,女,young,青年,twenties,7.49,Common Voice 22.0,CC0-1.0,common_voice_id_25902155.mp3,"Di kota itu, ia merasa kesulitan dalam bekerja karena kemampuan bahasa Inggrisnya buruk."
 id/id-m-young-01.wav,id,male,男,young,青年,twenties,6.7,Common Voice 22.0,CC0-1.0,common_voice_id_25978850.mp3,Pemain memukul bola kecil di sekitar es dengan tongkat yang disebut sapu.
 it/it-f-young-01.wav,it,female,女,young,青年,thirties,6.62,Common Voice 22.0,CC0-1.0,common_voice_it_17443325.mp3,Un Internet in cui l’individuo possa plasmare la propria personale esperienza sul Web.
@@ -25,21 +37,41 @@ ja/ja-f-mid-01.wav,ja,female,女,mid,中年,twenties,7.3,Common Voice 22.0,CC0-1
 ja/ja-f-young-01.wav,ja,female,女,young,青年,twenties,7.3,Common Voice 22.0,CC0-1.0,common_voice_ja_20815273.mp3,わたしはあの先生に日本語を習っています。
 ja/ja-m-senior-01.wav,ja,male,男,senior,中老年,fifties,6.72,Common Voice 22.0,CC0-1.0,common_voice_ja_20097401.mp3,ドラマは、あくまでもドラマであり、虚構であって、現実ではない。
 ja/ja-m-young-01.wav,ja,male,男,young,青年,twenties,7.63,Common Voice 22.0,CC0-1.0,common_voice_ja_19779364.mp3,ヴェーザー自転車道やミューレンルートに従ったサイクリングツアーはペータースハーゲンを経由する
+ka/ka-f-young-01.wav,ka,female,女,young,青年,thirties,8.75,Common Voice 22.0,CC0-1.0,common_voice_ka_33066030.mp3,"რევოლუციის გამარჯვების შემდეგ იმყოფებოდა აჭარაში, სადაც ასლან აბაშიძემ აჭარის შინაგან საქმეთა მინისტრად დანიშნა."
+ka/ka-m-young-01.wav,ka,male,男,young,青年,twenties,7.49,Common Voice 22.0,CC0-1.0,common_voice_ka_34262637.mp3,"მოგვიანებით, იმავე წელს მას ჰქონდა პირველი სადებიუტო გამოსვლა სეულის სამაუწყებლო სისტემის მუსიკალურ შეჯიბრზე."
+kmr/kmr-f-young-01.wav,kmr,female,女,young,青年,twenties,4.72,Common Voice 22.0,CC0-1.0,common_voice_kmr_24899404.mp3,Piranî mêranî betal dike
+kmr/kmr-m-young-01.wav,kmr,male,男,young,青年,twenties,7.2,Common Voice 22.0,CC0-1.0,common_voice_kmr_24867313.mp3,"Dibe ku rexneyeke mezin be, lê ev rastiyeke Kurdan e"
 ko/ko-f-young-01.wav,ko,female,女,young,青年,twenties,7.78,Common Voice 22.0,CC0-1.0,common_voice_ko_36880067.mp3,그 이웃을 쳐서 거짓 증거하는 사람은 방망이요 칼이요 뾰족한 살이니라
 ko/ko-m-young-01.wav,ko,male,男,young,青年,thirties,8.64,Common Voice 22.0,CC0-1.0,common_voice_ko_35844067.mp3,그는 이 우중에 우장도 없이 그 먼 곳을 철벅거리고 가기가 싫었음일까?
+ml/ml-f-young-01.wav,ml,female,女,young,青年,twenties,6.23,Common Voice 22.0,CC0-1.0,common_voice_ml_37865061.mp3,കോവിഡ് ബാധിച്ച രാജ്യങ്ങൾ പലതും ചൈനയുടെ മാതൃകയിൽ ലോക്ക്ഡൗണ് ചെയ്യാൻ നിർബന്ധിക്കപ്പെട്ടിരിക്കുന്നു.
+ml/ml-m-young-01.wav,ml,male,男,young,青年,fourties,6.3,Common Voice 22.0,CC0-1.0,common_voice_ml_37003973.mp3,അതേ ഗോപാലകൃഷ്ണാ എന്നെ അങ്ങനെയങ്ങ് അണ്ടർ എസ്റ്റിമേറ്റ് ചെയ്യരുത്
+mr/mr-f-young-01.wav,mr,female,女,young,青年,twenties,7.06,Common Voice 22.0,CC0-1.0,common_voice_mr_30390037.mp3,त्यावेळी लेखनाची साधने उपलब्ध नसल्याने त्या संख्या अशा प्रकारे लक्षात ठेवणेही सोपे जात असे.
+mr/mr-m-young-01.wav,mr,male,男,young,青年,thirties,7.6,Common Voice 22.0,CC0-1.0,common_voice_mr_27565169.mp3,पंतप्रधान भारताच्या मंत्रीमंडळाचा व संसदेमधील बहुमत मिळालेल्या राजकीय पक्षाचा नेता आहे.
 nl/nl-f-mid-01.wav,nl,female,女,mid,中年,fifties,4.66,Common Voice 22.0,CC0-1.0,common_voice_nl_20149006.mp3,De grafische kaart komt volgende maand in de winkel.
 nl/nl-m-mid-01.wav,nl,male,男,mid,中年,fourties,6.38,Common Voice 22.0,CC0-1.0,common_voice_nl_22065732.mp3,"Zij hebben reeds uitvoerig uitgelegd wat niet werd gedaan, na al het werk."
+or/or-f-young-01.wav,or,female,女,young,青年,thirties,6.22,Common Voice 22.0,CC0-1.0,common_voice_or_21843275.mp3,"ଦିନ ଯାଉଛି ସମସ୍ତଙ୍କର, ଯିବ ସମସ୍ତଙ୍କର ।"
+or/or-m-young-01.wav,or,male,男,young,青年,thirties,7.03,Common Voice 22.0,CC0-1.0,common_voice_or_21832040.mp3,"ମୁଁ ତ ପାରିଲି ନାହିଁ ତୁ ଏଥିର କିଛି ଫିକର କାଢ଼, ତୁ ବିଚାରିଲେ ସବୁ ହେବ!"
+pa-in/pa-in-f-young-01.wav,pa-IN,female,女,young,青年,thirties,4.5,Common Voice 22.0,CC0-1.0,common_voice_pa-IN_37029467.mp3,ਇਸ ਤੋਂ ਇਲਾਵਾ ਸੈਨਿਕ ਜ਼ਖ਼ਮੀ ਨਕਾਰਾ ਵੀ ਹੋਏ
+pa-in/pa-in-m-young-01.wav,pa-IN,male,男,young,青年,thirties,6.1,Common Voice 22.0,CC0-1.0,common_voice_pa-IN_23371524.mp3,ਉਨ੍ਹਾਂ ਕਿਹਾ ਕਿ ਬਸਪਾ ਸਰਕਾਰ ਨੇ ਰਾਜ ਦੀ ਮੰਦੀ
 pl/pl-f-young-01.wav,pl,female,女,young,青年,thirties,6.34,Common Voice 22.0,CC0-1.0,common_voice_pl_20818554.mp3,"Zdawała się szukać czegoś, czego znaleźć nie mogła. Nory pod zwalonymi drzewami"
 pl/pl-m-young-01.wav,pl,male,男,young,青年,twenties,6.34,Common Voice 22.0,CC0-1.0,common_voice_pl_20771218.mp3,"Musi się pan nauczyć, że pewne słowa są nieodpowiednie w pewnych miejscach."
+ps/ps-f-young-01.wav,ps,female,女,young,青年,twenties,4.18,Common Voice 22.0,CC0-1.0,common_voice_ps_40690705.mp3,ابۍ مړه شوه تبه يې وشکېده.
+ps/ps-m-young-01.wav,ps,male,男,young,青年,thirties,4.68,Common Voice 22.0,CC0-1.0,common_voice_ps_38922207.mp3,بله ورځ په مو ټه کې ځائېږي
 pt/pt-f-young-01.wav,pt,female,女,young,青年,thirties,6.34,Common Voice 22.0,CC0-1.0,common_voice_pt_19399087.mp3,Um bebê dormindo está chupando os dedos e está vestindo uma roupa asiática.
 pt/pt-m-mid-01.wav,pt,male,男,mid,中年,thirties,6.5,Common Voice 22.0,CC0-1.0,common_voice_pt_19331213.mp3,"O garoto ofereceu sua garrafa, esperando que o velho o deixasse em paz."
 ru/ru-f-senior-01.wav,ru,female,女,senior,中老年,fifties,7.02,Common Voice 22.0,CC0-1.0,common_voice_ru_24001600.mp3,Запуск виртуальной машины в свою очередь начинает загрузку операционной системы
 ru/ru-f-young-01.wav,ru,female,女,young,青年,twenties,9.02,Common Voice 22.0,CC0-1.0,common_voice_ru_18913213.mp3,Благодаря скоординированным и решительным международным мерам реагирования число успешных нападений существенно уменьшилось.
 ru/ru-m-young-01.wav,ru,male,男,young,青年,twenties,6.5,Common Voice 22.0,CC0-1.0,common_voice_ru_18849051.mp3,"В особенности, я повторяю, мы отводим высочайший приоритет ядерному разоружению."
+ta/ta-f-young-01.wav,ta,female,女,young,青年,fourties,6.73,Common Voice 22.0,CC0-1.0,common_voice_ta_26912890.mp3,கையில் வைத்திருந்த கருநெல்லிக்கனியைக் கன்னித்தமிழ் அன்னையாகிய ஒளவையாரிடம் அளித்தான்.
+ta/ta-m-young-01.wav,ta,male,男,young,青年,thirties,4.34,Common Voice 22.0,CC0-1.0,common_voice_ta_21304472.mp3,ஒருமனிதன் தேவைக்கே இந்தத் தேசம்
+te/te-f-young-01.wav,te,female,女,young,青年,twenties,4.25,Common Voice 22.0,CC0-1.0,common_voice_te_40029518.mp3,లేమివేళ మిత్రులే ప్రాణమిత్రులు
+te/te-m-young-01.wav,te,male,男,young,青年,twenties,7.06,Common Voice 22.0,CC0-1.0,common_voice_te_40116755.mp3,అలాగే కమ్యూనికేషన్ వ్యవస్థను బలోపేతం చేసుకొనేందుకు అంగీకరించారు.
 th/th-f-young-01.wav,th,female,女,young,青年,twenties,8.74,Common Voice 22.0,CC0-1.0,common_voice_th_23657106.mp3,คุณเข้าใจไหมว่าฉันค่อนข้างเด็ก อายุเพียงสิบแปดปีเท่านั้น และฉันปรารถนาที่จะมีชีวิตอยู่ต่อไป
 th/th-m-young-01.wav,th,male,男,young,青年,twenties,7.42,Common Voice 22.0,CC0-1.0,common_voice_th_23714229.mp3,คุณช่วยบอกรายละเอียดของเขาให้ฉันฟังหน่อยได้ไหม ?
 tr/tr-f-young-01.wav,tr,female,女,young,青年,thirties,5.69,Common Voice 22.0,CC0-1.0,common_voice_tr_40000800.mp3,Eserlerinin çoğunu Halep'te geçirdiği bu yıllarda kaleme alır.
 tr/tr-m-mid-01.wav,tr,male,男,mid,中年,fifties,7.02,Common Voice 22.0,CC0-1.0,common_voice_tr_25365266.mp3,Yüzünün bütün iptidai ve vahşi ifadesine rağmen acınacak bir tarafı vardı.
+ur/ur-f-young-01.wav,ur,female,女,young,青年,twenties,6.05,Common Voice 22.0,CC0-1.0,common_voice_ur_31818729.mp3,لیکن ہاف میراتھن دوڑ ایک بڑا ہی مزیدار اور گوارہ تجربہ رہا
+ur/ur-m-young-01.wav,ur,male,男,young,青年,teens,7.6,Common Voice 22.0,CC0-1.0,common_voice_ur_31353584.mp3,اکثریت کا ماننا ہے کہ ناکامی کی اصل وجہ مصباح الحق کی دفاعی حکمت عملی ہے
 vi/vi-f-senior-01.wav,vi,female,女,senior,中老年,thirties,6.67,Common Voice 22.0,CC0-1.0,common_voice_vi_21965267.mp3,hà Sợ quá giật lùi lại phía sau suýt ngã ngửa ra đất
 vi/vi-f-young-01.wav,vi,female,女,young,青年,,4.97,Common Voice 22.0,CC0-1.0,,既有文件补录（早于清单记录）
 vi/vi-m-senior-01.wav,vi,male,男,senior,中老年,sixties,6.1,Common Voice 22.0,CC0-1.0,common_voice_vi_23925094.mp3,Khóc nhiều cũng đến lúc đôi mắt của quân mệt mỏi

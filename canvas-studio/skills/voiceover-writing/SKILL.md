@@ -99,7 +99,7 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
 - `Elderly man, warm and slow, standard English`
 
 完整语言 / 方言清单、维度词速查与示例库见 `references/voice-design.md`；
-**选型（30 语言 + 9 方言 + 场景速查 + 真人模板入口）先看 `references/voice-selection.md`**。
+**选型（30 运行时语言 + 9 方言 + 印度/中东真人模板 + 场景速查）先看 `references/voice-selection.md`**。
 
 ## 三、text（合成文本）写法
 

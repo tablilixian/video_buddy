@@ -3129,7 +3129,7 @@
 
 #### CV-505 · 节点报红处置语义：按码给动作 + 撤假红卡（2026-12-07）
 
-- **状态**：进行中（P0-0~P0-3 已落地·待真机验收，权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **状态**：进行中（P0-0~P0-6 已落地·待真机验收，权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
 - **优先级**：P1
 - **方案（唯一事实来源）**：[plans/节点报红-链路与用户处置语义-20261207.md](./plans/节点报红-链路与用户处置语义-20261207.md)（v1.4，D1–D8 已拍板）
 - **问题**：画布红卡把「状态 / 原因 / 责任人 / 动作」压成一个按钮，唯一动作是「用完全相同的参数再生成一次」；余额不足（`CS-BILL-001/002`）、供应商未配（`CS-PROV-001/011/012`）、终态失败（`CS-GEN-210/212`）、不可重放节点（`tts_narration` 等）同样写着「点击重试」，点了要么再失败、要么再扣费。`canRetryNode` 只看 `toolName + generationPrompt`，与真实判据 `isReplayable` 漂移 ⇒ 不可重放节点点一次写 `CS-NODE-001`、按钮还在 ⇒ 死循环。
@@ -3137,8 +3137,11 @@
 - **P0-1**：`StudioCanvasNode.errorCode?: string`（瞬态，`setNodes` 与 `error` 同处剥除）；`AssetCaptureHooks.onToolError` 加第 4 参 `code`（两处调用点都传 `rawCode`）；`markPendingError` 写入（无码不写该键）；`retryNode` catch 写 `studioErrorCodeOf(cause)`。守卫 `tests/node-error-code-wiring.test.mjs` 4 条。
 - **P0-2（判据分层）**：`canvas-actions.canReplayNode` 只答「能不能重放」（`!isLoading && isReplayable`）；`retryActionFor` 答「该给什么动作」（码表 + 能力关）；`canRetryNode` 保留导出、标 `@deprecated`、转调前者。三入口（头部徽章 / 右键菜单 / 就近工具条经 `nodeActionSlots`）统一消费动作表；**媒体节点不放 retry 槽的既有例外未动**。
 - **P0-3（动作表）**：新 `src/failure-action.ts` 是「码 → 动作」的唯一事实源 —— 显式表（206→`retry`、210→`ask-agent`、211→`retry`、212→`retry-with-cost`、BILL-001/002→`billing`、PROV-001/011/012→`settings`、NODE-001→`ask-agent`、素材 7 码→`library`）+ `uiKind === 'terminal'` 只作兜底 + 无码/未登记一律 `retry`（**绝不落 `none`**）。`turn-notice` 的四组集合从该表反查（不再有第二套映射），`TurnNoticeActionKind` 加 `settings`，`StudioFrame.onAction` 补 `settings → setSettingsOpen(true)` 分支（N5：原 `else` 会打开素材库）。
+- **P0-4（派发前撤卡）**：`asset-capture.ts` 新增 `NO_ARTIFACT_ERROR_CODES`（`CS-BILL-001` / `CS-BILL-002` / `CS-PROV-011` / `CS-PROV-012`），在既有预检闸旁**独立判定**。D2 明确不与 `PRE_EXECUTION_ERROR_CODES` 混用：预检是「参数不对」，无产物是「条件不满足」（余额闸 / 计价硬闸 / 供应商未装配），D8 的埋点要能按 `reason` 分开统计。撤卡后处置由轮末动作条接手（`billing` / `settings`，P0-3 已就绪）—— 否则撤了卡等于把这条失败吞掉。`CS-PROV-001` 是 `fatal`（`recoverableBy=none`），已被 F1 闸撤掉，故意不入集合。
+- **P0-5（不覆盖原错误）**：`retryNode` 的 `!isReplayable` 分支不再写 `node.error`（旧实现把原错误盖成「该节点没有可重放的生成参数」—— 用实现细节顶掉了诊断信息），只 `console.info` 一行后返回；守卫本身保留（host 侧 / 程序调用仍会打进来），`retryStudioNode` 内部的 `CS-NODE-001` 也未动（防绕过）。
+- **P0-6（打断不留红）**：`CANCELLED_ERROR_CODES` 补 `CS-USER-ABORT`（`tool-error-boundary.ts` 对「用户在回合内打断」的归类）。漏了这一档 = 用户按一次停止，画布留一堆红卡、动作条还说「N 处需要你处理」。
 - **N6 文案**：`turnNoticeHint` 改为按动作表生成 —— 有 `retry` 才说「点重试」，只有 `ask-agent` 就说「引用到对话让 AI 继续处理」。`CS-GEN-210` / `CS-NODE-001` 不再指着一个不存在的按钮。
-- **测试**：`tests/canvas-actions.test.mjs` 按新语义重写（能力 4 条 + `canRetryNode` 等价 + 动作表全覆盖 + 无码 fail-open + 未知 terminal + 不可重放改 `ask-agent` + 生成中 `none` + 单向不变量 + 成本文案）；`tests/turn-notice.test.mjs` 补 3 条（BILL-002 / PROV-001/011/012 出动作、优先级、210/NODE-001 的 hint 无「点重试」）。**反向变异**：`canReplayNode` 打回旧判据 → 3 条变红。
-- **门禁**：`typecheck` / `build`（tsdown + 两套 tsc）/ `verify:loader` / `test:smoke` 全绿。
-- **剩余**：P0-4 派发前拦截撤卡（`NO_ARTIFACT_ERROR_CODES`）→ P0-5 → P0-6 → P0-8 → P1-1…P1-5 → P2-1/P2-2；真机 A 组 5 条待验。
+- **测试**：`tests/canvas-actions.test.mjs` 按新语义重写（能力 4 条 + `canRetryNode` 等价 + 动作表全覆盖 + 无码 fail-open + 未知 terminal + 不可重放改 `ask-agent` + 生成中 `none` + 单向不变量 + 成本文案）；`tests/turn-notice.test.mjs` 补 3 条（BILL-002 / PROV-001/011/012 出动作、优先级、210/NODE-001 的 hint 无「点重试」）。**反向变异**：`canReplayNode` 打回旧判据 → 3 条变红。；`tests/asset-capture.test.mjs` 补 4 条（四码撤卡 / 与预检集合不相交 / 无移除能力时退化标红 / `CS-USER-ABORT` 走取消面）、`tests/node-error-code-wiring.test.mjs` 补 1 条（P0-5 分支不得写节点）。**反向变异**：抽掉 `CS-BILL-002` + `CS-USER-ABORT`、还原 `updateNode` 写错误 → 4 条变红，已还原。
+- **门禁**：`typecheck` / `build`（tsdown + 两套 tsc）/ `verify:loader` / `test:smoke` **4838·4838** 全绿。
+- **剩余**：P0-8 四态埋点（`onToolCancelled` 加 `reason`，D8）→ P1-1…P1-5 → P2-1/P2-2；真机 A 组 5 条待验（需真机跑 GUI）。
 - **涉及文件**：`src/failure-action.ts`（新）/ `src/canvas-actions.ts` / `src/node-action-slots.ts` / `src/turn-notice.ts` / `src/errors/catalog.ts` / `src/contracts/canvas.ts` / `src/asset-capture.ts` / `src/client/project-store.ts` / `src/client/index.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/CanvasContextMenu.tsx` / `src/client/canvas/NodeActionBar.tsx` / `tests/canvas-actions.test.mjs` / `tests/turn-notice.test.mjs` / `tests/node-error-code-wiring.test.mjs`

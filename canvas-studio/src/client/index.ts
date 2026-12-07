@@ -2467,15 +2467,18 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     // 按钮会派发两次 click（工具条/右键菜单连点同理），不拦就是多烧一次
     // 生成。这一处守卫覆盖全部入口（节点徽章、右键菜单、就近工具条）。
     if (node.isLoading === true) return
+    // CV-505 P0-5：不可重放时**直接返回，不写 node.error**。
+    // 旧实现把原错误盖成「该节点没有可重放的生成参数」—— 原错误（HTTP 500 /
+    // 超时 / 余额不足）才是用户要的信息，而这句话说的是「按钮不该存在」，
+    // 属于实现细节。P0-2 之后三个入口都按 `retryActionFor` 渲染，正常路径上
+    // 已经点不到这里；仍留这条守卫是因为 host 侧 / 程序调用还会打进来
+    //（`retryStudioNode` 内部另有 CS-NODE-001 兜底，防绕过）。
     if (!isReplayable(node)) {
-      storeInstance.actions.updateNode(projectId, nodeId, {
-        error: '该节点没有可重放的生成参数（仅 agent 生成的媒体节点支持重试）',
-      })
+      console.info(`canvas-studio: retry skipped, node ${nodeId} has no replayable params (tool=${node.toolName ?? '-'})`)
       return
     }
     // P2 续（2026-10-15）：登录前置闸。**位置刻意在 isReplayable 之后**——
-    // 本地参数校验的结论与登录态无关，先给用户准确的那条（「没有可重放参数」比
-    // 「请登录」更接近他真正要解决的问题）；闸只挡「真的要发请求」这一步。
+    // 本地参数校验的结论与登录态无关，能重放才谈得上「要不要登录」。
     // 不满足时立刻返回：不进加载态、不写节点（体验层只负责别让用户白发一次，
     // 正确性由 Host 的 requireDramaAuth 兜底）。
     if (!requireSignIn()) return

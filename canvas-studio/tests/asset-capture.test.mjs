@@ -14,6 +14,9 @@ import {
   isStudioTool,
   extractAssetUrl,
   createAssetCaptureDefinition,
+  CANCELLED_ERROR_CODES,
+  NO_ARTIFACT_ERROR_CODES,
+  PRE_EXECUTION_ERROR_CODES,
 } from '../lib/asset-capture.js'
 import { STORYBOARD_TOUCH_MARKER } from '../lib/tool-result-text.js'
 
@@ -594,4 +597,88 @@ test('CV-505 P0-1：撤卡类失败不得把码交给 onToolError（占位该消
   def.update({ state }, matchOf(toolResultEvent('c51', [{ type: 'text', text: 'Error: 本项目已落地' }], 'append', { name: 'CanvasStudioError', code: 'CS-STORY-002' })))
   assert.deepEqual(errors, [], '终态错误应撤卡，不得走 onToolError')
   assert.deepEqual(cancelled, ['c51'], '终态错误必须走移除占位（撤卡）')
+})
+
+// ---------------------------------------------------------------------------
+// CV-505 P0-4：无产物类（余额 / 计价硬闸 / 供应商未装配）
+// ---------------------------------------------------------------------------
+
+test('CV-505 P0-4：四码撤占位，不标红（红卡上没有「去充值 / 去设置」的落点）', () => {
+  const cancelled = []
+  const errors = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push({ projectId, runId, message, code }),
+    onToolCancelled: (projectId, runId) => cancelled.push(runId),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c52')))
+  const fail = (code, text) => def.update(
+    { state },
+    matchOf(toolResultEvent('c52', [{ type: 'text', text }], 'append', { name: 'CanvasStudioError', code })),
+  )
+  fail('CS-BILL-001', 'Error: 积分不足，本次调用未执行')
+  fail('CS-BILL-002', 'Error: 预估 1.8 积分，超出可用额度')
+  fail('CS-PROV-011', 'Error: 没有支持 image 的供应商')
+  fail('CS-PROV-012', 'Error: provider 未注册')
+
+  assert.deepEqual(errors, [], '余额 / 配置类失败不得留红卡（重试必然再失败或再扣费）')
+  assert.deepEqual(cancelled, ['c52', 'c52', 'c52', 'c52'], '四码都要撤掉占位')
+})
+
+test('CV-505 P0-4：与预检类是两个集合 —— 语义不同，埋点要能分开（D2/D8）', () => {
+  assert.deepEqual(
+    [...NO_ARTIFACT_ERROR_CODES].sort(),
+    ['CS-BILL-001', 'CS-BILL-002', 'CS-PROV-011', 'CS-PROV-012'],
+    '白名单口径固定：只收派发前必然无产物的币/配置码',
+  )
+  const overlap = [...NO_ARTIFACT_ERROR_CODES].filter((code) => PRE_EXECUTION_ERROR_CODES.has(code))
+  assert.deepEqual(overlap, [], '混进 PRE_EXECUTION 就分不清「参数错」与「该去充值」')
+  assert.equal(
+    NO_ARTIFACT_ERROR_CODES.has('CS-PROV-001'),
+    false,
+    'CS-PROV-001 是 fatal（recoverableBy=none），已由 F1 闸撤卡，不重复收编',
+  )
+})
+
+test('CV-505 P0-4：无 onToolCancelled 的消费方退回旧行为（标红，不崩）', () => {
+  const errors = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push(code),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c53')))
+  def.update(
+    { state },
+    matchOf(toolResultEvent('c53', [{ type: 'text', text: 'Error: 积分不足' }], 'append', { name: 'CanvasStudioError', code: 'CS-BILL-001' })),
+  )
+  assert.deepEqual(errors, ['CS-BILL-001'], '没有移除能力时只能标红，码照样要带出去')
+})
+
+// ---------------------------------------------------------------------------
+// CV-505 P0-6：用户打断不留红
+// ---------------------------------------------------------------------------
+
+test('CV-505 P0-6：CS-USER-ABORT 走取消面（不标红、不进 needsUser）', () => {
+  const cancelled = []
+  const errors = []
+  const failures = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push({ runId, code }),
+    onToolCancelled: (projectId, runId) => cancelled.push(runId),
+    onToolFailure: (projectId, failure) => failures.push(failure),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('video_generate', 'c54')))
+  def.update(
+    { state },
+    matchOf(toolResultEvent('c54', [{ type: 'text', text: 'Error: 已按用户打断取消' }], 'append', { name: 'CanvasStudioError', code: 'CS-USER-ABORT' })),
+  )
+
+  assert.equal(CANCELLED_ERROR_CODES.has('CS-USER-ABORT'), true, '缺这一档 ⇒ 按一次停止就在画布留一堆红卡')
+  assert.deepEqual(errors, [], '用户自己的打断不是失败，不得标红')
+  assert.deepEqual(cancelled, ['c54'], '占位必须移除')
+  assert.deepEqual(failures, [{ toolName: 'video_generate', code: 'CS-USER-ABORT', cancelled: true }], '轮末总结要能识别成取消，不报「需要你处理」')
 })

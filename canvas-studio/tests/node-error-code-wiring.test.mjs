@@ -65,3 +65,20 @@ test('contracts：errorCode 是可选瞬态字段（与 error 并列）', () => 
   const src = sourceOf('contracts/canvas.ts')
   assert.match(src, /error\?: string[\s\S]{0,800}?errorCode\?: string/, '契约必须声明 errorCode?: string')
 })
+
+test('CV-505 P0-5：不可重放分支只静默返回，不得覆盖节点原错误', () => {
+  const src = sourceOf('client/index.ts')
+  // 原错误（HTTP 500 / 余额不足 / 超时）才是用户要的信息；把它盖成
+  // 「没有可重放的生成参数」= 用实现细节顶掉了诊断信息。
+  assert.doesNotMatch(
+    src,
+    /没有可重放的生成参数/,
+    'retryNode 的 !isReplayable 分支只能 return；写 error 会冲掉真正的原因',
+  )
+  const at = src.indexOf('if (!isReplayable(node)) {')
+  assert.notEqual(at, -1, '守卫本身不能删（host 侧 / 程序调用还会打进来）')
+  const branch = src.slice(at, at + 400)
+  const end = branch.indexOf('return')
+  assert.notEqual(end, -1, '不可重放必须立刻返回，不得进加载态')
+  assert.doesNotMatch(branch.slice(0, end), /updateNode/, '分支内不得写节点（写什么都是错的：覆盖原错误 / 伪造状态）')
+})

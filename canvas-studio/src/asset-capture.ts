@@ -34,12 +34,16 @@ export const DEFAULT_FAILURE_TEXT = '生成失败'
  * - `ABORTED_BEFORE_DISPATCH`：框架在派发前中止（回合被打断时，同批排队的调用）；
  * - `TOOL_ABORTED`：框架对执行中调用的用户取消；
  * - `CS-GEN-207`：本仓统一的生成取消码（executor signal 分支 / 排队等待被取消 /
- *   dramaPost 的 abort 归一，见 errors/catalog.ts）。
+ *   dramaPost 的 abort 归一，见 errors/catalog.ts）；
+ * - `CS-USER-ABORT`：`tool-error-boundary.ts` 对「用户在回合内打断」的归类
+ *   （文案是「已按用户打断取消…不要重试」）。CV-505 P0-6：漏了它 ⇒ 用户按一次
+ *   停止就在画布上留一堆红卡，而动作条还会说「有 N 处需要你处理」。
  */
 export const CANCELLED_ERROR_CODES: ReadonlySet<string> = new Set([
   'ABORTED_BEFORE_DISPATCH',
   'TOOL_ABORTED',
   'CS-GEN-207',
+  'CS-USER-ABORT',
 ])
 
 /**
@@ -63,6 +67,27 @@ export const PRE_EXECUTION_ERROR_CODES: ReadonlySet<string> = new Set([
   'CS-NODE-002',
   'CS-LIB-001',
   'CS-PROV-010',
+])
+
+/**
+ * CV-505 P0-4（D2）：**无产物类**前置失败 —— 请求在派发前就被挡住（余额闸、
+ * 计价硬闸、供应商未装配），本次调用**不可能**产出任何东西。
+ *
+ * 与 `PRE_EXECUTION_ERROR_CODES` **语义不同、判据也不同，故意分两个集合**：
+ * - 预检类是「参数 / 引用不对」，失败原因已在会话里说清，画布无需留痕；
+ * - 无产物流是「条件不满足」，用户在会话外要做的动作是**去充值 / 去设置**，
+ *   所以撤卡之后必须由轮末动作条接手（`turn-notice` 的 `billing` / `settings`），
+ *   否则撤了卡就等于把这条失败彻底吞掉。D8 的埋点要用 `reason=no-artifact` 与
+ *   `reason=pre-execution` 分开统计（「哪类拦截最常发生」直接决定优先级）。
+ *
+ * 白名单口径：**只收「派发前拦住、必然无产物」的币/配置码**。`CS-PROV-001`
+ * 不在此列（`recoverability: fatal` ⇒ 已被 F1 的「恢复者不是用户」闸撤掉）。
+ */
+export const NO_ARTIFACT_ERROR_CODES: ReadonlySet<string> = new Set([
+  'CS-BILL-001',
+  'CS-BILL-002',
+  'CS-PROV-011',
+  'CS-PROV-012',
 ])
 
 /**
@@ -478,6 +503,15 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 即「错误节点删不掉、失败节点堆满画布」。无 onToolCancelled 的消费方
           // 退回旧行为（标红），保证既有用法不变。
           if (code !== undefined && PRE_EXECUTION_ERROR_CODES.has(code) && hooks.onToolCancelled !== undefined) {
+            onToolCancelled(projectId, runId)
+            return state
+          }
+          // CV-505 P0-4（D2）：**无产物类**（余额闸 / 计价硬闸 / 供应商未装配）——
+          // 同样撤掉占位，但**另立一道闸**：红卡上唯一能做的动作（去充值 / 去设置）
+          // 在画布上没有落点，留一张红卡只会让用户对着「重试」再点一次、再失败一次
+          //（余额不变，重试是纯亏损）。挡路的东西在会话外，所以处置交给轮末动作条
+          //（`turn-notice` 已按码给 `billing` / `settings`），画布这边只负责别留坑。
+          if (code !== undefined && NO_ARTIFACT_ERROR_CODES.has(code) && hooks.onToolCancelled !== undefined) {
             onToolCancelled(projectId, runId)
             return state
           }

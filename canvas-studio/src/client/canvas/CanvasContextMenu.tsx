@@ -1,8 +1,9 @@
 import { forwardRef } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
-import { canDownloadNode, isStoryboardReviewCard } from '../../canvas-actions.js'
+import { canDownloadNode, isStoryboardReviewCard, retryActionFor } from '../../canvas-actions.js'
 import { clipboardPlanOf } from '../../clipboard-copy.js'
-import { isReplayable, promptFieldsOf } from '../../node-params.js'
+import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
+import { promptFieldsOf } from '../../node-params.js'
 
 /** 右键菜单入口开关：只隐藏入口，处理函数与 props 接线全部保留（同 CanvasToolbar.TOOLBAR_VISIBILITY 模式）。 */
 const MENU_VISIBILITY = {
@@ -78,6 +79,9 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
   const isShot = node.kind === 'video' && node.toolName !== 'compose'
   // REQ-041 §9.5：分镜卡上没有「改提示词 / 重试」——它改的是 spec 段，不是生成参数。
   const storyboardCard = isStoryboardReviewCard(node)
+  // CV-505：重试入口的判据与文案同源（canvas-actions 判、failure-action 给词）——
+  // 余额不足 / 缺配置 / 终态不给「重试」，`CS-GEN-212` 的文案自带「会计费」。
+  const retryAction = retryActionFor(node)
   // CV-159：参考图片也可作废 / 恢复（样张重出后旧图退出参考池）。
   const isRefImage = node.kind === 'image' && node.isReference === true
   // CV-198：能不能复制到**系统**剪贴板由计划决定 —— 视频 / 音频 / 托盘没有可送
@@ -145,10 +149,10 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
           : (isRefImage ? '作废（不再作为参考）' : '作废（不参与成片合成）'),
         () => { onToggleRetire(node.id) },
       )}
-      {/* 判据与就近工具条同源（node-params）：**能不能重放**，而不是「有没有
-          generationPrompt」。音频 / 四视图 / 抽帧那 8 个节点从前都显示这两个入口，
-          点下去落进图片分支 —— 要么报错，要么静默出一张无提示词的图覆盖原节点。 */}
-      {!storyboardCard && isReplayable(node) && !node.isLoading && item('重试（同参数重新生成）', () => { onRetry(node.id) })}
+      {/* 判据与就近工具条同源（CV-505 起是 `retryActionFor`）：既问**能不能重放**
+          （音频 / 四视图 / 抽帧那 8 个节点从前都显示这个入口，点下去落进图片分支），
+          也问**该不该让用户点**（余额不足 / 缺配置 / 终态不给重试）。 */}
+      {!storyboardCard && isRetryAction(retryAction) && item(RETRY_ACTION_COPY[retryAction].menu, () => { onRetry(node.id) })}
       {!storyboardCard && promptFieldsOf(node).length > 0 && !node.isLoading && item('修改提示词', () => { onEditPrompt(node.id) })}
       {item('删除', () => { onDelete(node.id) }, true)}
     </div>

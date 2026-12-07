@@ -2,45 +2,49 @@
  * F4：轮末用户动作条的动作映射（纯函数，Host / 浏览器同构）。
  *
  * 输入是 F3 的 `TurnFailureSummary`，输出「用户现在能做什么」。
- * 只映射**有明确入口**的三类：
+ * 映射出四类**有明确入口**的动作：
  * - 登录失效 → 重新登录（`CS-AUTH-001`）
- * - 余额 / 订阅不足 → 打开订阅与积分页（`CS-BILL-001`）
+ * - 余额 / 订阅不足 → 打开订阅与积分页（`CS-BILL-001/002`）
+ * - 配置缺失 → 打开设置（`CS-PROV-001/011/012`）
  * - 参考素材缺失 → 打开素材库（`CS-USER-001` / `CS-REF-*` / `CS-LIB-*`）
  *
- * 其余用户可修错误不伪造按钮：动作条的文案会提示「在画布红卡上重试 / 补齐素材」，
- * 因为重试入口就在失败节点上（CV-018），跨层再放一个按钮只会出现两个「重试」。
+ * 码表本身**不在本文件**：`failure-action.ts` 是「码 → 动作」的唯一事实源，
+ * 画布红卡（`canvas-actions.retryActionFor`）与这里都从它派生集合。改造前两边
+ * 各持一份清单，`CS-BILL-002` 就从缝里漏成了「引导去充值却写着点重试」。
+ *
+ * 其余用户可修错误不伪造按钮：动作条的兜底文案按**动作表**生成（CV-505 P0-3）——
+ * 有 `retry` 才说「点重试」，只有 `ask-agent` 就说「让 AI 继续处理」。
  */
 import type { TurnFailureSummary } from './turn-failure-summary.js'
+import {
+  AUTH_CODES,
+  BILL_CODES,
+  MATERIAL_CODES,
+  SETTINGS_CODES,
+  failureActionOf,
+  isRetryAction,
+} from './failure-action.js'
 
-export type TurnNoticeActionKind = 'login' | 'billing' | 'library'
+export type TurnNoticeActionKind = 'login' | 'billing' | 'settings' | 'library'
 
 export interface TurnNoticeAction {
   readonly kind: TurnNoticeActionKind
   readonly label: string
 }
 
-const AUTH_CODES: ReadonlySet<string> = new Set(['CS-AUTH-001'])
-const BILL_CODES: ReadonlySet<string> = new Set(['CS-BILL-001'])
-/** 素材类：参考图 / 参考句柄 / 资产库条目缺失，用户能通过上传补齐。 */
-const MATERIAL_CODES: ReadonlySet<string> = new Set([
-  'CS-USER-001',
-  'CS-REF-001',
-  'CS-REF-003',
-  'CS-REF-004',
-  'CS-LIB-001',
-  'CS-LIB-002',
-  'CS-LIB-003',
-])
-
 /**
- * 最多两个动作，按「登录 > 余额 > 素材」优先级取；同类只出一个。
+ * 最多两个动作，按「登录 > 余额 > 设置 > 素材」优先级取；同类只出一个。
  * 没有匹配动作时返回空数组（动作条只显示文案，不放假按钮）。
+ *
+ * `settings` 必须与 `StudioFrame` 的 `onAction` 分支**同批**落地：那段是
+ * `login / billing / else` 的三段式，新 kind 不补分支会掉进「打开素材库」（N5）。
  */
 export function turnNoticeActions(summary: TurnFailureSummary): readonly TurnNoticeAction[] {
   const actions: TurnNoticeAction[] = []
   const has = (codes: ReadonlySet<string>): boolean => summary.userCodes.some((code) => codes.has(code))
   if (has(AUTH_CODES)) actions.push({ kind: 'login', label: '重新登录' })
   if (has(BILL_CODES)) actions.push({ kind: 'billing', label: '查看积分 / 订阅' })
+  if (has(SETTINGS_CODES)) actions.push({ kind: 'settings', label: '打开设置' })
   if (has(MATERIAL_CODES)) actions.push({ kind: 'library', label: '打开素材库' })
   return actions.slice(0, 2)
 }
@@ -49,5 +53,15 @@ export function turnNoticeActions(summary: TurnFailureSummary): readonly TurnNot
 export function turnNoticeHint(summary: TurnFailureSummary): string {
   if (summary.needsUser === 0) return ''
   if (turnNoticeActions(summary).length > 0) return ''
-  return '可在画布红卡上点「重试」，或补齐素材后让 AI 继续。'
+  // N6：兜底文案必须按**动作表**生成。改造前这里硬编码「可在画布红卡上点『重试』」，
+  // 而 `CS-GEN-210` / `CS-NODE-001` 的码表处置是 `ask-agent`（红卡上根本没有重试
+  // 按钮）—— 那句话在 D1 落地后就变成了假话，恰好是本批要消灭的那类欺骗。
+  const actions = summary.userCodes.map((code) => failureActionOf(code))
+  if (actions.some((action) => isRetryAction(action))) {
+    return '可在画布红卡上点「重试」，或补齐素材后让 AI 继续。'
+  }
+  if (actions.includes('ask-agent')) {
+    return '可在画布上右键节点「引用到对话」，让 AI 继续处理。'
+  }
+  return '详见会话转录。'
 }

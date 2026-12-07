@@ -3,6 +3,8 @@ import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.
 import type { CanvasBox } from '../../canvas-view.js'
 import { nodeActionAnchor } from '../../canvas-view.js'
 import { isSegmentReviewMedia, nodeActionSlots } from '../../node-action-slots.js'
+import { retryActionFor } from '../../canvas-actions.js'
+import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
 
 /** Props for the node action bar (the small toolbar floating next to the node). */
 export interface NodeActionBarProps {
@@ -10,7 +12,7 @@ export interface NodeActionBarProps {
   view: StudioCanvasView
   /** 画布可视区尺寸（屏幕 px）—— 横向夹取要用它，不是 window 尺寸。 */
   viewport: { width: number; height: number }
-  /** 同参数重新生成（判据在 node-params.isReplayable，这里不另写一套）。 */
+  /** 同参数重新生成（判据在 canvas-actions.retryActionFor，这里不另写一套）。 */
   onRetry?(id: string): void
   /**
    * 打开就地提示词编辑浮层（REQ-003 Step 2 起：浮层由 CanvasSurface 内部接线，
@@ -107,6 +109,10 @@ export function NodeActionBar(props: NodeActionBarProps) {
     download: onDownload !== undefined,
   })
   const hasActions = slots.length > 0
+  // CV-505：按钮的判据与文案同源 —— 槽位由 node-action-slots 判（内部走
+  // retryActionFor），文案由 failure-action 给（`CS-GEN-212` 带「会计费」）。
+  const retryAction = retryActionFor(node)
+  const retryCopy = isRetryAction(retryAction) ? RETRY_ACTION_COPY[retryAction] : null
 
   // 自身尺寸无从预知（按钮数目随节点类型变），先量再放。用 layout effect 而不是
   // effect：量完立刻同步重渲染，用户看不到「摆错位置的一帧」。
@@ -140,14 +146,14 @@ export function NodeActionBar(props: NodeActionBarProps) {
       // 右键不外传：外层的空白菜单（新建节点 / 粘贴 / 适配）与这里的语境无关。
       onContextMenu={event => { event.stopPropagation() }}
     >
-      {slots.includes('retry') && (
+      {slots.includes('retry') && retryCopy !== null && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title="用当前保存的参数重新生成一版"
+          title={retryCopy.title}
           onClick={() => { onRetry?.(node.id) }}
         >
-          重试
+          {retryCopy.bar}
         </button>
       )}
       {slots.includes('edit') && (

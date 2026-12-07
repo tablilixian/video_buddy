@@ -7,7 +7,8 @@
  *
  * ## 两条硬规则
  *
- * 1. **不自造判据**：能不能重试 = `node-params.isReplayable`；能不能改词 =
+ * 1. **不自造判据**：能不能重试 = `canvas-actions.retryActionFor`（能力看
+ *    `canReplayNode`、策略看码表 —— CV-505 P0-2/P0-3）；能不能改词 =
  *    `promptFieldsOf` 非空；能不能下载 = `canvas-actions.canDownloadNode`。
  *    组件只提供「宿主有没有接这个回调」（caps）。
  * 2. **REQ-041 分镜卡按媒体卡三项处理**（用户口径 2026-11-25）：段产物不是节点
@@ -16,8 +17,9 @@
  *    `promptFields` 为空 ⇒ 真机上只剩「引用到对话」，与 H3 视频卡的三个按钮对不上。
  */
 import type { StudioCanvasNode } from './contracts/canvas.js'
-import { canDownloadNode } from './canvas-actions.js'
-import { isReplayable, promptFieldsOf } from './node-params.js'
+import { canDownloadNode, retryActionFor } from './canvas-actions.js'
+import { isRetryAction } from './failure-action.js'
+import { promptFieldsOf } from './node-params.js'
 
 /** 工具条可出的一格（渲染顺序 = `NODE_ACTION_ORDER`，与历史视觉顺序一致）。 */
 export type NodeActionSlot = 'retry' | 'edit' | 'reference' | 'library' | 'preview' | 'download'
@@ -68,7 +70,9 @@ export function nodeActionSlots(
 
   const slots: NodeActionSlot[] = []
   // 重试 / 改提示词不在这三类媒体占位（REQ-031 Step 5 / REQ-032 F5）。
-  if (!isMedia && idle && caps.retry && isReplayable(node)) slots.push('retry')
+  // CV-505：重试槽的判据是**动作表**（`retryActionFor`）而不是裸 `isReplayable`
+  // —— 码说「去充值 / 让 AI 处理」时不该出现一个点了会再失败的「重试」。
+  if (!isMedia && idle && caps.retry && isRetryAction(retryActionFor(node))) slots.push('retry')
   if (!isMedia && idle && caps.edit && promptFieldsOf(node).length > 0) slots.push('edit')
   // 托盘（分组）本身没有产物，引用它没有语义。
   if (caps.reference && node.kind !== 'group') slots.push('reference')

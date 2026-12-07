@@ -2,8 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { INSTRUMENTAL_LYRICS, AUDIO_COMPOSITION_HINTS, AUDIO_COMPOSITION_LABELS } from '../../contracts/canvas.js'
-import { canRetryNode } from '../../canvas-actions.js'
-import { isReplayable } from '../../node-params.js'
+import { retryActionFor } from '../../canvas-actions.js'
+import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
 import { generationParamsOf } from '../../node-params.js'
 import { bodyCharCount, estSecondsOf } from '../../voice-dims.js'
@@ -167,7 +167,7 @@ export interface CanvasNodeProps {
   showQuickActions?: boolean
   /** REQ-040 C：卡面「改提示词」——打开与就近工具条/右键菜单同一个输入卡。 */
   onQuickEditPrompt?(node: StudioCanvasNode): void
-  /** REQ-040 C：卡面「重新生成」——透传 onRetry（判据 isReplayable 不另写一套）。 */
+  /** REQ-040 C：卡面「重新生成」——透传 onRetry（判据走 canvas-actions.retryActionFor，不另写一套）。 */
   onQuickRetry?(id: string): void
   /**
    * CV-013/029：媒体加载后上报真实宽高（总是上报；分辨率回填与框比例校正
@@ -383,7 +383,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
   const showDraft = node.draft === true && !retired
   /* REQ-040 C：卡面高频操作（历程模式 + 单选；媒体产物才出——文本类有内联编辑，
      分镜卡 / 便签不出；生成中的卡不出，避免和遮罩打架）。重新生成的判据唯一
-     走 isReplayable（渲染点内联判定，与就近工具条同一份实现，不另写一套）。 */
+     走 retryActionFor（渲染点内联判定，与就近工具条同一份实现，不另写一套）。 */
   const quickActs = showQuickActions === true && !isGroup && !retired && node.isLoading !== true
     && (node.kind === 'image' || node.kind === 'video' || node.kind === 'audio')
   const isReference = node.isReference === true
@@ -403,6 +403,15 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
      不在这里另写一遍判据（那会让卡片与轨道各说各话）。 */
   const headLabel = productLabelOf(node) ?? KIND_LABEL[node.kind] ?? node.kind
   const headTitle = headTitleOf(node, headLabel)
+  /* CV-505 P0-2：头部徽章 / 卡面「重新生成」的动作来自**动作表**（码 → 动作的唯一
+     实现在 failure-action），不再只看「有没有 toolName + prompt」。只有 `retry` /
+     `retry-with-cost` 渲染成按钮：余额不足 / 缺配置 / 终态归档失败 / 不可重放节点在
+     画布上没有可执行入口，就渲染成不可点文本 —— 一个「点了必然再失败（或再扣费）」
+     的按钮比没有按钮更坏。健康节点（无 error）同样过这张表，答案自然是 `retry`。 */
+  const failureAction = retryActionFor(node)
+  const retryCopy = node.error !== undefined && isRetryAction(failureAction)
+    ? RETRY_ACTION_COPY[failureAction]
+    : null
   /** 脚部读数：声明值来自契约（node-presentation），实测值来自媒体元素。 */
   const declaredReadings = declaredReadingsOf(node)
   // CV-010：已耗时（以本次生成开始时刻为起点；间隔 1s 的 now 驱动重渲染）。
@@ -675,17 +684,20 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
             {headLabel}
           </span>
           {/* 失败时标题槽让给告警：长标题压不掉它，它也顺带成为「这张卡坏了」
-              的第一现场（放大看画面才知道坏了，就太晚了）。 */}
+              的第一现场（放大看画面才知道坏了，就太晚了）。
+              CV-505：只有动作表说「能重试」时才出可点徽章（`retry-with-cost` 的文案
+              自带「会计费」，D4 只做提示不做确认框）；其余动作在这里是纯文本 +
+              原文悬停 —— 主行动由轮末动作条 / 右键菜单承担。 */}
           {node.error !== undefined
-            ? (canRetryNode(node)
+            ? (retryCopy !== null
               ? (
                 <button
                   type="button"
                   className="csNodeHeadAlert"
-                  title={`${node.error}\n点击重试（同参数重新生成）`}
+                  title={`${node.error}\n${retryCopy.title}`}
                   onClick={() => { onRetry(node.id) }}
                 >
-                  生成失败 · 点击重试
+                  生成失败 · {retryCopy.badge}
                 </button>
               )
               : <span className="csNodeHeadAlert" title={node.error}>生成失败：{node.error}</span>)
@@ -736,13 +748,14 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
       )}
       {/* REQ-040 C：卡面高频操作 —— hover 右上浮出（对齐交互原型 .acts 形态）。
           改提示词打开与就近工具条 / 右键菜单**同一个**输入卡；重新生成判据唯一
-          isReplayable。按钮在 isInteractiveTarget 白名单内，不触发拖拽 / 框选。 */}
+          retryActionFor（CV-505：码说「去充值 / 让 AI 处理」时不出现）。按钮在
+          isInteractiveTarget 白名单内，不触发拖拽 / 框选。 */}
       {quickActs && (onQuickEditPrompt !== undefined || onQuickRetry !== undefined) && (
         <div className="csNodeQuickActs">
           {onQuickEditPrompt !== undefined && (
             <button type="button" className="csNodeQuickAct" title="改提示词" onClick={event => { event.stopPropagation(); onQuickEditPrompt(node) }}>✎</button>
           )}
-          {onQuickRetry !== undefined && isReplayable(node) && (
+          {onQuickRetry !== undefined && isRetryAction(failureAction) && (
             <button type="button" className="csNodeQuickAct" title="重新生成（同参数）" onClick={event => { event.stopPropagation(); onQuickRetry(node.id) }}>↻</button>
           )}
         </div>

@@ -1,22 +1,65 @@
 /**
  * Pure canvas-interaction predicates shared by the browser UI and the node
  * smoke tests: which failed nodes expose an inline retry, and whether a
- * global pointer press should leave the context menu open. Kept free of
- * runtime imports so the Host tsc emit (`lib/canvas-actions.js`) is directly
- * testable under `node --test`.
+ * global pointer press should leave the context menu open. Runtime deps are
+ * limited to other pure Host-side modules (`node-params` / `failure-action`),
+ * so the tsc emit (`lib/canvas-actions.js`) stays directly testable under
+ * `node --test`.
  */
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { isShotCard } from './contracts/canvas.js'
+import { isReplayable } from './node-params.js'
+import { failureActionOf, isRetryAction, type FailureAction } from './failure-action.js'
 
 /**
- * CV-018：该节点是否支持「就地重试」。判定条件与 client 侧 `rerunNode`
- * 的重放前置检查保持一致（`toolName` + `generationPrompt` 齐备），因此徽章
- * 一旦可点，点击必然真的重放，不会出现「点了才提示没有可重放参数」。
- * 生成中的节点（`isLoading`）不显示重试。
+ * CV-505 P0-2：该节点**能不能**就地重放（重试）。
+ *
+ * 只回答能力问题，答案是「真能跑一次生成」的充要条件：
+ * ① 不在生成中；② 工具在 `generateAsset` 的真实分支里且参数可解析
+ * （判据唯一实现在 `node-params.isReplayable`）。
+ *
+ * 与 `retryActionFor` 的分工是本批的核心：**能力 ≠ 策略**。旧实现把两者压成
+ * 一句「有没有 toolName + generationPrompt」，于是
+ * - 音频 / 四视图 / 抽帧那 8 个节点显示可点的按钮，点进去落图片分支（打不通）；
+ * - `CS-GEN-210` 这类「重试必然再扣费」的终态照样写着「点击重试」。
+ *
+ * 判据一旦成立，调用后**必然**真的重放（`canReplayNode(n) ⇒ isReplayable(n)`）。
+ */
+export function canReplayNode(node: StudioCanvasNode): boolean {
+  if (node.isLoading === true) return false
+  return isReplayable(node)
+}
+
+/**
+ * CV-018 的旧判据，**已废弃**。
+ *
+ * 它只查 `toolName + generationPrompt`，与真实重放面（`isReplayable`）漂移：
+ * 带 prompt 但工具没有重放分支的节点（`tts_narration` 等）会显示一个点了必然
+ * 失败的按钮。保留导出只为不一次性改爆调用面与测试，内部已转调
+ * `canReplayNode`，两者结论恒等。
+ *
+ * @deprecated 用 {@link canReplayNode}（能力）或 {@link retryActionFor}（策略）。
  */
 export function canRetryNode(node: StudioCanvasNode): boolean {
-  if (node.isLoading === true) return false
-  return node.toolName !== undefined && node.generationPrompt !== undefined
+  return canReplayNode(node)
+}
+
+/**
+ * CV-505 P0-2/P0-3：该给这个失败节点什么动作。
+ *
+ * `canvas-actions` 只做**节点级合成**，码 → 动作的映射全部来自
+ * `failure-action.failureActionOf`（与轮末动作条共用同一份码表）：
+ * 1. 生成中 ⇒ `none`（此刻任何动作都会撞状态守卫）；
+ * 2. `retry` / `retry-with-cost` 还要过能力关（`canReplayNode`）—— 能力不成立
+ *    就改给 `ask-agent`（让 AI 重新规划）。**绝不留下一个点了必然失败的重试按钮**，
+ *    也绝不落到 `none`（`CS-NODE-001` 的旧死循环就是这么来的：写错、按钮还在）；
+ * 3. 其余动作（去充值 / 去设置 / 去素材库 / 让 AI 处理）原样透出。
+ */
+export function retryActionFor(node: StudioCanvasNode): FailureAction {
+  if (node.isLoading === true) return 'none'
+  const action = failureActionOf(node.errorCode, node.error)
+  if (!isRetryAction(action)) return action
+  return canReplayNode(node) ? action : 'ask-agent'
 }
 
 /**

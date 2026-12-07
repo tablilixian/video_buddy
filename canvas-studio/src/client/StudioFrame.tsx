@@ -2803,8 +2803,11 @@ export function StudioFrame(props: StudioFrameProps) {
           <TurnNoticeBar
             summary={failureSummary}
             onAction={(kind) => {
+              // N5（CV-505）：`settings` 必须显式分支 —— 下面那个 `else` 是「打开
+              // 素材库」，新 kind 不补就在这里会静默跳错页（点了「打开设置」弹素材库）。
               if (kind === 'login') setLoginOpen(true)
               else if (kind === 'billing') openBilling()
+              else if (kind === 'settings') setSettingsOpen(true)
               else {
                 setLibOpen(true)
                 void refreshLibrary()

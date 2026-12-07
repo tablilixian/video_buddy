@@ -90,6 +90,8 @@ import { registerQuestionChatNode } from './question-capture.js'
 // P2 401 自愈链：登录态读取 / 静默续期 / 弹登录窗桥（实现见 auth-store.ts）。
 import { getAuthState, refreshAuthSessionSilently, requestLoginPrompt, requireSignIn } from './auth/auth-store.js'
 import { CanvasStudioError, asCanvasError, isDevMode, resolveDevModeFromProcess, routeError, setDevMode, throwError } from '../error-system.js'
+// CV-505 P0-1：重试旁路也要带错误码（此前只写 cause.message，码被丢掉 ⇒ 画布无法分级）。
+import { studioErrorCodeOf } from '../error-kind.js'
 import '../errors/catalog.js'
 
 /**
@@ -2352,12 +2354,13 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           ensureRenderPoll()
         }
       },
-      onToolError: (projectId, runId, message) => {
+      onToolError: (projectId, runId, message, code) => {
         clearPendingTimer(runId)
         // 渲染调用失败（如 manifest 校验不过，工单根本没建）也要放掉在飞计数，
         // 否则轮询会一直空转（releaseRenderRun 内部只在真命中时才收表）。
         releaseRenderRun(runId)
-        storeInstance.actions.markPendingError(projectId, runId, message)
+        // CV-505 P0-1：码随文案落到节点上（`errorCode`），供画布按码给动作。
+        storeInstance.actions.markPendingError(projectId, runId, message, code)
       },
       // CV-239：取消类调用（用户打断）—— 占位节点**直接移除**，不标红失败。
       // 会话转录里仍有「生成已取消」一行，叙事不丢；画布不留「生成失败」的坑。
@@ -2499,6 +2502,10 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         isLoading: false,
         loadingSince: undefined,
         error: cause instanceof Error ? cause.message : '重试失败',
+        // CV-505 P0-1/P0-7：重试是独立于工具通道的第二条失败路径，码必须一起写回，
+        // 否则节点红卡永远无码、只能靠文案启发式（点重试产生的红卡尤其如此）。
+        // 无码时显式写 undefined —— 顺带清掉上一次的旧码，避免拿旧码误导动作。
+        errorCode: studioErrorCodeOf(cause),
       })
     }
   }

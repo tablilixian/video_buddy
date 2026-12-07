@@ -548,3 +548,50 @@ test('CV-308 ③ 接线守卫：写入侧（Host）与读取侧（client）共�
   assert.doesNotMatch(client, /hasStoryboardRef|storyboardTouched/,
     '旧的入参猜测必须删干净 —— 两条判据并存就是两份实现')
 })
+
+// ---------------------------------------------------------------------------
+// CV-505 P0-1：失败码随文案一起交给 onToolError
+// ---------------------------------------------------------------------------
+
+test('CV-505 P0-1：onToolError 带原始错误码（已登记 / 未登记 / 无码三态）', () => {
+  const errors = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push({ projectId, runId, message, code }),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c50')))
+  const fail = (text, error) => {
+    def.update({ state }, matchOf(toolResultEvent('c50', [{ type: 'text', text }], 'append', error)))
+  }
+
+  // ① 已登记、user 可恢复 ⇒ 走红卡，码必须一起交出去（画布动作按码分级）。
+  fail('Error: 生成失败: HTTP 500', { name: 'CanvasStudioError', code: 'CS-GEN-206' })
+  // ② 未登记码（供应商原始错误）⇒ 也照存原文：分级退回文案启发式（fail-open）。
+  fail('Error: 生成服务未配置', { name: 'ProviderError', code: 'provider_configuration' })
+  // ③ 无码裸失败 ⇒ code 为 undefined，不得伪造。
+  fail('Error: 网络错误', { name: 'Error' })
+
+  assert.deepEqual(errors, [
+    { projectId: 'p1', runId: 'c50', message: '生成失败: HTTP 500', code: 'CS-GEN-206' },
+    { projectId: 'p1', runId: 'c50', message: '生成服务未配置', code: 'provider_configuration' },
+    { projectId: 'p1', runId: 'c50', message: '网络错误', code: undefined },
+  ])
+})
+
+test('CV-505 P0-1：撤卡类失败不得把码交给 onToolError（占位该消失，不是红卡）', () => {
+  const errors = []
+  const cancelled = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push({ projectId, runId, message, code }),
+    onToolCancelled: (projectId, runId) => cancelled.push(runId),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c51')))
+  // CS-STORY-002：fatal ⇒ recoverableBy=none ⇒ F1 撤卡。若它出现在 onToolError，
+  // 说明撤卡闸被绕过（红卡会带一个「重试必然复发」的码）。
+  def.update({ state }, matchOf(toolResultEvent('c51', [{ type: 'text', text: 'Error: 本项目已落地' }], 'append', { name: 'CanvasStudioError', code: 'CS-STORY-002' })))
+  assert.deepEqual(errors, [], '终态错误应撤卡，不得走 onToolError')
+  assert.deepEqual(cancelled, ['c51'], '终态错误必须走移除占位（撤卡）')
+})

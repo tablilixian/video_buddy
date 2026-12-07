@@ -338,6 +338,18 @@ export interface StudioCanvasNode {
   /** Transient: last failure message (never persisted). */
   error?: string
   /**
+   * Transient: 失败错误码（`CS-*` / 框架码；CV-505 P0-1）。
+   *
+   * 与 {@link error} 同一生命周期：只活在内存里，载入 `canvas.json` 时一并剥除
+   * （`project-store.setNodes`）。存在的理由：画布上的动作要按码分级
+   * （去充值 / 去设置 / 不给重试 / 让 AI 处理），只靠文案启发式会在下游重新猜，
+   * 正是 `error-system` §6-1「下游不再靠字符串匹配」要消灭的路径。
+   *
+   * 未登记码（如 `network_error`）也照存原文：`classifyStudioFailure` 只在码
+   * 已登记时读 `uiKind`，否则退回文案启发式（fail-open）。
+   */
+  errorCode?: string
+  /**
    * Drama Backend 文件名：可作为 image_generate / video_generate / video_composite
    * 等工具的参考图句柄。上传图与经 upload_image 复用的产物携带；落盘即写入，
    * 使 list_references 能直接把 filename 交给 agent，免去运行时再上传。

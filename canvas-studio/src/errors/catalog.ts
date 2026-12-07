@@ -1238,6 +1238,10 @@ const SPECS: CanvasErrorSpec[] = [
     audience: ['user', 'agent'],
     recoverability: 'guided',
     channel: 'conversation',
+    // CV-505 P0-0：与 CS-BILL-001 同口径 —— 预估超余额不是「再试一次」能解决的，
+    // 主行动是去订阅/积分页或降规格。此前省略 uiKind ⇒ 默认 retryable，三态卡与
+    // 画布红卡都会给一个必然复发的「重试」。
+    uiKind: 'config',
     userMessage: '本次生成预计消耗 {estimated} 积分，但可用余额只有 {available}。请先充值或降低规格（时长 / 分辨率）后再试。',
     devMessage: 'quote 预检拦截：estimated_credits={estimated} > available_balance={available}',
     recoveryHint: '预估来自 POST /v1/generations/quote（不建任务不冻结）；充值后重试，或调小 duration / megapixels / 档位。',

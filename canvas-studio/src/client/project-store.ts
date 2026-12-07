@@ -560,8 +560,8 @@ export type ProjectStoreActions = {
   }) => void
   /** 移除 runId 匹配的占位节点（重载/完成时）。 */
   removePendingByRunId: (draft: ProjectStoreState, projectId: string, runId: string) => void
-  /** 占位节点标记失败（tool/result 的 data.error）。 */
-  markPendingError: (draft: ProjectStoreState, projectId: string, runId: string, error: string) => void
+  /** 占位节点标记失败（tool/result 的 data.error）。`code` 为原始错误码，缺省即无码。 */
+  markPendingError: (draft: ProjectStoreState, projectId: string, runId: string, error: string, code?: string | undefined) => void
   /** 清空某项目的画布（清掉内存态；持久化由调用方负责）。 */
   clearProject: (draft: ProjectStoreState, projectId: string) => void
 }
@@ -779,7 +779,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const clean = nodes
           .filter(node => !isTransientNode(node) && !isStubTextNode(node))
           .map(node => {
-            const { isLoading: _isLoading, progress: _progress, error: _error, ...rest } = node
+            const { isLoading: _isLoading, progress: _progress, error: _error, errorCode: _errorCode, ...rest } = node
             return rest as StudioCanvasNode
           })
         // 2026-11-25：先把被旧版本写坏尺寸的分镜卡恢复成文本卡尺寸（段视频自然
@@ -1651,7 +1651,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           [projectId]: existing.filter(node => node.id !== pending.id),
         }
       },
-      markPendingError: (draft, projectId, runId, error) => {
+      markPendingError: (draft, projectId, runId, error, code) => {
         const existing = draft.nodes[projectId]
         if (existing === undefined) return
         draft.nodes = {
@@ -1662,7 +1662,11 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
             // 下不能写 undefined，用解构删键而不是赋 undefined）。
             const { loadingSince: _dropped, ...rest } = node
             void _dropped
-            return { ...rest, isLoading: false, error }
+            // CV-505 P0-1：错误码与文案同时落到节点上（瞬态，载入时剥除）。
+            // 无码时不写该键，保持「未登记 ⇒ undefined ⇒ 启发式兜底」的契约。
+            return code === undefined
+              ? { ...rest, isLoading: false, error }
+              : { ...rest, isLoading: false, error, errorCode: code }
           }),
         }
       },

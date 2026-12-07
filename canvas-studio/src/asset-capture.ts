@@ -189,8 +189,14 @@ export interface AssetCaptureHooks {
    * 不持久化；产物落盘后由重载替换，失败时标记错误）。
    */
   onToolCall?(projectId: string, info: StudioToolCallInfo): void
-  /** 工具调用失败：占位节点标记错误（tool/result 的 data.error）。 */
-  onToolError?(projectId: string, runId: string, message: string): void
+  /**
+   * 工具调用失败：占位节点标记错误（tool/result 的 data.error）。
+   *
+   * @param code - 失败错误码（原始值：`CS-*` 或框架码，未登记码也照传）。CV-505 P0-1
+   *   起随文案一起落到节点上（`StudioCanvasNode.errorCode`），画布动作按它分级；
+   *   没有码时传 undefined，分级退回文案启发式（fail-open）。
+   */
+  onToolError?(projectId: string, runId: string, message: string, code?: string): void
   /**
    * 工具调用被**取消**（用户打断）：占位节点直接移除而不是标红失败（CV-239）。
    * 取消不是故障 —— 没派发的调用、打断时在跑的生成，都不该在画布上留下
@@ -442,7 +448,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
               return state
             }
             // 无移除能力的消费方：走普通 onToolError，仍然触发自愈。
-            onToolError(projectId, runId, message)
+            onToolError(projectId, runId, message, rawCode)
             hooks.onAuthError?.(projectId, runId)
             return state
           }
@@ -475,7 +481,10 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
             onToolCancelled(projectId, runId)
             return state
           }
-          onToolError(projectId, runId, message)
+          // CV-505 P0-1：码随文案一起交给客户端 —— 画布动作（去充值 / 去设置 /
+          // 不给重试 / 让 AI 处理）按码分级，不再让下游拿文案猜。未登记码照传，
+          // 由 classifyStudioFailure 退回启发式（fail-open）。
+          onToolError(projectId, runId, message, rawCode)
         } else {
           // 生成产物的节点由 Host 在落盘时写入 canvas.json；这里只触发画布重载，
           // 让客户端从单一真相源拿到最新节点（含血缘 sourceIds），不再依赖

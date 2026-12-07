@@ -1,0 +1,67 @@
+/**
+ * 接线守卫（CV-505 P0-1）：节点错误的**码**必须从 tool/result 一路带到节点上。
+ *
+ * 为什么单独守：`onToolError(projectId, runId, message)` 只交文案时，节点层拿不到
+ * `errorCode`，画布就只能退回字符串启发式 —— 注册表里声明的 `uiKind` 全成死配置，
+ * 「余额不足给去充值、终态不给重试」这类分级永远走不到。与 `error-code-wiring.test.mjs`
+ * 守项目级 `setFailed` 同型：断言的是**每个调用点**，漏改一处就红。
+ *
+ * 运行时行为（码真的被交出去）由 `asset-capture.test.mjs` 直连 `lib/asset-capture.js`
+ * 断言；本文件守的是客户端与 store 这两处只在 bundle 里、跑不到 node --test 的接线。
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+/** 读源码并剥注释 —— 注释里的示例会把接线断言喂饱（本仓既定手法）。 */
+function sourceOf(relative) {
+  return readFileSync(new URL(`../src/${relative}`, import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ')
+}
+
+test('asset-capture：两处 onToolError 都带码（含 401 无移除能力的退化分支）', () => {
+  const src = sourceOf('asset-capture.ts')
+  const calls = [...src.matchAll(/onToolError\(projectId, runId, message[^)]*\)/g)].map((m) => m[0])
+  assert.equal(calls.length, 2, `应恰好 2 处 onToolError（auth 退化 + 兜底标红），实际 ${calls.length}`)
+  const offenders = calls.filter((line) => !line.includes('rawCode'))
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些 onToolError 把错误码丢了（画布分级会退化成启发式）：\n${offenders.join('\n')}`,
+  )
+})
+
+test('client：占位失败与重试失败两条路径都写码', () => {
+  const src = sourceOf('client/index.ts')
+  assert.match(
+    src,
+    /markPendingError\(projectId, runId, message, code\)/,
+    'onToolError 收到的码必须转给 markPendingError',
+  )
+  assert.match(
+    src,
+    /errorCode: studioErrorCodeOf\(cause\)/,
+    '重试 catch 必须把码写回节点（重试是独立于工具通道的第二条失败路径）',
+  )
+})
+
+test('project-store：写入码 + 载入时剥除（含 error 同一处）', () => {
+  const src = sourceOf('client/project-store.ts')
+  assert.match(
+    src,
+    /markPendingError: \(draft, projectId, runId, error, code\)/,
+    'markPendingError 必须接受并写入 errorCode',
+  )
+  assert.match(src, /errorCode: code/, 'markPendingError 必须把码落到节点上')
+  assert.match(
+    src,
+    /error: _error, errorCode: _errorCode/,
+    'setNodes 载入清洗必须把 errorCode 与 error 一起剥掉（否则瞬态字段会污染单一事实源）',
+  )
+})
+
+test('contracts：errorCode 是可选瞬态字段（与 error 并列）', () => {
+  const src = sourceOf('contracts/canvas.ts')
+  assert.match(src, /error\?: string[\s\S]{0,800}?errorCode\?: string/, '契约必须声明 errorCode?: string')
+})

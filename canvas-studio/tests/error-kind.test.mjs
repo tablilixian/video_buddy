@@ -106,6 +106,15 @@ test('CS-STORY-002：落地冻结是终态分级（不是可重试）—— 卡�
   )
 })
 
+test('CS-BILL-002：预估超余额是配置类分级（不是可重试）', () => {
+  // CV-505 P0-0：此前省略 uiKind ⇒ 默认 retryable，三态卡与画布红卡都给「重试」，
+  // 而余额不变则必然再次失败（与 CS-BILL-001 同口径：主行动是充值 / 降规格）。
+  assert.equal(
+    classifyStudioFailure('CS-BILL-002', '本次生成预计消耗 30 积分，但可用余额只有 2。'),
+    'config',
+  )
+})
+
 test('studioErrorCodeOf：从抛出的错误里取回 CS-* 码（前端 catch 曾把码丢掉）', () => {
   // 会话 18 §13 的真缺口：`StudioFrame` 十几个 catch 只把 message 交给 setFailed，码被
   // 丢掉 ⇒ 注册表里声明的 uiKind 全成死配置，终态错误照样显示「出错了，重试一次？」。

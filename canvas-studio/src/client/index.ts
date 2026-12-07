@@ -89,7 +89,8 @@ import type { CanvasStudioCredentials, CanvasStudioModelApi } from './contracts.
 import { registerQuestionChatNode } from './question-capture.js'
 // P2 401 自愈链：登录态读取 / 静默续期 / 弹登录窗桥（实现见 auth-store.ts）。
 import { getAuthState, refreshAuthSessionSilently, requestLoginPrompt, requireSignIn } from './auth/auth-store.js'
-import { CanvasStudioError, asCanvasError, isDevMode, resolveDevModeFromProcess, routeError, setDevMode, throwError } from '../error-system.js'
+import { CanvasStudioError, asCanvasError, getErrorSpec, isDevMode, resolveDevModeFromProcess, routeError, setDevMode, throwError } from '../error-system.js'
+import { nodeFailureEvent, type RetryOutcome } from '../failure-event.js'
 // CV-505 P0-1：重试旁路也要带错误码（此前只写 cause.message，码被丢掉 ⇒ 画布无法分级）。
 import { studioErrorCodeOf } from '../error-kind.js'
 import '../errors/catalog.js'
@@ -2361,13 +2362,32 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         releaseRenderRun(runId)
         // CV-505 P0-1：码随文案落到节点上（`errorCode`），供画布按码给动作。
         storeInstance.actions.markPendingError(projectId, runId, message, code)
+        // CV-505 P0-8（D8）：`red-shown` 是唯一「用户真会看见」的一态 —— 带码和
+        // 注册表里的处置档（uiKind），用来回答「红卡里哪一类最多」。未登记码没有
+        // 处置档，留空而不猜（猜出来的 uiKind 会污染后续统计）。
+        ctx.logger.info(nodeFailureEvent({
+          state: 'red-shown',
+          code,
+          uiKind: code === undefined ? undefined : getErrorSpec(code)?.uiKind,
+          runId,
+          projectId,
+        }))
       },
       // CV-239：取消类调用（用户打断）—— 占位节点**直接移除**，不标红失败。
       // 会话转录里仍有「生成已取消」一行，叙事不丢；画布不留「生成失败」的坑。
-      onToolCancelled: (projectId, runId) => {
+      onToolCancelled: (projectId, runId, reason) => {
         clearPendingTimer(runId)
         releaseRenderRun(runId)
         storeInstance.actions.removePendingByRunId(projectId, runId)
+        // CV-505 P0-8（D8）：用户打断与「系统撤卡」必须分开统计 —— 前者不是故障，
+        // 后者是我们主动压制。`reason` 缺省（旧调用点）按撤卡记 `unknown`：宁可
+        // 留一条脏数据，也不要让事件面断档。
+        ctx.logger.info(nodeFailureEvent({
+          state: reason === 'cancelled' ? 'cancelled' : 'suppressed',
+          reason,
+          runId,
+          projectId,
+        }))
       },
       // 2026-10-23：render_composition **成功**结算（studio 工具不走 onToolFinished，
       // 那是 workflow 工具专用回调）。不清账轮询会在工单结算后继续空转。
@@ -2463,10 +2483,19 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   const retryNode = async (projectId: string, nodeId: string): Promise<void> => {
     const node = storeInstance.getSnapshot().nodes[projectId]?.find((entry) => entry.id === nodeId)
     if (node === undefined) return
+    // CV-505 P0-8（D8）：`retry-outcome` —— 带**原码**（点之前节点上那个码）与
+    // **结果码**（这次跑出来的码）。两码分开才答得出「重试到底救回了多少」：
+    // 原码 = 失败类别的分布，结果码 = 重试有没有改变类别。
+    const reportRetry = (result: RetryOutcome, resultCode?: string): void => {
+      ctx.logger.info(nodeFailureEvent({ state: 'retry-outcome', result, code: node.errorCode, resultCode, projectId }))
+    }
     // CV-018：已在生成中的节点忽略重复触发 —— 重放不是幂等操作，双击重试
     // 按钮会派发两次 click（工具条/右键菜单连点同理），不拦就是多烧一次
     // 生成。这一处守卫覆盖全部入口（节点徽章、右键菜单、就近工具条）。
-    if (node.isLoading === true) return
+    if (node.isLoading === true) {
+      reportRetry('skipped')
+      return
+    }
     // CV-505 P0-5：不可重放时**直接返回，不写 node.error**。
     // 旧实现把原错误盖成「该节点没有可重放的生成参数」—— 原错误（HTTP 500 /
     // 超时 / 余额不足）才是用户要的信息，而这句话说的是「按钮不该存在」，
@@ -2475,13 +2504,17 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     //（`retryStudioNode` 内部另有 CS-NODE-001 兜底，防绕过）。
     if (!isReplayable(node)) {
       console.info(`canvas-studio: retry skipped, node ${nodeId} has no replayable params (tool=${node.toolName ?? '-'})`)
+      reportRetry('skipped')
       return
     }
     // P2 续（2026-10-15）：登录前置闸。**位置刻意在 isReplayable 之后**——
     // 本地参数校验的结论与登录态无关，能重放才谈得上「要不要登录」。
     // 不满足时立刻返回：不进加载态、不写节点（体验层只负责别让用户白发一次，
     // 正确性由 Host 的 requireDramaAuth 兜底）。
-    if (!requireSignIn()) return
+    if (!requireSignIn()) {
+      reportRetry('skipped')
+      return
+    }
     // CV-290：loadingSince 必写 —— 本路径作用于**已存在**的节点，createdAt 是
     // 节点创建时刻（重生成旧 BGM 时曾把已耗时算成 8262:09 ≈ 5.7 天）。
     storeInstance.actions.updateNode(projectId, nodeId, { isLoading: true, loadingSince: Date.now(), progress: 0, error: undefined })
@@ -2491,6 +2524,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       // 显示、也必须不被算进「超时」。
       await trackClientGeneration(() => retryStudioNode(projectId, node))
       await reloadCanvasQueued(projectId)
+      reportRetry('ok')
     } catch (cause) {
       // 闸被绕过时的兜底（登录态在请求在飞期间失效 / 推送竞态）：`CS-AUTH-001` 是
       // **可恢复态**，语义与工具通道一致 —— 弹登录窗、**不写 node.error**
@@ -2499,8 +2533,12 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       if (isAuthRequiredError(cause)) {
         storeInstance.actions.updateNode(projectId, nodeId, { isLoading: false, loadingSince: undefined })
         requestLoginPrompt()
+        reportRetry('failed', AUTH_REQUIRED_CODE)
         return
       }
+      // 码只算一次：写回节点与事件面必须是同一个值（算两次就可能不一致，
+      // 排查时最怕「日志说 A、卡片说 B」）。
+      const failureCode = studioErrorCodeOf(cause)
       storeInstance.actions.updateNode(projectId, nodeId, {
         isLoading: false,
         loadingSince: undefined,
@@ -2508,8 +2546,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         // CV-505 P0-1/P0-7：重试是独立于工具通道的第二条失败路径，码必须一起写回，
         // 否则节点红卡永远无码、只能靠文案启发式（点重试产生的红卡尤其如此）。
         // 无码时显式写 undefined —— 顺带清掉上一次的旧码，避免拿旧码误导动作。
-        errorCode: studioErrorCodeOf(cause),
+        errorCode: failureCode,
       })
+      reportRetry('failed', failureCode)
     }
   }
 

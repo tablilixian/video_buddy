@@ -41,8 +41,13 @@ test('client：占位失败与重试失败两条路径都写码', () => {
   )
   assert.match(
     src,
-    /errorCode: studioErrorCodeOf\(cause\)/,
+    /const failureCode = studioErrorCodeOf\(cause\)/,
     '重试 catch 必须把码写回节点（重试是独立于工具通道的第二条失败路径）',
+  )
+  assert.match(
+    src,
+    /errorCode: failureCode/,
+    '写回节点的码必须与事件面用的是同一个值（算两次就会出现「日志说 A、卡片说 B」）',
   )
 })
 
@@ -81,4 +86,23 @@ test('CV-505 P0-5：不可重放分支只静默返回，不得覆盖节点原错
   const end = branch.indexOf('return')
   assert.notEqual(end, -1, '不可重放必须立刻返回，不得进加载态')
   assert.doesNotMatch(branch.slice(0, end), /updateNode/, '分支内不得写节点（写什么都是错的：覆盖原错误 / 伪造状态）')
+})
+
+test('CV-505 P0-8：每处 onToolCancelled 调用都带 reason（漏一处事件面就少一档）', () => {
+  const src = sourceOf('asset-capture.ts')
+  const calls = [...src.matchAll(/onToolCancelled\(projectId, runId[^)]*\)/g)].map((m) => m[0])
+  assert.ok(calls.length >= 6, `撤卡分支应至少 6 处，实际 ${calls.length}`)
+  const offenders = calls.filter((call) => !/'(auth|hidden|recoverable-ai|pre-execution|no-artifact|cancelled)'/.test(call))
+  assert.deepEqual(offenders, [], `这些调用没交 reason（D8 的事件面就分不出是谁撤的卡）：\n${offenders.join('\n')}`)
+})
+
+test('CV-505 P0-8：四态都真有人上报（事件面不许只落地一半）', () => {
+  const client = sourceOf('client/index.ts')
+  // red-shown / suppressed / cancelled 在 hooks 实现里，retry-outcome 在 retryNode 里。
+  assert.match(client, /state: 'red-shown'/, '红卡出现这一态没人报 ⇒ 统计不出「哪类红卡最多」')
+  assert.match(client, /state: reason === 'cancelled' \? 'cancelled' : 'suppressed'/, '撤卡与用户打断必须分档')
+  assert.match(client, /state: 'retry-outcome'/, '重试结果没人报 ⇒ 答不出「重试救回了多少」')
+  // 四态的名字只在 failure-event 里定义一次（格式器是唯一出口）。
+  const formatter = sourceOf('failure-event.ts')
+  assert.match(formatter, /export type FailureEventState = 'cancelled' \| 'suppressed' \| 'red-shown' \| 'retry-outcome'/)
 })

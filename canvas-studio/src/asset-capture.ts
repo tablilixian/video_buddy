@@ -23,6 +23,7 @@
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { codeIsUserFacing, codeRecoverableBy, isStudioErrorCode } from './error-system.js'
 import { firstText, stripToolErrorPrefix, touchedStoryboard } from './tool-result-text.js'
+import type { CancelReason } from './failure-event.js'
 import { isRenderSettledTool } from './render-settled-tools.js'
 import './errors/catalog.js'
 
@@ -227,8 +228,15 @@ export interface AssetCaptureHooks {
    * 取消不是故障 —— 没派发的调用、打断时在跑的生成，都不该在画布上留下
    * 「生成失败·点击重试」的坑（2026-09-24「测试多任务2」会话一次打断留下约
    * 10 个红色占位）。会话转录里仍有「生成已取消」一行，叙事不丢。
+   *
+   * @param reason - CV-505 P0-8（D8）：为什么拿掉这个占位。`cancelled` = 用户
+   *   自己打断；其余五种是**撤卡**（`auth` 登录态自愈接管 / `hidden` developer
+   *   受众不进用户面 / `recoverable-ai` 恢复者不是用户 / `pre-execution` 参数
+   *   预检失败 / `no-artifact` 余额·计价·供应商闸）。事件面据此区分
+   *   `state=cancelled` 与 `state=suppressed` —— 撤卡要能按理由统计，否则
+   *   「该先修哪条链路」只能靠猜。省略时消费方按撤卡处理。
    */
-  onToolCancelled?(projectId: string, runId: string): void
+  onToolCancelled?(projectId: string, runId: string, reason?: CancelReason): void
   /**
    * P7 工作流工具结算回调（成功或失败都触发）：客户端借此刷新工作流状态
    * （审批条显隐）并重载画布（分镜表文本节点落盘）。
@@ -350,8 +358,9 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
   const onToolError = hooks.onToolError ?? (() => {})
   // 未提供 onToolCancelled 的消费方退化为 onToolError —— 静默吞掉会让占位永远
   // 卡「生成中」（比红标更糟）；生产路径（client/index.ts）恒提供移除实现。
-  const onToolCancelled = hooks.onToolCancelled
-    ?? ((projectId: string, runId: string) => { hooks.onToolError?.(projectId, runId, '生成已取消。') })
+  const onToolCancelled: (projectId: string, runId: string, reason?: CancelReason) => void =
+    hooks.onToolCancelled
+    ?? ((projectId, runId) => { hooks.onToolError?.(projectId, runId, '生成已取消。') })
   const onToolFinished = hooks.onToolFinished ?? (() => {})
   const onWorkflowToolStarted = hooks.onWorkflowToolStarted ?? (() => {})
   const onStoryboardTouched = hooks.onStoryboardTouched ?? (() => {})
@@ -468,7 +477,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 与 CANCELLED 分支同款：无 onToolCancelled 的消费方退回普通错误展示。
           if (rawCode === 'CS-AUTH-001') {
             if (hooks.onToolCancelled !== undefined) {
-              onToolCancelled(projectId, runId)
+              onToolCancelled(projectId, runId, 'auth')
               hooks.onAuthError?.(projectId, runId)
               return state
             }
@@ -478,7 +487,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
             return state
           }
           if (rawCode !== undefined && CANCELLED_ERROR_CODES.has(rawCode)) {
-            onToolCancelled(projectId, runId)
+            onToolCancelled(projectId, runId, 'cancelled')
             return state
           }
           const code = isStudioErrorCode(info.code) ? info.code : undefined
@@ -486,7 +495,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 占位不再卡死在「生成中」——有 onToolCancelled 的消费方直接移除（C-15：
           // 此前 return state 会留一块洗不掉的加载卡直到下次 reload）。
           if (code !== undefined && !codeIsUserFacing(code)) {
-            if (hooks.onToolCancelled !== undefined) onToolCancelled(projectId, runId)
+            if (hooks.onToolCancelled !== undefined) onToolCancelled(projectId, runId, 'hidden')
             return state
           }
           // CV-502 · F1：**恢复者不是用户**（AI 自愈 / 无人可恢复）⇒ 红标「点击重试」
@@ -494,7 +503,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 句柄误用）、CS-STORY-002（终态，重试必然复发）、CS-TOOL-PARAMS（auto）。
           // 用户仍需知道错误本身 —— 它在会话转录里原样保留，只是画布不留坑。
           if (code !== undefined && codeRecoverableBy(code) !== 'user' && hooks.onToolCancelled !== undefined) {
-            onToolCancelled(projectId, runId)
+            onToolCancelled(projectId, runId, 'recoverable-ai')
             return state
           }
           // C-15/A-12：预检类失败（从未发起后端调用、不会有节点落卡）——占位直接
@@ -503,7 +512,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           // 即「错误节点删不掉、失败节点堆满画布」。无 onToolCancelled 的消费方
           // 退回旧行为（标红），保证既有用法不变。
           if (code !== undefined && PRE_EXECUTION_ERROR_CODES.has(code) && hooks.onToolCancelled !== undefined) {
-            onToolCancelled(projectId, runId)
+            onToolCancelled(projectId, runId, 'pre-execution')
             return state
           }
           // CV-505 P0-4（D2）：**无产物类**（余额闸 / 计价硬闸 / 供应商未装配）——
@@ -512,7 +521,7 @@ export function createAssetCaptureDefinition(hooks: AssetCaptureHooks): StudioCa
           //（余额不变，重试是纯亏损）。挡路的东西在会话外，所以处置交给轮末动作条
           //（`turn-notice` 已按码给 `billing` / `settings`），画布这边只负责别留坑。
           if (code !== undefined && NO_ARTIFACT_ERROR_CODES.has(code) && hooks.onToolCancelled !== undefined) {
-            onToolCancelled(projectId, runId)
+            onToolCancelled(projectId, runId, 'no-artifact')
             return state
           }
           // CV-505 P0-1：码随文案一起交给客户端 —— 画布动作（去充值 / 去设置 /

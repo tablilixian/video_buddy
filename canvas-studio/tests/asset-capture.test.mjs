@@ -682,3 +682,57 @@ test('CV-505 P0-6：CS-USER-ABORT 走取消面（不标红、不进 needsUser）
   assert.deepEqual(cancelled, ['c54'], '占位必须移除')
   assert.deepEqual(failures, [{ toolName: 'video_generate', code: 'CS-USER-ABORT', cancelled: true }], '轮末总结要能识别成取消，不报「需要你处理」')
 })
+
+// ---------------------------------------------------------------------------
+// CV-505 P0-8：撤卡理由必须能区分（D8 四态的事件面输入）
+// ---------------------------------------------------------------------------
+
+test('CV-505 P0-8：每道撤卡闸都交出自己的 reason（表驱动）', () => {
+  const cases = [
+    ['CS-PARAM-002', 'pre-execution'],   // 参数 / 引用预检
+    ['CS-USER-001', 'pre-execution'],
+    ['CS-NET-009', 'hidden'],            // developer 受众，不进用户面
+    ['CS-AGENT-FIX', 'hidden'],          // 受众只有 agent —— 先命中受众闸，轮不到 F1
+    ['CS-STORY-002', 'recoverable-ai'],  // user 受众 + fatal ⇒ recoverableBy=none，走 F1 闸
+    ['CS-BILL-001', 'no-artifact'],      // P0-4 的闸
+    ['CS-BILL-002', 'no-artifact'],
+    ['CS-PROV-011', 'no-artifact'],
+    ['CS-PROV-012', 'no-artifact'],
+    ['CS-AUTH-001', 'auth'],             // 登录自愈链
+    ['CS-USER-ABORT', 'cancelled'],      // P0-6：用户打断，与撤卡分档
+    ['TOOL_ABORTED', 'cancelled'],
+  ]
+  for (const [code, expected] of cases) {
+    const reasons = []
+    const def = createAssetCaptureDefinition({
+      reloadCanvas: () => {},
+      getSelectedProjectId: () => 'p1',
+      onToolError: () => { throw new Error(`${code} 不该标红（应撤卡并带 reason）`) },
+      onToolCancelled: (projectId, runId, reason) => reasons.push(reason),
+    })
+    const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c60')))
+    def.update(
+      { state },
+      matchOf(toolResultEvent('c60', [{ type: 'text', text: 'Error: x' }], 'append', { name: 'CanvasStudioError', code })),
+    )
+    assert.deepEqual(reasons, [expected], `${code} 应撤卡且 reason=${expected}`)
+  }
+})
+
+test('CV-505 P0-8：执行期失败不撤卡（红卡才带 code/uiKind 进 red-shown）', () => {
+  const reasons = []
+  const errors = []
+  const def = createAssetCaptureDefinition({
+    reloadCanvas: () => {},
+    getSelectedProjectId: () => 'p1',
+    onToolError: (projectId, runId, message, code) => errors.push(code),
+    onToolCancelled: (projectId, runId, reason) => reasons.push(reason),
+  })
+  const state = def.start(undefined, matchOf(toolCallEvent('image_generate', 'c61')))
+  def.update(
+    { state },
+    matchOf(toolResultEvent('c61', [{ type: 'text', text: 'Error: 生成失败: HTTP 500' }], 'append', { name: 'CanvasStudioError', code: 'CS-GEN-206' })),
+  )
+  assert.deepEqual(reasons, [], '执行期失败要留红卡，不能撤')
+  assert.deepEqual(errors, ['CS-GEN-206'])
+})

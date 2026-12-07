@@ -81,7 +81,9 @@ test('画布节点重试：闸在 isReplayable 之后、写 isLoading 之前', (
   const body = INDEX.slice(start, end)
 
   const replayAt = body.indexOf('isReplayable(node)')
-  const gateAt = body.indexOf('if (!requireSignIn()) return')
+  // CV-505 P0-8：闸后面要记一条 `skipped` 事件，单行 return 变成了块 ——
+  // 判据只认「闸在这里」，不认它长什么样。
+  const gateAt = body.indexOf('if (!requireSignIn())')
   const loadingAt = body.indexOf('isLoading: true')
   assert.ok(replayAt > 0 && gateAt > 0 && loadingAt > 0, '三处缺一：判据 / 闸 / 进加载态')
   assert.ok(replayAt < gateAt, '闸必须在 isReplayable 之后 —— 本地参数结论与登录态无关，别把准确信息换成「请登录」')

@@ -3129,7 +3129,7 @@
 
 #### CV-505 · 节点报红处置语义：按码给动作 + 撤假红卡（2026-12-07）
 
-- **状态**：进行中（P0-0~P0-6 已落地·待真机验收，权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **状态**：进行中（**批次 A 代码侧完成** · P0-0~P0-8 已落地·待真机验收，权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
 - **优先级**：P1
 - **方案（唯一事实来源）**：[plans/节点报红-链路与用户处置语义-20261207.md](./plans/节点报红-链路与用户处置语义-20261207.md)（v1.4，D1–D8 已拍板）
 - **问题**：画布红卡把「状态 / 原因 / 责任人 / 动作」压成一个按钮，唯一动作是「用完全相同的参数再生成一次」；余额不足（`CS-BILL-001/002`）、供应商未配（`CS-PROV-001/011/012`）、终态失败（`CS-GEN-210/212`）、不可重放节点（`tts_narration` 等）同样写着「点击重试」，点了要么再失败、要么再扣费。`canRetryNode` 只看 `toolName + generationPrompt`，与真实判据 `isReplayable` 漂移 ⇒ 不可重放节点点一次写 `CS-NODE-001`、按钮还在 ⇒ 死循环。
@@ -3141,7 +3141,8 @@
 - **P0-5（不覆盖原错误）**：`retryNode` 的 `!isReplayable` 分支不再写 `node.error`（旧实现把原错误盖成「该节点没有可重放的生成参数」—— 用实现细节顶掉了诊断信息），只 `console.info` 一行后返回；守卫本身保留（host 侧 / 程序调用仍会打进来），`retryStudioNode` 内部的 `CS-NODE-001` 也未动（防绕过）。
 - **P0-6（打断不留红）**：`CANCELLED_ERROR_CODES` 补 `CS-USER-ABORT`（`tool-error-boundary.ts` 对「用户在回合内打断」的归类）。漏了这一档 = 用户按一次停止，画布留一堆红卡、动作条还说「N 处需要你处理」。
 - **N6 文案**：`turnNoticeHint` 改为按动作表生成 —— 有 `retry` 才说「点重试」，只有 `ask-agent` 就说「引用到对话让 AI 继续处理」。`CS-GEN-210` / `CS-NODE-001` 不再指着一个不存在的按钮。
+- **P0-8（四态埋点，D8）**：新 `src/failure-event.ts` 是事件面的**唯一格式器**（`nodeFailureEvent()` 纯函数，一行 `canvas-studio: node-failure state=… reason=… code=… uiKind=… tool=… run=… project=…`，字段顺序固定、含空格的值加引号）。`AssetCaptureHooks.onToolCancelled` 加第 3 参 `reason`（`auth` / `hidden` / `recoverable-ai` / `pre-execution` / `no-artifact` / `cancelled`），六个撤卡分支各自带上真实理由 —— 用户自己打断（`state=cancelled`）与系统撤卡（`state=suppressed`）由此分开统计。`client/index.ts` 三处落日志：`onToolError` → `red-shown`（带码与注册表 `uiKind`）、`onToolCancelled` → `cancelled` / `suppressed`、`retryNode` → `retry-outcome`（`ok` / `failed` / `skipped`，带**原码**与**结果码**）。**刻意没做的两件**：①`onToolFailure` 不再单独记一条（它收到的每次失败都已经在 `red-shown` 或 `cancelled` 里记过，再记就是双计）；②不新增遥测通道、不做看板（D8 明令）。
 - **测试**：`tests/canvas-actions.test.mjs` 按新语义重写（能力 4 条 + `canRetryNode` 等价 + 动作表全覆盖 + 无码 fail-open + 未知 terminal + 不可重放改 `ask-agent` + 生成中 `none` + 单向不变量 + 成本文案）；`tests/turn-notice.test.mjs` 补 3 条（BILL-002 / PROV-001/011/012 出动作、优先级、210/NODE-001 的 hint 无「点重试」）。**反向变异**：`canReplayNode` 打回旧判据 → 3 条变红。；`tests/asset-capture.test.mjs` 补 4 条（四码撤卡 / 与预检集合不相交 / 无移除能力时退化标红 / `CS-USER-ABORT` 走取消面）、`tests/node-error-code-wiring.test.mjs` 补 1 条（P0-5 分支不得写节点）。**反向变异**：抽掉 `CS-BILL-002` + `CS-USER-ABORT`、还原 `updateNode` 写错误 → 4 条变红，已还原。
-- **门禁**：`typecheck` / `build`（tsdown + 两套 tsc）/ `verify:loader` / `test:smoke` **4838·4838** 全绿。
-- **剩余**：P0-8 四态埋点（`onToolCancelled` 加 `reason`，D8）→ P1-1…P1-5 → P2-1/P2-2；真机 A 组 5 条待验（需真机跑 GUI）。
-- **涉及文件**：`src/failure-action.ts`（新）/ `src/canvas-actions.ts` / `src/node-action-slots.ts` / `src/turn-notice.ts` / `src/errors/catalog.ts` / `src/contracts/canvas.ts` / `src/asset-capture.ts` / `src/client/project-store.ts` / `src/client/index.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/CanvasContextMenu.tsx` / `src/client/canvas/NodeActionBar.tsx` / `tests/canvas-actions.test.mjs` / `tests/turn-notice.test.mjs` / `tests/node-error-code-wiring.test.mjs`
+- **门禁**：`typecheck` / `build`（tsdown + 两套 tsc）/ `verify:loader` / `test:smoke` **4847·4847** 全绿。
+- **剩余**：P1-1…P1-5 → P2-1/P2-2；**批次 A 还差真机 A 组 5 条**（需真机跑 GUI，代码侧已到底）。
+- **涉及文件**：`src/failure-action.ts`（新）/ `src/failure-event.ts`（新）/ `src/canvas-actions.ts` / `src/node-action-slots.ts` / `src/turn-notice.ts` / `src/errors/catalog.ts` / `src/contracts/canvas.ts` / `src/asset-capture.ts` / `src/client/project-store.ts` / `src/client/index.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/CanvasContextMenu.tsx` / `src/client/canvas/NodeActionBar.tsx` / `tests/canvas-actions.test.mjs` / `tests/turn-notice.test.mjs` / `tests/node-error-code-wiring.test.mjs` / `tests/failure-event.test.mjs`（新）/ `tests/asset-capture.test.mjs` / `tests/auth-entry-gate.test.mjs`

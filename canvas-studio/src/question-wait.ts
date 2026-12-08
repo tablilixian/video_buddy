@@ -5,10 +5,11 @@
  * （本仓成文规矩）。抽出的直接收益有三：
  *  1. **超时路径清 pendingQuestion**——修既有泄漏：原两处超时 return 都不清卡
  *     （只有 catch 路径清），卡会永远挂在画布上，用户答了也没人收；
- *  2. 等待上限 600s → **180s**：2026-11-27 超级月亮会话里意图卡挂 6 分钟后用户按停止；
- *     第二张卡用户实际作答 113s、ask_user_choice 最长 103s——120s 贴边，180s 留余量
- *     （拍板记录：docs/plans/2026-11-28-超级月亮会话源码级优化方案.md §0a 拍 1）；
- *  3. 轮询间隔 1.5s → 3s：读的是单条 project 记录，180s 窗口 60 次读，等待期成本减半。
+ *  2. 等待上限 180s → **600s**（2026-12-07 用户要求「至少 10 分钟」）：
+ *     TCOL 60s 制作会话里意图卡 180s 就超时按默认继续，用户来不及核对素材口径；
+ *     历史：2026-11-27 超级月亮会话曾因挂 6 分钟被用户按停止而从 600s 降到 180s，
+ *     本次按用户新要求回退到 600s（拍板记录见本文件 git history）。
+ *  3. 轮询间隔 1.5s → 3s：读的是单条 project 记录，600s 窗口 200 次读，等待期成本减半。
  *
  * 打断语义：用户按停止 = 用户意图。循环内检测到 `signal.aborted` 抛出后由本函数收成
  * `{ kind: 'aborted' }`，调用方**原样重抛**——工具边界（tool-error-boundary）会把它
@@ -17,14 +18,14 @@
  *
  * 反向变异靶（tests/question-wait.test.mjs）：
  *  - 删超时路径的 clearPending ⇒ 「超时也清卡」用例红；
- *  - 把 QUESTION_WAIT_MS 改回 600_000 ⇒ 上限用例红；
+ *  - 把 QUESTION_WAIT_MS 改回 180_000 ⇒ 上限用例红；
  *  - catch 里把 aborted 归进 failed ⇒ 打断用例红；
  *  - answered 分支不清卡 ⇒ 「作答后清卡」用例红。
  */
 
 import { isAbortCause } from './error-system.js'
 
-export const QUESTION_WAIT_MS = 180_000
+export const QUESTION_WAIT_MS = 600_000
 export const QUESTION_POLL_INTERVAL_MS = 3_000
 
 export type QuestionWaitOutcome =
@@ -46,7 +47,7 @@ export interface QuestionWaitIo {
   clearPending(): Promise<unknown>
   /** 执行信号：aborted = 用户打断。 */
   signal: { aborted: boolean; reason?: unknown }
-  /** 注入点：测试传小值 + 假 sleep / 假时钟，避免真等 180s。 */
+  /** 注入点：测试传小值 + 假 sleep / 假时钟，避免真等 10 分钟。 */
   waitMs?: number
   sleep?: (ms: number) => Promise<void>
   now?: () => number

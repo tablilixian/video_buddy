@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
 import { centerViewOf, computeFitView, computeShotLanes, computeShotSegmentSlots, fitsViewport, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
-import { NODE_CHROME_HEIGHT } from '../../canvas-aspect.js'
+import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
 import { computeNudge } from '../../canvas-actions.js'
 import { calculateSnap, clamp, contentBounds, screenToWorld } from './canvas-math.js'
@@ -68,20 +68,26 @@ const trayBorderColor = (stats: { failed: number; running: number }): string =>
   stats.failed > 0 ? 'rgba(255,93,93,.55)' : stats.running > 0 ? 'rgba(15,220,120,.85)' : 'rgba(15,220,120,.4)'
 
 /**
- * CV-284：image/video 节点 resize 的锁比比例（**画面**区，不是整框）。
+ * CV-284 → CV-508：image/video 节点 resize 的锁比比例（**画面**区，不是整框）。
  *
  * 媒体节点自由拖会改画面比例，而媒体下次加载时的比例自愈（偏差 >5% 按
- * frameSizeOf 重设）会把用户刚调的尺寸整个踩回自然像素 —— 两个规则打架，
- * 必须在拖拽时就锁住。比例优先取真实像素（mediaWidth/Height），占位/未
- * 量过时回退**手势起点**的画面区比例（不能拿 node 当前值：拖拽中它一直在变）。
- * 非媒体节点返回 null ⇒ 走原来的自由 resize。
+ * 档位固定框重设）会把用户刚调的尺寸整个踩回 —— 两个规则打架，必须在拖拽时
+ * 就锁住。非媒体节点返回 null ⇒ 走原来的自由 resize。
+ *
+ * **CV-508：锁的是「档位比例」而不是素材真实像素比。**
+ * 素材按三档归一（16:9 / 1:1 / 9:16），锁真实比会让框与档位脱钩 —— 16:10 的
+ * 素材锁 16:10，而它的展示档是 16:9，黑边比例随拖动漂移。锁档位比后，框比例
+ * 恒等于档位比例，黑边宽度只由素材真实比决定（稳定）。
+ *
+ * 档位优先取真实像素（mediaWidth/Height）判出来的；占位/未量过时回退**手势
+ * 起点**的画面区比例（不能拿 node 当前值：拖拽中它一直在变）。
  */
 const lockedResizeAspect = (node: StudioCanvasNode | undefined, originWidth: number, originHeight: number): number | null => {
   if (node === undefined || (node.kind !== 'image' && node.kind !== 'video')) return null
   const nw = node.mediaWidth
   const nh = node.mediaHeight
   if (nw !== undefined && nh !== undefined && Number.isFinite(nw) && Number.isFinite(nh) && nw > 0 && nh > 0) {
-    return nw / nh
+    return tierRatioOf(aspectTierOf({ width: nw, height: nh }))
   }
   const mediaHeight = originHeight - NODE_CHROME_HEIGHT
   return originWidth > 0 && mediaHeight > 0 ? originWidth / mediaHeight : null

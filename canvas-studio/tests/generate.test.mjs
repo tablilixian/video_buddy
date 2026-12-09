@@ -5,6 +5,7 @@
  * 直连 Host 侧编译产物 lib/generate.js；fetch 打桩避开真实 Drama Backend，
  * 产物下载/写盘走临时目录。运行：corepack yarn workspace canvas-studio test:smoke
  */
+import { PLACEMENT_GRID } from '../lib/canvas-placement.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -969,13 +970,13 @@ test('落点策略：新节点排在其血缘来源节点的右侧（y 对齐来
     const placed = registry.getWrites()[0].nodes[0]
     assert.ok(placed.x >= 40 + 260 + 60, `来源右侧落位（实际 x=${placed.x}）`)
     assert.equal(placed.y, 40, 'y 对齐来源节点')
-    // CV-028 → CV-284：写进节点框的是**画面 + 镜头条 chrome**（frameSizeOf）。
-    // 自然像素规则下画面 = 真实产物像素（本用例的替身产物随档位表走：图片默认
-    // 720P ⇒ 1376×768）本身，多出来的 48px 是头/脚。断言带上 chrome 而不是把
-    // 816 抄进来，是为了让「chrome 改了」这件事在测试里显形，而不是变成一个要
-    // 手动对数字的谜。
-    assert.equal(placed.width, 1376, '显示框 = 真实像素（100% 视图 1:1）')
-    assert.equal(placed.height, 768 + NODE_CHROME_HEIGHT, '显示框 = 画面 768 + 镜头条 chrome')
+    // CV-028 → CV-508：写进节点框的是**画面 + 镜头条 chrome**（frameSizeOf）。
+    // 档位固定规则下画面 = 该素材所在档的固定尺寸（本用例的替身产物随档位表走：
+    // 图片默认 720P ⇒ 1376×768，比例 ≈16:9 ⇒ 横档 768×432），多出来的 48px
+    // 是头/脚。断言带上 chrome 而不是把 480 抄进来，是为了让「chrome 改了」
+    // 这件事在测试里显形，而不是变成一个要手动对数字的谜。
+    assert.equal(placed.width, 768, '显示框 = 横档固定媒体区宽')
+    assert.equal(placed.height, 432 + NODE_CHROME_HEIGHT, '显示框 = 画面 432 + 镜头条 chrome')
     assert.equal(placed.mediaWidth, 1376, 'mediaWidth 保留真实分辨率（替身产物像素）')
     assert.equal(placed.mediaHeight, 768, 'mediaHeight 保留真实分辨率（替身产物像素）')
 
@@ -984,7 +985,7 @@ test('落点策略：新节点排在其血缘来源节点的右侧（y 对齐来
     stubFetch()
     await generateAsset(registryEmpty, 'image_generate', 'p1', { prompt: 'y' })
     const grid = registryEmpty.getWrites()[0].nodes[0]
-    assert.equal(grid.x, 40 + 300, '无来源回退网格（第二列）')
+    assert.equal(grid.x, PLACEMENT_GRID.origin + PLACEMENT_GRID.stepX, '无来源回退网格（第二列）')
     assert.equal(grid.y, 40)
   } finally {
     await rm(dir, { recursive: true, force: true })

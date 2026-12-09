@@ -6,7 +6,7 @@
  */
 import type { StudioCanvasNode, StudioCanvasView } from './contracts/canvas.js'
 import { VIEW_DEFAULTS, isShotCard, SEED_SHOT_TOOL, SEED_ANCHOR_TOOL } from './contracts/canvas.js'
-import { frameSizeOf } from './canvas-aspect.js'
+import { legacyNaturalFrameSizeOf } from './canvas-aspect.js'
 import { resolveSupersedeChainEnd } from './canvas-supersede-chain.js'
 
 /** Zoom clamp range (matches the surface wheel/zoom clamp). */
@@ -204,15 +204,18 @@ export const CHROME_GAP = 12
 export const NODE_ACTION_MARGIN = 8
 
 /**
- * chrome 比例补偿的分母 —— 演示稿节点基准宽度
- * （`canvas-imagenode-inputbox.html` 的 `.node{ width: min(620px, 74vw) }` 名义值）。
+ * chrome 比例补偿的分母 —— **横档媒体区宽度**（CV-508 起 768）。
  *
- * 演示稿把节点钉死在 620px 固定盒上，工具条/输入卡的字号与尺寸都是针对这个
- * 620 基准调的观感；CV-284 起节点是**自然像素**（1280/1920 随图变），同样的
- * 绝对 CSS px 相对节点就越看越小（1280 的图掉到 0.48 倍）。chrome 需要一个
- * 与节点宽度成正比的补偿系数把比值拉回演示基准 —— 见 `chromeScaleOf`。
+ * 补偿的由来：演示稿把节点钉死在 620px 固定盒上，工具条/输入卡的字号都是针对
+ * 那个基准调的观感；CV-284 起节点宽度随图变（自然像素 1280/1920），同样的绝对
+ * CSS px 相对节点就越看越小。chrome 需要一个与节点宽度成正比的补偿系数把比值
+ * 拉回基准 —— 见 `chromeScaleOf`。
+ *
+ * CV-508：节点宽度固定成三档（768 / 576 / 432）后，补偿系数也变成三个固定值。
+ * 分母取**横档**宽 768 ⇒ 横档恰好 1:1（头 26 / 脚 22 px，与演示稿观感一致），
+ * 方形 0.75×、竖档 0.75×（被下限夹住）。
  */
-export const CHROME_REF_WIDTH = 620
+export const CHROME_REF_WIDTH = 768
 /** 补偿系数下限：小节点（占位 308 / 极窄图）不缩到读不清字（14.5px×0.75 ≈ 10.9px）。 */
 const CHROME_SCALE_MIN = 0.75
 /**
@@ -384,8 +387,8 @@ const ARRANGE_SUPERSEDE_GAP = 6
  * 「预留了一格 480、画出来 960」这类错位。尺寸取 480×270（= 视频卡契约宽），
  * 与同行的台词卡同宽，行高不至于被这一格撑爆。
  */
-export const SEGMENT_CELL_WIDTH = 480
-export const SEGMENT_CELL_HEIGHT = 270
+export const SEGMENT_CELL_WIDTH = 768
+export const SEGMENT_CELL_HEIGHT = 432
 
 /** 泳道号：决定 X 分栏，从左到右。 */
 const LANE_SOURCE = 0 // ① 创意·源：创意 / 上传素材 / 全局锚（风格·场景锚）
@@ -1188,7 +1191,12 @@ export function healShotCardGeometry(nodes: readonly StudioCanvasNode[]): Studio
     if (!isShotCard(node)) return node
     const { mediaWidth, mediaHeight } = node
     if (mediaWidth === undefined || mediaHeight === undefined || mediaWidth <= 0 || mediaHeight <= 0) return node
-    const frame = frameSizeOf({ width: mediaWidth, height: mediaHeight })
+    // CV-508：判据必须按**旧（v6 自然像素）语义**算 —— 本函数认的是
+    // 「旧 bug 写坏的尺寸」。`frameSizeOf` 的语义已换成档位固定框，用它判
+    // 会同时漏修（认不出旧脏数据）与误伤（把恰好等于新档位框的分镜卡当成
+    // 脏数据清掉 mediaWidth）。冻结的旧语义见 canvas-aspect 的
+    // `legacyNaturalFrameSizeOf`。
+    const frame = legacyNaturalFrameSizeOf({ width: mediaWidth, height: mediaHeight })
     if (Math.abs(node.width - frame.width) > 1 || Math.abs(node.height - frame.height) > 1) return node
     const { mediaWidth: _mediaWidth, mediaHeight: _mediaHeight, ...rest } = node
     return { ...rest, width: SHOT_CARD_SIZE.width, height: SHOT_CARD_SIZE.height }

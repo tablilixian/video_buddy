@@ -480,9 +480,16 @@ test('C10 守卫：头/脚高度插值自 canvas-aspect，写死字面量即漂�
     'mediaBoxOf 必须把 chrome 从节点框减掉（自然尺寸校正判比例靠它）',
   )
   // 自然尺寸校正必须比**画面区**的比例：比整张卡的比例会让任何卡片都判成「偏了」。
+  // CV-508：判据本身收进 canvas-aspect 的纯函数 `mediaBoxOffTier`（它内部用
+  // mediaBoxOf 逆算画面区）—— 这条判据决定「用户手调过的框会不会被踩掉」，
+  // 不能只活在组件里，也必须可单测。
   assert.match(
-    codeOnly(FRAME_SRC), /const mediaBox = mediaBoxOf\(target\)/,
-    'StudioFrame 的自然尺寸校正必须用 mediaBoxOf 逆算出画面区',
+    aspect, /export function mediaBoxOffTier\(/,
+    'canvas-aspect 必须导出档位偏离判据 mediaBoxOffTier（纯函数，可单测）',
+  )
+  assert.match(
+    codeOnly(FRAME_SRC), /const ratioOff = mediaBoxOffTier\(target, tier\)/,
+    'StudioFrame 的自然尺寸校正必须走档位偏离判据 mediaBoxOffTier',
   )
 
   assert.match(

@@ -133,7 +133,7 @@ test('CV-111 character_sheet：输入 filename 后端失效（笼统 500）→ �
   }
 })
 
-test('CV-229 character_sheet：拼图尺寸落盘即正确（实测 IHDR → 自然像素 + 分辨率）', async () => {
+test('CV-229 character_sheet：拼图尺寸落盘即正确（实测 IHDR → 档位固定框 + 分辨率）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-sheet-'))
   try {
     // 造一段带 PNG magic + IHDR 的**结构合法**字节：后端四视图拼图实测 1808×1024。
@@ -150,9 +150,10 @@ test('CV-229 character_sheet：拼图尺寸落盘即正确（实测 IHDR → 自
     })
     const appended = registry.getWrites().find((w) => w[0] === 'appendCanvasNode')?.[1]
     assert.ok(appended !== undefined, '拼图节点必须落盘')
-    // 自然像素 + 镜头条 chrome；分辨率同时落盘（详情面板与角标不必再等媒体加载）。
-    assert.equal(appended.width, 1808, 'CV-284：定妆照卡 = 真实像素（100% 视图 1:1）')
-    assert.equal(appended.height, 1024 + 48, '1808×1024 → 画面 1024 + 48 chrome')
+    // 档位固定框 + 镜头条 chrome；分辨率同时落盘（详情面板与角标不必再等媒体加载）。
+    // 1808×1024（≈16:9）→ 横档 768×432 → 节点框 768×480。
+    assert.equal(appended.width, 768, 'CV-508：定妆照卡 = 横档固定媒体区宽')
+    assert.equal(appended.height, 432 + 48, '横档画面 432 + 48 chrome')
     assert.equal(appended.mediaWidth, 1808)
     assert.equal(appended.mediaHeight, 1024)
   } finally {

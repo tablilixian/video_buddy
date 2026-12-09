@@ -19,9 +19,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  aspectTierOf,
   previewSizeOf,
   frameSizeOf,
   mediaBoxOf,
+  tierRatioOf,
   DEFAULT_NODE_SIZE,
   DEFAULT_MEDIA_BOX,
   NODE_CHROME_HEIGHT,
@@ -55,13 +57,16 @@ test('chrome 高度 = 头 + 脚，且是一个显式常量（不是两处各写�
   assert.equal(NODE_CHROME_HEIGHT, 48, '头 26 + 脚 22 —— 改这两个数必须同步 styles.ts 的插值与预览骨架')
 })
 
-test('frameSizeOf = 画面尺寸 + chrome；宽度不动（CV-284 自然像素）', () => {
+test('frameSizeOf = 画面尺寸 + chrome；宽度不动（CV-508 档位固定）', () => {
   const box = frameSizeOf({ width: 1920, height: 1080 })
   const media = previewSizeOf({ width: 1920, height: 1080 })
   assert.equal(box.width, media.width, '画面宽就是节点框宽（chrome 不占横向）')
   assert.equal(box.height, media.height + NODE_CHROME_HEIGHT, '节点框高 = 画面高 + chrome')
-  assert.equal(box.width, 1920, '100% 视图 1:1 —— 画面宽 = 真实像素宽')
-  assert.equal(box.height, 1080 + NODE_CHROME_HEIGHT)
+  // CV-508：不再按真实像素摆 —— 1080p 落横档固定框 768×432。
+  assert.equal(box.width, 768, '横档固定媒体区宽')
+  assert.equal(box.height, 432 + NODE_CHROME_HEIGHT)
+  // 同档不同分辨率 ⇒ 同一个框（归一的实质：不同分辨率不再摆成大小不一）。
+  assert.deepEqual(frameSizeOf({ width: 1280, height: 720 }), box, '720p 与 1080p 同为横档 ⇒ 同框')
 })
 
 test('mediaBoxOf 是 frameSizeOf 的逆运算（自然尺寸校正靠它判比例）', () => {
@@ -70,10 +75,10 @@ test('mediaBoxOf 是 frameSizeOf 的逆运算（自然尺寸校正靠它判比�
     const back = mediaBoxOf(box)
     assert.equal(back.width, box.width)
     assert.equal(back.height, box.height - NODE_CHROME_HEIGHT)
-    // 逆算出的画面比例必须回到原比例（自然像素规则下应是精确相等）
-    const original = media.width / media.height
+    // CV-508：逆算出的画面比例 = **档位比例**（素材真实比只用来判档位）。
+    const tier = aspectTierOf(media)
     const derived = back.width / back.height
-    assert.equal(derived, original, `${media.width}×${media.height} 逆算比例必须精确回原值`)
+    assert.equal(derived, tierRatioOf(tier), `${media.width}×${media.height} 逆算比例必须精确等于档位比例`)
   }
 })
 
@@ -82,12 +87,12 @@ test('mediaBoxOf 对矮节点不产生 0 或负数（除零会让比例变 Infin
   assert.ok(mediaBoxOf({ width: 260, height: 10 }).height >= 1)
 })
 
-test('DEFAULT_NODE_SIZE 描述的是节点框：画面仍是 260×180', () => {
-  assert.deepEqual(DEFAULT_MEDIA_BOX, { width: 260, height: 180 })
-  assert.equal(DEFAULT_NODE_SIZE.width, 260)
-  assert.equal(DEFAULT_NODE_SIZE.height, 180 + NODE_CHROME_HEIGHT)
-  // CV-284：自然像素规则下恒等式成立 —— 占位 = 占位媒体意图 + chrome，
-  // 直接由 frameSizeOf(DEFAULT_MEDIA_BOX) 表达（旧 480 规则下两者会差一倍）。
+test('DEFAULT_NODE_SIZE 描述的是节点框：画面是横档 768×432', () => {
+  assert.deepEqual(DEFAULT_MEDIA_BOX, { width: 768, height: 432 })
+  assert.equal(DEFAULT_NODE_SIZE.width, 768)
+  assert.equal(DEFAULT_NODE_SIZE.height, 432 + NODE_CHROME_HEIGHT)
+  // CV-508：恒等式成立 —— 占位 = 占位媒体意图 + chrome，直接由
+  // frameSizeOf(DEFAULT_MEDIA_BOX) 表达。
   assert.deepEqual(DEFAULT_NODE_SIZE, frameSizeOf(DEFAULT_MEDIA_BOX), '占位尺寸 = frameSizeOf(占位媒体区)')
 })
 

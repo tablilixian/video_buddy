@@ -102,21 +102,23 @@ test('CV-283 同框共存：卡打开时工具条不退场（拍板③），图�
 })
 
 test('CV-285 比例补偿：chromeScaleOf 基准/上下限与 visualScale 合成（lib 实测）', async () => {
-  // 基准：演示 .node 620 / .panel 760 —— 写死或改数都会破坏「与效果图 1:1 比值」。
-  assert.equal(CHROME_REF_WIDTH, 620, '补偿分母必须 = 演示节点基准 620')
+  // 基准（CV-508）：节点宽度固定成三档后，补偿分母取**横档媒体区宽 768**
+  // —— 横档 k = 1（头 26 / 脚 22 px，与演示稿观感一致），方形/竖档按比例缩。
+  // 演示 .panel 760 仍是卡基准宽。
+  assert.equal(CHROME_REF_WIDTH, 768, '补偿分母必须 = 横档媒体区宽 768')
   assert.equal(CHROME_CARD_WIDTH, 760, '卡基准宽必须 = 演示 .panel 760')
   assert.equal(CHROME_GAP, 12)
-  // k 数学：620→1（精确区），常见生成宽度线性，带外夹取，非法回退 1。
-  assert.equal(chromeScaleOf(620), 1, '基准宽 k 必须 = 1')
-  assert.ok(Math.abs(chromeScaleOf(1280) - 1280 / 620) < 1e-9, '1280 宽必须精确补偿（1280/620）')
-  assert.ok(Math.abs(chromeScaleOf(1920) - 1920 / 620) < 1e-9, '1920 宽必须在线性带内（620×4=2480 覆盖）')
+  // k 数学：768→1（精确区），常见生成宽度线性，带外夹取，非法回退 1。
+  assert.equal(chromeScaleOf(768), 1, '基准宽 k 必须 = 1')
+  assert.ok(Math.abs(chromeScaleOf(1280) - 1280 / 768) < 1e-9, '1280 宽必须精确补偿（1280/768）')
+  assert.ok(Math.abs(chromeScaleOf(1920) - 1920 / 768) < 1e-9, '1920 宽必须在线性带内（768×4=3072 覆盖）')
   assert.equal(chromeScaleOf(308), 0.75, '小节点必须夹到下限 0.75（字号可读）')
   assert.equal(chromeScaleOf(4096), 4, '超大节点必须夹到上限 4')
   assert.equal(chromeScaleOf(0), 1, '非法宽回退 1（等价旧口径）')
   assert.equal(chromeScaleOf(-5), 1, '负宽回退 1')
   assert.equal(chromeScaleOf(Number.NaN), 1, 'NaN 回退 1')
   // visualScale = z × k（宽视口下不触发上限）；y = nodeTop − 12×比例 − barH。
-  const k = 1280 / 620
+  const k = 1280 / 768
   const anchor = nodeActionAnchor(
     { x: 10, y: 20, width: 1280, height: 784 },
     { x: 0, y: 0, scale: 1 },
@@ -126,14 +128,16 @@ test('CV-285 比例补偿：chromeScaleOf 基准/上下限与 visualScale 合成
   assert.ok(Math.abs(anchor.visualScale - k) < 1e-9, 'visualScale 必须 = z×k')
   assert.ok(Math.abs(anchor.y - (20 - CHROME_GAP * k - 40)) < 1e-9, 'y 必须 = nodeTop − 12×比例 − barH')
   // 视口封顶：条将比视口宽时压到 (vw − 2×边距)/barW —— 整条留屏内优先于比值。
+  // CV-508：基准宽 620 → 768 后 k 变小（1280 宽 ⇒ 1.667），封顶要更窄的视口
+  // 才咬得住（cap = (vw−16)/300 < k ⇒ vw < 516）。用 400 宽这一档。
   const narrow = nodeActionAnchor(
     { x: 10, y: 20, width: 1280, height: 784 },
     { x: 0, y: 0, scale: 1 },
-    { width: 600, height: 2000 },
+    { width: 400, height: 2000 },
     { width: 300, height: 40 },
   )
   assert.ok(narrow.visualScale < k, '窄视口必须触发封顶')
-  assert.ok(Math.abs(narrow.visualScale - (600 - 16) / 300) < 1e-9, '封顶值 = (vw−2×8)/barW')
+  assert.ok(Math.abs(narrow.visualScale - (400 - 16) / 300) < 1e-9, '封顶值 = (vw−2×8)/barW')
 })
 
 test('CV-285 卡布局宽反推：视觉宽 ≤ 92% 可视区，字号不缩只收行宽', async () => {

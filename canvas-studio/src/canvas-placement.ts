@@ -16,8 +16,14 @@
 import { isShotCard } from './contracts/canvas.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 
-/** 网格落点：与「手动新建」的历史观感保持一致（4 列，300 × 240 步距）。 */
-export const PLACEMENT_GRID = { origin: 40, stepX: 300, stepY: 240, columns: 4 } as const
+/**
+ * 网格落点。
+ *
+ * CV-508：步距随**档位固定节点框**重算 —— 横档节点框 768×480，加 `PLACEMENT_GAP`(60)
+ * 得步距 828 × 540。列数 4 → 3：4 列 × 828 = 3312 px 一行，笔记本屏根本放不下，
+ * 落点会一路往右跑。方形（624 高）与竖档（816 高）由 `clashes` 避让顶行。
+ */
+export const PLACEMENT_GRID = { origin: 40, stepX: 828, stepY: 540, columns: 3 } as const
 
 /** 血缘落位：新节点与来源节点右缘的间距。 */
 export const PLACEMENT_GAP = 60

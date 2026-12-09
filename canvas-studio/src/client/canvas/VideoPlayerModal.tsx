@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createMediaClock, formatMediaTime, quantizeTime } from '../../canvas-time.js'
 
 /**
  * CV-044：视频固定尺寸播放浮层（双击视频节点打开）。
@@ -17,18 +18,6 @@ export interface VideoPlayerModalProps {
   onClose(): void
 }
 
-/** 秒 → mm:ss（超一小时罕见，兜底 h:mm:ss）。 */
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-  const total = Math.floor(seconds)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
-  const ss = String(s).padStart(2, '0')
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
-}
-
 export function VideoPlayerModal(props: VideoPlayerModalProps) {
   const { title, url, onClose } = props
   const [paused, setPaused] = useState(false)
@@ -42,6 +31,28 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
   const progressRef = useRef<HTMLDivElement | null>(null)
   // 拖动进度期间不让 timeupdate 覆盖手势位置（seek 语义）。
   const seekingRef = useRef(false)
+  // CV-508：播放位置时钟（rAF 轮询）。timeupdate 只有 ~4Hz，读数会一跳一大步；
+  // 时间格式化与量化统一走 src/canvas-time.ts（唯一实现）。
+  const clockRef = useRef<ReturnType<typeof createMediaClock> | null>(null)
+
+  // CV-508：时钟随组件生死（读数来源是媒体元素，元素没了就没必要轮询）。
+  useEffect(() => {
+    const clock = createMediaClock({
+      readTime: () => {
+        const el = videoRef.current
+        return el === null ? 0 : el.currentTime
+      },
+      onTick: (time) => {
+        // 拖动中让位给手势位置（与 timeupdate 同一套语义）。
+        if (!seekingRef.current) setCurrent(time)
+      },
+    })
+    clockRef.current = clock
+    return () => {
+      clock.stop()
+      clockRef.current = null
+    }
+  }, [])
 
   // Escape 关闭（capture + stopPropagation：先于画布的 Escape 清选中执行）。
   useEffect(() => {
@@ -62,9 +73,12 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
     if (el.paused) {
       void el.play()
       setPaused(false)
+      clockRef.current?.start()
     } else {
       el.pause()
       setPaused(true)
+      clockRef.current?.stop()
+      setCurrent(quantizeTime(el.currentTime))
     }
   }
 
@@ -76,8 +90,10 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
     const rect = bar.getBoundingClientRect()
     if (rect.width <= 0) return
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-    el.currentTime = ratio * duration
-    setCurrent(el.currentTime)
+    // CV-508：落点量化到 0.01 秒（读数粒度 = 落点粒度，用户拖到哪就是哪）。
+    const target = quantizeTime(ratio * duration)
+    el.currentTime = target
+    setCurrent(target)
   }
 
   const handleVolumeChange = (next: number): void => {
@@ -118,7 +134,7 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
             <p className="csModalHeaderMeta">
               <span>{videoDims !== null ? `${videoDims.width} × ${videoDims.height}` : '— × —'}</span>
               <span className="csModalHeaderMetaSep">·</span>
-              <span>{duration > 0 ? `时长 ${formatTime(duration)}` : '加载中…'}</span>
+              <span>{duration > 0 ? `时长 ${formatMediaTime(duration)}` : '加载中…'}</span>
             </p>
           </div>
           <button type="button" className="csModalClose" aria-label="关闭" onClick={onClose}>×</button>
@@ -131,8 +147,13 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
             className="csVideoModalVideo"
             src={url}
             autoPlay
-            onPlay={() => { setPaused(false) }}
-            onPause={() => { setPaused(true) }}
+            onPlay={() => { setPaused(false); clockRef.current?.start() }}
+            onPause={() => { setPaused(true); clockRef.current?.stop(); setCurrent(quantizeTime(videoRef.current?.currentTime ?? 0)) }}
+            onSeeked={() => {
+              // seek 后浏览器可能吸附到关键帧，实际落点 ≠ 请求值 ⇒ 回读真实值。
+              const el = videoRef.current
+              if (el !== null) setCurrent(quantizeTime(el.currentTime))
+            }}
             onLoadedMetadata={() => {
               const el = videoRef.current
               if (el !== null) {
@@ -144,8 +165,9 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
               }
             }}
             onTimeUpdate={() => {
+              // 兜底：rAF 被节流（后台标签页）或不可用时，timeupdate 仍保证读数在走。
               const el = videoRef.current
-              if (el !== null && !seekingRef.current) setCurrent(el.currentTime)
+              if (el !== null && !seekingRef.current) setCurrent(quantizeTime(el.currentTime))
             }}
           />
           {paused && <span className="csVideoPlayIcon" aria-hidden="true">▶</span>}
@@ -172,15 +194,15 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
                   </svg>
                 )}
           </button>
-          <span className="csVideoTime">{formatTime(current)}</span>
+          <span className="csVideoTime">{formatMediaTime(current)}</span>
           <div
             ref={progressRef}
             className="csVideoProgress"
             role="slider"
             aria-label="播放进度"
             aria-valuemin={0}
-            aria-valuemax={Math.round(duration)}
-            aria-valuenow={Math.round(current)}
+            aria-valuemax={Number(duration.toFixed(2))}
+            aria-valuenow={Number(current.toFixed(2))}
             onPointerDown={event => {
               seekingRef.current = true
               event.currentTarget.setPointerCapture(event.pointerId)
@@ -196,7 +218,7 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
           >
             <div className="csVideoProgressFill" style={{ width: `${progressRatio * 100}%` }} />
           </div>
-          <span className="csVideoTime">{formatTime(duration)}</span>
+          <span className="csVideoTime">{formatMediaTime(duration)}</span>
           <button
             type="button"
             className="csVideoControlButton"

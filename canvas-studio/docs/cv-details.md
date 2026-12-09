@@ -3175,3 +3175,17 @@
 - **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` **4868·4868** 全绿；真机数据 sanity check：真实故事板绑定 + 真实 ASR 转写复跑两起事故 → 均 FAIL 且报出时间区间。
 - **涉及文件**：`src/shot-audit.ts`（新）/ `src/contracts/canvas.ts`（`shotAudit` 字段 + `ShotAuditRecord`）/ `src/generate.ts` / `src/host-tools.ts`（resultSchema.audit + 回执「机械审计」行 + qc_shot opt-in）/ `skills/canvas-studio-creation/SKILL.md` / `tests/shot-audit.test.mjs`（新）
 - **待真机验收**：生成一段含台词视频 → 回执带「机械审计」行与验收要素；台词重复的产物 → 节点标 FAIL 且**无自动重出**；agent 不再出现生成后 read_image 逐帧自检；用户未要求时 qc_shot 零调用；生成积分对账无新增消耗。
+
+#### CV-508 · 画布节点三档比例归一 + 预览进度 0.01 秒（2026-12-09）
+
+- **状态**：已修复·待桌面验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **方案（唯一事实来源）**：[plans/2026-12-09-画布节点比例归一与预览精度-开发方案.md](./plans/2026-12-09-画布节点比例归一与预览精度-开发方案.md)（v1.2，Q1–Q8 已拍板）
+- **问题**：① 画布上不同分辨率的素材摆一起高低错落（CV-284 的自然像素规则所致），用户要求按 **9:16 / 16:9 / 1:1 三档**展示、比例不对处**黑填充**、节点给**固定大小**；② 视频/音频预览浮层的进度条只到整秒（`m:ss`），且采样靠 `onTimeUpdate`（≈4Hz），用户要求精确到 **0.01 秒**。
+- **拍板（2026-12-09）**：Q1 阈值取几何中点 **0.75 / 4/3**（4:3 归宽档、3:4 归方形）；Q2 固定尺寸 **768×432 / 576×576 / 432×768**（等面积 331 776，100% 视图下 1080p 缩略 0.4×）；Q3 **推翻 CV-284 自然像素**，改按档位固定尺寸（真实分辨率角标与详情保留）；Q4「不用管历史数据」⇒ **取消整套 v7 存量迁移**；Q5 黑底落 `.csNodeMediaBox` 并复用 `--cs-gate`（零新增令牌）；Q6 全统一 `m:ss.cc`；Q7 rAF 轮询 + `timeupdate` 兜底；Q8 卡内音频也量化。
+- **需求① 改动**：`src/canvas-aspect.ts` 新增**档位表**（`aspectTierOf` / `ASPECT_TIER_MEDIA_BOX` / `tierFrameSizeOf` / `tierRatioOf`）与**自愈判据** `mediaBoxOffTier`；`previewSizeOf` / `frameSizeOf` 语义从「自然像素」换轨为「档位固定」——**8 条落盘链路一行未改即全链归一**（唯一事实来源的价值）；旧语义冻结为 `legacyNaturalFrameSizeOf`（供 `healShotCardGeometry` 与旧迁移判据）；渲染层 `.csNodeMedia` 由 `cover` 改 `contain`、黑底落 `.csNodeMediaBox`（比例不对处露黑场，画面不再被裁）；`lockedResizeAspect` 锁**档位比例**（不再锁真实像素比）；客户端自愈目标改为档位固定框（**只纠正比例、不纠正尺寸** ⇒ 用户手调过的框不被踩掉）；`PLACEMENT_GRID` 步距 300/240 → **828/540/3 列**、`SEGMENT_CELL_*` → 768×432、`CHROME_REF_WIDTH` 620 → 768、瀑布流 `cellHeightOf` 改按档位比例派生。
+- **需求② 改动**：新建 `src/canvas-time.ts`（`quantizeTime` / `formatMediaTime` / `createMediaClock`）——**收口三份重复 `formatTime`**（视频浮层 / 音频浮层 / 详情抽屉；第三份是日期格式化，**改名不改语义**）；浮层播放期间用 **rAF 轮询 `currentTime`**（`onTimeUpdate` 只有 ≈4Hz，只改格式化是**假精度**），量化值变化才回调（不每帧 re-render）；seek 落点量化到 0.01 秒并在 `onSeeked` 回读真实值（浏览器可能吸附到关键帧）。
+- **测试**：`tests/canvas-aspect-tier.test.mjs` 13 条（档位边界表 / 三档等面积与 16 倍数 / 自愈判据容差 / `legacyNaturalFrameSizeOf` 与 v6 **逐字节一致**）；`tests/canvas-time.test.mjs` 11 条（量化进位 / `m:ss.cc` 进位到分钟 / 逐毫秒扫描不跳格 / 时钟只在变化时回调 / stop 后不空转）；同步既有 8 个测试文件（`canvas-aspect` / `node-presentation` / `canvas-natural-size-cv284` / `canvas-placement` / `canvas-waterfall` / `visual-tokens` / `generate` / `video-frames` / `character-sheet` / `canvas-chrome-align-req029`）。
+- **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` 四步全绿。
+- **涉及文件**：`src/canvas-aspect.ts` / `src/canvas-time.ts`（新）/ `src/canvas-placement.ts` / `src/canvas-view.ts` / `src/canvas-waterfall.ts` / `src/projects.ts` / `src/client/styles.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasSurface.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/VideoPlayerModal.tsx` / `src/client/canvas/AudioPlayerModal.tsx` / `src/client/canvas/NodeDetailDrawer.tsx` / `tsconfig.client.json` / `tests/canvas-aspect-tier.test.mjs`（新）/ `tests/canvas-time.test.mjs`（新）
+- **待桌面验收**：① 新生成图片/视频节点落三档固定框（768×432 / 576×576 / 432×768），16:10 或 4:3 素材**四周露黑、画面不被裁**；② 旧画布打开**不会**有一批节点被改尺寸（用户拍板不管历史；旧节点仅在比例偏离档位时被客户端自愈顺带归一）；③ 预览浮层进度读数形如 `1:23.45`、播放中连续变化（每步 ≤0.01 秒），拖动落点与读数一致；④ 100% 视图下 1920×1080 素材缩略 ≈0.4×，主体轮廓与画面内大字标题肉眼可辨。

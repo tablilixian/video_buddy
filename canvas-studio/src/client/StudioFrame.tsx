@@ -73,7 +73,7 @@ import { setErrorVisibility } from '../error-system.js'
 import { clipboardResultMessage, copyNodeToClipboard, copyTextToClipboard } from '../clipboard-copy.js'
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { toggleRetire, isShotClip } from '../shot-versions.js'
-import { frameSizeOf, mediaBoxOf } from '../canvas-aspect.js'
+import { aspectTierOf, frameSizeOf, mediaBoxOffTier, tierFrameSizeOf } from '../canvas-aspect.js'
 import { formatRefToken, uniqueTitle } from '../reference-token.js'
 import { buildAssetHandles, buildLibraryAssetHandles } from '../reference-handle.js'
 import { AssetChipPreview } from './AssetChipPreview.js'
@@ -2212,25 +2212,30 @@ export function StudioFrame(props: StudioFrameProps) {
       updates.mediaHeight = naturalHeight
     }
     if (!target.locked) {
-      const mediaAspect = naturalWidth / naturalHeight
+      // CV-508：自愈目标 = **档位固定框**（素材按最近档归一到 16:9 / 1:1 / 9:16）。
+      const tier = aspectTierOf({ width: naturalWidth, height: naturalHeight })
       // C10：比的必须是**画面区域**的比例，不是整张卡的比例。卡片比画面高
       // NODE_CHROME_HEIGHT（头 + 脚），拿卡片比例去比画面比例，任何卡片都会
       // 被判成「偏了」，于是每加载一次媒体就重设一次尺寸；而且重设的值也是错的
       // （frameSizeOf 会把 chrome 再算一遍）。逆运算 mediaBoxOf 就在同一模块里，
       // 和 frameSizeOf 共用同一个常量，不会各写各的。
-      const mediaBox = mediaBoxOf(target)
-      const boxAspect = mediaBox.width / mediaBox.height
-      // CV-284 懒迁移：**从未量过分辨率**的节点（mediaWidth/Height 缺失 ——
-      // 旧规则落盘的框、或 bulk 迁移跳过的无尺寸节点）在首次加载时按自然
-      // 像素重设并回填；已测量的节点只走比例偏差 >5% 那条（用户手动调过的
-      // 尺寸比例是对的，不触发 ⇒ 不会被自愈踩掉；老 480 规则的正确比例框由
-      // 文档版本迁移 migrateNaturalMediaSize 批量收口）。
+      // **从未量过分辨率**的节点（mediaWidth/Height 缺失 —— 旧规则落盘的框、
+      // 或探测失败落下的占位）在首次加载时按档位重设并回填。
+      //
+      // 已测量的节点只走「比例偏差 >5%」那条，而比的是**档位比例**而不是素材
+      // 真实比例：归一之后框应当等于那一档的比例（画面用 contain 居中、黑边
+      // 填充）。若框还是素材真实比（例如 16:10 的框），它与档位脱节 ⇒ 重设。
+      // 用户手调过的框若比例本就与档位一致（绝大多数情况），不触发 ⇒ 不会被
+      // 自愈踩掉。
+      //
+      // 判据本身在 canvas-aspect 的 `mediaBoxOffTier`（纯函数、可单测）——
+      // 这条判据决定「用户手调过的框会不会被自动规则踩掉」，不能只活在组件里。
       const neverMeasured = target.mediaWidth === undefined || target.mediaHeight === undefined
-      const ratioOff = Math.abs(boxAspect - mediaAspect) / mediaAspect > 0.05
+      const ratioOff = mediaBoxOffTier(target, tier)
       if (neverMeasured || ratioOff) {
         // 重算**节点框**（画面 + chrome）。与写盘路径同一函数，避免与
-        // canvas-aspect 的自然像素 / 短边地板规则漂移。
-        const display = frameSizeOf({ width: naturalWidth, height: naturalHeight })
+        // canvas-aspect 的档位固定规则漂移。
+        const display = tierFrameSizeOf(tier)
         if (display.width !== target.width || display.height !== target.height) {
           updates.width = display.width
           updates.height = display.height

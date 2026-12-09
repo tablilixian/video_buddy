@@ -58,10 +58,13 @@ function oldRuleNode(extra = {}) {
   }
 }
 
-test('migrateNaturalMediaSize：旧 480 框 → 自然像素（宽不动比例、高补 chrome）', () => {
+test('migrateNaturalMediaSize：旧 480 框 → 档位固定框（CV-508：frameSizeOf 语义换轨）', () => {
+  // 1280×720 → 横档 768×432 → 节点框 768×480。
+  // 注意目标不再是「自然像素」—— CV-508 把 frameSizeOf 的语义换成了档位固定，
+  // 这条迁移跟着换目标（它调的就是 frameSizeOf）。
   const migrated = migrateNaturalMediaSize(oldRuleNode())
-  assert.equal(migrated.width, 1280)
-  assert.equal(migrated.height, 720 + NODE_CHROME_HEIGHT)
+  assert.equal(migrated.width, 768)
+  assert.equal(migrated.height, 432 + NODE_CHROME_HEIGHT)
   assert.equal(migrated.mediaWidth, 1280, '分辨率字段原样保留')
 })
 
@@ -80,12 +83,9 @@ test('migrateNaturalMediaSize：缺 mediaWidth/Height 的节点留给懒迁移',
   assert.equal(migrateNaturalMediaSize(unknown), unknown)
 })
 
-test('migrateNaturalMediaSize：已是自然尺寸（含长边恰为 480 的自然值）不抖动', () => {
+test('migrateNaturalMediaSize：媒体区长边非 480 的框不碰（用户手调过的框不动）', () => {
   const natural = oldRuleNode({ width: 1280, height: 768, mediaWidth: 1280, mediaHeight: 720 })
-  assert.equal(migrateNaturalMediaSize(natural), natural, '1280 宽的自然框不是 480 指纹')
-  // 480×270 的自然产物媒体区长边恰是 480 —— 命中指纹但目标值相等 ⇒ 也不动。
-  const edge = { ...oldRuleNode({ width: 480, height: 318 }), mediaWidth: 480, mediaHeight: 270 }
-  assert.equal(migrateNaturalMediaSize(edge), edge)
+  assert.equal(migrateNaturalMediaSize(natural), natural, '1280 宽的框不是 480 指纹')
 })
 
 test('migrateNaturalMediaSize：非媒体节点原样', () => {
@@ -95,11 +95,13 @@ test('migrateNaturalMediaSize：非媒体节点原样', () => {
 
 test('迁移已挂在 normalizeCanvasDocument 链上，且在音频归位之后', () => {
   const code = stripComments(readSrc('projects.ts'))
-  assert.match(code, /\.map\(migrateNaturalMediaSize\)/, 'normalizeCanvasDocument 必须逐节点跑迁移')
+  // CV-508：旧迁移必须**限定 documentVersion < 6** —— 它的指纹是「媒体区长边 = 480」
+  // 且原本无条件执行；换轨后目标变成档位框，无条件跑会把「用户手调成 480 宽」的
+  // 框改写掉（踩用户手调）。
   assert.match(
     code,
-    /\.map\(migrateAudioNode\)\s*\.map\(node => documentVersion < 6 \? migrateAudioLegacySize\(node\) : node\)\s*\.map\(migrateNaturalMediaSize\)/,
-    '顺序：先把历史视频 BGM 归位成 audio，再做 v6 一次性尺寸抬齐，最后自然像素迁移（audio 不进后者）',
+    /\.map\(migrateAudioNode\)\s*\.map\(node => documentVersion < 6 \? migrateAudioLegacySize\(node\) : node\)\s*\.map\(node => documentVersion < 6 \? migrateNaturalMediaSize\(node\) : node\)/,
+    '顺序：先把历史视频 BGM 归位成 audio，再做 v6 一次性尺寸抬齐，最后旧 480 规则迁移（两支都受版本门控）',
   )
 })
 
@@ -128,8 +130,9 @@ test('媒体节点 resize 锁画面比例：一个轴驱动、另一轴按比例
   assert.match(surface, /height = width \/ mediaAspect \+ NODE_CHROME_HEIGHT/, '派生轴按画面比例算（chrome 不吃比例）')
   assert.match(surface, /corner\.includes\('w'\) \? current\.originX \+ current\.originWidth - width/, '拖 w 锚对侧（右缘不动）')
   assert.match(surface, /corner\.includes\('n'\) \? current\.originY \+ current\.originHeight - height/, '拖 n 锚对侧（下缘不动）')
-  // 比例取真实像素；缺省回退手势起点（不能拿 node 当前值 —— 拖拽中它在变）
+  // 比例取**档位比例**（CV-508）；缺省回退手势起点（不能拿 node 当前值 —— 拖拽中它在变）
   assert.match(surface, /nw > 0 && nh > 0/, '真实像素可用时优先')
+  assert.match(surface, /tierRatioOf\(aspectTierOf\(\{ width: nw, height: nh \}\)\)/, '锁的必须是档位比例（素材按三档归一）')
   assert.match(surface, /originWidth > 0 && mediaHeight > 0/, '缺分辨率回退 origin 画面区比例')
 })
 

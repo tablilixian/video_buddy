@@ -1,25 +1,45 @@
 /**
- * 媒体节点画布显示尺寸统一规则（**自然像素**：100% 视图时 1 CSS px = 1 像素）。
+ * 媒体节点画布显示尺寸统一规则（**档位固定**：CV-508 起）。
  *
  * 真实分辨率 → 画布框换算的唯一事实来源。此前三处各自实现、规则漂移：
  * - generate.ts 的 previewSizeOf（1:1 → 420×420 特判）
  * - StudioFrame.tsx 的 longSide480（min60 短边地板）
  * - StudioFrame.tsx onMediaNatural 校正（长边 480）
  *
- * CV-284 起规则改为**自然像素**：画布上的 image/video 节点在 100% 视图下按
- * 真实像素尺寸显示（1920×1080 的图 = 1920×1080 CSS px 的媒体区），不再压到
- * 固定长边 480。仅保留两条护栏：
- * - MIN_SHORT_SIDE 短边地板（极端宽/窄比例防贴地，**等比**放大不改比例）
- * - 非法输入（0 / 负数 / 非有限数）回退 DEFAULT_MEDIA_BOX 占位
- * 超大节点由 FIT_MIN_SCALE（0.1）与 fit 视图收纳（见 canvas-view.ts）。
+ * ## CV-508：规则从「自然像素」换成「三档比例 + 固定尺寸」
+ *
+ * CV-284 起规则是**自然像素**：画布上的 image/video 节点在 100% 视图下按
+ * 真实像素尺寸显示（1920×1080 的图 = 1920×1080 CSS px 的媒体区）。用户反馈
+ * 这会让「不同分辨率的素材摆到同一个画布上很混乱」，因此改成：
+ *
+ * - 素材按真实宽高比判入**三档之一**：16:9 / 1:1 / 9:16（`aspectTierOf`）；
+ * - 每档一个**固定媒体区尺寸**（`ASPECT_TIER_MEDIA_BOX`），三档**等面积**，
+ *   视觉重量一致；
+ * - 画面**完整显示**（CSS `object-fit: contain`），比例不对的区域由媒体框的
+ *   黑底填上（letterbox / pillarbox）——「向最近档靠近」的视觉表现。
+ *
+ * 本模块只管**几何**（比例与尺寸）；黑边是渲染层的事（client/styles.ts）。
  *
  * C10 起本模块管**两级**尺寸，别混用：
  * - `previewSizeOf` = **画面**尺寸（媒体区）
  * - `frameSizeOf`  = **节点框**尺寸（画面 + 镜头条 chrome），写进 `node.width/height`
  * 逆运算 `mediaBoxOf` 供自然尺寸校正判比例用。
+ *
+ * ## `previewSizeOf` 的入参现在只用来「判档位」
+ *
+ * 它的签名没变（8 条落盘链路一行不改），但**语义变了**：入参的宽高不再表示
+ * 「显示成多大」，只表示「这是几比几的素材」。名字读起来仍像「按 media 算尺寸」，
+ * 所以注释与测试必须把这个新语义钉死（漂移是静默失败：画面变小、比例错，
+ * 界面上只是一句「看着有点小」）。
+ *
+ * ## 旧语义被冻结在 `legacyNaturalFrameSizeOf`
+ *
+ * 有两处判据是按 v6 的自然像素写的（`healShotCardGeometry` 的旧脏数据识别、
+ * 旧迁移的指纹）。它们必须继续按**旧**语义判定，否则会漏修 + 误伤。旧算法
+ * 因此冻结成独立导出，注释写死「只供历史判据，勿用于新写入」。
  */
 
-/** 极端宽/窄比例下的最小短边（像素）。 */
+/** 极端宽/窄比例下的最小短边（像素）。CV-508 起只用于 resize 下限与旧语义冻结。 */
 export const MIN_SHORT_SIDE = 60
 
 /**
@@ -55,39 +75,106 @@ export const CHROME_CARD_WIDTH = 760
 export const CHROME_CARD_WIDTH_AUDIO = 792
 
 /**
- * 媒体区默认尺寸（真实分辨率尚未就绪时的占位**意图**）。
+ * CV-508：媒体比例档位 —— 画布上的图片/视频**只按这三档**展示。
  *
- * 注意这描述的是**媒体区**，不是节点框 —— 节点框 = 媒体区 + chrome，
- * 由 `frameSizeOf` 换算。改前这个 260×180 是节点框尺寸，加上 48px chrome 后
- * 媒体区只剩 132 高（2:1 的扁条），占位卡片的比例会失真。
+ * 其它比例（4:3、3:2、21:9…）向最近的一档靠近；画面完整显示，空余处是黑场。
  */
-export const DEFAULT_MEDIA_BOX = { width: 260, height: 180 } as const
+export type MediaAspectTier = 'landscape' | 'square' | 'portrait'
+
+/** 档位 → 宽高比（16:9 / 1:1 / 9:16）。 */
+export const ASPECT_TIER_RATIO: Readonly<Record<MediaAspectTier, number>> = {
+  landscape: 16 / 9,
+  square: 1,
+  portrait: 9 / 16,
+}
+
+/**
+ * 档位判定阈值 —— 相邻两档的**几何中点**。
+ *
+ * 宽高比是尺度不变量（1280×720 与 1920×1080 同比例），线性中点会让宽档
+ * 系统性吃掉窄档（1.778−1.0 = 0.778 vs 1.0−0.5625 = 0.4375）；几何中点
+ * 天然对称：
+ * - 0.75 = 1 ÷ (4/3)  —— 1:1 与 9:16 的中点
+ * - 4/3  = (16/9) ÷ 1 —— 1:1 与 16:9 的中点
+ *
+ * 边界归属（2026-12-09 拍板）：**4:3 归宽档（16:9）**，3:4 归方形。
+ * 4:3 进 16:9 是上下留黑（letterbox，符合胶片观感），进 1:1 是左右留黑。
+ */
+export const ASPECT_TIER_BOUNDARY_LOW = 0.75
+export const ASPECT_TIER_BOUNDARY_HIGH = 4 / 3
+
+/**
+ * 档位 → 固定媒体区尺寸（不含 chrome）。
+ *
+ * 三档**等面积**（331 776 px²）⇒ 视觉重量一致，摆在一起不头重脚轻；
+ * 且三档都是 16 的倍数（768/576/432，节点框高 480/624/816 也是）⇒ 与视频
+ * 编码栅格对齐，不产生奇数边。
+ *
+ * 尺寸依据（2026-12-09 拍板）：「100% 视图下能看清关键信息」+「一屏还能并排
+ * 放两张卡」两条约束联立 —— 主流素材（1080p / 1080×1920 / 1024²）缩略倍率
+ * 落在 0.40× ~ 0.5625×，档位框长边 ≤ 800 px。
+ */
+export const ASPECT_TIER_MEDIA_BOX: Readonly<Record<MediaAspectTier, MediaDisplaySize>> = {
+  landscape: { width: 768, height: 432 },
+  square: { width: 576, height: 576 },
+  portrait: { width: 432, height: 768 },
+}
 
 export interface MediaDisplaySize {
   width: number
   height: number
 }
 
-/** 真实分辨率（宽高像素）→ 画布显示框尺寸（媒体区，**自然像素**）。 */
-export function previewSizeOf(media: { width: number; height: number }): MediaDisplaySize {
-  // CR-027：非正 / 非法输入（如 height=0 会让短边算出 Infinity）回退占位媒体区，
-  // 避免把 Infinity 写进节点框。
+/**
+ * CV-508：真实分辨率 → 档位。
+ *
+ * 非法输入（0 / 负数 / 非有限数）按 **landscape**（未知比例时按横版占位，
+ * 与 `DEFAULT_MEDIA_BOX` 同值）。
+ */
+export function aspectTierOf(media: { width: number; height: number }): MediaAspectTier {
   if (!Number.isFinite(media.width) || !Number.isFinite(media.height) || media.width <= 0 || media.height <= 0) {
-    return { ...DEFAULT_MEDIA_BOX }
+    return 'landscape'
   }
-  // 自然像素：真实分辨率即显示尺寸（100% 视图 = 1:1，用户所见即产物像素）。
-  const width = media.width
-  const height = media.height
-  // 短边地板：极端宽/窄比例下短边不足 MIN_SHORT_SIDE 时**整体等比放大**——
-  // 比例一个像素都不许变，mediaBoxOf 的比例自愈判据与 mediaWidth/Height
-  // 对账全靠它（旧固定长边规则把短边单独夹到 60 会改比例，那是压图规则
-  // 才有的妥协，自然像素规则下无须再付）。
-  const short = Math.min(width, height)
-  if (short < MIN_SHORT_SIDE) {
-    const scale = MIN_SHORT_SIDE / short
-    return { width: Math.round(width * scale), height: Math.round(height * scale) }
-  }
-  return { width, height }
+  const ratio = media.width / media.height
+  if (ratio < ASPECT_TIER_BOUNDARY_LOW) return 'portrait'
+  // `>=` 而非 `>`：4:3 正好落在边界上，拍板归**宽档**（letterbox 观感）。
+  if (ratio >= ASPECT_TIER_BOUNDARY_HIGH) return 'landscape'
+  return 'square'
+}
+
+/** 档位 → 宽高比（resize 锁比、瀑布流格高共用）。 */
+export function tierRatioOf(tier: MediaAspectTier): number {
+  return ASPECT_TIER_RATIO[tier]
+}
+
+/** 档位 → 固定媒体区尺寸（不含 chrome）。 */
+export function tierMediaBoxOf(tier: MediaAspectTier): MediaDisplaySize {
+  const box = ASPECT_TIER_MEDIA_BOX[tier]
+  return { width: box.width, height: box.height }
+}
+
+/** 档位 → 固定节点框（媒体区 + 镜头条 chrome）。 */
+export function tierFrameSizeOf(tier: MediaAspectTier): MediaDisplaySize {
+  const box = tierMediaBoxOf(tier)
+  return { width: box.width, height: box.height + NODE_CHROME_HEIGHT }
+}
+
+/**
+ * 媒体区默认尺寸（真实分辨率尚未就绪时的占位**意图**）。
+ *
+ * 注意这描述的是**媒体区**，不是节点框 —— 节点框 = 媒体区 + chrome，
+ * 由 `frameSizeOf` 换算。CV-508 起占位按**横版档**（比例未知时的默认档）。
+ */
+export const DEFAULT_MEDIA_BOX = { width: 768, height: 432 } as const
+
+/**
+ * 真实分辨率（宽高像素）→ 画布显示框尺寸（媒体区，**档位固定**）。
+ *
+ * CV-508：入参只用来**判档位**，不再决定显示尺寸 —— 同一档的素材显示框
+ * 完全相同（这是「防止不同分辨率摆一起很乱」的实现点）。
+ */
+export function previewSizeOf(media: { width: number; height: number }): MediaDisplaySize {
+  return tierMediaBoxOf(aspectTierOf(media))
 }
 
 /**
@@ -119,19 +206,84 @@ export function mediaBoxOf(frame: { width: number; height: number }): MediaDispl
 }
 
 /**
+ * CV-508：档位归一判据 —— 框的**画面区**比例是否偏离它该在的档位（容差 5%）。
+ *
+ * 客户端「自然尺寸自愈」用它决定要不要把框重设成档位固定框。抽成纯函数是为了
+ * **可单测** —— 这条判据的取值直接决定「用户手调过的框会不会被自动规则踩掉」，
+ * 写在 React 组件里就没有钉子。
+ *
+ * 比的是**档位比例**而不是素材真实比例：素材按最近档归一后，框应当等于那一档
+ * 的比例（画面用 contain 居中、黑边填充）。若框还是素材真实比（例如 16:10 的
+ * 框），它与档位脱节 ⇒ 偏离。
+ */
+export function mediaBoxOffTier(frame: { width: number; height: number }, tier: MediaAspectTier): boolean {
+  const mediaBox = mediaBoxOf(frame)
+  const boxAspect = mediaBox.width / mediaBox.height
+  const tierAspect = tierRatioOf(tier)
+  if (!Number.isFinite(boxAspect) || boxAspect <= 0) return true
+  return Math.abs(boxAspect - tierAspect) / tierAspect > 0.05
+}
+
+/**
  * 节点框默认尺寸 —— 全仓新增节点（生成 / 合成 / 抽帧 / 导入占位）共用同一个出口。
  *
- * 占位语义 = 「还不知道真实分辨率时，媒体区按占位意图 260×180 摆」，节点框
- * 就是它加 chrome —— CV-284 的自然像素规则下恒等式 `frameSizeOf(DEFAULT_MEDIA_BOX)`
- * 恰好直接表达这一点（旧固定长边规则下 previewSizeOf 会把长边拉到 480，
- * 所以当时只能手写加法）。自动布局的 `LAYOUT.stepX/stepY`（300/240）按
- * 308×228 的占位卡算间距，不变。
+ * 占位语义 = 「还不知道真实分辨率时，媒体区按横版档 768×432 摆」，节点框
+ * 就是它加 chrome。自动布局的 `LAYOUT.stepX/stepY` 按 768×480 的占位卡算间距。
  */
 export const DEFAULT_NODE_SIZE: MediaDisplaySize = frameSizeOf(DEFAULT_MEDIA_BOX)
 
 /**
+ * CV-508：v6 之前的占位媒体区（自然像素规则下的「还不知道分辨率」占位）。
+ *
+ * **只供旧语义判据使用**（`legacyNaturalFrameSizeOf`），勿用于新写入。
+ */
+const LEGACY_DEFAULT_MEDIA_BOX = { width: 260, height: 180 } as const
+
+/**
+ * CV-508：v6 的「自然像素」媒体区（真实分辨率 + 短边地板）—— **冻结的旧语义**。
+ *
+ * 两处历史判据必须按旧语义判定：
+ * - `canvas-view.ts` 的 `healShotCardGeometry`（旧脏数据识别）；
+ * - `projects.ts` 的 `migrateNaturalMediaSize`（旧规则指纹）。
+ *
+ * 换轨后它们若继续调 `frameSizeOf`，判据会同时漏修与误伤（详见方案 §3.3）。
+ * 这段逻辑与 v6 **逐字节一致**，别顺手「优化」。
+ */
+function legacyNaturalMediaBoxOf(media: { width: number; height: number }): MediaDisplaySize {
+  if (!Number.isFinite(media.width) || !Number.isFinite(media.height) || media.width <= 0 || media.height <= 0) {
+    return { ...LEGACY_DEFAULT_MEDIA_BOX }
+  }
+  const width = media.width
+  const height = media.height
+  // 短边地板：极端宽/窄比例下短边不足 MIN_SHORT_SIDE 时**整体等比放大**——
+  // 比例一个像素都不许变。
+  const short = Math.min(width, height)
+  if (short < MIN_SHORT_SIDE) {
+    const scale = MIN_SHORT_SIDE / short
+    return { width: Math.round(width * scale), height: Math.round(height * scale) }
+  }
+  return { width, height }
+}
+
+/**
+ * CV-508：v6 的「自然像素」**节点框**（媒体区 + chrome）—— **冻结的旧语义**。
+ *
+ * ⚠️ **只供历史判据使用，勿用于新写入。** 新写入一律走 `frameSizeOf`
+ * （档位固定）。本函数的存在只为让旧判据在新规则下仍能认出「旧规则写出来的
+ * 框」—— 认错了就是漏修 + 误伤用户手调的框。
+ */
+export function legacyNaturalFrameSizeOf(media: { width: number; height: number }): MediaDisplaySize {
+  const box = legacyNaturalMediaBoxOf(media)
+  return { width: box.width, height: box.height + NODE_CHROME_HEIGHT }
+}
+
+/**
  * CV-083：媒体秒数 → 「m:ss」显示（时长角标）。非法值（NaN/负数/未定义）
  * 返回 null，调用方据此决定是否渲染角标。纯函数，单测直连。
+ *
+ * 与 `canvas-time.ts` 的 `formatMediaTime`（`m:ss.cc`，进度读数）是两种用途：
+ * 角标答「这段有多长」，进度答「现在到哪」。CV-508 统一了媒体时间的**唯一实现**，
+ * 但这两处格式不同、用途不同，不要合并。
  */
 export function formatMediaDuration(seconds: number | undefined): string | null {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return null

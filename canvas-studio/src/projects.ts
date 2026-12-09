@@ -1707,7 +1707,10 @@ function normalizeCanvasDocument(value: unknown): StudioCanvasDocument {
     // CV-289：v6 前的文档把旧默认音频卡（260×84/132）抬到 480×168（一次性）。
     .map(node => documentVersion < 6 ? migrateAudioLegacySize(node) : node)
     // CV-284：v4→v5 旧 480 规则媒体框迁到自然像素（缺分辨率的留给懒迁移）。
-    .map(migrateNaturalMediaSize)
+    // CV-508：**必须限定 documentVersion < 6** —— 它的指纹是「媒体区长边 = 480」
+    // 且原本无条件执行；换轨后 `frameSizeOf` 的目标变成档位框，无条件跑会把
+    // 「被用户手调成 480 宽」的框改写掉（踩用户手调）。v6+ 文档不需要它。
+    .map(node => documentVersion < 6 ? migrateNaturalMediaSize(node) : node)
     .map((node) => {
       const migrated: StudioCanvasNode = {
         ...node,

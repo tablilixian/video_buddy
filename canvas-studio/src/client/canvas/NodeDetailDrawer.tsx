@@ -198,7 +198,10 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
     if (titleInput.trim().length > 0) onRename(node.id, titleInput.trim())
   }
 
-  const formatTime = (value: number): string => {
+  /* CV-508：改名 `formatTime` → `formatDateTime`。这一份是**日期**格式化，
+     与媒体时间（src/canvas-time.ts 的 formatMediaTime）同名不同义 —— 同名
+     会让后来人以为「还有第三份媒体时间实现没收口」。改名不改语义。 */
+  const formatDateTime = (value: number): string => {
     const date = new Date(value)
     return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString()
   }
@@ -291,7 +294,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
           )}
           <div className="csDetailRow">
             <span className="csDetailLabel">创建</span>
-            <span className="csDetailValue">{formatTime(node.createdAt)}</span>
+            <span className="csDetailValue">{formatDateTime(node.createdAt)}</span>
           </div>
           {(node.kind === 'image' || node.kind === 'video') && (
             <div className="csDetailRow">

@@ -23,6 +23,7 @@
  *   分镜卡从「108 高头带」变成网格第 1 格（与媒体等高），音频也是普通格
  *   （不再是独占整行横条）；行框宽统一到节宽（表格感），高度随内容。
  */
+import { aspectTierOf } from './canvas-aspect.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { isShotCard, AUDIO_NODE_HEIGHT } from './contracts/canvas.js'
 import { deriveShotSemantics, isAuxiliaryNode } from './canvas-view.js'
@@ -192,7 +193,6 @@ const TEXT_H = 140
 const MAX_COLUMNS = 4
 /** 竖版媒体的高宽比封顶（= 9:16 的镜像）。超过它 cover 只微裁一点点，
  * 换来极端长图不会把所在行撑成通天柱。 */
-const PORTRAIT_MAX_RATIO = 16 / 9
 
 /** 镜内产物的排列角色（托盘网格顺序）。 */
 const ROLE = { keyframe: 1, video: 2, lastframe: 3, voice: 4 } as const
@@ -235,11 +235,14 @@ function cellHeightOf(node: StudioCanvasNode, cellW: number): number {
   if (isShotCard(node)) return Math.round(cellW * 9 / 16)
   if (node.kind === 'audio') return AUDIO_H
   if (node.kind === 'text' || node.kind === 'sticky' || node.kind === 'prompt') return TEXT_H
+  // CV-508：格高按**档位比例**派生 —— 16:9 → 9/16，1:1 → 1，9:16 → 16/9。
+  // 与画布上的档位框同一套比例 ⇒ 瀑布流与自由画布看到的是同一个「形状」，
+  // 同一档的格高恒定（旧口径按素材真实比例派生 ⇒ 列高忽高忽低）。
   const { mediaWidth, mediaHeight } = node
-  if (mediaWidth !== undefined && mediaHeight !== undefined
-    && mediaWidth > 0 && mediaHeight > mediaWidth) {
-    const ratio = Math.min(mediaHeight / mediaWidth, PORTRAIT_MAX_RATIO)
-    return Math.round(cellW * ratio)
+  if (mediaWidth !== undefined && mediaHeight !== undefined && mediaWidth > 0 && mediaHeight > 0) {
+    const tier = aspectTierOf({ width: mediaWidth, height: mediaHeight })
+    if (tier === 'square') return Math.round(cellW)
+    if (tier === 'portrait') return Math.round(cellW * 16 / 9)
   }
   return Math.round(cellW * 9 / 16)
 }

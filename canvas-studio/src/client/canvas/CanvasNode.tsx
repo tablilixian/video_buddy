@@ -5,6 +5,7 @@ import { INSTRUMENTAL_LYRICS, AUDIO_COMPOSITION_HINTS, AUDIO_COMPOSITION_LABELS 
 import { retryActionFor } from '../../canvas-actions.js'
 import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
+import { quantizeTime } from '../../canvas-time.js'
 import { generationParamsOf } from '../../node-params.js'
 import { bodyCharCount, estSecondsOf } from '../../voice-dims.js'
 import { resolutionDisplay } from '../../resolution-display.js'
@@ -308,7 +309,9 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     const rect = bar.getBoundingClientRect()
     if (rect.width <= 0) return
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-    el.currentTime = ratio * audioDuration
+    // CV-508：落点量化到 0.01 秒（与预览浮层同一口径；卡上不显示时间文本，
+    // 但 seek 落点精度不该比浮层粗）。
+    el.currentTime = quantizeTime(ratio * audioDuration)
     setAudioProgress(ratio)
   }
 

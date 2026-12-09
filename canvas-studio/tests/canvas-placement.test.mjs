@@ -75,7 +75,7 @@ test('CV-184 唯一实现：落点只准在 canvas-placement.ts 里算（四处�
 
 test('CV-184 无血缘落位要避开已有节点（改造前 index 与「格子被占」毫无关系）', () => {
   const start = 1
-  assert.equal(cell(start).x, 340, '用例自身前提：第 1 格在 x=340')
+  assert.equal(cell(start).x, 40 + PLACEMENT_GRID.stepX, '用例自身前提：第 1 格在第 2 列')
   const prior = [at('a', cell(start).x, cell(start).y, 260, 180)]
 
   const position = deriveNodePlacement(prior, [], 260, 180)
@@ -84,14 +84,24 @@ test('CV-184 无血缘落位要避开已有节点（改造前 index 与「格子
   assert.deepEqual(position, cell(start + 1), '应当顺延到下一个空位')
 })
 
-test('CV-184 stepX(300) 比 16:9 媒体节点(480) 窄：同尺寸连续落点必须错开', () => {
-  const size = { width: 480, height: 318 }
+test('CV-508 步距(828) 大于横档节点宽(768)：同尺寸连续落点直接错开', () => {
+  const size = { width: 768, height: 480 }
   const first = deriveNodePlacement([], [], size.width, size.height)
   assert.deepEqual(first, cell(0), '空画布第一个落在首格')
 
   const second = deriveNodePlacement([at('a', first.x, first.y, size.width, size.height)], [], size.width, size.height)
   assert.equal(boxesOverlap({ ...second, ...size }, { ...first, ...size }), false,
-    '480 宽的节点走 300 的步距会自重叠 —— 这正是成片叠成片的原因')
+    '横档节点不得自重叠')
+  assert.deepEqual(second, cell(1), '步距够宽 ⇒ 落在下一格，不必跳格')
+})
+
+test('CV-184 步距仍窄于节点时（超宽节点）必须跳格避让，不得自重叠', () => {
+  // 步距是按横档（768）算的，遇到更宽的节点（用户手拉宽 / 非标准尺寸）仍不能叠。
+  const size = { width: 900, height: 500 }
+  const first = deriveNodePlacement([], [], size.width, size.height)
+  const second = deriveNodePlacement([at('a', first.x, first.y, size.width, size.height)], [], size.width, size.height)
+  assert.equal(boxesOverlap({ ...second, ...size }, { ...first, ...size }), false,
+    '超宽节点走窄步距会自重叠 —— 这正是成片叠成片的原因')
   assert.deepEqual(second, cell(2), '越过被占的中间格')
 })
 

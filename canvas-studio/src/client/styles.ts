@@ -2802,11 +2802,16 @@ const STUDIO_STYLES = `
 .csNodeMedia {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* CV-508：从「裁切填满」改成「**完整显示**」。
+     素材按三档（16:9 / 1:1 / 9:16）归一，档位框比例与素材真实比例不一定一致
+     （16:10 归 16:9、4:3 归 16:9…）—— 比例不对的区域由媒体框的黑底填上
+     （letterbox / pillarbox），画面**不许被裁掉**。 */
+  object-fit: contain;
   display: block;
-  /* DD-03：媒体窗口的底色 = **画布最深档**，不是壳层底色。图的四周（letterbox
-     或加载中）露出的是「工作台面」而不是「卡片面」，这才是片门该有的读数。 */
-  background: var(--cs-canvas-bg, var(--dsw-alias-bg-base));
+  /* 底色交给媒体框（.csNodeMediaBox）统一给：媒体元素自身保持透明 ——
+     contain 的留白区若在这里也铺一层色，就会与媒体框的黑底叠色（偏色）。
+     加载中 / 加载失败时露出的同样是媒体框那片黑场，读数一致。 */
+  background: transparent;
 }
 
 /* Images stay inert so node dragging owns every pointer; the video keeps
@@ -3034,7 +3039,9 @@ img.csNodeMedia {
 
 /* 画面必须**完整**：这一段是排版后的成片素材，字幕/角标常贴在画面下缘，
    cover 会把上下各裁掉三分之一（格内媒体区比 16:9 扁）。宁可两侧/上下留
-   画布底色，也不许用户看到的「这一屏」比成片少一半。 */
+   画布底色，也不许用户看到的「这一屏」比成片少一半。
+   CV-508 起基线已是 contain（.csNodeMedia），这条保留作**防回退的钉子**：
+   段产物格是「一屏成片」，它比任何单张素材都更不能被裁。 */
 .csSegmentCell .csNodeMedia {
   object-fit: contain;
 }
@@ -3797,6 +3804,10 @@ img.csNodeMedia {
   box-sizing: border-box;
   border-top: 2px solid var(--cs-gate, #0b0d12);
   border-bottom: 2px solid var(--cs-gate, #0b0d12);
+  /* CV-508：黑场画在**片门内**（媒体框），不是媒体元素自己身上 ——
+     「比例不对的其它区域用黑色填充」就是这一片。复用片门令牌（--cs-gate），
+     零新增令牌（新增令牌会触发 brand 令牌守卫）。 */
+  background: var(--cs-gate, #0b0d12);
 }
 
 /* CV-083 / CV-089：时长（m:ss）与分辨率角标。

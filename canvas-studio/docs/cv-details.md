@@ -3189,3 +3189,13 @@
 - **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` 四步全绿。
 - **涉及文件**：`src/canvas-aspect.ts` / `src/canvas-time.ts`（新）/ `src/canvas-placement.ts` / `src/canvas-view.ts` / `src/canvas-waterfall.ts` / `src/projects.ts` / `src/client/styles.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasSurface.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/VideoPlayerModal.tsx` / `src/client/canvas/AudioPlayerModal.tsx` / `src/client/canvas/NodeDetailDrawer.tsx` / `tsconfig.client.json` / `tests/canvas-aspect-tier.test.mjs`（新）/ `tests/canvas-time.test.mjs`（新）
 - **待桌面验收**：① 新生成图片/视频节点落三档固定框（768×432 / 576×576 / 432×768），16:10 或 4:3 素材**四周露黑、画面不被裁**；② 旧画布打开**不会**有一批节点被改尺寸（用户拍板不管历史；旧节点仅在比例偏离档位时被客户端自愈顺带归一）；③ 预览浮层进度读数形如 `1:23.45`、播放中连续变化（每步 ≤0.01 秒），拖动落点与读数一致；④ 100% 视图下 1920×1080 素材缩略 ≈0.4×，主体轮廓与画面内大字标题肉眼可辨。
+
+#### CV-509 · 机械审计 audit.at 漏声明：视频产物已生成却报回执失败（2026-12-09）
+
+- **状态**：已修复·待验收（P0）
+- **起点**：最近两个真机会话（`根据剧本和资产库制作视频` / `制作男女主短剧并生成480P视频`）里 `video_generate` ×2、`video_composite` ×10 全部回 `ToolOutputError: INVALID_TOOL_OUTPUT` —— `tool "video_*" returned invalid output: "value.audit.at" is not a declared property (additionalProperties: false)`。用户看到红字「失败」，但 agent 自己 ffprobe 证实 mp4 已产出、画布节点已落、审计结论已写。
+- **根因**：CV-507（`8090b38587`）新增 `ShotAuditRecord`，其 `at: Date.now()` 经 `generate.ts:3332` 的 `result.audit = {...record}` 进入工具回执；而 `host-tools.ts` 的 `resultSchema.properties.audit` 是 `additionalProperties:false` 且只声明 `verdict/summary/details`，漏了 `at` ⇒ Host 校验整条回执非法。顶层 `ComposeSchemaCoverage` 只看 `keyof ComposeToolResult`（`ComposeToolResult` 甚至没有 audit 字段），嵌套 audit 层无任何守卫。
+- **修复**：`resultSchema.properties.audit.properties` 补 `at: integer`；新增 `AuditSchemaCoverage`（`MustBeNever<Exclude<keyof NonNullable<GenerateResult['audit']>, keyof AuditSchemaProps>>`）把守卫下沉到 audit 层。`tests/tool-output-schema-drift.test.mjs` 补 2 条：真函数 `combineAuditParts` 产出的 audit 回执全键必须在 schema 内 + 反向变异（删 `at` 必须报出）。
+- **验证**：typecheck（含新守卫）rc=0；反向变异 typecheck 红（`TS2344: Type '"at"' does not satisfy the constraint 'never'`）；build rc=0；test:smoke 4897·4897 全绿（新增 2 条 ok 4077/4078）。
+- **待验收**：真机重跑一次视频生成 → 回执不再报 invalid output、`audit` 回执可见 verdict/summary/details/at。
+

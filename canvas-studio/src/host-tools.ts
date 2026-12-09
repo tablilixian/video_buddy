@@ -198,6 +198,9 @@ const resultSchema = {
       type: 'object' as const,
       additionalProperties: false,
       properties: {
+        // CV-507 漏声明 ⇒ 每次视频生成的回执都被 `additionalProperties:false` 整条拒掉，
+        // 产物已落盘却报「invalid output」（真机 12 次复现）。由 AuditSchemaCoverage 守卫钉死。
+        at: { type: 'integer' as const, description: '机械审计时间戳（epoch millis）' },
         verdict: { type: 'string' as const, enum: ['pass', 'fail', 'warn', 'skipped'], description: '机械审计结论' },
         summary: { type: 'string' as const, description: '一句话结论' },
         details: { type: 'array' as const, items: { type: 'string' as const }, description: '逐条明细（FAIL/WARN 的问题与时间点；末尾附本镜验收要素供用户对照）' },
@@ -528,6 +531,14 @@ export type ComposeSchemaCoverage = MustBeNever<MissingInSchema<typeof resultSch
  */
 type RenderReportSchemaProps = typeof resultSchema.properties.report.properties
 export type RenderReportSchemaCoverage = MustBeNever<Exclude<keyof ComposeRenderReport, keyof RenderReportSchemaProps>>
+/**
+ * audit 层守卫（CV-507 真机教训）：`GenerateResult.audit` 是 `ShotAuditRecord`，其字段必须
+ * 全部出现在 `resultSchema.properties.audit.properties` 里。`at` 当初漏声明 ⇒ 12 次视频
+ * 生成回执全被拒（产物已落盘却报 invalid output）。顶层 ComposeSchemaCoverage 看不见
+ * 嵌套字段，故单独下沉一层。
+ */
+type AuditSchemaProps = typeof resultSchema.properties.audit.properties
+export type AuditSchemaCoverage = MustBeNever<Exclude<keyof NonNullable<GenerateResult['audit']>, keyof AuditSchemaProps>>
 /** CV-157 同款守卫：`look_card` 结果字段必须全部出现在 schema 里。 */
 export type LookCardSchemaCoverage = MustBeNever<MissingInSchema<typeof lookCardSchema, LookCardResult>>
 /** BUG-002 同款守卫：`cut_audio` 结果字段必须全部出现在 schema 里。 */

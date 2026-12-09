@@ -24,6 +24,13 @@ import assert from 'node:assert/strict'
 import { createStudioTools } from '../lib/host-tools.js'
 import { auditTextFit } from '../lib/remotion/text-fit-audit.js'
 import { deriveRecipeDensity } from '../lib/remotion/render-report.js'
+import { combineAuditParts } from '../lib/shot-audit.js'
+
+function videoTool() {
+  const tool = createStudioTools({}, 3000).find((entry) => entry.name === 'video_generate')
+  assert.ok(tool, 'video_generate 必须存在于工具表')
+  return tool
+}
 
 function renderTool() {
   const tool = createStudioTools({}, 3000).find((entry) => entry.name === 'render_composition')
@@ -140,4 +147,28 @@ test('P0-1 配套：schema 的 fontPx / baseFontPx 是 number 不是 integer（�
   const textFit = renderTool().output?.schema?.properties?.report?.properties?.textFit
   assert.equal(textFit?.items?.properties?.fontPx?.type, 'number', 'fontPx 声明成 integer 的话，缩号触底出小数的路径会把回执拒掉')
   assert.equal(textFit?.items?.properties?.baseFontPx?.type, 'number', 'baseFontPx 同上')
+})
+
+// ───────────────────────── CV-507：机械审计 audit 回执 ─────────────────────────
+
+/** 真函数产出 audit 样本（含 at 时间戳），不手写字段 —— schema 漏声明立刻红。 */
+function sampleAuditReceipt() {
+  return { audit: combineAuditParts([{ name: '画幅', verdict: 'pass', summary: '9:16 一致' }]) }
+}
+
+test('video_generate 的 audit 回执每个键都在 output schema 里声明（CV-507 at 漏声明回归）', () => {
+  const problems = []
+  schemaDrift(videoTool().output?.schema, sampleAuditReceipt(), 'value', problems)
+  assert.deepEqual(problems, [], `schema 漏声明的键（audit.at 漏声明曾让 12 次视频回执全被拒）：\n${problems.join('\n')}`)
+})
+
+test('反向变异：从 audit schema 删掉 at ⇒ 闸必须报出（证明不是恒绿）', () => {
+  const schema = structuredClone(videoTool().output?.schema)
+  delete schema.properties.audit.properties.at
+  const problems = []
+  schemaDrift(schema, sampleAuditReceipt(), 'value', problems)
+  assert.ok(
+    problems.some((line) => line.endsWith('audit.at')),
+    `删掉 at 后闸没响（实际：${JSON.stringify(problems)}）`,
+  )
 })

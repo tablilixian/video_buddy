@@ -63,6 +63,11 @@ import { groupBoxOf } from './canvas-view.js'
 // CV-184：落点唯一口径（原本本文件自己有一份，已收敛到共享模块）。
 import { deriveNodePlacement } from './canvas-placement.js'
 import { placementResolutionWarning, placementDurationWarning } from './remotion/resolution-check.js'
+// CV-507：镜头机械审计（画幅 / 台词与故事板 §03 比对）——纯函数层与故事板读取。
+import { auditAspectRatio, auditDialogue, combineAuditParts, type AuditExpectedLine, type AuditUtterance, type AuditVerdict } from './shot-audit.js'
+import type { ShotAuditRecord } from './contracts/canvas.js'
+import { loadStoryboard } from './storyboard-store.js'
+import { buildAsrTranscript } from './asr-transcript.js'
 // CV-140：产物落盘后探真实时长（请求值只作 declaredDuration 留存）。
 // CV-188：同一次探测顺带取**真实分辨率**（视频侧声明值以实测为准，见下方落盘段）。
 // 音频侧只要时长（宽高对 mp3 无意义），故两个入口并存 —— 共用同一次 `ffmpeg -i` 实现。
@@ -295,6 +300,11 @@ export interface GenerateResult {
   nodeId?: string
   /** CV-108：本次产出取代掉的旧节点 id（新版本作废旧版时非空）。 */
   superseded?: string[]
+  /**
+   * CV-507：机械审计结论（Host 在结算段自动执行，零 VLM / 零生成积分）。
+   * fail 只报告不重出——重出决策权在用户（方案 D3）。
+   */
+  audit?: ShotAuditRecord
 }
 
 /** 钳制视频时长：1–maxVideoSeconds() 取整；未提供时用各工具的默认值。maxVideoSeconds 来自设置。 */
@@ -2892,6 +2902,120 @@ interface PersistAssetOptions {
 }
 
 /**
+ * CV-507：机械审计的单次超时上限。ASR 是后端同步阻塞调用（耗时随片长线性增长），
+ * 给 120s 硬顶——超时审计降级为 skipped，绝不拖住生成结算。
+ */
+const SHOT_AUDIT_TIMEOUT_MS = 120_000
+
+/** 机械审计结果：节点记录 + 回执附带的本镜验收要素（方案 D6）。 */
+interface ShotAuditOutcome {
+  readonly record: ShotAuditRecord
+  /** 本镜验收要素（故事板 §04 acceptance），只进回执不进节点记录。 */
+  readonly acceptance: readonly string[]
+}
+
+interface ShotAuditInput {
+  readonly registry: ProjectRegistry
+  readonly projectId: string
+  /** 产物在 Drama Backend 的文件名（asr2txt 句柄；句柄失效由 transcribeAudio 的自愈重传兜底）。 */
+  readonly filename?: string
+  readonly requestedAspect?: string
+  readonly width: number
+  readonly height: number
+  /** 产物血缘关联的分镜卡节点 id（显式 shotRefs ∪ 血缘反查），用于反查 shot id。 */
+  readonly boundShotCardIds: readonly string[]
+  readonly signal?: AbortSignal
+}
+
+/**
+ * CV-507：镜头机械审计（Host 自动、零 VLM、零生成积分）。
+ *
+ * 两个分项（方案 §2）：① 画幅（实测宽高比 vs 请求画幅，横竖屏级错误一票 FAIL）；
+ * ② 台词（ASR 句段 ↔ 故事板 §03 绑定台词，重复 / 顺序颠倒 FAIL，缺句 / 多句 WARN）。
+ * 任何失败都降级为「未审计」分项，**绝不抛错**——审计是结算段的附属信息，
+ * 不能连累一次已经成功的生成（与 `autoAttachLookSample` 同一兜底取向）。
+ */
+async function runShotAudit(input: ShotAuditInput): Promise<ShotAuditOutcome> {
+  const parts: Array<{ readonly name: string; readonly verdict: AuditVerdict; readonly summary: string; readonly issues?: ReadonlyArray<{ readonly message: string }> }> = []
+  let acceptance: string[] = []
+
+  // ── ① 画幅审计 ──
+  if (input.requestedAspect !== undefined) {
+    const issue = auditAspectRatio(input.requestedAspect, input.width, input.height)
+    parts.push({
+      name: '画幅',
+      verdict: issue === null ? 'pass' : 'fail',
+      summary: issue ?? `实测 ${String(input.width)}×${String(input.height)} 与请求画幅一致`,
+      ...(issue !== null ? { issues: [{ message: issue }] } : {}),
+    })
+  }
+
+  // ── ② 台词审计 ──
+  try {
+    const load = await loadStoryboard(input.registry, input.projectId)
+    if (load.status !== 'ok') {
+      parts.push({ name: '台词', verdict: 'skipped', summary: '故事板不存在，跳过台词审计' })
+    } else {
+      const document = load.document
+      // 分镜卡节点 id → shot 语义 id：反查表（bindings）是唯一权威映射。
+      const boundIds = new Set(input.boundShotCardIds)
+      const shotIds = new Set<string>()
+      for (const [key, binding] of Object.entries(document.bindings)) {
+        if (binding.canvasNodeId === undefined || !boundIds.has(binding.canvasNodeId)) continue
+        const parsed = /^04:.+\/shots\/(.+)$/.exec(key)
+        if (parsed !== null) shotIds.add(parsed[1]!)
+      }
+      const expected: AuditExpectedLine[] = document.sections['03_narration'].lines
+        .filter((line) => line.shotRef !== undefined && shotIds.has(line.shotRef) && line.text.trim() !== '')
+        .map((line) => ({ id: line.id, text: line.text }))
+      // D6：验收要素随回执展示（纯文本，零成本）。
+      for (const scene of document.sections['04_storyboard'].scenes) {
+        for (const shot of scene.shots) {
+          if (!shotIds.has(shot.id) || shot.acceptance === undefined) continue
+          for (const item of shot.acceptance) acceptance.push(`本镜验收要素（请对照验收）：${item}`)
+        }
+      }
+      if (expected.length === 0 || input.filename === undefined) {
+        parts.push({
+          name: '台词',
+          verdict: 'skipped',
+          summary: expected.length === 0 ? '绑定镜头在 §03 无台词，跳过台词审计' : '产物句柄缺失，跳过台词审计',
+        })
+      } else {
+        // 产物名作句柄首调可能被后端 0.1s 前置 500 拒收——transcribeAudio 的
+        // 自愈路径（反查画布节点 → 本地资产重传 → 换名重试）会兜住。
+        let utterances: AuditUtterance[] | null = null
+        let asrError: string | undefined
+        try {
+          const auditSignal = input.signal !== undefined
+            ? AbortSignal.any([input.signal, AbortSignal.timeout(SHOT_AUDIT_TIMEOUT_MS)])
+            : AbortSignal.timeout(SHOT_AUDIT_TIMEOUT_MS)
+          const raw = await transcribeAudio(input.filename, auditSignal, { registry: input.registry, projectId: input.projectId })
+          const { doc } = buildAsrTranscript(raw.txtWord, raw.txtSegment)
+          utterances = doc === null
+            ? []
+            : doc.segments.map((segment) => ({ startSec: segment.start, endSec: segment.end, text: segment.text }))
+        } catch (cause) {
+          asrError = (cause instanceof Error ? cause.message : String(cause)).slice(0, 80)
+        }
+        if (utterances === null) {
+          parts.push({ name: '台词', verdict: 'skipped', summary: `台词审计跳过（ASR 未出结果：${asrError ?? '未知原因'}）` })
+        } else {
+          const result = auditDialogue(expected, utterances)
+          parts.push({ name: '台词', verdict: result.verdict, summary: result.summary, issues: result.issues })
+        }
+      }
+    }
+  } catch (cause) {
+    parts.push({ name: '台词', verdict: 'skipped', summary: `台词审计跳过（${(cause instanceof Error ? cause.message : String(cause)).slice(0, 80)}）` })
+  }
+
+  return { record: combineAuditParts(parts), acceptance }
+}
+
+/** 把审计结论写回产物节点：审计在节点落盘前执行，结论经 `auditNodeField` 嵌入节点对象，无需独立写盘。 */
+
+/**
  * 共享结算：把已下载的产物字节落盘为资产，并写入画布节点（Host 是画布唯一真相源）。
  *
  * 资产命名 / ffmpeg 实测时长与分辨率 / 血缘反查 / 分镜编组 / 版本取代 / 节点重试
@@ -3032,6 +3156,37 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
   // 不断链（实测各项目视频全部只连关键帧，即此根因）。
   const sourceIds = mergeSourceIds(resolvedSources, inheritShotCardIds(canvasNodes, resolvedSources))
 
+  // CV-507：镜头机械审计（零 VLM / 零生成积分）——画幅 + 台词与故事板 §03 比对。
+  // 刻意跑在节点落盘**之前**、把结论直接嵌进节点对象：单次写盘、无二次读改写窗口
+  //（工具结果返回前客户端不会刷新画布，ASR 的几秒延迟不拖慢任何可见性）。
+  // 整段兜底 try/catch：审计是附属信息，任何意外都不能连累一次已经成功的生成。
+  // **FAIL 只报告不重出**——重出决策权在用户（方案 D3），agent 也不得基于目测发起重出。
+  let auditOutcome: ShotAuditOutcome | undefined
+  if (isVideo) {
+    try {
+      const explicitShotIds = params.shotNodeIds ?? []
+      const lineageShotIds = sourceIds.filter((id) => canvasNodes.some((candidate) => candidate.id === id && isShotCard(candidate)))
+      auditOutcome = await runShotAudit({
+        registry,
+        projectId,
+        ...(finalFilename !== undefined ? { filename: finalFilename } : {}),
+        ...(params.aspectRatio !== undefined ? { requestedAspect: params.aspectRatio } : {}),
+        width: mediaSize.width,
+        height: mediaSize.height,
+        boundShotCardIds: [...new Set([...explicitShotIds, ...lineageShotIds])],
+        ...(signal !== undefined ? { signal } : {}),
+      })
+    } catch (cause) {
+      warnings.push(`机械审计执行失败（不阻断生成）：${cause instanceof Error ? cause.message : String(cause)}`)
+      auditOutcome = undefined
+    }
+  }
+  // 全部分项都 skipped（无故事板 / 无画幅 / 无台词）时不写 shotAudit、不进回执——
+  // 纯噪音；部分执行（如画幅通过 + 台词跳过）照常记录。
+  const auditNodeField = auditOutcome !== undefined && auditOutcome.record.verdict !== 'skipped'
+    ? { shotAudit: auditOutcome.record }
+    : {}
+
   // CV-108：本次产物的落点节点 id 与被取代的旧版 id（回传给工具，供 agent
   // 精确引用 clipIds / replaces，无需再猜节点是哪张卡）。
   let createdNodeId: string | undefined
@@ -3059,6 +3214,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
       generationPrompt: replaceValuesInPromptJson(generationPromptOf(params), healedNames),
       ...(isVideo ? { duration: clampDuration(params.duration, perShotFallback(tool === 'video_composite' ? 10 : 5)) } : {}),
       ...(isVideo && params.shotTransition !== undefined ? { shotTransition: params.shotTransition } : {}),
+      ...auditNodeField,
     })
   } else {
     // CV-024：落点 = 血缘来源右侧（自动反查的 sourceIds），不再全叠在原点。
@@ -3116,6 +3272,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
       mediaHeight: mediaSize.height,
       ...durationFields,
       ...(isVideo && params.shotTransition !== undefined ? { shotTransition: params.shotTransition } : {}),
+      ...auditNodeField,
       ...(supersedePlan.supersedeIds.length > 0
         ? { shotVersion: supersedePlan.version, supersedes: supersedePlan.supersedeIds }
         : {}),
@@ -3167,6 +3324,13 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
   if (finalFilename !== undefined) result.filename = finalFilename
   if (createdNodeId !== undefined) result.nodeId = createdNodeId
   if (supersededIds.length > 0) result.superseded = supersededIds
+  if (auditOutcome !== undefined && auditOutcome.record.verdict !== 'skipped') {
+    // D6：验收要素只进回执（供用户对照验收），不进节点审计记录。
+    const receiptDetails = auditOutcome.acceptance.length > 0
+      ? [...auditOutcome.record.details, ...auditOutcome.acceptance]
+      : auditOutcome.record.details
+    result.audit = { ...auditOutcome.record, details: receiptDetails }
+  }
   if (warnings.length > 0) result.warnings = warnings
   return result
 }

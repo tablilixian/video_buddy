@@ -40,6 +40,7 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 1. **bash 长脚本先落盘再执行**：超过 ~30 行的生成 / 改写脚本先 `write` 落盘再 `bash` 执行——整段内联会为缩进 / 引号 / 转义多付一轮试错（会话实测：IndentationError / unterminated string / ValueError / IndexError 各一次，每次一轮等待）。失败时小步重跑，不整段重发。
 2. **禁止 curl 直连宿主 HTTP API**：查画布 / 分镜 / 引用数据一律用 `list_shots` / `list_references` 等工具；宿主端口不带 agent 凭据，curl 必 403（会话实测）。绕过工具层 = 绕过合并保护与资产账。
 3. **facts 节不挪用**：`facts[]` 只收**可验证事实**（带 source 的 NASA 类口径）。「项目预置 15s 与本片 85s 冲突，按用户指示采用 85s」这类**冲突裁决记录**不是事实，不标 `verified`——写进 creative / 决策便签。
+4. **禁止生成后自主质检画面（CV-507，2026-12-08 会话实证）**：图片 / 视频产物落卡后，**不要 `read_image` / `evidence_grid` 逐帧检查自己的产物**——机械核对（画幅 / 台词与故事板 §03 比对）由 Host 在结算时自动执行并写进回执「机械审计」行；画面好不好、表演对不对，**裁决权在用户**（逐步确认模式下用户本来就要逐镜验收）。目测发现的可疑点只能写成一句观察（如「9.8s 处疑似看镜头，验收时请留意」）附在回执或便签里；**禁止基于目测结论发起重出**——重出只由用户指令或机械审计 FAIL（且经用户确认）触发。例外：为**下一步创作**读参考素材（上一镜抽帧当参考、看用户上传的图）不受此限，禁的是「为自己刚生成的产物做质检」。
 
 ## 需求澄清（骨架；完整细则见 references/clarification.md，**澄清开始前必读**）
 
@@ -79,7 +80,7 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 8. **文案策划**：`write_script` 产出结构化文案——对白写入视频提示词 `<d>[语言]原话</d>`，音效 + BGM 描述写入 `overall_soundscape:`；**多镜时 `non_diegetic_music: N/A`**（把配乐权交还 BGM 层）。**有字幕/台词就必须定配音**（动作在第 2d 步声音规划里执行）：逐步确认下 `ask_user_choice` 问「是否需要配音（推荐：需要）」；放手跑按形态默认（对白片必配、纯图文卡不配）；结论写进 `narration` / `sound`。
 9. **逐镜视频（参考组合优先，批量提交）**：读 `shot-format.md`——**条数纪律（C-16）：一个分镜 = 一条视频**（shot 是分镜内节拍、写进同一条 prompt）；**用户计划优先（C-9）**。默认 `video_composite` 多参考 Ref2VA（**必须 ≥3 张**），仅同镜首尾转场用两图 FL2VA；prompt 先按 `video-prompt` 槽位规范重写；**逐镜显式传 `generateAudio=true`**；返工传 `replaces`。**非 chain 镜在同一回合内一次性发出**，chain 镜按链序串行。⚠️ **图文路线（入口分流第 6 条）整步跳过**——直接进第 10 步 `render_composition` 出片。
 10. **成片合成**：读 `shot-format.md`「成片合成与自检」—— **纯片段顺序拼接 → `compose_video`；要字幕卡 / 数据卡 / 转场 / 图文幻灯片、或需逐帧精确控制时间轴 → `render_composition`**（时间轴按 `CompositionManifest` 声明，参数见 `toolchain.md`；分屏 / 画中画布局先抄 `layout-recipes.md`）。**代码驱动路线的第一件事不是写 manifest，是先出片**：`scaffold_manifest` 拿骨架后**立刻** `render_composition({quality:"draft"})` 落一条成片（M1 硬线：故事板落地后 20 分钟内），再一轮加一层丰富 —— 等 manifest 写完才渲是 2026-11-05 那次 3h37m 零成片的直接原因（每轮的维度与判据见该片型的分册）。**音轨策略**：装配口径（原生声落位 / BGM 铺底 / 多句旁白 `voiceOverNodeIds`）见第 2d 步与 `audio-first.md`；短 BGM 默认自动补静音并明确告知。**BGM 时长铁律见 `toolchain.md`**；只裁一段用 `cut_audio`。**严禁再从图片重新生成视频。** **改一屏不要重写整份 spec**：用户说「这一屏 / 这段改一句」时用 `patch_spec_section`（`segmentId`，或用画布分镜卡的 `shotNodeId` 靠 `segmentRef` 定位；一次只改一处；传 `writeTo` 一步重编）—— 重写 spec 会让段表与缓存整体失效，把「只改这一段」变成整片重来；而直接改 manifest 会在下次重编时被覆盖。
-11. **质检报告（仅此一处）**：成片交付后逐镜调 `qc_shot`，汇总一份《质检报告》随交付输出。⚠️ **仅供参考、不触发返工。**
+11. **质检报告（opt-in，仅当用户明确要求）**：成片交付后逐镜调 `qc_shot`，汇总一份《质检报告》随交付输出。⚠️ **仅供参考、不触发返工**；用户没要求就不调（机械审计已由 Host 自动完成，见工程卫生第 4 条）。
 
 ## 交付纪律：每个阶段都要「看得见」
 

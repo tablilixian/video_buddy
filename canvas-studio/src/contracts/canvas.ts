@@ -422,6 +422,29 @@ export interface StudioCanvasNode {
    * 已质检次数（跨重跑继承同一分镜卡的历史），用于重跑预算硬计数。
    */
   qc?: StudioQcRecord
+  /**
+   * 机械审计结论（CV-507）：Host 在视频产物结算段**自动**执行（画幅 / 台词与
+   * 故事板 §03 的比对，零 VLM、零生成积分），与 `qc_shot` 的 VLM 一致性质检
+   * （`qc`）互不相干。fail = 结构性缺陷（台词重复 / 顺序颠倒 / 画幅偏离）；
+   * 重出决策权在用户——审计只报告，绝不自动重出。
+   */
+  shotAudit?: ShotAuditRecord
+}
+
+/**
+ * 机械审计记录（CV-507，[shot-audit.ts](../src/shot-audit.ts) 产出）。
+ * 判级：fail 只给结构性问题（台词重复 / 顺序颠倒 / 画幅偏离）；措辞级差异
+ * （缺句 / 多句 / ASR 写错字）一律 WARN——ASR 中文准确率有限，把措辞差异
+ * 判 FAIL 会制造恒假警报。
+ */
+export interface ShotAuditRecord {
+  /** 审计时间戳（epoch millis）。 */
+  readonly at: number
+  readonly verdict: 'pass' | 'fail' | 'warn' | 'skipped'
+  /** 一句话结论（进生成回执「机械审计」行）。 */
+  readonly summary: string
+  /** 逐条明细（FAIL / WARN 的具体问题与时间点）。 */
+  readonly details: string[]
 }
 
 /**

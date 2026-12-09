@@ -3161,3 +3161,17 @@
 - **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` **4855·4855** 全绿；根 `yarn typecheck` 通过。
 - **涉及文件**：`src/storyboard-sound.ts`（新）/ `src/host-tools-audio.ts` / `src/storyboard-store.ts` / `src/compose.ts` / `src/host-tools.ts` / `src/projects.ts` / `src/host-tools-spec.ts` / `tests/storyboard-sound-merge.test.mjs`（新）/ `tests/storyboard-store.test.mjs` / `tests/compose.test.mjs` / `tests/req041-f4-target-duration.test.mjs`；复盘 `docs/2026-12-08-TheCycleOfLove-相遇篇-会话复盘与改进方案.md`
 - **待真机验收**：打开已落地项目 → 调 `analyze_beats` → `landed/versions/bindings` 不丢；9:16 项目调 `compose_video` 不传 `aspectRatio` → 输出 1080×1920、交付卡 `spec.width/height` 为 1080/1920。
+
+#### CV-507 · 镜头机械审计 + 质检策略重构（2026-12-09）
+
+- **状态**：已修复·待真机验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P0
+- **方案（唯一事实来源）**：[plans/2026-12-09-镜头机械审计与质检策略重构-开发方案.md](./plans/2026-12-09-镜头机械审计与质检策略重构-开发方案.md)（D1–D7 已拍板，Q1 采纳强约束 / Q2 黑帧静音不进首批）
+- **问题**：用户三条反馈 + 会话实证——agent 目测自检 6 缺陷只抓 2 个、误判 2 次（1 次触发重出烧积分）、67 次 read_image 撑爆上下文（7 次压缩）；台词重复 / 顺序颠倒这两类**结构性缺陷**在 ASR 转写里早有数据，只是没人主动看。
+- **原则**：机械核对交给系统（零 VLM、零生成积分、结算段自动跑），视觉裁决交还用户；agent 从「质检员」退到「会计 + 书记员」。
+- **审计层**：新 `src/shot-audit.ts` 纯函数——① **台词审计**：`normalizeDialogueText`（去标点/全角/大小写）+ LCS 覆盖率匹配（短句段对长期望行，吸收 ASR 拆句）+ occurrence 按**时间窗 ≤1.5s** 合并（列表相邻合并会把重复漏成 pass，真机 fixture 实证）——重复 / 顺序颠倒 = FAIL，缺句 / 多句 / 空识别 = WARN；② **画幅审计**：实测宽高比 vs 请求，偏差 >5% = FAIL（2026-12-08 竖屏拉横屏事故）。接入 `persistGeneratedAsset`：**节点落盘前执行、结论经 `auditNodeField` 嵌进节点**（单次写盘；曾做过「落盘后二次读改写」被 generate.test.mjs 的 stub registry 当场打回——stub readCanvas 不含 append 节点，暴露了二次读改写的竞态面）；全部分项 skipped 时**不写字段不进回执**（纯噪音）；`result.audit` 进 resultSchema（CV-146 教训：漏声明会被 schema 丢弃）。
+- **策略层**：① qc_shot 降级 **opt-in**（仅用户要求才调）；② SKILL 工程卫生第 4 条「**禁止生成后自主质检画面**」——read_image / evidence_grid 逐帧自检、基于目测发起重出均禁止，读参考素材（下一步创作输入）例外；③ 重出决策权归用户（D3，延续 CV-214 不自动重跑纪律）；④ 回执附本镜 `acceptance` 验收要素（D6）。
+- **测试**：`tests/shot-audit.test.mjs` 13 条——**两个真实事故的 ASR 转写直接做 fixture**（asr-2026-12-08T13-13-50 重复段 / T10-01-27 顺序颠倒，必须 FAIL）+ 拆句不误报 + 单字噪声不计 + 画幅边界 + 接线守卫（源码断言 `runShotAudit` / `auditNodeField` / `result.audit`）+ 纪律守卫（SKILL 三句 / qc_shot opt-in，删句变红）。
+- **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` **4868·4868** 全绿；真机数据 sanity check：真实故事板绑定 + 真实 ASR 转写复跑两起事故 → 均 FAIL 且报出时间区间。
+- **涉及文件**：`src/shot-audit.ts`（新）/ `src/contracts/canvas.ts`（`shotAudit` 字段 + `ShotAuditRecord`）/ `src/generate.ts` / `src/host-tools.ts`（resultSchema.audit + 回执「机械审计」行 + qc_shot opt-in）/ `skills/canvas-studio-creation/SKILL.md` / `tests/shot-audit.test.mjs`（新）
+- **待真机验收**：生成一段含台词视频 → 回执带「机械审计」行与验收要素；台词重复的产物 → 节点标 FAIL 且**无自动重出**；agent 不再出现生成后 read_image 逐帧自检；用户未要求时 qc_shot 零调用；生成积分对账无新增消耗。

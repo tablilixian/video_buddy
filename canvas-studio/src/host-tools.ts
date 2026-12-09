@@ -194,6 +194,16 @@ const resultSchema = {
       description: '本次并入的段级手工轨覆盖（`build/overrides/`，不在 spec 里、重编 manifest 不会丢），以及没能并入的原因。要改这些轨用 `patch_segment_tracks`，不要手改 manifest',
     },
     nodeId: { type: 'string' as const, description: '本次产物落到的画布节点 id；可填进 compose_video 的 clipIds 精确指定拼接范围，或填进 video_generate / video_composite 的 replaces 声明「这版取代哪版」' },
+    audit: {
+      type: 'object' as const,
+      additionalProperties: false,
+      properties: {
+        verdict: { type: 'string' as const, enum: ['pass', 'fail', 'warn', 'skipped'], description: '机械审计结论' },
+        summary: { type: 'string' as const, description: '一句话结论' },
+        details: { type: 'array' as const, items: { type: 'string' as const }, description: '逐条明细（FAIL/WARN 的问题与时间点；末尾附本镜验收要素供用户对照）' },
+      },
+      description: 'CV-507 机械审计（Host 在结算段自动执行，零 VLM / 零生成积分）：画幅与台词（ASR ↔ 故事板 §03）的机械比对。**verdict=fail 时不要自行重出**——先向用户报告并询问；你自己目测发现的问题只能写成一句观察提请用户留意，禁止基于目测发起重出（方案 D3）',
+    },
     superseded: { type: 'array' as const, items: { type: 'string' as const }, description: '本次产物取代掉的旧节点 id（同一镜位出了新版时非空；旧版自动失效，不再进默认合成）' },
     clipCount: { type: 'integer' as const, description: '成片合成专用：本次纳入拼接的片段数' },
     skippedCount: { type: 'integer' as const, description: '成片合成专用：被跳过的失效片段数（已作废 / 被新版取代）' },
@@ -796,7 +806,13 @@ function renderResult(args: unknown, value: unknown): ContentBlock[] {
   const superseded = result.superseded !== undefined && result.superseded.length > 0
     ? `；已取代 ${result.superseded.length} 个旧版本（不再进默认合成）`
     : ''
-  return [{ type: 'text', text: `${draftTag}已生成产物: ${result.url} (${result.width}x${result.height}${duration}${name})${warnings}${disk}${nodeId}${superseded}` }]
+  // CV-507：机械审计行——FAIL/WARN 明细 + 验收要素都进回执；PASS 只给一行摘要省上下文。
+  const audit = result.audit !== undefined
+    ? `；机械审计: ${result.audit.summary}` + (result.audit.verdict === 'pass' || result.audit.verdict === 'skipped'
+      ? ''
+      : `（${result.audit.details.slice(0, 4).join('；')}${result.audit.details.length > 4 ? `；等 ${String(result.audit.details.length)} 条` : ''}）`)
+    : ''
+  return [{ type: 'text', text: `${draftTag}已生成产物: ${result.url} (${result.width}x${result.height}${duration}${name})${warnings}${audit}${disk}${nodeId}${superseded}` }]
 }
 
 /** 分镜卡标题（节点血缘里 toolName 为分镜卡（`isShotCard`）的祖先）。 */
@@ -2550,7 +2566,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'qc_shot',
       description:
-        '对单个镜头产物做**一致性质检**：视觉模型对照固定要素描述核对画面（外貌/发型发色/服装/核心道具），基准里带 Look 卡时还逐项核对风格维度（色彩/光线/材质/镜头语汇；「节奏」单帧不可判，不参与判定），返回 PASS / FAIL / WARN 与漂移项，结论写回该画布节点。判定基准缺省自动取本项目全部一致性资产卡的 lockedPrompt（**角色/场景卡按逐项一致、Look 风格卡按整体调性分组判定**，可先调 list_references 查看），也可显式传 expect。⚠️ **CV-240：质检不参与生成过程**——本工具仅在**成片交付后**用于产出《质检报告》：逐镜运行后把结果汇总成报告随交付输出，**仅供参考，不触发返工**（PASS/FAIL 都不需要据此重出镜头，用户主动要求重做才传 `replaces`）；生成过程中调用本工具属于流程违规。FAIL/WARN 一律不自动重跑（CV-214：VLM 识别不可靠，自动重跑会烧预算把对的图改坏）。⚠️ **放手跑（auto）模式下本工具被 Host 自动跳过**（返回 skipped，不调用视觉模型）。'
+        '对单个镜头产物做**一致性质检（opt-in：仅当用户明确要求「质检 / 出质检报告」时才调用；正常生成流程不要调它——机械核对（画幅 / 台词与故事板比对）由 Host 在产物结算时自动执行并写进生成回执「机械审计」行，无需你代劳）**：视觉模型对照固定要素描述核对画面（外貌/发型发色/服装/核心道具），基准里带 Look 卡时还逐项核对风格维度（色彩/光线/材质/镜头语汇；「节奏」单帧不可判，不参与判定），返回 PASS / FAIL / WARN 与漂移项，结论写回该画布节点。判定基准缺省自动取本项目全部一致性资产卡的 lockedPrompt（**角色/场景卡按逐项一致、Look 风格卡按整体调性分组判定**，可先调 list_references 查看），也可显式传 expect。⚠️ **CV-240：质检不参与生成过程**——本工具仅在**成片交付后**按用户要求产出《质检报告》：逐镜运行后把结果汇总成报告随交付输出，**仅供参考，不触发返工**（PASS/FAIL 都不需要据此重出镜头，用户主动要求重做才传 `replaces`）。⚠️ **CV-507：不要用本工具（或自己 read_image 抽帧）代替机械审计或代替用户验收**——画面好不好、表演对不对，裁决权在用户；你目测发现的可疑点只能写成一句观察提请用户留意，禁止基于目测发起重出。FAIL/WARN 一律不自动重跑（CV-214：VLM 识别不可靠，自动重跑会烧预算把对的图改坏）。⚠️ **放手跑（auto）模式下本工具被 Host 自动跳过**（返回 skipped，不调用视觉模型）。'
         + '⚠️ **O-11：基准只按本镜判** —— 传了 shotRefs 时，Host 会从**该镜分镜卡正文**取它自己的「运镜 / 视觉」作为本镜基准，质检员不得拿别的镜的景别/机位语汇评价本镜；分镜卡里声明 `facesVisible:false`（微距 / 背影 / 空镜）会自动跳过外貌核对（也可显式传 facesVisible:false）。'
         + '⚠️ **图片镜头传 filename，视频镜头传 videoRefs（二选一）**：视频镜头 Host 自动抽首/中/末三帧逐帧核对后聚合（最差档），无需再自己抽帧上传。',
       parameters: {

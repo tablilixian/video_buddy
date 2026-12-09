@@ -58,6 +58,41 @@ test('写 → 读 往返：文档结构完整回来', async () => {
   assert.equal(load.document.landed, null)
 })
 
+test('P0-1：已落地文档的局部更新不得无声清空 landed', async () => {
+  const { registry } = await fixture()
+  const base = doc('已落地')
+  await saveStoryboard(registry, 'p1', {
+    ...base,
+    landed: { at: 123, sourceVersion: 'live', sections: base.sections },
+    bindings: { '04:S1/shots/S1-Sh1': { canvasNodeId: 'n1' } },
+  })
+
+  await assert.rejects(
+    updateStoryboard(registry, 'p1', () => ({ ...doc('重建'), landed: null })),
+    (err) => err?.code === 'CS-DEV-ERR',
+    '整体替换导致 landed=null 必须被守卫拦下',
+  )
+  const load = await loadStoryboard(registry, 'p1')
+  assert.equal(load.status, 'ok')
+  assert.notEqual(load.document.landed, null, '失败写入不能破坏原落地状态')
+  assert.equal(load.document.sections['00_creative'].brief, '已落地', '失败写入不能覆盖原内容')
+})
+
+test('P0-1：保留 landed 的局部更新正常放行', async () => {
+  const { registry } = await fixture()
+  const base = doc('旧')
+  await saveStoryboard(registry, 'p1', {
+    ...base,
+    landed: { at: 123, sourceVersion: 'live', sections: base.sections },
+  })
+  const next = await updateStoryboard(registry, 'p1', (current) => ({
+    ...current,
+    sections: { ...current.sections, '00_creative': { brief: '新' } },
+  }))
+  assert.equal(next.sections['00_creative'].brief, '新')
+  assert.notEqual(next.landed, null, 'landed 必须保留')
+})
+
 test('损坏（非法 JSON）→ status corrupt + `.corrupt` 留证 + 原文件已迁走', async () => {
   const { registry, fileOf } = await fixture()
   await writeFile(fileOf('p1'), '{ 这不是 json', 'utf8')

@@ -3146,3 +3146,18 @@
 - **门禁**：`typecheck` / `build`（tsdown + 两套 tsc）/ `verify:loader` / `test:smoke` **4847·4847** 全绿。
 - **剩余**：P1-1…P1-5 → P2-1/P2-2；**批次 A 还差真机 A 组 5 条**（需真机跑 GUI，代码侧已到底）。
 - **涉及文件**：`src/failure-action.ts`（新）/ `src/failure-event.ts`（新）/ `src/canvas-actions.ts` / `src/node-action-slots.ts` / `src/turn-notice.ts` / `src/errors/catalog.ts` / `src/contracts/canvas.ts` / `src/asset-capture.ts` / `src/client/project-store.ts` / `src/client/index.ts` / `src/client/StudioFrame.tsx` / `src/client/canvas/CanvasNode.tsx` / `src/client/canvas/CanvasContextMenu.tsx` / `src/client/canvas/NodeActionBar.tsx` / `tests/canvas-actions.test.mjs` / `tests/turn-notice.test.mjs` / `tests/node-error-code-wiring.test.mjs` / `tests/failure-event.test.mjs`（新）/ `tests/asset-capture.test.mjs` / `tests/auth-entry-gate.test.mjs`
+
+#### CV-506 · 节拍回写不再清空落地状态 + 合成画幅按显式参数/故事板优先（2026-12-09）
+
+- **状态**：已修复·待真机验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P0
+- **问题（来自《The Cycle of Love》真机会话）**：
+  - **P0-1**：`analyze_beats` 回填 `§06_sound.bgm` 时用 `normalizeStoryboard({...})` 生成新文档并 `updateStoryboard(() => normalized)` 整体替换。新文档默认 `landed: null`、空 `versions/bindings/actuals` ⇒ 一次节拍回填把落地状态、版本历史、画布反查表全部冲掉。现场：21:52 调 `analyze_beats` → 21:56 `video_composite` 报「故事板未落地」→ `write_storyboard` 又以「已落地」拒绝，两个门禁互锁。
+  - **P0-2**：项目 `plan.aspectRatio` 是建项目时的 16:9，故事板 `meta.aspect` 是用户确认的 9:16；`compose_video` 只读 `plan` ⇒ 竖屏片段被 scale+pad 成 1920×1080，交付卡 `deliverable:false`。
+- **修法**：
+  - **P0-1**：新增 `src/storyboard-sound.ts` 纯函数 `mergeBeatAnalysisIntoStoryboard()`，只替换 `sections`，保留 `landed / versions / bindings / actuals`；`host-tools-audio.ts` 改走该函数；`storyboard-store.ts` 的 `updateStoryboard` 加守卫——已落地文档的局部更新若把 `landed` 写成 `null`，直接抛 `CS-DEV-ERR`，防止同类事故再发生。
+  - **P0-2**：`compose.ts` 新增 `ComposeOptions.aspectRatio` 与纯函数 `resolveComposeAspect()`，优先级 **显式参数 > 故事板 `meta.aspect` > 项目预置**；`compose_video` 新增 `aspectRatio` 参数，不传时按故事板解析并在覆盖预置时回显；`write_storyboard` 声明 `meta.aspect` 时回写 `plan.aspectRatio`（新增 `ProjectRegistry.setPlanAspectRatio()`），与 `targetDuration` 同一条纪律。
+- **测试**：`tests/storyboard-sound-merge.test.mjs`（2 条：只改 §06 / 保留四块外层字段）；`tests/storyboard-store.test.mjs`（2 条 P0-1 守卫：清空 landed 被拒 + 正常局部更新放行）；`tests/compose.test.mjs`（`resolveComposeAspect` 优先级 + `composeStudioVideo` 9:16 实际 `scale=1080:1920`/`pad=1080:1920`）；`tests/req041-f4-target-duration.test.mjs`（`setPlanAspectRatio` 回写/幂等/非法值）。
+- **门禁**：`typecheck` / `build` / `verify:loader` / `test:smoke` **4855·4855** 全绿；根 `yarn typecheck` 通过。
+- **涉及文件**：`src/storyboard-sound.ts`（新）/ `src/host-tools-audio.ts` / `src/storyboard-store.ts` / `src/compose.ts` / `src/host-tools.ts` / `src/projects.ts` / `src/host-tools-spec.ts` / `tests/storyboard-sound-merge.test.mjs`（新）/ `tests/storyboard-store.test.mjs` / `tests/compose.test.mjs` / `tests/req041-f4-target-duration.test.mjs`；复盘 `docs/2026-12-08-TheCycleOfLove-相遇篇-会话复盘与改进方案.md`
+- **待真机验收**：打开已落地项目 → 调 `analyze_beats` → `landed/versions/bindings` 不丢；9:16 项目调 `compose_video` 不传 `aspectRatio` → 输出 1080×1920、交付卡 `spec.width/height` 为 1080/1920。

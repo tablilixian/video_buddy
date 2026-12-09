@@ -119,6 +119,28 @@ test('S4：setPlanBaselineFromIntentCard 非法值静默跳过', async () => {
   })
 })
 
+// ────────────────────────────── P0-2：画幅写回 ──────────────────────────────
+
+test('P0-2：故事板声明 9:16 ⇒ plan 从 16:9 回写为 9:16（目标时长不被牵连）', async () => {
+  await withRegistry(async (registry) => {
+    const project = await registry.create('竖屏片', null, { targetDuration: 15, aspectRatio: '16:9' })
+    assert.deepEqual(await registry.setPlanAspectRatio(project.id, '9:16'), { from: '16:9', to: '9:16' })
+    const plan = await planOf(registry, project.id)
+    assert.equal(plan.aspectRatio, '9:16', '合成/首页 chip/提示词都读这里')
+    assert.equal(plan.targetDuration, 15, '回写只碰画幅，不许牵连目标时长')
+  })
+})
+
+test('P0-2：同值 / 未锁定 / 非法值 / 不存在项目的手感', async () => {
+  await withRegistry(async (registry) => {
+    const project = await registry.create('无规格')
+    assert.deepEqual(await registry.setPlanAspectRatio(project.id, '9:16'), { from: null, to: '9:16' })
+    assert.equal(await registry.setPlanAspectRatio(project.id, '9:16'), null, '同值 = 无变更')
+    assert.equal(await registry.setPlanAspectRatio(project.id, '4:3'), null, '非法画幅静默跳过')
+    assert.equal(await registry.setPlanAspectRatio('no-such-project', '9:16'), null, '项目不存在 = null')
+  })
+})
+
 test('F4：非法值（0 / NaN / 负数）一律不写盘', async () => {
   await withRegistry(async (registry) => {
     const project = await registry.create('月亮', null, { targetDuration: 15 })

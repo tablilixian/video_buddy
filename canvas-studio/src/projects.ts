@@ -13,7 +13,7 @@ import { sharedWriteQueue } from './keyed-queue.js'
 import { quarantineFile } from './file-quarantine.js'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import type { StudioPendingQuestion, StudioProject, StudioProjectGroup, StudioProjectLastRun, StudioProjectPlan, StudioWorkflow, StudioWorkflowMode } from './contracts/project.js'
-import { normalizeLastRun, normalizePlan, normalizeWorkflow } from './contracts/project.js'
+import { normalizeLastRun, normalizePlan, normalizeWorkflow, PLAN_ASPECT_RATIOS, type StudioPlanAspectRatio } from './contracts/project.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, CANVAS_DOCUMENT_VERSION, NODE_DEFAULTS } from './contracts/canvas.js'
 import type { StudioAsset, StudioCanvasDocument, StudioCanvasNode, StudioCanvasView } from './contracts/canvas.js'
 import { normalizeCanvasView } from './canvas-view.js'
@@ -1346,6 +1346,34 @@ export class ProjectRegistry {
         }
         : {}),
     }
+  }
+
+  /**
+   * P0-2（2026-12-09）：把故事板声明的画幅写回项目规格。
+   *
+   * 与 `setPlanTargetDuration` 同一条纪律：故事板是更近的一次用户确认，
+   * `plan.aspectRatio` 只是建项目时的预置。此前只在故事板里写 9:16、`plan`
+   * 仍是 16:9，导致 `compose_video` 把竖屏片拉成横屏。
+   *
+   * @returns 发生变更时 `{ from, to }`（`from: null` = 原来未锁定）；
+   *   未变更 / 项目不存在 / 非法画幅返回 null
+   */
+  async setPlanAspectRatio(
+    projectId: string,
+    aspect: StudioPlanAspectRatio,
+  ): Promise<{ from: StudioPlanAspectRatio | null; to: StudioPlanAspectRatio } | null> {
+    if (!PLAN_ASPECT_RATIOS.includes(aspect)) return null
+    const projects = [...await this.list()]
+    const index = projects.findIndex((entry) => entry.id === projectId)
+    if (index === -1) return null
+    const current = projects[index]!
+    const from = current.plan?.aspectRatio ?? null
+    if (from === aspect) return null
+    const normalized = normalizePlan({ ...current.plan, aspectRatio: aspect })
+    if (normalized === undefined || normalized.aspectRatio === undefined) return null
+    projects[index] = { ...current, plan: normalized }
+    await this.commitRegistry(projects)
+    return { from, to: normalized.aspectRatio }
   }
 
   /**

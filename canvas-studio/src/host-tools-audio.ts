@@ -10,7 +10,7 @@ import type { ProjectRegistry } from './projects.js'
 import { throwError } from './error-system.js'
 import { urlToAssetPath } from './compose.js'
 import { loadStoryboard, updateStoryboard } from './storyboard-store.js'
-import { mergeStoryboardWrite, normalizeStoryboard } from './contracts/storyboard.js'
+import { mergeBeatAnalysisIntoStoryboard } from './storyboard-sound.js'
 import { resolveFfmpegPath } from './ffmpeg-run.js'
 import { analyzeBeatsFromFile, snapCutsToBeats, heuristicLyrics, type BeatAnalysis } from './beat-analyze.js'
 import type { MusicResult } from './generate.js'
@@ -64,7 +64,7 @@ export function defineAudioTools(deps: AudioToolsDeps): ReturnType<typeof define
   defineTool({
     name: 'analyze_beats',
     description:
-      '本地节拍分析（S5）：对音频节点跑 ffmpeg astats/ebur128，产出 BPM、拍点（秒）、confidence、实测响度 LUFS，写回节点 beats 字段并**回填故事板 06_sound.bgm 的 bpm/lufs**（既有契约字段，唯一写入点 mergeStoryboardWrite；缺故事板则跳过）。可选 lyricsLines 给歌词行数组 → 按静音区间+字数比例启发式对齐成歌词时间轴（lyricsTimeline，标 estimated、UI 弱化显示；人工指定才用 source=specified 的精度）。⚠️ confidence<0.5 = 低置信：**禁用卡点吸附**（D-05），beats 仅作参考。卡点吸附用 snap_cuts_to_beats。',
+      '本地节拍分析（S5）：对音频节点跑 ffmpeg astats/ebur128，产出 BPM、拍点（秒）、confidence、实测响度 LUFS，写回节点 beats 字段并**回填故事板 06_sound.bgm 的 bpm/lufs**（既有契约字段，唯一写入点 storyboard-sound 纯函数；缺故事板则跳过）。可选 lyricsLines 给歌词行数组 → 按静音区间+字数比例启发式对齐成歌词时间轴（lyricsTimeline，标 estimated、UI 弱化显示；人工指定才用 source=specified 的精度）。⚠️ confidence<0.5 = 低置信：**禁用卡点吸附**（D-05），beats 仅作参考。卡点吸附用 snap_cuts_to_beats。',
     parameters: {
       nodeId: { type: 'string' as const, required: true, description: '音频节点 id（music_generation / tts_voiceover / cut_audio 产物）' },
       lyricsLines: { type: 'array' as const, items: { type: 'string' as const }, description: '可选：歌词行数组（按顺序）——给了对齐出 lyricsTimeline（启发式，estimated）；不给只做节拍分析' },
@@ -97,26 +97,13 @@ export function defineAudioTools(deps: AudioToolsDeps): ReturnType<typeof define
         ? { ...item, beats: { bpm: analysis.bpm, beats: analysis.beats, confidence: analysis.confidence, ...(analysis.lufs !== undefined ? { lufs: analysis.lufs } : {}), method: analysis.method, notes: analysis.notes } as BeatAnalysis, ...(Array.isArray(a.lyricsLines) && a.lyricsLines.length > 0 ? { lyricsTimeline: heuristicLyrics(a.lyricsLines, analysis.silences, analysis.durationSec) } : {}) }
         : item))
       await registry.writeCanvas(projectId, updated)
-      // 回填 06_sound.bgm.bpm / lufs（唯一写入点 mergeStoryboardWrite；字段级合并，不动 sfx/brief）。
+      // 回填 06_sound.bgm.bpm / lufs（P0-1：只改 sections，保留 landed/versions/bindings/actuals）。
       let storyboardFilled = false
       const loaded = await loadStoryboard(registry, projectId)
       if (loaded.status === 'ok') {
-        const current = loaded.document
-        const sound = current.sections['06_sound'] as { bgm?: { bpm?: number; lufs?: number; sidechain?: string }; sfx?: string[]; brief?: string } | undefined
-        const merged = mergeStoryboardWrite(current, {
-          title: current.title,
-          meta: current.meta,
-          // 节级输入平铺（mergeStoryboardWrite 的入参形态）；06_sound 字段级合并，不动 sfx/brief。
-          '06_sound': {
-            ...sound,
-            bgm: { ...(sound?.bgm ?? { bpm: 0, lufs: 0, sidechain: '' }), ...(analysis.bpm > 0 ? { bpm: analysis.bpm } : {}), ...(analysis.lufs !== undefined ? { lufs: analysis.lufs } : {}) },
-          },
-        })
-        const normalized = normalizeStoryboard({ projectId, title: merged.title, meta: merged.meta, sections: merged.sections })
-        if (normalized !== undefined) {
-          await updateStoryboard(registry, projectId, () => normalized)
-          storyboardFilled = true
-        }
+        await updateStoryboard(registry, projectId, (current) =>
+          mergeBeatAnalysisIntoStoryboard(current, { bpm: analysis.bpm, ...(analysis.lufs !== undefined ? { lufs: analysis.lufs } : {}) }))
+        storyboardFilled = true
       }
       return {
         nodeId: a.nodeId,

@@ -27,6 +27,7 @@ import {
   auditTimeline,
   BGM_SHORTFALL_TOLERANCE_SEC,
   composeStudioVideo,
+  resolveComposeAspect,
 } from '../lib/compose.js'
 import { parseFfmpegStreams, parseFfmpegDuration } from '../lib/ffmpeg-run.js'
 import { ProjectRegistry } from '../lib/projects.js'
@@ -67,6 +68,15 @@ test('urlToAssetPath：反查末段文件名到 assets 目录', () => {
     urlToAssetPath(assetsDir, '/canvas-studio/assets/P/clip-1.mp4'),
     join(assetsDir, 'clip-1.mp4'),
   )
+})
+
+test('resolveComposeAspect：显式 > 故事板 > 项目预置；旧数据非法值降级、显式非法值拒收', () => {
+  assert.equal(resolveComposeAspect({ explicit: '9:16', storyboard: '16:9', plan: '16:9' }), '9:16', '显式参数最高优先')
+  assert.equal(resolveComposeAspect({ storyboard: '9:16', plan: '16:9' }), '9:16', '故事板覆盖过期预置')
+  assert.equal(resolveComposeAspect({ plan: '16:9' }), '16:9', '都没有时退回项目预置')
+  assert.equal(resolveComposeAspect({}), undefined, '全缺省交给首段探针')
+  assert.equal(resolveComposeAspect({ storyboard: 'bad', plan: '16:9' }), '16:9', '旧数据非法值不阻断')
+  assert.throws(() => resolveComposeAspect({ explicit: 'bad' }), /aspect 只能是/, '显式非法值必须拒收')
 })
 
 // ---------------------------------------------------------------------------
@@ -345,6 +355,43 @@ test('composeStudioVideo：三片段拼接落盘 export-<uuid>.mp4，返回 URL+
     const bytes = await readFile(join(assetsDir, file))
     assert.ok(bytes.length > 0, '成片文件应已写入 assets 根目录')
   } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('composeStudioVideo：aspectRatio=9:16 时按 1080×1920 scale+pad（P0-2 竖屏不被拉成横屏）', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-compose-aspect-'))
+  try {
+    const fakeFfmpeg = join(dir, 'fake-ffmpeg.sh')
+    await writeFile(fakeFfmpeg, FAKE_FFMPEG)
+    await chmod(fakeFfmpeg, 0o755)
+    const logPath = join(dir, 'ffmpeg.log')
+    process.env.FAKE_FFMPEG_LOG = logPath
+
+    const registry = new ProjectRegistry(dir)
+    const project = await registry.create('竖屏合成')
+    const assetsDir = registry.assetsDir(project.id)
+    const clipA = videoNode('a', `/canvas-studio/assets/${project.id}/a.mp4`)
+    await writeFile(join(assetsDir, 'a.mp4'), 'FAKEA')
+    await registry.writeCanvas(project.id, [clipA])
+
+    const result = await composeStudioVideo(
+      registry,
+      project.id,
+      ['a'],
+      undefined,
+      { ffmpegPath: fakeFfmpeg, aspectRatio: '9:16', colorGrade: false },
+    )
+
+    const log = await readFfmpegLog(logPath)
+    const transcodes = log.filter((line) => line.includes('clip-0.mp4'))
+    assert.ok(
+      transcodes.some((line) => line.includes('scale=1080:1920') && line.includes('pad=1080:1920')),
+      `竖屏合成应按 1080×1920 缩放补边，实得日志 ${JSON.stringify(transcodes)}`,
+    )
+    assert.ok((result.warnings ?? []).some((w) => w.includes('画幅：目标 9:16')), '回执应明确目标画幅')
+  } finally {
+    delete process.env.FAKE_FFMPEG_LOG
     await rm(dir, { recursive: true, force: true })
   }
 })

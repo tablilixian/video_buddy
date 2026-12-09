@@ -30,7 +30,7 @@ const COMPOSED_FALLBACK_SIZE = { ...DEFAULT_NODE_SIZE }
 import { resolveFfmpegPath, runFfmpeg, parseFfmpegStreams, parseFfmpegDuration, FFMPEG_TIMEOUT_MS } from './ffmpeg-run.js'
 // CV-500 批 C2：混编硬边界判据（同 fps / 同画幅）+ 项目目标画幅换算表。
 import { judgeComposeMedia } from './compose-media-guard.js'
-import { OUTPUT_ASPECT_SIZES } from './host-tools-spec.js'
+import { OUTPUT_ASPECT_SIZES, isOutputAspect, resolveOutputAspect, type OutputAspect } from './host-tools-spec.js'
 import { audioCompositionFrom } from './remotion/manifest.js'
 import { throwError } from './error-system.js'
 import { resolveAssetPathIn } from './asset-path.js'
@@ -103,12 +103,45 @@ export interface ComposeResult {
   warnings?: string[]
 }
 
+/** 目标画幅解析入参（显式 > 故事板 > 项目预置）。 */
+export interface ComposeAspectInput {
+  /** 调用方显式传入的画幅；非法值直接拒收（不静默回退）。 */
+  explicit?: string
+  /** 故事板 `meta.aspect`（通常是最新一次用户确认的规格）。 */
+  storyboard?: string
+  /** 项目注册表里的 `plan.aspectRatio`（建项目时的预置，可能已过期）。 */
+  plan?: string
+}
+
+/**
+ * P0-2：成片画幅的唯一解析顺序。
+ *
+ * 背景（2026-12-08《The Cycle of Love》会话）：项目预置 16:9、故事板 9:16，
+ * `compose_video` 只认 `plan` ⇒ 竖屏片被塞进 1920×1080 加黑边，交付闸必然拒收。
+ * 故事板是更近的一次用户确认，因此：**显式参数 > 故事板 meta.aspect > 项目预置**。
+ * 故事板/预置里的非法值不抛错（可能是旧数据），显式参数里的非法值必须拒收。
+ */
+export function resolveComposeAspect(input: ComposeAspectInput): OutputAspect | undefined {
+  if (input.explicit !== undefined) return resolveOutputAspect(input.explicit)
+  if (isOutputAspect(input.storyboard)) return input.storyboard
+  if (isOutputAspect(input.plan)) return input.plan
+  return undefined
+}
+
 /** 合成可选覆盖项（测试注入 / 高级用法）。 */
 export interface ComposeOptions {
   /** 显式指定 ffmpeg 可执行文件路径。 */
   ffmpegPath?: string
   /** 统一转码目标帧率（默认 25）。 */
   fps?: number
+  /**
+   * 目标画幅（`16:9` / `9:16` / `1:1`）。
+   *
+   * P0-2（2026-12-09）：此前只认 `project.plan.aspectRatio`，9:16 项目会被项目预置
+   * 的 16:9 拉成横屏加黑边。现在显式参数优先；调用方（`compose_video`）按
+   * **显式参数 > 故事板 meta.aspect > 项目预置** 解析后传入。
+   */
+  aspectRatio?: OutputAspect
   /** 覆盖输出文件名（默认 export-<uuid>.mp4）。 */
   outputName?: string
   /**
@@ -501,9 +534,11 @@ export async function composeStudioVideo(
     await Promise.all(probeTasks)
 
     // CV-500 批 C2：**混编硬边界判据**（§2.3：同 fps / 同画幅 / 硬切）。
-    // 目标画幅取项目意图卡（plan.aspectRatio），不取首段 —— 首段是 4K 时把整片
-    // 拉到 4K 只是表象正确：项目要的是 1080p 交付，混进来的每段都该往同一个画框里放。
-    const projectAspect = project.plan?.aspectRatio
+    // P0-2（2026-12-09）：目标画幅取 `options.aspectRatio`（调用方已按
+    // **显式参数 > 故事板 meta.aspect > 项目预置** 解析），不再只认 plan；
+    // 缺省才退回项目预置。此前 9:16 项目会被项目预置的 16:9 拉成横屏加黑边。
+    const planAspect = project.plan?.aspectRatio
+    const projectAspect = options.aspectRatio ?? (isOutputAspect(planAspect) ? planAspect : undefined)
     const targetSize = projectAspect === undefined ? undefined : OUTPUT_ASPECT_SIZES[projectAspect]
     const media = judgeComposeMedia(
       resolvedClips.map((clip) => ({
@@ -591,7 +626,10 @@ export async function composeStudioVideo(
     // CV-500 批 C2：帧率与目标画幅的事实永远回显 —— 重采样可以是选择，但绝不能是静默。
     warnings.push(media.note)
     if (projectAspect !== undefined && width !== undefined && height !== undefined) {
-      warnings.push(`画幅：项目目标 ${projectAspect} ⇒ ${String(width)}×${String(height)}（各段按等比缩放 + 黑边补齐）`)
+      warnings.push(`画幅：目标 ${projectAspect} ⇒ ${String(width)}×${String(height)}（各段按等比缩放 + 黑边补齐）`)
+      if (planAspect !== undefined && planAspect !== projectAspect) {
+        warnings.push(`画幅：已覆盖项目预置 ${planAspect}（本次按显式参数/故事板 meta.aspect 出片）`)
+      }
     }
     if (filmDuration <= 0) {
       warnings.push('未能探测成片真实时长，本次按 -shortest 收尾（音画对齐可能不精确）。')

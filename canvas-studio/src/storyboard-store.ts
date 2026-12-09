@@ -175,6 +175,15 @@ export function updateStoryboard(
     const load = await readInQueue(registry, projectId)
     if (load.status !== 'ok') return undefined
     const next = mutate(load.document)
+    // P0-1 守卫（2026-12-09）：已落地文档的「局部更新」不得无声清空 landed。
+    // 事故：analyze_beats 用 normalizeStoryboard 生成新文档整体替换，landed/versions/
+    // bindings/actuals 全被默认值冲掉，video_composite 与 write_storyboard 随即互锁。
+    // 局部写入必须 `{...current, ...}`；整体重建只能走 saveStoryboard / 显式回滚通道。
+    if (load.document.landed !== null && next.landed === null) {
+      throwError('CS-DEV-ERR', {
+        detail: '已落地故事板的局部更新试图清空 landed（P0-1 守卫）；局部写入必须保留 {...current, ...}，整体重建请走 saveStoryboard 或显式回滚通道',
+      })
+    }
     await writeInQueue(registry, projectId, next)
     return next
   })

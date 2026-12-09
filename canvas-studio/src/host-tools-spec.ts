@@ -58,12 +58,15 @@ export type OutputAspect = keyof typeof OUTPUT_ASPECT_SIZES
 /** 缺省画幅（与 `scaffold_manifest` 的缺省一致：横屏）。 */
 export const DEFAULT_OUTPUT_ASPECT: OutputAspect = '16:9'
 
+/** 画幅判定：是否属于 `OUTPUT_ASPECT_SIZES` 的合法键（纯函数，供解析与合成共用）。 */
+export function isOutputAspect(value: unknown): value is OutputAspect {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(OUTPUT_ASPECT_SIZES, value)
+}
+
 /** 画幅入参收口：非法值**拒收**（不静默回退 —— 静默回退正是 spec 分支的老毛病）。 */
 export function resolveOutputAspect(value: unknown): OutputAspect {
   if (value === undefined) return DEFAULT_OUTPUT_ASPECT
-  if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(OUTPUT_ASPECT_SIZES, value)) {
-    return value as OutputAspect
-  }
+  if (isOutputAspect(value)) return value
   throwError('CS-USER-ERR', {
     message: `aspect 只能是 ${Object.keys(OUTPUT_ASPECT_SIZES).join(' / ')}（收到 ${JSON.stringify(value)}）`,
   })

@@ -13,7 +13,7 @@ import { join, sep } from 'node:path'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
-import { normalizeWorkflow, type StudioIntentField } from './contracts/project.js'
+import { normalizeWorkflow, PLAN_ASPECT_RATIOS, type StudioIntentField, type StudioPlanAspectRatio } from './contracts/project.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { isActiveShot, isShotClip, shotStatusOf } from './shot-versions.js'
 import { composedSourceIds } from './compose-selection.js'
@@ -127,7 +127,7 @@ import { boxesOverlap, deriveNodePlacement, PLACEMENT_SCAN } from './canvas-plac
 import { DEFAULT_NODE_SIZE } from './canvas-aspect.js'
 import { assertH3IrPrompt, prepareH3IrPrompt } from './h3-ir-validate.js'
 import { extractLastFrame } from './video-frames.js'
-import { composeStudioVideo, appendComposedVideoNode } from './compose.js'
+import { composeStudioVideo, appendComposedVideoNode, resolveComposeAspect } from './compose.js'
 import { defineAudioTools, generateMusicWithVariants } from './host-tools-audio.js'
 import { defineVoiceTools } from './host-tools-voice.js'
 import { defineArtifactTools } from './host-tools-artifact.js'
@@ -3880,10 +3880,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         voiceOverNodeIds: COMPOSE_VOICE_OVER_PARAM,
         colorGrade: { type: 'boolean' as const, description: '可选：统一调色开关（默认开）。各镜统一叠加中性调色 preset 治色调漂移；片段已色调一致时传 false 关闭' },
         fps: { type: 'number' as const, description: '可选：成片帧率。缺省取各段实测一致值（同 fps 时零重采样）；**各段帧率不一致时必须显式给**，否则拒收 —— 混编硬边界要求同 fps，宿主不会替你猜一个帧率' },
+        aspectRatio: { type: 'string' as const, description: '可选：成片画幅（16:9 / 9:16 / 1:1）。缺省按**故事板 meta.aspect**，再退项目预置；竖屏片必须显式给 9:16 或确保故事板是 9:16。此前只认项目预置，9:16 项目会被拉成 1920×1080 横屏加黑边' },
       },
       output: { schema: resultSchema, render: renderComposeResult },
       async execute(args, exec) {
-        const a = args as { clipIds?: string[]; bgmNodeId?: string; scriptId?: string; colorGrade?: boolean; fps?: number; voiceOverNodeIds?: string[] }
+        const a = args as { clipIds?: string[]; bgmNodeId?: string; scriptId?: string; colorGrade?: boolean; fps?: number; aspectRatio?: string; voiceOverNodeIds?: string[] }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'compose_video', false)
         const doc = await registry.readCanvas(projectId)
@@ -3897,14 +3898,41 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           throwError('CS-USER-ERR', { message: '没有可合成的视频片段；请先用 video_generate / video_composite 生成逐镜视频片段（不要再回头用图片重新生成）。' })
         }
         const script = a.scriptId === undefined ? undefined : doc.nodes.find((node) => node.id === a.scriptId)?.text
+        // P0-2：画幅只解析一次，优先级 = 显式参数 > 故事板 meta.aspect > 项目预置。
+        // 故事板是更近的一次用户确认；项目预置可能还是建项目时的 16:9。
+        const storyboardForAspect = await loadStoryboard(registry, projectId)
+        const projectForAspect = await registry.getProject(projectId)
+        const aspectRatio = resolveComposeAspect({
+          ...(a.aspectRatio === undefined ? {} : { explicit: a.aspectRatio }),
+          ...(storyboardForAspect.status === 'ok' ? { storyboard: storyboardForAspect.document.meta.aspect } : {}),
+          ...(projectForAspect?.plan?.aspectRatio === undefined ? {} : { plan: projectForAspect.plan.aspectRatio }),
+        })
+        // 只有「没有显式指定」时才按故事板自愈项目规格；显式参数是本次合成的意图，
+        // 不应顺手改项目长期规格。
+        let aspectSyncNote: string | undefined
+        if (a.aspectRatio === undefined && aspectRatio !== undefined
+          && projectForAspect?.plan?.aspectRatio !== aspectRatio) {
+          const synced = await registry.setPlanAspectRatio(projectId, aspectRatio).catch(() => null)
+          if (synced !== null) {
+            aspectSyncNote = `画幅已按故事板写回项目规格：${synced.from ?? '未锁定'} → ${synced.to}`
+          }
+        }
         const result = await composeStudioVideo(
           registry,
           projectId,
           clipIds,
           a.bgmNodeId,
-          { ...(a.colorGrade === false ? { colorGrade: false } : {}), ...(typeof a.fps === 'number' && a.fps > 0 ? { fps: a.fps } : {}), ...(Array.isArray(a.voiceOverNodeIds) && a.voiceOverNodeIds.length > 0 ? { voiceOverNodeIds: a.voiceOverNodeIds } : {}) },
+          {
+            ...(a.colorGrade === false ? { colorGrade: false } : {}),
+            ...(typeof a.fps === 'number' && a.fps > 0 ? { fps: a.fps } : {}),
+            ...(aspectRatio === undefined ? {} : { aspectRatio }),
+            ...(Array.isArray(a.voiceOverNodeIds) && a.voiceOverNodeIds.length > 0 ? { voiceOverNodeIds: a.voiceOverNodeIds } : {}),
+          },
           exec.signal,
         )
+        if (aspectSyncNote !== undefined) {
+          result.warnings = [...(result.warnings ?? []), aspectSyncNote]
+        }
         const composedNode = await appendComposedVideoNode(registry, projectId, {
           url: result.url,
           duration: result.duration,
@@ -3917,7 +3945,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-500 批 C2：拼装成片**过交付闸**。此前 `compose_video` 只落画布节点 ——
         // 混编是成片的唯一出口之一，却从来不写 `deliver/`：卡里的时长断言与响度闸对
         // 拼装结果一无所知（真机 16s 单镜顶 60s 整片那次的 card.json 就是这么来的）。
-        const baselineTarget = (await registry.getProject(projectId))?.plan?.baselineTargetDuration
+        const baselineTarget = projectForAspect?.plan?.baselineTargetDuration
         // B2-3（CV-500）：交付前把「本轮未决项」写进 PROGRESS 的「已知未决」。
         // 与 web-native 路线同一条纪律：模型没写、但这一轮确实有告警 ⇒ 宿主代写；
         // 代写不进去就阻断并点名，别让 `deliveredWithGaps` 变成永远 true 的装饰字段。
@@ -4697,6 +4725,21 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           targetSyncNote = `⚠️ 目标时长回写项目规格失败（故事板已保存，交付断言仍按旧值）：${cause instanceof Error ? cause.message : String(cause)}`
         }
 
+        // P0-2：画幅同样在声明点回写。故事板 `meta.aspect` 是更近的一次用户确认，
+        // `plan.aspectRatio` 只是建项目时的预置（本次事故：plan 16:9 / 故事板 9:16）。
+        // 只写合法值；回写失败不阻断落盘，合成侧仍按故事板解析。
+        let aspectSyncNote: string | undefined
+        if ((PLAN_ASPECT_RATIOS as readonly string[]).includes(normalized.meta.aspect)) {
+          try {
+            const synced = await registry.setPlanAspectRatio(projectId, normalized.meta.aspect as StudioPlanAspectRatio)
+            if (synced !== null) {
+              aspectSyncNote = `🖼 画幅已按故事板写回项目规格：${synced.from ?? '未锁定'} → ${synced.to}（合成/交付从此按新画幅）`
+            }
+          } catch (cause) {
+            aspectSyncNote = `⚠️ 画幅回写项目规格失败（故事板已保存，合成仍按故事板 meta 解析）：${cause instanceof Error ? cause.message : String(cause)}`
+          }
+        }
+
         const summary = summarizeStoryboard(normalized.sections)
 
         // ── 故事板强约束 L3：auto 模式自动落地 ─────────────────────────────────
@@ -4765,6 +4808,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               + ` · 目标 ${normalized.meta.targetDuration.toFixed(1)}s · 旁白 ${summary.narrationDuration.toFixed(1)}s`
               + ` · 角色 ${String(summary.characters)} · 硬约束 ${String(summary.constraints)}`,
             ...(targetSyncNote === undefined ? [] : [targetSyncNote]),
+            ...(aspectSyncNote === undefined ? [] : [aspectSyncNote]),
             ...(keptLabels.length === 0 ? [] : [`以下分节本次未传、**保留现值**未动：${keptLabels.join('、')}。如需清空某一节，必须显式传空内容（如 "[]"）。`]),
             blockers.length === 0
               ? '落地完成度：无阻断项。'

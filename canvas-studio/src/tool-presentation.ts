@@ -148,7 +148,7 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   video2vl: { tier: 'B', title: '视频理解', icon: '析' },
   // CV-448：后端 asr2txt 上线（语音 → 整篇文本 + 词级/句段时间戳 + 转写 JSON 落盘）。
   asr2txt: { tier: 'B', title: '语音转写', icon: '写' },
-  subtitle_burn: { tier: 'B', title: '字幕（暂未开放）', icon: '字' },
+  subtitle_burn: { tier: 'B', title: '烧字幕', icon: '字' },
   // 历史别名（仅老会话块会出现这些 wire 名）。
   compose: { tier: 'B', title: '成片合成', icon: '合' },
   upload: { tier: 'B', title: '上传文件', icon: '传' },

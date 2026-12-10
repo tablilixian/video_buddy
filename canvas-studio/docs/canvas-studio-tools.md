@@ -155,14 +155,15 @@
 ### D. 占位工具（`src/skills/placeholder-tools.ts`，另注册 1 个）
 
 这 1 个不调用任何后端端点，只返回「能力边界 + 替代路径」文本，用来让上游 skill
-流程不因缺能力而报错中断：
+三项占位能力已全部转正，流程不再因缺能力降级中断：
 
 | 工具名 | 产物 | 后端端点 | 说明 |
 |--------|------|---------|------|
-| `subtitle_burn` | text | 无（占位） | 硬字幕烧录：canvas-studio 当前无烧录能力（CV-213 默认不开字幕） |
+| `subtitle_burn` | video 节点 | 无（Host 本地 ffmpeg + libass） | 硬字幕烧录：传视频节点 + cues 字幕数组（{start,end,en?,zh?}，秒），字幕硬烧进画面（CV-213 默认不开，用户明确要时用） |
 
 > ⚠️ **占位转正史**：`music_generation` 自 CV-125 转正（txt2audio）；`tts_voiceover`
-> 自 **CV-271** 转正（txt2speech / VoxCPM2，2026-09-30）—— 占位工具从 3 个收到 1 个。
+> 自 **CV-271** 转正（txt2speech / VoxCPM2，2026-09-30）；`subtitle_burn` 转正为 Host 侧
+> ffmpeg + libass 硬烧（原占位降级）—— 占位工具从 3 个收到 0 个。
 
 注册入口：`src/index.ts` 的 `ctx.tools.register`（真实工具走 `createStudioTools`，
 占位工具走 `createPlaceholderTools`）。

@@ -206,6 +206,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   previousCount: '数值（前情携带集数 0-5），越界由 execute 钳制',
   toleranceBeats: '数值（卡点吸附容差，拍），缺省 0.5，越界无破坏性',
   lyricsLines: '歌词行数组（模型自撰歌词正文，与 lyrics 同属散文——逐行给出时进启发式对齐）',
+  cues: '字幕行数组（{start,end,en?,zh?} 结构化对象，非字符串——时间与空文本由 buildAss 校验，占位串尺子不适用）',
   // —— 枚举：取值由 schema 校验，不存在「占位串」这个形态 ——
   aspectRatio: '枚举（16:9 / 9:16 / 1:1），取值不合规由 schema 拒收',
   resolution: '枚举（档位表派生），取值不合规由 schema 拒收',
@@ -274,7 +275,6 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // 由宿主用 ffmpeg 确定性实现（atempo 变速不变调 / asetrate 变调不变速）。
   speed: '数值（语速倍率，0.5–2），越界由 clampSpeechOptions 夹取并回 warning',
   pitchSemitones: '数值（音高，±12 半音），越界由 clampSpeechOptions 夹取并回 warning',
-  language: '语言代码（zh / en / ja / unknown），合法值天然只有 2–7 个字符，不是占位形态（占位工具组的 TTS/配音参数）',
   // 2026-12-05：list_voice_templates 的筛选条件 —— 受控枚举短值，只用于过滤清单，
   // 不指向别处产物；非法值由 filterVoiceTemplates 当作「不过滤」，不存在占位回填场景。
   lang: '受控枚举短值（zh / en / ja…），只作音色模板清单过滤，不指向产物；非法值当不过滤',

@@ -599,9 +599,9 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     void fetch(`http://127.0.0.1:${String(ctx.webServer.port)}/canvas-studio/projects`)
       .catch(() => undefined)
   }, 0)
-  // MiniMax upstream skill 占位工具：覆盖原版流程中 canvas 缺失的能力
-  // （TTS/硬字幕；BGM 生成已于 CV-125 转正为 music_generation 真实工具），
-  // 返回可操作降级路径而非报错。
+  // MiniMax upstream skill 占位工具：三项（BGM / TTS / 硬字幕）已全部转正 ——
+  // music_generation（CV-125）、tts_voiceover（CV-271）、subtitle_burn（Host ffmpeg 硬烧），
+  // createPlaceholderTools() 现返回空数组，此 effect 零注册；保留装配点避免破坏调用契约。
   ctx.effect(() => {
     const disposers = createPlaceholderTools()
       .map((definition) => wrapStudioToolDefinition(definition))

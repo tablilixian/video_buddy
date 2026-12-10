@@ -74,6 +74,8 @@ import { defineTemplateTools, defineRecipeTools } from './host-tools-template.js
 // CV-493 批 2 · 卡检索：`list_cards` 五判据（判据在 host-tools-cards.ts，映射表在 remotion/card-intent-map.ts）。
 import { defineCardTools } from './host-tools-cards.js'
 import { defineWebNativeTools } from './host-tools-web-native.js'
+// subtitle_burn 转正（原占位）：硬字幕烧录工具外置，主文件只留一行接线。
+import { defineSubtitleTools } from './host-tools-subtitle.js'
 import { scaffoldFromTemplate } from './template-scaffold.js'
 // R7（REQ-038 · RQ-27）· 起点 D：内容规格（屏表）。逻辑在 host-tools-spec.ts ——
 // 这里只接线，避免又给本文件的函数长度闸加压。
@@ -5452,6 +5454,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     ...defineTemplateTools(), ...defineRecipeTools(),
     // CV-493 批 2：卡检索清单（只读；单镜头选卡的机器入口，治「翻目录猜卡」老病）。
     ...defineCardTools(), ...defineWebNativeTools({ registry, resolveProjectId, port }),
+    // subtitle_burn 转正：Host 侧 ffmpeg 硬字幕烧录（原 skills/placeholder-tools.ts 占位）。
+    ...defineSubtitleTools({ registry, resolveProjectId, library }),
     // 2026-11-02：素材加工与便签类工具外置到 host-tools-artifact.ts（行数 / 函数跨度双棘轮）。
     ...defineArtifactTools({ registry, resolveProjectId }),
     // 4.2（2026-11-04）：数据导入组外置到 host-tools-data.ts（纯文本解析，零后端槽位）。

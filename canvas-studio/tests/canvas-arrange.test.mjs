@@ -240,8 +240,11 @@ test('CV-224 接线：镜位框几何由 computeShotLanes 提供，渲染层不�
   assert.match(VIEW_CODE, /export function computeShotLanes/, '唯一实现必须住在 canvas-view.ts')
   assert.match(SURFACE_CODE, /computeShotLanes\(visibleNodes\)/,
     'CanvasSurface 必须用共享的镜位行分组（且输入是可见节点集）')
-  assert.match(SURFACE_CODE, /lane\.nodeIds/,
-    '渲染层必须按成员「当前坐标」算框 —— 用布局算出的坐标会让未整理的画布上框漂在空地上')
+  // CV-511：框的几何也搬到了根级（computeShotBoxes）—— 此前只有 client 一份实现，
+  // 「相邻框不重叠」这条不变式没法单测（CV-469 引入的 24px 恒定重叠两个月无人发现）。
+  assert.match(VIEW_CODE, /export function computeShotBoxes/, '框的几何必须在 canvas-view.ts（根级）')
+  assert.match(SURFACE_CODE, /computeShotBoxes\(computeShotLanes\(visibleNodes\), visibleNodes/,
+    '渲染层必须用根级实现算框，且输入是可见节点集 + 当前坐标')
   assert.doesNotMatch(SURFACE_CODE, /shotNumberOfTitle/,
     '渲染层不得自己解析镜号 —— 那是第二份实现')
 })

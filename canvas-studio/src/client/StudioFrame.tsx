@@ -72,7 +72,7 @@ import { setErrorVisibility } from '../error-system.js'
 // CV-198：剪贴板链路。判定/文案在 src 根（可单测），浏览器环境在 client 侧唯一实现。
 import { clipboardResultMessage, copyNodeToClipboard, copyTextToClipboard } from '../clipboard-copy.js'
 import { clipboardEnv } from './canvas/clipboard-env.js'
-import { toggleRetire, isShotClip } from '../shot-versions.js'
+import { toggleRetire, isDeprecatedNode, isShotClip } from '../shot-versions.js'
 import { aspectTierOf, frameSizeOf, mediaBoxOffTier, tierFrameSizeOf } from '../canvas-aspect.js'
 import { formatRefToken, uniqueTitle } from '../reference-token.js'
 import { buildAssetHandles, buildLibraryAssetHandles } from '../reference-handle.js'
@@ -455,7 +455,11 @@ export function StudioFrame(props: StudioFrameProps) {
   const selectedNodeId = useStudio(store => store.selectedNodeId)
   const selectedNodeIds = useStudio(store => store.selectedNodeIds)
   const nodes = useStudio(store => nodesOf(store, store.selectedProjectId))
-  const [hideRetired, setHideRetired] = useState(false)
+  // CV-511：废弃节点可见性（true = 显示）。此前是「隐藏」语义，且与画布内部的
+  // 渲染开关是**两个独立 state、默认值还相反** ⇒ 渲染层「不画」而布局层「占位」，
+  // 分镜托盘空位由此而来。收口成一份之后，「看不见 = 不占位」成为恒等式
+  // （与 CV-244 的 `layoutOverVisible` 口径一致）。
+  const [showDeprecated, setShowDeprecated] = useState(false)
   // D-1：辅助卡（末帧等）画布默认收起，工具栏开关恢复 —— 判读走共享谓词
   // isAuxiliaryNode（toolName 兜底，老项目的末帧卡同样收起）。参考托盘 /
   // 图层面板 / list_references 不经此过滤：@ref 引用与节点级重试不受影响。
@@ -528,11 +532,12 @@ export function StudioFrame(props: StudioFrameProps) {
     () => nodes.filter(node => {
       // D-1：辅助卡默认收起（开关恢复）。
       if (isAuxiliaryNode(node) && !showAuxiliary) return false
-      // CV-244：废弃素材隐藏开关（灰显语义见 retired 字段注释）。
-      if (hideRetired && (node.retired === true || node.supersededBy !== undefined)) return false
+      // CV-244 + CV-511：废弃素材默认收起（灰显语义见 retired 字段注释）；
+      // 与渲染层共用同一份开关 ⇒ 看不见的就不占布局槽位。
+      if (!showDeprecated && isDeprecatedNode(node)) return false
       return true
     }),
-    [nodes, hideRetired, showAuxiliary])
+    [nodes, showDeprecated, showAuxiliary])
   // CR-041：nodes 的稳定镜像 ref——onMediaNatural 等回调经 ref 读最新节点，
   // 不因 nodes 变化重建闭包（配合 CanvasNode memo）。
   const nodesRef = useRef(nodes)
@@ -2295,6 +2300,8 @@ export function StudioFrame(props: StudioFrameProps) {
             onViewChange={handleViewChange}
             showAuxiliary={showAuxiliary}
             onToggleShowAuxiliary={() => { setShowAuxiliary(value => !value) }}
+            showDeprecated={showDeprecated}
+            onShowDeprecatedChange={setShowDeprecated}
             onRestoreVersion={handleToggleRetire}
             selectedNodeId={selectedNodeId}
             selectedNodeIds={selectedNodeIds}
@@ -2651,7 +2658,7 @@ export function StudioFrame(props: StudioFrameProps) {
             // 按制作流程阶段排列画布节点，排完适配视野。
             // CV-244：隐藏态下排布只对可见子集计算——隐藏节点不占槽位（BUG-004）。
             // D-1：辅助卡默认收起，同样不占槽位（layoutOverVisible 口径一致）。
-            const restricted = hideRetired || !showAuxiliary
+            const restricted = !showDeprecated || !showAuxiliary
             const ids = restricted ? visibleNodes.map(n => n.id) : undefined
             persistAfter(() => actions.autoArrange(projectId, ids, true,
               restricted ? { layoutOverVisible: true } : undefined))
@@ -2679,18 +2686,20 @@ export function StudioFrame(props: StudioFrameProps) {
           onOpenSkills={() => { setSkillMarketOpen(true) }}
           onOpenLibrary={() => { setLibOpen(true); void refreshLibrary() }}
           onOpenSettings={() => { setSettingsOpen(true) }}
-          hideRetired={hideRetired}
-          onToggleHideRetired={() => {
+          showDeprecated={showDeprecated}
+          onToggleShowDeprecated={() => {
             // A-2 步骤三（bug-analysis/A-2.md 热点 3）：开关退化为**纯过滤**。
             // 此前切换即 actions.autoArrange + fit —— 102 节点全部换坐标
             // （autoArrange 全量两遍遍历 + tidyGroupLayout 二次遍历），一次开关
-            // = 一次全量布局风暴。现在只翻 hideRetired（visibleNodes 的 useMemo
+            // = 一次全量布局风暴。现在只翻 showDeprecated（visibleNodes 的 useMemo
             // 过滤已有），「重排」收回到工具栏「整理布局」的**显式**路径，那里
             // 的 CV-244 语义原样保留（隐藏态只对可见子集排布、显示态全量归位）。
             // 语义变化（定案见 bug-analysis/A-2.md）：隐藏后留下的空洞不再自动
             // 回收；显示废弃素材后如与重排过的可见节点叠压，点一次「整理布局」
             // 即归位。桌面验收需确认一次观感。
-            setHideRetired(!hideRetired)
+            // CV-511：画布右下浮层的「显示废弃节点」按钮与本按钮是**同一个开关**
+            // （CanvasSurface 吃同一份 showDeprecated）—— 此前是两个独立 state。
+            setShowDeprecated(!showDeprecated)
           }}
           showAuxiliary={showAuxiliary}
           onToggleShowAuxiliary={() => { setShowAuxiliary(!showAuxiliary) }}

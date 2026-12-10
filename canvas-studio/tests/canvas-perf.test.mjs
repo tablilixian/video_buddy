@@ -100,11 +100,12 @@ test('A-2 步骤二：CanvasSurface 计算世界坐标裁剪框并传入（余�
 const FRAME = read('src/client/StudioFrame.tsx')
 
 test('A-2 步骤三：开关退化为纯过滤 —— 切换不再触发 autoArrange + fit（全量布局风暴）', () => {
-  const toggle = FRAME.match(/onToggleHideRetired=\{\(\) => \{[\s\S]*?\}\}/)
-  assert.ok(toggle !== null, 'onToggleHideRetired 处理器必须在位')
+  // CV-511：开关改名并统一语义（showDeprecated = 显示，与 showAuxiliary 对齐）。
+  const toggle = FRAME.match(/onToggleShowDeprecated=\{\(\) => \{[\s\S]*?\}\}/)
+  assert.ok(toggle !== null, 'onToggleShowDeprecated 处理器必须在位')
   assert.ok(!/autoArrange|fitPendingRef|setFitRequestedAt/.test(toggle[0]),
     '开关体内不得再调 autoArrange / fit —— 一次开关 = 102 节点全部换坐标（A-2 热点 3），重排收回到显式「整理布局」路径')
-  assert.match(toggle[0], /setHideRetired\(!hideRetired\)/,
+  assert.match(toggle[0], /setShowDeprecated\(!showDeprecated\)/,
     '开关只剩过滤态翻转（visibleNodes 的 useMemo 过滤已有）')
 })
 

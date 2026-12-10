@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
-import { centerViewOf, computeFitView, computeShotLanes, computeShotSegmentSlots, fitsViewport, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
+import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, computeShotSegmentSlots, fitsViewport, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
 import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
@@ -98,17 +98,17 @@ const lockedResizeAspect = (node: StudioCanvasNode | undefined, originWidth: num
  *  恒在控制点包围盒内无需另留。 */
 const EDGE_CULL_MARGIN_PX = 48
 
-/** CV-224 镜位框留白：左右 12 / 顶部框头 28（放「镜 N」chip）/ 底部 8。
- *  CV-252：chip 从框体里搬出来、画在节点之上（见渲染处的注释）——框体几何回归
- *  固定画布坐标，不再随缩放呼吸（第二轮真机反馈：动态框头在栈式排布里顶进上一镜）。
- *  CV-252/CV-253：框头 28 是静态画布常量（不随缩放呼吸，不顶上一镜）。
+/** CV-224/CV-252/CV-253 镜位框的 chrome 常量**已搬到根级** `canvas-view.ts`
+ *  （`SHOT_BOX_PAD_X` 12 / `SHOT_BOX_HEAD` 28 放「镜 N」chip / `SHOT_BOX_PAD_Y` 8），
+ *  CV-511 起连「框怎么算」一起搬走（`computeShotBoxes`）—— 布局的几何全在根级，
+ *  唯独框的几何漏在 client 的那两个月里，CV-469 引入的 24px 恒定重叠谁都测不到。
+ *  chip 从框体里搬出来、画在节点之上（见渲染处的注释）：框体几何回归固定画布
+ *  坐标，不再随缩放呼吸（第二轮真机反馈：动态框头在栈式排布里顶进上一镜）。
  *  chip 早期是屏幕恒定尺寸（反缩放），其画布占位按 1/scale 膨胀，70% 缩放下压进
  *  分镜卡文字约 13px；后续改为「chip 跟随画布缩放」，画布高度恒 ~25px ≤ 框头 28，
- *  任意缩放都不压字（缩越小字越小，镜号由节点头部「分镜 N」兜底）。行距账：
- *  整理布局行距 ARRANGE_GAP_Y=48，上下框占用 8+28=36，仍余 12px，栈式不互相顶。 */
-const SHOT_BOX_PAD_X = 12
-const SHOT_BOX_HEAD = 28
-const SHOT_BOX_PAD_Y = 8
+ *  任意缩放都不压字（缩越小字越小，镜号由节点头部「分镜 N」兜底）。
+ *  行距账见 `canvas-view.ts` 的 `planShotTrayRow` —— 那里记的是**两笔** chrome
+ *  （框 36 + 托盘 36）挤在 48px 行距里的账。 */
 
 /** CV-071：拖拽启动阈值（屏幕像素）。未越过即视为点击，不移动/不捕获/不入 undo。 */
 const DRAG_THRESHOLD = 3
@@ -308,6 +308,24 @@ export interface CanvasSurfaceProps {
   /** REQ-040 A：辅助卡开关出口（切换时写回宿主状态，宿主负责持久化语义）。 */
   onToggleShowAuxiliary?(): void
   /**
+   * CV-511：废弃节点可见性现值（宿主状态）。
+   *
+   * **渲染过滤与布局过滤共用同一份** —— 此前渲染层用画布内部 state
+   * (`showDeprecated`)、布局层用宿主 state（`hideRetired`），两个独立开关
+   * 且默认值还相反 ⇒「看不见却占着位」，分镜托盘的空位由此而来。
+   * 缺省 = 隐藏（与既有默认态一致）。
+   */
+  showDeprecated?: boolean
+  /**
+   * CV-511：废弃节点可见性变更出口（宿主持有状态；`next=true` = 显示）。
+   *
+   * 用「置值」而不是「翻转」：画布的「带进视野」入口聚焦到废弃节点时要**打开**开关
+   * （不是翻转），翻转语义只留给工具栏按钮（那边是 toggle 出口）。
+   * 缺省则画布内部自持一份（预览台直接挂画布的用法不变），语义同
+   * `promptEditNodeId` 的受控/非受控两用。
+   */
+  onShowDeprecatedChange?(next: boolean): void
+  /**
    * REQ-040 B：版本堆栈「回滚为此版」出口 —— 语义 = `shot-versions.toggleRetire`
    * （恢复旧版 + 接管者自动作废），与右键「作废/恢复」同一 Host 写口。缺省则
    * 浮层不出回滚按钮（既有测试 / 预览台直接挂画布的用法不变）。
@@ -477,6 +495,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onMediaNatural,
     showAuxiliary: showAuxiliaryProp = false,
     onToggleShowAuxiliary,
+    showDeprecated: showDeprecatedProp,
+    onShowDeprecatedChange,
     onRestoreVersion,
     focusNodeId,
     minimapVisible = true,
@@ -535,7 +555,16 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   const [surfaceSize, setSurfaceSize] = useState({ width: 0, height: 0 })
   // BUG-020：废弃节点（被取代 / 手动作废）默认从画布隐藏（数据不动，纯展示过滤）；
   // 开关只在本画布会话内生效，不持久化——重开项目回到「只看生效版本」的默认态。
-  const [showDeprecatedNodes, setShowDeprecatedNodes] = useState(false)
+  // CV-511：这份可见性**上收到宿主**（`showDeprecated` prop），渲染过滤与布局过滤
+  // 共用同一份 —— 此前渲染层用画布内部 state、布局层用宿主 state，两个开关默认值还
+  // 相反，于是「看不见却占着位」，托盘空位由此而来。宿主没传时本地兜底
+  // （预览台直接挂画布的用法不变），语义同 `promptEditNodeId` 的受控/非受控两用。
+  const [uncontrolledShowDeprecated, setUncontrolledShowDeprecated] = useState(false)
+  const showDeprecated = showDeprecatedProp ?? uncontrolledShowDeprecated
+  const setShowDeprecated = useCallback((next: boolean): void => {
+    if (onShowDeprecatedChange !== undefined) onShowDeprecatedChange(next)
+    else setUncontrolledShowDeprecated(next)
+  }, [onShowDeprecatedChange])
   useEffect(() => {
     const el = containerRef.current
     if (el === null) return
@@ -835,13 +864,13 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // 否则会把视野拉到一片空白上。
     // REQ-036：历程模式下以**投影盒**为界（布局坐标 ≠ 存储坐标）。
     const source = layoutTargets()
-    const bounds = contentBounds(showDeprecatedNodes ? source : source.filter(node => !isDeprecatedNode(node)))
+    const bounds = contentBounds(showDeprecated ? source : source.filter(node => !isDeprecatedNode(node)))
     if (bounds === null) {
       onViewChangeRef.current({ x: 0, y: 0, scale: 1 })
       return null
     }
     return fitToBounds(bounds)
-  }, [fitToBounds, showDeprecatedNodes, layoutTargets])
+  }, [fitToBounds, showDeprecated, layoutTargets])
 
   /** CV-185：整理布局要按「视口形状」排，才谈得上「整张图铺满一屏」。 */
   const viewportSize = useCallback((): { width: number; height: number } | null => {
@@ -1282,10 +1311,10 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   const visibleNodes = useMemo(
     () => nodes.filter(node => node.visible !== false
       // REQ-040 B：历程模式**不在此过滤**废弃节点——它们要进布局函数参与版本
-      // 堆栈折叠（foldSuperseded），折叠与否由 showDeprecatedNodes 开关决定
+      // 堆栈折叠（foldSuperseded），折叠与否由 showDeprecated 开关决定
       // （关 = 折叠成角标，开 = 平铺回显旧行为）；自由画布维持 BUG-020 原口径。
-      && (waterfallOn || showDeprecatedNodes || !isDeprecatedNode(node))),
-    [nodes, showDeprecatedNodes, waterfallOn],
+      && (waterfallOn || showDeprecated || !isDeprecatedNode(node))),
+    [nodes, showDeprecated, waterfallOn],
   )
   const ordered = useMemo(() => [...visibleNodes].sort(compareNodes), [visibleNodes])
   // REQ-036：历程瀑布流 —— view.waterfall 开启时，节点按 `computeWaterfallLayout`
@@ -1320,12 +1349,12 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
         thumbWidth: wfThumb,
         // REQ-040 B：默认折叠被取代链（干净画布只显当前生效版本）；「显示废弃
         // 素材」开关打开时关闭折叠（平铺回显旧行为）。
-        foldSuperseded: !showDeprecatedNodes,
+        foldSuperseded: !showDeprecated,
         // REQ-041：段产物自成一格（一行一镜的「视频」位）。
         segmentRefsWithMedia,
       })
       : null),
-    [waterfallOn, visibleNodes, view.waterfallShowText, showAuxiliaryProp, wfThumb, showDeprecatedNodes, segmentRefsWithMedia],
+    [waterfallOn, visibleNodes, view.waterfallShowText, showAuxiliaryProp, wfThumb, showDeprecated, segmentRefsWithMedia],
   )
   const waterfallNodes = useMemo(() => {
     if (waterfallLayout === null) return ordered
@@ -1387,45 +1416,15 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onViewChangeRef.current({ x: result.x, y: result.y, scale: result.scale })
   }, [waterfallOn])
   // CV-224 镜位框：`computeShotLanes` 只告诉我们「哪些节点属于同一个镜」（与整理布局
-  // **同一份**镜号传播），**框坐标在这里按节点当前的坐标现算** —— 若用布局算出的
-  // 整理后坐标，用户还没点整理布局时，框就会画在空地上（节点还在原处）。
-  const shotLanes = useMemo(() => {
-    const nodeById = new Map(visibleNodes.map((node) => [node.id, node]))
-    const boxes: { shot: number; x: number; y: number; width: number; height: number }[] = []
-    for (const lane of computeShotLanes(visibleNodes)) {
-      const members = lane.nodeIds
-        .map((id) => nodeById.get(id))
-        .filter((node): node is StudioCanvasNode => node !== undefined)
-      if (members.length === 0) continue
-      const left = Math.min(...members.map((node) => node.x))
-      const right = Math.max(...members.map((node) => node.x + node.width))
-      const top = Math.min(...members.map((node) => node.y))
-      const bottom = Math.max(...members.map((node) => node.y + node.height))
-      boxes.push({
-        shot: lane.shot,
-        x: left - SHOT_BOX_PAD_X,
-        y: top - SHOT_BOX_HEAD,
-        width: right - left + SHOT_BOX_PAD_X * 2,
-        height: bottom - top + SHOT_BOX_HEAD + SHOT_BOX_PAD_Y,
-      })
-    }
-    // 2026-11-25：段产物格不是节点，但它在镜位行里占一格 —— 不收进包围盒的话，
-      // 「只有分镜卡 + 片段」的镜位框会把这一格漏在框外（历程视图的托盘宽度是
-      // 布局直接给的，自由画布这边只能在这里补）。
-    for (const slot of freeSegmentSlots) {
-      const laneBox = boxes.find(box => box.shot === slot.shot)
-      if (laneBox === undefined) continue
-      const left = Math.min(laneBox.x, slot.box.x - SHOT_BOX_PAD_X)
-      const right = Math.max(laneBox.x + laneBox.width, slot.box.x + slot.box.width + SHOT_BOX_PAD_X)
-      const top = Math.min(laneBox.y, slot.box.y - SHOT_BOX_HEAD)
-      const bottom = Math.max(laneBox.y + laneBox.height, slot.box.y + slot.box.height + SHOT_BOX_PAD_Y)
-      laneBox.x = left
-      laneBox.y = top
-      laneBox.width = right - left
-      laneBox.height = bottom - top
-    }
-    return boxes
-  }, [visibleNodes, freeSegmentSlots])
+  // **同一份**镜号传播），框的几何由根级 `computeShotBoxes` 按节点**当前的坐标**现算 ——
+  // 若用布局算出的整理后坐标，用户还没点整理布局时，框就会画在空地上（节点还在原处）。
+  // CV-511：框的几何从本文件搬到 `canvas-view.ts`，好让「相邻框不重叠」成为一条
+  // **可单测的不变式** —— 此前框的几何只在 client 里，CV-469 引入的 24px 恒定重叠
+  // 两个月没人能测出来，只能等用户截图撞上。
+  const shotLanes = useMemo(
+    () => computeShotBoxes(computeShotLanes(visibleNodes), visibleNodes, freeSegmentSlots),
+    [visibleNodes, freeSegmentSlots],
+  )
   // CV-177：托盘的成员数（头部抓取带上报「几张」）。没有组时这张表是空的，
   // 普通项目零开销。
   const groupCounts = useMemo(() => {
@@ -1589,7 +1588,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // BUG-020：从图层面板等入口「带进视野」的若是被隐藏的废弃节点，先自动打开
     // 显示开关——否则视野平移过去只能看到空白，入口和画布互相矛盾。（deps 保持
     // 空：setter 幂等，已开启时同值 bailout，不依赖闭包里的开关现值。）
-    if (targets.some(isDeprecatedNode)) setShowDeprecatedNodes(true)
+    if (targets.some(isDeprecatedNode)) setShowDeprecated(true)
     const bounds = contentBounds(targets)
     if (bounds === null) return
     const current = viewRef.current
@@ -1614,7 +1613,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // REQ-036：历程模式下按投影盒带进视野（存储坐标 ≠ 屏幕上的布局位置）。
     const targets = layoutTargets().filter(node => ids.includes(node.id))
     if (targets.length === 0) return
-    if (targets.some(isDeprecatedNode)) setShowDeprecatedNodes(true)
+    if (targets.some(isDeprecatedNode)) setShowDeprecated(true)
     const bounds = contentBounds(targets)
     if (bounds === null) return
     const viewport = { width: el.clientWidth, height: el.clientHeight }
@@ -2083,9 +2082,9 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
         <button
           type="button"
           className="csDeprecatedToggle"
-          onClick={() => { setShowDeprecatedNodes(value => !value) }}
+          onClick={() => { setShowDeprecated(!showDeprecated) }}
         >
-          {showDeprecatedNodes ? '隐藏废弃节点' : `显示废弃节点（${deprecatedCount}）`}
+          {showDeprecated ? '隐藏废弃节点' : `显示废弃节点（${deprecatedCount}）`}
         </button>
       )}
       {minimapVisible && (

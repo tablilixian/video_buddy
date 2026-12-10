@@ -42,9 +42,15 @@ export interface CanvasToolbarProps {
   onOpenLibrary(): void
   /** 打开 Canvas Studio 设置弹窗（配置 Drama 基址 / 时长 / Key）。 */
   onOpenSettings(): void
-  /** 隐藏/显示已废弃（retired/superseded）的素材节点。 */
-  hideRetired: boolean
-  onToggleHideRetired(): void
+  /**
+   * CV-511：是否**显示**已废弃（retired/superseded）的素材节点。
+   *
+   * 语义与 `showAuxiliary` 对齐（true = 显示）。此前这里是「隐藏」语义，且它与
+   * 画布内部的渲染开关是**两个独立 state、默认值还相反** ⇒ 图标状态与实际显示
+   * 对不上：工具栏显示「睁眼」，但作废节点其实早已被画布隐藏。
+   */
+  showDeprecated: boolean
+  onToggleShowDeprecated(): void
   /** D-1：显示/隐藏辅助卡（末帧等 extract_last_frame 产物，画布默认收起）。 */
   showAuxiliary: boolean
   onToggleShowAuxiliary(): void
@@ -101,7 +107,7 @@ const TOOLBAR_VISIBILITY = {
  * props 上仅作接线预留；右侧图标组 = 整理布局 / 图层 / 小地图。
  */
 export function CanvasToolbar(props: CanvasToolbarProps) {
-  const { canUndo, canRedo, selectedCount, hasSelection, onUndo, onRedo, onDelete, onGroup, onUngroup, onAutoArrange, waterfall, onToggleWaterfall, onAddNode, onUploadFile, layersOpen, onToggleLayers, scale, onZoomOut, onZoomIn, onFitContent, onResetZoom, minimapVisible, onToggleMinimap, onOpenSkills, onOpenLibrary, hideRetired, onToggleHideRetired, showAuxiliary, onToggleShowAuxiliary, historyOpen, onToggleHistory } = props
+  const { canUndo, canRedo, selectedCount, hasSelection, onUndo, onRedo, onDelete, onGroup, onUngroup, onAutoArrange, waterfall, onToggleWaterfall, onAddNode, onUploadFile, layersOpen, onToggleLayers, scale, onZoomOut, onZoomIn, onFitContent, onResetZoom, minimapVisible, onToggleMinimap, onOpenSkills, onOpenLibrary, showDeprecated, onToggleShowDeprecated, showAuxiliary, onToggleShowAuxiliary, historyOpen, onToggleHistory } = props
   const uploadInputRef = useRef<HTMLInputElement>(null)
   return (
     <div className="csToolbar">
@@ -188,23 +194,23 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         )}
         <button
           type="button"
-          className={hideRetired ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-          title={hideRetired ? '显示废弃素材' : '隐藏废弃素材'}
-          aria-label={hideRetired ? '显示废弃素材' : '隐藏废弃素材'}
-          aria-pressed={hideRetired}
-          onClick={onToggleHideRetired}
+          className={showDeprecated ? 'csToolbarButton csToolbarIconButton' : 'csToolbarButton csToolbarIconButton csToolbarIconActive'}
+          title={showDeprecated ? '隐藏废弃素材' : '显示废弃素材'}
+          aria-label={showDeprecated ? '隐藏废弃素材' : '显示废弃素材'}
+          aria-pressed={showDeprecated}
+          onClick={onToggleShowDeprecated}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {hideRetired ? (
+            {showDeprecated ? (
+              <>
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </>
+            ) : (
               <>
                 <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
                 <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
                 <line x1="1" y1="1" x2="23" y2="23" />
-              </>
-            ) : (
-              <>
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
               </>
             )}
           </svg>

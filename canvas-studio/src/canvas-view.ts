@@ -610,7 +610,15 @@ interface ShotTrayPlan {
   readonly order: readonly StudioCanvasNode[]
   /** 托盘框宽（成员宽之和 + 间距 + 左右内边距）。 */
   readonly width: number
-  /** 行高占用：最高成员 + 12px 内边距（框头单独让在上一行的间隙里）。 */
+  /**
+   * 行高占用：最高成员 + **托盘整圈 chrome**（上下内边距 + 抓取带）。
+   *
+   * 口径 = `groupBoxOf` 的高度公式（`GROUP_PADDING * 2 + GROUP_HEAD_HEIGHT`）——
+   * 这一行连托盘自己的 chrome 一起算，**没有任何 chrome 伸进别行的行距**。
+   *
+   * CV-511：抓取带必须算进行高 —— 缺了它，抓取带就伸进上一行的行距，去挤镜位框的
+   * chrome。详见 `planShotTrayRow` 的说明。
+   */
   readonly rowHeight: number
 }
 
@@ -621,6 +629,35 @@ interface ShotTrayPlan {
  * 不再竖着堆（那会让镜位框变成一条竖长条），改成**一行横排**，顺序与预览相同。
  * 只对分镜素材组生效（`isShotMaterialGroup`）；参考托盘等其余托盘维持「组随行」
  * 的相对偏移，不动。
+ *
+ * ## CV-511：行高必须含托盘自己的整圈 chrome
+ *
+ * 整理布局的行距是 `ARRANGE_GAP_Y = 48`。同一份 48px 里要装下**两笔** chrome：
+ *
+ * | 谁 | 占多少 |
+ * |---|---|
+ * | 镜位框自己的上下 chrome（`SHOT_BOX_HEAD` 28 + `SHOT_BOX_PAD_Y` 8） | 36px |
+ * | 分镜托盘自己的 chrome（`GROUP_HEAD_HEIGHT` 24 + 上下内边距 24） | 48px |
+ *
+ * 合计 84px > 48px，差额 24px —— 就是**相邻镜位框恒定重叠的量**，且下一镜的框顶
+ * 恒定穿进上一镜托盘底 16px。这两个数与素材尺寸、托盘宽度、成员数量**全都无关**
+ * （代数式：`D2 = H_tray + PAD_Y − rowHeight − G + HEAD`）。
+ *
+ * 修法：**行高 = 托盘框高**（`m + 12` → `m + 48`）。托盘的 chrome 由自己那一行
+ * 全额承担，不再有 chrome 伸进别行的行距 ⇒ 相邻镜位框留 12px 缝（不再重叠），
+ * 托盘与下一托盘的间距回到 48px（`ARRANGE_GAP_Y` 语义不变）。
+ *
+ * 数字对照（成员 432×816 ⇒ m = 816，行顶 40）：
+ *
+ * | | 修前（CV-469 口径） | 修后 |
+ * |---|---|---|
+ * | 行高 | 828 | 864 |
+ * | 行距（pitch） | 876 | 912 |
+ * | 托盘间距 | 12 | 48 |
+ * | 镜 1 框底 | 876 | 876 |
+ * | 镜 2 框顶 | 852 | 888 |
+ * | 相邻框重叠 | **24px** | **0（留 12px 缝）** |
+ * | 框顶穿托盘底 | **16px** | **0（余 20px）** |
  */
 function planShotTrayRow(members: readonly StudioCanvasNode[]): ShotTrayPlan | null {
   if (members.length === 0) return null
@@ -631,7 +668,11 @@ function planShotTrayRow(members: readonly StudioCanvasNode[]): ShotTrayPlan | n
   return {
     order,
     width: contentWidth + GROUP_PADDING * 2,
-    rowHeight: Math.max(...order.map(member => member.height)) + GROUP_PADDING,
+    // CV-511：行高 = 托盘框高（成员高 + 上下内边距 + 抓取带）—— 口径与
+    // `groupBoxOf` 一致。修前是「成员高 + 上内边距」，抓取带与下内边距都伸进
+    // 邻行的行距，把镜位框的 chrome 挤掉 24px（相邻框恒重叠 24px）。
+    rowHeight: Math.max(...order.map(member => member.height))
+      + GROUP_PADDING * 2 + GROUP_HEAD_HEIGHT,
   }
 }
 
@@ -1108,6 +1149,92 @@ export function computeShotSegmentSlots(
     })
   }
   return slots
+}
+
+/* ===================== CV-511：镜位框（橙框）几何 =====================
+   框的几何此前只在 client（CanvasSurface）里 —— 布局侧的几何（`groupBoxOf` /
+   `planShotTrayRow` / `computeShotLanes` / `computeShotSegmentSlots`）全在根级，
+   唯独「框怎么画」漏在 client，于是**没人能测**：CV-469 让托盘 chrome 伸进上一行
+   的行距，相邻镜位框从此恒定重叠 24px，而源码里那句「仍余 12px，栈式不互相顶」
+   的注释直到两个月后被用户截图撞出来才被发现。
+   搬到根级后，「相邻框不重叠」成为一条**可单测的不变式**。 */
+
+/** 镜位框左右留白。 */
+export const SHOT_BOX_PAD_X = 12
+/** 镜位框顶部框头高度（放「镜 N」chip）。 */
+export const SHOT_BOX_HEAD = 28
+/** 镜位框底部留白。 */
+export const SHOT_BOX_PAD_Y = 8
+
+/**
+ * 镜位框（画布空间矩形）。
+ *
+ * 字段刻意**可变**：段产物虚拟格要把所在镜的框往外撑（它不是节点，但确实占一格）。
+ */
+export interface ShotBox {
+  shot: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * 镜位框几何：按**成员当前坐标**现算包围盒，上下留 chrome。
+ *
+ * ## 为什么框不按「整理后坐标」算
+ *
+ * 与 `computeShotSegmentSlots` 同一条纪律：用户还没点「整理布局」时，框若按布局
+ * 算出的坐标画，就会飘在空地上（节点还在原处）。所以框永远跟着节点**当前**坐标走。
+ *
+ * ## CV-511：这条函数是「相邻框不重叠」不变式的唯一实现
+ *
+ * 框的上下 chrome（`SHOT_BOX_HEAD` 28 + `SHOT_BOX_PAD_Y` 8 = 36）要落在整理布局的
+ * 行距里，而同一份行距里还有分镜托盘自己的 chrome（`GROUP_HEAD_HEIGHT` 24 +
+ * `GROUP_PADDING` 12 = 36）—— 48px 的行距装不下 72px。修法在布局侧
+ * （`planShotTrayRow` 的行高补上抓取带），本函数只负责画，两边的账在
+ * `planShotTrayRow` 的注释里对齐。
+ */
+export function computeShotBoxes(
+  lanes: readonly ShotLane[],
+  nodes: readonly StudioCanvasNode[],
+  segmentSlots: readonly ShotSegmentSlot[] = [],
+): ShotBox[] {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]))
+  const boxes: ShotBox[] = []
+  for (const lane of lanes) {
+    const members = lane.nodeIds
+      .map((id) => nodeById.get(id))
+      .filter((node): node is StudioCanvasNode => node !== undefined)
+    if (members.length === 0) continue
+    const left = Math.min(...members.map((node) => node.x))
+    const right = Math.max(...members.map((node) => node.x + node.width))
+    const top = Math.min(...members.map((node) => node.y))
+    const bottom = Math.max(...members.map((node) => node.y + node.height))
+    boxes.push({
+      shot: lane.shot,
+      x: left - SHOT_BOX_PAD_X,
+      y: top - SHOT_BOX_HEAD,
+      width: right - left + SHOT_BOX_PAD_X * 2,
+      height: bottom - top + SHOT_BOX_HEAD + SHOT_BOX_PAD_Y,
+    })
+  }
+  // 2026-11-25：段产物格不是节点，但它在镜位行里占一格 —— 不收进包围盒的话，
+  // 「只有分镜卡 + 片段」的镜位框会把这一格漏在框外（历程视图的托盘宽度是
+  // 布局直接给的，自由画布这边只能在这里补）。
+  for (const slot of segmentSlots) {
+    const laneBox = boxes.find(box => box.shot === slot.shot)
+    if (laneBox === undefined) continue
+    const left = Math.min(laneBox.x, slot.box.x - SHOT_BOX_PAD_X)
+    const right = Math.max(laneBox.x + laneBox.width, slot.box.x + slot.box.width + SHOT_BOX_PAD_X)
+    const top = Math.min(laneBox.y, slot.box.y - SHOT_BOX_HEAD)
+    const bottom = Math.max(laneBox.y + laneBox.height, slot.box.y + slot.box.height + SHOT_BOX_PAD_Y)
+    laneBox.x = left
+    laneBox.y = top
+    laneBox.width = right - left
+    laneBox.height = bottom - top
+  }
+  return boxes
 }
 
 /* ===================== CV-177：托盘（素材组）几何与排版 =====================

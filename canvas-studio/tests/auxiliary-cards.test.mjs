@@ -80,9 +80,11 @@ test('D-1 渲染收起：visibleNodes 过滤辅助卡（isAuxiliaryNode 共享�
 
 test('D-1 布局豁免：显式整理与生成到达的自动整理都不给辅助卡占槽位', () => {
   const frame = read('src/client/StudioFrame.tsx')
-  // 显式「整理布局」：restricted = hideRetired || !showAuxiliary —— 只要有
+  // 显式「整理布局」：restricted = !showDeprecated || !showAuxiliary —— 只要有
   // 隐藏语义在，排布输入就收窄到可见子集（CV-244 的 layoutOverVisible 口径）。
-  assert.match(frame, /const restricted = hideRetired \|\| !showAuxiliary/,
+  // CV-511：废弃素材那一支改名成「显示」语义（与 showAuxiliary 对齐），且与渲染层
+  // 共用同一份开关 —— 此前是两个独立 state、默认值还相反。
+  assert.match(frame, /const restricted = !showDeprecated \|\| !showAuxiliary/,
     '整理布局的可见性收窄必须同时覆盖废弃素材与辅助卡')
   // 生成到达（放手跑模式）的自动整理：与 retired 同一条过滤链。
   const arrival = frame.slice(frame.indexOf('autoArrangeRevealRef.current.clear()'))

@@ -26,6 +26,7 @@ import { clampViewScale, computeArrangeLayout } from '../canvas-view.js'
 import { PLACEMENT_GRID, deriveNodePlacement, placeSequence } from '../canvas-placement.js'
 // CV-177：托盘几何 / 载入规范化 / 整理排版 —— 与 Host 侧 attachShotGroup 同一份纯函数。
 import { groupBoxOf, healShotCardGeometry, isShotMaterialGroup, normalizeGroupBoxes, tidyGroupLayout } from '../canvas-view.js'
+import { isDeprecatedNode } from '../shot-versions.js'
 import type { StudioCaptureAsset } from '../asset-capture.js'
 // CV-217：历史遗留的占位文案 / 占位剧本节点判定（模型「先占位后回填」的产物，
 // 内容整篇是「占位」二字）。载入清洗时一并丢弃，用户不必手动删。
@@ -1231,7 +1232,19 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         if (existing === undefined) return
         const group = existing.find(node => node.id === groupId && node.kind === 'group')
         if (group === undefined) return
-        const members = existing.filter(node => node.parentId === groupId)
+        const allMembers = existing.filter(node => node.parentId === groupId)
+        if (allMembers.length === 0) return
+        // CV-511（b-1 拍板）：作废成员**不参与排布、也不占框宽**。
+        //
+        // 为什么：作废成员（retired / superseded）默认**不渲染**（画布按
+        // `isDeprecatedNode` 过滤），却仍然挂在托盘上占着宽度 —— 于是分镜托盘出现
+        // 大片空面板（用户真机截图：分镜 1 托盘 1344px 宽，存活成员只占 432px）。
+        // 「整理托盘」此前取的是**全部**成员，所以点多少次都收不回来。
+        //
+        // 作废成员的去处：**原地不动**（不排、不进框宽）。默认态根本看不见；用户
+        // 真要翻历史时「各版本摊开」比「叠在一起」更好读。边界：全部成员都作废 ⇒
+        // 直接不动这个托盘（框既不塌成空框，也不消失）。
+        const members = allMembers.filter(node => !isDeprecatedNode(node))
         if (members.length === 0) return
         const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
         draft.history = history.history

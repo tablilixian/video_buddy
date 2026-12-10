@@ -232,6 +232,20 @@ export interface StudioCanvasNode {
    */
   sbRef?: string
   /**
+   * CV-510：**一镜多段**中本视频节点是第几段（0 起，连续）。
+   *
+   * 与 `segmentRef` 是两条完全不同的链：`segmentRef` 是分镜卡 → spec 屏的内容
+   * 对位；本字段是「同一条 shot 拆成 N 段首尾相接」的产线段序。故事板仍只有
+   * 一条 shot、一张分镜卡，只有视频节点分多段。
+   *
+   * 三条纪律：
+   * 1. **纯增量** —— 缺省 = 单段镜（index 0 等价），存量节点逐字段不变。
+   * 2. **只由生成侧写** —— `video_generate` / `video_composite` 传 segmentIndex 时写入。
+   * 3. **判重粒度** —— 版本链按 (镜位锚点, segmentIndex) 判同段；异段互不取代，
+   *    否则一镜两段会被自动判成重复生成、旧段被误标失效（CV-277 串链同型）。
+   */
+  segmentIndex?: number
+  /**
    * R11-B3：**段指针**（`spec:s2`）—— 这张分镜卡对应 spec 的哪一屏。
    *
    * `sbRef` 指回故事板（`04:S1/shots/S1-Sh1`），本字段指回**内容规格**（`spec.sections[]`）。

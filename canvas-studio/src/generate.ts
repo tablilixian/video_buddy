@@ -260,6 +260,11 @@ export interface GenerateParams {
    */
   replaces?: string
   /**
+   * CV-510：一镜多段中的段序号（0 起；缺省 = 单段镜）。只影响版本链判重粒度
+   * 与节点落盘标注 —— 不进后端请求；同镜位异段不互相取代。
+   */
+  segmentIndex?: number
+  /**
    * 输入参考图对应的画布产物 URL（工具结果里的 url 字段）。落盘时按 URL
    * 反查画布节点并写入 sourceIds —— 血缘边（流程箭头）的唯一来源；缺省
    * 时新节点没有边（历史行为）。
@@ -3214,6 +3219,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
       generationPrompt: replaceValuesInPromptJson(generationPromptOf(params), healedNames),
       ...(isVideo ? { duration: clampDuration(params.duration, perShotFallback(tool === 'video_composite' ? 10 : 5)) } : {}),
       ...(isVideo && params.shotTransition !== undefined ? { shotTransition: params.shotTransition } : {}),
+      ...(isVideo && params.segmentIndex !== undefined ? { segmentIndex: params.segmentIndex } : {}),
       ...auditNodeField,
     })
   } else {
@@ -3242,6 +3248,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
           // shotRefs）非空时 planSupersede 只用显式；显式为空且本列表恰好一张时
           // 才回退，多张一律拒绝自动取代（多张 = 跨了多个镜位，判不准）。
           ...(shotCards.length > 0 ? { anchorShotCardIds: shotCards.map((node) => node.id) } : {}),
+          ...(params.segmentIndex !== undefined ? { segmentIndex: params.segmentIndex } : {}),
         }, params.replaces)
       : planSupersede(canvasNodes, {}, params.replaces, 'image')
     const node: StudioCanvasNode = {
@@ -3272,6 +3279,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
       mediaHeight: mediaSize.height,
       ...durationFields,
       ...(isVideo && params.shotTransition !== undefined ? { shotTransition: params.shotTransition } : {}),
+      ...(isVideo && params.segmentIndex !== undefined ? { segmentIndex: params.segmentIndex } : {}),
       ...auditNodeField,
       ...(supersedePlan.supersedeIds.length > 0
         ? { shotVersion: supersedePlan.version, supersedes: supersedePlan.supersedeIds }

@@ -46,6 +46,13 @@ export interface ShotFingerprintInput {
   filenames?: string[] | undefined
   /** 时长（秒）。 */
   duration?: number | undefined
+  /**
+   * CV-510：一镜多段中的段序号（0 起；缺省 = 单段镜，等价 0）。
+   *
+   * 纳入指纹与镜位判重：同镜位同段重出才取代，异段互不干扰 —— 否则一条 shot
+   * 拆出的两段 9s 会被当成"同一镜的重复生成"，旧段被误标失效。
+   */
+  segmentIndex?: number | undefined
   /** 关联分镜卡节点 id。 */
   shotNodeIds?: string[] | undefined
   /**
@@ -129,7 +136,11 @@ export function shotFingerprintOf(input: ShotFingerprintInput): string {
   const cards = normalizeList(input.shotNodeIds ?? [])
   if (files.length === 0 && cards.length === 0) return ''
   const duration = input.duration === undefined ? '' : String(Math.round(input.duration * 100) / 100)
-  return [input.toolName ?? '', files.join(','), cards.join(','), duration].join('|')
+  // CV-510：段号进指纹，但缺省 / 0 不写新分量 —— 存量节点的反推指纹必须逐字节不变。
+  const segment = input.segmentIndex === undefined || input.segmentIndex === 0
+    ? ''
+    : `#${String(input.segmentIndex)}`
+  return [input.toolName ?? '', files.join(','), cards.join(','), duration + segment].join('|')
 }
 
 /** 解析节点 `generationPrompt`（生成参数的 JSON 序列化）为指纹素材。 */
@@ -145,10 +156,12 @@ function parseGenerationPrompt(raw: string | undefined): Omit<ShotFingerprintInp
     const shotNodeIds = Array.isArray(record.shotNodeIds)
       ? record.shotNodeIds.filter((item): item is string => typeof item === 'string')
       : undefined
+    const segmentRaw = Number(record.segmentIndex)
     return {
       ...(typeof record.filename === 'string' ? { filename: record.filename } : {}),
       ...(filenames !== undefined ? { filenames } : {}),
       ...(shotNodeIds !== undefined ? { shotNodeIds } : {}),
+      ...(Number.isInteger(segmentRaw) && segmentRaw > 0 ? { segmentIndex: segmentRaw } : {}),
     }
   } catch {
     return {}
@@ -157,7 +170,14 @@ function parseGenerationPrompt(raw: string | undefined): Omit<ShotFingerprintInp
 
 /** 从已落盘节点反推输入指纹（与生成时同源）。 */
 export function shotFingerprintOfNode(node: StudioCanvasNode): string {
-  return shotFingerprintOf({ toolName: node.toolName, duration: node.duration, ...parseGenerationPrompt(node.generationPrompt) })
+  return shotFingerprintOf({
+    toolName: node.toolName,
+    duration: node.duration,
+    // CV-510：节点上的段号与生成参数里的段号同源，两边都要能反推（agent 漏传
+    // generationPrompt 里的段号时靠节点字段兜底，避免异段被误判同段）。
+    ...(node.segmentIndex === undefined ? {} : { segmentIndex: node.segmentIndex }),
+    ...parseGenerationPrompt(node.generationPrompt),
+  })
 }
 
 /**
@@ -281,12 +301,18 @@ export function planSupersede(
   // CV-222 / CV-277：镜位级取代。两侧锚点都按「显式声明优先、血缘唯一时回退」
   // 取（`newNodeAnchorCards` / `shotAnchorCardsOf`），旧节点锚点被新锚点覆盖才判
   // 同镜位 —— 修掉「有任一张卡相同即取代」在多参考图跨镜时的全局串链。
+  // CV-510：再加一道同段判据 —— 一段 shot 拆成两段后，两条视频锚同一张卡但
+  // segmentIndex 不同，属于拼接而非返工，绝不能互相取代。缺省 / 0 视为同段，
+  // 存量单段镜行为逐字段不变。
   if (kind === 'video') {
     const anchorCards = newNodeAnchorCards(input, nodes)
+    const incomingSegment = input.segmentIndex ?? 0
     if (anchorCards.size > 0) {
       for (const node of nodes) {
         if (node.kind !== 'video' || node.toolName === 'compose') continue
         if (!isActiveShot(node) || ids.has(node.id)) continue
+        const nodeSegment = node.segmentIndex ?? parseGenerationPrompt(node.generationPrompt).segmentIndex ?? 0
+        if (nodeSegment !== incomingSegment) continue
         if (anchorCoveredBy(shotAnchorCardsOf(node, nodes), anchorCards)) ids.add(node.id)
       }
     }

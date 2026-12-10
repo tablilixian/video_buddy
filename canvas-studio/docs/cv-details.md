@@ -3199,3 +3199,17 @@
 - **验证**：typecheck（含新守卫）rc=0；反向变异 typecheck 红（`TS2344: Type '"at"' does not satisfy the constraint 'never'`）；build rc=0；test:smoke 4897·4897 全绿（新增 2 条 ok 4077/4078）。
 - **待验收**：真机重跑一次视频生成 → 回执不再报 invalid output、`audit` 回执可见 verdict/summary/details/at。
 
+#### CV-510 · 故事板落地后局部修订 + 一镜多段拼接（2026-12-10）
+
+- **起因**：最近会话里三个真实诉求全被同一句 `STORYBOARD_LOCKED_MESSAGE` 挡回 —— ①按实测音乐（40.99s vs 剧本 31.3s）重排 6 镜时长 ②清理 §07 重复素材条目 ③改 §08 错误约束。agent 绕道 manifest + 便签，故事板 / 画布卡 / 成片三处失配。用户追加需求：一条 shot 定 10s 后发现不够，要拆成两段 9s，两段都属于这一镜。
+- **根因**：`write_storyboard` 守卫挂在工具上（state ≠ storyboarding 一律拒），不区分「整体重写」与「局部微调」。整体重写锁本身合理（landed.sections 是 WAL 快照、分镜卡靠 sbRef 绑镜），错在把局部微调同等对待。
+
+**实现**
+
+- 契约层：`StoryboardShot.segments[]`（index 从 0 连续、duration 正有限、最多 16 段，脏数据整段丢弃退回单段）；`StoryboardLanded.amendments?` 留痕；canvas 节点 `segmentIndex?` 纯增量字段（client-author 保护同步捞回）。
+- 工具层：`write_storyboard` 加 `mode:'draft'|'patch'` + `patch`（JSON）。patch 走独立窄路 `host-tools-storyboard-patch.ts`：读盘 → 纯函数 `applyStoryboardPatch` → 追加 landed.amendments → 写回；原 sections 快照不动、不重新落地、不增删镜头。白名单：duration/frames/visual/promptEn/audio/narrationRef/facesVisible/acceptance/segments + §07 素材 status。
+- 版本链（核心）：`shot-versions.ts` 判重粒度从 sbRef 改 (sbRef, segmentIndex) —— 指纹纳入段号、镜位级判重加同段判据，同段重出仍自动取代、异段互不取代。`list_shots` 暴露 segmentIndex 供 clipIds 按段序排（不按 createdAt）。
+- 生成侧：`video_generate`/`video_composite` 加 segmentIndex 入参 → GenerateParams → 节点落盘；重出与新建两处节点都写。
+
+**验证**：typecheck 通过；build 通过；verify:loader 通过；反向变异（删掉异段判据）→ CV-510 测试变红后恢复；test:smoke 4906/4906 全绿。
+- **验收点**：真机走一遍 —— patch 改一个镜头时长成功且 landed 快照不变；一镜拆两段生成两条视频、list_shots 见段号、compose_video 按 clipIds 拼接、两段都进成片互不取代。

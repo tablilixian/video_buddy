@@ -15,6 +15,7 @@
 > 只保留最近 30 天。更早的按月份归档在 [`archive/changelog-2026-09.md`](./archive/changelog-2026-09.md)（9 月 172 条）。
 
 | 日期 | 变更 | 备注 |
+| 2026-12-10 | **CV-510** 故事板落地后局部修订 + 一镜多段拼接：`write_storyboard` patch 模式 + segments/segmentIndex + 版本链按段判重；smoke 4906 全绿 | P1 · 已实现待验收 |
 |---|---|---|
 | 2026-12-09 | **CV-509：机械审计 audit.at 漏声明** —— CV-507 加的 `ShotAuditRecord.at` 进回执而 output schema 漏声明（`additionalProperties:false`）⇒ 视频产物已落盘却报 `invalid output`，两会话 12 次复现。补 `at: integer` + `AuditSchemaCoverage` 编译期守卫下沉 + 运行期 schema-drift 回归（含反向变异）。typecheck/build/smoke 4897·4897 全绿，守卫反向变异验红 | P0；`src/host-tools.ts`、`tests/tool-output-schema-drift.test.mjs` |
 | 2026-12-09 | **CV-508：画布节点三档比例归一 + 预览进度 0.01 秒** —— ① **画布侧**：几何唯一出口 `canvas-aspect.ts` 新增**档位表**（16:9 / 1:1 / 9:16，阈值取几何中点 0.75 / 4/3；4:3 归宽档）与**固定尺寸表**（768×432 / 576×576 / 432×768，三档等面积、都是 16 的倍数、100% 视图下 1080p 缩略 0.4×），`previewSizeOf`/`frameSizeOf` 语义从 CV-284 的「自然像素」换轨为「档位固定」—— **8 条落盘链路一行未改即全链归一**；旧语义冻结为 `legacyNaturalFrameSizeOf` 供两处历史判据；渲染 `.csNodeMedia` `cover`→`contain`、黑底落 `.csNodeMediaBox`（复用 `--cs-gate`，零新增令牌）；resize 锁**档位比例**；客户端自愈**只纠正比例不纠正尺寸**（用户手调过的框不被踩掉）；连带 `PLACEMENT_GRID` 828/540/3 列、`SEGMENT_CELL_*` 768×432、`CHROME_REF_WIDTH` 768、瀑布流格高按档位派生。② **预览侧**：新建 `src/canvas-time.ts` 收口三份重复 `formatTime`（第三份是日期格式化，改名不改语义）；播放期间 **rAF 轮询 `currentTime`**（`onTimeUpdate` 仅 ≈4Hz，只改格式化是假精度），量化值变化才回调；seek 落点量化 0.01 秒并回读真实值。③ **不做存量批量迁移**（用户拍板「不用管历史数据，新的数据能正常显示就可以」）⇒ 不升文档版本、不写迁移函数，旧节点除自愈顺带归一外一律不动。测试 +24 条新、同步既有 10 个测试文件；门禁四步全绿 | 方案 `plans/2026-12-09-画布节点比例归一与预览精度-开发方案.md`（Q1–Q8 已拍板，v1.2） |

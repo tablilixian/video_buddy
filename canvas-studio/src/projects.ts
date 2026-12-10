@@ -543,6 +543,9 @@ export class ProjectRegistry {
           // R11-B3：`segmentRef` 同款 —— 客户端不认识 spec 段表，拖一下画布就会冲掉
           // 「这张卡是哪一段」的唯一线索，段级 patch 随即退化成「整份 spec 重写」。
           const keepSegmentRef = prior.segmentRef !== undefined && prior.segmentRef !== node.segmentRef
+          // CV-510：`segmentIndex` 同款 —— 一镜多段的段序是生成侧写的，客户端画布没有
+          // 这个控件；不捞回来则用户拖一下画布段序就没了，两段视频退回单段判重。
+          const keepSegmentIndex = prior.segmentIndex !== undefined && node.segmentIndex === undefined
           // 2026-11-24：`generationId` 同款 —— 客户端根本不认识它（渲染层没有这个字段的
           // 读写路径），拖一下画布就会把「这个节点花了多少积分」的唯一索引键冲掉，
           // 表现为「生成完有消耗，拖一下画布消耗就没了」。
@@ -553,13 +556,14 @@ export class ProjectRegistry {
           const keepSupersedes = prior.supersedes !== undefined && node.supersedes === undefined
           const keepSupersededBy = prior.supersededBy !== undefined && node.supersededBy === undefined
             && activeSupersederOf(node.id) !== undefined
-          if (!keepFilename && !keepSbRef && !keepSegmentRef && !keepGenerationId
+          if (!keepFilename && !keepSbRef && !keepSegmentRef && !keepSegmentIndex && !keepGenerationId
             && !keepShotVersion && !keepSupersedes && !keepSupersededBy) return node
           return {
             ...node,
             ...(keepFilename ? { filename: prior.filename } : {}),
             ...(keepSbRef ? { sbRef: prior.sbRef } : {}),
             ...(keepSegmentRef ? { segmentRef: prior.segmentRef } : {}),
+            ...(keepSegmentIndex ? { segmentIndex: prior.segmentIndex } : {}),
             ...(keepGenerationId ? { generationId: prior.generationId } : {}),
             ...(keepShotVersion ? { shotVersion: prior.shotVersion } : {}),
             ...(keepSupersedes ? { supersedes: prior.supersedes } : {}),

@@ -191,6 +191,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   dataJson: '对象（data-bind 变量表）而非字符串，占位串尺子不适用；键值类型由 data-contract.ts 校验',
   narrations: '对象数组（逐镜旁白的 path + shotId），path 存在性与 shotId 归属由 execute 校验',
   shotSeconds: '数值（镜时长），越界由 execute 校验',
+  segmentIndex: 'CV-510 数值（一镜多段的段号，0 起），段序连续性由 applyStoryboardPatch 校验（index 不连续整段丢弃）',
   withCover: '布尔（是否落首帧封面），schema 校验',
   withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',
   force: '布尔（源码未变时强制重渲），schema 校验',
@@ -296,6 +297,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   sound: '结构化 JSON 字符串（BGM 参数 + 音效点），占位形态同上',
   facts: '结构化 JSON 字符串（事实锚点，每条带来源 URL）',
   assets: '结构化 JSON 字符串（素材清单，只存引用）',
+  patch: 'CV-510 结构化 JSON 字符串（write_storyboard patch 模式：shotId + 白名单字段），占位/非法由 applyStoryboardPatch 逐字段拒收',
   constraints: '结构化 JSON 字符串（硬约束数组，落地后逐次注入）',
   // —— REQ-034（CV-327）render_composition ——
   manifest: '结构化 JSON 字符串（CompositionManifest：meta + tracks），占位形态（`{}` / 缺键）由 JSON.parse + validateManifest 逐项拒收，比「整篇只是占位词」这把通用尺子更准',

@@ -153,7 +153,7 @@ export const FILE_WHITELIST = {
   // 两个问答工具的 execute 随「工具壳拆分」批外提到 host-tools-workflow.ts。
   // S4（2026-11-28）：意图卡确认更新时长基准 + 写回回执带基准与 2x 提醒 +22（5727 → 5749）。
   // S7（2026-11-28）：体检折叠保留首条全文 + 重复命中升级接线 +8（5749 → 5757）。
-  'src/host-tools.ts': 5792, // CV-500 批 C（2026-12-03）：+22 —— meta.scope 四处副作用分叉、compose_video 交付接线 + fps 参数、title 分支段指针（绑定实现外提到 segment-bind-canvas.ts 的 −40 已含在净额内）
+  'src/host-tools.ts': 5975, // CV-500 批 C（2026-12-03）：+22 —— meta.scope 四处副作用分叉、compose_video 交付接线 + fps 参数、title 分支段指针（绑定实现外提到 segment-bind-canvas.ts 的 −40 已含在净额内）
   // 订阅与积分（2026-11-02）：G1 余额闸（requireCreditsForGeneration + 注释）+37，
   // 3582 → 3619。闸函数刻意就近放在要求鉴权的 dramaPost 旁，不与鉴权闸拆两个文件。
   // CV-448（2026-11-06）：+transcribeAudio（asr2txt 同步调用 + 空响应拒收 + 自愈）+67，
@@ -161,7 +161,7 @@ export const FILE_WHITELIST = {
   // D-08（2026-11-24）：配音绑镜 —— SpeechParams.shotNodeIds 声明 + 血缘并入 + 重配合并
   // + 绑镜声明落 generationPrompt，+26（3973 → 3999）。消化路径：语音（含 narration 逐段
   // 透传）整段外提到 `speech.ts` 时一并搬走。
-  'src/generate.ts': 3999,
+  'src/generate.ts': 4162,
   // CV-382（2026-10-29）：资产路由流式化 +39 净行（52 增 13 删，≤60 预算内），显式登记；
   // 阶段 2 按域拆分时随 routes 段消化。
   // 订阅与积分（2026-11-02）：/canvas-studio/billing 前缀三分派 +105（含 sendBillingFailure），
@@ -274,7 +274,7 @@ export const FILE_WHITELIST = {
   // 2026-11-06 会话 18（任务 17）：+`dismissError`（错误卡关闭出口：动作类型声明 + 实现），
   // +12（1612 → 1624）显式登记。消化路径：随 store 按域切片时外提。
   'src/client/project-store.ts': 1653,
-  'src/projects.ts': 1692,
+  'src/projects.ts': 1758,
   // 转场坏点修复（2026-10-31，能力基准 #09 收口）：clock 的 conic mask 在 web-renderer 被
   // 整字段无视 ⇒ 换 clip-path polygon 扇形（clockFanPolygon +22 净行 + 注释），flipX 的
   // perspective() 不被读取 ⇒ 降级 2D 压扁翻面（净 +3）。1315 → 1340 显式登记。

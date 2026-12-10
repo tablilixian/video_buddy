@@ -174,6 +174,34 @@ function storyboardCard(id, title) {
   return { id, kind: 'text', title, x: 0, y: 0, width: 360, height: 220, createdAt: 1, toolName: 'submit_storyboard_for_approval', origin: 'agent', sourceIds: [] }
 }
 
+test('CV-510：一镜两段锚同一张卡，异段互不取代（段序拼接不退化成返工）', () => {
+  const card = { ...shotNode({ id: 'card-1' }), kind: 'image', toolName: 'submit_storyboard_for_approval' }
+  const seg0 = videoShot('seg-0', { duration: 9, shotNodeIds: ['card-1'], segmentIndex: 0 },
+    { segmentIndex: 0, sourceIds: ['card-1'] })
+  const incoming1 = { duration: 9, shotNodeIds: ['card-1'], segmentIndex: 1 }
+  // 段 1 的新节点不应取代段 0
+  const plan = planSupersede([card, seg0], incoming1)
+  assert.deepEqual(plan.supersedeIds, [], '异段（0 vs 1）不得互相取代')
+  assert.equal(plan.version, 1)
+  // 反向：段 0 重出也不取代段 1
+  const seg1 = videoShot('seg-1', incoming1, { segmentIndex: 1, sourceIds: ['card-1'] })
+  const plan0 = planSupersede([card, seg1], { duration: 9, shotNodeIds: ['card-1'], segmentIndex: 0 })
+  assert.deepEqual(plan0.supersedeIds, [], '反向异段（1 vs 0）同样不得取代')
+  // 同段重出仍取代（CV-222 原语义不回归）
+  const planSame = planSupersede([card, seg1], incoming1)
+  assert.deepEqual(planSame.supersedeIds, ['seg-1'], '同段重出必须仍自动取代')
+})
+
+test('CV-510：指纹纳入段号，缺省/0 保持存量指纹逐字节不变', () => {
+  const base = { toolName: 'video_composite', duration: 9, filenames: ['a.png'] }
+  const legacy = shotFingerprintOf(base)
+  assert.equal(legacy, shotFingerprintOf({ ...base, segmentIndex: 0 }), '段 0 必须与缺省等价')
+  assert.notEqual(legacy, shotFingerprintOf({ ...base, segmentIndex: 1 }), '段 1 指纹必须不同')
+  // 节点反推：节点字段与 generationPrompt 两路都要拿到段号
+  const node = videoShot('seg-1', { duration: 9, filenames: ['a.png'] }, { segmentIndex: 1 })
+  assert.equal(shotFingerprintOfNode(node), shotFingerprintOf({ ...base, segmentIndex: 1 }))
+})
+
 test('CV-277：血缘多卡交叉时不再互取代（揽月湾串链回归）', () => {
   const c1 = storyboardCard('card-1', '分镜 1 · 大远景')
   const c2 = storyboardCard('card-2', '分镜 2 · 中景')

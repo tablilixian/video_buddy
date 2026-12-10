@@ -61,10 +61,29 @@ export interface StoryboardNarrationLine {
   readonly shotRef?: string
 }
 
+/**
+ * §04 一个 shot 的**分段拍法**（CV-510：一镜多段拼接）。
+ *
+ * 场景：故事板阶段一条 shot 定 10s，实际拍摄发现单段生成不够，改由两段 9s
+ * 首尾相接构成同一镜。段仍是这一镜的一部分——故事板只有一条 shot、画布只有
+ * 一张分镜卡，只有产线上有多段视频节点。
+ *
+ * - `index` 从 0 起、必须连续无重复；段序即成片拼接序，不依赖生成时间。
+ * - `duration` 是该段目标时长（秒）；单段受生成侧上限约束（当前 15s）。
+ * - 缺省（数组不存在）= 单段镜，行为与存量逐字段一致。
+ */
+export interface StoryboardSegment {
+  readonly index: number
+  readonly duration: number
+  readonly note?: string
+}
+
 /** §04 一个 shot（一次连续画面）。`backup` 标记备份拍，单条重出不牵连。 */
 export interface StoryboardShot {
   readonly id: string
   readonly duration: number
+  /** 一镜多段拼接；缺省 = 单段。段时长之和才是本镜真实银幕时长。 */
+  readonly segments?: readonly StoryboardSegment[]
   readonly frames: number
   readonly camera: string
   readonly visual: string
@@ -256,6 +275,18 @@ export interface StoryboardLanded {
   /** 落的是哪一版（`"v3"`）；活副本直接落地时记 `"live"`。 */
   readonly sourceVersion: string
   readonly sections: StoryboardSections
+  /**
+   * CV-510：落地后的局部修订记录（**原 sections 快照不动**，追加此处可回溯）。
+   * 缺省 = 从未修订；每条记修订时刻、目标 shot 与人读摘要。
+   */
+  readonly amendments?: readonly StoryboardAmendment[]
+}
+
+/** CV-510：一次落地后局部修订的留痕（审计用，不是新的落地）。 */
+export interface StoryboardAmendment {
+  readonly at: number
+  readonly shotId: string
+  readonly lines: readonly string[]
 }
 
 /** 语义 ID ↔ 画布 UUID 的反查项（`bindings` 块，**版本快照之外**）。 */
@@ -633,12 +664,35 @@ function normalizeAcceptance(value: unknown): readonly string[] | undefined {
   return cleaned.slice(0, 6).map((item) => item.slice(0, 80))
 }
 
+/**
+ * 分段归一化：只接受「index 从 0 连续、duration 正有限数」的干净数组。
+ * 任一处脏 ⇒ 整段丢弃（退回单段语义）——半截分段比没有分段更危险：段序错位
+ * 会让两段视频拼进错误的镜位。最多 16 段，防脏数据撑爆故事板。
+ */
+function normalizeSegments(value: unknown): readonly StoryboardSegment[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined
+  const sorted = [...value].sort((a, b) =>
+    (isRecord(a) ? Number(a.index) : 0) - (isRecord(b) ? Number(b.index) : 0))
+  const cleaned: StoryboardSegment[] = []
+  for (let i = 0; i < Math.min(sorted.length, 16); i += 1) {
+    const record = sorted[i]
+    if (!isRecord(record)) return undefined
+    if (record.index !== i) return undefined
+    const duration = Number(record.duration)
+    if (!Number.isFinite(duration) || duration <= 0) return undefined
+    const note = str(record.note)
+    cleaned.push({ index: i, duration: Math.round(duration * 100) / 100, ...(note === '' ? {} : { note: note.slice(0, 200) }) })
+  }
+  return cleaned.length > 0 ? cleaned : undefined
+}
+
 function normalizeShot(value: unknown): StoryboardShot {
   const record = isRecord(value) ? value : {}
   const narrationRef = str(record.narrationRef)
   const promptEn = str(record.promptEn)
   const refImage = normalizeAssetRef(record.refImage)
   const acceptance = normalizeAcceptance(record.acceptance)
+  const segments = normalizeSegments(record.segments)
   return {
     id: str(record.id),
     duration: num(record.duration),
@@ -648,6 +702,7 @@ function normalizeShot(value: unknown): StoryboardShot {
     audio: str(record.audio),
     ...(narrationRef === '' ? {} : { narrationRef }),
     ...(promptEn === '' ? {} : { promptEn }),
+    ...(segments === undefined ? {} : { segments }),
     // O-11：只保留显式 `false`（老稿没有这个键 ⇒ 形态一字不变，仍是「默认要看脸」）。
     ...(record.facesVisible === false ? { facesVisible: false } : {}),
     ...(refImage === undefined ? {} : { refImage }),
@@ -780,10 +835,22 @@ function normalizeVersions(value: unknown): StoryboardVersions {
 /** 归一化落地产物（缺字段 / 非对象 → `null`，即「视为未落地」）。 */
 function normalizeLanded(value: unknown): StoryboardLanded | null {
   if (!isRecord(value)) return null
+  const amendments = Array.isArray(value.amendments)
+    ? value.amendments.flatMap((item) => {
+      if (!isRecord(item)) return []
+      const lines = Array.isArray(item.lines)
+        ? item.lines.filter((line): line is string => typeof line === 'string').slice(0, 40)
+        : []
+      return lines.length > 0
+        ? [{ at: num(item.at), shotId: str(item.shotId), lines }]
+        : []
+    }).slice(0, 200)
+    : []
   return {
     at: num(value.at),
     sourceVersion: str(value.sourceVersion),
     sections: normalizeStoryboardSections(value.sections),
+    ...(amendments.length > 0 ? { amendments } : {}),
   }
 }
 

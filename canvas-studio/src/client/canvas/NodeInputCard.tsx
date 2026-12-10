@@ -9,7 +9,7 @@ import { CHROME_CARD_WIDTH, CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.
 import { CHROME_GAP, chromeScaleOf } from '../../canvas-view.js'
 import { FILM_PACES, filmPaceAt, pacingPrefixOf, parseCameraMoves, type CameraMove } from '../../camera-moves.js'
 import { AUDIO_FNS, DIMS, LAYER_ORDER, LAYERS, audioFnName, audioFnToolName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
-import { generationParamOf, isReplayable, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, withGenerationParam, withPromptField, withReferenceNames, type PromptField } from '../../node-params.js'
+import { generationParamOf, isReplayable, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
 import { RESOLUTION_DISPLAY, resolutionDisplay, resolutionDisplaysFor, resolutionUpgradeTargets } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
@@ -774,16 +774,24 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const [busy, setBusy] = useState(false)
   /** 添加菜单：null = 关着；否则展示对应来源的候选（local 置灰见偏差登记）。 */
   const [refMenu, setRefMenu] = useState<RefSource | null>(null)
-  /** 本次解析拿到的句柄 → 来源缩略图（ReferenceSlotEditor 同款兜底：解析回写后
-      allNodes 还是旧的，刚加的那张会被判断链；等下一次画布载入自然收敛）。 */
-  const [localThumbs, setLocalThumbs] = useState<Readonly<Record<string, { url: string; label: string }>>>({})
-  const summaries = useMemo(() => resolveReferenceSummaries(names, allNodes), [names, allNodes])
+  // CV-514：显示按 refSources.sourceRef 反查（节点 id 命中不受 filename 改名影响；
+  // lib 来源用 libraryAssets 回填缩略图）——「刚解析完反查不到缩略图」的 localThumbs
+  // 兜底随来源记录的落地一并退役。
+  const summaries = useMemo(
+    () => resolveReferenceSummaries(names, allNodes, typedRefSourcesOf(node.generationPrompt), libraryAssets),
+    [names, allNodes, node.generationPrompt, libraryAssets],
+  )
   const thumbOf = (name: string): { url: string; label: string } | null => {
     const hit = summaries.find(summary => summary.name === name)
-    if (hit !== undefined && hit.node !== null && hit.node.url !== undefined) {
+    if (hit === undefined) return null
+    if (hit.node !== null && hit.node.url !== undefined) {
       return { url: hit.node.url, label: hit.node.title ?? hit.node.filename ?? name }
     }
-    return localThumbs[name] ?? null
+    if (hit.lib !== undefined && hit.lib !== null) {
+      const media = hit.lib.media.find(entry => entry.kind === 'image')
+      if (media !== undefined) return { url: libraryMediaUrl(hit.lib.id, media.file), label: hit.lib.name }
+    }
+    return null
   }
 
   /** 候选池（画布图片节点 + 资产库图片媒体）；只收图片——`<img>` 渲染视频必破图
@@ -816,10 +824,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
       ? candidates.filter(candidate => candidate.source === 'library')
       : []
 
-  /** 唯一的写入口：归一化失败一律**不写**，并把理由说出来（红线③同款）。 */
-  const commitRefs = (next: readonly string[]): boolean => {
+  /** 唯一的写入口：归一化失败一律**不写**，并把理由说出来（红线③同款）。
+      CV-514：refSources 与参考位同一笔写入同步维护——保留仍在新参考位里的
+      旧来源 + 本次新解析的来源（同句柄后写覆盖先写），不再两条路各写各的。 */
+  const commitRefs = (next: readonly string[], learnedSources?: readonly TypedRefSource[]): boolean => {
     if (slot === null) return false
-    const raw = withReferenceNames(node.generationPrompt, slot, next)
+    let raw = withReferenceNames(node.generationPrompt, slot, next)
     if (raw === null) {
       setError(refCount >= slot.max && next.length > slot.max
         ? `最多 ${slot.max} 张参考，这次没有改动。`
@@ -828,6 +838,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
           : '这个节点的生成参数无法解析（老数据或被手改过），为避免写坏，本次改动已放弃。')
       return false
     }
+    const kept = typedRefSourcesOf(node.generationPrompt).filter(entry => next.includes(entry.handle))
+    const withSources = withRefSources(raw, learnedSources !== undefined ? [...kept, ...learnedSources] : kept)
+    if (withSources !== null) raw = withSources
     setError(null)
     onUpdateNode(node.id, { generationPrompt: raw })
     return true
@@ -840,18 +853,17 @@ export function NodeInputCard(props: NodeInputCardProps) {
       const items = await onResolveRefs(refs)
       const handles: string[] = []
       const failures: string[] = []
-      const learned: Record<string, { url: string; label: string }> = {}
+      /** 本轮解析到的来源（item.ref = 节点 id 或 lib:<id>，ResolveRefItem 契约回显）。 */
+      const learned: TypedRefSource[] = []
       for (const item of items) {
         if (item.handle !== undefined) {
           handles.push(item.handle)
-          const source = candidates.find(candidate => candidate.ref === item.ref)
-          if (source !== undefined) learned[item.handle] = { url: source.url, label: source.label }
+          learned.push({ handle: item.handle, sourceRef: item.ref })
         } else {
           failures.push(`${candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref}：${item.error?.message ?? '解析失败'}`)
         }
       }
-      if (Object.keys(learned).length > 0) setLocalThumbs(previous => ({ ...previous, ...learned }))
-      if (handles.length > 0) commitRefs([...names, ...handles])
+      if (handles.length > 0) commitRefs([...names, ...handles], learned)
       setError(failures.length > 0 ? failures.join('；') : null)
       setRefMenu(null)
     } catch (cause) {

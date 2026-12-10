@@ -26,6 +26,7 @@ import { createStudioTools } from '../lib/host-tools.js'
 import { assetUploadBranch } from './helpers/asset-upload-stub.mjs'
 import { generationDownloadBranch, minimalPng } from './helpers/generation-stub.mjs'
 import { resolveRefFilenames } from '../lib/reference-resolve.js'
+import { parseGenerationParams } from '../lib/node-params.js'
 
 // ---------------------------------------------------------------------------
 // 1. @ref token 解析
@@ -521,6 +522,36 @@ test('CV-114：@ref[nodeId] 解析为 Drama 文件名（改名/重名不再失�
     } finally {
       restore()
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('CV-514：@ref 解析落卡时同步写 refSources（handle → sourceRef 节点 id）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-ref-src-'))
+  try {
+    let appended = null
+    const registry = {
+      ...stubToolRegistry([makeReferenceNode()], dir),
+      // 生成落卡走 appendCanvasNode（无分镜卡血缘路径）；捕获产物节点断言来源记录。
+      appendCanvasNode: async (_projectId, node) => { appended = node },
+    }
+    const tools = createStudioTools(registry, 3005)
+    const imgGen = tools.find((t) => t.name === 'image_generate')
+    const { restore } = stubFetchCapture()
+    try {
+      await imgGen.execute({ prompt: '测试', filename: '@ref[角色A]' }, EXEC(dir))
+    } finally {
+      restore()
+    }
+    assert.ok(appended, '应追加一个产物节点')
+    const params = parseGenerationParams(appended.generationPrompt)
+    assert.ok(params, 'generationPrompt 应可解析')
+    assert.ok(Array.isArray(params.refSources), '应写 refSources 来源记录')
+    const entry = params.refSources.find((e) => e.handle === 'A.png')
+    assert.ok(entry, '本条句柄应有来源记录')
+    assert.equal(entry.sourceRef, 'n1', 'sourceRef = 来源画布节点 id（显示层按它反查缩略图）')
+    assert.equal(params.filename, 'A.png', '生成契约不变：filename 仍是句柄')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

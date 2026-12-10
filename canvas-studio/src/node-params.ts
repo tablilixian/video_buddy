@@ -28,6 +28,7 @@
  */
 
 import type { StudioCanvasNode } from './contracts/canvas.js'
+import type { LibraryAsset } from './contracts/asset-library.js'
 
 /** 生成参数（`generationPrompt` 解析后的宽松形态）。 */
 export type GenerationParams = Record<string, unknown>
@@ -87,24 +88,106 @@ export function withGenerationParam(raw: string | undefined, key: string, value:
 export interface ReferenceSummary {
   name: string
   node: StudioCanvasNode | null
+  /**
+   * CV-514（REQ-042 阶段 1）：句柄来源。`'canvas'` = 来源节点命中（node 为该节点）；
+   * `'lib'` = 来源是资产库（node 恒 null，lib 回填库资产）；缺省 = 旧数据无来源记录
+   * （filename 相等匹配的旧路径）。来源记录存在但节点已删除 = **真断链**（node null
+   * 且 source 为 null）——与「无记录匹配不上」区分开，占位文案可以说清楚差在哪。
+   */
+  source?: 'canvas' | 'lib' | null
+  /** 来源引用原文（画布节点 id 或 `lib:<id>`）；无来源记录时缺省。 */
+  sourceRef?: string
+  /** sourceRef 指向资产库且调用方传了 `libAssets` 时回填（缩略图/名称用）；否则缺省。 */
+  lib?: LibraryAsset | null
+}
+
+/**
+ * CV-514：参考位的**结构化来源记录**（generationPrompt.params.refSources[]）。
+ *
+ * 显示与生成从此解耦：生成用 `handle`（Drama 句柄，后端契约不变），显示按
+ * `sourceRef`（画布节点 id / `lib:<id>`）反查——不再拿句柄去猜 `node.filename`
+ * 完全相等。旧数据没有 refSources 时，读路径退回 filename 相等匹配（宽容旧数据），
+ * 写路径在生成与编辑两处升级（LEGACY_REFERENCE_KEYS 同款纪律），存量不回填。
+ */
+export interface TypedRefSource {
+  /** Drama 句柄（与 filenames/filename/audioRefs/videoRefs 里的值一一对应）。 */
+  readonly handle: string
+  /** 来源：画布节点 id 或 `lib:<资产id>`。 */
+  readonly sourceRef: string
+}
+
+/**
+ * 读 params.refSources（宽容：非法形状逐项丢弃、按 handle 去重保序）。
+ *
+ * 只做形状校验，不校验 sourceRef 指向是否存在——那是显示层反查时的事。
+ */
+export function typedRefSourcesOf(raw: string | undefined): readonly TypedRefSource[] {
+  const params = parseGenerationParams(raw)
+  if (params === null || !Array.isArray(params.refSources)) return []
+  const out: TypedRefSource[] = []
+  for (const entry of params.refSources as unknown[]) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const handle = (entry as Record<string, unknown>).handle
+    const sourceRef = (entry as Record<string, unknown>).sourceRef
+    if (typeof handle !== 'string' || handle.length === 0) continue
+    if (typeof sourceRef !== 'string' || sourceRef.length === 0) continue
+    if (out.some(existing => existing.handle === handle)) continue
+    out.push({ handle, sourceRef })
+  }
+  return out
+}
+
+/**
+ * 写 params.refSources，返回新 JSON 串（其余键原样保留；与 withPromptField 同一
+ * 放弃纪律：参数不可解析返回 `null`）。同 handle 后写覆盖先写（同一句柄换了来源
+ * 以最新为准）；空数组 = 删键（不留 `refSources: []` 噪音）。
+ */
+export function withRefSources(
+  raw: string | undefined,
+  sources: readonly TypedRefSource[],
+): string | null {
+  const params = parseGenerationParams(raw)
+  if (params === null) return null
+  const merged = new Map<string, string>()
+  for (const entry of sources) {
+    if (entry.handle.length === 0 || entry.sourceRef.length === 0) continue
+    merged.set(entry.handle, entry.sourceRef)
+  }
+  const next: GenerationParams = { ...params }
+  if (merged.size === 0) delete next.refSources
+  else next.refSources = [...merged].map(([handle, sourceRef]) => ({ handle, sourceRef }))
+  return JSON.stringify(next)
 }
 
 /**
  * 把参数里的参考句柄（filename / filenames 去重后）逐个反查画布节点。
  *
- * 命中返回节点（渲染缩略图）；不命中返回 `null`（渲染「参考已断链」占位卡）。
- * 此前未命中的句柄被静默 filter 丢弃——面板参考数量与 prompt 的 `<Picture N>`
- * 对不上（CV-242 实测：分镜 6 的 prompt 提到 3 张图只显示 2 张）。占位不猜：
- * 断链句柄与磁盘资产的对应关系只有 manifest（Host 侧）知道，展示层不越权推断。
+ * CV-514 反查序：① `refSources` 里该句柄的 `sourceRef` 指向画布节点 → 按 **节点 id**
+ * 命中（节点改名/换 filename 不再断链——显示与生成从此解耦）；② sourceRef 是
+ * `lib:<id>` → node 恒 null，调用方传了 `libAssets` 时回填库资产（缩略图可用）；
+ * ③ 无来源记录（旧数据）→ 退回旧的 filename 相等匹配；④ 有记录但节点已删除 →
+ * **真断链**（node null 且 source null——与 ③ 的「匹配不上」语义不同）。
  */
 export function resolveReferenceSummaries(
   names: readonly string[],
   nodes: readonly StudioCanvasNode[],
+  refSources: readonly TypedRefSource[] = [],
+  libAssets?: readonly LibraryAsset[],
 ): ReferenceSummary[] {
-  return names.map((name) => ({
-    name,
-    node: nodes.find(candidate => candidate.filename === name) ?? null,
-  }))
+  return names.map((name) => {
+    const typed = refSources.find(entry => entry.handle === name)
+    if (typed !== undefined) {
+      if (typed.sourceRef.startsWith('lib:')) {
+        const lib = libAssets?.find(asset => asset.id === typed.sourceRef.slice('lib:'.length)) ?? null
+        return { name, node: null, source: 'lib' as const, sourceRef: typed.sourceRef, lib }
+      }
+      const byId = nodes.find(candidate => candidate.id === typed.sourceRef)
+      if (byId !== undefined) return { name, node: byId, source: 'canvas' as const, sourceRef: typed.sourceRef }
+      return { name, node: null, source: null, sourceRef: typed.sourceRef }
+    }
+    const byName = nodes.find(candidate => candidate.filename === name) ?? null
+    return { name, node: byName, ...(byName !== null ? { source: 'canvas' as const } : {}) }
+  })
 }
 
 /**

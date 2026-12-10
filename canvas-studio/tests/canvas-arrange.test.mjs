@@ -288,8 +288,8 @@ test('参考视频接线：video_composite 独家收参数（CV-269 拆分），
   // video_generate 首尾帧通道收回 videoRefs）仍会被此计数当场抓出。
   const declared = (HOST_TOOLS_CODE.match(/videoRefs: \{ type: 'array' as const/g) ?? []).length
   assert.equal(declared, 2, 'videoRefs 只许两处：video_composite（生成）+ 镜头质检；video_generate 不收')
-  const resolved = (HOST_TOOLS_CODE.match(/params\.videoRefs = await resolveRefValues/g) ?? []).length
-  assert.equal(resolved, 1, 'video_composite 必须做 @ref 解析（否则 @ref[显示名] 传不进去）')
+  const resolved = (HOST_TOOLS_CODE.match(/resolveRefEntryValues\(registry, projectId, a\.videoRefs, library, 'video'\)/g) ?? []).length
+  assert.equal(resolved, 1, 'video_composite 必须做 @ref 解析（否则 @ref[显示名] 传不进去）——CV-514 起走带来源版（解析结果同时记 refSources）')
   // 不预检就会白打一次后端（后端是同步阻塞的，一次几百万毫秒）
   assert.match(GENERATE_CODE, /validateH3VideoReferences\(videoInputs\)/,
     '上层必须按官方规格预检参考视频')

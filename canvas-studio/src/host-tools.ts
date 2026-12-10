@@ -101,7 +101,7 @@ import { findNodeByRef, parseRefTokens } from './reference-token.js'
 // REQ-003（§4.3）：参考句柄解析抽到独立模块 —— 路由侧（resolve-refs）与工具侧共用**同一份**实现。
 // CV-376：`resolveShotRefs`（分镜卡引用）同源搬过去 —— 它与 `@ref` 一样是「句柄 → 节点」的
 // 解析，留在这里只会让两套匹配判据各自漂移；顺带解掉本文件的行数棘轮（4401/4401 加不动）。
-import { resolveRefFilenames, resolveShotRefMap, resolveShotRefs } from './reference-resolve.js'
+import { resolveRefEntries, type ResolvedRefEntry, resolveShotRefMap, resolveShotRefs } from './reference-resolve.js'
 // 既有测试从 host-tools 取这个纯函数（tests/filename-consumability.test.mjs）—— 保持转出。
 export { refCandidatePool } from './reference-resolve.js'
 // REQ-001：全局资产库（`@ref[lib:<id>]` 的解析 / 物化 / usage 回写都在这条链上）。
@@ -1506,22 +1506,33 @@ async function isProjectNodeId(
   return canvas.nodes.some((node) => node.id === stem)
 }
 
-/** 解析单个 filename 参数：含 @ref token 时解析为 Drama 文件名，否则原样返回。 */
-async function resolveRefValue(
+/**
+ * 单个参考参数的解析结果（CV-514）：`value` = 可下发句柄（与旧 resolveRefValue
+ * 返回值一致）；`sourceRef` = 句柄来源（画布节点 id / `lib:<id>`），裸句柄直通
+ * （无 @ref、无 lib 前缀、原样放行）时为 null —— 没有来源可记，显示层退回
+ * 旧的 filename 相等匹配。
+ */
+interface RefValueResult {
+  readonly value: string
+  readonly sourceRef: string | null
+}
+
+/** 解析单个 filename 参数（带来源版，{@link resolveRefValue} 的实现体）。 */
+async function resolveRefEntryValue(
   registry: ProjectRegistry,
   projectId: string,
   value: string,
   library: AssetLibrary,
   expectKind?: 'image' | 'audio' | 'video',
-): Promise<string> {
+): Promise<RefValueResult> {
   const tokens = parseRefTokens(value)
   if (tokens.length === 0) {
     // REQ-001（§8-D）：裸 `lib:<id>`（不带 @ref）同样要拦 —— 不拦就会原样穿透
     // 到后端，拿句柄当文件名吃 500。合法裸值不命中，维持既有原样放行。
     const bareLib = value.trim()
     if (libraryIdOfHandle(bareLib) !== undefined) {
-      const resolved = await resolveRefFilenames(registry, projectId, [bareLib], library, expectKind)
-      return resolved[0] as string
+      const entries = await resolveRefEntries(registry, projectId, [bareLib], library, expectKind)
+      return { value: (entries[0] as ResolvedRefEntry).handle, sourceRef: bareLib }
     }
     // CV-238：裸值校验 —— 「画布节点 id 当句柄传」（2026-09-24 会话 21 连败根因：
     // 模型把资产 URL basename 当 filename，原样穿透到后端拿到不可行动的 502，盲试
@@ -1536,26 +1547,67 @@ async function resolveRefValue(
     if (looksLikeCanvasNodeId(value) && await isProjectNodeId(registry, projectId, value)) {
       throwError('CS-USER-002', { value })
     }
-    return value
+    return { value, sourceRef: null }
   }
   // CR-031：单值参数内出现多个 @ref 是歧义（一个 filename 只能解析一个参考），
   // 显式报错而非静默取第一个（此前 resolved[0] 会静默丢弃其余 token）。
   if (tokens.length > 1) {
     throwError('CS-AGENT-FIX', { message: `参数 "${value}" 包含多个 @ref 引用（${tokens.join('、')}）；单个 filename 参数只能引用一个参考，请拆分后分别传入。` })
   }
-  const resolved = await resolveRefFilenames(registry, projectId, tokens, library, expectKind)
-  return resolved[0] as string
+  const entries = await resolveRefEntries(registry, projectId, tokens, library, expectKind)
+  const entry = entries[0] as ResolvedRefEntry
+  return { value: entry.handle, sourceRef: entry.sourceRef }
 }
 
-/** 解析 filenames 数组参数：逐元素尝试 @ref 解析。expectKind 透传给匹配池过滤。 */
-async function resolveRefValues(
+/** 解析单个 filename 参数：含 @ref token 时解析为 Drama 文件名，否则原样返回。 */
+async function resolveRefValue(
+  registry: ProjectRegistry,
+  projectId: string,
+  value: string,
+  library: AssetLibrary,
+  expectKind?: 'image' | 'audio' | 'video',
+): Promise<string> {
+  return (await resolveRefEntryValue(registry, projectId, value, library, expectKind)).value
+}
+
+/** 数组版带来源解析（{@link resolveRefEntryValue} 的 Promise.all 壳）。 */
+function resolveRefEntryValues(
   registry: ProjectRegistry,
   projectId: string,
   values: string[],
   library: AssetLibrary,
   expectKind?: 'image' | 'audio' | 'video',
-): Promise<string[]> {
-  return Promise.all(values.map((value) => resolveRefValue(registry, projectId, value, library, expectKind)))
+): Promise<RefValueResult[]> {
+  return Promise.all(values.map((value) => resolveRefEntryValue(registry, projectId, value, library, expectKind)))
+}
+
+/**
+ * 把带来源的解析结果记进 `params.refSources`（CV-514）。
+ *
+ * 生成落卡的显示层（详情抽屉 / 节点卡参考托盘）按 `sourceRef` 反查缩略图——
+ * 句柄与节点 filename 从此不必相等，断链假阳性（句柄有效但显示「已断链」）
+ * 从根上消失。`sourceRef: null`（裸句柄直通）没有来源可记，逐项跳过；同句柄
+ * 后写覆盖先写；一条来源都没有时不动 params（不写空数组噪音）。
+ * 自愈换名（healedNames）经 `replaceValuesInPromptJson` 的全值递归自动同步
+ * refSources 里的句柄，无需额外接线。
+ */
+function recordRefSources(params: GenerateParams, results: readonly RefValueResult[]): void {
+  const merged = new Map<string, string>()
+  const existing = Array.isArray(params.refSources) ? params.refSources as unknown[] : []
+  for (const entry of existing) {
+    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+      const handle = (entry as Record<string, unknown>).handle
+      const sourceRef = (entry as Record<string, unknown>).sourceRef
+      if (typeof handle === 'string' && handle.length > 0 && typeof sourceRef === 'string' && sourceRef.length > 0) {
+        merged.set(handle, sourceRef)
+      }
+    }
+  }
+  for (const result of results) {
+    if (result.sourceRef !== null) merged.set(result.value, result.sourceRef)
+  }
+  if (merged.size === 0) return
+  params.refSources = [...merged].map(([handle, sourceRef]) => ({ handle, sourceRef }))
 }
 
 /**
@@ -2358,8 +2410,16 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const params: GenerateParams = { prompt: a.prompt }
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.resolution !== undefined) params.resolution = a.resolution
-        if (a.filename !== undefined) params.filename = await resolveRefValue(registry, projectId, a.filename, library, 'image')
-        if (Array.isArray(a.filenames) && a.filenames.length > 0) params.filenames = await resolveRefValues(registry, projectId, a.filenames, library, 'image')
+        if (a.filename !== undefined) {
+          const resolved = await resolveRefEntryValue(registry, projectId, a.filename, library, 'image')
+          params.filename = resolved.value
+          recordRefSources(params, [resolved])
+        }
+        if (Array.isArray(a.filenames) && a.filenames.length > 0) {
+          const resolved = await resolveRefEntryValues(registry, projectId, a.filenames, library, 'image')
+          params.filenames = resolved.map(entry => entry.value)
+          recordRefSources(params, resolved)
+        }
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
@@ -2434,7 +2494,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { filename: string; aspectRatio?: string; sourceUrls?: string[]; shotRefs?: unknown[] }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const params: GenerateParams = { prompt: '', filename: await resolveRefValue(registry, projectId, a.filename, library, 'image') }
+        const resolvedCharacterRef = await resolveRefEntryValue(registry, projectId, a.filename, library, 'image')
+        const params: GenerateParams = { prompt: '', filename: resolvedCharacterRef.value }
+        recordRefSources(params, [resolvedCharacterRef])
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
@@ -2857,10 +2919,20 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { prompt: string; filename?: string; filenameTail?: string; aspectRatio?: string; duration?: number; model?: 'h3' | 'seedance2'; resolution?: VideoResolution; generateAudio?: boolean; provider?: 'drama' | 'fal'; sourceUrls?: string[]; shotRefs?: unknown[]; shotTransition?: 'chain' | 'cut' | 'bridge'; replaces?: string; segmentIndex?: number }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const filename = a.filename !== undefined ? await resolveRefValue(registry, projectId, a.filename, library, 'image') : undefined
-        const filenameTail = a.filenameTail !== undefined ? await resolveRefValue(registry, projectId, a.filenameTail, library, 'image') : undefined
+        const videoRefResults: RefValueResult[] = []
+        if (a.filename !== undefined) {
+          const resolved = await resolveRefEntryValue(registry, projectId, a.filename, library, 'image')
+          videoRefResults.push(resolved)
+        }
+        if (a.filenameTail !== undefined) {
+          const resolved = await resolveRefEntryValue(registry, projectId, a.filenameTail, library, 'image')
+          videoRefResults.push(resolved)
+        }
         // CV-269 工具拆分：选工具 = 选通道，显式带 channel（重放层不带，仍按参数推断）。
+        const filename = videoRefResults[0]?.value
+        const filenameTail = videoRefResults[1]?.value
         const params: GenerateParams = { prompt: a.prompt, channel: 'fl2va', ...(filename !== undefined ? { filename } : {}), ...(filenameTail !== undefined ? { filenameTail } : {}) }
+        recordRefSources(params, videoRefResults)
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.duration !== undefined) params.duration = a.duration
         if (a.model !== undefined) params.model = a.model
@@ -2930,18 +3002,28 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { prompt: string; filenames: string[]; aspectRatio?: string; duration?: number; model?: 'h3' | 'seedance2'; resolution?: VideoResolution; generateAudio?: boolean; audioRefs?: string[]; videoRefs?: string[]; provider?: 'drama' | 'fal'; sourceUrls?: string[]; shotRefs?: unknown[]; shotTransition?: 'chain' | 'cut' | 'bridge'; replaces?: string; segmentIndex?: number }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const filenames = await resolveRefValues(registry, projectId, a.filenames, library, 'image')
+        const filenameResults = await resolveRefEntryValues(registry, projectId, a.filenames, library, 'image')
+        const filenames = filenameResults.map(entry => entry.value)
         // CV-269 工具拆分：本工具恒为多参考通道，显式带 channel（重放层不带）。
         const params: GenerateParams = { prompt: a.prompt, filenames, channel: 'ref2va' }
+        recordRefSources(params, filenameResults)
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.duration !== undefined) params.duration = a.duration
         if (a.model !== undefined) params.model = a.model
         if (a.resolution !== undefined) params.resolution = a.resolution
         if (a.generateAudio !== undefined) params.generateAudio = a.generateAudio
         // 参考音频：顺序即 <Audio N> 引用序（官方与 fal 都按 prompt 引用序取素材）。
-        if (Array.isArray(a.audioRefs) && a.audioRefs.length > 0) params.audioRefs = await resolveRefValues(registry, projectId, a.audioRefs, library, 'audio')
+        if (Array.isArray(a.audioRefs) && a.audioRefs.length > 0) {
+          const audioResults = await resolveRefEntryValues(registry, projectId, a.audioRefs, library, 'audio')
+          params.audioRefs = audioResults.map(entry => entry.value)
+          recordRefSources(params, audioResults)
+        }
         // 参考视频：同一套 @ref 解析，顺序即 <Video N> 引用序。
-        if (Array.isArray(a.videoRefs) && a.videoRefs.length > 0) params.videoRefs = await resolveRefValues(registry, projectId, a.videoRefs, library, 'video')
+        if (Array.isArray(a.videoRefs) && a.videoRefs.length > 0) {
+          const videoRefResults = await resolveRefEntryValues(registry, projectId, a.videoRefs, library, 'video')
+          params.videoRefs = videoRefResults.map(entry => entry.value)
+          recordRefSources(params, videoRefResults)
+        }
         if (a.provider !== undefined) params.provider = a.provider
         if (a.shotTransition !== undefined) params.shotTransition = a.shotTransition
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls

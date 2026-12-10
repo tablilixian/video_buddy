@@ -138,34 +138,45 @@ function pickLibraryMedia(asset: LibraryAsset, expectKind?: RefExpectKind): LibM
 }
 
 /**
- * 把 `@ref[显示名]` token 解析成对应的 Drama Backend 文件名。
+ * 一次引用解析的**完整记录**（CV-514 / REQ-042 阶段 1）。
  *
- * 匹配池见 `refCandidatePool`（参考托盘优先，其次是未标记参考的普通素材节点 ——
- * 对话附件旁路落卡即普通节点，isReference 只是托盘展示语义，引用句柄以
- * title + filename 为准）。命中节点还没有 filename（提升未完成）时，若其 url 指向
- * 项目 assets 落盘文件，则现场读盘上传 Drama（惰性兜底）并回写 canvas.json ——
- * 正确性与上传进度解耦；已提升则直接复用（`promoteAssetFile` 内 in-flight 去重，
- * 防与并发调用重复上传）。
+ * `handle` 是发给后端的 Drama 句柄（生成契约不变）；`sourceRef` 是这条句柄的
+ * **来源**（画布节点 id 或 `lib:<资产id>`），生成落卡时写进 generationPrompt 的
+ * `refSources`，显示层按它反查缩略图——不再拿句柄去猜 `node.filename` 相等，
+ * 断链假阳性从根上消失。裸句柄直通（参数里直接给可用句柄、无来源可考）时
+ * `sourceRef` 为 null。
  */
-export async function resolveRefFilenames(
+export interface ResolvedRefEntry {
+  readonly token: string
+  readonly sourceRef: string | null
+  readonly handle: string
+}
+
+/**
+ * {@link resolveRefFilenames} 的**带来源**版本：逻辑完全同源（同一套匹配与提升），
+ * 只是返回形态从裸句柄数组升级为「句柄 + 来源」。token → sourceRef 的对应关系
+ * 此前在这条路上就丢了（返回 string[]），生成落卡想记来源也无从记起——本函数
+ * 就是把这条链补全的唯一实现点。
+ */
+export async function resolveRefEntries(
   registry: ProjectRegistry,
   projectId: string,
   tokens: string[],
   library: AssetLibrary,
   expectKind?: RefExpectKind,
-): Promise<string[]> {
+): Promise<ResolvedRefEntry[]> {
   if (tokens.length === 0) return []
   const nodes = (await registry.readCanvas(projectId)).nodes
   // CV-114：匹配池沿用「参考优先、普通素材节点兜底」，句柄按 id 精确匹配、
   // 标题兜底（findNodeByRef）——重名/改名不再让引用指错或失效。
   // A-1 复核：图片/音频/视频槽各传各的 expectKind，标题兜底不再跨类型误配。
   const pool = refCandidatePool(nodes, expectKind)
-  const out: string[] = []
+  const out: ResolvedRefEntry[] = []
   for (const token of tokens) {
     // REQ-001 主插入点（§8-D）：`lib:<id>` 走资产库三段式，必须在 findNodeByRef
     // 之前 —— 画布匹配池里没有库条目，落下去只会误报 CS-USER-001「找不到引用」。
     if (libraryIdOfHandle(token) !== undefined) {
-      out.push(await resolveLibFilename(registry, library, projectId, token, expectKind))
+      out.push({ token, sourceRef: token, handle: await resolveLibFilename(registry, library, projectId, token, expectKind) })
       continue
     }
     const node = findNodeByRef(pool, token)
@@ -203,15 +214,40 @@ export async function resolveRefFilenames(
         const doc = await registry.readCanvas(projectId)
         await registry.writeCanvas(projectId, doc.nodes.map((entry) => (entry.id === node.id ? { ...entry, filename } : entry)))
       }
-      out.push(filename)
+      out.push({ token, sourceRef: node.id, handle: filename })
       continue
     }
     if (node.filename === undefined || node.filename === null || node.filename.length === 0) {
       throwError('CS-USER-ERR', { message: `参考图 @ref[${token}] 既不是画布资产（无本地文件可上传），也没有可用句柄。请先调 upload_image 取得素材，或直接在参数里粘贴素材句柄。`, detail: `无可提升资产: ${token}` })
     }
-    out.push(node.filename)
+    out.push({ token, sourceRef: node.id, handle: node.filename })
   }
   return out
+}
+
+/**
+ * 把 `@ref[显示名]` token 解析成对应的 Drama Backend 文件名。
+ *
+ * 匹配池见 `refCandidatePool`（参考托盘优先，其次是未标记参考的普通素材节点 ——
+ * 对话附件旁路落卡即普通节点，isReference 只是托盘展示语义，引用句柄以
+ * title + filename 为准）。命中节点还没有 filename（提升未完成）时，若其 url 指向
+ * 项目 assets 落盘文件，则现场读盘上传 Drama（惰性兜底）并回写 canvas.json ——
+ * 正确性与上传进度解耦；已提升则直接复用（`promoteAssetFile` 内 in-flight 去重，
+ * 防与并发调用重复上传）。
+ *
+ * CV-514：本函数现在只是 {@link resolveRefEntries} 的投影（丢掉来源只留句柄）——
+ * 行为逐字节不变（tests/reference.test.mjs / lib-ref-resolve.test.mjs 是回归网）；
+ * 需要来源的调用方（生成落卡记 refSources）请直接用带来源版本。
+ */
+export async function resolveRefFilenames(
+  registry: ProjectRegistry,
+  projectId: string,
+  tokens: string[],
+  library: AssetLibrary,
+  expectKind?: RefExpectKind,
+): Promise<string[]> {
+  const entries = await resolveRefEntries(registry, projectId, tokens, library, expectKind)
+  return entries.map((entry) => entry.handle)
 }
 
 /**

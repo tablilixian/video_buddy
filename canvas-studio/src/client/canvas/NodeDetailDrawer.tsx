@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { INSTRUMENTAL_LYRICS } from '../../contracts/canvas.js'
 import { canDownloadNode } from '../../canvas-actions.js'
-import { generationParamsOf, isReplayable, promptFieldsOf, promptValueOf, referenceSlotOf, resolveReferenceSummaries, withPromptField } from '../../node-params.js'
+import { generationParamsOf, isReplayable, promptFieldsOf, promptValueOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withPromptField } from '../../node-params.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
+import { libraryMediaUrl } from '../../contracts/asset-library.js'
 import type { ResolveRefItem } from '../../contracts/reference.js'
 import { copyTextToClipboard } from '../../clipboard-copy.js'
 import { resolutionDisplay } from '../../resolution-display.js'
@@ -151,7 +152,14 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
         typeof params.styleFilename === 'string' ? params.styleFilename : undefined,
         ...(Array.isArray(params.filenames) ? params.filenames.map(String) : []),
       ].filter((name): name is string => name !== undefined && name.length > 0))]
-  const referenceSummaries = resolveReferenceSummaries(referenceNames, allNodes)
+  // CV-514：显示反查升级 —— refSources.sourceRef（节点 id）优先命中，lib 来源用
+  // libraryAssets 回填缩略图；旧数据无来源记录退回 filename 相等匹配。
+  const referenceSummaries = resolveReferenceSummaries(
+    referenceNames,
+    allNodes,
+    typedRefSourcesOf(node.generationPrompt),
+    libraryAssets,
+  )
 
   const readouts = params === null
     ? []
@@ -510,6 +518,16 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
                     src={ref.node.url}
                     alt={ref.node.title ?? ref.node.filename ?? ''}
                     title={ref.node.title ?? ref.node.filename ?? ''}
+                  />
+                ) : ref.lib !== undefined && ref.lib !== null && ref.lib.media.find(entry => entry.kind === 'image') !== undefined ? (
+                  // CV-514：来源是资产库（sourceRef = lib:<id>）——旧路径这里必然显示
+                  // 「参考已断链」（库句柄结构上匹配不到画布节点），现在用库资产回填缩略图。
+                  <img
+                    key={ref.name}
+                    className="csDetailRefThumb"
+                    src={libraryMediaUrl(ref.lib.id, (ref.lib.media.find(entry => entry.kind === 'image') as { file: string }).file)}
+                    alt={ref.lib.name}
+                    title={`${ref.lib.name}（资产库）`}
                   />
                 ) : ref.node !== null ? (
                   // A-1 复核 hotfix ①：非图片节点（历史数据里视频/文本曾被解析进参考）

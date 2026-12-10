@@ -78,7 +78,8 @@ test('REQ-029 卡托盘（Step 3）：数据契约与 ReferenceSlotEditor 同源
   const surface = await read('src/client/canvas/CanvasSurface.tsx')
   // 红线②（只存可下发句柄）：新增必经 onResolveRefs 换句柄，不许把 url/filename 直接塞进参考位。
   assert.match(card, /await onResolveRefs\(refs\)/, '新增参考必须经 onResolveRefs 换句柄')
-  assert.match(card, /commitRefs\(\[\.\.\.names, \.\.\.handles\]\)/, '落位必须是解析后的句柄数组')
+  // CV-514：落位同时带本轮解析到的来源记录（commitRefs 第二参 learned）。
+  assert.match(card, /commitRefs\(\[\.\.\.names, \.\.\.handles\]/, '落位必须是解析后的句柄数组')
   // 红线③（断链不静默）：写回走 withReferenceNames，失败说理由不写半截。
   assert.match(card, /withReferenceNames\(node\.generationPrompt, slot, next\)/, '参考位写回必须走 withReferenceNames 归一化')
   assert.match(card, /为避免写坏，本次改动已放弃/, '归一化失败必须显式报错')
@@ -89,7 +90,9 @@ test('REQ-029 卡托盘（Step 3）：数据契约与 ReferenceSlotEditor 同源
   // 必填单槽只换不空。
   assert.match(card, /slot\?\.required === true && refCount <= 1/, '必填单槽不许删成空')
   // 缩略图反查与断链占位（渲染层不许静默抹掉断链参考）。
-  assert.match(card, /resolveReferenceSummaries\(names, allNodes\)/, '缩略图必须经 summaries 反查')
+  // CV-514：反查升级为 refSources.sourceRef 优先（节点 id 命中不受 filename 改名影响），
+  // 旧数据无记录退回 filename 相等匹配 —— 行为仍是「缩略图必须经 summaries 反查」。
+  assert.match(card, /resolveReferenceSummaries\(names, allNodes, typedRefSourcesOf/, '缩略图必须经 summaries 反查（CV-514 起带来源记录 + 资产库回填）')
   assert.match(card, /参考<br \/>已断链/, '断链参考必须渲染占位')
   // 宿主透传：候选池 / 资产库 / 句柄解析 / 大图预览（CV-044 通道复用）。
   assert.match(surface, /allNodes=\{allNodes \?\? nodes\}/, '卡片必须拿到候选池')

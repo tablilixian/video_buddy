@@ -3,7 +3,7 @@ import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { libraryMediaUrl } from '../../contracts/asset-library.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
 import type { ResolveRefItem } from '../../contracts/reference.js'
-import { referenceModeLabel, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, withReferenceNames, audioVideoRefCountOf } from '../../node-params.js'
+import { referenceModeLabel, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withRefSources, withReferenceNames, audioVideoRefCountOf, type TypedRefSource } from '../../node-params.js'
 
 /**
  * 「生成时用的参考图」编辑区（REQ-003 / A 组）。
@@ -28,10 +28,9 @@ import { referenceModeLabel, referenceNamesOf, referenceSlotOf, resolveReference
  * - **必填单槽"只换不空"**：`image_fix` / `character_generate` / `character_sheet`
  *   的参考图是必填的，删成空一定在重试时报参数错 —— 那时用户已经点了「重试」，只会
  *   看到一条说不清原因的失败。所以必填单槽**不提供删除**（禁用 + title 说明为什么）。
- * - **解析后会"反查不到缩略图"**：`resolveRefFilenames` 会把源节点的 `filename`
- *   回写成新句柄，而**本组件的 `allNodes` 还是旧的**。于是刚加的那张会被
- *   `resolveReferenceSummaries` 判成断链。这里用 `localThumbs`（本次解析拿到的
- *   句柄 → 候选来源）兜住，等下一次画布载入自然收敛。
+ * - ~~解析后会"反查不到缩略图"~~（CV-514 退役）：原 `localThumbs` 兜底已删——参考位
+ *   写入时同步记 `refSources`（句柄 → 节点 id / `lib:<id>`），缩略图按来源反查，
+ *   解析当轮即可命中，不再等"下一次画布载入自然收敛"。
  */
 export interface ReferenceSlotEditorProps {
   node: StudioCanvasNode
@@ -59,14 +58,17 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
   const [busy, setBusy] = useState(false)
   /** 打开选择器：-1 = 新增，≥0 = 替换该位次。null = 关着。 */
   const [picking, setPicking] = useState<number | null>(null)
-  /** 本次解析拿到的句柄 → 来源缩略图（见文件头「两个实现细节」）。 */
-  const [localThumbs, setLocalThumbs] = useState<Readonly<Record<string, { url: string; label: string }>>>({})
-  /** REQ-003 F1：选中的参考位次（null = 没选中；再点一次取消）。 */
+  // CV-514：缩略图反查升级为「refSources.sourceRef 优先（节点 id 命中不受 filename
+  // 改名影响），lib 来源用 libraryAssets 回填」——原 localThumbs 兜底（解析回写后
+  // allNodes 还是旧的，刚加的那张会被判断链）随来源记录落地一并退役。
   const [selected, setSelected] = useState<number | null>(null)
 
   const slot = referenceSlotOf(node)
   const names = useMemo(() => referenceNamesOf(node.generationPrompt), [node.generationPrompt])
-  const summaries = useMemo(() => resolveReferenceSummaries(names, allNodes), [names, allNodes])
+  const summaries = useMemo(
+    () => resolveReferenceSummaries(names, allNodes, typedRefSourcesOf(node.generationPrompt), libraryAssets),
+    [names, allNodes, node.generationPrompt, libraryAssets],
+  )
 
   const candidates = useMemo<readonly Candidate[]>(() => {
     const taken = new Set(names)
@@ -116,15 +118,22 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
 
   const thumbOf = (name: string): { url: string; label: string } | null => {
     const hit = summaries.find(summary => summary.name === name)
-    if (hit !== undefined && hit.node !== null && hit.node.url !== undefined) {
+    if (hit === undefined) return null
+    if (hit.node !== null && hit.node.url !== undefined) {
       return { url: hit.node.url, label: hit.node.title ?? hit.node.filename ?? name }
     }
-    return localThumbs[name] ?? null
+    if (hit.lib !== undefined && hit.lib !== null) {
+      const media = hit.lib.media.find(entry => entry.kind === 'image')
+      if (media !== undefined) return { url: libraryMediaUrl(hit.lib.id, media.file), label: hit.lib.name }
+    }
+    return null
   }
 
-  /** 唯一的写入口：归一化失败一律**不写**，并把理由说出来。 */
-  const commit = (next: readonly string[]): boolean => {
-    const raw = withReferenceNames(node.generationPrompt, slot, next)
+  /** 唯一的写入口：归一化失败一律**不写**，并把理由说出来。
+      CV-514：refSources 与参考位同一笔写入同步维护（保留仍在位上的旧来源 +
+      本次新解析来源），与 NodeInputCard.commitRefs 同一纪律。 */
+  const commit = (next: readonly string[], learnedSources?: readonly TypedRefSource[]): boolean => {
+    let raw = withReferenceNames(node.generationPrompt, slot, next)
     if (raw === null) {
       setError(names.length >= slot.max && next.length > slot.max
         ? `最多 ${slot.max} 张参考，这次没有改动。`
@@ -133,6 +142,9 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
           : '这个节点的生成参数无法解析（老数据或被手改过），为避免写坏，本次改动已放弃。')
       return false
     }
+    const kept = typedRefSourcesOf(node.generationPrompt).filter(entry => next.includes(entry.handle))
+    const withSources = withRefSources(raw, learnedSources !== undefined ? [...kept, ...learnedSources] : kept)
+    if (withSources !== null) raw = withSources
     setError(null)
     onUpdateNode(node.id, { generationPrompt: raw })
     return true
@@ -146,22 +158,21 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
       const items = await onResolveRefs(refs)
       const handles: string[] = []
       const failures: string[] = []
-      const learned: Record<string, { url: string; label: string }> = {}
+      /** 本轮解析到的来源（item.ref = 节点 id 或 lib:<id>，ResolveRefItem 契约回显）。 */
+      const learned: TypedRefSource[] = []
       for (const item of items) {
         if (item.handle !== undefined) {
           handles.push(item.handle)
-          const source = candidates.find(candidate => candidate.ref === item.ref)
-          if (source !== undefined) learned[item.handle] = { url: source.url, label: source.label }
+          learned.push({ handle: item.handle, sourceRef: item.ref })
         } else {
           failures.push(`${candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref}：${item.error?.message ?? '解析失败'}`)
         }
       }
-      if (Object.keys(learned).length > 0) setLocalThumbs(previous => ({ ...previous, ...learned }))
       if (handles.length > 0) {
         const next = replaceIndex >= 0
           ? names.map((name, index) => (index === replaceIndex ? handles[0] as string : name))
           : [...names, ...handles]
-        commit(next)
+        commit(next, learned)
       }
       setError(failures.length > 0 ? failures.join('；') : null)
       setPicking(null)

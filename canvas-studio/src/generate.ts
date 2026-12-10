@@ -192,6 +192,15 @@ export interface GenerateParams {
   /** 已上传的 Drama Backend 文件名数组（video_composite 用）。 */
   filenames?: string[]
   /**
+   * CV-514（REQ-042 阶段 1）：参考句柄的**来源记录**（生成/编辑双写，显示层按
+   * `sourceRef` 反查缩略图——句柄与节点 filename 不必相等，断链假阳性根治）。
+   * 生成侧由 `recordRefSources` 在 @ref 解析后写入；自愈换名经
+   * `replaceValuesInPromptJson` 的全值递归自动同步句柄。落进 generationPrompt
+   * 随节点持久化；旧数据无此键，显示层退回 filename 相等匹配（读宽容写升级，
+   * 存量不回填）。
+   */
+  refSources?: ReadonlyArray<{ handle: string; sourceRef: string }>
+  /**
    * **内部字段（agent 工具层不暴露）**：显式指定端点通道（CV-269 工具拆分）。
    * 拆分后「选工具 = 选通道」：`video_generate` 恒 fl2va、`video_composite` 恒 ref2va，
    * 工具 execute 会带上本字段；**节点级重放不带它** —— 旧节点仍按 `capabilityOf`

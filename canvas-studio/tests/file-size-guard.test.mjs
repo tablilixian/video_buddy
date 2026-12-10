@@ -153,7 +153,7 @@ export const FILE_WHITELIST = {
   // 两个问答工具的 execute 随「工具壳拆分」批外提到 host-tools-workflow.ts。
   // S4（2026-11-28）：意图卡确认更新时长基准 + 写回回执带基准与 2x 提醒 +22（5727 → 5749）。
   // S7（2026-11-28）：体检折叠保留首条全文 + 重复命中升级接线 +8（5749 → 5757）。
-  'src/host-tools.ts': 5975, // CV-500 批 C（2026-12-03）：+22 —— meta.scope 四处副作用分叉、compose_video 交付接线 + fps 参数、title 分支段指针（绑定实现外提到 segment-bind-canvas.ts 的 −40 已含在净额内）
+  'src/host-tools.ts': 6061, // CV-514（2026-12-10）：+86 —— 参考解析带来源重构（resolveRefEntryValue(s) / recordRefSources，resolveRefValues 退役）+ video_generate / video_composite / image_generate / character_generate 四工具接线；核心实现在 node-params.ts / reference-resolve.ts（5975 → 6061）
   // 订阅与积分（2026-11-02）：G1 余额闸（requireCreditsForGeneration + 注释）+37，
   // 3582 → 3619。闸函数刻意就近放在要求鉴权的 dramaPost 旁，不与鉴权闸拆两个文件。
   // CV-448（2026-11-06）：+transcribeAudio（asr2txt 同步调用 + 空响应拒收 + 自愈）+67，

@@ -18,6 +18,14 @@ import { composeImagePrompt } from '../../prompt-injection.js'
  * - **A 最终提示词预览**：点开看「节奏 + 摄像机 + 风格 + 你写的」合成全文，字数
  *   超 Krea2 约 500 字软限制时标黄，并给出风格前缀占比。
  *
+ * ## 为什么必须传 pacingPrefix（CV-513 / REQ-042 U1）
+ *
+ * 视频车道生成时三个前缀都注入（`generate.ts` 视频分支的 params 带
+ * `pacingPrefix`）；此前预览只传 camera/style，视频节点选了节奏档时
+ * 「最终提示词预览」与真实发送**不一致**——预览的全部价值就是逐字一致，
+ * 缺前缀就是误导。三前缀任一非空都渲染本条（此前 stylePrefix 为空整条
+ * 消失，选了节奏/摄像机却没有风格时用户同样看不到合成全文）。
+ *
  * ## 为什么预览复用 `composeImagePrompt`
  *
  * 预览必须与真实生成**逐字一致**，否则就成了误导。这里直接 import
@@ -31,29 +39,35 @@ import { composeImagePrompt } from '../../prompt-injection.js'
  * （那是异常信号，该被看见），字数/占比这类中性信息收在「查看最终提示词」后面。
  */
 export interface StyleHintBarProps {
-  /** 已落盘的风格注入文本；空串 = 未选风格（此时整条不渲染）。 */
+  /** 已落盘的风格注入文本；空串 = 未选风格。 */
   readonly stylePrefix: string
   /** 摄像机前缀（参与合成，预览里要显示）。 */
   readonly cameraPrefix: string
+  /** 节奏前缀（视频车道生成时注入；缺省 = 图像车道或自动档）。 */
+  readonly pacingPrefix?: string
   /** 用户当前提示词（草稿优先，由调用方传）。 */
   readonly prompt: string
 }
 
 export function StyleHintBar(props: StyleHintBarProps) {
   const { stylePrefix, cameraPrefix, prompt } = props
+  const pacingPrefix = props.pacingPrefix ?? ''
   const [open, setOpen] = useState(false)
 
   const conflicts = detectStyleConflicts(stylePrefix, prompt)
   // 预览走生成时同一个函数——不是「照着 composeImagePrompt 再拼一遍」。
-  const finalPrompt = composeImagePrompt({ prompt, cameraPrefix, stylePrefix })
+  // 三前缀全传（节奏→摄像机→风格 = generate.ts 视频车道的真实注入序）。
+  const finalPrompt = composeImagePrompt({ prompt, pacingPrefix, cameraPrefix, stylePrefix })
   const chars = promptCharCount(finalPrompt)
   const ratio = stylePrefixRatio(stylePrefix, prompt)
   const overLimit = chars > SOFT_PROMPT_LIMIT
-  const diluted = ratio < RATIO_WARN && promptCharCount(prompt) > 0
+  // 稀释读数只在真的有风格前缀时有意义（空前缀 ratio 恒 0，会把只选节奏/摄像机的
+  // 节点误报成「风格被稀释」——CV-513 U1 同批修正）。
+  const diluted = stylePrefix.trim() !== '' && ratio < RATIO_WARN && promptCharCount(prompt) > 0
 
-  // 未选风格 ⇒ 无前缀可注入，也没有冲突可言，整条不占地方。
+  // 三前缀全空 ⇒ 无前缀可注入，也没有冲突可言，整条不占地方。
   // 放在全部计算之后：早返回放在计算之前会让这些 const 只在部分路径可达。
-  if (stylePrefix.trim() === '') return null
+  if (pacingPrefix.trim() === '' && cameraPrefix.trim() === '' && stylePrefix.trim() === '') return null
 
   return (
     <div className="csStyleHint">
@@ -79,10 +93,18 @@ export function StyleHintBar(props: StyleHintBarProps) {
 
       {open && (
         <div className="csStylePreview">
-          <div className="csStylePreviewRow">
-            <span className="csStylePreviewKey">风格前缀</span>
-            <span className="csStylePreviewVal">{stylePrefix}</span>
-          </div>
+          {pacingPrefix.trim() !== '' && (
+            <div className="csStylePreviewRow">
+              <span className="csStylePreviewKey">节奏前缀</span>
+              <span className="csStylePreviewVal">{pacingPrefix}</span>
+            </div>
+          )}
+          {stylePrefix.trim() !== '' && (
+            <div className="csStylePreviewRow">
+              <span className="csStylePreviewKey">风格前缀</span>
+              <span className="csStylePreviewVal">{stylePrefix}</span>
+            </div>
+          )}
           {cameraPrefix.trim() !== '' && (
             <div className="csStylePreviewRow">
               <span className="csStylePreviewKey">摄像机前缀</span>
@@ -94,7 +116,7 @@ export function StyleHintBar(props: StyleHintBarProps) {
             <span className="csStylePreviewVal">{prompt}</span>
           </div>
           <div className="csStylePreviewFoot">
-            <span>风格占全文 {(ratio * 100).toFixed(0)}%</span>
+            {stylePrefix.trim() !== '' && <span>风格占全文 {(ratio * 100).toFixed(0)}%</span>}
             {diluted && <span className="csStylePreviewWarn">提示词较长，风格权重可能被稀释</span>}
             {overLimit && (
               <span className="csStylePreviewWarn">

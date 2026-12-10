@@ -1666,11 +1666,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
 
       {/* 风格提示条（CV-288 验收反馈批）：冲突提示 + 最终提示词预览。
           挂在提示词编辑区正下方、两形态共用这一处（image/video 走同一分支）；
-          未选风格时组件自行返回 null，不占地方。纯只读展示，不改生成语义。 */}
+          三前缀全空时组件自行返回 null，不占地方。纯只读展示，不改生成语义。
+          CV-513 U1：必须传 pacingPrefix —— 视频车道生成时三个前缀都注入，
+          预览漏传任何一个，预览就与真实发送不一致。 */}
       {!isAudio && (
       <StyleHintBar
         stylePrefix={stylePrefix}
         cameraPrefix={cameraPrefix}
+        {...(typeof pacingRaw === 'string' ? { pacingPrefix: pacingRaw } : {})}
         prompt={promptDraftOrSaved}
       />
       )}

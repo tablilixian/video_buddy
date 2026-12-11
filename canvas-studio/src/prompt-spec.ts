@@ -229,17 +229,50 @@ export function promptRevOf(prompt: string): string {
 }
 
 /**
+ * 从 agent 传入的 shotRefs 里解析**卡的实际镜号**（`S1-Sh1` / `分镜 1` / 裸数字）。
+ * 节点 id 不可解析就跳过 —— 读宽容，不让解析失败反而制造新告警。
+ */
+export function shotNumbersOf(refs: readonly unknown[] | undefined): number[] {
+  if (!Array.isArray(refs)) return []
+  const out: number[] = []
+  for (const raw of refs) {
+    const value = String(raw ?? '').trim()
+    if (value === '') continue
+    const match = /(?:^|[\s/·-])[Ss]h(\d+)\b/u.exec(value)
+      ?? /分镜\s*(\d+)/u.exec(value)
+      ?? /^(\d+)$/u.exec(value)
+    if (match === null) continue
+    const number = Number(match[1])
+    if (Number.isInteger(number) && number > 0 && !out.includes(number)) out.push(number)
+  }
+  return out
+}
+
+/**
  * 节拍 ↔ 绑镜声明的对账告警（**只报不拦**）。
  *
- * 告警条件：提示词有节拍、又有绑镜声明，但数量对不上。文案明说两者层级不同，
- * 让 agent/用户自行判断是有意的多切镜还是写错了镜号 —— 硬拦会误杀合法多节拍片。
+ * 两条判据（优先用镜号集合，拿不到才退回数量）：
+ * - `shotRefs` 能解析出镜号时比较**编号**：`[Shot 1,3]` 对 `S1-Sh1,S1-Sh2`
+ *   必须报（数量同为 2，只比数量会漏）；
+ * - 全是节点 id（解析不出镜号）时沿用数量对账。
+ *
+ * 文案明说两者层级不同，让 agent/用户自行判断是有意的多切镜还是写错了镜号 ——
+ * 硬拦会误杀合法多节拍片。
  */
 export function shotBeatNotice(
   beats: readonly number[],
   shotNodeIds: readonly string[] | undefined,
+  shotRefs?: readonly unknown[],
 ): string | null {
   if (beats.length === 0) return null
   const bound = shotNodeIds?.length ?? 0
-  if (bound === 0 || beats.length === bound) return null
-  return `提示词写了 ${String(beats.length)} 个 [Shot] 节拍（${beats.map(String).join(', ')}），但 shotRefs 指向 ${String(bound)} 张分镜卡。[Shot N] 是片内切镜节拍、不是镜号；若是有意的多切镜可忽略，否则请核对 shotRefs。`
+  const known = shotNumbersOf(shotRefs)
+  if (known.length === 0) {
+    if (bound === 0 || beats.length === bound) return null
+    return `提示词写了 ${String(beats.length)} 个 [Shot] 节拍（${beats.map(String).join(', ')}），但 shotRefs 指向 ${String(bound)} 张分镜卡。[Shot N] 是片内切镜节拍、不是镜号；若是有意的多切镜可忽略，否则请核对 shotRefs。`
+  }
+  const unknownBeats = beats.filter(number => !known.includes(number))
+  if (unknownBeats.length === 0) return null
+  const unused = known.filter(number => !beats.includes(number))
+  return `提示词的 [Shot] 节拍（${beats.map(String).join(', ')}）与 shotRefs 声明的镜号（${known.map(String).join(', ')}）对不上：节拍 ${unknownBeats.map(String).join(', ')} 没有对应分镜卡${unused.length > 0 ? `，分镜 ${unused.map(String).join(', ')} 本条提示词没拍` : ''}。[Shot N] 是片内切镜节拍、不是镜号；若是有意的多切镜可忽略，否则请核对 shotRefs。`
 }

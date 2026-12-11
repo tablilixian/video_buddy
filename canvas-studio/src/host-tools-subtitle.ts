@@ -71,6 +71,14 @@ async function resolveVideoSource(
   registry: ProjectRegistry,
 ): Promise<{ file: string; source: StudioCanvasNode | undefined }> {
   const refTokens = parseRefTokens(value)
+  // CR-031 单值歧义纪律：video 只接受一个来源。之前多写 @ref 会静默取第一个，
+  // 用户以为烧的是另一条视频 —— 这类错不能靠"尽量理解"，必须当场拒收。
+  if (refTokens.length > 1) {
+    throwError('CS-USER-ERR', {
+      message: `video 只接受一个引用，收到 ${String(refTokens.length)} 个：${refTokens.join('、')}。请只保留要烧字幕的那一条视频。`,
+      detail: `ambiguous video refs: ${refTokens.join(',')}`,
+    })
+  }
   const token = (refTokens[0] ?? value).trim()
   if (token === '') {
     throwError('CS-USER-ERR', { message: 'video 不能为空：请传画布视频节点的 id、@ref[显示名]，或项目本地视频文件名', detail: 'empty video ref' })

@@ -74,3 +74,14 @@ test('CV-517：StyleHintBar 接线守卫 —— 用 compose-trace、渲染来源
   const card = await readFile(new URL('../src/client/canvas/NodeInputCard.tsx', import.meta.url), 'utf8')
   assert.match(card, /promptSpec: rawSpec as VideoPromptSpec/u, '输入卡必须把 spec 快照传给预览')
 })
+
+
+test('RV-1211 ★变异锚：中文场景槽未编辑态跟随外部 spec 更新（删 dirty/effect 必红）', async () => {
+  const card = await readFile(new URL('../src/client/canvas/NodeInputCard.tsx', import.meta.url), 'utf8')
+  const start = card.indexOf('function SceneZhSlot(')
+  assert.ok(start > 0)
+  const seg = card.slice(start, start + 2200)
+  assert.match(seg, /const \[dirty, setDirty\] = useState\(false\)/u)
+  assert.match(seg, /useEffect\(\(\) => \{[\s\S]*if \(!dirty\) setDraft\(savedZh\)/u, '外部值变化时未编辑态必须同步')
+  assert.match(seg, /onChange=\{event => \{ setDraft\(event\.target\.value\); setDirty\(true\) \}\}/u, '用户正在编辑才保留本地 draft')
+})

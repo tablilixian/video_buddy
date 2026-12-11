@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { billingPeriods, resolveSelection } from '../lib/billing-selection.js'
+import { billingPeriods, isCurrentPlan, purchasablePlans, resolveSelection } from '../lib/billing-selection.js'
 
 function plan(code, billingPeriod, purchasable = true) {
   return {
@@ -57,4 +57,16 @@ test('选中：全部不可购买时返回 null（调用方渲染「不可购买
 test('选中：不可购买的项永远解析不出来（避免结账条出现必 409 的按钮）', () => {
   const items = [plan('a', 'month', false), plan('b', 'month', false)]
   assert.equal(resolveSelection(items, null), null, 'null 不会凭空造出一个选择')
+})
+
+
+test('RV-1211 ★变异锚：当前套餐不可买、不可选、不默认（删过滤必红）', () => {
+  const plans = [plan('starter_monthly', 'month'), plan('creator_monthly', 'month')]
+  const subscription = { plan_code: 'starter_monthly' }
+  assert.equal(isCurrentPlan(plans[0], subscription), true)
+  assert.equal(isCurrentPlan(plans[1], subscription), false)
+  const selectable = purchasablePlans(plans, subscription)
+  assert.deepEqual(selectable.map(item => item.code), ['creator_monthly'])
+  assert.equal(resolveSelection(selectable, 'starter_monthly'), 'creator_monthly', '旧选中项是当前套餐必须跳走')
+  assert.equal(resolveSelection(selectable, null), 'creator_monthly', '默认项也不能落在当前套餐')
 })

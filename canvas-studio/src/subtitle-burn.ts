@@ -179,6 +179,19 @@ export function escapeFilterPath(path: string): string {
 }
 
 /**
+ * RV-1211：回执报**实际生成的 Dialogue 行数**（中英双语各算一行），不是 cue 条数。
+ * 与 `buildAss` 同判据（trim 后非空才出 Dialogue），不做第二套口径。
+ */
+export function subtitleLineCount(cues: readonly SubtitleCue[]): number {
+  let lines = 0
+  for (const cue of cues) {
+    if ((cue.en ?? '').trim() !== '') lines += 1
+    if ((cue.zh ?? '').trim() !== '') lines += 1
+  }
+  return lines
+}
+
+/**
  * 把字幕硬烧进一段本地视频，产出一个新的 mp4 资产。
  *
  * @param signal 中断信号（与 `runFfmpeg` 的 abort 语义对齐）。
@@ -256,7 +269,7 @@ export async function burnSubtitles(
       url: `/canvas-studio/assets/${projectId}/${assetFile}`,
       assetFile,
       duration,
-      cueCount: input.cues.length,
+      cueCount: subtitleLineCount(input.cues),
       ...(finalInfo.width !== undefined ? { width: finalInfo.width } : sourceInfo.width !== undefined ? { width: sourceInfo.width } : {}),
       ...(finalInfo.height !== undefined ? { height: finalInfo.height } : sourceInfo.height !== undefined ? { height: sourceInfo.height } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),

@@ -85,6 +85,22 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * RV-1211：乐观写回的 compare-and-set，**必须在 enqueue 内执行**。
+ *
+ * 先读盘比 revision 再排队写 = 两次调用之间别人落盘就检测不到（TOCTOU）。
+ * 调用方只负责传基准，不自己比——比和写在同一个队列任务里才是原子的。
+ */
+function assertExpectedRevision(expected: number | undefined, onDisk: number): void {
+  if (expected === undefined) return
+  if (!Number.isInteger(expected) || expected !== onDisk) {
+    throwError('CS-USER-ERR', {
+      message: `故事板已被改动：你带的 baseRevision=${String(expected)}，磁盘当前 revision=${String(onDisk)}。本次写入已拒绝（没有覆盖新版）。请先重新读取故事板，按最新内容重写，并把新的 revision 作为 baseRevision 带上。`,
+      detail: `storyboard write conflict: base=${String(expected)} disk=${String(onDisk)}`,
+    })
+  }
+}
+
+/**
  * 把损坏文件改名留证，返回备份绝对路径。
  *
  * AR-02：实现已抽到共享件 `file-quarantine.ts`（同一动作现在 `canvas.json` 也要用，
@@ -160,8 +176,15 @@ export function saveStoryboard(
   registry: StoryboardFileRegistry,
   projectId: string,
   document: StoryboardDocument,
+  expectedRevision?: number,
 ): Promise<StoryboardDocument> {
-  return enqueue(() => writeInQueue(registry, projectId, document))
+  return enqueue(async () => {
+    if (expectedRevision !== undefined) {
+      const load = await readInQueue(registry, projectId)
+      assertExpectedRevision(expectedRevision, load.status === 'ok' ? load.document.revision ?? 0 : 0)
+    }
+    return await writeInQueue(registry, projectId, document)
+  })
 }
 
 /**
@@ -175,10 +198,12 @@ export function updateStoryboard(
   registry: StoryboardFileRegistry,
   projectId: string,
   mutate: (current: StoryboardDocument) => StoryboardDocument,
+  expectedRevision?: number,
 ): Promise<StoryboardDocument | undefined> {
   return enqueue(async () => {
     const load = await readInQueue(registry, projectId)
     if (load.status !== 'ok') return undefined
+    assertExpectedRevision(expectedRevision, load.document.revision ?? 0)
     const next = mutate(load.document)
     // P0-1 守卫（2026-12-09）：已落地文档的「局部更新」不得无声清空 landed。
     // 事故：analyze_beats 用 normalizeStoryboard 生成新文档整体替换，landed/versions/
@@ -270,8 +295,9 @@ export async function updateStoryboardOrFail(
   registry: StoryboardFileRegistry,
   projectId: string,
   mutate: (current: StoryboardDocument) => StoryboardDocument,
+  expectedRevision?: number,
 ): Promise<StoryboardDocument> {
-  const next = await updateStoryboard(registry, projectId, mutate)
+  const next = await updateStoryboard(registry, projectId, mutate, expectedRevision)
   if (next === undefined) {
     throwError('CS-USER-ERR', { message: '故事板当前不可读（可能已被删除或损坏），本次操作未执行。' })
   }

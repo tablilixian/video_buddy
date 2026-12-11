@@ -8,7 +8,7 @@
  * 纪律：本模块**不计算任何价格 / 积分**。商品目录来自服务端已发布版本，客户端
  * 只决定「选哪一个」，绝不改数字 —— 与契约 `billing.ts` 的金额口径一致。
  */
-import type { BillingPlan } from './contracts/billing.js'
+import { BILLING_UNAVAILABLE_REASON, type BillingPlan, type BillingSubscription } from './contracts/billing.js'
 
 /**
  * 目录里真实存在的计费周期（去重，保留服务端返回顺序）。
@@ -50,4 +50,23 @@ export function resolveSelection<T extends BillingSelectable>(
     return selected
   }
   return items.find((item) => item.purchasable)?.code ?? null
+}
+
+/**
+ * 当前套餐判据（`unavailable_reason` 稳定值 + `plan_code` 兜底）。
+ *
+ * RV-1211：原先只活在 BillingPage 组件内，卡片能画出「当前套餐」标签，结账条却仍
+ * 把它当可买商品 —— 判据必须下沉到纯函数，卡片、候选过滤、结账条共用一份。
+ */
+export function isCurrentPlan(plan: BillingPlan, subscription: BillingSubscription | null): boolean {
+  if (plan.unavailable_reason === BILLING_UNAVAILABLE_REASON.currentSubscription) return true
+  return subscription !== null && subscription.plan_code === plan.code
+}
+
+/** 可进入选择/结账的套餐：可购买且不是当前套餐（后者续费走服务端，不走购买链路）。 */
+export function purchasablePlans(
+  plans: readonly BillingPlan[],
+  subscription: BillingSubscription | null,
+): BillingPlan[] {
+  return plans.filter(plan => plan.purchasable && !isCurrentPlan(plan, subscription))
 }

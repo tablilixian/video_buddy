@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises'
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deprecatedReplacesNotice } from '../lib/version-chain-guard.js'
+import { assertReplacesActive, deprecatedReplacesNotice } from '../lib/version-chain-guard.js'
 import { planSupersede } from '../lib/shot-versions.js'
 import { promptRevOf } from '../lib/prompt-spec.js'
 import { withPromptField } from '../lib/node-params.js'
@@ -108,14 +108,56 @@ test('CV-516：存量无 revision 读宽容，下一次写升级为 1', async ()
   assert.equal(next?.revision, 1)
 })
 
-test('CV-516：write_storyboard 接线守卫 —— baseRevision 冲突拒绝 + 回执带 revision', async () => {
+test('RV-1211 ★变异锚：revision CAS 在队列内比对 —— 排队期间被别人改写必拒（删断言必红）', async () => {
+  const { registry } = await fixture()
+  const first = await saveStoryboard(registry, 'p1', doc('初稿'))
+  const staleBase = first.revision ?? 0
+  const mutate = (brief) => (current) => ({
+    ...current, sections: { ...current.sections, '00_creative': { brief } },
+  })
+  // 两笔同时排队：第一笔先把盘推到 revision+1，第二笔仍带着旧 base ⇒ 必须拒。
+  const winner = updateStoryboard(registry, 'p1', mutate('并发者'))
+  const loser = updateStoryboard(registry, 'p1', mutate('过期者'), staleBase)
+  await winner
+  await assert.rejects(loser, /baseRevision/u, 'CAS 必须在 enqueue 内比，不能用调用前的旧读数')
+  const load = await loadStoryboard(registry, 'p1')
+  assert.equal(load.status, 'ok')
+  assert.equal(load.document.sections['00_creative'].brief, '并发者', '被拒的一笔不许落盘')
+})
+
+test('RV-1211：draft / patch 两路都带 CAS 基准、回执带 revision（接线守卫）', async () => {
   const src = await readFile(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
   const start = src.indexOf("name: 'write_storyboard'")
   const end = src.indexOf('defineTool({', start)
   assert.ok(start > 0 && end > start)
   const seg = src.slice(start, end)
   assert.match(seg, /a\.baseRevision/u, '必须接 baseRevision')
-  assert.match(seg, /本次写入已拒绝/u, '冲突文案必须明说未覆盖新版')
+  assert.match(seg, /expectedRevision/u, '必须把基准传进 store 队列')
+  assert.match(seg, /runStoryboardPatch\(registry, projectId, patchInput, expectedRevision\)/u, 'patch 分支不能绕过闸门')
   assert.match(seg, /revision=\$\{String\(savedRevision\)\}/u, '回执必须带当前 revision 供下一笔带')
   assert.match(seg, /下一笔请带 baseRevision/u, '回执必须告诉模型下一笔怎么带')
+  const store = await readFile(new URL('../src/storyboard-store.ts', import.meta.url), 'utf8')
+  assert.match(store, /assertExpectedRevision\(expectedRevision, load\.document\.revision \?\? 0\)/u, 'CAS 必须在队列任务内读盘后立即比')
+  const patchHost = await readFile(new URL('../src/host-tools-storyboard-patch.ts', import.meta.url), 'utf8')
+  assert.match(patchHost, /updateStoryboardOrFail\(registry, projectId,[\s\S]*expectedRevision/u, 'patch 写口必须透传基准')
+  assert.match(patchHost, /revision=\$\{String\(saved\.revision \?\? 0\)\}/u, 'patch 回执也要带 revision')
+})
+
+
+test('RV-1211 ★变异锚：图片工具也拒收废弃 replaces 节点（删 kind=image 必红）', async () => {
+  const imageNode = (id, extraNode = {}) => ({
+    ...videoNode(id, { kind: 'image', toolName: 'image_generate', title: `图 ${id}` }), ...extraNode,
+  })
+  const nodes = [imageNode('img1', { supersededBy: 'img2' }), imageNode('img2')]
+  const registry = { readCanvas: async () => ({ nodes }) }
+  await assert.rejects(assertReplacesActive(registry, 'p1', 'img1', 'image'), /list_shots/u)
+  await assertReplacesActive(registry, 'p1', 'img2', 'image')
+  // kind 不匹配沿用存量宽容（旧实现本来就不把它当取代目标）。
+  await assertReplacesActive(registry, 'p1', 'img1', 'video')
+})
+
+test('RV-1211：四路生成工具的 replaces 前置守卫接线', async () => {
+  const host = await readFile(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
+  assert.equal((host.match(/await assertReplacesActive\(registry, projectId, a\.replaces/gu) ?? []).length, 4)
+  assert.equal((host.match(/await assertReplacesActive\(registry, projectId, a\.replaces, 'image'\)/gu) ?? []).length, 2, '两路图片工具必须显式传 image kind')
 })

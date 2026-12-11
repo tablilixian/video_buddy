@@ -40,11 +40,17 @@ const LOCKED_CAMERA_WORDS = [
   'camera remains completely still', 'no camera movement',
   'static camera', 'locked-off camera', '固定机位', '锁死机位',
 ]
-/** 前缀/节奏里明确的运镜动作词（摄像机参数本身不算运镜）。 */
-const MOTION_WORDS = [
-  'push in', 'push-in', 'pull back', 'dolly', 'truck', 'pan ', 'tilt', 'orbit',
-  'tracking', 'follow shot', 'crane', 'zoom in', 'camera moves',
-  '推进', '拉远', '横移', '摇镜', '跟拍', '环绕', '升降', '变焦', '运镜', '快切',
+/**
+ * 前缀/节奏里明确的运镜动作词（摄像机参数本身不算运镜）。
+ *
+ * RV-1211：改为**词边界正则** —— `pan ` 带尾空格匹配不到 `slow pan`（词尾无空格），
+ * 裸 `tilt` 又会把 `tilt-shift`（镜头类型，不是运镜）误判成运镜。
+ */
+const MOTION_PATTERNS: readonly RegExp[] = [
+  /\bpush[ -]?in\b/u, /\bpull[ -]?back\b/u, /\bdolly\b/u, /\btruck\b/u,
+  /\bpan(?![\w-])/u, /\btilt(?![\w-])/u, /\borbit\b/u, /\btracking\b/u,
+  /\bfollow shot\b/u, /\bcrane\b/u, /\bzoom[ -]?in\b/u, /\bcamera moves\b/u,
+  /推进/u, /拉远/u, /横移/u, /摇镜/u, /跟拍/u, /环绕/u, /升降/u, /变焦/u, /运镜/u, /快切/u,
 ]
 
 /** 统一检测：风格 × 正文（收编 detectStyleConflicts）+ 运镜 × 锁定 + 参考位 + 篇幅。 */
@@ -62,7 +68,8 @@ export function detectPromptConflicts(input: ConflictReportInput): ConflictIssue
   const prefixes = [input.cameraPrefix ?? '', input.pacingPrefix ?? ''].join(' ')
   if (body !== '' && prefixes !== '') {
     const locked = LOCKED_CAMERA_WORDS.find(word => body.toLowerCase().includes(word.toLowerCase()))
-    const motion = MOTION_WORDS.find(word => prefixes.toLowerCase().includes(word.toLowerCase()))
+    const lower = prefixes.toLowerCase()
+    const motion = MOTION_PATTERNS.map(re => lower.match(re)?.[0]).find(hit => hit !== undefined)
     if (locked !== undefined && motion !== undefined) {
       issues.push({
         code: 'camera-locked-vs-motion', severity: 'warn', dimension: '运镜',

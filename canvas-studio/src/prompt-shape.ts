@@ -111,12 +111,20 @@ export function irSegmentize(text: string): readonly IrSegment[] {
   return segments
 }
 
-/** 段体的可编辑文本。同行写法段 = 该行 `段名: ` 之后的部分；其余 = bodyStart..bodyEnd 原样 join。 */
+/**
+ * 段体的可编辑文本。
+ *
+ * RV-1211 修复：同行写法段 = 该行 `段名: ` 之后的部分 **+ 后续续行**（续行属于本段，
+ * `irSegmentize` 已把 bodyEnd 顶到下一段名行前）。只取首行会让两行 inline body
+ * 二次编辑时把第二行冲掉——提示词是重放参数，丢行就是丢语义。
+ * 其余段 = bodyStart..bodyEnd 原样 join。
+ */
 export function irSegmentBody(text: string, segment: IrSegment): string {
   const lines = text.split('\n')
   if (segment.inline === true) {
     const line = (lines[segment.headLine] as string).trim()
-    return IR_SEGMENT_INLINE_RE.exec(line)?.[2] ?? ''
+    const first = IR_SEGMENT_INLINE_RE.exec(line)?.[2] ?? ''
+    return [first, ...lines.slice(segment.headLine + 1, segment.bodyEnd)].join('\n')
   }
   return lines.slice(segment.bodyStart, segment.bodyEnd).join('\n')
 }

@@ -50,8 +50,25 @@ test('CV-517：字数 / 风格占比只提示不拦（info 级）', () => {
 test('CV-517：接线守卫 —— UI 点 chip 时实时计算，发送前工具回执带出', async () => {
   const bar = await readFile(new URL('../src/client/canvas/StyleHintBar.tsx', import.meta.url), 'utf8')
   assert.match(bar, /detectPromptConflicts\(\{/u, 'UI 每次 render 重算统一冲突报告')
+  assert.match(bar, /warns\.length > 0/u, '横幅只接 warn')
+  assert.match(bar, /发送前冲突提示/u, '横幅标题必须覆盖风格/运镜/参考位，不冒称只有风格')
+  assert.match(bar, /conflicts\.find\(c => c\.code === 'style-diluted'\)/u, '稀释句取检测器唯一来源，不本地再报一次')
   assert.equal(/detectStyleConflicts\(stylePrefix, prompt\)/u.test(bar), false, '旧的单点检测器不得残留')
   const host = await readFile(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
   assert.equal((host.match(/conflictLines\(detectPromptConflicts\(\{/gu) ?? []).length, 2, '两个视频工具发送前都要查')
   assert.match(host, /\.\.\.conflictNotes,/u, '冲突报告必须进回执 warnings')
+})
+
+
+test('RV-1211 ★变异锚：运镜词按边界识别 —— slow pan 命中，tilt-shift 不误伤（词表改回 includes 必红）', () => {
+  const locked = 'Camera completely locked off throughout the entire clip.'
+  const hit = detectPromptConflicts({ prompt: locked, cameraPrefix: 'slow pan' })
+  assert.ok(hit.some(issue => issue.code === 'camera-locked-vs-motion'), 'slow pan 没有尾空格也必须命中')
+  for (const prefix of ['tilt-shift lens', 'panoramic view']) {
+    assert.equal(
+      detectPromptConflicts({ prompt: locked, cameraPrefix: prefix }).some(issue => issue.code === 'camera-locked-vs-motion'),
+      false,
+      `${prefix} 不是运镜动作`,
+    )
+  }
 })

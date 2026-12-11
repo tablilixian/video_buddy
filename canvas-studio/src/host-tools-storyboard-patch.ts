@@ -36,6 +36,7 @@ export async function runStoryboardPatch(
   registry: ProjectRegistry,
   projectId: string,
   rawPatch: unknown,
+  expectedRevision?: number,
 ): Promise<StoryboardPatchOutcome> {
   const document = await loadStoryboardOrFail(registry, projectId)
   if (document.landed === null) {
@@ -54,20 +55,21 @@ export async function runStoryboardPatch(
   const result = applyStoryboardPatch(document.sections, patch)
   const now = Date.now()
   const amendment = { at: now, shotId: patch.shotId, lines: result.lines }
-  await updateStoryboardOrFail(registry, projectId, (current) => ({
+  const saved = await updateStoryboardOrFail(registry, projectId, (current) => ({
     ...current,
     sections: result.sections,
     landed: current.landed === null ? null : {
       ...current.landed,
       amendments: [...(current.landed.amendments ?? []), amendment],
     },
-  }))
+  }), expectedRevision)
 
   return {
     text: [
       `故事板局部修订已落盘（分镜 ${patch.shotId}，不重新落地、分镜卡与已生成片段不受影响）。`,
       ...result.lines,
       `快照保持不变，修订已记入 landed.amendments（第 ${String((document.landed.amendments?.length ?? 0) + 1)} 条）。`,
+      `revision=${String(saved.revision ?? 0)} —— 下一笔请带 baseRevision=${String(saved.revision ?? 0)}。`,
       patch.shot?.segments !== undefined
         ? '下一步：按新段序重新生成各段视频（video_generate / video_composite 传 segmentIndex），再用 compose_video 的 clipIds 按段序拼接。'
         : '',

@@ -31,8 +31,7 @@ import type {
   BillingSnapshot,
   BillingSubscription,
 } from '../contracts/billing.js'
-import { BILLING_UNAVAILABLE_REASON } from '../contracts/billing.js'
-import { billingPeriods, resolveSelection } from '../billing-selection.js'
+import { billingPeriods, isCurrentPlan, purchasablePlans, resolveSelection } from '../billing-selection.js'
 import { getLedgerState, refreshLedger, subscribeLedger } from './ledger-store.js'
 import type { BillingState } from './billing-store.js'
 import { canBuy, hasIdempotencyKey } from './billing-store.js'
@@ -197,17 +196,6 @@ function LedgerSection(): ReactElement {
 
 type PurchaseMode = 'plans' | 'packs'
 
-/**
- * 当前套餐的判据。
- *
- * 服务端在 `unavailable_reason` 里标 `current_subscription`（方案 §4.4 的稳定取值）；
- * 再叠一层 `plan_code` 相等兜底 —— 目录刷新滞后时也不会把当前套餐画成可购买。
- */
-function isCurrentPlan(plan: BillingPlan, subscription: BillingSubscription | null): boolean {
-  if (plan.unavailable_reason === BILLING_UNAVAILABLE_REASON.currentSubscription) return true
-  return subscription !== null && subscription.plan_code === plan.code
-}
-
 /** 套餐权益行：只写服务端给得出来的事实（积分与并发），不编造未接入的能力。 */
 function planFacts(plan: BillingPlan): string[] {
   const facts = [`${periodLabel(plan.billing_period)}发放 ${formatCredits(plan.period_credits)} 积分`]
@@ -235,7 +223,8 @@ interface PlanCardProps {
 
 function PlanCard({ plan, subscription, selected, onPick }: PlanCardProps): ReactElement {
   const current = isCurrentPlan(plan, subscription)
-  const buyable = plan.purchasable
+  // RV-1211：当前套餐能看见、能管理，但不进购买链路（结账条也按同一判据）。
+  const buyable = plan.purchasable && !current
   const badge = current
     ? '当前套餐'
     : buyable ? null : reasonLabel(plan.unavailable_reason)
@@ -500,7 +489,9 @@ export function BillingPage(props: BillingPageProps): ReactElement {
   const periodPlans = activePeriod === null
     ? plans
     : plans.filter((plan) => plan.billing_period === activePeriod)
-  const planCode = resolveSelection(periodPlans, pickedPlan)
+  // RV-1211：候选先剔除当前套餐 —— 否则 resolveSelection 会把「正在用」的套餐
+  // 当成第一个可购买项，结账条点了必然 409。
+  const planCode = resolveSelection(purchasablePlans(periodPlans, subscription), pickedPlan)
   const packCode = resolveSelection(packs, pickedPack)
   const selectedPlan = planCode === null ? null : (periodPlans.find((plan) => plan.code === planCode) ?? null)
   const selectedPack = packCode === null ? null : (packs.find((pack) => pack.code === packCode) ?? null)
@@ -510,6 +501,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
   const selectedCode = selectedProduct?.code ?? null
   const selectedBuyable = selectedProduct !== null
     && selectedProduct.purchasable
+    && (isPlanMode ? (selectedPlan !== null && !isCurrentPlan(selectedPlan, subscription)) : true)
     && selectedCode !== null
     && canBuy(selectedKind, selectedCode)
     && !disabled
@@ -520,7 +512,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
 
   const pickPlan = (code: string): void => {
     const plan = periodPlans.find((item) => item.code === code)
-    if (plan === undefined || !plan.purchasable) return
+    if (plan === undefined || !plan.purchasable || isCurrentPlan(plan, subscription)) return
     setPickedPlan(code)
   }
   const pickPack = (code: string): void => {

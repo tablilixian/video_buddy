@@ -83,6 +83,15 @@ test('CV-516 ★变异锚：节拍数 ≠ 绑镜数只告警不硬拦（删数�
 test('CV-516：snapshotPromptSpec 写 shotBeats 且生成工具全走严格镜号（接线守卫）', () => {
   const src = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
   assert.match(src, /params\.shotBeats = beats/u, 'video 落盘路径必须写拍子快照')
-  assert.match(src, /shotBeatNotice\(beats, params\.shotNodeIds\)/u, 'video 落盘路径必须做对账')
+  assert.match(src, /shotBeatNotice\(beats, params\.shotNodeIds, shotRefs\)/u, 'video 落盘路径必须用原始镜号对账')
   assert.equal((src.match(/resolveShotRefs\(registry, projectId, a\.shotRefs, \{ strict: true \}\)/gu) ?? []).length >= 5, true, '生成工具必须走严格镜号解析')
+})
+
+
+test('RV-1211 ★变异锚：[1,3] 对两张卡 {1,2} 必须告警（只比数量会漏报）', () => {
+  assert.match(shotBeatNotice([1, 3], ['node-1', 'node-2'], ['S1-Sh1', 'S1-Sh2']) ?? '', /对不上/u)
+  assert.match(shotBeatNotice([1, 3], ['node-1', 'node-2'], ['分镜 1', '分镜 2']) ?? '', /节拍 3/u)
+  assert.equal(shotBeatNotice([1, 2], ['node-1', 'node-2'], ['1', '2']), null, '对得上不报')
+  assert.equal(shotBeatNotice([1], ['node-1', 'node-2'], ['S1-Sh1', 'S1-Sh2']), null, '子集是合法少切镜，不制造噪声')
+  assert.equal(shotBeatNotice([1, 3], ['node-1', 'node-2'], ['node-1', 'node-2']), null, '纯节点 id 解析不出镜号，退回数量对账')
 })

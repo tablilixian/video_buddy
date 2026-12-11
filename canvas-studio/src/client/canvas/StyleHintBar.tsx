@@ -3,7 +3,6 @@ import {
   promptCharCount,
   SOFT_PROMPT_LIMIT,
   stylePrefixRatio,
-  RATIO_WARN,
 } from '../../style-conflicts.js'
 import { detectPromptConflicts } from '../../conflict-report.js'
 import { composeTrace } from '../../compose-trace.js'
@@ -69,23 +68,26 @@ export function StyleHintBar(props: StyleHintBarProps) {
   const overLimit = chars > SOFT_PROMPT_LIMIT
   // 稀释读数只在真的有风格前缀时有意义（空前缀 ratio 恒 0，会把只选节奏/摄像机的
   // 节点误报成「风格被稀释」——CV-513 U1 同批修正）。
-  const diluted = stylePrefix.trim() !== '' && ratio < RATIO_WARN && promptCharCount(prompt) > 0
+  // RV-1211：横幅只放 warn（真冲突）；info（篇幅 / 稀释）移到预览脚注，
+  // 且稀释句直接取检测器那一条 —— 不再本地再算一遍、报两次。
+  const warns = conflicts.filter(c => c.severity === 'warn')
+  const dilutedInfo = conflicts.find(c => c.code === 'style-diluted')
 
   // CV-517：ComposeTrace 常驻化 —— 三前缀全空时照样能看「发送全文」，
   // 不再整条消失（此前未选风格就没有查看入口，用户不知道实际发了什么）。
 
   return (
     <div className="csStyleHint">
-      {conflicts.length > 0 && (
+      {warns.length > 0 && (
         <div className="csStyleWarn" role="status">
-          <span className="csStyleWarnTag">风格可能被提示词覆盖</span>
-          {conflicts.map(c => (
+          <span className="csStyleWarnTag">发送前冲突提示（风格 / 运镜 / 参考位）</span>
+          {warns.map(c => (
             <div className="csStyleWarnRow" key={`${c.code}-${c.dimension}`}>
               <span className="csStyleWarnDim">{c.dimension}</span>
               <span className="csStyleWarnMsg">{c.message}{c.evidence !== '' ? `（证据：${c.evidence}）` : ''}</span>
             </div>
           ))}
-          <span className="csStyleWarnFoot">风格只是提示词的一段前缀，冲突时模型按你写的来。</span>
+          <span className="csStyleWarnFoot">以上按原文证据提示，只报不拦；确认冲突后再改前缀或正文。</span>
         </div>
       )}
 
@@ -106,7 +108,7 @@ export function StyleHintBar(props: StyleHintBarProps) {
           ))}
           <div className="csStylePreviewFoot">
             {stylePrefix.trim() !== '' && <span>风格占全文 {(ratio * 100).toFixed(0)}%</span>}
-            {diluted && <span className="csStylePreviewWarn">提示词较长，风格权重可能被稀释</span>}
+            {dilutedInfo !== undefined && <span className="csStylePreviewWarn">{dilutedInfo.message}</span>}
             {overLimit && (
               <span className="csStylePreviewWarn">
                 超出 Krea2 约 {SOFT_PROMPT_LIMIT} 字软限制（仅提示，不拦截）

@@ -192,6 +192,7 @@ test('CV-515 接线守卫：generate.ts 发送侧 spec 优先 + host-tools 双�
   assert.match(generateSrc, /params\.promptSpec !== undefined && hasPromptSpecSegments/, '发送侧 spec 优先分支被移除')
 
   const hostSrc = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
-  const snapshotCalls = hostSrc.match(/snapshotPromptSpec\(params, a\.aspectRatio\)/g) ?? []
+  // RV-1211：第三参是原始 shotRefs（镜号集合对账），仍要求两条车道都落快照。
+  const snapshotCalls = hostSrc.match(/snapshotPromptSpec\(params, a\.aspectRatio, a\.shotRefs\)/g) ?? []
   assert.equal(snapshotCalls.length, 2, 'video_generate 与 video_composite 两条车道都必须落 PromptSpec 快照（漏一条 = 那条车道的编辑进不了重放）')
 })

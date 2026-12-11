@@ -167,3 +167,15 @@ test('U3 · 六段式段名行不受影响：独占行仍走原分支（inline �
   for (const segment of segments.slice(1)) assert.equal(segment.inline, undefined)
   assert.equal(promptShapeOf(six), 'ir')
 })
+
+
+test('RV-1211 ★变异锚：同行写法段多行正文二次编辑不丢续行（删续行切片必红）', () => {
+  const text = 'integrated_multimodal_description: [Shot 1] A woman rides.\nwith sand grit detail on the chain.\noverall_soundscape: Wind.'
+  const segments = irSegmentize(text)
+  assert.equal(segments[1].inline, true)
+  assert.equal(segments[1].bodyEnd, 2, '续行属于本段，bodyEnd 顶到下一段名行前')
+  assert.equal(irSegmentBody(text, segments[1]), '[Shot 1] A woman rides.\nwith sand grit detail on the chain.', '读出必须含续行')
+  const next = irReplaceSegment(text, segments[1], '[Shot 1] She rides.\nwith dust on the chain.')
+  assert.equal(next, 'integrated_multimodal_description: [Shot 1] She rides.\nwith dust on the chain.\noverall_soundscape: Wind.')
+  assert.equal(irSegmentBody(next, irSegmentize(next)[1]), '[Shot 1] She rides.\nwith dust on the chain.', '二次编辑两行都在')
+})

@@ -1622,12 +1622,13 @@ function recordRefSources(params: GenerateParams, results: readonly RefValueResu
  * 段名乱序 → parse 返回 null，params 不动（读宽容写升级，存量不回填）。
  * 发送侧 spec 优先（generate.ts video 车道），UI 编辑 spec 字段因此能进重放。
  */
-function snapshotPromptSpec(params: GenerateParams, aspectRatio?: string): string[] {
+function snapshotPromptSpec(params: GenerateParams, aspectRatio?: string, shotRefs?: readonly unknown[]): string[] {
   // REQ-042 阶段 3：节拍对账独立于六段式判定 —— 三段式 / 纯文本也记拍子，
   // 只是没有 spec 快照。告警随工具回执带出，绝不硬拦（片内多切镜合法）。
   const beats = shotBeatsOf(params.prompt)
   if (beats.length > 0) params.shotBeats = beats
-  const notice = shotBeatNotice(beats, params.shotNodeIds)
+  // RV-1211：对账优先用 agent 写的镜号（shotRefs），比只数卡片张数能抓到 [1,3] ↔ {1,2}。
+  const notice = shotBeatNotice(beats, params.shotNodeIds, shotRefs)
   const spec = parseVideoPromptSpec(params.prompt)
   if (spec !== null) {
     const upgraded = upgradeGuardSpec(spec, aspectRatio)
@@ -2449,6 +2450,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           params.filenames = resolved.map(entry => entry.value)
           recordRefSources(params, resolved)
         }
+        // RV-1211：废弃图片节点不能当 replaces 目标（与视频两路同口径，花钱前拦）。
+        await assertReplacesActive(registry, projectId, a.replaces, 'image')
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
@@ -2497,6 +2500,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const params: GenerateParams = { prompt: a.prompt }
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.resolution !== undefined) params.resolution = a.resolution
+        // RV-1211：废弃图片节点不能当 replaces 目标（与视频两路同口径，花钱前拦）。
+        await assertReplacesActive(registry, projectId, a.replaces, 'image')
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
@@ -2995,7 +3000,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const irNotes = assertH3IrPrompt(prepared.text, irOpts)
         params.prompt = prepared.text
         // CV-515：PromptSpec 快照 + guard 强制（六段式才落；三段式/纯文本不动）。
-        const specNotes = snapshotPromptSpec(params, a.aspectRatio)
+        const specNotes = snapshotPromptSpec(params, a.aspectRatio, a.shotRefs)
         // CV-517：发送前统一冲突检测（只报不拦）——若重放节点带前缀，锁定机位 ×
         // 运动前缀当场提示；H3 六段式天然长，篇幅类 info 不进模型回执。
         const conflictNotes = conflictLines(detectPromptConflicts({
@@ -3094,7 +3099,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const irNotes = assertH3IrPrompt(prepared.text, compositeIrOpts)
         params.prompt = prepared.text
         // CV-515：PromptSpec 快照 + guard 强制（Ref2VA 六段式主车道；非六段不动）。
-        const specNotes = snapshotPromptSpec(params, a.aspectRatio)
+        const specNotes = snapshotPromptSpec(params, a.aspectRatio, a.shotRefs)
         // CV-517：多参考车道额外查 `<Picture N>` dangling（refCount = 实际张数）。
         const conflictNotes = conflictLines(detectPromptConflicts({
           prompt: params.prompt,
@@ -4769,6 +4774,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as Record<string, unknown>
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+        // RV-1211：CAS 基准在模式分流之前收口 —— patch / draft 走同一个 revision 闸门。
+        const expectedRevision = typeof a.baseRevision === 'number' ? a.baseRevision : undefined
 
         // CV-510：patch 模式走独立窄路（落地后局部修订），不进下面的整体写流程。
         // parse 失败显式报错且不写盘；执行体在外提模块里，本文件只留接线。
@@ -4779,7 +4786,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           } catch (cause) {
             throwError('CS-USER-ERR', { message: `patch 不是合法 JSON，已拒收：${String(cause)}` })
           }
-          const outcome = await runStoryboardPatch(registry, projectId, patchInput)
+          const outcome = await runStoryboardPatch(registry, projectId, patchInput, expectedRevision)
           return { text: outcome.text }
         }
 
@@ -4827,21 +4834,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           })
         }
 
-        // CV-516 乐观写回：baseRevision 与磁盘 revision 不一致 ⇒ 整笔拒绝，绝不合并。
-        // 分次写不产生版本（versions.baseline 不动），只有单调 revision 能识别
-        // 「我读完后别人又改了」——把「谁后写谁赢」变成显式冲突。
+        // RV-1211：revision 的 compare-and-set 已下沉到 storyboard-store 的队列内
+        // （assertExpectedRevision）——比与写同一队列任务，杜绝「读后被人改」的窗口。
         let savedRevision = 0
-        if (typeof a.baseRevision === 'number') {
-          const base = a.baseRevision
-          const onDisk = load2.status === 'ok' ? load2.document.revision ?? 0 : 0
-          if (!Number.isInteger(base) || base !== onDisk) {
-            throwError('CS-USER-ERR', {
-              message: `故事板已被改动：你带的 baseRevision=${String(base)}，磁盘当前 revision=${String(onDisk)}。本次写入已拒绝（没有覆盖新版）。请先重新读取故事板，按最新内容重写，并把新的 revision 作为 baseRevision 带上。`,
-              detail: `storyboard write conflict: base=${String(base)} disk=${String(onDisk)}`,
-            })
-          }
-        }
-
         // CV-296 分节合并：没传的分节保留现值（不再被整体替换冲掉），传了的替换该节。
         // 全部仍经 normalizeStoryboard 一条归一化路径收口（与读盘同源，不另写第二套形状）。
         const writeInput = {
@@ -4882,7 +4877,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             title: normalized.title,
             meta: normalized.meta,
             sections: normalized.sections,
-          }))
+          }), expectedRevision)
           savedRevision = saved.revision ?? 0
           versionNote = '首稿已存为 **v1**'
         } else {
@@ -4905,7 +4900,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
                   : entry),
               },
             } : {}),
-          }))
+          }), expectedRevision)
           savedRevision = saved?.revision ?? 0
           versionNote = isPristineSkeleton
             ? '首稿已存为 **v1**（骨架壳就地填满）'

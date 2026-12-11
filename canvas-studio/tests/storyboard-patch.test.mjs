@@ -104,3 +104,17 @@ test('归一化：合法 segments 保留；脏 index / 非正 duration 整段丢
   })
   assert.equal(dirty?.sections['04_storyboard'].scenes[0].shots[0].segments, undefined, 'index 不连续 ⇒ 整段丢弃')
 })
+
+
+test('RV-1211 ★变异锚：frames 白名单字段真正落盘 + 正整数校验（删应用分支必红）', () => {
+  const result = applyStoryboardPatch(withShot(), { shotId: 'S1-Sh1', shot: { frames: 300 } })
+  const shot = result.sections['04_storyboard'].scenes[0].shots[0]
+  assert.equal(shot.frames, 300, '声明了 frames 就必须真的改')
+  assert.equal(shot.duration, 10, 'frames 不等于时长，duration 不许跟着漂')
+  assert.match(result.lines.join('\n'), /frames 已更新/u)
+  for (const bad of [2.5, 0, -30]) {
+    assert.throws(() => applyStoryboardPatch(withShot(), {
+      shotId: 'S1-Sh1', shot: { frames: bad },
+    }), /正整数/u)
+  }
+})

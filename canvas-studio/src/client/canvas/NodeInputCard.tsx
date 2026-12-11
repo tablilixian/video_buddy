@@ -2183,9 +2183,16 @@ function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
   const savedZh = typeof spec?.sceneZh === 'string' ? spec.sceneZh : ''
   const [open, setOpen] = useState(savedZh.length > 0)
   const [draft, setDraft] = useState(savedZh)
+  // RV-1211：agent 在对话里改写 spec 后 savedZh 会变。未编辑态必须跟随外部值，
+  // 否则下一次 onBlur 用旧 draft 写回，直接把 agent 刚写的新中文覆盖掉。
+  const [dirty, setDirty] = useState(false)
+  useEffect(() => {
+    if (!dirty) setDraft(savedZh)
+  }, [savedZh, dirty])
   const writable = raw !== undefined && generationParamOf(raw, 'prompt') !== undefined
   const commit = (): void => {
     const next = draft.trim()
+    setDirty(false)
     if (next === savedZh) return
     const base = spec ?? {}
     const nextSpec = next.length === 0 ? { ...base, sceneZh: undefined } : { ...base, sceneZh: next }
@@ -2212,7 +2219,7 @@ function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
           disabled={!writable}
           rows={2}
           placeholder={writable ? '用中文描述这段拍的是什么（只给自己看，不进英文提示词）…' : '（旧数据参数不可解析，中文场景槽不可写）'}
-          onChange={event => { setDraft(event.target.value) }}
+          onChange={event => { setDraft(event.target.value); setDirty(true) }}
           onBlur={commit}
         />
       )}

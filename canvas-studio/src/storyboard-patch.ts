@@ -14,8 +14,8 @@
  *
  * 1. **不能增删镜 / 改语义 ID** —— 只按已存在的 shot id 定位，找不到就报错，绝不猜。
  *    语义 ID 一次铸造永不复用（storyboard 工具说明），改了内容不改 ID。
- * 2. **白名单字段** —— 只有 duration / visual / promptEn / audio / narrationRef /
- *    facesVisible / acceptance / segments 能改；其余字段一律不动。
+ * 2. **白名单字段** —— 只有 duration / frames / visual / promptEn / audio /
+ *    narrationRef / facesVisible / acceptance / segments 能改；其余字段一律不动。
  * 3. **不碰 landed 快照** —— 本函数只产 live sections；`amendments[]` 追加由调用方在
  *    落盘时完成（原快照保留可回溯）。
  *
@@ -88,6 +88,13 @@ function applyShotPatch(shot: StoryboardShot, patch: StoryboardShotPatch): Story
   let next: StoryboardShot = shot
   if (patch.duration !== undefined) {
     next = { ...next, duration: requireFinitePositive(patch.duration, `shot ${shot.id} 的 duration`) }
+  }
+  // RV-1211：frames 早在白名单里声明过，却一直没有应用分支 —— 声称能改、实际静默不改。
+  if (patch.frames !== undefined) {
+    if (!Number.isInteger(patch.frames) || patch.frames <= 0) {
+      throwError('CS-USER-ERR', { message: `shot ${shot.id} 的 frames 必须是正整数，收到 ${String(patch.frames)}`})
+    }
+    next = { ...next, frames: patch.frames }
   }
   if (patch.visual !== undefined) {
     next = { ...next, visual: requireNonEmptyString(patch.visual, `shot ${shot.id} 的 visual`) }

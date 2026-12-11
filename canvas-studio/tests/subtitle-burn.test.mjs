@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assPlayResX, assTimestamp, buildAss, burnSubtitles, escapeAssText, escapeFilterPath,
+  assPlayResX, assTimestamp, buildAss, burnSubtitles, escapeAssText, escapeFilterPath, subtitleLineCount,
 } from '../lib/subtitle-burn.js'
 import { createStudioTools } from '../lib/host-tools.js'
 import { ProjectRegistry } from '../lib/projects.js'
@@ -215,7 +215,7 @@ test('burnSubtitles：-vf ass=<路径> + libx264 + -c:a copy，产物落 mp4，A
       ctx.registry, ctx.project.id, { file: 'clip.mp4', cues: CUES }, undefined, ctx.ffmpegPath,
     )
 
-    assert.equal(result.cueCount, 2)
+    assert.equal(result.cueCount, 4, '两条双语 cue = 4 行 Dialogue')
     assert.match(result.url, new RegExp(`^/canvas-studio/assets/${ctx.project.id}/[0-9a-f-]+\\.mp4$`))
     assert.equal(result.assetFile, result.url.split('/').at(-1))
     const bytes = await readFile(join(ctx.assetsDir, result.assetFile))
@@ -284,7 +284,7 @@ test('工具层 execute：落 video 节点，toolName=subtitle_burn，血缘指�
     assert.ok(tool, '工具应存在')
     const result = await tool.execute({ video: '@ref[源视频]', cues: CUES }, EXEC(ctx.project.dir))
 
-    assert.equal(result.cueCount, 2)
+    assert.equal(result.cueCount, 4, '两条双语 cue = 4 行 Dialogue')
     assert.ok(result.nodeId)
     const canvas = await ctx.registry.readCanvas(ctx.project.id)
     const node = canvas.nodes.find((n) => n.id === result.nodeId)
@@ -296,6 +296,27 @@ test('工具层 execute：落 video 节点，toolName=subtitle_burn，血缘指�
     assert.ok((await stat(join(ctx.assetsDir, node.url.split('/').at(-1)))).size > 0)
   } finally {
     delete process.env.FFMPEG_PATH
+    await rm(ctx.dir, { recursive: true, force: true })
+  }
+})
+
+
+test('RV-1211 ★变异锚：cueCount 报实际 Dialogue 行数而非 cue 条数（删真实计数必红）', () => {
+  assert.equal(subtitleLineCount(CUES), 4)
+  assert.equal(subtitleLineCount([{ start: 0, end: 1, zh: '只有中文' }]), 1)
+  assert.equal(subtitleLineCount([{ start: 0, end: 1, en: '  ', zh: '中文' }]), 1, '空白语种不出 Dialogue')
+})
+
+test('RV-1211 ★变异锚：video 传多个 @ref 拒绝，不再静默取第一个（CR-031）', async () => {
+  const ctx = await makeWorkspace('cs-sub-ambig-')
+  try {
+    const tool = createStudioTools(ctx.registry, 0).find(t => t.name === 'subtitle_burn')
+    assert.ok(tool, '工具应存在')
+    await assert.rejects(
+      tool.execute({ video: '@ref[甲视频] @ref[乙视频]', cues: CUES }, EXEC(ctx.project.dir)),
+      /只接受一个引用/u,
+    )
+  } finally {
     await rm(ctx.dir, { recursive: true, force: true })
   }
 })

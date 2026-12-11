@@ -109,14 +109,15 @@ const EXEC = (cwd) => ({ agent: { session: { header: { cwd } } }, signal: AbortS
 // ---------------------------------------------------------------------------
 // 1. 纯函数：ASS 生成 / 转义 / 宽高比 / 时间戳
 // ---------------------------------------------------------------------------
-test('buildAss：样式逐字复刻原成片，双语种同起止各一条 Dialogue，时间戳 H:MM:SS.cc', () => {
+test('buildAss：短视频双语样式（英文小上/中文大下、纯白粗黑边），双语种同起止各一条 Dialogue，时间戳 H:MM:SS.cc', () => {
   const ass = buildAss(CUES, 480)
   assert.match(ass, /\[Script Info\]/)
   assert.match(ass, /PlayResX: 480/)
   assert.match(ass, /PlayResY: 864/)
   assert.match(ass, /ScaledBorderAndShadow: yes/)
-  assert.match(ass, /Style: EN,PingFang SC,34,&H00FFFFFF,.*2,30,30,78,1/)
-  assert.match(ass, /Style: ZH,PingFang SC,27,&H00FFE9A8,.*1,2,1,2,30,30,34,1/)
+  assert.match(ass, /Style: EN,Arial Rounded MT Bold,26,&H00FFFFFF,.*1,2,0,2,30,30,77,1/)
+  assert.match(ass, /Style: ZH,PingFang SC,38,&H00FFFFFF,.*1,2\.4,0,2,30,30,30,1/)
+  assert.doesNotMatch(ass, /&H00FFE9A8/)
   assert.match(ass, /Dialogue: 0,0:00:02\.00,0:00:06\.06,EN,,0,0,0,,When I was small/)
   assert.match(ass, /Dialogue: 0,0:00:02\.00,0:00:06\.06,ZH,,0,0,0,,小时候/)
   // 每条 cue 两行（EN+ZH），共 4 行 Dialogue

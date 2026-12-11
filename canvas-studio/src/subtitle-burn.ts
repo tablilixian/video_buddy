@@ -9,11 +9,13 @@
  * 不是节点引用 —— 引用解析在工具层），出参是新视频资产。落画布节点由工具层负责
  * （与 compose_video / cut_audio 同构：能力模块只管产物，节点与血缘归工具）。
  *
- * ## 样式（复刻 2026-12-10 中英双字幕成片的实测参数）
+ * ## 样式（短视频双语风格：英文小字在上、中文大字在下）
  *
- * ASS 样式表固化在此，不散落：英文白 34px 在上（MarginV=78），中文米黄 27px 在下
- * （MarginV=34），PingFang SC + 黑描边。随包 ffmpeg 三档实测带 libass + fontconfig，
- * 中文能正确选到字体；Windows 无 PingFang SC 时按 fontconfig 回退到系统中文字体。
+ * ASS 样式表固化在此，不散落：英文 Arial Rounded 26px 白字在上（MarginV=77），中文
+ * PingFang SC 38px 白字在下（MarginV=30），粗黑描边、无阴影、底部居中。两行用独立
+ * Style 定位，字号/描边/边距互不干扰。以 PlayResY=864 为基准（原 1080 稿 ×0.8），
+ * 横竖屏等比。随包 ffmpeg 三档实测带 libass + fontconfig，中文能正确选到字体；
+ * Windows 无 PingFang SC / Arial Rounded 时按 fontconfig 回退到系统中英文字体。
  *
  * ## 两个刻意的选择
  *
@@ -80,8 +82,8 @@ const ASS_STYLE_HEADER = [
   '',
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-  'Style: EN,PingFang SC,34,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2.2,1.2,2,30,30,78,1',
-  'Style: ZH,PingFang SC,27,&H00FFE9A8,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,1,2,30,30,34,1',
+  'Style: EN,Arial Rounded MT Bold,26,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,2,30,30,77,1',
+  'Style: ZH,PingFang SC,38,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2.4,0,2,30,30,30,1',
   '',
   '[Events]',
   'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

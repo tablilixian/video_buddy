@@ -1,0 +1,27 @@
+[Script Info]
+Title: 短视频双语字幕（英文上小字 / 中文下大字 / 白字粗黑边）
+ScriptType: v4.00+
+PlayResX: 608
+PlayResY: 1080
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: EN,Arial Rounded MT Bold,32,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2.5,0,2,20,20,96,1
+Style: ZH,PingFang SC,48,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,2,20,20,38,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:04.00,EN,,0,0,0,,Could you draw me?
+Dialogue: 0,0:00:01.00,0:00:04.00,ZH,,0,0,0,,能给我画一张吗？
+Dialogue: 0,0:00:04.50,0:00:08.00,EN,,0,0,0,,Second English line
+Dialogue: 0,0:00:04.50,0:00:08.00,ZH,,0,0,0,,第二句中文字幕
+
+[说明]
+; 复刻短视频风格：英文小字在上、中文大字在下，纯白字 + 粗黑描边，底部居中
+; EN: 32px / MarginV=96（上排）  ZH: 48px / MarginV=38（下排）
+; 两行用独立 Style + 独立 Dialogue 定位，各自字号/描边/位置单独可控
+; PlayResY=1080 固定（libass 以 Y 轴为基准），横屏/竖屏相对高度一致
+; 字体：英文 Arial Rounded MT Bold（圆润），中文 PingFang SC Bold；换字体改 Fontname 即可

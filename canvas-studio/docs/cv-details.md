@@ -3239,6 +3239,17 @@
 **验证**：typecheck 通过；build 通过；verify:loader 通过；反向变异（删掉异段判据）→ CV-510 测试变红后恢复；test:smoke 4906/4906 全绿。
 - **验收点**：真机走一遍 —— patch 改一个镜头时长成功且 landed 快照不变；一镜拆两段生成两条视频、list_shots 见段号、compose_video 按 clipIds 拼接、两段都进成片互不取代。
 
+#### CV-517 · 字幕烧录双语样式统一为短视频风（2026-12-11）
+
+- **状态**：已修复·待验收（P2）
+- **起因**：用户做视频字幕时发现同一批字幕出现不同样式。排查确认根因分两层：① 字幕格式样式能力不对等（SRT 无样式 / ASS 样式写死在文件 / mov_text 播放器各渲染各的）；② 项目内置 `subtitle_burn` 与独立 `.ass` 模板是两套不同样式，且内置是「英文 34px 大白字在上、中文 27px 米黄小字在下」，与用户要的短视频风相反。
+- **实现**：
+  - 用户提供短视频双语参考图（英文小字在上、中文大字在下、纯白字 + 粗黑描边、底部居中），统一为唯一一套双语样式。
+  - 项目内置 `src/subtitle-burn.ts` 的 `ASS_STYLE_HEADER`：EN 改 `Arial Rounded MT Bold` 26px / MarginV=77 / 描边 2 / 白字，ZH 改 `PingFang SC` 38px / MarginV=30 / 描边 2.4 / 白字，去掉米黄 `&H00FFE9A8` 与阴影；PlayResY=864 基准（原 1080 稿 ×0.8），横竖屏等比。两行独立 Style 定位，字号/描边/边距互不干扰。
+  - 命令行侧新增 `../subtitle-templates/` 模板套件（根目录）：`zh-en-shortvideo.ass`（唯一双语模板，PlayResY=1080：EN 32/MarginV=96、ZH 48/MarginV=38）、`zh-CN.ass`/`en-US.ass`/`ja-JP.ass` 单语、`burn.sh`（ffmpeg ass filter + 路径转义 + libx264 CRF18）、`README.md`。双语只保留一套，删掉旧的中大上双语与三语模板。
+- **验证**：typecheck（三配置）/ build（clean+tsdown+tsc×2）/ `test:smoke` **4996·4996** / verify:loader 全绿。`tests/subtitle-burn.test.mjs` 断言同步换新样式 + `doesNotMatch(&H00FFE9A8)` 防米黄回潮；反向变异（EN 断言改回旧 PingFang 34）确认 fail 1 后恢复。视觉：两张实烧帧 `subtitle-templates/previews/{shortvideo,builtin}.png` 经逐张查看，两条路径视觉一致。坑：参考截图自带字幕，直接当背景烧会双层，取帧验证须用干净纯色底；`-ss` 须放 `-i` 后（放前面重置时间戳致字幕不匹配）。
+- **验收点**：真机 `subtitle_burn` 传 en/zh 两槽烧中英双字幕 —— ① 英文白色小字在上、中文白色大字在下、粗黑描边底部居中；② 横屏/竖屏相对字号一致（PlayResY 864 等比）；③ 与命令行 `zh-en-shortvideo.ass` 产物观感一致。
+
 #### CV-516 · 账务页重设计：页签 + 套餐选中结账条 + 周期折算（2026-12-11）
 
 - **状态**：已实现·待验收（P1）

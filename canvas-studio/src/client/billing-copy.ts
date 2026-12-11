@@ -37,6 +37,18 @@ export function periodLabel(period: string): string {
 }
 
 /**
+ * 价格单位（`/月`、`/年`）；未知周期原样返回。
+ *
+ * 与 `periodLabel` 分开：句子里的「每月发放」和价格尾巴上的「/月」语法位置不同，
+ * 强行共用一个返回值会得到「US$10.00/每月」这种别扭写法。
+ */
+export function periodUnit(period: string): string {
+  if (period === 'month') return '月'
+  if (period === 'year') return '年'
+  return period
+}
+
+/**
  * `purchasable=false` 时的按钮文案。
  *
  * 设计原因 / 旧文案（`stripe_price_missing` / `product_inactive`）一律落到

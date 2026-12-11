@@ -9,19 +9,35 @@
  * 传入）。理由与 `CreditsCard` 一致 —— 同一份状态被「左栏余额卡」「用户菜单」
  * 「这个页面」三处读，各自持有一份必然漂移。
  *
+ * 2026-12-11 购买区重做（交互稿 `docs/ui-billing-redesign-2026-12-11.html`）：
+ * - 「订阅套餐 / 积分包」两个页签 + 可选卡片 + 底部结账条，替代每卡一个购买按钮；
+ * - 卡片展示周期积分、价格与权益行，选中态由勾选圆点 + 描边表达；
+ * - **不虚构商品**：周期筛选只用目录里真实存在的 `billing_period`，没有按季/按年
+ *   商品就不出现周期条，也没有折扣价 —— 价格永远来自服务端；
+ * - **不模拟支付**：结账条触发既有的 `onBuy`（`startCheckout` → 系统浏览器
+ *   Stripe 托管页），页面继续靠 pending 轮询与横幅收敛，不弹应用内假收银台。
+ *
  * 文案纪律：所有用户可见文字都在这里，**不出现英文 code**；服务端 message 只用于
  * 开发者排查（`title`），不直接展示。
  */
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { formatCredits, formatPrice } from '../account-format.js'
 import type { CreditLedgerEntry } from '../contracts/account.js'
-import type { BillingCreditPack, BillingPlan, BillingSnapshot } from '../contracts/billing.js'
+import type {
+  BillingCreditPack,
+  BillingPlan,
+  BillingProductKind,
+  BillingSnapshot,
+  BillingSubscription,
+} from '../contracts/billing.js'
+import { BILLING_UNAVAILABLE_REASON } from '../contracts/billing.js'
+import { billingPeriods, resolveSelection } from '../billing-selection.js'
 import { getLedgerState, refreshLedger, subscribeLedger } from './ledger-store.js'
 import type { BillingState } from './billing-store.js'
 import { canBuy, hasIdempotencyKey } from './billing-store.js'
 // 文案映射与用户菜单共用一份（唯一实现点，避免两处对同一订阅给出不同叫法）。
-import { canManageSubscription, periodLabel, reasonLabel, statusLabel } from './billing-copy.js'
+import { canManageSubscription, periodLabel, periodUnit, reasonLabel, statusLabel } from './billing-copy.js'
 
 export interface BillingPageProps {
   state: BillingState
@@ -179,9 +195,279 @@ function LedgerSection(): ReactElement {
   )
 }
 
+type PurchaseMode = 'plans' | 'packs'
+
+/**
+ * 当前套餐的判据。
+ *
+ * 服务端在 `unavailable_reason` 里标 `current_subscription`（方案 §4.4 的稳定取值）；
+ * 再叠一层 `plan_code` 相等兜底 —— 目录刷新滞后时也不会把当前套餐画成可购买。
+ */
+function isCurrentPlan(plan: BillingPlan, subscription: BillingSubscription | null): boolean {
+  if (plan.unavailable_reason === BILLING_UNAVAILABLE_REASON.currentSubscription) return true
+  return subscription !== null && subscription.plan_code === plan.code
+}
+
+/** 套餐权益行：只写服务端给得出来的事实（积分与并发），不编造未接入的能力。 */
+function planFacts(plan: BillingPlan): string[] {
+  const facts = [`${periodLabel(plan.billing_period)}发放 ${formatCredits(plan.period_credits)} 积分`]
+  const concurrency = Number(plan.entitlements['concurrent_generations'])
+  if (Number.isFinite(concurrency) && concurrency > 0) facts.push(`并发生成 ${concurrency} 个`)
+  return facts
+}
+
+/** 积分包权益行；`validity_days` 缺失 = 不过期（契约已注明该字段经常缺失）。 */
+function packFacts(pack: BillingCreditPack): string[] {
+  const facts = ['到账后可用于图片与视频生成']
+  facts.push(pack.validity_days !== undefined && pack.validity_days > 0
+    ? `${pack.validity_days} 天内有效`
+    : '永久有效，不过期')
+  facts.push('不影响当前订阅')
+  return facts
+}
+
+interface PlanCardProps {
+  plan: BillingPlan
+  subscription: BillingSubscription | null
+  selected: boolean
+  onPick(code: string): void
+}
+
+function PlanCard({ plan, subscription, selected, onPick }: PlanCardProps): ReactElement {
+  const current = isCurrentPlan(plan, subscription)
+  const buyable = plan.purchasable
+  const badge = current
+    ? '当前套餐'
+    : buyable ? null : reasonLabel(plan.unavailable_reason)
+  const status = current
+    ? (subscription?.current_period_end !== undefined
+      ? `使用中 · 本周期至 ${dateTimeLabel(subscription.current_period_end)}`
+      : '使用中')
+    : buyable ? '在系统浏览器完成支付' : reasonLabel(plan.unavailable_reason)
+
+  return (
+    <article
+      className={[
+        'csBillCard',
+        selected ? 'is-selected' : '',
+        current ? 'is-current' : '',
+        buyable ? '' : 'is-locked',
+      ].filter(Boolean).join(' ')}
+      role="radio"
+      aria-checked={selected}
+      aria-disabled={!buyable}
+      tabIndex={buyable ? 0 : -1}
+      onClick={() => { if (buyable) onPick(plan.code) }}
+      onKeyDown={(event) => {
+        if (!buyable) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onPick(plan.code)
+        }
+      }}
+    >
+      <div className="csBillCardHead">
+        <span className="csBillCardName">{plan.name}</span>
+        <span className="csBillCardTags">
+          {badge !== null && (
+            <span className={current ? 'csBillTag csBillTagAccent' : 'csBillTag'}>{badge}</span>
+          )}
+          {buyable && <span className="csBillPick" aria-hidden="true">✓</span>}
+        </span>
+      </div>
+      <div className="csBillCardCredits">
+        {formatCredits(plan.period_credits)}
+        <span>积分 / {periodUnit(plan.billing_period)}</span>
+      </div>
+      <div className="csBillPrice">
+        {formatPrice(plan.price_cents, plan.currency)}
+        <span className="csBillPriceUnit">/{periodUnit(plan.billing_period)}</span>
+      </div>
+      <ul className="csBillFacts">
+        {planFacts(plan).map((fact) => <li key={fact}>{fact}</li>)}
+      </ul>
+      <div className="csBillCardFoot">{status}</div>
+    </article>
+  )
+}
+
+interface PackCardProps {
+  pack: BillingCreditPack
+  selected: boolean
+  onPick(code: string): void
+}
+
+function PackCard({ pack, selected, onPick }: PackCardProps): ReactElement {
+  const buyable = pack.purchasable
+  const status = buyable ? '在系统浏览器完成支付' : reasonLabel(pack.unavailable_reason)
+
+  return (
+    <article
+      className={[
+        'csBillCard',
+        selected ? 'is-selected' : '',
+        buyable ? '' : 'is-locked',
+      ].filter(Boolean).join(' ')}
+      role="radio"
+      aria-checked={selected}
+      aria-disabled={!buyable}
+      tabIndex={buyable ? 0 : -1}
+      onClick={() => { if (buyable) onPick(pack.code) }}
+      onKeyDown={(event) => {
+        if (!buyable) return
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onPick(pack.code)
+        }
+      }}
+    >
+      <div className="csBillCardHead">
+        <span className="csBillCardName">{pack.name}</span>
+        <span className="csBillCardTags">
+          {!buyable && <span className="csBillTag">{reasonLabel(pack.unavailable_reason)}</span>}
+          {buyable && <span className="csBillPick" aria-hidden="true">✓</span>}
+        </span>
+      </div>
+      <div className="csBillCardCredits">
+        {formatCredits(pack.credit_amount)}
+        <span>积分</span>
+      </div>
+      <div className="csBillPrice">{formatPrice(pack.price_cents, pack.currency)}</div>
+      <ul className="csBillFacts">
+        {packFacts(pack).map((fact) => <li key={fact}>{fact}</li>)}
+      </ul>
+      <div className="csBillCardFoot">{status}</div>
+    </article>
+  )
+}
+
+interface PurchaseCheckoutProps {
+  mode: PurchaseMode
+  plan: BillingPlan | null
+  pack: BillingCreditPack | null
+  subscription: BillingSubscription | null
+  /** 当前订阅在目录里的条目（已下架时为 null，只显示名称与周期）。 */
+  currentPlan: BillingPlan | null
+  buyable: boolean
+  buying: boolean
+  onBuy(): void
+}
+
+/**
+ * 结账条：整页唯一的购买入口。
+ *
+ * 三种形态 —— 选中套餐 / 选中积分包 / 无可购买项（已有订阅或全部下架）。
+ * 主按钮只调 `onBuy`（真实 Stripe Checkout），**不在这里模拟支付结果**。
+ */
+function PurchaseCheckout({
+  mode, plan, pack, subscription, currentPlan, buyable, buying, onBuy,
+}: PurchaseCheckoutProps): ReactElement {
+  const isPlan = mode === 'plans'
+
+  if (!isPlan && pack !== null) {
+    return (
+      <div className="csBillCheckout">
+        <div className="csBillCheckoutInfo">
+          <span className="csBillCheckoutLabel">已选积分包</span>
+          <strong className="csBillCheckoutName">{pack.name}</strong>
+          <span className="csBillCheckoutMeta">
+            一次到账 {formatCredits(pack.credit_amount)} 积分
+            {pack.validity_days !== undefined && pack.validity_days > 0
+              ? ` · ${pack.validity_days} 天内有效`
+              : ' · 永久有效'}
+          </span>
+        </div>
+        <div className="csBillCheckoutPrice">
+          <div className="csBillCheckoutAmount">
+            <strong>{formatPrice(pack.price_cents, pack.currency)}</strong>
+          </div>
+          <span className="csBillCheckoutHint">不影响当前订阅状态</span>
+        </div>
+        <button
+          type="button"
+          className="csBillBtn csBillBtnPrimary csBillCheckoutBtn"
+          disabled={!buyable}
+          aria-busy={buying}
+          onClick={onBuy}
+        >
+          {buying ? '打开支付页…' : '立即支付'}
+        </button>
+      </div>
+    )
+  }
+
+  if (isPlan && plan !== null) {
+    const concurrency = Number(plan.entitlements['concurrent_generations'])
+    return (
+      <div className="csBillCheckout">
+        <div className="csBillCheckoutInfo">
+          <span className="csBillCheckoutLabel">已选订阅方案</span>
+          <strong className="csBillCheckoutName">{plan.name} · {periodLabel(plan.billing_period)}</strong>
+          <span className="csBillCheckoutMeta">
+            {periodLabel(plan.billing_period)}发放 {formatCredits(plan.period_credits)} 积分
+            {Number.isFinite(concurrency) && concurrency > 0 ? ` · 并发生成 ${concurrency} 个` : ''}
+          </span>
+        </div>
+        <div className="csBillCheckoutPrice">
+          <div className="csBillCheckoutAmount">
+            <strong>{formatPrice(plan.price_cents, plan.currency)}</strong>
+            <span className="csBillPriceUnit">/{periodUnit(plan.billing_period)}</span>
+          </div>
+          <span className="csBillCheckoutHint">在系统浏览器完成支付</span>
+        </div>
+        <button
+          type="button"
+          className="csBillBtn csBillBtnPrimary csBillCheckoutBtn"
+          disabled={!buyable}
+          aria-busy={buying}
+          onClick={onBuy}
+        >
+          {buying ? '打开支付页…' : '订阅并支付'}
+        </button>
+      </div>
+    )
+  }
+
+  // 无可购买项：已有订阅时给「当前订阅」摘要，否则是一句可重试的空态。
+  const subscribed = isPlan && subscription !== null
+  const name = subscribed
+    ? subscription.plan_name
+    : (isPlan ? '暂无可购买的套餐' : '暂无可购买的积分包')
+  const meta = subscribed
+    ? `${periodLabel(subscription.billing_period)}发放 ${formatCredits(subscription.period_credits)} 积分${subscription.current_period_end !== undefined ? ` · 本周期至 ${dateTimeLabel(subscription.current_period_end)}` : ''}`
+    : '可稍后点右上角刷新重试。'
+  return (
+    <div className="csBillCheckout">
+      <div className="csBillCheckoutInfo">
+        <span className="csBillCheckoutLabel">{subscribed ? '当前订阅' : (isPlan ? '订阅套餐' : '积分包')}</span>
+        <strong className="csBillCheckoutName">{name}</strong>
+        <span className="csBillCheckoutMeta">{meta}</span>
+      </div>
+      {subscribed && currentPlan !== null && (
+        <div className="csBillCheckoutPrice">
+          <div className="csBillCheckoutAmount">
+            <strong>{formatPrice(currentPlan.price_cents, currentPlan.currency)}</strong>
+            <span className="csBillPriceUnit">/{periodUnit(currentPlan.billing_period)}</span>
+          </div>
+          <span className="csBillCheckoutHint">已有生效中的订阅</span>
+        </div>
+      )}
+      <button type="button" className="csBillBtn csBillCheckoutBtn" disabled>
+        {subscribed ? '已有订阅' : '暂不可购买'}
+      </button>
+    </div>
+  )
+}
+
 export function BillingPage(props: BillingPageProps): ReactElement {
   const { state, signedIn, localMode, onClose } = props
   const view: BillingSnapshot | null = state.view
+
+  // 购买区选择只活在本页（关页即重置）：它是「这一屏想买什么」，不属于全局账单状态。
+  const [mode, setMode] = useState<PurchaseMode>('plans')
+  const [period, setPeriod] = useState<string | null>(null)
+  const [pickedPlan, setPickedPlan] = useState<string | null>(null)
+  const [pickedPack, setPickedPack] = useState<string | null>(null)
 
   // Esc 关闭：全屏页没有「点外面」这种退路，键盘必须能用。
   useEffect(() => {
@@ -207,6 +493,41 @@ export function BillingPage(props: BillingPageProps): ReactElement {
     const pool: (BillingPlan | BillingCreditPack)[] = pending.kind === 'plan' ? plans : packs
     return pool.find((item) => item.code === pending.product_code)?.name ?? pending.product_code
   })()
+
+  // ── 购买区派生状态（不存 state：目录刷新后旧选择必须自动失效）──────────────
+  const periods = billingPeriods(plans)
+  const activePeriod = period !== null && periods.includes(period) ? period : (periods[0] ?? null)
+  const periodPlans = activePeriod === null
+    ? plans
+    : plans.filter((plan) => plan.billing_period === activePeriod)
+  const planCode = resolveSelection(periodPlans, pickedPlan)
+  const packCode = resolveSelection(packs, pickedPack)
+  const selectedPlan = planCode === null ? null : (periodPlans.find((plan) => plan.code === planCode) ?? null)
+  const selectedPack = packCode === null ? null : (packs.find((pack) => pack.code === packCode) ?? null)
+  const isPlanMode = mode === 'plans'
+  const selectedKind: BillingProductKind = isPlanMode ? 'plan' : 'credit_pack'
+  const selectedProduct = isPlanMode ? selectedPlan : selectedPack
+  const selectedCode = selectedProduct?.code ?? null
+  const selectedBuyable = selectedProduct !== null
+    && selectedProduct.purchasable
+    && selectedCode !== null
+    && canBuy(selectedKind, selectedCode)
+    && !disabled
+  const selectedBuying = selectedCode !== null && state.buying === `${selectedKind}:${selectedCode}`
+  const currentPlan = subscription === null
+    ? null
+    : (plans.find((plan) => plan.code === subscription.plan_code) ?? null)
+
+  const pickPlan = (code: string): void => {
+    const plan = periodPlans.find((item) => item.code === code)
+    if (plan === undefined || !plan.purchasable) return
+    setPickedPlan(code)
+  }
+  const pickPack = (code: string): void => {
+    const pack = packs.find((item) => item.code === code)
+    if (pack === undefined || !pack.purchasable) return
+    setPickedPack(code)
+  }
 
   return (
     <div className="csBillOverlay" role="dialog" aria-modal="true" aria-label="订阅与积分">
@@ -312,8 +633,6 @@ export function BillingPage(props: BillingPageProps): ReactElement {
           </div>
         </section>
 
-        <LedgerSection />
-
         <section className="csBillSection">
           <h3 className="csBillSectionTitle">当前订阅</h3>
           {subscription === null ? (
@@ -321,7 +640,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
               <div>
                 <div className="csBillSubName">未订阅</div>
                 <p className="csBillHint">
-                  订阅按月发放积分，并提高并发上限。也可以只买一次性积分包（不影响订阅状态）。
+                  订阅按周期发放积分，并提高并发上限。也可以只买一次性积分包（不影响订阅状态）。
                 </p>
               </div>
             </div>
@@ -354,88 +673,107 @@ export function BillingPage(props: BillingPageProps): ReactElement {
           )}
         </section>
 
-        <section className="csBillSection">
-          <h3 className="csBillSectionTitle">订阅套餐</h3>
-          {plans.length === 0 ? (
-            <p className="csBillHint">
-              {error === null ? '当前没有可购买的套餐。' : '暂时读不到套餐列表，请点右上角刷新重试。'}
-            </p>
-          ) : (
-            <div className="csBillGrid">
-              {plans.map((plan) => {
-                const buyable = plan.purchasable && canBuy('plan', plan.code) && !disabled
-                const buying = state.buying === `plan:${plan.code}`
-                const concurrency = Number(plan.entitlements['concurrent_generations'])
-                return (
-                  <article key={plan.code} className="csBillCard">
-                    <div className="csBillCardHead">
-                      <span className="csBillCardName">{plan.name}</span>
-                      <span className="csBillPrice">
-                        {formatPrice(plan.price_cents, plan.currency)}
-                        <span className="csBillPriceUnit">/{periodLabel(plan.billing_period)}</span>
-                      </span>
-                    </div>
-                    <ul className="csBillFacts">
-                      <li>{periodLabel(plan.billing_period)} {formatCredits(plan.period_credits)} 积分</li>
-                      {Number.isFinite(concurrency) && concurrency > 0 && (
-                        <li>并发生成 {concurrency} 个</li>
-                      )}
-                    </ul>
-                    <button
-                      type="button"
-                      className="csBillBtn csBillBtnPrimary"
-                      disabled={!buyable}
-                      title={plan.purchasable ? undefined : reasonLabel(plan.unavailable_reason)}
-                      onClick={() => { props.onBuy('plan', plan.code) }}
-                    >
-                      {buying ? '打开支付页…' : (plan.purchasable ? '订阅' : reasonLabel(plan.unavailable_reason))}
-                    </button>
-                  </article>
-                )
-              })}
+        {/* 购买区（2026-12-11 重做）：页签 + 周期筛选 + 可选卡片 + 结账条。
+            选中项只决定「结账条展示什么」，真正下单仍是 onBuy → Stripe 托管页。 */}
+        <section className="csBillSection csBillPurchase">
+          <div className="csBillPurchaseHead">
+            <div>
+              <h3 className="csBillSectionTitle">{isPlanMode ? '订阅套餐' : '积分包'}</h3>
+              <p className="csBillHint">
+                {isPlanMode
+                  ? '选择套餐后前往系统浏览器完成支付，积分按周期发放。'
+                  : '一次性购买，立即到账，不影响当前订阅。'}
+              </p>
+            </div>
+            <div className="csBillTabs">
+              <button
+                type="button"
+                className="csBillTab"
+                aria-pressed={isPlanMode}
+                onClick={() => { setMode('plans') }}
+              >
+                订阅套餐
+              </button>
+              <button
+                type="button"
+                className="csBillTab"
+                aria-pressed={!isPlanMode}
+                onClick={() => { setMode('packs') }}
+              >
+                积分包
+              </button>
+            </div>
+          </div>
+
+          {isPlanMode && periods.length > 1 && (
+            <div className="csBillCycles" role="radiogroup" aria-label="订阅周期">
+              {periods.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="csBillCycle"
+                  role="radio"
+                  aria-checked={item === activePeriod}
+                  onClick={() => { setPeriod(item) }}
+                >
+                  {periodLabel(item)}
+                </button>
+              ))}
             </div>
           )}
+
+          {isPlanMode ? (
+            plans.length === 0 ? (
+              <p className="csBillHint">
+                {error === null ? '当前没有可购买的套餐。' : '暂时读不到套餐列表，请点右上角刷新重试。'}
+              </p>
+            ) : (
+              <div className="csBillGrid" role="radiogroup" aria-label="选择套餐">
+                {periodPlans.map((plan) => (
+                  <PlanCard
+                    key={plan.code}
+                    plan={plan}
+                    subscription={subscription}
+                    selected={plan.code === selectedPlan?.code}
+                    onPick={pickPlan}
+                  />
+                ))}
+              </div>
+            )
+          ) : (
+            packs.length === 0 ? (
+              <p className="csBillHint">
+                {error === null ? '当前没有可购买的积分包。' : '暂时读不到积分包列表，请点右上角刷新重试。'}
+              </p>
+            ) : (
+              <div className="csBillGrid" role="radiogroup" aria-label="选择积分包">
+                {packs.map((pack) => (
+                  <PackCard
+                    key={pack.code}
+                    pack={pack}
+                    selected={pack.code === selectedPack?.code}
+                    onPick={pickPack}
+                  />
+                ))}
+              </div>
+            )
+          )}
+
+          <PurchaseCheckout
+            mode={mode}
+            plan={selectedPlan}
+            pack={selectedPack}
+            subscription={subscription}
+            currentPlan={currentPlan}
+            buyable={selectedBuyable}
+            buying={selectedBuying}
+            onBuy={() => {
+              if (selectedCode !== null) props.onBuy(selectedKind, selectedCode)
+            }}
+          />
         </section>
 
-        <section className="csBillSection">
-          <h3 className="csBillSectionTitle">积分包</h3>
-          {packs.length === 0 ? (
-            <p className="csBillHint">
-              {error === null ? '当前没有可购买的积分包。' : '暂时读不到积分包列表，请点右上角刷新重试。'}
-            </p>
-          ) : (
-            <div className="csBillGrid">
-              {packs.map((pack) => {
-                const buyable = pack.purchasable && canBuy('credit_pack', pack.code) && !disabled
-                const buying = state.buying === `credit_pack:${pack.code}`
-                return (
-                  <article key={pack.code} className="csBillCard">
-                    <div className="csBillCardHead">
-                      <span className="csBillCardName">{pack.name}</span>
-                      <span className="csBillPrice">{formatPrice(pack.price_cents, pack.currency)}</span>
-                    </div>
-                    <ul className="csBillFacts">
-                      <li>{formatCredits(pack.credit_amount)} 积分</li>
-                      {/* 实测 `validity_days` 常缺失 = 不过期，此时不写任何有效期文案。 */}
-                      {pack.validity_days !== undefined && pack.validity_days > 0 && (
-                        <li>{pack.validity_days} 天内有效</li>
-                      )}
-                    </ul>
-                    <button
-                      type="button"
-                      className="csBillBtn csBillBtnPrimary"
-                      disabled={!buyable}
-                      title={pack.purchasable ? undefined : reasonLabel(pack.unavailable_reason)}
-                      onClick={() => { props.onBuy('credit_pack', pack.code) }}
-                    >
-                      {buying ? '打开支付页…' : (pack.purchasable ? '购买' : reasonLabel(pack.unavailable_reason))}
-                    </button>
-                  </article>
-                )
-              })}
-            </div>
-          )}
-        </section>
+        <LedgerSection />
 
         <p className="csBillFoot">
           支付在系统浏览器完成（Stripe 托管页），本应用不接触银行卡信息；积分到账以服务端为准，

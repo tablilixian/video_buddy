@@ -11880,10 +11880,277 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-secondary);
 }
 
+/* ── 购买区（2026-12-11 重做）───────────────────────────────────────────────
+   交互稿 docs/ui-billing-redesign-2026-12-11.html 的落法：页签切换套餐 / 积分包，
+   卡片可选，选中项在底部结账条汇总。三条纪律：
+   1. 只表达「选中」，不画折扣 —— 价格全部来自服务端已发布版本；
+   2. 不写 transition / 关键帧动画（项目动效纪律）；
+   3. 选中态同时给描边 + 勾选圆点，色觉弱也能分辨。
+   ─────────────────────────────────────────────────────────────────────────── */
 .csBillGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
   gap: 12px;
+}
+
+.csBillPurchaseHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.csBillPurchaseHead > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.csBillTabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.csBillTab {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.csBillTab:hover:not([aria-pressed='true']) {
+  color: var(--dsw-alias-label-secondary);
+}
+.csBillTab[aria-pressed='true'] {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+}
+
+/* 周期筛选：只在目录真的有第二个 billing_period 时出现（当前实测只有 month）。 */
+.csBillCycles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.csBillCycle {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--cs-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.csBillCycle[aria-checked='true'] {
+  border-color: color-mix(in srgb, var(--cs-accent, #6c5ce7) 60%, transparent);
+  background: color-mix(in srgb, var(--cs-accent, #6c5ce7) 14%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+.csBillCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--cs-radius-lg, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+  cursor: pointer;
+}
+.csBillCard:hover {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-tertiary) 45%, var(--dsw-alias-border-l2));
+}
+.csBillCard:focus-visible {
+  outline: 2px solid var(--cs-accent, #6c5ce7);
+  outline-offset: 2px;
+}
+.csBillCard.is-selected {
+  border-color: color-mix(in srgb, var(--cs-accent, #6c5ce7) 65%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cs-accent, #6c5ce7) 45%, transparent);
+}
+/* 当前套餐 / 不可购买：能看不能选 —— 选中态永远只落在真的买得到的卡片上。 */
+.csBillCard.is-current,
+.csBillCard.is-locked {
+  cursor: default;
+}
+.csBillCard.is-locked {
+  opacity: .78;
+}
+.csBillCard.is-current {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, var(--dsw-alias-bg-layer-1));
+}
+.csBillCard.is-locked:hover {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.csBillCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.csBillCardName {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.csBillCardTags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.csBillTag {
+  padding: 1px 7px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.csBillTagAccent {
+  border-color: color-mix(in srgb, var(--cs-accent, #6c5ce7) 50%, transparent);
+  color: var(--cs-accent, var(--dsw-alias-label-primary));
+}
+.csBillPick {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  color: transparent;
+}
+.csBillCard.is-selected .csBillPick {
+  border-color: var(--cs-accent, #6c5ce7);
+  background: var(--cs-accent, #6c5ce7);
+  color: #fff;
+}
+
+.csBillCardCredits {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.csBillCardCredits span {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csBillPrice {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.csBillPriceUnit {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csBillFacts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csBillFacts li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.csBillFacts li::before {
+  content: '✓';
+  font-size: 11px;
+  color: var(--cs-accent, #6c5ce7);
+}
+.csBillCardFoot {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 结账条：整页唯一的购买入口。窄屏折成两行（信息 / 价格 + 按钮）。 */
+.csBillCheckout {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--cs-radius-lg, 12px);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.csBillCheckoutInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.csBillCheckoutLabel {
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csBillCheckoutName {
+  font-size: 14px;
+  font-weight: 600;
+}
+.csBillCheckoutMeta {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csBillCheckoutPrice {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  white-space: nowrap;
+}
+.csBillCheckoutAmount {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.csBillCheckoutAmount strong {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+.csBillCheckoutHint {
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csBillCheckoutBtn {
+  width: auto;
+  min-width: 132px;
+  height: 38px;
+  padding: 0 18px;
 }
 
 /* ── 积分流水（2026-11-24）─────────────────────────────────────────────────
@@ -11956,45 +12223,6 @@ button.csNodeHeadAlert:hover {
   min-width: 84px;
 }
 
-.csBillCard {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--cs-radius-lg, 12px);
-  background: var(--dsw-alias-bg-layer-1);
-}
-.csBillCardHead {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.csBillCardName {
-  font-size: 14px;
-  font-weight: 600;
-}
-.csBillPrice {
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.csBillPriceUnit {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--dsw-alias-label-tertiary);
-}
-.csBillFacts {
-  margin: 0;
-  padding-left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
-}
-
 .csBillSubCard {
   display: flex;
   align-items: center;
@@ -12044,6 +12272,30 @@ button.csNodeHeadAlert:hover {
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--dsw-alias-label-tertiary);
+}
+
+/* 窄屏：页签落到标题下方，结账条折成「信息 / 价格 + 按钮」两行。
+   全屏页在桌面最小窗口（约 900px）仍能三列并排，这里只兜底更窄的窗口。 */
+@media (max-width: 720px) {
+  .csBillPurchaseHead {
+    flex-direction: column;
+  }
+  .csBillTabs {
+    align-self: flex-start;
+  }
+  .csBillCheckout {
+    flex-wrap: wrap;
+  }
+  .csBillCheckoutInfo {
+    flex: 1 1 100%;
+  }
+  .csBillCheckoutPrice {
+    margin-left: 0;
+    align-items: flex-start;
+  }
+  .csBillCheckoutBtn {
+    margin-left: auto;
+  }
 }
 
 /* 用户卡：积分与订阅两行的真实值（2026-11-02 接真数据）。 */

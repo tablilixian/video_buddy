@@ -1,0 +1,60 @@
+/**
+ * 购买区选择逻辑单测（`src/billing-selection.ts`，2026-12-11 订阅页重做）。
+ *
+ * 覆盖的是**选择纪律**，不是渲染：
+ *   - 周期只取目录里真实存在的值（前端不虚构按季 / 按年商品）；
+ *   - 选中项刷新后仍可购买就保持不跳选；
+ *   - 选中项下架 / 变成当前套餐 / 全部不可购买时，退回第一个可购买项或 null。
+ *
+ * 运行：corepack yarn build && corepack yarn test:smoke
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { billingPeriods, resolveSelection } from '../lib/billing-selection.js'
+
+function plan(code, billingPeriod, purchasable = true) {
+  return {
+    code,
+    name: code,
+    billing_period: billingPeriod,
+    price_cents: 1000,
+    currency: 'USD',
+    period_credits: 1000,
+    entitlements: {},
+    purchasable,
+  }
+}
+
+test('周期：去重并保留服务端顺序，未知周期原样出现', () => {
+  const plans = [
+    plan('starter_monthly', 'month'),
+    plan('creator_monthly', 'month'),
+    plan('creator_yearly', 'year'),
+    plan('weekly_promo', 'week'),
+  ]
+  assert.deepEqual(billingPeriods(plans), ['month', 'year', 'week'], '同一周期只出现一次，顺序按目录')
+  assert.deepEqual(billingPeriods([]), [], '空目录没有周期')
+  assert.deepEqual(billingPeriods([plan('x', 'month', false)]), ['month'], '不可购买的商品也贡献周期（卡片要显示它）')
+})
+
+test('选中：仍可购买就保持，刷新不跳选', () => {
+  const items = [plan('a', 'month'), plan('b', 'month'), plan('c', 'month')]
+  assert.equal(resolveSelection(items, 'b'), 'b')
+})
+
+test('选中：下架 / 变成当前套餐后退回第一个可购买项', () => {
+  const items = [plan('a', 'month', false), plan('b', 'month'), plan('c', 'month')]
+  assert.equal(resolveSelection(items, 'a'), 'b', '选中项不可购买 ⇒ 跳过它，落到第一个可购买项')
+  assert.equal(resolveSelection(items, 'gone'), 'b', '选中项已不在目录 ⇒ 同样退回')
+})
+
+test('选中：全部不可购买时返回 null（调用方渲染「不可购买」态）', () => {
+  const items = [plan('a', 'month', false), plan('b', 'month', false)]
+  assert.equal(resolveSelection(items, 'a'), null)
+  assert.equal(resolveSelection([], 'a'), null)
+})
+
+test('选中：不可购买的项永远解析不出来（避免结账条出现必 409 的按钮）', () => {
+  const items = [plan('a', 'month', false), plan('b', 'month', false)]
+  assert.equal(resolveSelection(items, null), null, 'null 不会凭空造出一个选择')
+})

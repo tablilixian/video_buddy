@@ -99,3 +99,71 @@ test('D3 退化形态：无段名 / 无段落 / 全空行也能分段且不丢�
   // 空字符串安全。
   assert.equal(irSegmentize('').length, 1)
 })
+
+// ---------------- CV-515（U3）：三段式同行写法的分段（白名单段名才认） ----------------
+//
+// format-base.md：三段式段名与正文同一行，是官方形态。此前不命中段名行正则，
+// 整条被判 long、输入卡无法分段编辑。同行判定只认白名单段名——正文里
+// `style: cinematic` 这类行绝不能被误判成段界（反向变异锚：白名单收掉 → 红）。
+
+test('U3 · promptShapeOf：三段式同行写法命中 ir', () => {
+  const base = 'integrated_multimodal_description: [Shot 1] A woman rides a bike across the desert.\noverall_soundscape: Dry wind and grit.\nnon_diegetic_music: Sparse piano.'
+  assert.equal(promptShapeOf(base), 'ir')
+})
+
+test('U3 · promptShapeOf：非白名单段名的同行行不命中 ir（防误判）', () => {
+  assert.equal(promptShapeOf('style: cinematic\nlighting: warm'), 'short')
+  // 超过 short 阈值的非白名单同行行 → 是 long（结构没被误判成 ir）。
+  const longLine = 'camera: ' + 'dolly in across the dune at golden hour while dust drifts through the backlight and the rider leans into the curve, '.repeat(3)
+  assert.ok(longLine.length > 240)
+  assert.equal(promptShapeOf(longLine), 'long')
+})
+
+test('U3 · irSegmentize：同行段整行归属本段（bodyStart === headLine）', () => {
+  const base = 'integrated_multimodal_description: [Shot 1] A woman rides.\noverall_soundscape: Wind.\nnon_diegetic_music: Piano.'
+  const segments = irSegmentize(base)
+  // 首行就是段名行 → name=null 首段零长（既有行为），加三段同行段共 4 段。
+  assert.equal(segments.length, 4)
+  assert.equal(segments[0].name, null)
+  const first = segments[1]
+  assert.equal(first.name, 'integrated_multimodal_description')
+  assert.equal(first.inline, true)
+  assert.equal(first.headLine, 0)
+  assert.equal(first.bodyStart, 0)
+  assert.equal(first.bodyEnd, 1)
+  assert.equal(segments[3].name, 'non_diegetic_music')
+})
+
+test('U3 · irSegmentBody / irReplaceSegment：同行段读改写逐字节保真', () => {
+  const base = 'integrated_multimodal_description: [Shot 1] A woman rides.\noverall_soundscape: Wind.\nnon_diegetic_music: Piano.'
+  const segments = irSegmentize(base)
+  assert.equal(irSegmentBody(base, segments[1]), '[Shot 1] A woman rides.')
+  assert.equal(irSegmentBody(base, segments[3]), 'Piano.')
+  // 改中段，前后段逐字节不动。
+  const next = irReplaceSegment(base, segments[2], 'Dry wind and grit against the chain.')
+  assert.equal(next, 'integrated_multimodal_description: [Shot 1] A woman rides.\noverall_soundscape: Dry wind and grit against the chain.\nnon_diegetic_music: Piano.')
+  // 同行段清空 → 退化为段名独占行（仍是合法段界，不丢段名）。
+  const emptied = irReplaceSegment(base, segments[3], '')
+  assert.equal(emptied, 'integrated_multimodal_description: [Shot 1] A woman rides.\noverall_soundscape: Wind.\nnon_diegetic_music:')
+})
+
+test('U3 · 混合形态：对齐行落 name=null 前段，同行段正常切分', () => {
+  // FL2VA 对齐行（普通英文句）+ 三段式同行段。
+  const fl2va = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark.\n\nintegrated_multimodal_description: [Shot 1] She rides.\noverall_soundscape: Wind.\nnon_diegetic_music: Piano.'
+  const segments = irSegmentize(fl2va)
+  assert.equal(segments[0].name, null)
+  assert.equal(segments[0].bodyStart, 0)
+  assert.equal(segments[1].name, 'integrated_multimodal_description')
+  assert.equal(segments[1].inline, true)
+  assert.equal(irSegmentBody(fl2va, segments[1]), '[Shot 1] She rides.')
+})
+
+test('U3 · 六段式段名行不受影响：独占行仍走原分支（inline 不误标）', () => {
+  const six = 'subject_definitions:\n<Subject 1> is the rider.\n\nsummary:\n[reference generation] test.\n\nretention_analysis:\n<Subject 1>: fully_preserved - kept.\n\ndetailed_description:\n[Shot 1] She rides.\n\noverall_soundscape:\nWind.\n\nnon_diegetic_music:\nPiano.'
+  const segments = irSegmentize(six)
+  // 首行就是段名行 → 零长 name=null 首段（既有行为），加六段共 7。
+  assert.equal(segments.length, 7)
+  assert.equal(segments[0].name, null)
+  for (const segment of segments.slice(1)) assert.equal(segment.inline, undefined)
+  assert.equal(promptShapeOf(six), 'ir')
+})

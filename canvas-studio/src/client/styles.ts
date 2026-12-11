@@ -10886,6 +10886,18 @@ button.csNodeHeadAlert:hover {
 .csPromptSegBody { padding: 6px 8px; border-top: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); }
 .csPromptAreaSeg { min-height: 54px; max-height: 200px; overflow-y: auto; }
 
+/* ---- CV-515（U2）：输入框卡 bare 模式的分段视图（默认分段，可切整篇）---- */
+.csPromptSegsBare { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.csPromptSegsBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.csPromptSegsMeta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+
+/* ---- CV-515：中文场景描述槽（视频节点，promptSpec.sceneZh）---- */
+.csSceneZh { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.csSceneZhHead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; background: transparent; color: var(--dsw-alias-label-secondary); border: none; cursor: pointer; }
+.csSceneZhHead:hover { color: var(--dsw-alias-label-primary); }
+.csSceneZhLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csSceneZhArea { width: 100%; min-height: 40px; max-height: 120px; overflow-y: auto; padding: 6px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); resize: vertical; box-sizing: border-box; }
+
 /* ---- F1：选中参考的参数行（role / 强度 = 节点既有字段）---- */
 .csRefBox { cursor: pointer; }
 .csRefBoxPicked { border-color: var(--cs-accent); box-shadow: 0 0 0 2px var(--cs-accent-soft); cursor: pointer; }

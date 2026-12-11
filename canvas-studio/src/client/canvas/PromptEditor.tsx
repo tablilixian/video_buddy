@@ -100,6 +100,12 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
   /** D3：正在编辑的 IR 段（只读档；null = 全部折叠）。 */
   const [segEditing, setSegEditing] = useState<number | null>(null)
   const [segBody, setSegBody] = useState('')
+  /**
+   * CV-515（U2）：bare 模式下 ir 形态**默认分段视图**（段名常显、点段名只改那段），
+   * 可切回整篇 textarea（裸 Enter 发送语义只在整篇档保留）。分段编辑里 Enter 换行
+   * ——节拍段是多行正文，把「回车」劫持成发送会把写一半的段落发出去。
+   */
+  const [bareSeg, setBareSeg] = useState(true)
   const inlineRef = useRef<HTMLTextAreaElement>(null)
   const expandRef = useRef<HTMLTextAreaElement>(null)
   const focusRef = useRef<HTMLTextAreaElement>(null)
@@ -196,10 +202,12 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
   const onKeyDown = (
     event: React.KeyboardEvent<HTMLTextAreaElement>,
     commitFn: () => void,
+    allowBareSend = true,
   ): void => {
     // bare 裸 Enter = 发送（演示 canvas-imagenode L2603：Enter && !shiftKey →
     // generate()；Shift+Enter 换行）。IME 组合中的 Enter 是确认候选词，不拦。
-    if (bare && onEnterSend !== undefined && event.key === 'Enter' && !event.shiftKey) {
+    // CV-515（U2）：分段编辑的 textarea 传 allowBareSend=false —— Enter 是换行。
+    if (bare && onEnterSend !== undefined && allowBareSend && event.key === 'Enter' && !event.shiftKey) {
       if (event.nativeEvent.isComposing) return
       event.preventDefault()
       onEnterSend()
@@ -248,6 +256,43 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
     </div>
   )
 
+  /** IR 分段视图：段名常显、段体折叠，点段名只展开要改的那段（只读档与 bare 分段档共用）。 */
+  const segView = (
+    <div className="csPromptSegs">
+      {segments.map((segment, index) => (
+        <div className="csPromptSeg" key={`${segment.name ?? '(body)'}-${index}`}>
+          <button
+            type="button"
+            className="csPromptSegHead"
+            title={segEditing === index ? undefined : '展开这一段编辑'}
+            onClick={() => {
+              if (disabled) return
+              if (segEditing === index) { setSegEditing(null); return }
+              setSegEditing(index)
+              setSegBody(irSegmentBody(value, segment))
+            }}
+          >
+            <span className="csPromptSegMark">{segEditing === index ? '▾' : '▸'}</span>
+            <span className="csPromptSegName">{segment.name ?? '（正文）'}</span>
+            <span className="csPromptSegCount">{Math.max(segment.bodyEnd - segment.bodyStart, 0)} 行</span>
+          </button>
+          {segEditing === index && (
+            <div className="csPromptSegBody">
+              <textarea
+                ref={segRef}
+                className="csPromptArea csPromptAreaSeg"
+                value={segBody}
+                onChange={event => { setSegBody(event.target.value) }}
+                onBlur={commitSegment}
+                onKeyDown={event => { onKeyDown(event, commitSegment, false) }}
+              />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+
   /** 只读档正文：按形态分流（D1）。 */
   const readOnlyBody = shape === 'long'
     ? (
@@ -269,42 +314,7 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
       </div>
     )
     : shape === 'ir'
-      ? (
-        // 结构化提示词：段名常显、段体折叠；点段名只展开要改的那段（D3）。
-        <div className="csPromptSegs">
-          {segments.map((segment, index) => (
-            <div className="csPromptSeg" key={`${segment.name ?? '(body)'}-${index}`}>
-              <button
-                type="button"
-                className="csPromptSegHead"
-                title={segEditing === index ? undefined : '展开这一段编辑'}
-                onClick={() => {
-                  if (disabled) return
-                  if (segEditing === index) { setSegEditing(null); return }
-                  setSegEditing(index)
-                  setSegBody(irSegmentBody(value, segment))
-                }}
-              >
-                <span className="csPromptSegMark">{segEditing === index ? '▾' : '▸'}</span>
-                <span className="csPromptSegName">{segment.name ?? '（正文）'}</span>
-                <span className="csPromptSegCount">{Math.max(segment.bodyEnd - segment.bodyStart, 0)} 行</span>
-              </button>
-              {segEditing === index && (
-                <div className="csPromptSegBody">
-                  <textarea
-                    ref={segRef}
-                    className="csPromptArea csPromptAreaSeg"
-                    value={segBody}
-                    onChange={event => { setSegBody(event.target.value) }}
-                    onBlur={commitSegment}
-                    onKeyDown={event => { onKeyDown(event, commitSegment) }}
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )
+      ? segView
       : (
         <pre
           className="csPromptText"
@@ -322,7 +332,25 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
     <div className="csPrompt">
       {!bare && header}
       {stage === 'read' && !bare && readOnlyBody}
-      {(stage === 'inline' || bare) && (
+      {/* CV-515（U2）：bare 模式 ir 形态默认分段视图；「整篇」切回 textarea
+          （裸 Enter 发送语义只在整篇档保留），「分段」再切回来。 */}
+      {bare && shape === 'ir' && bareSeg && (
+        <div className="csPromptSegsBare">
+          <div className="csPromptSegsBar">
+            <span className="csPromptSegsMeta">{segments.length} 段 · 点段名只改那一段</span>
+            <button type="button" className="csDetailButton" title="切回整篇编辑（裸 Enter 发送）" onClick={() => { setBareSeg(false) }}>整篇</button>
+          </div>
+          {segView}
+        </div>
+      )}
+      {(stage === 'inline' || bare) && !(bare && shape === 'ir' && bareSeg) && (
+        bare && shape === 'ir' ? (
+          <div className="csPromptSegsBar">
+            <button type="button" className="csDetailButton" title="按六段/三段分段编辑" onClick={() => { setBareSeg(true) }}>分段</button>
+          </div>
+        ) : null
+      )}
+      {(stage === 'inline' || bare) && !(bare && shape === 'ir' && bareSeg) && (
         <textarea
           ref={inlineRef}
           className="csPromptArea csPromptAreaAuto"

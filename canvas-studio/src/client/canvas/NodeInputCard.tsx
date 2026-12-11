@@ -1676,6 +1676,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
       </div>
       )}
 
+      {/* CV-515（REQ-042 阶段 2 / P1 痛点）：中文场景描述槽（视频节点专属）。
+          用户看得懂、敢改的中文编辑口；只写 promptSpec.sceneZh，不进发送文本。 */}
+      {isVideo && (
+        <SceneZhSlot nodeId={node.id} raw={node.generationPrompt} onUpdateNode={onUpdateNode} />
+      )}
+
       {/* 风格提示条（CV-288 验收反馈批）：冲突提示 + 最终提示词预览。
           挂在提示词编辑区正下方、两形态共用这一处（image/video 走同一分支）；
           三前缀全空时组件自行返回 null，不占地方。纯只读展示，不改生成语义。
@@ -2138,6 +2144,70 @@ export function NodeInputCard(props: NodeInputCardProps) {
             >↑</button>
           </div>
         </div>
+      )}
+    </div>
+  )
+}
+
+/* ===================== CV-515（REQ-042 阶段 2）：中文场景描述槽 ===================== */
+
+/**
+ * P1 痛点的中文编辑口（promptSpec.sceneZh）：用户用母语描述「这段拍的是什么」，
+ * 看得懂、敢改。
+ *
+ * 三条纪律（拍板①）：
+ * 1. **只存 promptSpec，不进发送文本**——英文是发送产物，系统不做机翻；
+ * 2. zh→en 改写走对话 agent：改完中文回对话说「按中文场景重写英文提示词」，
+ *    agent 改写英文段落（经 PromptEditor 提交 → `withPromptField` 同步 spec 段体）；
+ * 3. 写回只走 `generationPrompt`（与卡上其它编辑同一条通路），不触发任何生成。
+ *
+ * 空值语义：清空 = 删除 sceneZh 键（`withGenerationParam(undefined)` 纪律）；
+ * 原 generationPrompt 不可解析（极端旧数据）→ 输入框置灰不给写。
+ */
+function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
+  nodeId: string
+  raw: string | undefined
+  onUpdateNode(id: string, updates: Partial<StudioCanvasNode>): void
+}) {
+  const specRaw = generationParamOf(raw, 'promptSpec')
+  const spec = specRaw !== null && typeof specRaw === 'object' && !Array.isArray(specRaw)
+    ? specRaw as Record<string, unknown>
+    : null
+  const savedZh = typeof spec?.sceneZh === 'string' ? spec.sceneZh : ''
+  const [open, setOpen] = useState(savedZh.length > 0)
+  const [draft, setDraft] = useState(savedZh)
+  const writable = raw !== undefined && generationParamOf(raw, 'prompt') !== undefined
+  const commit = (): void => {
+    const next = draft.trim()
+    if (next === savedZh) return
+    const base = spec ?? {}
+    const nextSpec = next.length === 0 ? { ...base, sceneZh: undefined } : { ...base, sceneZh: next }
+    const updated = withGenerationParam(raw, 'promptSpec', nextSpec)
+    if (updated === null) return
+    onUpdateNode(nodeId, { generationPrompt: updated })
+  }
+  return (
+    <div className="csSceneZh">
+      <button
+        type="button"
+        className="csSceneZhHead"
+        title={open ? '收起中文场景描述' : '用中文描述这段画面拍的是什么'}
+        onClick={() => { setOpen(previous => !previous) }}
+      >
+        <span className="csPromptSegMark">{open ? '▾' : '▸'}</span>
+        <span className="csSceneZhLabel">场景描述（中文）</span>
+        {savedZh.length > 0 && !open && <span className="csPromptSegCount">{savedZh.length} 字</span>}
+      </button>
+      {open && (
+        <textarea
+          className="csSceneZhArea"
+          value={draft}
+          disabled={!writable}
+          rows={2}
+          placeholder={writable ? '用中文描述这段拍的是什么（只给自己看，不进英文提示词）…' : '（旧数据参数不可解析，中文场景槽不可写）'}
+          onChange={event => { setDraft(event.target.value) }}
+          onBlur={commit}
+        />
       )}
     </div>
   )

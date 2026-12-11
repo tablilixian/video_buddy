@@ -57,6 +57,7 @@ import type { SegmentPointer } from './segment-artifacts.js'
 import { concatShots } from './shot-concat.js'
 import { probeLoudness, probeMediaInfo } from './ffmpeg-run.js'
 import { saveLocalAssetBytes } from './generate.js'
+import { composeVideoPrompt, parseVideoPromptSpec, upgradeGuardSpec } from './prompt-spec.js'
 import { sessionKeyOf } from './tool-error-boundary.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
 import { intentRouteOfArgs, routeExitOf } from './spec-gate.js'
@@ -1611,6 +1612,23 @@ function recordRefSources(params: GenerateParams, results: readonly RefValueResu
 }
 
 /**
+ * 把定稿 prompt 反解成 PromptSpec 快照并做 guard 强制（CV-515 / REQ-042 阶段 2）。
+ *
+ * 六段式（Ref2VA 形态）→ `params.promptSpec` 落盘 + `params.prompt` 重组为
+ * spec 的规范形态（两者从此一致）；开头无护栏句时补系统模板句（拍板②：画幅 +
+ * 无字护栏强制，质感句保留模型写在 description 开头）。三段式 base / 纯文本 /
+ * 段名乱序 → parse 返回 null，params 不动（读宽容写升级，存量不回填）。
+ * 发送侧 spec 优先（generate.ts video 车道），UI 编辑 spec 字段因此能进重放。
+ */
+function snapshotPromptSpec(params: GenerateParams, aspectRatio?: string): void {
+  const spec = parseVideoPromptSpec(params.prompt)
+  if (spec === null) return
+  const upgraded = upgradeGuardSpec(spec, aspectRatio)
+  params.promptSpec = upgraded
+  params.prompt = composeVideoPrompt(upgraded)
+}
+
+/**
  * 把**刚合成出来的画布音频节点**换成可作 `refaudio` 的后端句柄（音色锚复用用）。
  *
  * 为什么不复用 `resolveRefValue`：它按 `@ref[显示名]` 解析，而锚是**同一轮调用里刚
@@ -2963,6 +2981,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 的调用里整批丢弃，用户与模型都看不到。
         const irNotes = assertH3IrPrompt(prepared.text, irOpts)
         params.prompt = prepared.text
+        // CV-515：PromptSpec 快照 + guard 强制（六段式才落；三段式/纯文本不动）。
+        snapshotPromptSpec(params, a.aspectRatio)
         const result = await runGeneration(registry, 'video_generate', params, exec.signal, exec.agent?.session.header.cwd)
         const precheckNotes = [
           ...(prepared.repairs.length > 0 ? [`预检自动修复（不影响语义）：${prepared.repairs.join('；')}`] : []),
@@ -3047,6 +3067,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-236：同 video_generate —— 软警告必须随结果带出去。
         const irNotes = assertH3IrPrompt(prepared.text, compositeIrOpts)
         params.prompt = prepared.text
+        // CV-515：PromptSpec 快照 + guard 强制（Ref2VA 六段式主车道；非六段不动）。
+        snapshotPromptSpec(params, a.aspectRatio)
         const result = await runGeneration(registry, 'video_composite', params, exec.signal, exec.agent?.session.header.cwd)
         const precheckNotes = [
           ...(prepared.repairs.length > 0 ? [`预检自动修复（不影响语义）：${prepared.repairs.join('；')}`] : []),

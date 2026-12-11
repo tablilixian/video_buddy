@@ -18,7 +18,11 @@ const read = (rel) => readFileSync(join(here, '..', rel), 'utf8')
 
 test('C-16/R-P0-11：分镜↔视频条数映射铁律必须在分镜与剧本两处文档里（一个分镜=一条视频，shot 是节拍）', () => {
   const shotFormat = read('skills/canvas-studio-creation/references/shot-format.md')
-  assert.match(shotFormat, /一个分镜 = 一条视频/, 'shot-format.md 必须写明映射铁律')
+  // CV-515：C-16 按 CV-510 口径重写——「一个分镜 = 一条视频」升级为
+  // 「一个镜 = 一条视频起步，同镜拆段用 segmentIndex」（术语表钉死一词一义）。
+  assert.match(shotFormat, /一个镜 = 一条视频起步/, 'shot-format.md 必须写明映射铁律（CV-510 口径）')
+  assert.match(shotFormat, /`segmentIndex`（0 起连续），异段互不取代/, 'CV-510 拆段语义必须落到 shot-format.md')
+  assert.match(shotFormat, /## 术语表（CV-515 钉死，全工作流一词一义）/, '术语表必须落在 shot-format.md')
   assert.match(shotFormat, /严禁按 shot 数逐条生成/, '必须明确禁止按 shot 数出片')
   assert.match(shotFormat, /文戏约 2\.5s 一个 shot、武戏约 1\.3s 一个 shot/, 'R-P0-11 节拍密度必须落到 shot-format.md')
   assert.ok(!shotFormat.includes('video_generate 建议 8–10s'), '「建议 8–10s」会推高一镜一条的倾向，已退役（C-16）')
@@ -29,7 +33,7 @@ test('C-16/R-P0-11：分镜↔视频条数映射铁律必须在分镜与剧本�
   assert.ok(!screenplay.includes('单镜 8–10s'), '「单镜 8–10s」口径已退役（C-16）')
 
   const skill = read('skills/canvas-studio-creation/SKILL.md')
-  assert.match(skill, /一个分镜 = 一条视频/, '工作流第 9 步必须带条数纪律')
+  assert.match(skill, /一个镜 = 一条视频起步，同镜拆段用 `segmentIndex`/, '工作流第 9 步必须带条数纪律（CV-510 口径）')
 })
 
 test('C-5：多段旁白音色一致性纪律必须落在 voiceover skill 与 tts_voiceover 工具描述里', () => {

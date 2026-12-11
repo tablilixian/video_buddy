@@ -17,6 +17,7 @@ import {
   parseGenerationParams,
   resolveReferenceSummaries,
   typedRefSourcesOf,
+  withPromptField,
   withRefSources,
 } from '../lib/node-params.js'
 
@@ -129,4 +130,68 @@ test('真断链：来源记录存在但源节点已删除——与「无记录�
   assert.equal(summaries[0].node, null)
   assert.equal(summaries[0].source, null, '节点已删：source 为 null（占位可说「源节点已删除」）')
   assert.equal(summaries[0].sourceRef, 'node-gone', '来源原文保留，供排查')
+})
+
+// --------------------- CV-515：PromptSpec 段体随 prompt 编辑同步 ---------------------
+//
+// 发送侧 spec 优先（generate.ts video 车道），段体编辑只写 prompt 字符串会让 spec
+// 陈旧、重放发旧内容——同步是唯一写口（withPromptField）的行为断言。
+
+test('withPromptField("prompt")：六段编辑全量刷新 spec 段体，sceneZh 保留', () => {
+  const raw = JSON.stringify({
+    prompt: 'subject_definitions:\nold body\n\nsummary:\nold\n\nretention_analysis:\nold\n\ndetailed_description:\nold\n\noverall_soundscape:\nold\n\nnon_diegetic_music:\nold',
+    promptSpec: { subjects: 'old body', summary: 'old', retention: 'old', description: 'old', soundscape: 'old', music: 'old', guard: '', sceneZh: '骑单车穿过沙漠' },
+    channel: 'ref2va',
+  })
+  const next = 'subject_definitions:\nnew subjects\n\nsummary:\nnew\n\nretention_analysis:\nnew\n\ndetailed_description:\nnew\n\noverall_soundscape:\nnew\n\nnon_diegetic_music:\nnew'
+  const updated = withPromptField(raw, 'prompt', next)
+  assert.ok(updated !== null)
+  const params = parseGenerationParams(updated)
+  assert.equal(params.prompt, next)
+  const spec = params.promptSpec
+  assert.ok(spec !== null && typeof spec === 'object')
+  assert.equal(spec.subjects, 'new subjects')
+  assert.equal(spec.description, 'new')
+  assert.equal(spec.sceneZh, '骑单车穿过沙漠')
+  // 其余重放键原样保留。
+  assert.equal(params.channel, 'ref2va')
+})
+
+test('withPromptField("prompt")：编辑后不是六段 → spec 降级只留 sceneZh（发送回落 prompt）', () => {
+  const raw = JSON.stringify({
+    prompt: 'subject_definitions:\na\n\nsummary:\nb\n\nretention_analysis:\nc\n\ndetailed_description:\nd\n\noverall_soundscape:\ne\n\nnon_diegetic_music:\nf',
+    promptSpec: { subjects: 'a', summary: 'b', retention: 'c', description: 'd', soundscape: 'e', music: 'f', guard: '', sceneZh: '中文' },
+  })
+  const updated = withPromptField(raw, 'prompt', 'A woman rides a bike across the desert.')
+  assert.ok(updated !== null)
+  const params = parseGenerationParams(updated)
+  assert.deepEqual(params.promptSpec, { sceneZh: '中文' })
+})
+
+test('withPromptField：非 prompt 键不触碰 spec（写入面最小化）', () => {
+  const raw = JSON.stringify({ prompt: 'p', negativePrompt: 'n' })
+  const updated = withPromptField(raw, 'negativePrompt', 'x')
+  assert.ok(updated !== null)
+  const params = parseGenerationParams(updated)
+  assert.equal(params.prompt, 'p')
+  assert.equal(params.promptSpec, undefined)
+})
+
+// --------------------- 接线守卫（源码断言）：spec 优先发送 + 双工具落盘 ---------------------
+//
+// generate.ts 发送侧必须 spec 优先且带段体判定；video_generate / video_composite
+// 两条车道的 prompt 定稿点都必须落快照（漏一条，那条车道的 UI 编辑就进不了重放）。
+
+test('CV-515 接线守卫：generate.ts 发送侧 spec 优先 + host-tools 双车道落快照', async () => {
+  const { readFileSync } = await import('node:fs')
+  const generateSrc = readFileSync(new URL('../src/generate.ts', import.meta.url), 'utf8')
+  // 发送侧：spec 有段体才组装（手搭 spec 只有 sceneZh 时回落 prompt 原文）。
+  assert.match(generateSrc, /hasPromptSpecSegments\(params\.promptSpec\)/, '发送侧必须带段体判定——否则只有 sceneZh 的 spec 会组装出空串')
+  assert.match(generateSrc, /composeVideoPrompt\(params\.promptSpec\)/, '发送侧必须经 composeVideoPrompt 组装')
+  // 反向变异锚：删掉 spec 优先分支 → 这条断言红（UI 编辑将进不了重放）。
+  assert.match(generateSrc, /params\.promptSpec !== undefined && hasPromptSpecSegments/, '发送侧 spec 优先分支被移除')
+
+  const hostSrc = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
+  const snapshotCalls = hostSrc.match(/snapshotPromptSpec\(params, a\.aspectRatio\)/g) ?? []
+  assert.equal(snapshotCalls.length, 2, 'video_generate 与 video_composite 两条车道都必须落 PromptSpec 快照（漏一条 = 那条车道的编辑进不了重放）')
 })

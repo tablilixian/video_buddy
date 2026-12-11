@@ -29,6 +29,7 @@
 
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { LibraryAsset } from './contracts/asset-library.js'
+import { parseVideoPromptSpec } from './prompt-spec.js'
 
 /** 生成参数（`generationPrompt` 解析后的宽松形态）。 */
 export type GenerationParams = Record<string, unknown>
@@ -295,11 +296,29 @@ export function promptValueOf(node: StudioCanvasNode, key: string): string {
  *
  * 返回 `null` = 原参数不可解析（旧数据 / 手改），调用方必须放弃这次写入。
  * 其余键原样保留（`filename` / `sourceUrls` / `shotNodeIds` … 都是重放要用的）。
+ *
+ * CV-515（REQ-042 阶段 2）：`key === 'prompt'` 时**同步刷新 PromptSpec 段体**——
+ * 发送侧 spec 优先（generate.ts video 车道），段体编辑只写 prompt 字符串会让
+ * spec 陈旧、重放发旧内容。规则：编辑后的 prompt 能反解成六段 → 全量刷新段体
+ * （sceneZh 保留）；反解不出（用户整篇改坏结构）→ spec 降级只留 sceneZh
+ * （无段体的 spec 不参与发送组装，见 `hasPromptSpecSegments`）。
  */
 export function withPromptField(raw: string | undefined, key: string, value: string): string | null {
   const params = parseGenerationParams(raw)
   if (params === null) return null
-  return JSON.stringify({ ...params, [key]: value })
+  if (key !== 'prompt') return JSON.stringify({ ...params, [key]: value })
+  const previous = params.promptSpec
+  const sceneZh = previous !== null && typeof previous === 'object' && !Array.isArray(previous) && typeof (previous as Record<string, unknown>).sceneZh === 'string'
+    ? (previous as Record<string, unknown>).sceneZh
+    : undefined
+  const parsed = parseVideoPromptSpec(value)
+  const nextSpec: Record<string, unknown> | undefined = parsed !== null
+    ? { ...parsed, ...(sceneZh !== undefined ? { sceneZh } : {}) }
+    : (sceneZh !== undefined ? { sceneZh } : undefined)
+  const rest: Record<string, unknown> = { ...params, prompt: value }
+  if (nextSpec !== undefined) rest.promptSpec = nextSpec
+  else delete rest.promptSpec
+  return JSON.stringify(rest)
 }
 
 /* ===================== REQ-003：图片参考位（槽位表 + 读写） =====================

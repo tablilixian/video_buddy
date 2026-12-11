@@ -133,7 +133,9 @@ test('REQ-003 B4：PromptEditor 三档语义不变，卡片经 ref 驱动同一�
   // 裸 Enter 发送（演示 L2603）。
   assert.match(editor, /if \(bare && !nodeSwitched\)/, 'bare 外部值变化必须走合并同步（不换档）')
   assert.match(editor, /bare：编辑器\*\*不吞\*\* Esc/, 'bare 的 Esc 必须冒泡给输入框卡（关卡保草稿）')
-  assert.match(editor, /bare && onEnterSend !== undefined && event\.key === 'Enter'/, 'bare 必须裸 Enter 发送')
+  // CV-515（U2）：分段编辑的 textarea 传 allowBareSend=false（Enter 是换行）；
+  // 裸 Enter 发送语义仍在——整篇档（bare 默认或「整篇」切换后）保持原样。
+  assert.match(editor, /bare && onEnterSend !== undefined && (?:allowBareSend && )?event\.key === 'Enter'/, 'bare 必须裸 Enter 发送')
   // 首帧不许被「草稿回到真相」的 effect 冲掉（autoEdit 挂载即就地编辑）。
   assert.match(editor, /truthRef\.current/, '必须挡掉挂载那一跳，否则 autoEdit 会被重置回只读档')
   // onCommit 语义不变：内容真的变了才调。

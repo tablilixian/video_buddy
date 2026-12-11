@@ -51,9 +51,15 @@ test('REQ-031 注入泛化对图像车道零影响：无 pacing 时仍为摄像�
 
 test('REQ-031 video 车道接线：videoRequestOf 收到注入后的 prompt（错误路径保持原参数）', async () => {
   const generate = await read('src/generate.ts')
+  // CV-515：sendPrompt = PromptSpec 组装结果（无 spec 时 = prompt 原文），注入仍作用于组装结果的最前。
   assert.match(
     generate,
-    /const req = videoRequestOf\(\s*tool,\s*\{ \.\.\.params, prompt: composeImagePrompt\(params\) \},\s*perShotFallback/,
+    /const sendPrompt = params\.promptSpec !== undefined && hasPromptSpecSegments\(params\.promptSpec\)\s*\? composeVideoPrompt\(params\.promptSpec\)\s*: params\.prompt/,
+    'CV-515 发送侧必须 spec 优先组装（有段体的 spec 才参与），无 spec 照旧发原文',
+  )
+  assert.match(
+    generate,
+    /const req = videoRequestOf\(\s*tool,\s*\{ \.\.\.params, prompt: composeImagePrompt\(\{ \.\.\.params, prompt: sendPrompt \}\) \},\s*perShotFallback/,
     'video 请求体必须使用注入后的 prompt，且 params 其余字段原样透传',
   )
   // 三校验调用点（H6）：官方硬规则三件套在 video 分支保持就位。

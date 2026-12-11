@@ -23,6 +23,7 @@ import { resolveResolution } from './resolution-resolve.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID, frameOf } from './resolution-tiers.js'
 import type { ProjectRegistry } from './projects.js'
 import { composeImagePrompt } from './prompt-injection.js'
+import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
 import type { StudioAsset, StudioCanvasNode, StudioCanvasOperationType } from './contracts/canvas.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, INSTRUMENTAL_LYRICS, SEED_SHOT_TOOL, STORYBOARD_NODE_TOOL, isShotCard, isSoundSpecNode } from './contracts/canvas.js'
@@ -200,6 +201,15 @@ export interface GenerateParams {
    * 存量不回填）。
    */
   refSources?: ReadonlyArray<{ handle: string; sourceRef: string }>
+  /**
+   * CV-515（REQ-042 阶段 2）：六段式提示词的**结构化快照**（PromptSpec）。工具层
+   * 落盘时从定稿 prompt 反解（`parseVideoPromptSpec`）；发送侧**spec 优先**——
+   * 存在即用 `composeVideoPrompt(spec)` 组装发送文本，UI 对 spec 字段（含中文
+   * 场景槽 sceneZh 的英文段落）的编辑因此能进重放；`undefined` = 旧数据无快照，
+   * 照旧发 `prompt` 原文（读宽容写升级，存量不回填）。随 generationPrompt
+   * 自动持久化。字段语义见 `prompt-spec.ts`。
+   */
+  promptSpec?: VideoPromptSpec
   /**
    * **内部字段（agent 工具层不暴露）**：显式指定端点通道（CV-269 工具拆分）。
    * 拆分后「选工具 = 选通道」：`video_generate` 恒 fl2va、`video_composite` 恒 ref2va，
@@ -2690,9 +2700,16 @@ export async function generateAsset(
     // REQ-031 Step 4（H1）：video 车道同样吃前缀注入（节奏/摄像机/风格，导演层→
     // 摄影层→美术层）—— 与图像车道共用同一组装函数；image_fix 不注入的纪律不变。
     // 只改请求体 prompt：错误路径/台账里的 params 保持原样。
+    // CV-515（REQ-042 阶段 2）：带 PromptSpec 快照的节点 **spec 优先**——发送文本 =
+    // composeVideoPrompt(spec)（六段重组，含 UI 对段体/护栏句的编辑），否则照旧发
+    // prompt 原文。手搭 spec（只有 sceneZh、无段体）不参与组装（compose 会得空串）。
+    // 前缀注入只作用于「组装结果的最前」，与现状形态逐字节同构。
+    const sendPrompt = params.promptSpec !== undefined && hasPromptSpecSegments(params.promptSpec)
+      ? composeVideoPrompt(params.promptSpec)
+      : params.prompt
     const req = videoRequestOf(
       tool,
-      { ...params, prompt: composeImagePrompt(params) },
+      { ...params, prompt: composeImagePrompt({ ...params, prompt: sendPrompt }) },
       perShotFallback(tool === 'video_generate' ? 5 : 10),
       // 项目预置档位：与下方 size 的决策同源，避免「请求发 1080P、节点框按 720P 算」。
       project.plan?.videoResolution,

@@ -21,6 +21,28 @@ export const IR_SEGMENT_LINE_RE = /^[a-z_]+:\s*$/
 /** 同一条正则的**多行版**：对整段文本判定「是否存在段名行」（segmentize 逐行用上面的）。 */
 export const IR_SHAPE_RE = /^[a-z_]+:\s*$/m
 
+/**
+ * CV-515（U3）：三段式 base 的**同行写法**——`段名: 正文`（format-base.md：段名与
+ * 正文同一行）。此前不命中段名行正则，整条被判 long、输入卡上无法分段编辑。
+ *
+ * 只认**段名白名单**（三段式三段 + 六段六段），不认任意 `xxx: yyy` 行——提示词
+ * 正文里 `style: cinematic` 这类行绝不能被误判成段界。六段式契约要求段名独占行，
+ * 这里的六段名只兜「模型违规同行写法」的底。
+ */
+export const IR_SEGMENT_INLINE_RE = /^([a-z_]+):\s*(\S.*)$/
+/** 同行写法的段名白名单（三段式 ∪ 六段式）。 */
+export const IR_INLINE_SEGMENT_NAMES: ReadonlySet<string> = new Set([
+  'integrated_multimodal_description',
+  'overall_soundscape',
+  'non_diegetic_music',
+  'subject_definitions',
+  'summary',
+  'retention_analysis',
+  'detailed_description',
+])
+/** 多行版：整段文本里是否存在「白名单段名的同行写法」（promptShapeOf 用）。 */
+const IR_INLINE_SHAPE_RE = /^(?:integrated_multimodal_description|overall_soundscape|non_diegetic_music|subject_definitions|summary|retention_analysis|detailed_description):\s*\S/m
+
 export type PromptShape = 'short' | 'long' | 'ir'
 
 export function promptLineCount(text: string): number {
@@ -29,7 +51,9 @@ export function promptLineCount(text: string): number {
 
 /** D1：形态判定。ir 优先于 long（结构化文本往往同时超阈值，但折叠比读数更有用）。 */
 export function promptShapeOf(text: string): PromptShape {
-  if (IR_SHAPE_RE.test(text) || /<Picture\s+\d+>/i.test(text)) return 'ir'
+  // CV-515（U3）：段名独占行**或**白名单段名的同行写法都算 ir（三段式 base 同行
+  // 是官方形态；此前整条被判 long，输入卡无法分段编辑）。
+  if (IR_SHAPE_RE.test(text) || IR_INLINE_SHAPE_RE.test(text) || /<Picture\s+\d+>/i.test(text)) return 'ir'
   if (promptLineCount(text) > PROMPT_SHORT_MAX_LINES || text.length > PROMPT_SHORT_MAX_CHARS) return 'long'
   return 'short'
 }
@@ -49,6 +73,12 @@ export interface IrSegment {
   headLine: number
   bodyStart: number
   bodyEnd: number
+  /**
+   * CV-515（U3）：同行写法段——段名与段体同一行（三段式 base 官方形态）。
+   * 此时 bodyStart === headLine、bodyEnd === headLine + 1：**整行**属于本段，
+   * 段体 = 该行 `段名: ` 之后的部分（irSegmentBody / irReplaceSegment 分流处理）。
+   */
+  inline?: boolean
 }
 
 export function irSegmentize(text: string): readonly IrSegment[] {
@@ -56,33 +86,49 @@ export function irSegmentize(text: string): readonly IrSegment[] {
   const segments: IrSegment[] = []
   // 第一段：段名行之前的正文（没有段名行时覆盖全文）。
   let current: IrSegment = { name: null, headLine: -1, bodyStart: 0, bodyEnd: 0 }
+  const closeCurrent = (index: number): void => {
+    // 收尾上一段：去掉段尾的空行分隔（它们属于结构，不属于段体）。
+    let bodyEnd = index
+    while (bodyEnd > current.bodyStart && (lines[bodyEnd - 1] as string).trim() === '') bodyEnd -= 1
+    current.bodyEnd = bodyEnd
+    segments.push(current)
+  }
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index] as string
     if (IR_SEGMENT_LINE_RE.test(line.trim())) {
-      // 收尾上一段：去掉段尾的空行分隔（它们属于结构，不属于段体）。
-      let bodyEnd = index
-      while (bodyEnd > current.bodyStart && (lines[bodyEnd - 1] as string).trim() === '') bodyEnd -= 1
-      current.bodyEnd = bodyEnd
-      segments.push(current)
+      closeCurrent(index)
       current = { name: line.trim().replace(/:$/, ''), headLine: index, bodyStart: index + 1, bodyEnd: index + 1 }
+      continue
+    }
+    // CV-515（U3）：同行写法段——白名单段名 + 同行有正文才算（`name:` 独占行走上面分支）。
+    const inlineMatch = IR_SEGMENT_INLINE_RE.exec(line.trim())
+    if (inlineMatch !== null && IR_INLINE_SEGMENT_NAMES.has(inlineMatch[1] as string)) {
+      closeCurrent(index)
+      current = { name: inlineMatch[1] as string, headLine: index, bodyStart: index, bodyEnd: index + 1, inline: true }
     }
   }
-  let bodyEnd = lines.length
-  while (bodyEnd > current.bodyStart && (lines[bodyEnd - 1] as string).trim() === '') bodyEnd -= 1
-  current.bodyEnd = bodyEnd
-  segments.push(current)
+  closeCurrent(lines.length)
   return segments
 }
 
-/** 段体的可编辑文本（bodyStart..bodyEnd，原样 join）。 */
+/** 段体的可编辑文本。同行写法段 = 该行 `段名: ` 之后的部分；其余 = bodyStart..bodyEnd 原样 join。 */
 export function irSegmentBody(text: string, segment: IrSegment): string {
   const lines = text.split('\n')
+  if (segment.inline === true) {
+    const line = (lines[segment.headLine] as string).trim()
+    return IR_SEGMENT_INLINE_RE.exec(line)?.[2] ?? ''
+  }
   return lines.slice(segment.bodyStart, segment.bodyEnd).join('\n')
 }
 
-/** 用新段体替换该段：只动 [bodyStart, bodyEnd) 这几行，其余逐字节原样。 */
+/** 用新段体替换该段：只动本段占据的行，其余逐字节原样（同行写法段保持 `段名: 首行` 形态）。 */
 export function irReplaceSegment(text: string, segment: IrSegment, body: string): string {
   const lines = text.split('\n')
+  if (segment.inline === true) {
+    const name = `${segment.name}:`
+    const next = body.length === 0 ? [name] : [`${name} ${body.split('\n')[0] as string}`, ...body.split('\n').slice(1)]
+    return [...lines.slice(0, segment.headLine), ...next, ...lines.slice(segment.bodyEnd)].join('\n')
+  }
   const next = body.length === 0 ? [] : body.split('\n')
   return [...lines.slice(0, segment.bodyStart), ...next, ...lines.slice(segment.bodyEnd)].join('\n')
 }

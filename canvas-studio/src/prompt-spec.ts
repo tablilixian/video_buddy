@@ -174,6 +174,49 @@ export function composeVideoPrompt(spec: VideoPromptSpec): string {
 }
 
 /**
+ * 六段段名的母语标签（REQ-043 / CV-520）。
+ *
+ * 段名是给 H3 的**契约键**（`subject_definitions` 这类），用户不需要认识它们。
+ * 母语编辑面把段名换成这组标签，英文段落只作只读派生产物展示。
+ */
+export const SEGMENT_LABELS_ZH: Readonly<Record<(typeof SIX_SEGMENT_NAMES)[number], string>> = {
+  subject_definitions: '人物定义',
+  summary: '概览',
+  retention_analysis: '留存分析',
+  detailed_description: '详细描述',
+  overall_soundscape: '环境音',
+  non_diegetic_music: '非叙事音乐',
+}
+
+/** 只读英文层的一段视图（段名键 + 母语标签 + 段体）。 */
+export interface SegmentView {
+  readonly key: string
+  readonly zh: string
+  readonly en: string
+}
+
+/**
+ * 把 spec 摊成「段名 → 母语标签 → 段体」的展示列表（只列有段体的段）。
+ *
+ * `guard` 拼回 `description`（与 `composeVideoPrompt` 的发送形态一致）—— 用户看到
+ * 的这段应当等于真正发出去的那段，不是 parse 剥离后的中间态。
+ */
+export function segmentViewsOf(spec: VideoPromptSpec): SegmentView[] {
+  const out: SegmentView[] = []
+  for (let index = 0; index < SPEC_KEYS.length; index += 1) {
+    const key = SPEC_KEYS[index] as keyof Omit<VideoPromptSpec, 'guard' | 'sceneZh'>
+    let body = spec[key]
+    if (typeof body !== 'string' || body.trim() === '') continue
+    if (key === 'description' && typeof spec.guard === 'string' && spec.guard !== '') {
+      body = body.length === 0 || /^\s/.test(body) ? `${spec.guard}${body}` : `${spec.guard} ${body}`
+    }
+    const name = SIX_SEGMENT_NAMES[index] as (typeof SIX_SEGMENT_NAMES)[number]
+    out.push({ key: name, zh: SEGMENT_LABELS_ZH[name], en: body })
+  }
+  return out
+}
+
+/**
  * 写路径的 guard 强制（拍板②）：spec 六段齐但开头无护栏句（`guard === ''`）时，
  * 补系统模板句并重组 `description`。质感句（模型写）保留在 `description` 开头——
  * 模板句拼在它之前，形态与现状「guard 熔在开头」一致。已有护栏句或非空 guard

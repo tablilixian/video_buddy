@@ -85,3 +85,23 @@ test('RV-1211 ★变异锚：中文场景槽未编辑态跟随外部 spec 更新
   assert.match(seg, /useEffect\(\(\) => \{[\s\S]*if \(!dirty\) setDraft\(savedZh\)/u, '外部值变化时未编辑态必须同步')
   assert.match(seg, /onChange=\{event => \{ setDraft\(event\.target\.value\); setDirty\(true\) \}\}/u, '用户正在编辑才保留本地 draft')
 })
+
+test('REQ-043（CV-519）：前缀退场后 trace 也不列前缀条目（列了就是撒谎）', () => {
+  const spec = {
+    subjects: '<Subject 1> …',
+    summary: 'A slow push-in.',
+    guard: 'The target video is in 16:9 aspect ratio. No on-screen text, subtitles, captions, or watermarks appear in any frame of the video.',
+  }
+  const legacy = composeTrace({ prompt: 'raw', promptSpec: spec, pacingPrefix: '一镜到底', stylePrefix: '电影感' })
+  assert.ok(legacy.entries.some(entry => entry.key === 'stylePrefix'), '不退场时前缀条目必须在')
+  assert.ok(legacy.text.includes('电影感'), '不退场时发送文本带前缀')
+
+  const retired = composeTrace({
+    prompt: 'raw', promptSpec: spec, pacingPrefix: '一镜到底', stylePrefix: '电影感', retirePrefixes: true,
+  })
+  assert.equal(retired.text, legacy.body, '退场后发送文本 === 正文')
+  assert.equal(retired.entries.some(entry => entry.key === 'stylePrefix'), false, '退场后不得再列风格前缀')
+  assert.equal(retired.entries.some(entry => entry.key === 'pacingPrefix'), false, '退场后不得再列节奏前缀')
+  assert.equal(retired.entries.length, 1, '只剩正文一条')
+  assert.equal(retired.fromSpec, true, 'spec 优先判据不变')
+})

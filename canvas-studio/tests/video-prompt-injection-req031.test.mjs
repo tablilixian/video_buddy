@@ -57,10 +57,14 @@ test('REQ-031 video 车道接线：videoRequestOf 收到注入后的 prompt（�
     /const sendPrompt = params\.promptSpec !== undefined && hasPromptSpecSegments\(params\.promptSpec\)\s*\? composeVideoPrompt\(params\.promptSpec\)\s*: params\.prompt/,
     'CV-515 发送侧必须 spec 优先组装（有段体的 spec 才参与），无 spec 照旧发原文',
   )
+  // REQ-043（CV-519）：注入结果仍必须进请求体，但**多了一个退场判据**——
+  // 走母语意图通道（params.brief 合法）的节点，前缀整体短路（`composeImagePrompt`
+  // 里 retirePrefixes 直接返回正文）。判据必须由 `isBriefDrivenParams` 供给，
+  // 不能在调用点自己拼条件（两套判据必然漂移）。
   assert.match(
     generate,
-    /const req = videoRequestOf\(\s*tool,\s*\{ \.\.\.params, prompt: composeImagePrompt\(\{ \.\.\.params, prompt: sendPrompt \}\) \},\s*perShotFallback/,
-    'video 请求体必须使用注入后的 prompt，且 params 其余字段原样透传',
+    /composeImagePrompt\(\{\s*\.\.\.params,\s*prompt: sendPrompt,\s*retirePrefixes: isBriefDrivenParams\(tool, params\),\s*\}\)/,
+    'video 请求体必须使用注入后的 prompt（带 brief 退场判据），params 其余字段原样透传',
   )
   // 三校验调用点（H6）：官方硬规则三件套在 video 分支保持就位。
   assert.match(generate, /validateH3AudioReferences\(audioInputs, visualCount\)/, '音频「必须有视觉素材同行」校验')

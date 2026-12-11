@@ -10898,8 +10898,68 @@ button.csNodeHeadAlert:hover {
 .csSceneZhLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .csSceneZhArea { width: 100%; min-height: 40px; max-height: 120px; overflow-y: auto; padding: 6px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); resize: vertical; box-sizing: border-box; }
 
-/* ---- F1：选中参考的参数行（role / 强度 = 节点既有字段）---- */
-.csRefBox { cursor: pointer; }
+/* ---- REQ-043（CV-520）：视频节点母语编辑面（brief 三层结构）----
+ * 令牌纪律：只用 --cs-* / --dsw-alias-*，不写字面量色值（幽灵令牌守卫会拦）。
+ * 层级：① 母语段（可编辑，复用 csPromptSegsBare 的段列表形态）
+ *       ② 选项行（复用 csInputPill / csChipPop）
+ *       ③ 英文层（只读，过期时半透明 + 警示标） */
+.csBriefSeed { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px dashed var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-md, 8px); }
+.csBriefSeedText { flex: 1 1 auto; min-width: 0; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-secondary); }
+.csBriefSeedBtn { flex: 0 0 auto; padding: 3px 10px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--cs-accent); background: var(--cs-accent-soft); border: 1px solid var(--cs-accent); border-radius: var(--cs-radius-pill, 999px); cursor: pointer; }
+.csBriefSeedBtn:hover { color: var(--cs-accent-contrast); background: var(--cs-accent); }
+.csBriefHead { display: flex; align-items: center; gap: 6px; padding: 2px 2px 4px; min-width: 0; }
+.csBriefTitle { flex: 0 0 auto; font-size: var(--cs-fs-xs, 11px); font-weight: 600; color: var(--dsw-alias-label-primary); }
+.csBriefSrc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+.csBriefReload { flex: 0 0 auto; padding: 2px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--cs-accent); background: var(--cs-accent-soft); border: 1px solid var(--cs-accent); border-radius: var(--cs-radius-pill, 999px); cursor: pointer; }
+.csBriefReload:hover { color: var(--cs-accent-contrast); background: var(--cs-accent); }
+.csBriefSegs { max-height: 280px; overflow-y: auto; }
+.csBriefSeg { display: flex; flex-direction: column; min-width: 0; border-radius: var(--cs-radius-sm, 6px); }
+.csBriefSeg.on { background: var(--cs-shell-2, var(--dsw-alias-bg-base)); }
+.csBriefSegHead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; background: transparent; color: var(--dsw-alias-label-secondary); border: none; cursor: pointer; }
+.csBriefSegHead:hover { color: var(--dsw-alias-label-primary); }
+.csBriefSegHeadStatic { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+.csBriefSegName { flex: 0 0 auto; color: var(--dsw-alias-label-primary); }
+.csBriefSegEmpty { flex: 1 1 auto; min-width: 0; text-align: right; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); font-style: italic; }
+.csBriefSegHead .csPromptSegCount { margin-left: auto; }
+.csBriefArea { width: 100%; min-height: 44px; max-height: 160px; overflow-y: auto; padding: 6px 8px; font: inherit; font-size: var(--cs-fs-xs, 11px); line-height: 1.7; color: var(--dsw-alias-label-primary); background: var(--cs-shell, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); resize: vertical; box-sizing: border-box; }
+.csBriefArea::placeholder { color: var(--dsw-alias-label-tertiary); }
+.csBriefPreview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 100%; padding: 0 9px 8px 27px; font: inherit; font-size: var(--cs-fs-xs, 11px); line-height: 1.7; text-align: left; color: var(--dsw-alias-label-secondary); background: none; border: none; cursor: text; }
+.csBriefPreview:hover { color: var(--dsw-alias-label-primary); }
+.csBriefAccept { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px 27px; }
+.csBriefAcceptItem { padding: 2px 8px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-secondary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-pill, 999px); }
+.csBriefAcceptItem.muted { font-style: italic; color: var(--dsw-alias-label-tertiary); border-style: dashed; }
+.csBriefLookRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 2px 2px; min-width: 0; }
+.csBriefPop { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+.csBriefRigPop { padding: 8px; gap: 6px; }
+.csBriefRigRow { display: flex; align-items: center; gap: 6px; }
+.csBriefRigLabel { flex: 0 0 34px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+.csBriefRigInput { flex: 1 1 auto; min-width: 0; padding: 3px 6px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); box-sizing: border-box; }
+.csBriefRigDone { align-self: flex-end; margin-top: 2px; padding: 4px 12px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); cursor: pointer; }
+.csBriefRigDone:hover { border-color: var(--cs-line-hi, var(--dsw-alias-border-l3)); }
+.csBriefPaceItem { padding: 5px 10px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; color: var(--dsw-alias-label-secondary); background: transparent; border: none; border-radius: var(--cs-radius-sm, 6px); cursor: pointer; }
+.csBriefPaceItem:hover { color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); }
+.csBriefPaceItem.on { color: var(--cs-accent); background: var(--cs-accent-soft); }
+.csBriefNoLineage { margin-top: 8px; padding: 10px 12px; background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px dashed var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-md, 8px); }
+.csBriefNoLineageTitle { margin-bottom: 4px; font-size: var(--cs-fs-xs, 11px); font-weight: 600; color: var(--dsw-alias-label-primary); }
+.csBriefNoLineageBody { font-size: var(--cs-fs-xs, 11px); line-height: 1.7; color: var(--dsw-alias-label-tertiary); }
+.csBriefEnRow { margin-top: 6px; border-top: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); padding-top: 4px; }
+.csBriefEnHead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 2px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; background: transparent; color: var(--dsw-alias-label-secondary); border: none; cursor: pointer; }
+.csBriefEnHead:hover { color: var(--dsw-alias-label-primary); }
+.csBriefEnName { flex: 0 0 auto; color: var(--dsw-alias-label-primary); }
+.csBriefEnMeta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); }
+.csBriefEnBadge { flex: 0 0 auto; padding: 1px 7px; font-size: var(--cs-fs-xs, 11px); color: var(--cs-warn); background: var(--cs-accent-soft); border: 1px solid var(--cs-warn); border-radius: var(--cs-radius-pill, 999px); }
+.csBriefEnBadge.ok { color: var(--cs-ok); border-color: var(--cs-ok); background: transparent; }
+.csBriefEnBadge.neutral { color: var(--dsw-alias-label-tertiary); border-color: var(--cs-line); background: transparent; }
+.csBriefEnBody { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 6px; max-height: 260px; overflow-y: auto; }
+.csBriefEnSeg { display: flex; flex-direction: column; gap: 2px; }
+.csBriefEnSegName { font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, monospace; }
+.csBriefEnSegZh { margin-left: 6px; color: var(--dsw-alias-label-secondary); font-family: inherit; }
+.csBriefEnSegBody { font-size: var(--cs-fs-xs, 11px); line-height: 1.7; color: var(--dsw-alias-label-secondary); white-space: pre-wrap; word-break: break-word; }
+.csBriefEnSegBody.dim { opacity: 0.55; }
+.csBriefEnRow.stale { border-top-color: var(--cs-warn); }
+.csBriefEnEmpty { padding: 2px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+
+/* ---- F1：选中参考的参数行（role / 强度 = 节点既有字段）---- */.csRefBox { cursor: pointer; }
 .csRefBoxPicked { border-color: var(--cs-accent); box-shadow: 0 0 0 2px var(--cs-accent-soft); cursor: pointer; }
 .csRefParams { display: flex; align-items: center; gap: var(--cs-space-2, 8px); padding: 6px 8px; border-radius: var(--cs-radius-sm, 6px); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); font-size: var(--cs-fs-xs, 11px); }
 .csRefParamsName { flex: 0 0 auto; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }

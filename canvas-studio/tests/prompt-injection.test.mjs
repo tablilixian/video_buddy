@@ -168,3 +168,24 @@ test('注入守卫⑥：已落地时必须显式声明「阶段二已解锁」�
   assert.ok(text.includes('阶段二已解锁'), '注入文本必须写明「阶段二已解锁」')
   assert.ok(text.includes('不要再要求用户点「确认落地」'), '必须明说不要再要求用户点按钮')
 })
+
+test('REQ-043（CV-519）：retirePrefixes 整体短路 —— 一个字都不拼', () => {
+  // 走母语意图通道的视频节点：风格/摄像机/节奏已由重写环节写进六段正文。
+  // 这里再拼一遍 = 同一件事两处描述（正文里模型写的 + 前缀拼的），正是要消灭的冲突。
+  const body = 'subject_definitions:\n<Subject 1> …\n\nsummary:\n…'
+  const withPrefixes = composeImagePrompt({
+    prompt: body, pacingPrefix: '一镜到底', cameraPrefix: 'ARRI · 40mm', stylePrefix: '电影感',
+  })
+  const retired = composeImagePrompt({
+    prompt: body, pacingPrefix: '一镜到底', cameraPrefix: 'ARRI · 40mm', stylePrefix: '电影感',
+    retirePrefixes: true,
+  })
+  assert.notEqual(withPrefixes, body, '不退场时前缀必须还在（防止断言写空）')
+  assert.equal(retired, body, '退场后发送文本 === 正文，逐字节')
+  assert.equal(retired.includes('电影感'), false, '风格串不得漏进发送文本')
+  // 显式 false = 老行为（图片四车道 / 无 brief 老视频节点）
+  assert.equal(
+    composeImagePrompt({ prompt: body, stylePrefix: '电影感', retirePrefixes: false }),
+    `电影感，${body}`,
+  )
+})

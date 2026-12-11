@@ -27,6 +27,17 @@ export interface PromptInjection {
   readonly cameraPrefix?: string | undefined
   /** 风格前缀（画面质感）。 */
   readonly stylePrefix?: string | undefined
+  /**
+   * REQ-043（CV-519）：**前缀退场**开关。
+   *
+   * `true` = 该节点走母语意图通道（`params.brief` 合法），风格 / 摄像机 / 运镜 /
+   * 节奏由重写环节**写进六段正文**，因此这里**必须原样返回 prompt、一个字都不拼**
+   * —— 否则同一件事会有两处描述（正文里模型写的 + 前缀拼的），这正是要消灭的冲突。
+   *
+   * 缺省 / `false` = 图片四车道与老视频节点，行为与 CV-519 之前**逐字节一致**。
+   * 调用方用 `isBriefDrivenParams(tool, params)` 算，不要自己判断字段。
+   */
+  readonly retirePrefixes?: boolean | undefined
 }
 
 /**
@@ -39,8 +50,12 @@ export interface PromptInjection {
  * 与 video_generate / video_composite 四条生成车道；image_fix 不注入（改字指令
  * 加前缀会污染修复语义）。空白前缀跳过；图像节点不写 pacingPrefix，本函数
  * 泛化对图像车道逐字节零影响。
+ *
+ * REQ-043：`retirePrefixes` 为 `true` 时**整体短路**（见该字段注释）——不是「跳过
+ * 某条前缀」，是这条车道不再有前缀这个概念。
  */
 export function composeImagePrompt(params: PromptInjection): string {
+  if (params.retirePrefixes === true) return params.prompt
   const prefixes = [params.pacingPrefix, params.cameraPrefix, params.stylePrefix]
     .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
   return prefixes.length > 0 ? `${prefixes.join('，')}，${params.prompt}` : params.prompt

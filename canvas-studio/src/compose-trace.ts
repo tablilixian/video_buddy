@@ -40,20 +40,28 @@ export interface ComposeTrace {
  * 与 `generate.ts` 的 sendPrompt 用**同一个判据**（`hasPromptSpecSegments`）和
  * 同一个组装函数（`composeVideoPrompt`）；注入复用 `composeImagePrompt`。
  * 任何一边的判据改了，另一边跟着变 —— 不存在「预览一套、实发另一套」。
+ *
+ * REQ-043（CV-519）：`retirePrefixes` 由调用方用 `isBriefDrivenParams` 算出并透传
+ * 到 `composeImagePrompt`；退场时前缀条目**不再列进 `entries`**（列了就是撒谎：
+ * 那些前缀根本没进发送文本）。两个来源键仍保留在返回值里，UI 需要时可自行标注
+ * 「已并入正文」。
  */
 export function composeTrace(params: PromptInjection & { promptSpec?: VideoPromptSpec }): ComposeTrace {
   const fromSpec = params.promptSpec !== undefined && hasPromptSpecSegments(params.promptSpec)
   const body = fromSpec ? composeVideoPrompt(params.promptSpec as VideoPromptSpec) : params.prompt
+  const retired = params.retirePrefixes === true
   const text = composeImagePrompt({ ...params, prompt: body })
   const entries: ComposeTraceEntry[] = []
-  if (typeof params.pacingPrefix === 'string' && params.pacingPrefix.trim() !== '') {
-    entries.push({ key: 'pacingPrefix', label: '节奏前缀', value: params.pacingPrefix })
-  }
-  if (typeof params.cameraPrefix === 'string' && params.cameraPrefix.trim() !== '') {
-    entries.push({ key: 'cameraPrefix', label: '摄像机前缀', value: params.cameraPrefix })
-  }
-  if (typeof params.stylePrefix === 'string' && params.stylePrefix.trim() !== '') {
-    entries.push({ key: 'stylePrefix', label: '风格前缀', value: params.stylePrefix })
+  if (!retired) {
+    if (typeof params.pacingPrefix === 'string' && params.pacingPrefix.trim() !== '') {
+      entries.push({ key: 'pacingPrefix', label: '节奏前缀', value: params.pacingPrefix })
+    }
+    if (typeof params.cameraPrefix === 'string' && params.cameraPrefix.trim() !== '') {
+      entries.push({ key: 'cameraPrefix', label: '摄像机前缀', value: params.cameraPrefix })
+    }
+    if (typeof params.stylePrefix === 'string' && params.stylePrefix.trim() !== '') {
+      entries.push({ key: 'stylePrefix', label: '风格前缀', value: params.stylePrefix })
+    }
   }
   entries.push({
     key: fromSpec ? 'promptSpec' : 'prompt',

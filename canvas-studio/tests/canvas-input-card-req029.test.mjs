@@ -242,7 +242,13 @@ test('REQ-032 audio 交互：fn 切换/清空/歌词确定走 toast，文本域 
   assert.match(card, /const audioBodyPlaceholder = audio\.fn === 'design' \? '音色文案，3秒以上' : '要合成的正文。'/, 'placeholder 必须按 fn 分支')
   // 托盘/prompt 区对 audio 跳过。
   assert.match(card, /\{isAudio \? null : isVideo \? \(/, 'audio 必须跳过参考托盘')
-  assert.match(card, /\{!isAudio && \(\n\s*<div className="csInputCardPromptWrap">/, 'audio 必须跳过 PromptEditor 区')
+  // REQ-043（CV-520）：条件里多了 `brief === null` —— 走母语意图通道的视频节点
+  // 由 BriefEditor 接管提示词区，不再渲染英文 PromptEditor。audio 仍然必须跳过。
+  assert.match(
+    card,
+    /\{brief === null && !isAudio && \(\n\s*<div className="csInputCardPromptWrap">/,
+    'audio 必须跳过 PromptEditor 区（且母语通道下视频节点也跳过）',
+  )
   // act 区 audio 清空钮。
   assert.match(card, /\{isAudio && \(\n\s*<button\n\s*type="button"\n\s*className="csInputCardIb"\n\s*title=\{audio\.fn === 'music' \? '清空描述与歌词' : '清空描述与正文'\}/, 'act 区必须有 audio 清空钮')
 })

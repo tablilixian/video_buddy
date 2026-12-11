@@ -3239,6 +3239,37 @@
 **验证**：typecheck 通过；build 通过；verify:loader 通过；反向变异（删掉异段判据）→ CV-510 测试变红后恢复；test:smoke 4906/4906 全绿。
 - **验收点**：真机走一遍 —— patch 改一个镜头时长成功且 landed 快照不变；一镜拆两段生成两条视频、list_shots 见段号、compose_video 按 clipIds 拼接、两段都进成片互不取代。
 
+#### CV-518 · 视频节点母语意图快照 `params.brief`（2026-12-11）
+
+- **状态**：已实现·待验收（P1）
+- **起因**：节点输入卡只认英文六段，用户看不懂也改不动；风格/摄像机/运镜三个 chip 的选中态靠「从正文反查英文名」，模型写的是散文 ⇒ 永远落空。用户拍板：界面只放母语与选项，英文是 agent 产出的派生物。
+- **实现**：新增 `src/native-brief.ts`（纯模块，无运行时依赖）：`NativeBrief` 契约（`v/scene/cameraText/audio/acceptance/look{styleId,rig,moves,pace}/sourceShotId/sourceHash/briefRev/syncedRev/forwards`）+ `briefOf`/`briefOfParams`（`v` 不匹配即 `null`，读宽容不猜）+ `withBrief`/`patchBrief`（只写 brief 键，其余原样）+ `briefRevOf`（FNV 指纹，只吃母语三字段与四个选项 id）+ `isBriefStale`/`isSourceStale` + 卡面反解 `parseShotCardText`/`snapshotBriefFromCard` + 发送侧判据 `isBriefDriven`/`isBriefDrivenParams`。
+- **设计修正（实施中发现）**：原方案写「`briefRev ≠ promptRev` 即过期」——两个指纹一个算英文正文、一个算母语与选项，**永远不相等**，会把每个节点判成过期。改为同链对比：`syncedRev`（英文已同步到的 brief 版本）vs 当前 `briefRev`。`withBrief` 缺省以本次内容为基线（载入快照不误判脏），`patchBrief` 保留旧 `syncedRev`（改母语即变脏）。
+- **卡面反解坑**：`shotCardText` 第一行是 `【镜 N】画面…`（镜号 + 画面同一行），没有 `【视觉】` 标签 —— 按 `SHOT_TEXT_LABELS.visual` 反解永远匹配不上。实现按真实模板认 `【镜 N】`，并兼容未来拆行形态。
+- **验证**：`tests/native-brief.test.mjs` 12 条全绿；反向变异两处（放宽 `v` 校验 / 把 `forwards` 算进指纹）→ 3 条变红，还原后全绿。
+
+#### CV-519 · 前缀退场：带 brief 的视频节点不再拼三层前缀（2026-12-11）
+
+- **状态**：已实现·待验收（P1）
+- **起因**：风格/摄像机/节奏是拼在 prompt 最前的独立前缀（`prompt-injection.ts:43`），与六段正文里模型自己写的风格句是两套并存描述。用户拍板「生效的永远是 agent 转换后的提示词」⇒ 前缀必须退场。
+- **实现**：`composeImagePrompt` 加 `retirePrefixes`（`true` 时整体短路返回正文，不是「跳过某条前缀」）；`generate.ts` 视频车道判据唯一 `isBriefDrivenParams(tool, params)`；`composeTrace` 同步透传，退场时不再列前缀条目（列了就是撒谎）。图片四车道与无 brief 的老视频节点行为逐字节不变。
+- **验证**：`tests/prompt-injection.test.mjs` +1、`tests/compose-trace.test.mjs` +1 断言退场语义；`tests/video-prompt-injection-req031.test.mjs` 的接线断言改为带退场判据的新形态。
+
+#### CV-520 · 输入卡三层改版：母语层 + 选项行 + 英文只读层（2026-12-11）
+
+- **状态**：已实现·待验收（P1）
+- **起因**：面板主体是七个英文段名 + 折叠段体，母语原文不出现；底栏三个前缀 chip 与上方内容重复。
+- **实现**：新增 `src/client/canvas/BriefEditor.tsx`（纯 props 面）——① 母语层（画面/运镜/声音可编辑，失焦提交；验收要素只读 chips）② 选项行（风格/摄像机四轴/运镜多选/节奏，**直读 `brief.look.*` 的 id**，不反查正文）③ 英文层（六段只读 + 母语段名标签 + 「与描述一致/已过期/直传」三态）。`NodeInputCard` 仅在 `brief !== null` 时接管提示词区，同时底栏三个前缀 chip 收起、`SceneZhSlot` 与 `StyleHintBar` 退场；`prompt-spec.ts` 新增 `SEGMENT_LABELS_ZH` 与 `segmentViewsOf`。
+- **两个签名坑（原型期发现，产品期沿用）**：`StylePicker.onSelect` 收 `VisualStyle | undefined`（不是 id 串，`selectedId` 要 `string`）；`FilmSetupPanel.onInsertMove` 收 `CameraMove` 对象（不是英文名串）。`StylePicker` 自带 `.csChipPop` 容器，外包一层会双层浮层；`FilmSetupPanel` 相反不自带。
+- **无血缘处理**：拍板「手搓节点不弹母语编辑面」落地为**不进入该分支**（brief 不存在就继续走现状英文编辑 + 前缀 chip，零改动），不是弹出来再藏。有分镜血缘但还没 brief 的老节点给一个显式「从分镜载入」入口，不打开就偷偷写盘。
+- **验证**：`scripts/probe/brief-click.probe.mjs` 15 条 CDP 真点击断言全绿（对**产品级** BriefEditor 跑）；反向变异（删 `commitLook` 里的 `setPop(null)`）→ 3 条「浮层关闭」变红，还原后全绿。视觉基准 `docs/demos/2026-12-11-视频节点母语编辑面-改前改后.html`。
+
+#### CV-521 · 重写路由（brief → 六段 → 回写）—— 本期未接（2026-12-11）
+
+- **状态**：待处理（P0，下一批）
+- **缺口**：改母语/选项后英文标「已过期」，但**没有**把它重新生成成六段的通道。本期用「过期即禁发」兜住（弹错并明说本次发送不含这些改动），避免「用户以为改了、其实按旧英文扣积分」。
+- **待定**：重写用哪个模型。`ctx.llm.stream` 必须显式给 provider + model，而 canvas-studio 自身没有「当前模型」设置（模型选择在 dsh 对话侧）。候选：① 走 `canvas-studio-gateway` provider + `readGatewayCatalog()` 首个文本模型；② 走对话 `sendSession`（自带用户所选模型与完整上下文，但要占一轮对话）。方案文档 §5 的接口形状（Host 只产文本、客户端写盘）对两条路都成立。
+
 #### CV-517 · 字幕烧录双语样式统一为短视频风（2026-12-11）
 
 - **状态**：已修复·待验收（P2）

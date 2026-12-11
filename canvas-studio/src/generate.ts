@@ -23,6 +23,7 @@ import { resolveResolution } from './resolution-resolve.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID, frameOf } from './resolution-tiers.js'
 import type { ProjectRegistry } from './projects.js'
 import { composeImagePrompt } from './prompt-injection.js'
+import { isBriefDrivenParams } from './native-brief.js'
 import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
 import type { StudioAsset, StudioCanvasNode, StudioCanvasOperationType } from './contracts/canvas.js'
@@ -2719,9 +2720,20 @@ export async function generateAsset(
     const sendPrompt = params.promptSpec !== undefined && hasPromptSpecSegments(params.promptSpec)
       ? composeVideoPrompt(params.promptSpec)
       : params.prompt
+    // REQ-043（CV-519）：走母语意图通道（`params.brief` 合法）的视频节点 **前缀退场**
+    // ——风格/摄像机/运镜/节奏已由重写环节写进六段正文，这里再拼一遍就是同一件事两处
+    // 描述。判据唯一 `isBriefDrivenParams`（客户端预览走同一个，不存在两套）。
+    // 图片四车道与老视频节点（无 brief）`retirePrefixes=false`，行为逐字节不变。
     const req = videoRequestOf(
       tool,
-      { ...params, prompt: composeImagePrompt({ ...params, prompt: sendPrompt }) },
+      {
+        ...params,
+        prompt: composeImagePrompt({
+          ...params,
+          prompt: sendPrompt,
+          retirePrefixes: isBriefDrivenParams(tool, params),
+        }),
+      },
       perShotFallback(tool === 'video_generate' ? 5 : 10),
       // 项目预置档位：与下方 size 的决策同源，避免「请求发 1080P、节点框按 720P 算」。
       project.plan?.videoResolution,

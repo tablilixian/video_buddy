@@ -20,6 +20,19 @@ import type { CreditQuoteParams } from '../../contracts/account.js'
 import { StylePicker } from './StylePicker.js'
 import { StyleHintBar } from './StyleHintBar.js'
 import type { VideoPromptSpec } from '../../prompt-spec.js'
+import { segmentViewsOf } from '../../prompt-spec.js'
+import {
+  briefOf,
+  isBriefStale,
+  isSourceStale,
+  parseShotCardText,
+  patchBrief,
+  snapshotBriefFromCard,
+  withBrief,
+  type BriefLook,
+  type NativeBrief,
+} from '../../native-brief.js'
+import { BriefEditor } from './BriefEditor.js'
 import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
 
@@ -396,6 +409,69 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const commitAll = (): void => {
     for (const field of promptFields) fieldRefs.current.get(field.key)?.commit()
   }
+
+  // ==================== REQ-043（CV-520）：母语编辑面 ====================
+  /**
+   * 本节点是否走母语意图通道（`params.brief` 合法）。
+   *
+   * 判据唯一 `briefOf`：没有 brief 的视频节点（手搓 / 老节点）**继续走现状 UI**
+   * ——英文提示词可编辑 + 前缀 chips，逐字节零改动。这正是拍板「手搓节点不弹母语
+   * 编辑面」的落地形态：不弹的前提是压根不进入这条分支，而不是弹出来再藏。
+   */
+  const brief = isVideo ? briefOf(node.generationPrompt) : null
+
+  /** 写回 `params.brief`（只动 brief 键；briefRev 由 withBrief 顺带刷新）。 */
+  const commitBrief = (patch: Partial<Pick<NativeBrief, 'scene' | 'cameraText' | 'audio'>>): void => {
+    const raw = patchBrief(rawRef.current, patch)
+    if (raw === null) return
+    rawRef.current = raw
+    onUpdateNode(node.id, { generationPrompt: raw })
+  }
+
+  /** 写回 `params.brief.look`（选项存 id；undefined = 删键）。 */
+  const commitLook = (patch: Partial<BriefLook>): void => {
+    const raw = patchBrief(rawRef.current, { look: patch })
+    if (raw === null) return
+    rawRef.current = raw
+    onUpdateNode(node.id, { generationPrompt: raw })
+  }
+
+  /** 英文层的展示列表（段名 + 母语标签 + 段体）；无 spec 时为空。 */
+  const briefSegments = useMemo(() => {
+    const rawSpec = generationParamOf(rawRef.current, 'promptSpec')
+    if (rawSpec === null || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) return []
+    return segmentViewsOf(rawSpec as VideoPromptSpec)
+  }, [node.generationPrompt])
+
+  /**
+   * 从分镜卡抓一份母语快照写进本节点（首次载入 / 重新载入共用一条实现）。
+   *
+   * 血统 = `params.shotNodeIds` 指向的分镜卡节点（与发送侧同一份血缘字段）。
+   * 已存在的 brief 保留 `look`（分镜卡上本来就没有风格/运镜，重载不该把它们清掉）。
+   */
+  const loadBriefFromShot = (): boolean => {
+    const shotIds = generationParamOf(rawRef.current, 'shotNodeIds')
+    const ids = Array.isArray(shotIds) ? shotIds.filter((id): id is string => typeof id === 'string') : []
+    const card = allNodes.find(entry => ids.includes(entry.id))
+    if (card?.text === undefined) return false
+    const snapshot = snapshotBriefFromCard(card.text, card.id)
+    if (snapshot === null) return false
+    const raw = withBrief(rawRef.current, { ...snapshot, look: brief?.look ?? {} })
+    if (raw === null) return false
+    rawRef.current = raw
+    onUpdateNode(node.id, { generationPrompt: raw })
+    return true
+  }
+
+  /** 能否提供「从分镜载入母语」入口：视频 + 有分镜血缘 + 卡面上真能反解出母语。 */
+  const shotCard = useMemo(() => {
+    if (!isVideo) return null
+    const shotIds = generationParamOf(node.generationPrompt, 'shotNodeIds')
+    const ids = Array.isArray(shotIds) ? shotIds.filter((id): id is string => typeof id === 'string') : []
+    const card = allNodes.find(entry => ids.includes(entry.id))
+    if (card?.text === undefined) return null
+    return parseShotCardText(card.text) === null ? null : card
+  }, [isVideo, node.generationPrompt, allNodes])
 
   /** Esc / × / 选中移走 —— 草稿保留（重开回填），与浮层同一纪律。
       audio 形态：文本域还没 blur 时 Esc 直接关卡（keyDown 先于 blur），把内存态
@@ -1100,9 +1176,18 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // ---- 发送：判据唯一走 isReplayable（红线②）；先落字段再重试（C4 同款）----
   // video 形态发送前追加官方硬规则校验（音频不能唯一 / 合计 12；时长合计由 Host 强校验）。
   // audio 形态双分支校验（body/caption 必填）+ 参数整体重写后同样落这条链。
+  /** 英文是否过期（brief 通道专属；无 brief 的节点恒 false，不参与）。 */
+  const briefStale = brief !== null && isBriefStale(node.generationPrompt)
   const canSend = onRetry !== undefined && node.isLoading !== true && isReplayable(node)
   const send = (): void => {
     if (!canSend) return
+    // REQ-043：母语/选项改过但英文没重写 ⇒ **不许发**。
+    // 发出去的是旧英文，用户改的那句话一个字都不会进提示词，却会按新价格扣积分 ——
+    // 「用户以为改了、其实没改」是最坏的一种失败。宁可挡住并说清楚。
+    if (briefStale) {
+      setError('描述或选项已改，英文还是旧版：本次发送不会包含这些改动。重写通道（CV-521）接入后才能发。')
+      return
+    }
     if (isVideo) {
       const omniNames = (key: string): readonly string[] => {
         const value = generationParamOf(rawRef.current, key)
@@ -1651,7 +1736,39 @@ export function NodeInputCard(props: NodeInputCardProps) {
           )}
         </div>
       )}
-      {!isAudio && (
+      {/* REQ-043（CV-520）：走母语意图通道的视频节点 —— 三层结构替换现状提示词区。
+          brief 存在才进这条分支；手搓 / 老节点继续走下面的现状 UI（零改动）。 */}
+      {brief !== null && (
+        <BriefEditor
+          brief={brief}
+          hasLineage={brief.sourceShotId !== undefined}
+          segments={briefSegments}
+          stale={briefStale}
+          sourceStale={brief.sourceShotId !== undefined && isSourceStale(
+            brief,
+            allNodes.find(entry => entry.id === brief.sourceShotId)?.text,
+          )}
+          rewriting={node.isLoading === true}
+          disabled={node.isLoading === true}
+          onBriefChange={commitBrief}
+          onLookChange={commitLook}
+          onReloadFromShot={() => { loadBriefFromShot() }}
+        />
+      )}
+
+      {/* 视频节点有分镜血缘但**还没有** brief（老节点 / agent 早期产出）：给一个显式
+          载入入口，而不是打开面板就偷偷写盘。写了 brief 才进母语编辑面 —— 拍板
+          「无母语原文就别给空槽」的读法是「不凭空造」，不是「永远锁死」。 */}
+      {isVideo && brief === null && shotCard !== null && (
+        <div className="csBriefSeed">
+          <span className="csBriefSeedText">本镜有分镜卡，可载入母语描述后编辑</span>
+          <button type="button" className="csBriefSeedBtn" onClick={() => { loadBriefFromShot() }}>
+            从分镜载入
+          </button>
+        </div>
+      )}
+
+      {brief === null && !isAudio && (
       <div className="csInputCardPromptWrap">
         {promptFields.map(field => (
           <PromptEditor
@@ -1678,8 +1795,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
       )}
 
       {/* CV-515（REQ-042 阶段 2 / P1 痛点）：中文场景描述槽（视频节点专属）。
-          用户看得懂、敢改的中文编辑口；只写 promptSpec.sceneZh，不进发送文本。 */}
-      {isVideo && (
+          REQ-043：母语通道接管后本槽退场（`brief.scene` 就是母语画面，二者语义重叠）。
+          只对**无 brief** 的视频节点保留（读兼容老节点，写路径不再新增）。 */}
+      {isVideo && brief === null && (
         <SceneZhSlot nodeId={node.id} raw={node.generationPrompt} onUpdateNode={onUpdateNode} />
       )}
 
@@ -1687,8 +1805,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
           挂在提示词编辑区正下方、两形态共用这一处（image/video 走同一分支）；
           三前缀全空时组件自行返回 null，不占地方。纯只读展示，不改生成语义。
           CV-513 U1：必须传 pacingPrefix —— 视频车道生成时三个前缀都注入，
-          预览漏传任何一个，预览就与真实发送不一致。 */}
-      {!isAudio && (
+          预览漏传任何一个，预览就与真实发送不一致。
+          REQ-043（CV-519）：brief 通道下前缀**已退场**，提示条同退（它展示的正是
+          前缀拼装结果，留着就是展示一个不再发生的行为）。 */}
+      {brief === null && !isAudio && (
       <StyleHintBar
         stylePrefix={stylePrefix}
         cameraPrefix={cameraPrefix}
@@ -2079,6 +2199,11 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 </span>
               )}
             </span>
+            {/* REQ-043（CV-519）：走母语意图通道时，风格 / 摄像机 / 运镜三个前缀 chip
+                整体退场 —— 它们已搬到上方「选项行」（存 id、进重写指令），底栏再留一份
+                就是同一件事两处描述。发送侧同时不再拼前缀（`composeImagePrompt` 短路）。 */}
+            {brief === null && (
+            <>
             <span className="csInputSel">
               <button
                 type="button"
@@ -2125,6 +2250,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 </span>
               )}
             </span>
+            </>
+            )}
           </div>
           <div className="csInputCardFootRight">
             <span className="csInputPill csInputPillIcon" title="提示词增强：功能挂 REQ-003 Step 4 拍板，当前置灰（偏差登记 §九）">✦</span>

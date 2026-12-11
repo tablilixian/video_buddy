@@ -15,11 +15,37 @@
 ## 内容
 
 - `manifest.csv`：每条样本的语言、性别、年龄、时长、来源、许可、来源 ID。
+- `index.html`：**按语言 / 国家分组的离线试听页**（布局与 Edge TTS 音色参考页一致）：
+  侧栏语言筛选 + 每语言一节 + 卡片 + 连播。生成物，见「重新生成试听页」。
 - `<lang>/<lang>-<f|m>-<age>-<nn>.wav`：24 kHz 单声道 16-bit WAV，响度统一到
   `-18 LUFS`，方便 A/B。
 - 来源：Common Voice 22.0（CC0-1.0，37 种语言）+ AISHELL-3（Apache-2.0，中文）。
 - 年龄是**录音元数据里的真实年龄段**，没有变声伪造；取不到目标槽位时按
   `fetch-voice-templates.mjs` 的降级表顺次回退，`manifest.csv` 记录实际年龄。
+
+## 试听
+
+```sh
+open canvas-studio/docs/voice-templates/index.html
+```
+
+按语言分组挑音色：左下角语言下拉按「语言名（国家）」列全部 38 种，可叠加性别 / 年龄
+筛选；「试听当前筛选」连播当前可见的样本。中文分三节 —— `zh`（中国，7 条，含儿童与
+少年）、`zh-CN`（中国大陆）、`zh-TW`（中国台湾）；粤语 `yue` 单列（中国香港）。
+
+### 重新生成试听页
+
+```sh
+cd canvas-studio
+
+corepack yarn gen:voice-templates-page            # 重写生成物
+corepack yarn gen:voice-templates-page --check    # 只比对，不一致退出 1
+```
+
+脚本 `scripts/gen-voice-templates-page.mjs` 直接读本目录的 `manifest.csv` 渲染，
+**新增样本只要 manifest.csv 有记录，重跑即可自动进页**。语言码 → 中文语言名 / 国家的
+映射表在脚本的 `LANG_LABEL` 里，与 manifest 的 `lang` 取值一一对应（漂移时 `--check`
+会报错）。
 
 ## 重新抓取
 

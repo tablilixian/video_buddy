@@ -1,0 +1,1292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>真人音色模板 · 按语言</title>
+<style>
+:root { color-scheme: light dark; --line: #d8d8d8; --muted: #666; --accent: #2f6feb; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+h1 { margin: 0 0 6px; font-size: 22px; }
+h2 { margin: 26px 0 4px; font-size: 16px; }
+.meta, .warn { margin: 2px 0; color: var(--muted); font-size: 12px; }
+.warn { color: #a05a00; }
+.badge { font-size: 11px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.filters { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 18px 0 6px; padding: 10px 0; background: Canvas; border-bottom: 1px solid var(--line); }
+.filters input, .filters select, .filters button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; color: CanvasText; }
+.filters input { min-width: 240px; flex: 1 1 240px; }
+.filters button { cursor: pointer; }
+.filters button:disabled { opacity: .45; cursor: default; }
+#count { color: var(--muted); font-size: 12px; margin-left: auto; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.card[hidden], .locale[hidden] { display: none; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.voice { font-weight: 650; font-size: 15px; word-break: break-all; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tag { font-size: 11px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.tag.f { color: #b3356b; border-color: #e7b7c9; }
+.tag.m { color: #2f6feb; border-color: #b9cdf7; }
+code { display: inline-block; margin: 6px 0 8px; padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, CanvasText 7%, transparent); font-size: 12px; cursor: copy; word-break: break-all; }
+audio { width: 100%; height: 36px; }
+.text { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.sub { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>真人音色模板 · 按语言</h1>
+  <p class="meta">共 89 条 · 38 种语言 · 总时长 611s · 生成于 2026-12-07T04:46:48.637Z</p>
+  <p class="warn">真人录音（Common Voice 22.0 CC0-1.0 / AISHELL-3 Apache-2.0），可商用克隆，是商业成片唯一合规的 refaudio 来源。性别 / 年龄取自录音元数据的真实年龄段，没有变声伪造。合成音参考见 <a href="../voice-refs/edge-tts/index.html">Edge TTS 音色参考</a>（微软合成音，受条款约束、不可再分发，两套不要混用）。项目全部音频见 <a href="../audio-library/index.html">项目音频清单</a>。</p>
+</header>
+<div class="filters">
+  <input id="q" type="search" placeholder="搜索语言 / 国家 / 音色 / 原文">
+  <select id="gender" aria-label="性别"><option value="">全部性别</option><option value="female">女</option><option value="male">男</option></select>
+  <select id="age" aria-label="年龄"><option value="">全部年龄</option><option value="young">青年</option><option value="mid">中年</option><option value="senior">中老年</option><option value="elder">老年</option><option value="teen">少年</option><option value="child">儿童</option></select>
+  <select id="locale" aria-label="语言"><option value="">全部语言</option>
+      <option value="ar">阿拉伯语（阿拉伯） · ar（2）</option>
+      <option value="as">阿萨姆语（印度） · as（1）</option>
+      <option value="az">阿塞拜疆语（阿塞拜疆） · az（1）</option>
+      <option value="or">奥里亚语（印度） · or（2）</option>
+      <option value="pl">波兰语（波兰） · pl（2）</option>
+      <option value="fa">波斯语（伊朗） · fa（2）</option>
+      <option value="de">德语（德国） · de（3）</option>
+      <option value="ru">俄语（俄罗斯） · ru（3）</option>
+      <option value="fr">法语（法国） · fr（3）</option>
+      <option value="ka">格鲁吉亚语（格鲁吉亚） · ka（2）</option>
+      <option value="ko">韩语（韩国） · ko（2）</option>
+      <option value="nl">荷兰语（荷兰） · nl（2）</option>
+      <option value="ckb">库尔德语（伊拉克） · ckb（2）</option>
+      <option value="kmr">库尔德语（北）（土耳其） · kmr（2）</option>
+      <option value="mr">马拉地语（印度） · mr（2）</option>
+      <option value="ml">马拉雅拉姆语（印度） · ml（2）</option>
+      <option value="bn">孟加拉语（孟加拉国） · bn（2）</option>
+      <option value="pa-IN">旁遮普语（印度） · pa-IN（2）</option>
+      <option value="pt">葡萄牙语（葡萄牙） · pt（2）</option>
+      <option value="ps">普什图语（阿富汗） · ps（2）</option>
+      <option value="ja">日语（日本） · ja（4）</option>
+      <option value="te">泰卢固语（印度） · te（2）</option>
+      <option value="ta">泰米尔语（印度） · ta（2）</option>
+      <option value="th">泰语（泰国） · th（2）</option>
+      <option value="tr">土耳其语（土耳其） · tr（2）</option>
+      <option value="ur">乌尔都语（巴基斯坦） · ur（2）</option>
+      <option value="es">西班牙语（西班牙） · es（3）</option>
+      <option value="he">希伯来语（以色列） · he（2）</option>
+      <option value="hy-AM">亚美尼亚语（亚美尼亚） · hy-AM（2）</option>
+      <option value="it">意大利语（意大利） · it（2）</option>
+      <option value="hi">印地语（印度） · hi（2）</option>
+      <option value="id">印度尼西亚语（印度尼西亚） · id（2）</option>
+      <option value="en">英语（美国） · en（5）</option>
+      <option value="yue">粤语（中国香港） · yue（2）</option>
+      <option value="vi">越南语（越南） · vi（3）</option>
+      <option value="zh">中文（中国） · zh（7）</option>
+      <option value="zh-CN">中文（中国大陆） · zh-CN（2）</option>
+      <option value="zh-TW">中文（中国台湾） · zh-TW（2）</option>
+  </select>
+  <button id="play-all" type="button">试听当前筛选</button>
+  <button id="stop" type="button" disabled>停止</button>
+  <span id="count"></span>
+</div>
+<main>
+  <section class="locale" data-locale="ar">
+    <h2>阿拉伯语（阿拉伯） <span class="badge">ar</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ar" data-search="ar 阿拉伯语（阿拉伯） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ar_24023335.mp3 وَالْمَلَكُ عَلَى أَرْجَائِهَا وَيَحْمِلُ عَرْشَ رَبِّكَ فَوْقَهُمْ يَوْمَئِذٍ ثَمَانِيَةٌ ar/ar-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ar/ar-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ar/ar-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">وَالْمَلَكُ عَلَى أَرْجَائِهَا وَيَحْمِلُ عَرْشَ رَبِّكَ فَوْقَهُمْ يَوْمَئِذٍ ثَمَانِيَةٌ</p>
+      <p class="sub">6.2s · 292KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ar" data-search="ar 阿拉伯语（阿拉伯） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ar_19238781.mp3 يمكن أن يشير عدد من الأشخاص الذين شاركوا بسهولة إلى المشكلة ar/ar-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ar/ar-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ar/ar-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">يمكن أن يشير عدد من الأشخاص الذين شاركوا بسهولة إلى المشكلة</p>
+      <p class="sub">6.2s · 291KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="as">
+    <h2>阿萨姆语（印度） <span class="badge">as</span></h2>
+    <p class="meta">1 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="male" data-age="young" data-locale="as" data-search="as 阿萨姆语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 既有文件补录（早于清单记录） as/as-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">as/as-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="as/as-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">7.0s · 326KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="az">
+    <h2>阿塞拜疆语（阿塞拜疆） <span class="badge">az</span></h2>
+    <p class="meta">1 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="male" data-age="young" data-locale="az" data-search="az 阿塞拜疆语（阿塞拜疆） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_az_35250049.mp3 qəbirlərin əksəriyyətinin yerüstü əlamətləri itmiş və baş daşları torpağın altında qalmışdır. az/az-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">az/az-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="az/az-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Qəbirlərin əksəriyyətinin yerüstü əlamətləri itmiş və baş daşları torpağın altında qalmışdır.</p>
+      <p class="sub">7.8s · 368KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="or">
+    <h2>奥里亚语（印度） <span class="badge">or</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="or" data-search="or 奥里亚语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_or_21843275.mp3 ଦିନ ଯାଉଛି ସମସ୍ତଙ୍କର, ଯିବ ସମସ୍ତଙ୍କର । or/or-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">or/or-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="or/or-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ଦିନ ଯାଉଛି ସମସ୍ତଙ୍କର, ଯିବ ସମସ୍ତଙ୍କର ।</p>
+      <p class="sub">6.2s · 291KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="or" data-search="or 奥里亚语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_or_21832040.mp3 ମୁଁ ତ ପାରିଲି ନାହିଁ ତୁ ଏଥିର କିଛି ଫିକର କାଢ଼, ତୁ ବିଚାରିଲେ ସବୁ ହେବ! or/or-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">or/or-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="or/or-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ମୁଁ ତ ପାରିଲି ନାହିଁ ତୁ ଏଥିର କିଛି ଫିକର କାଢ଼, ତୁ ବିଚାରିଲେ ସବୁ ହେବ!</p>
+      <p class="sub">7.0s · 330KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="pl">
+    <h2>波兰语（波兰） <span class="badge">pl</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="pl" data-search="pl 波兰语（波兰） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_pl_20818554.mp3 zdawała się szukać czegoś, czego znaleźć nie mogła. nory pod zwalonymi drzewami pl/pl-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">pl/pl-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="pl/pl-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Zdawała się szukać czegoś, czego znaleźć nie mogła. Nory pod zwalonymi drzewami</p>
+      <p class="sub">6.3s · 297KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="pl" data-search="pl 波兰语（波兰） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_pl_20771218.mp3 musi się pan nauczyć, że pewne słowa są nieodpowiednie w pewnych miejscach. pl/pl-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">pl/pl-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="pl/pl-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Musi się pan nauczyć, że pewne słowa są nieodpowiednie w pewnych miejscach.</p>
+      <p class="sub">6.3s · 297KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="fa">
+    <h2>波斯语（伊朗） <span class="badge">fa</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="fa" data-search="fa 波斯语（伊朗） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_fa_24072005.mp3 این اتاق نیاز به تجدید هوا دارد. fa/fa-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">fa/fa-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="fa/fa-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">این اتاق نیاز به تجدید هوا دارد.</p>
+      <p class="sub">4.5s · 213KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="fa" data-search="fa 波斯语（伊朗） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_fa_23708634.mp3 من با این سبک موافق نیستم و انتخاب صد در صد با شماست. fa/fa-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">fa/fa-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="fa/fa-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">من با این سبک موافق نیستم و انتخاب صد در صد با شماست.</p>
+      <p class="sub">6.2s · 293KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="de">
+    <h2>德语（德国） <span class="badge">de</span></h2>
+    <p class="meta">3 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="de" data-search="de 德语（德国） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_de_17326189.mp3 der flughafen leipzig/halle ist so gebaut, dass kleine flugzeuge notfalls auch auf der autobahn landen könnten. de/de-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">de/de-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="de/de-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Der Flughafen Leipzig/Halle ist so gebaut, dass kleine Flugzeuge notfalls auch auf der Autobahn landen könnten.</p>
+      <p class="sub">8.5s · 401KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="de" data-search="de 德语（德国） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_de_17300423.mp3 valerie wohnt in einem alten plattenbau aus ddr-zeiten. de/de-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">de/de-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="de/de-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">Valerie wohnt in einem alten Plattenbau aus DDR-Zeiten.</p>
+      <p class="sub">6.4s · 299KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="senior" data-locale="de" data-search="de 德语（德国） male 男 senior 中老年 cc0-1.0 common voice 22.0 common_voice_de_17304714.mp3 jetzt fängt es doch tatsächlich an zu hageln. de/de-m-senior-01.wav">
+      <div class="head">
+        <span class="voice">m-senior-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">de/de-m-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="de/de-m-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">Jetzt fängt es doch tatsächlich an zu hageln.</p>
+      <p class="sub">6.8s · 317KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ru">
+    <h2>俄语（俄罗斯） <span class="badge">ru</span></h2>
+    <p class="meta">3 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ru" data-search="ru 俄语（俄罗斯） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ru_18913213.mp3 благодаря скоординированным и решительным международным мерам реагирования число успешных нападений существенно уменьшилось. ru/ru-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ru/ru-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ru/ru-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Благодаря скоординированным и решительным международным мерам реагирования число успешных нападений существенно уменьшилось.</p>
+      <p class="sub">9.0s · 423KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ru" data-search="ru 俄语（俄罗斯） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ru_18849051.mp3 в особенности, я повторяю, мы отводим высочайший приоритет ядерному разоружению. ru/ru-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ru/ru-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ru/ru-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">В особенности, я повторяю, мы отводим высочайший приоритет ядерному разоружению.</p>
+      <p class="sub">6.5s · 305KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="senior" data-locale="ru" data-search="ru 俄语（俄罗斯） female 女 senior 中老年 cc0-1.0 common voice 22.0 common_voice_ru_24001600.mp3 запуск виртуальной машины в свою очередь начинает загрузку операционной системы ru/ru-f-senior-01.wav">
+      <div class="head">
+        <span class="voice">f-senior-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">ru/ru-f-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="ru/ru-f-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">Запуск виртуальной машины в свою очередь начинает загрузку операционной системы</p>
+      <p class="sub">7.0s · 329KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="fr">
+    <h2>法语（法国） <span class="badge">fr</span></h2>
+    <p class="meta">3 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="fr" data-search="fr 法语（法国） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_fr_17306720.mp3 elle l'avait repris alors, elle l'avait ramené chez elle avec une joie triomphale. fr/fr-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">fr/fr-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="fr/fr-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Elle l'avait repris alors, elle l'avait ramené chez elle avec une joie triomphale.</p>
+      <p class="sub">4.8s · 225KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="fr" data-search="fr 法语（法国） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_fr_17300270.mp3 elle va permettre de favoriser durablement une filière riche en emplois non délocalisables. fr/fr-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">fr/fr-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="fr/fr-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Elle va permettre de favoriser durablement une filière riche en emplois non délocalisables.</p>
+      <p class="sub">6.4s · 298KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="senior" data-locale="fr" data-search="fr 法语（法国） female 女 senior 中老年 cc0-1.0 common voice 22.0 common_voice_fr_17307405.mp3 on constate une forte hausse de la demande avec le temps. fr/fr-f-senior-01.wav">
+      <div class="head">
+        <span class="voice">f-senior-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">fr/fr-f-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="fr/fr-f-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">On constate une forte hausse de la demande avec le temps.</p>
+      <p class="sub">5.5s · 258KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ka">
+    <h2>格鲁吉亚语（格鲁吉亚） <span class="badge">ka</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ka" data-search="ka 格鲁吉亚语（格鲁吉亚） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ka_33066030.mp3 რევოლუციის გამარჯვების შემდეგ იმყოფებოდა აჭარაში, სადაც ასლან აბაშიძემ აჭარის შინაგან საქმეთა მინისტრად დანიშნა. ka/ka-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ka/ka-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ka/ka-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">რევოლუციის გამარჯვების შემდეგ იმყოფებოდა აჭარაში, სადაც ასლან აბაშიძემ აჭარის შინაგან საქმეთა მინისტრად დანიშნა.</p>
+      <p class="sub">8.8s · 410KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ka" data-search="ka 格鲁吉亚语（格鲁吉亚） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ka_34262637.mp3 მოგვიანებით, იმავე წელს მას ჰქონდა პირველი სადებიუტო გამოსვლა სეულის სამაუწყებლო სისტემის მუსიკალურ შეჯიბრზე. ka/ka-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ka/ka-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ka/ka-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">მოგვიანებით, იმავე წელს მას ჰქონდა პირველი სადებიუტო გამოსვლა სეულის სამაუწყებლო სისტემის მუსიკალურ შეჯიბრზე.</p>
+      <p class="sub">7.5s · 351KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ko">
+    <h2>韩语（韩国） <span class="badge">ko</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ko" data-search="ko 韩语（韩国） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ko_36880067.mp3 그 이웃을 쳐서 거짓 증거하는 사람은 방망이요 칼이요 뾰족한 살이니라 ko/ko-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ko/ko-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ko/ko-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">그 이웃을 쳐서 거짓 증거하는 사람은 방망이요 칼이요 뾰족한 살이니라</p>
+      <p class="sub">7.8s · 365KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ko" data-search="ko 韩语（韩国） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ko_35844067.mp3 그는 이 우중에 우장도 없이 그 먼 곳을 철벅거리고 가기가 싫었음일까? ko/ko-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ko/ko-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ko/ko-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">그는 이 우중에 우장도 없이 그 먼 곳을 철벅거리고 가기가 싫었음일까?</p>
+      <p class="sub">8.6s · 405KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="nl">
+    <h2>荷兰语（荷兰） <span class="badge">nl</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="mid" data-locale="nl" data-search="nl 荷兰语（荷兰） female 女 mid 中年 cc0-1.0 common voice 22.0 common_voice_nl_20149006.mp3 de grafische kaart komt volgende maand in de winkel. nl/nl-f-mid-01.wav">
+      <div class="head">
+        <span class="voice">f-mid-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">nl/nl-f-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="nl/nl-f-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">De grafische kaart komt volgende maand in de winkel.</p>
+      <p class="sub">4.7s · 218KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="nl" data-search="nl 荷兰语（荷兰） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_nl_22065732.mp3 zij hebben reeds uitvoerig uitgelegd wat niet werd gedaan, na al het werk. nl/nl-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">nl/nl-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="nl/nl-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">Zij hebben reeds uitvoerig uitgelegd wat niet werd gedaan, na al het werk.</p>
+      <p class="sub">6.4s · 299KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ckb">
+    <h2>库尔德语（伊拉克） <span class="badge">ckb</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ckb" data-search="ckb 库尔德语（伊拉克） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ckb_30528034.mp3 هەموو ساڵێک پاڵاوتن لە کۆتایی مانگی نیسان دادەخرێت ckb/ckb-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ckb/ckb-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ckb/ckb-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">هەموو ساڵێک پاڵاوتن لە کۆتایی مانگی نیسان دادەخرێت</p>
+      <p class="sub">5.9s · 279KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ckb" data-search="ckb 库尔德语（伊拉克） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ckb_29310695.mp3 هەروەها چەند خاڵێکی گرنگ بە وێنەیەکی جوانەوە لە تۆڕە کۆمەڵایەتییەکان دابنێیت ckb/ckb-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ckb/ckb-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ckb/ckb-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">هەروەها چەند خاڵێکی گرنگ بە وێنەیەکی جوانەوە لە تۆڕە کۆمەڵایەتییەکان دابنێیت</p>
+      <p class="sub">7.1s · 331KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="kmr">
+    <h2>库尔德语（北）（土耳其） <span class="badge">kmr</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="kmr" data-search="kmr 库尔德语（北）（土耳其） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_kmr_24899404.mp3 piranî mêranî betal dike kmr/kmr-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">kmr/kmr-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="kmr/kmr-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Piranî mêranî betal dike</p>
+      <p class="sub">4.7s · 221KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="kmr" data-search="kmr 库尔德语（北）（土耳其） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_kmr_24867313.mp3 dibe ku rexneyeke mezin be, lê ev rastiyeke kurdan e kmr/kmr-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">kmr/kmr-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="kmr/kmr-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Dibe ku rexneyeke mezin be, lê ev rastiyeke Kurdan e</p>
+      <p class="sub">7.2s · 338KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="mr">
+    <h2>马拉地语（印度） <span class="badge">mr</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="mr" data-search="mr 马拉地语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_mr_30390037.mp3 त्यावेळी लेखनाची साधने उपलब्ध नसल्याने त्या संख्या अशा प्रकारे लक्षात ठेवणेही सोपे जात असे. mr/mr-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">mr/mr-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="mr/mr-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">त्यावेळी लेखनाची साधने उपलब्ध नसल्याने त्या संख्या अशा प्रकारे लक्षात ठेवणेही सोपे जात असे.</p>
+      <p class="sub">7.1s · 331KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="mr" data-search="mr 马拉地语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_mr_27565169.mp3 पंतप्रधान भारताच्या मंत्रीमंडळाचा व संसदेमधील बहुमत मिळालेल्या राजकीय पक्षाचा नेता आहे. mr/mr-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">mr/mr-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="mr/mr-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">पंतप्रधान भारताच्या मंत्रीमंडळाचा व संसदेमधील बहुमत मिळालेल्या राजकीय पक्षाचा नेता आहे.</p>
+      <p class="sub">7.6s · 356KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ml">
+    <h2>马拉雅拉姆语（印度） <span class="badge">ml</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ml" data-search="ml 马拉雅拉姆语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ml_37865061.mp3 കോവിഡ് ബാധിച്ച രാജ്യങ്ങൾ പലതും ചൈനയുടെ മാതൃകയിൽ ലോക്ക്ഡൗണ് ചെയ്യാൻ നിർബന്ധിക്കപ്പെട്ടിരിക്കുന്നു. ml/ml-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ml/ml-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ml/ml-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">കോവിഡ് ബാധിച്ച രാജ്യങ്ങൾ പലതും ചൈനയുടെ മാതൃകയിൽ ലോക്ക്ഡൗണ് ചെയ്യാൻ നിർബന്ധിക്കപ്പെട്ടിരിക്കുന്നു.</p>
+      <p class="sub">6.2s · 292KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ml" data-search="ml 马拉雅拉姆语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ml_37003973.mp3 അതേ ഗോപാലകൃഷ്ണാ എന്നെ അങ്ങനെയങ്ങ് അണ്ടർ എസ്റ്റിമേറ്റ് ചെയ്യരുത് ml/ml-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ml/ml-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ml/ml-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">അതേ ഗോപാലകൃഷ്ണാ എന്നെ അങ്ങനെയങ്ങ് അണ്ടർ എസ്റ്റിമേറ്റ് ചെയ്യരുത്</p>
+      <p class="sub">6.3s · 295KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="bn">
+    <h2>孟加拉语（孟加拉国） <span class="badge">bn</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="bn" data-search="bn 孟加拉语（孟加拉国） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_bn_31006676.mp3 একইসাথে এই চলচ্চিত্রে অভিনয়ের মধ্য দিয়ে ববিতা বাংলাদেশীদের মধ্যে সর্বপ্রথম বলিউডে প্রবেশ করেন। bn/bn-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">bn/bn-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="bn/bn-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">একইসাথে এই চলচ্চিত্রে অভিনয়ের মধ্য দিয়ে ববিতা বাংলাদেশীদের মধ্যে সর্বপ্রথম বলিউডে প্রবেশ করেন।</p>
+      <p class="sub">8.5s · 398KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="bn" data-search="bn 孟加拉语（孟加拉国） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_bn_30662817.mp3 অর্থাৎ বিজ্ঞানের কঠিন বিষয়গুলো যাতে করে সাধারণ মানুষ অনুধাবন করেন, তিনি তার কাজের মাধ্যমে সে প্রচেষ্টা করেন। bn/bn-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">bn/bn-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="bn/bn-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">অর্থাৎ বিজ্ঞানের কঠিন বিষয়গুলো যাতে করে সাধারণ মানুষ অনুধাবন করেন, তিনি তার কাজের মাধ্যমে সে প্রচেষ্টা করেন।</p>
+      <p class="sub">9.6s · 449KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="pa-IN">
+    <h2>旁遮普语（印度） <span class="badge">pa-IN</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="pa-IN" data-search="pa-in 旁遮普语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_pa-in_37029467.mp3 ਇਸ ਤੋਂ ਇਲਾਵਾ ਸੈਨਿਕ ਜ਼ਖ਼ਮੀ ਨਕਾਰਾ ਵੀ ਹੋਏ pa-in/pa-in-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">pa-in/pa-in-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="pa-in/pa-in-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ਇਸ ਤੋਂ ਇਲਾਵਾ ਸੈਨਿਕ ਜ਼ਖ਼ਮੀ ਨਕਾਰਾ ਵੀ ਹੋਏ</p>
+      <p class="sub">4.5s · 211KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="pa-IN" data-search="pa-in 旁遮普语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_pa-in_23371524.mp3 ਉਨ੍ਹਾਂ ਕਿਹਾ ਕਿ ਬਸਪਾ ਸਰਕਾਰ ਨੇ ਰਾਜ ਦੀ ਮੰਦੀ pa-in/pa-in-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">pa-in/pa-in-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="pa-in/pa-in-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ਉਨ੍ਹਾਂ ਕਿਹਾ ਕਿ ਬਸਪਾ ਸਰਕਾਰ ਨੇ ਰਾਜ ਦੀ ਮੰਦੀ</p>
+      <p class="sub">6.1s · 286KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="pt">
+    <h2>葡萄牙语（葡萄牙） <span class="badge">pt</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="pt" data-search="pt 葡萄牙语（葡萄牙） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_pt_19399087.mp3 um bebê dormindo está chupando os dedos e está vestindo uma roupa asiática. pt/pt-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">pt/pt-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="pt/pt-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Um bebê dormindo está chupando os dedos e está vestindo uma roupa asiática.</p>
+      <p class="sub">6.3s · 297KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="pt" data-search="pt 葡萄牙语（葡萄牙） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_pt_19331213.mp3 o garoto ofereceu sua garrafa, esperando que o velho o deixasse em paz. pt/pt-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">pt/pt-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="pt/pt-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">O garoto ofereceu sua garrafa, esperando que o velho o deixasse em paz.</p>
+      <p class="sub">6.5s · 305KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ps">
+    <h2>普什图语（阿富汗） <span class="badge">ps</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ps" data-search="ps 普什图语（阿富汗） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ps_40690705.mp3 ابۍ مړه شوه تبه يې وشکېده. ps/ps-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ps/ps-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ps/ps-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ابۍ مړه شوه تبه يې وشکېده.</p>
+      <p class="sub">4.2s · 196KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ps" data-search="ps 普什图语（阿富汗） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ps_38922207.mp3 بله ورځ په مو ټه کې ځائېږي ps/ps-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ps/ps-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ps/ps-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">بله ورځ په مو ټه کې ځائېږي</p>
+      <p class="sub">4.7s · 219KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ja">
+    <h2>日语（日本） <span class="badge">ja</span></h2>
+    <p class="meta">4 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ja" data-search="ja 日语（日本） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ja_20815273.mp3 わたしはあの先生に日本語を習っています。 ja/ja-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ja/ja-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ja/ja-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">わたしはあの先生に日本語を習っています。</p>
+      <p class="sub">7.3s · 342KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ja" data-search="ja 日语（日本） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ja_19779364.mp3 ヴェーザー自転車道やミューレンルートに従ったサイクリングツアーはペータースハーゲンを経由する ja/ja-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ja/ja-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ja/ja-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ヴェーザー自転車道やミューレンルートに従ったサイクリングツアーはペータースハーゲンを経由する</p>
+      <p class="sub">7.6s · 358KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="mid" data-locale="ja" data-search="ja 日语（日本） female 女 mid 中年 cc0-1.0 common voice 22.0 common_voice_ja_20815273.mp3 わたしはあの先生に日本語を習っています。 ja/ja-f-mid-01.wav">
+      <div class="head">
+        <span class="voice">f-mid-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">ja/ja-f-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="ja/ja-f-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">わたしはあの先生に日本語を習っています。</p>
+      <p class="sub">7.3s · 342KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="senior" data-locale="ja" data-search="ja 日语（日本） male 男 senior 中老年 cc0-1.0 common voice 22.0 common_voice_ja_20097401.mp3 ドラマは、あくまでもドラマであり、虚構であって、現実ではない。 ja/ja-m-senior-01.wav">
+      <div class="head">
+        <span class="voice">m-senior-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">ja/ja-m-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="ja/ja-m-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">ドラマは、あくまでもドラマであり、虚構であって、現実ではない。</p>
+      <p class="sub">6.7s · 315KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="te">
+    <h2>泰卢固语（印度） <span class="badge">te</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="te" data-search="te 泰卢固语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_te_40029518.mp3 లేమివేళ మిత్రులే ప్రాణమిత్రులు te/te-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">te/te-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="te/te-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">లేమివేళ మిత్రులే ప్రాణమిత్రులు</p>
+      <p class="sub">4.3s · 199KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="te" data-search="te 泰卢固语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_te_40116755.mp3 అలాగే కమ్యూనికేషన్ వ్యవస్థను బలోపేతం చేసుకొనేందుకు అంగీకరించారు. te/te-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">te/te-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="te/te-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">అలాగే కమ్యూనికేషన్ వ్యవస్థను బలోపేతం చేసుకొనేందుకు అంగీకరించారు.</p>
+      <p class="sub">7.1s · 331KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ta">
+    <h2>泰米尔语（印度） <span class="badge">ta</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ta" data-search="ta 泰米尔语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ta_26912890.mp3 கையில் வைத்திருந்த கருநெல்லிக்கனியைக் கன்னித்தமிழ் அன்னையாகிய ஒளவையாரிடம் அளித்தான். ta/ta-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ta/ta-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ta/ta-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">கையில் வைத்திருந்த கருநெல்லிக்கனியைக் கன்னித்தமிழ் அன்னையாகிய ஒளவையாரிடம் அளித்தான்.</p>
+      <p class="sub">6.7s · 316KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ta" data-search="ta 泰米尔语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ta_21304472.mp3 ஒருமனிதன் தேவைக்கே இந்தத் தேசம் ta/ta-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ta/ta-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ta/ta-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">ஒருமனிதன் தேவைக்கே இந்தத் தேசம்</p>
+      <p class="sub">4.3s · 204KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="th">
+    <h2>泰语（泰国） <span class="badge">th</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="th" data-search="th 泰语（泰国） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_th_23657106.mp3 คุณเข้าใจไหมว่าฉันค่อนข้างเด็ก อายุเพียงสิบแปดปีเท่านั้น และฉันปรารถนาที่จะมีชีวิตอยู่ต่อไป th/th-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">th/th-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="th/th-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">คุณเข้าใจไหมว่าฉันค่อนข้างเด็ก อายุเพียงสิบแปดปีเท่านั้น และฉันปรารถนาที่จะมีชีวิตอยู่ต่อไป</p>
+      <p class="sub">8.7s · 410KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="th" data-search="th 泰语（泰国） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_th_23714229.mp3 คุณช่วยบอกรายละเอียดของเขาให้ฉันฟังหน่อยได้ไหม ? th/th-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">th/th-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="th/th-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">คุณช่วยบอกรายละเอียดของเขาให้ฉันฟังหน่อยได้ไหม ?</p>
+      <p class="sub">7.4s · 348KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="tr">
+    <h2>土耳其语（土耳其） <span class="badge">tr</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="tr" data-search="tr 土耳其语（土耳其） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_tr_40000800.mp3 eserlerinin çoğunu halep'te geçirdiği bu yıllarda kaleme alır. tr/tr-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">tr/tr-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="tr/tr-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Eserlerinin çoğunu Halep'te geçirdiği bu yıllarda kaleme alır.</p>
+      <p class="sub">5.7s · 267KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="tr" data-search="tr 土耳其语（土耳其） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_tr_25365266.mp3 yüzünün bütün iptidai ve vahşi ifadesine rağmen acınacak bir tarafı vardı. tr/tr-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">tr/tr-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="tr/tr-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">Yüzünün bütün iptidai ve vahşi ifadesine rağmen acınacak bir tarafı vardı.</p>
+      <p class="sub">7.0s · 329KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="ur">
+    <h2>乌尔都语（巴基斯坦） <span class="badge">ur</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="ur" data-search="ur 乌尔都语（巴基斯坦） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_ur_31818729.mp3 لیکن ہاف میراتھن دوڑ ایک بڑا ہی مزیدار اور گوارہ تجربہ رہا ur/ur-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ur/ur-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ur/ur-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">لیکن ہاف میراتھن دوڑ ایک بڑا ہی مزیدار اور گوارہ تجربہ رہا</p>
+      <p class="sub">6.0s · 284KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="ur" data-search="ur 乌尔都语（巴基斯坦） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_ur_31353584.mp3 اکثریت کا ماننا ہے کہ ناکامی کی اصل وجہ مصباح الحق کی دفاعی حکمت عملی ہے ur/ur-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">ur/ur-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="ur/ur-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">اکثریت کا ماننا ہے کہ ناکامی کی اصل وجہ مصباح الحق کی دفاعی حکمت عملی ہے</p>
+      <p class="sub">7.6s · 356KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="es">
+    <h2>西班牙语（西班牙） <span class="badge">es</span></h2>
+    <p class="meta">3 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="es" data-search="es 西班牙语（西班牙） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_es_18311718.mp3 a lo lejos cruzaban por delante de los caballos islas flotantes de gigantescas ninfea , es/es-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">es/es-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="es/es-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">a lo lejos cruzaban por delante de los caballos islas flotantes de gigantescas ninfea ,</p>
+      <p class="sub">6.1s · 288KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="es" data-search="es 西班牙语（西班牙） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_es_18311459.mp3 sus sangrientas hazañas son las hazañas que en otro tiempo hicieron florecer las epopeyas . es/es-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">es/es-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="es/es-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">sus sangrientas hazañas son las hazañas que en otro tiempo hicieron florecer las epopeyas .</p>
+      <p class="sub">6.7s · 316KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="elder" data-locale="es" data-search="es 西班牙语（西班牙） female 女 elder 老年 cc0-1.0 common voice 22.0 common_voice_es_18346372.mp3 retorciéndose las manos , pálida , casi trágica , se adelantaba exclamando : es/es-f-elder-01.wav">
+      <div class="head">
+        <span class="voice">f-elder-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">老年</span></span>
+      </div>
+      <code title="点击复制文件路径">es/es-f-elder-01.wav</code>
+      <audio controls preload="metadata"><source src="es/es-f-elder-01.wav" type="audio/wav"></audio>
+      <p class="text">retorciéndose las manos , pálida , casi trágica , se adelantaba exclamando :</p>
+      <p class="sub">6.3s · 294KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="he">
+    <h2>希伯来语（以色列） <span class="badge">he</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="he" data-search="he 希伯来语（以色列） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_he_41605179.mp3 זה בלתי אפשרי גם מבחינת בעלויות בקרקע וגם מבחינת הטופוגרפיה he/he-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">he/he-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="he/he-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">זה בלתי אפשרי גם מבחינת בעלויות בקרקע וגם מבחינת הטופוגרפיה</p>
+      <p class="sub">6.3s · 297KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="he" data-search="he 希伯来语（以色列） male 男 young 青年 cc0-1.0 common voice 22.0 既有文件补录（早于清单记录） he/he-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">he/he-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="he/he-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">6.8s · 317KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="hy-AM">
+    <h2>亚美尼亚语（亚美尼亚） <span class="badge">hy-AM</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="hy-AM" data-search="hy-am 亚美尼亚语（亚美尼亚） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_hy-am_26634250.mp3 մեկական անգամ նվաճել է ֆուտբոլի և լիգայի գավաթները։ hy-am/hy-am-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">hy-am/hy-am-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="hy-am/hy-am-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Մեկական անգամ նվաճել է ֆուտբոլի և լիգայի գավաթները։</p>
+      <p class="sub">8.8s · 410KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="hy-AM" data-search="hy-am 亚美尼亚语（亚美尼亚） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_hy-am_39420759.mp3 սամոյեդներն ունեն հաստ, ուղիղ, եռանկյունաձև ականջներ, որոնք ծածկված են մորթիով։ hy-am/hy-am-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">hy-am/hy-am-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="hy-am/hy-am-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Սամոյեդներն ունեն հաստ, ուղիղ, եռանկյունաձև ականջներ, որոնք ծածկված են մորթիով։</p>
+      <p class="sub">6.0s · 284KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="it">
+    <h2>意大利语（意大利） <span class="badge">it</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="it" data-search="it 意大利语（意大利） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_it_17443325.mp3 un internet in cui l’individuo possa plasmare la propria personale esperienza sul web. it/it-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">it/it-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="it/it-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Un Internet in cui l’individuo possa plasmare la propria personale esperienza sul Web.</p>
+      <p class="sub">6.6s · 311KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="it" data-search="it 意大利语（意大利） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_it_17416179.mp3 portava lui lo scettro reale, un semplice bastone bianco di betulla con punta in avorio e ricami in argento, che aveva una lunghissima storia. it/it-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">it/it-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="it/it-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">Portava lui lo scettro reale, un semplice bastone bianco di betulla con punta in avorio e ricami in argento, che aveva una lunghissima storia.</p>
+      <p class="sub">8.5s · 398KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="hi">
+    <h2>印地语（印度） <span class="badge">hi</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="hi" data-search="hi 印地语（印度） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_hi_23809919.mp3 आतंकवादी लखनऊ को भी दे सकते हैं पठानकोट जैसा घाव! hi/hi-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">hi/hi-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="hi/hi-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">आतंकवादी लखनऊ को भी दे सकते हैं पठानकोट जैसा घाव!</p>
+      <p class="sub">7.2s · 339KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="hi" data-search="hi 印地语（印度） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_hi_25998260.mp3 मुख्तार अंसारी, अतीक अहमद के बाद मुन्ना बजरंगी का भी बदला ठिकाना hi/hi-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">hi/hi-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="hi/hi-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">मुख्तार अंसारी, अतीक अहमद के बाद मुन्ना बजरंगी का भी बदला ठिकाना</p>
+      <p class="sub">7.0s · 327KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="id">
+    <h2>印度尼西亚语（印度尼西亚） <span class="badge">id</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="id" data-search="id 印度尼西亚语（印度尼西亚） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_id_25902155.mp3 di kota itu, ia merasa kesulitan dalam bekerja karena kemampuan bahasa inggrisnya buruk. id/id-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">id/id-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="id/id-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Di kota itu, ia merasa kesulitan dalam bekerja karena kemampuan bahasa Inggrisnya buruk.</p>
+      <p class="sub">7.5s · 351KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="id" data-search="id 印度尼西亚语（印度尼西亚） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_id_25978850.mp3 pemain memukul bola kecil di sekitar es dengan tongkat yang disebut sapu. id/id-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">id/id-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="id/id-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Pemain memukul bola kecil di sekitar es dengan tongkat yang disebut sapu.</p>
+      <p class="sub">6.7s · 314KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="en">
+    <h2>英语（美国） <span class="badge">en</span></h2>
+    <p class="meta">5 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="teen" data-locale="en" data-search="en 英语（美国） female 女 teen 少年 cc0-1.0 common voice 22.0 common_voice_en_110778.mp3 owls are always intellectual in fairy-tales. en/en-f-teen-01.wav">
+      <div class="head">
+        <span class="voice">f-teen-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">少年</span></span>
+      </div>
+      <code title="点击复制文件路径">en/en-f-teen-01.wav</code>
+      <audio controls preload="metadata"><source src="en/en-f-teen-01.wav" type="audio/wav"></audio>
+      <p class="text">Owls are always intellectual in fairy-tales.</p>
+      <p class="sub">4.0s · 188KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="en" data-search="en 英语（美国） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_en_115769.mp3 every one knows best where the shoe pinches him en/en-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">en/en-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="en/en-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">Every one knows best where the shoe pinches him</p>
+      <p class="sub">7.1s · 334KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="mid" data-locale="en" data-search="en 英语（美国） female 女 mid 中年 cc0-1.0 common voice 22.0 common_voice_en_110778.mp3 owls are always intellectual in fairy-tales. en/en-f-mid-01.wav">
+      <div class="head">
+        <span class="voice">f-mid-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">en/en-f-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="en/en-f-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">Owls are always intellectual in fairy-tales.</p>
+      <p class="sub">4.0s · 188KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="senior" data-locale="en" data-search="en 英语（美国） male 男 senior 中老年 cc0-1.0 common voice 22.0 common_voice_en_115769.mp3 every one knows best where the shoe pinches him en/en-m-senior-01.wav">
+      <div class="head">
+        <span class="voice">m-senior-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">en/en-m-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="en/en-m-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">Every one knows best where the shoe pinches him</p>
+      <p class="sub">7.1s · 334KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="elder" data-locale="en" data-search="en 英语（美国） female 女 elder 老年 cc0-1.0 common voice 22.0 common_voice_en_1717.mp3 you can avoid this in your own code by preferring easily recognized identifiers. en/en-f-elder-01.wav">
+      <div class="head">
+        <span class="voice">f-elder-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">老年</span></span>
+      </div>
+      <code title="点击复制文件路径">en/en-f-elder-01.wav</code>
+      <audio controls preload="metadata"><source src="en/en-f-elder-01.wav" type="audio/wav"></audio>
+      <p class="text">You can avoid this in your own code by preferring easily recognized identifiers.</p>
+      <p class="sub">7.6s · 356KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="yue">
+    <h2>粤语（中国香港） <span class="badge">yue</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="yue" data-search="yue 粤语（中国香港） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_yue_31263272.mp3 到而家呢一步，係唔係等就得㗎喇 yue/yue-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">yue/yue-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="yue/yue-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">到而家呢一步，係唔係等就得㗎喇</p>
+      <p class="sub">6.5s · 306KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="yue" data-search="yue 粤语（中国香港） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_yue_31206866.mp3 相姦何太急，唔分尖團音嘅方言就會變成噉 yue/yue-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">yue/yue-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="yue/yue-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">相姦何太急，唔分尖團音嘅方言就會變成噉</p>
+      <p class="sub">6.7s · 312KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="vi">
+    <h2>越南语（越南） <span class="badge">vi</span></h2>
+    <p class="meta">3 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="vi" data-search="vi 越南语（越南） female 女 young 青年 cc0-1.0 common voice 22.0 既有文件补录（早于清单记录） vi/vi-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">vi/vi-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="vi/vi-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">5.0s · 233KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="female" data-age="senior" data-locale="vi" data-search="vi 越南语（越南） female 女 senior 中老年 cc0-1.0 common voice 22.0 common_voice_vi_21965267.mp3 hà sợ quá giật lùi lại phía sau suýt ngã ngửa ra đất vi/vi-f-senior-01.wav">
+      <div class="head">
+        <span class="voice">f-senior-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">vi/vi-f-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="vi/vi-f-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">hà Sợ quá giật lùi lại phía sau suýt ngã ngửa ra đất</p>
+      <p class="sub">6.7s · 313KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="senior" data-locale="vi" data-search="vi 越南语（越南） male 男 senior 中老年 cc0-1.0 common voice 22.0 common_voice_vi_23925094.mp3 khóc nhiều cũng đến lúc đôi mắt của quân mệt mỏi vi/vi-m-senior-01.wav">
+      <div class="head">
+        <span class="voice">m-senior-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">vi/vi-m-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="vi/vi-m-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">Khóc nhiều cũng đến lúc đôi mắt của quân mệt mỏi</p>
+      <p class="sub">6.1s · 286KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="zh">
+    <h2>中文（中国） <span class="badge">zh</span></h2>
+    <p class="meta">7 条 · Apache-2.0 · AISHELL-3</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="child" data-locale="zh" data-search="zh 中文（中国） female 女 child 儿童 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-f-child-01.wav">
+      <div class="head">
+        <span class="voice">f-child-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">儿童</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-f-child-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-f-child-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">10.4s · 487KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="female" data-age="teen" data-locale="zh" data-search="zh 中文（中国） female 女 teen 少年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-f-teen-01.wav">
+      <div class="head">
+        <span class="voice">f-teen-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">少年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-f-teen-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-f-teen-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">12.0s · 564KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="male" data-age="teen" data-locale="zh" data-search="zh 中文（中国） male 男 teen 少年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-m-teen-01.wav">
+      <div class="head">
+        <span class="voice">m-teen-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">少年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-m-teen-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-m-teen-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">10.8s · 509KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="female" data-age="mid" data-locale="zh" data-search="zh 中文（中国） female 女 mid 中年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-f-mid-01.wav">
+      <div class="head">
+        <span class="voice">f-mid-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-f-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-f-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">10.2s · 476KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="zh" data-search="zh 中文（中国） male 男 mid 中年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">6.4s · 299KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="female" data-age="senior" data-locale="zh" data-search="zh 中文（中国） female 女 senior 中老年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-f-senior-01.wav">
+      <div class="head">
+        <span class="voice">f-senior-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-f-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-f-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">10.2s · 477KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    <article class="card" data-gender="male" data-age="senior" data-locale="zh" data-search="zh 中文（中国） male 男 senior 中老年 apache-2.0 aishell-3 既有文件补录（早于清单记录） zh/zh-m-senior-01.wav">
+      <div class="head">
+        <span class="voice">m-senior-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中老年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh/zh-m-senior-01.wav</code>
+      <audio controls preload="metadata"><source src="zh/zh-m-senior-01.wav" type="audio/wav"></audio>
+      <p class="text">既有文件补录（早于清单记录）</p>
+      <p class="sub">7.7s · 361KB · Apache-2.0 · AISHELL-3</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="zh-CN">
+    <h2>中文（中国大陆） <span class="badge">zh-CN</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="zh-CN" data-search="zh-cn 中文（中国大陆） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_zh-cn_20018650.mp3 凡在限期时持有有效或可续期的澳门居民身份证居民均是为此计划之受惠对象。 zh-cn/zh-cn-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh-cn/zh-cn-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="zh-cn/zh-cn-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">凡在限期时持有有效或可续期的澳门居民身份证居民均是为此计划之受惠对象。</p>
+      <p class="sub">10.1s · 474KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="young" data-locale="zh-CN" data-search="zh-cn 中文（中国大陆） male 男 young 青年 cc0-1.0 common voice 22.0 common_voice_zh-cn_18531536.mp3 汉元鼎六年，武帝平定南越国，南越之地重新划郡，番禺仍为南海郡治。 zh-cn/zh-cn-m-young-01.wav">
+      <div class="head">
+        <span class="voice">m-young-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh-cn/zh-cn-m-young-01.wav</code>
+      <audio controls preload="metadata"><source src="zh-cn/zh-cn-m-young-01.wav" type="audio/wav"></audio>
+      <p class="text">汉元鼎六年，武帝平定南越国，南越之地重新划郡，番禺仍为南海郡治。</p>
+      <p class="sub">8.3s · 389KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+  <section class="locale" data-locale="zh-TW">
+    <h2>中文（中国台湾） <span class="badge">zh-TW</span></h2>
+    <p class="meta">2 条 · CC0-1.0 · Common Voice 22.0</p>
+    <div class="grid">
+    <article class="card" data-gender="female" data-age="young" data-locale="zh-TW" data-search="zh-tw 中文（中国台湾） female 女 young 青年 cc0-1.0 common voice 22.0 common_voice_zh-tw_17389889.mp3 咖啡好喝，點心也很好吃 zh-tw/zh-tw-f-young-01.wav">
+      <div class="head">
+        <span class="voice">f-young-01</span>
+        <span class="tags"><span class="tag f">女</span><span class="tag">青年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh-tw/zh-tw-f-young-01.wav</code>
+      <audio controls preload="metadata"><source src="zh-tw/zh-tw-f-young-01.wav" type="audio/wav"></audio>
+      <p class="text">咖啡好喝，點心也很好吃</p>
+      <p class="sub">4.2s · 198KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    <article class="card" data-gender="male" data-age="mid" data-locale="zh-TW" data-search="zh-tw 中文（中国台湾） male 男 mid 中年 cc0-1.0 common voice 22.0 common_voice_zh-tw_17382870.mp3 證明文件應經審查並妥善保存 zh-tw/zh-tw-m-mid-01.wav">
+      <div class="head">
+        <span class="voice">m-mid-01</span>
+        <span class="tags"><span class="tag m">男</span><span class="tag">中年</span></span>
+      </div>
+      <code title="点击复制文件路径">zh-tw/zh-tw-m-mid-01.wav</code>
+      <audio controls preload="metadata"><source src="zh-tw/zh-tw-m-mid-01.wav" type="audio/wav"></audio>
+      <p class="text">證明文件應經審查並妥善保存</p>
+      <p class="sub">4.6s · 216KB · CC0-1.0 · Common Voice 22.0</p>
+    </article>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  var q = document.getElementById('q')
+  var gender = document.getElementById('gender')
+  var age = document.getElementById('age')
+  var locale = document.getElementById('locale')
+  var count = document.getElementById('count')
+  var playAll = document.getElementById('play-all')
+  var stop = document.getElementById('stop')
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.card'))
+  var sections = Array.prototype.slice.call(document.querySelectorAll('.locale'))
+  var queue = []
+  var current = null
+
+  function stopPlayback() {
+    queue = []
+    if (current !== null) { current.pause(); current = null }
+    stop.disabled = true
+  }
+
+  function playNext() {
+    var audio = queue.shift()
+    if (audio === undefined) { current = null; stop.disabled = true; return }
+    current = audio
+    audio.currentTime = 0
+    audio.play().catch(playNext)
+  }
+
+  function apply() {
+    var term = q.value.trim().toLowerCase()
+    var shown = 0
+    cards.forEach(function (card) {
+      var ok = (term === '' || card.dataset.search.indexOf(term) !== -1)
+        && (gender.value === '' || card.dataset.gender === gender.value)
+        && (age.value === '' || card.dataset.age === age.value)
+        && (locale.value === '' || card.dataset.locale === locale.value)
+      card.hidden = !ok
+      if (ok) shown += 1
+    })
+    sections.forEach(function (section) {
+      section.hidden = !Array.prototype.some.call(section.querySelectorAll('.card'), function (card) { return !card.hidden })
+    })
+    count.textContent = '显示 ' + shown + ' / ' + cards.length
+    stopPlayback()
+  }
+
+  playAll.addEventListener('click', function () {
+    stopPlayback()
+    queue = cards.filter(function (card) { return !card.hidden })
+      .map(function (card) { return card.querySelector('audio') })
+      .filter(function (audio) { return audio !== null })
+    stop.disabled = queue.length === 0
+    playNext()
+  })
+  stop.addEventListener('click', stopPlayback)
+
+  Array.prototype.forEach.call(document.querySelectorAll('audio'), function (audio) {
+    audio.addEventListener('ended', function () {
+      if (current === audio) playNext()
+    })
+  })
+  Array.prototype.forEach.call(document.querySelectorAll('code'), function (code) {
+    code.addEventListener('click', function () {
+      var text = code.textContent || ''
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () {})
+      }
+      var previous = code.textContent
+      code.textContent = '已复制'
+      setTimeout(function () { code.textContent = previous }, 800)
+    })
+  })
+
+  q.addEventListener('input', apply)
+  gender.addEventListener('change', apply)
+  age.addEventListener('change', apply)
+  locale.addEventListener('change', apply)
+  apply()
+})()
+</script>
+</body>
+</html>

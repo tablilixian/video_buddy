@@ -144,6 +144,7 @@
 | [voice-refs/README.md](./voice-refs/README.md) | Edge TTS 音色参考抓取（在役工具）：可抓全量 142 locale（成功 303 条 / 140 locale），输出离线试听页 + manifest + CATALOG；音频不入库 |
 | [voice-refs/VOICE-GUIDE.md](./voice-refs/VOICE-GUIDE.md) | **音色使用说明**（人 + AI）：参考库与运行时 `tts_voiceover` / `tts_narration` 的边界、30 语言 + 9 方言速查、七维 `instructPrompt` 映射、选型算法与反模式 |
 | [voice-templates/README.md](./voice-templates/README.md) | **真人音色模板库**（89 条 CC0 / Apache-2.0，38 语言 × 性别 × 年龄；含印度次大陆 / 中东 / 高加索扩展）：商业成片唯一合规的 `refaudio` 音色锚来源；含重新抓取、灌入本地资产库（`scripts/seed-voice-library.mjs`）与选型入口 |
+| [voice-templates/index.html](./voice-templates/index.html) | **真人音色按语言分组试听页**（89 条 / 38 种语言）：侧栏语言筛选 + 每语言一节 + 卡片 + 连播，布局与 Edge TTS 参考页一致。生成物，`yarn gen:voice-templates-page` 重生成 |
 | [audio-library/index.html](./audio-library/index.html) | **项目音频清单页**（离线试听，319 条 / 8 组）：除 Edge TTS 外的全部音频——真人音色模板、音效库、探测样本、演示配乐、测试夹具、构建产物；可搜索 / 按类型与来源筛选 / 连播。生成物，`yarn gen:audio-library` 重生成 |
 
 ## 六、交接

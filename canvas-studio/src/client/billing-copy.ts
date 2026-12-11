@@ -49,6 +49,30 @@ export function periodUnit(period: string): string {
 }
 
 /**
+ * 周期按钮文案（交互稿的「按月付费 / 按季付费 / 按年付费」）。
+ *
+ * 与 `periodLabel` 又是另一种语法位置：它是**选项名**，要能独立成句（按钮上不
+ * 带主语），所以不能直接拼「每月 + 付费」得到「每月付费」。
+ */
+export function cycleLabel(period: string): string {
+  if (period === 'month') return '按月付费'
+  if (period === 'year') return '按年付费'
+  return period
+}
+
+/**
+ * 周期条右侧的一句说明。
+ *
+ * **不写折扣**：价格全部来自服务端已发布商品，客户端手里没有「原价」这个概念，
+ * 写「省 X%」只能靠编。这里只描述扣费节奏，是服务端给得出来的事实。
+ */
+export function cycleNote(period: string): string {
+  if (period === 'month') return '按月扣费，随时可以取消'
+  if (period === 'year') return '按年扣费，积分一次性发放'
+  return ''
+}
+
+/**
  * `purchasable=false` 时的按钮文案。
  *
  * 设计原因 / 旧文案（`stripe_price_missing` / `product_inactive`）一律落到

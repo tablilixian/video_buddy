@@ -9,18 +9,25 @@
  * 传入）。理由与 `CreditsCard` 一致 —— 同一份状态被「左栏余额卡」「用户菜单」
  * 「这个页面」三处读，各自持有一份必然漂移。
  *
- * 2026-12-11 购买区重做（交互稿 `docs/ui-billing-redesign-2026-12-11.html`）：
- * - 「订阅套餐 / 积分包」两个页签 + 可选卡片 + 底部结账条，替代每卡一个购买按钮；
- * - 卡片展示周期积分、价格与权益行，选中态由勾选圆点 + 描边表达；
- * - **不虚构商品**：周期筛选只用目录里真实存在的 `billing_period`，没有按季/按年
- *   商品就不出现周期条，也没有折扣价 —— 价格永远来自服务端；
- * - **不模拟支付**：结账条触发既有的 `onBuy`（`startCheckout` → 系统浏览器
- *   Stripe 托管页），页面继续靠 pending 轮询与横幅收敛，不弹应用内假收银台。
+ * 2026-12-11 全页复刻交互稿 `docs/ui-billing-redesign-2026-12-11.html`：
+ * - **第一屏**（`.csBillHero`）双栏：左侧积分总览卡（大数字 / 冻结与周期发放 /
+ *   套餐与下次发放 / 管理订阅），右侧当前订阅卡（价格 + 权益 + 升级入口）；
+ * - **购买区**：页签切换套餐 / 积分包，套餐可选、结账条汇总，周期条只在目录真的
+ *   有第二个 `billing_period` 时出现；
+ * - **流水区**：页签筛选 + 导出 + 按天分组 + 类型图标 + 逐行展开详情。
+ *
+ * 三条**不照抄**的纪律（交互稿是演示数据，抄了就是造假）：
+ * 1. **不虚构商品与价格**：没有「原价 / 省 X%」—— 客户端手里没有折扣概念，价格
+ *    一律来自服务端已发布版本；
+ * 2. **不虚构用量**：「本周期已用」这类后端不提供的指标不显示，换成真实可得的
+ *    「周期发放」；
+ * 3. **不模拟支付**：结账条触发既有的 `onBuy`（`startCheckout` → 系统浏览器
+ *    Stripe 托管页），页面继续靠 pending 轮询与横幅收敛，不弹应用内假收银台。
  *
  * 文案纪律：所有用户可见文字都在这里，**不出现英文 code**；服务端 message 只用于
  * 开发者排查（`title`），不直接展示。
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { formatCredits, formatPrice } from '../account-format.js'
 import type { CreditLedgerEntry } from '../contracts/account.js'
@@ -32,11 +39,31 @@ import type {
   BillingSubscription,
 } from '../contracts/billing.js'
 import { billingPeriods, isCurrentPlan, purchasablePlans, resolveSelection } from '../billing-selection.js'
+import {
+  LEDGER_FILTERS,
+  filterLedgerEntries,
+  groupLedgerByDay,
+  ledgerCounts,
+  ledgerFilterLabel,
+} from '../ledger-view.js'
+import type { LedgerFilter } from '../ledger-view.js'
 import { getLedgerState, refreshLedger, subscribeLedger } from './ledger-store.js'
+import { installBillingStyles } from './styles-billing.js'
 import type { BillingState } from './billing-store.js'
 import { canBuy, hasIdempotencyKey } from './billing-store.js'
 // 文案映射与用户菜单共用一份（唯一实现点，避免两处对同一订阅给出不同叫法）。
-import { canManageSubscription, periodLabel, periodUnit, reasonLabel, statusLabel } from './billing-copy.js'
+import {
+  canManageSubscription,
+  cycleLabel,
+  cycleNote,
+  periodLabel,
+  periodUnit,
+  reasonLabel,
+  statusLabel,
+} from './billing-copy.js'
+
+// 样式随模块加载注入（幂等）：本页是全屏浮层，首帧就要有样式，不能等 effect。
+installBillingStyles()
 
 export interface BillingPageProps {
   state: BillingState
@@ -52,6 +79,55 @@ export interface BillingPageProps {
   onDismissError(): void
 }
 
+/* ── 图标（交互稿里的 SVG symbol 内联版；不引图标库）─────────────────────── */
+
+const ICON_PATHS: Readonly<Record<string, readonly string[]>> = {
+  coin: [
+    'M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0',
+    'M12 7.2v9.6',
+    'M14.8 9.3c-.5-.8-1.5-1.2-2.8-1.2-1.7 0-2.9.8-2.9 1.9 0 1.2 1.2 1.7 2.9 2 1.7.3 2.9.8 2.9 2 0 1.1-1.2 1.9-2.9 1.9-1.3 0-2.3-.4-2.8-1.2',
+  ],
+  check: ['M20 6L9 17l-5-5'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+  refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 5v6h-6'],
+  sparkle: [
+    'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3',
+    'M19 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8',
+  ],
+  users: [
+    'M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+    'M2.5 20.5v-1.6a6.5 6.5 0 0 1 13 0v1.6',
+    'M16 3.6a3 3 0 0 1 0 5.8',
+    'M21.5 20.5v-1.6a5 5 0 0 0-4-4.9',
+  ],
+  calendar: [
+    'M6 5h12a2.5 2.5 0 0 1 2.5 2.5v11A2.5 2.5 0 0 1 18 21H6a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 6 5',
+    'M16 3v4',
+    'M8 3v4',
+    'M3.5 10.5h17',
+  ],
+  clock: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', 'M12 7v5.2l3.2 1.9'],
+  download: ['M12 3v12', 'M7.5 10.5L12 15l4.5-4.5', 'M4 20.5h16'],
+  chevron: ['M6 9l6 6 6-6'],
+  shield: ['M12 3l8 3v5.6c0 5-3.4 8.2-8 9.4-4.6-1.2-8-4.4-8-9.4V6l8-3', 'M9 12l2 2 4-4'],
+  lock: ['M7 10.5h10a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 18v-5A2.5 2.5 0 0 1 7 10.5', 'M8 10.5V7.8a4 4 0 0 1 8 0v2.7'],
+  undo: ['M9 14l-4-4 4-4', 'M5 10h9.5a5 5 0 0 1 0 10H11'],
+  arrow: ['M5 12h14', 'M13 6l6 6-6 6'],
+  info: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0', 'M12 11v5', 'M12 7.8v.2'],
+  crown: ['M3 7.5l4.2 4L12 4.5l4.8 7L21 7.5l-2 11H5l-2-11', 'M5 18.5h14'],
+}
+
+function Icon({ name }: { name: string }): ReactElement {
+  const paths = ICON_PATHS[name] ?? []
+  return (
+    <svg className="csBillIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {paths.map((d) => <path key={d} d={d} />)}
+    </svg>
+  )
+}
+
+/* ── 格式化与文案 ────────────────────────────────────────────────────────── */
+
 /** ISO → 本地「2026/11/02 10:08」；解析失败原样返回（不显示 Invalid Date）。 */
 function dateTimeLabel(iso: string | undefined): string {
   if (iso === undefined || iso === '') return '—'
@@ -60,6 +136,24 @@ function dateTimeLabel(iso: string | undefined): string {
   const date = new Date(time)
   const pad = (n: number): string => String(n).padStart(2, '0')
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** ISO → 「2026/11/02」；只给「下次发放」这类只需要日期的位置用。 */
+function dateOnlyLabel(iso: string | undefined): string {
+  if (iso === undefined || iso === '') return '—'
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return iso
+  const date = new Date(time)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`
+}
+
+/** ISO → 「10:08」（流水表的时间列）。 */
+function timeLabel(iso: string): string {
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return iso
+  const date = new Date(time)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
 /**
@@ -74,6 +168,14 @@ const ENTRY_LABELS: Readonly<Record<string, string>> = {
   hold: '冻结',
   commit: '生成消耗',
   release: '退回',
+}
+
+/** 条目类型 → 图标（未知类型给时钟，仍是可读的「一条记录」）。 */
+const ENTRY_ICONS: Readonly<Record<string, string>> = {
+  grant: 'coin',
+  hold: 'lock',
+  commit: 'sparkle',
+  release: 'undo',
 }
 
 /** 流水金额（`commit` 是负数、`grant` 是正数，符号本身就是语义，不在这里翻转）。 */
@@ -102,10 +204,68 @@ function holdAmountOf(entry: CreditLedgerEntry): number | null {
   return typeof frozen === 'number' && Number.isFinite(frozen) ? Math.abs(frozen) : null
 }
 
+/** 条目的关联对象（展开行与类型副标题共用一份）。 */
+function relatedOf(entry: CreditLedgerEntry): string {
+  if (entry.generation_id !== undefined && entry.generation_id !== '') return `任务 ${entry.generation_id}`
+  if (entry.llm_request_id !== undefined && entry.llm_request_id !== '') return `请求 ${entry.llm_request_id}`
+  if (entry.hold_id !== undefined && entry.hold_id !== '') return `预占 ${entry.hold_id}`
+  return '—'
+}
+
+/** 展开行的人话说明（按类型给语义，不暴露服务端字段名）。 */
+function ledgerNoteOf(entry: CreditLedgerEntry): string {
+  switch (entry.entry_type) {
+    case 'commit':
+      return `任务完成结算，实际消耗 ${formatQuoteAmount(Math.abs(entry.amount))} 积分。`
+    case 'grant':
+      return `积分到账 ${formatQuoteAmount(Math.abs(entry.amount))} 积分。`
+    case 'hold': {
+      const frozen = holdAmountOf(entry)
+      return frozen === null
+        ? '提交任务时预占额度，任务结束后按实际消耗结算。'
+        : `提交任务时预占 ${formatQuoteAmount(frozen)} 积分，任务结束后按实际消耗结算。`
+    }
+    case 'release':
+      return '预占额度已释放，未产生额外扣费。'
+    default:
+      return '服务端记账条目。'
+  }
+}
+
+/**
+ * 导出**已加载**的流水为 CSV（客户端生成，不经服务端）。
+ *
+ * 为什么不加导出接口：流水本来就在手里，多一个接口就多一处权限面；而「导出的是
+ * 已加载的这一页」对用户是可解释的（按钮就在列表下面）。
+ */
+function exportLedger(entries: readonly CreditLedgerEntry[]): void {
+  const header = ['时间', '类型', '积分', '余额', '关联']
+  const rows = entries.map((entry) => [
+    dateTimeLabel(entry.created_at),
+    ENTRY_LABELS[entry.entry_type] ?? entry.entry_type,
+    amountLabel(entry),
+    formatQuoteAmount(entry.lot_balance_after),
+    relatedOf(entry),
+  ])
+  const csv = '\ufeff' + [header, ...rows]
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+    .join('\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'VideoBuddy-积分流水.csv'
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/* ── 流水区 ──────────────────────────────────────────────────────────────── */
+
 function LedgerSection(): ReactElement {
   const state = useSyncExternalStore(subscribeLedger, getLedgerState, getLedgerState)
   const view = state.view
   const entries = view?.entries ?? []
+  const [filter, setFilter] = useState<LedgerFilter>('all')
+  const [expanded, setExpanded] = useState<readonly number[]>([])
 
   // 打开账务页才拉流水：这些条目在别处不显示，没必要随页面存活一直轮询。
   useEffect(() => { void refreshLedger(false) }, [])
@@ -127,9 +287,55 @@ function LedgerSection(): ReactElement {
     )
   }
 
+  const counts = ledgerCounts(entries)
+  const filtered = filterLedgerEntries(entries, filter)
+  const groups = groupLedgerByDay(filtered)
+  const toggle = (id: number): void => {
+    setExpanded((current) => current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current, id])
+  }
+
   return (
     <section className="csBillSection">
-      <h3 className="csBillSectionTitle">积分流水</h3>
+      <div className="csBillSectionHead">
+        <div>
+          <h3 className="csBillSectionTitle">积分流水</h3>
+          <p className="csBillSectionSub">
+            {entries.length === 0
+              ? '还没有积分记录'
+              : view?.hasMore === true
+                ? `已加载 ${counts.all} 笔，还能往前加载`
+                : `共 ${counts.all} 笔记录`}
+          </p>
+        </div>
+        <div className="csBillTools">
+          <button
+            type="button"
+            className="csBillBtn csBillBtnGhost"
+            disabled={entries.length === 0}
+            onClick={() => { exportLedger(entries) }}
+          >
+            <Icon name="download" />导出
+          </button>
+          <div className="csBillFilters" role="tablist" aria-label="流水筛选">
+            {LEDGER_FILTERS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="tab"
+                className="csBillFilter"
+                aria-selected={filter === item}
+                onClick={() => { setFilter(item) }}
+              >
+                {ledgerFilterLabel(item)}
+                <span className="csBillFilterCount">{counts[item]}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {state.failure !== null && (
         <div className="csBillNotice csBillNoticeWarn">无法连接本地服务：{state.failure}</div>
       )}
@@ -145,39 +351,72 @@ function LedgerSection(): ReactElement {
             ? '正在读取…'
             : view?.error != null ? '暂时读不到流水，点右上角刷新重试。' : '还没有积分记录。生成图片或视频后，这里会逐笔列出消耗。'}
         </p>
+      ) : filtered.length === 0 ? (
+        <p className="csBillHint">这个类型还没有记录。</p>
       ) : (
         <>
-          <div className="csLedgerHead" aria-hidden="true">
-            <span>时间</span>
-            <span>类型</span>
-            <span className="csLedgerAmount">积分</span>
-            <span className="csLedgerAmount">余额</span>
+          <div className="csLedgerCard">
+            <div className="csLedgerHead" aria-hidden="true">
+              <span>时间</span>
+              <span>类型</span>
+              <span className="csLedgerRight">积分</span>
+              <span className="csLedgerRight">余额</span>
+              <span />
+            </div>
+            {groups.map((group) => (
+              <div key={group.key}>
+                <div className="csLedgerDay">
+                  <span>{group.label}</span>
+                  <span>{group.entries.length} 笔</span>
+                </div>
+                {group.entries.map((entry) => {
+                  const open = expanded.includes(entry.id)
+                  const frozen = entry.entry_type === 'hold' ? holdAmountOf(entry) : null
+                  return (
+                    <div key={entry.id}>
+                      <button
+                        type="button"
+                        className="csLedgerRow"
+                        aria-expanded={open}
+                        onClick={() => { toggle(entry.id) }}
+                      >
+                        <span className="csLedgerTime">{timeLabel(entry.created_at)}</span>
+                        <span className="csLedgerType">
+                          <span className="csLedgerTypeIcon" data-kind={entry.entry_type}>
+                            <Icon name={ENTRY_ICONS[entry.entry_type] ?? 'clock'} />
+                          </span>
+                          <span className="csLedgerTypeText">
+                            <span className="csLedgerTypeLabel">{ENTRY_LABELS[entry.entry_type] ?? entry.entry_type}</span>
+                            <span className="csLedgerTypeMeta">{relatedOf(entry)}</span>
+                          </span>
+                        </span>
+                        <span
+                          className="csLedgerAmount csLedgerValue"
+                          data-kind={entry.entry_type}
+                          title={frozen !== null ? `冻结 ${formatQuoteAmount(frozen)} 积分（尚未结算）` : undefined}
+                        >
+                          {frozen !== null ? `冻结 ${formatQuoteAmount(frozen)}` : amountLabel(entry)}
+                        </span>
+                        <span className="csLedgerAmount csLedgerBalance">{formatQuoteAmount(entry.lot_balance_after)}</span>
+                        <span className="csLedgerChev"><Icon name="chevron" /></span>
+                      </button>
+                      {open && (
+                        <div className="csLedgerDetail">
+                          <div><span>记账时间</span>{dateTimeLabel(entry.created_at)}</div>
+                          <div><span>关联</span>{relatedOf(entry)}</div>
+                          <div className="csLedgerDetailWide"><span>说明</span>{ledgerNoteOf(entry)}</div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
           </div>
-          <ul className="csLedgerList">
-            {entries.map((entry) => {
-              const frozen = entry.entry_type === 'hold' ? holdAmountOf(entry) : null
-              return (
-                <li className="csLedgerRow" key={entry.id}>
-                  <span className="csLedgerTime">{dateTimeLabel(entry.created_at)}</span>
-                  <span className="csLedgerKind" data-kind={entry.entry_type}>
-                    {ENTRY_LABELS[entry.entry_type] ?? entry.entry_type}
-                  </span>
-                  <span
-                    className="csLedgerAmount csLedgerValue"
-                    data-kind={entry.entry_type}
-                    title={frozen !== null ? `冻结 ${formatQuoteAmount(frozen)} 积分（尚未结算）` : undefined}
-                  >
-                    {frozen !== null ? `冻结 ${formatQuoteAmount(frozen)}` : amountLabel(entry)}
-                  </span>
-                  <span className="csLedgerAmount csLedgerBalance">{formatQuoteAmount(entry.lot_balance_after)}</span>
-                </li>
-              )
-            })}
-          </ul>
           {view?.hasMore === true && (
             <button
               type="button"
-              className="csBillBtn"
+              className="csBillBtn csBillLoadMore"
               disabled={state.loadingMore}
               onClick={() => { void refreshLedger(false, true) }}
             >
@@ -194,6 +433,8 @@ function LedgerSection(): ReactElement {
   )
 }
 
+/* ── 购买区 ──────────────────────────────────────────────────────────────── */
+
 type PurchaseMode = 'plans' | 'packs'
 
 /** 套餐权益行：只写服务端给得出来的事实（积分与并发），不编造未接入的能力。 */
@@ -201,16 +442,6 @@ function planFacts(plan: BillingPlan): string[] {
   const facts = [`${periodLabel(plan.billing_period)}发放 ${formatCredits(plan.period_credits)} 积分`]
   const concurrency = Number(plan.entitlements['concurrent_generations'])
   if (Number.isFinite(concurrency) && concurrency > 0) facts.push(`并发生成 ${concurrency} 个`)
-  return facts
-}
-
-/** 积分包权益行；`validity_days` 缺失 = 不过期（契约已注明该字段经常缺失）。 */
-function packFacts(pack: BillingCreditPack): string[] {
-  const facts = ['到账后可用于图片与视频生成']
-  facts.push(pack.validity_days !== undefined && pack.validity_days > 0
-    ? `${pack.validity_days} 天内有效`
-    : '永久有效，不过期')
-  facts.push('不影响当前订阅')
   return facts
 }
 
@@ -230,7 +461,7 @@ function PlanCard({ plan, subscription, selected, onPick }: PlanCardProps): Reac
     : buyable ? null : reasonLabel(plan.unavailable_reason)
   const status = current
     ? (subscription?.current_period_end !== undefined
-      ? `使用中 · 本周期至 ${dateTimeLabel(subscription.current_period_end)}`
+      ? `使用中 · 本周期至 ${dateOnlyLabel(subscription.current_period_end)}`
       : '使用中')
     : buyable ? '在系统浏览器完成支付' : reasonLabel(plan.unavailable_reason)
 
@@ -261,7 +492,7 @@ function PlanCard({ plan, subscription, selected, onPick }: PlanCardProps): Reac
           {badge !== null && (
             <span className={current ? 'csBillTag csBillTagAccent' : 'csBillTag'}>{badge}</span>
           )}
-          {buyable && <span className="csBillPick" aria-hidden="true">✓</span>}
+          {buyable && <span className="csBillPick" aria-hidden="true"><Icon name="check" /></span>}
         </span>
       </div>
       <div className="csBillCardCredits">
@@ -269,26 +500,30 @@ function PlanCard({ plan, subscription, selected, onPick }: PlanCardProps): Reac
         <span>积分 / {periodUnit(plan.billing_period)}</span>
       </div>
       <div className="csBillPrice">
-        {formatPrice(plan.price_cents, plan.currency)}
-        <span className="csBillPriceUnit">/{periodUnit(plan.billing_period)}</span>
+        <strong>{formatPrice(plan.price_cents, plan.currency)}</strong>
+        <span>/{periodUnit(plan.billing_period)}</span>
       </div>
       <ul className="csBillFacts">
         {planFacts(plan).map((fact) => <li key={fact}>{fact}</li>)}
       </ul>
-      <div className="csBillCardFoot">{status}</div>
+      <div className="csBillCardFoot">
+        <span>{status}</span>
+        <b>+{formatCredits(plan.period_credits)} 积分</b>
+      </div>
     </article>
   )
 }
 
 interface PackCardProps {
   pack: BillingCreditPack
+  /** 当前可用余额；null = 读不到（此时不写「支付后可用 N 积分」）。 */
+  available: number | null
   selected: boolean
   onPick(code: string): void
 }
 
-function PackCard({ pack, selected, onPick }: PackCardProps): ReactElement {
+function PackCard({ pack, available, selected, onPick }: PackCardProps): ReactElement {
   const buyable = pack.purchasable
-  const status = buyable ? '在系统浏览器完成支付' : reasonLabel(pack.unavailable_reason)
 
   return (
     <article
@@ -314,18 +549,29 @@ function PackCard({ pack, selected, onPick }: PackCardProps): ReactElement {
         <span className="csBillCardName">{pack.name}</span>
         <span className="csBillCardTags">
           {!buyable && <span className="csBillTag">{reasonLabel(pack.unavailable_reason)}</span>}
-          {buyable && <span className="csBillPick" aria-hidden="true">✓</span>}
+          {buyable && <span className="csBillPick" aria-hidden="true"><Icon name="check" /></span>}
         </span>
       </div>
       <div className="csBillCardCredits">
         {formatCredits(pack.credit_amount)}
         <span>积分</span>
       </div>
-      <div className="csBillPrice">{formatPrice(pack.price_cents, pack.currency)}</div>
-      <ul className="csBillFacts">
-        {packFacts(pack).map((fact) => <li key={fact}>{fact}</li>)}
-      </ul>
-      <div className="csBillCardFoot">{status}</div>
+      <div className="csBillPrice">
+        <strong>{formatPrice(pack.price_cents, pack.currency)}</strong>
+      </div>
+      <div className="csBillBenefits">
+        <span>图片生成通用</span>
+        <span>视频生成通用</span>
+        <span>立即到账</span>
+      </div>
+      <div className="csBillCardFoot">
+        <span>
+          {pack.validity_days !== undefined && pack.validity_days > 0
+            ? `${pack.validity_days} 天内有效`
+            : '永久有效，不过期'}
+        </span>
+        {available !== null && <b>支付后可用 {formatCredits(available + pack.credit_amount)} 积分</b>}
+      </div>
     </article>
   )
 }
@@ -337,6 +583,8 @@ interface PurchaseCheckoutProps {
   subscription: BillingSubscription | null
   /** 当前订阅在目录里的条目（已下架时为 null，只显示名称与周期）。 */
   currentPlan: BillingPlan | null
+  /** 当前可用余额；null = 读不到。 */
+  available: number | null
   buyable: boolean
   buying: boolean
   onBuy(): void
@@ -349,7 +597,7 @@ interface PurchaseCheckoutProps {
  * 主按钮只调 `onBuy`（真实 Stripe Checkout），**不在这里模拟支付结果**。
  */
 function PurchaseCheckout({
-  mode, plan, pack, subscription, currentPlan, buyable, buying, onBuy,
+  mode, plan, pack, subscription, currentPlan, available, buyable, buying, onBuy,
 }: PurchaseCheckoutProps): ReactElement {
   const isPlan = mode === 'plans'
 
@@ -370,7 +618,11 @@ function PurchaseCheckout({
           <div className="csBillCheckoutAmount">
             <strong>{formatPrice(pack.price_cents, pack.currency)}</strong>
           </div>
-          <span className="csBillCheckoutHint">不影响当前订阅状态</span>
+          <span className="csBillCheckoutHint">
+            {available === null
+              ? '不影响当前订阅状态'
+              : `支付后可用 ${formatCredits(available + pack.credit_amount)} 积分`}
+          </span>
         </div>
         <button
           type="button"
@@ -380,6 +632,7 @@ function PurchaseCheckout({
           onClick={onBuy}
         >
           {buying ? '打开支付页…' : '立即支付'}
+          <Icon name="arrow" />
         </button>
       </div>
     )
@@ -391,7 +644,9 @@ function PurchaseCheckout({
       <div className="csBillCheckout">
         <div className="csBillCheckoutInfo">
           <span className="csBillCheckoutLabel">已选订阅方案</span>
-          <strong className="csBillCheckoutName">{plan.name} · {periodLabel(plan.billing_period)}</strong>
+          <strong className="csBillCheckoutName">
+            {plan.name} · {periodUnit(plan.billing_period)}付
+          </strong>
           <span className="csBillCheckoutMeta">
             {periodLabel(plan.billing_period)}发放 {formatCredits(plan.period_credits)} 积分
             {Number.isFinite(concurrency) && concurrency > 0 ? ` · 并发生成 ${concurrency} 个` : ''}
@@ -412,6 +667,7 @@ function PurchaseCheckout({
           onClick={onBuy}
         >
           {buying ? '打开支付页…' : '订阅并支付'}
+          <Icon name="arrow" />
         </button>
       </div>
     )
@@ -423,7 +679,7 @@ function PurchaseCheckout({
     ? subscription.plan_name
     : (isPlan ? '暂无可购买的套餐' : '暂无可购买的积分包')
   const meta = subscribed
-    ? `${periodLabel(subscription.billing_period)}发放 ${formatCredits(subscription.period_credits)} 积分${subscription.current_period_end !== undefined ? ` · 本周期至 ${dateTimeLabel(subscription.current_period_end)}` : ''}`
+    ? `${periodLabel(subscription.billing_period)}发放 ${formatCredits(subscription.period_credits)} 积分${subscription.current_period_end !== undefined ? ` · 本周期至 ${dateOnlyLabel(subscription.current_period_end)}` : ''}`
     : '可稍后点右上角刷新重试。'
   return (
     <div className="csBillCheckout">
@@ -438,15 +694,17 @@ function PurchaseCheckout({
             <strong>{formatPrice(currentPlan.price_cents, currentPlan.currency)}</strong>
             <span className="csBillPriceUnit">/{periodUnit(currentPlan.billing_period)}</span>
           </div>
-          <span className="csBillCheckoutHint">已有生效中的订阅</span>
+          <span className="csBillCheckoutHint">已生效，可选择其他套餐升级</span>
         </div>
       )}
       <button type="button" className="csBillBtn csBillCheckoutBtn" disabled>
-        {subscribed ? '已有订阅' : '暂不可购买'}
+        {subscribed ? '当前套餐' : '暂不可购买'}
       </button>
     </div>
   )
 }
+
+/* ── 页面 ────────────────────────────────────────────────────────────────── */
 
 export function BillingPage(props: BillingPageProps): ReactElement {
   const { state, signedIn, localMode, onClose } = props
@@ -457,6 +715,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
   const [period, setPeriod] = useState<string | null>(null)
   const [pickedPlan, setPickedPlan] = useState<string | null>(null)
   const [pickedPack, setPickedPack] = useState<string | null>(null)
+  const purchaseRef = useRef<HTMLElement | null>(null)
 
   // Esc 关闭：全屏页没有「点外面」这种退路，键盘必须能用。
   useEffect(() => {
@@ -509,6 +768,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
   const currentPlan = subscription === null
     ? null
     : (plans.find((plan) => plan.code === subscription.plan_code) ?? null)
+  const upgradable = purchasablePlans(plans, subscription).length > 0
 
   const pickPlan = (code: string): void => {
     const plan = periodPlans.find((item) => item.code === code)
@@ -521,25 +781,47 @@ export function BillingPage(props: BillingPageProps): ReactElement {
     setPickedPack(code)
   }
 
+  const jumpToPurchase = (): void => {
+    purchaseRef.current?.scrollIntoView({ block: 'start' })
+  }
+
+  const available = wallet === null ? null : wallet.available_balance
+  const concurrencyValue = currentPlan === null
+    ? null
+    : Number(currentPlan.entitlements['concurrent_generations'])
+  const concurrency = concurrencyValue !== null && Number.isFinite(concurrencyValue) && concurrencyValue > 0
+    ? concurrencyValue
+    : null
+  const accountBadge = disabled ? '账号受限' : error !== null ? '读取异常' : '账户正常'
+  const accountBadgeWarn = disabled || error !== null
+  const noticeWarn = state.notice !== null && state.notice.includes('较慢')
+
   return (
     <div className="csBillOverlay" role="dialog" aria-modal="true" aria-label="订阅与积分">
       <header className="csBillBar">
-        <h2 className="csBillTitle">订阅与积分</h2>
-        <span className="csBillStamp">
-          {view?.fetchedAt != null ? `更新于 ${dateTimeLabel(view.fetchedAt)}` : '尚未加载'}
-        </span>
+        <div className="csBillBrand">
+          <span className="csBillBrandMark"><Icon name="coin" /></span>
+          <div>
+            <div className="csBillTitle">订阅与积分</div>
+            <div className="csBillStamp">
+              <span className="csBillLiveDot" />
+              {view?.fetchedAt != null ? `更新于 ${dateTimeLabel(view.fetchedAt)}` : '尚未加载'}
+            </div>
+          </div>
+        </div>
         <div className="csBillBarActions">
           <button
             type="button"
-            className="csBillBtn"
+            className="csBillBtn csBillBtnGhost"
             onClick={props.onRefresh}
             disabled={state.loading}
             aria-busy={state.loading}
           >
+            <Icon name="refresh" />
             {state.loading ? '刷新中…' : '刷新'}
           </button>
-          <button type="button" className="csBillBtn csBillBtnGhost" onClick={onClose} aria-label="关闭">
-            关闭
+          <button type="button" className="csBillIconBtn" onClick={onClose} aria-label="关闭">
+            <Icon name="close" />
           </button>
         </div>
       </header>
@@ -585,7 +867,22 @@ export function BillingPage(props: BillingPageProps): ReactElement {
         )}
 
         {state.notice !== null && (
-          <div className="csBillNotice">{state.notice}</div>
+          noticeWarn ? (
+            <div className="csBillNotice csBillNoticeWarn">{state.notice}</div>
+          ) : (
+            <div className="csBillBanner" role="status">
+              <Icon name="check" />
+              <span>{state.notice}</span>
+              <span className="csBillBannerSpacer" />
+              <button
+                type="button"
+                className="csBillBtn csBillBtnInline"
+                onClick={() => { document.getElementById('csBillLedger')?.scrollIntoView({ block: 'start' }) }}
+              >
+                查看流水
+              </button>
+            </div>
+          )
         )}
 
         {pending != null && (
@@ -609,108 +906,193 @@ export function BillingPage(props: BillingPageProps): ReactElement {
           </div>
         )}
 
-        {/* 钱包：只显示「可用」与「冻结」，**没有分母**（后端不给总额度）。 */}
-        <section className="csBillWallet">
-          <div className="csBillWalletItem">
-            <span className="csBillWalletLabel">可用积分</span>
-            <strong className="csBillWalletValue">
-              {wallet === null ? '—' : formatCredits(wallet.available_balance)}
-            </strong>
-          </div>
-          <div className="csBillWalletItem">
-            <span className="csBillWalletLabel">冻结中</span>
-            <strong className="csBillWalletValue">
-              {wallet === null ? '—' : formatCredits(wallet.frozen_balance)}
-            </strong>
-          </div>
-        </section>
-
-        <section className="csBillSection">
-          <h3 className="csBillSectionTitle">当前订阅</h3>
-          {subscription === null ? (
-            <div className="csBillSubCard csBillSubCardEmpty">
+        {/* 第一屏：左积分总览 / 右当前订阅。定位是「不滚动就能看到重点」，
+            所以这两块必须并排且在所有通知之下、购买区之上。 */}
+        <section className="csBillHero">
+          <article className="csBillBalanceCard">
+            <div className="csBillBalanceHead">
               <div>
+                <div className="csBillEyebrow">
+                  可用积分
+                  <span
+                    className="csBillInfo"
+                    title="冻结中的积分不参与可用余额计算，任务结束或失败后自动结算。"
+                  >
+                    <Icon name="info" />
+                  </span>
+                </div>
+                <div className="csBillAmount">
+                  <strong>{available === null ? '—' : formatCredits(available)}</strong>
+                  <span>积分</span>
+                </div>
+              </div>
+              <span className={accountBadgeWarn ? 'csBillBadge csBillBadgeWarn' : 'csBillBadge'}>{accountBadge}</span>
+            </div>
+
+            <div className="csBillChips">
+              <span className="csBillChip csBillChipAmber">
+                <Icon name="lock" />冻结中 <b>{wallet === null ? '—' : formatCredits(wallet.frozen_balance)}</b>
+              </span>
+              {subscription !== null && (
+                <span className="csBillChip">
+                  <Icon name="coin" />周期发放 <b>{formatCredits(subscription.period_credits)}</b>
+                </span>
+              )}
+              <span className="csBillChip"><Icon name="clock" />流水实时同步</span>
+            </div>
+
+            <div className="csBillWalletSub">
+              <span className="csBillPlanChip">
+                <Icon name="crown" /><b>{subscription?.plan_name ?? '未订阅'}</b>
+              </span>
+              {subscription?.current_period_end !== undefined && (
+                <span className="csBillWalletSubText">
+                  下次发放 <b>{dateOnlyLabel(subscription.current_period_end)}</b>
+                </span>
+              )}
+              {canManageSubscription(subscription) && (
+                <button type="button" className="csBillLink" onClick={props.onPortal} disabled={state.portal}>
+                  管理订阅<Icon name="arrow" />
+                </button>
+              )}
+            </div>
+          </article>
+
+          <aside className="csBillSubPanel">
+            <div className="csBillSubTop">
+              <span className="csBillEyebrow">当前订阅</span>
+              <span className={subscription !== null && subscription.status === 'active' ? 'csBillPill csBillPillActive' : 'csBillPill'}>
+                {subscription === null ? '未订阅' : statusLabel(subscription)}
+              </span>
+            </div>
+
+            {subscription === null ? (
+              <>
                 <div className="csBillSubName">未订阅</div>
                 <p className="csBillHint">
                   订阅按周期发放积分，并提高并发上限。也可以只买一次性积分包（不影响订阅状态）。
                 </p>
-              </div>
-            </div>
-          ) : (
-            <div className="csBillSubCard">
-              <div className="csBillSubMain">
+                <div className="csBillSubActions">
+                  <button type="button" className="csBillBtn csBillBtnPrimary" onClick={jumpToPurchase}>
+                    去选购<Icon name="arrow" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
                 <div className="csBillSubName">
                   {subscription.plan_name}
-                  <span className={subscription.status === 'active' ? 'csBillPill csBillPillActive' : 'csBillPill'}>
-                    {statusLabel(subscription)}
-                  </span>
+                  {currentPlan !== null && (
+                    <span className="csBillSubPrice">
+                      {formatPrice(currentPlan.price_cents, currentPlan.currency)} / {periodUnit(subscription.billing_period)}
+                    </span>
+                  )}
                 </div>
-                <p className="csBillHint">
-                  {periodLabel(subscription.billing_period)}发放 {formatCredits(subscription.period_credits)} 积分
-                  {' · '}本周期至 {dateTimeLabel(subscription.current_period_end)}
-                  {subscription.cancel_at_period_end === true ? ' · 到期后停止续费' : ''}
-                </p>
-              </div>
-              {canManageSubscription(subscription) && (
-                <button
-                  type="button"
-                  className="csBillBtn"
-                  onClick={props.onPortal}
-                  disabled={state.portal}
-                >
-                  {state.portal ? '打开中…' : '管理订阅'}
-                </button>
-              )}
-            </div>
-          )}
+                <ul className="csBillSubList">
+                  <li>
+                    <Icon name="coin" />
+                    <span>{periodLabel(subscription.billing_period)}发放</span>
+                    <b>{formatCredits(subscription.period_credits)}</b>
+                    <span>积分</span>
+                  </li>
+                  {concurrency !== null && (
+                    <li>
+                      <Icon name="users" />
+                      <span>并发生成</span>
+                      <b>{concurrency}</b>
+                      <span>个任务</span>
+                    </li>
+                  )}
+                  {subscription.current_period_end !== undefined && (
+                    <li>
+                      <Icon name="calendar" />
+                      <span>下次发放</span>
+                      <b>{dateOnlyLabel(subscription.current_period_end)}</b>
+                    </li>
+                  )}
+                </ul>
+                <div className="csBillSubActions">
+                  {canManageSubscription(subscription) && (
+                    <button
+                      type="button"
+                      className="csBillBtn"
+                      onClick={props.onPortal}
+                      disabled={state.portal}
+                    >
+                      {state.portal ? '打开中…' : '管理订阅'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="csBillBtn csBillBtnPrimary"
+                    onClick={jumpToPurchase}
+                    disabled={!upgradable}
+                  >
+                    {upgradable ? '升级套餐' : '已是最高套餐'}
+                    {upgradable && <Icon name="arrow" />}
+                  </button>
+                </div>
+              </>
+            )}
+          </aside>
         </section>
 
-        {/* 购买区（2026-12-11 重做）：页签 + 周期筛选 + 可选卡片 + 结账条。
+        {/* 购买区：页签 + 周期筛选 + 可选卡片 + 结账条。
             选中项只决定「结账条展示什么」，真正下单仍是 onBuy → Stripe 托管页。 */}
-        <section className="csBillSection csBillPurchase">
+        <section className="csBillSection csBillPurchase" ref={purchaseRef}>
           <div className="csBillPurchaseHead">
             <div>
               <h3 className="csBillSectionTitle">{isPlanMode ? '订阅套餐' : '积分包'}</h3>
-              <p className="csBillHint">
+              <p className="csBillSectionSub">
                 {isPlanMode
-                  ? '选择套餐后前往系统浏览器完成支付，积分按周期发放。'
-                  : '一次性购买，立即到账，不影响当前订阅。'}
+                  ? '选择周期与套餐，积分按周期发放，可随时关闭续费'
+                  : '一次性购买，立即到账，不影响当前订阅'}
               </p>
             </div>
-            <div className="csBillTabs">
-              <button
-                type="button"
-                className="csBillTab"
-                aria-pressed={isPlanMode}
-                onClick={() => { setMode('plans') }}
-              >
-                订阅套餐
-              </button>
-              <button
-                type="button"
-                className="csBillTab"
-                aria-pressed={!isPlanMode}
-                onClick={() => { setMode('packs') }}
-              >
-                积分包
-              </button>
+            <div className="csBillTools">
+              <span className="csBillMiniNote"><Icon name="shield" />Stripe 安全支付</span>
+              <div className="csBillTabs" role="tablist" aria-label="购买类型">
+                <button
+                  type="button"
+                  role="tab"
+                  className="csBillTab"
+                  aria-pressed={isPlanMode}
+                  onClick={() => { setMode('plans') }}
+                >
+                  订阅套餐
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className="csBillTab"
+                  aria-pressed={!isPlanMode}
+                  onClick={() => { setMode('packs') }}
+                >
+                  积分包
+                </button>
+              </div>
             </div>
           </div>
 
           {isPlanMode && periods.length > 1 && (
-            <div className="csBillCycles" role="radiogroup" aria-label="订阅周期">
-              {periods.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  className="csBillCycle"
-                  role="radio"
-                  aria-checked={item === activePeriod}
-                  onClick={() => { setPeriod(item) }}
-                >
-                  {periodLabel(item)}
-                </button>
-              ))}
+            <div className="csBillCycleRow">
+              <div className="csBillCycles" role="radiogroup" aria-label="订阅周期">
+                {periods.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className="csBillCycle"
+                    role="radio"
+                    aria-checked={item === activePeriod}
+                    onClick={() => { setPeriod(item) }}
+                  >
+                    {cycleLabel(item)}
+                  </button>
+                ))}
+              </div>
+              {activePeriod !== null && cycleNote(activePeriod) !== '' && (
+                <span className="csBillCycleNote">{cycleNote(activePeriod)}</span>
+              )}
             </div>
           )}
 
@@ -743,6 +1125,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
                   <PackCard
                     key={pack.code}
                     pack={pack}
+                    available={available}
                     selected={pack.code === selectedPack?.code}
                     onPick={pickPack}
                   />
@@ -757,6 +1140,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
             pack={selectedPack}
             subscription={subscription}
             currentPlan={currentPlan}
+            available={available}
             buyable={selectedBuyable}
             buying={selectedBuying}
             onBuy={() => {
@@ -765,7 +1149,9 @@ export function BillingPage(props: BillingPageProps): ReactElement {
           />
         </section>
 
-        <LedgerSection />
+        <div id="csBillLedger">
+          <LedgerSection />
+        </div>
 
         <p className="csBillFoot">
           支付在系统浏览器完成（Stripe 托管页），本应用不接触银行卡信息；积分到账以服务端为准，

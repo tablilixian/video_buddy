@@ -319,6 +319,13 @@ export interface StoryboardMeta {
 /** `storyboard.json` 顶层文档。 */
 export interface StoryboardDocument {
   readonly schemaVersion: number
+  /**
+   * REQ-042 阶段 3（CV-516）：活副本的**单调写序号**（每次写盘 +1，与
+   * `versions.baseline` 无关 —— 分次写不产生版本，光靠版本号比不出冲突）。
+   * agent 写回时带 `baseRevision`，磁盘值不一致即拒绝合并、要求重读。
+   * 存量文件无此键 ⇒ 读宽容作 0，写升级由存储层统一打点。
+   */
+  readonly revision?: number
   readonly projectId: string
   readonly title: string
   readonly meta: StoryboardMeta
@@ -363,6 +370,8 @@ export function createStoryboard(input: {
   const now = input.now ?? Date.now()
   return {
     schemaVersion: STORYBOARD_SCHEMA_VERSION,
+    // 存储层写盘时统一 +1 ⇒ 首稿落盘后 revision=1。
+    revision: 0,
     projectId: input.projectId,
     title: input.title,
     meta: input.meta,
@@ -900,6 +909,7 @@ export function normalizeStoryboard(value: unknown): StoryboardDocument | undefi
   const sections = normalizeStoryboardSections(value.sections)
   return {
     schemaVersion: num(value.schemaVersion) || STORYBOARD_SCHEMA_VERSION,
+    ...(num(value.revision) > 0 ? { revision: num(value.revision) } : {}),
     projectId: str(value.projectId),
     title: str(value.title),
     meta: normalizeMeta(value.meta),

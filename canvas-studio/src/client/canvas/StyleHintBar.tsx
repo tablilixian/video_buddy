@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import {
-  detectStyleConflicts,
   promptCharCount,
   SOFT_PROMPT_LIMIT,
   stylePrefixRatio,
   RATIO_WARN,
 } from '../../style-conflicts.js'
-import { composeImagePrompt } from '../../prompt-injection.js'
+import { detectPromptConflicts } from '../../conflict-report.js'
+import { composeTrace } from '../../compose-trace.js'
+import type { VideoPromptSpec } from '../../prompt-spec.js'
 
 /**
  * 风格提示条 —— CV-288 验收反馈批。
@@ -47,6 +48,8 @@ export interface StyleHintBarProps {
   readonly pacingPrefix?: string
   /** 用户当前提示词（草稿优先，由调用方传）。 */
   readonly prompt: string
+  /** CV-517：视频节点的 PromptSpec 快照；发送侧 spec 优先，预览必须同源。 */
+  readonly promptSpec?: VideoPromptSpec
 }
 
 export function StyleHintBar(props: StyleHintBarProps) {
@@ -54,10 +57,13 @@ export function StyleHintBar(props: StyleHintBarProps) {
   const pacingPrefix = props.pacingPrefix ?? ''
   const [open, setOpen] = useState(false)
 
-  const conflicts = detectStyleConflicts(stylePrefix, prompt)
-  // 预览走生成时同一个函数——不是「照着 composeImagePrompt 再拼一遍」。
-  // 三前缀全传（节奏→摄像机→风格 = generate.ts 视频车道的真实注入序）。
-  const finalPrompt = composeImagePrompt({ prompt, pacingPrefix, cameraPrefix, stylePrefix })
+  // CV-517：统一检测器 —— 点 chip 改参数后每次 render 重算，运镜 × 锁死机位 /
+  // 参考位 dangling / 篇幅都在同一处报；旧的 detectStyleConflicts 已被收编。
+  const conflicts = detectPromptConflicts({ prompt, stylePrefix, cameraPrefix, pacingPrefix })
+  // CV-517：预览 = compose(spec) + 三前缀注入的同一条链（compose-trace），
+  // 与 generate.ts 发送侧共用判据与纯函数，逐字节一致。
+  const trace = composeTrace({ prompt, pacingPrefix, cameraPrefix, stylePrefix, ...(props.promptSpec !== undefined ? { promptSpec: props.promptSpec } : {}) })
+  const finalPrompt = trace.text
   const chars = promptCharCount(finalPrompt)
   const ratio = stylePrefixRatio(stylePrefix, prompt)
   const overLimit = chars > SOFT_PROMPT_LIMIT
@@ -65,9 +71,8 @@ export function StyleHintBar(props: StyleHintBarProps) {
   // 节点误报成「风格被稀释」——CV-513 U1 同批修正）。
   const diluted = stylePrefix.trim() !== '' && ratio < RATIO_WARN && promptCharCount(prompt) > 0
 
-  // 三前缀全空 ⇒ 无前缀可注入，也没有冲突可言，整条不占地方。
-  // 放在全部计算之后：早返回放在计算之前会让这些 const 只在部分路径可达。
-  if (pacingPrefix.trim() === '' && cameraPrefix.trim() === '' && stylePrefix.trim() === '') return null
+  // CV-517：ComposeTrace 常驻化 —— 三前缀全空时照样能看「发送全文」，
+  // 不再整条消失（此前未选风格就没有查看入口，用户不知道实际发了什么）。
 
   return (
     <div className="csStyleHint">
@@ -75,9 +80,9 @@ export function StyleHintBar(props: StyleHintBarProps) {
         <div className="csStyleWarn" role="status">
           <span className="csStyleWarnTag">风格可能被提示词覆盖</span>
           {conflicts.map(c => (
-            <div className="csStyleWarnRow" key={c.dimension}>
+            <div className="csStyleWarnRow" key={`${c.code}-${c.dimension}`}>
               <span className="csStyleWarnDim">{c.dimension}</span>
-              <span className="csStyleWarnMsg">{c.message}</span>
+              <span className="csStyleWarnMsg">{c.message}{c.evidence !== '' ? `（证据：${c.evidence}）` : ''}</span>
             </div>
           ))}
           <span className="csStyleWarnFoot">风格只是提示词的一段前缀，冲突时模型按你写的来。</span>
@@ -93,28 +98,12 @@ export function StyleHintBar(props: StyleHintBarProps) {
 
       {open && (
         <div className="csStylePreview">
-          {pacingPrefix.trim() !== '' && (
-            <div className="csStylePreviewRow">
-              <span className="csStylePreviewKey">节奏前缀</span>
-              <span className="csStylePreviewVal">{pacingPrefix}</span>
+          {trace.entries.map(entry => (
+            <div className="csStylePreviewRow" key={entry.key}>
+              <span className="csStylePreviewKey">{entry.label} · <code>{entry.key}</code></span>
+              <span className="csStylePreviewVal">{entry.value}</span>
             </div>
-          )}
-          {stylePrefix.trim() !== '' && (
-            <div className="csStylePreviewRow">
-              <span className="csStylePreviewKey">风格前缀</span>
-              <span className="csStylePreviewVal">{stylePrefix}</span>
-            </div>
-          )}
-          {cameraPrefix.trim() !== '' && (
-            <div className="csStylePreviewRow">
-              <span className="csStylePreviewKey">摄像机前缀</span>
-              <span className="csStylePreviewVal">{cameraPrefix}</span>
-            </div>
-          )}
-          <div className="csStylePreviewRow">
-            <span className="csStylePreviewKey">你的提示词</span>
-            <span className="csStylePreviewVal">{prompt}</span>
-          </div>
+          ))}
           <div className="csStylePreviewFoot">
             {stylePrefix.trim() !== '' && <span>风格占全文 {(ratio * 100).toFixed(0)}%</span>}
             {diluted && <span className="csStylePreviewWarn">提示词较长，风格权重可能被稀释</span>}

@@ -19,6 +19,7 @@ import { CreditChip, CreditChipButton } from './CreditChip.js'
 import type { CreditQuoteParams } from '../../contracts/account.js'
 import { StylePicker } from './StylePicker.js'
 import { StyleHintBar } from './StyleHintBar.js'
+import type { VideoPromptSpec } from '../../prompt-spec.js'
 import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
 
@@ -1693,6 +1694,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
         cameraPrefix={cameraPrefix}
         {...(typeof pacingRaw === 'string' ? { pacingPrefix: pacingRaw } : {})}
         prompt={promptDraftOrSaved}
+        {...(() => {
+          const rawSpec = generationParamOf(rawRef.current, 'promptSpec')
+          return rawSpec !== null && typeof rawSpec === 'object' && !Array.isArray(rawSpec)
+            ? { promptSpec: rawSpec as VideoPromptSpec }
+            : {}
+        })()}
       />
       )}
 

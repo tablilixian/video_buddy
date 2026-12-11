@@ -57,7 +57,7 @@ import type { SegmentPointer } from './segment-artifacts.js'
 import { concatShots } from './shot-concat.js'
 import { probeLoudness, probeMediaInfo } from './ffmpeg-run.js'
 import { saveLocalAssetBytes } from './generate.js'
-import { composeVideoPrompt, parseVideoPromptSpec, upgradeGuardSpec } from './prompt-spec.js'
+import { composeVideoPrompt, parseVideoPromptSpec, promptRevOf, shotBeatNotice, shotBeatsOf, upgradeGuardSpec } from './prompt-spec.js'
 import { sessionKeyOf } from './tool-error-boundary.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
 import { intentRouteOfArgs, routeExitOf } from './spec-gate.js'
@@ -103,6 +103,8 @@ import { findNodeByRef, parseRefTokens } from './reference-token.js'
 // CV-376：`resolveShotRefs`（分镜卡引用）同源搬过去 —— 它与 `@ref` 一样是「句柄 → 节点」的
 // 解析，留在这里只会让两套匹配判据各自漂移；顺带解掉本文件的行数棘轮（4401/4401 加不动）。
 import { resolveRefEntries, type ResolvedRefEntry, resolveShotRefMap, resolveShotRefs } from './reference-resolve.js'
+import { assertReplacesActive } from './version-chain-guard.js'
+import { conflictLines, detectPromptConflicts } from './conflict-report.js'
 // 既有测试从 host-tools 取这个纯函数（tests/filename-consumability.test.mjs）—— 保持转出。
 export { refCandidatePool } from './reference-resolve.js'
 // REQ-001：全局资产库（`@ref[lib:<id>]` 的解析 / 物化 / usage 回写都在这条链上）。
@@ -1620,12 +1622,21 @@ function recordRefSources(params: GenerateParams, results: readonly RefValueResu
  * 段名乱序 → parse 返回 null，params 不动（读宽容写升级，存量不回填）。
  * 发送侧 spec 优先（generate.ts video 车道），UI 编辑 spec 字段因此能进重放。
  */
-function snapshotPromptSpec(params: GenerateParams, aspectRatio?: string): void {
+function snapshotPromptSpec(params: GenerateParams, aspectRatio?: string): string[] {
+  // REQ-042 阶段 3：节拍对账独立于六段式判定 —— 三段式 / 纯文本也记拍子，
+  // 只是没有 spec 快照。告警随工具回执带出，绝不硬拦（片内多切镜合法）。
+  const beats = shotBeatsOf(params.prompt)
+  if (beats.length > 0) params.shotBeats = beats
+  const notice = shotBeatNotice(beats, params.shotNodeIds)
   const spec = parseVideoPromptSpec(params.prompt)
-  if (spec === null) return
-  const upgraded = upgradeGuardSpec(spec, aspectRatio)
-  params.promptSpec = upgraded
-  params.prompt = composeVideoPrompt(upgraded)
+  if (spec !== null) {
+    const upgraded = upgradeGuardSpec(spec, aspectRatio)
+    params.promptSpec = upgraded
+    params.prompt = composeVideoPrompt(upgraded)
+  }
+  // CV-516：最终发送形态（spec 组装后）才算指纹 —— 与用户看到的发送全文一致。
+  params.promptRev = promptRevOf(params.prompt)
+  return notice === null ? [] : [notice]
 }
 
 /**
@@ -2418,7 +2429,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         filenames: { type: 'array' as const, description: '可选多参考图（最多 4 张，来自 upload_image 工具）；与 filename 二选一，多参考融合图生图' },
         replaces: { type: 'string' as const, description: '可选：本次生成的图取代哪个已有图片节点（填节点 id，来自此前工具结果的 nodeId 或 list_references）。旧图自动标记失效并退出参考池；重出样张 / 重做参考图时应传，避免画布上堆废图' },
         sourceUrls: { type: 'array' as const, description: '本图参考的画布产物 URL 数组（此前工具结果里的 url），用于在画布上画出流程箭头；没有参考图可省略' },
-        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（「分镜 N · 景别」标题、「分镜 N」镜号或节点 id，来自提交分镜的工具结果）。画布会把本图连到对应分镜卡并排在其右侧' },
+        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。画布会把本图连到对应分镜卡并排在其右侧' },
         storyboardRef: { type: 'string' as const, description: '可选：把本图挂进故事板（拍摄定稿覆盖层）——**只准传 `look`**（基调样张，挂到 §02 视觉规范）。**shot 语义 id 形态已停用**：落地前传 shot id 会被门禁拦截（逐镜效果图必须等用户点「确认落地」），落地后逐镜关联请改用 `shotRefs`（分镜卡）。没传时若「故事板已建、§02 尚无样张、本图也未绑镜」，Host 会自动兜底挂为样张；「换一批」重出样张必须显式传 `look`，否则不会覆盖用户已确认的那张' },
       },
       output: { schema: resultSchema, render: renderResult },
@@ -2440,7 +2451,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         }
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
-        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         // 2026-10-22 门禁补丁：绑镜有两条通道，shot id 形态的 storyboardRef 也算绑镜。
         const shotBound = (params.shotNodeIds?.length ?? 0) > 0 || isShotIdStoryboardRef(a.storyboardRef)
         // 落地前软预算（2026-10-22 拍板）：只管 confirm+storyboarding 下**不绑镜**的出图；
@@ -2477,7 +2488,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         resolution: { type: 'string' as const, enum: RESOLUTION_ENUM, description: IMAGE_RESOLUTION_PARAM_DESC },
         replaces: { type: 'string' as const, description: '可选：本次生成的图取代哪个已有图片节点（填节点 id，来自此前工具结果的 nodeId 或 list_references）。旧图自动标记失效并退出参考池' },
         sourceUrls: { type: 'array' as const, description: '本图参考的画布产物 URL 数组（此前工具结果里的 url），用于在画布上画出流程箭头；没有参考图可省略' },
-        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（「分镜 N · 景别」标题、「分镜 N」镜号或节点 id，来自提交分镜的工具结果）。生成带字幕/招牌等文字的关键帧时应传' },
+        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。生成带字幕/招牌等文字的关键帧时应传' },
       },
       output: { schema: resultSchema, render: renderResult },
       async execute(args, exec) {
@@ -2488,7 +2499,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (a.resolution !== undefined) params.resolution = a.resolution
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
-        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         // 落地前软预算（同 image_generate）：不绑镜的带字图也占样张预算。
         const budgetWorkflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
         const budgetApplies = lookBudgetApplies(budgetWorkflow.mode, budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
@@ -2506,7 +2517,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         filename: { type: 'string' as const, required: true, description: '角色设计图：已上传的素材句柄（来自 upload_image 工具）' },
         aspectRatio: { type: 'string' as const, enum: ['16:9', '9:16', '1:1'], description: '宽高比，默认 16:9。**传了 shotRefs（分镜效果图）时必传**——从分镜 meta.aspect 取，Host 会拒收缺省调用' },
         sourceUrls: { type: 'array' as const, description: '设计图对应的画布产物 URL 数组（此前工具结果里的 url），用于画布流程箭头' },
-        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（「分镜 N · 景别」标题、「分镜 N」镜号或节点 id，来自提交分镜的工具结果）' },
+        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）' },
       },
       output: { schema: resultSchema, render: renderResult },
       async execute(args, exec) {
@@ -2517,7 +2528,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         recordRefSources(params, [resolvedCharacterRef])
         if (a.aspectRatio !== undefined) params.aspectRatio = a.aspectRatio
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
-        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         // 落地前软预算（同 image_generate）：不绑镜的定妆照/立绘也占样张预算。
         const budgetWorkflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
         const budgetApplies = lookBudgetApplies(budgetWorkflow.mode, budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
@@ -2673,7 +2684,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         filename: { type: 'string' as const, description: '被检镜头图的**可用句柄**（`upload_image` 的返回，或 `@ref[显示名]`——Host 会把画布节点上的产物名自动换成句柄）。⚠️ 不要把生成工具结果里的产物名（形如 img_01287_.png）直接传进来。**与 videoRefs 二选一**：图片镜头必传。' },
         videoRefs: { type: 'array' as const, description: '视频镜头被检对象（与 filename 二选一）：画布**视频节点**的 id / 标题 / url。Host 自动抽首/中/末三帧逐帧质检并按最差档聚合，结论写回视频节点' },
         expect: { type: 'string' as const, description: '判定基准：该镜必须保持的固定要素描述。缺省拼接本项目全部一致性资产卡的 lockedPrompt' },
-        shotRefs: { type: 'array' as const, description: '该镜所属分镜卡（写法同 image_generate 的 shotRefs：卡片标题 / 「分镜 N」/ 节点 id）。**务必传**——重跑会生成新节点，不传则每次质检都算第 1 次，重跑预算会失效' },
+        shotRefs: { type: 'array' as const, description: '该镜所属分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id；运镜名与标题前缀不再认）。**务必传**——重跑会生成新节点，不传则每次质检都算第 1 次，重跑预算会失效' },
         budget: { type: 'number' as const, description: `重跑预算，默认 ${DEFAULT_QC_BUDGET}。FAIL 次数达到预算时 exhausted=true，应停止自动重跑并把该镜上报用户仲裁` },
         facesVisible: { type: 'boolean' as const, description: '可选：本镜是否呈现面部（缺省 true）。微距 / 背影 / 空镜传 false ⇒ 跳过「人物外貌（脸型/发型/发色）」核对，避免质检员拿别的镜的语汇判 FAIL。分镜卡上声明过 facesVisible:false 时自动生效，不必再传' },
       },
@@ -2717,7 +2728,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           throwError('CS-USER-ERR', { message: '缺少质检判定基准：请传 expect（该镜必须保持的固定要素描述），或先用 character_sheet 建立一致性资产卡' })
         }
         const shotCardIds = Array.isArray(a.shotRefs) && a.shotRefs.length > 0
-          ? await resolveShotRefs(registry, projectId, a.shotRefs)
+          ? await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
           : []
         // O-11：从**该镜的分镜卡正文**派生逐镜上下文 —— 镜自己的运镜/视觉，以及
         // 「本镜不看脸」的声明。多卡时取首个非空 shotFocus；只有**全部**卡都声明不看脸
@@ -2925,7 +2936,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传则不发该字段，由后端默认行为决定；传 true 请求「随画同步的原生音轨」（H3 的原生音频与画面同一次推理产出，含台词/音效/环境声，不是后期配音），传 false 要求静音。Drama 后端尚未开放该字段——被拒时会自动摘掉并明确提示，不会假装生效' },
         provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → Canvas Studio 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
         sourceUrls: { type: 'array' as const, description: '首帧图对应的画布产物 URL（此前工具结果里的 url），用于画布流程箭头' },
-        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（「分镜 N · 景别」标题、「分镜 N」镜号或节点 id，来自提交分镜的工具结果）。画布会把本段视频连到对应分镜卡并排在其右侧' },
+        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。画布会把本段视频连到对应分镜卡并排在其右侧' },
         shotTransition: { type: 'string' as const, enum: ['chain', 'cut', 'bridge'], description: '可选：本镜与上镜的衔接语义（随节点落盘，便于回溯）。chain=与上一镜同场景连续（生成前先对上一镜调 extract_last_frame 取末帧作本镜首帧）；cut=跨时空硬切（默认，不链帧）；bridge=同场景大跨度（首尾帧书挡）' },
         replaces: { type: 'string' as const, description: '可选：本次生成取代哪个已有视频节点（填其画布节点 id，用 list_shots 查）。用于「改了关键帧重出这一镜」——旧版自动失效、不再进默认合成。同镜位重复生成（含换参考组合）也会自动取代旧版，无需显式传' },
         segmentIndex: { type: 'number' as const, description: 'CV-510：一镜多段时本段是第几段（0 起，连续）。一条 shot 拆两段就分别传 0 和 1；同镜位异段不互相取代（版本链按 (镜位, 段号) 判重），缺省 = 单段镜。改完用 compose_video 的 clipIds 按段序拼接' },
@@ -2937,6 +2948,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { prompt: string; filename?: string; filenameTail?: string; aspectRatio?: string; duration?: number; model?: 'h3' | 'seedance2'; resolution?: VideoResolution; generateAudio?: boolean; provider?: 'drama' | 'fal'; sourceUrls?: string[]; shotRefs?: unknown[]; shotTransition?: 'chain' | 'cut' | 'bridge'; replaces?: string; segmentIndex?: number }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+        // CV-516：废弃节点不能当 replaces 目标 —— 花钱前拦，文案指路 list_shots。
+        await assertReplacesActive(registry, projectId, a.replaces)
         const videoRefResults: RefValueResult[] = []
         if (a.filename !== undefined) {
           const resolved = await resolveRefEntryValue(registry, projectId, a.filename, library, 'image')
@@ -2959,7 +2972,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (a.provider !== undefined) params.provider = a.provider
         if (a.shotTransition !== undefined) params.shotTransition = a.shotTransition
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
-        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.segmentIndex !== undefined) params.segmentIndex = a.segmentIndex
         // CV-119：prompt 若为 H3-Context-IR 简报，先本地预检（纯文本直接透传）。
@@ -2982,11 +2995,22 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const irNotes = assertH3IrPrompt(prepared.text, irOpts)
         params.prompt = prepared.text
         // CV-515：PromptSpec 快照 + guard 强制（六段式才落；三段式/纯文本不动）。
-        snapshotPromptSpec(params, a.aspectRatio)
+        const specNotes = snapshotPromptSpec(params, a.aspectRatio)
+        // CV-517：发送前统一冲突检测（只报不拦）——若重放节点带前缀，锁定机位 ×
+        // 运动前缀当场提示；H3 六段式天然长，篇幅类 info 不进模型回执。
+        const conflictNotes = conflictLines(detectPromptConflicts({
+          prompt: params.prompt,
+          ...(params.stylePrefix === undefined ? {} : { stylePrefix: params.stylePrefix }),
+          ...(params.cameraPrefix === undefined ? {} : { cameraPrefix: params.cameraPrefix }),
+          ...(params.pacingPrefix === undefined ? {} : { pacingPrefix: params.pacingPrefix }),
+          refCount: [params.filename, params.filenameTail].filter(value => value !== undefined).length,
+        }).filter(issue => issue.severity === 'warn'))
         const result = await runGeneration(registry, 'video_generate', params, exec.signal, exec.agent?.session.header.cwd)
         const precheckNotes = [
           ...(prepared.repairs.length > 0 ? [`预检自动修复（不影响语义）：${prepared.repairs.join('；')}`] : []),
           ...irNotes,
+          ...specNotes,
+          ...conflictNotes,
         ]
         if (precheckNotes.length > 0) {
           result.warnings = [...(result.warnings ?? []), ...precheckNotes]
@@ -3012,7 +3036,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         videoRefs: { type: 'array' as const, description: '可选：参考视频（H3 官方 reference video 通道，Drama 后端的 video1–video3）。**有序数组，顺序即提示词里 <Video N> 的引用序**。填画布视频节点的 @ref[显示名]，或 upload_video 返回的**句柄**（⚠️ 生成产物名形如 MiniMax_H3_ref2va_00020_.mp4 实测不可入参，与图片的 CV-155 同型）。官方规格：≤3 段、单段 2–15s、**合计 ≤15s**、MP4/MOV（H.264/H.265）、单段 ≤50MB，且图 + 视频 + 音频**合计 ≤12 个文件**——不合规会在生成前直接报错。与音频**不同**：参考视频可以作为唯一输入。带参考视频时按参考模式（r2v）生成，与首尾帧插值语义互斥。⚠️ 目前**只有 Drama 支持**：provider=fal 时带 videoRefs 会直接报错' },
         provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → Canvas Studio 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
         sourceUrls: { type: 'array' as const, description: '输入图对应的画布产物 URL 数组（按 filenames 同序），用于画布流程箭头' },
-        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（「分镜 N · 景别」标题、「分镜 N」镜号或节点 id，来自提交分镜的工具结果）。画布会把本段视频连到对应分镜卡并排在其右侧' },
+        shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。画布会把本段视频连到对应分镜卡并排在其右侧' },
         shotTransition: { type: 'string' as const, enum: ['chain', 'cut', 'bridge'], description: '可选：本镜与上镜的衔接语义（随节点落盘）。chain=与上一镜同场景连续（filenames 首张放上一镜末帧，用 extract_last_frame 取）；cut=跨时空硬切（默认）；bridge=同场景大跨度（首尾帧书挡）' },
         replaces: { type: 'string' as const, description: '可选：本次生成取代哪个已有视频节点（填其画布节点 id，用 list_shots 查）。用于「改了关键帧重出这一镜」——旧版自动失效、不再进默认合成。同镜位重复生成（含换参考组合）也会自动取代旧版，无需显式传' },
         segmentIndex: { type: 'number' as const, description: 'CV-510：一镜多段时本段是第几段（0 起，连续）。一条 shot 拆两段就分别传 0 和 1；同镜位异段不互相取代（版本链按 (镜位, 段号) 判重），缺省 = 单段镜。改完用 compose_video 的 clipIds 按段序拼接' },
@@ -3022,6 +3046,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { prompt: string; filenames: string[]; aspectRatio?: string; duration?: number; model?: 'h3' | 'seedance2'; resolution?: VideoResolution; generateAudio?: boolean; audioRefs?: string[]; videoRefs?: string[]; provider?: 'drama' | 'fal'; sourceUrls?: string[]; shotRefs?: unknown[]; shotTransition?: 'chain' | 'cut' | 'bridge'; replaces?: string; segmentIndex?: number }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+        // CV-516：同 video_generate —— replaces 目标必须当前有效。
+        await assertReplacesActive(registry, projectId, a.replaces)
         const filenameResults = await resolveRefEntryValues(registry, projectId, a.filenames, library, 'image')
         const filenames = filenameResults.map(entry => entry.value)
         // CV-269 工具拆分：本工具恒为多参考通道，显式带 channel（重放层不带）。
@@ -3047,7 +3073,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (a.provider !== undefined) params.provider = a.provider
         if (a.shotTransition !== undefined) params.shotTransition = a.shotTransition
         if (a.sourceUrls !== undefined) params.sourceUrls = a.sourceUrls
-        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+        if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         if (a.replaces !== undefined) params.replaces = a.replaces
         if (a.segmentIndex !== undefined) params.segmentIndex = a.segmentIndex
         // CV-119：多参考合成的 IR 预检。CV-269 拆分后模式**由工具身份固定**（不再
@@ -3068,11 +3094,21 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const irNotes = assertH3IrPrompt(prepared.text, compositeIrOpts)
         params.prompt = prepared.text
         // CV-515：PromptSpec 快照 + guard 强制（Ref2VA 六段式主车道；非六段不动）。
-        snapshotPromptSpec(params, a.aspectRatio)
+        const specNotes = snapshotPromptSpec(params, a.aspectRatio)
+        // CV-517：多参考车道额外查 `<Picture N>` dangling（refCount = 实际张数）。
+        const conflictNotes = conflictLines(detectPromptConflicts({
+          prompt: params.prompt,
+          ...(params.stylePrefix === undefined ? {} : { stylePrefix: params.stylePrefix }),
+          ...(params.cameraPrefix === undefined ? {} : { cameraPrefix: params.cameraPrefix }),
+          ...(params.pacingPrefix === undefined ? {} : { pacingPrefix: params.pacingPrefix }),
+          refCount: filenames.length,
+        }).filter(issue => issue.severity === 'warn'))
         const result = await runGeneration(registry, 'video_composite', params, exec.signal, exec.agent?.session.header.cwd)
         const precheckNotes = [
           ...(prepared.repairs.length > 0 ? [`预检自动修复（不影响语义）：${prepared.repairs.join('；')}`] : []),
           ...irNotes,
+          ...specNotes,
+          ...conflictNotes,
         ]
         if (precheckNotes.length > 0) {
           result.warnings = [...(result.warnings ?? []), ...precheckNotes]
@@ -3560,7 +3596,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + STUB_PAYLOAD_RULE,
       parameters: {
         script: { type: 'string' as const, required: true, description: '完整文案：广告词 / 对白 / 背景音乐 / 音效 / 字幕等（可分段标题）' },
-        shotRefs: { type: 'array' as const, description: '可选：文案要跟随的分镜卡（「分镜 N · 景别」标题、「分镜 N」或节点 id）——传了文案卡落在该分镜组旁；不传则自动锚到镜号最大的分镜卡（无分镜卡时才挂创意卡右侧）' },
+        shotRefs: { type: 'array' as const, description: '可选：文案要跟随的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id；运镜名与标题前缀不再认）——传了文案卡落在该分镜组旁；不传则自动锚到镜号最大的分镜卡（无分镜卡时才挂创意卡右侧）' },
       },
       output: {
         schema: {
@@ -3588,7 +3624,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const brief = existing.find((node) => node.toolName === BRIEF_NODE_TOOL)
         let sourceIds: string[] = []
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) {
-          sourceIds = await resolveShotRefs(registry, projectId, a.shotRefs)
+          sourceIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         }
         if (sourceIds.length === 0) {
           const nearest = existing
@@ -3689,7 +3725,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         replaces: { type: 'string' as const, description: '可选：要重配的已有音频节点 id —— 传入后**原地重写**该节点（保留节点位置与血缘，替换音频与文本），不堆新卡；改词重配时应传' },
         sourceUrls: { type: 'array' as const, description: '可选：关联的画布产物 URL 数组（画血缘箭头）' },
         sourceNodeIds: { type: 'array' as const, description: '可选：显式关联的画布节点 id 数组（与 sourceUrls 取并集）' },
-        shotRefs: { type: 'array' as const, description: '可选：**这句配音属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或节点 id）—— 来自分镜提交的工具结果。传了画布就把配音并进该镜（历程视图一行一镜里排在镜视频之后）；镜内旁白/台词/画外音都应传，整片通铺旁白才不传' },
+        shotRefs: { type: 'array' as const, description: '可选：**这句配音属于哪一镜**（镜号（「分镜 N」/ 裸数字 / sbRef 末段「S1-Sh1」）或节点 id；运镜名与标题前缀不再认）—— 来自分镜提交的工具结果。传了画布就把配音并进该镜（历程视图一行一镜里排在镜视频之后）；镜内旁白/台词/画外音都应传，整片通铺旁白才不传' },
       },
       output: { schema: speechResultSchema, render: renderSpeechResult },
       async execute(args, exec) {
@@ -3704,7 +3740,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 交给 generateSpeech 并入 sourceIds（绑镜语义单列一支，见 SpeechParams.shotNodeIds）。
         // 解析失败直接抛（`CS-USER-ERR`）—— 静默丢绑镜会让缺陷以「查不出原因」的形态复现。
         const shotNodeIds = Array.isArray(a.shotRefs) && a.shotRefs.length > 0
-          ? await resolveShotRefs(registry, projectId, a.shotRefs)
+          ? await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
           : []
         return generateSpeech(registry, projectId, {
           text: a.text,
@@ -4716,6 +4752,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         assets: { type: 'string' as const, description: '可选 JSON：素材采购单（只存引用）。**`status:"pending"` 会阻断落地**（先备齐再动手）；每条可写 `neededBy`（服务哪些 shot）与 `source`（generated/user/library/stock）；确实不要的标 `"waived"`。**对话上传的附件 Host 已在落卡同拍自动登记（`source:"user"`），勿重复写**；仍需你登记的：口述的文字参考（先 write_note 落便签）与 download_video / 链接下载的素材，同样 `source:"user"`（故事板「参考素材」节即渲染这批条目）' },
         constraints: { type: 'string' as const, description: '可选 JSON：硬约束（可执行的生成纪律，落地后逐次注入）' },
         awaitingLanding: { type: 'boolean' as const, description: '**收尾笔必传 true**：本次写完后，本次规划已没有更多要写的节（该空的节已显式传过空内容）。**confirm 模式**：阻断项清零后 Host 自动结束你的回合、把裁决权交给覆盖层；**auto 模式：阻断项清零后 Host 立即自动落地**（画布出现分镜卡、直接进产出阶段，此后不能再整体重写故事板）。有阻断项时本参数无效（会照常报阻断清单）。中间笔不要传，否则会把自己还没写的节砍在半路' },
+        baseRevision: { type: 'number' as const, description: 'CV-516：乐观写回基准 —— 填**上一笔 write_storyboard 回执里的 revision**。磁盘 revision 与它不一致时整笔拒绝（不合并、不落盘），防止旧版本提示词/分镜写回覆盖新稿；不传 = 沿用旧行为（存量调用零改动）' },
         mode: { type: 'string' as const, enum: ['draft', 'patch'], description: 'CV-510：**落地后要改分镜就用 `patch`**（draft 是默认的整体写）。patch 模式只接受 `patch` 入参，走白名单局部修订：不重新落地、不增删镜头、不改语义 ID。draft 模式在已落地项目上仍被拒（会指路 patch）。存量调用不传 = draft，行为逐字段不变' },
         patch: { type: 'string' as const, description: 'CV-510：仅 mode=patch 时必填，JSON 字符串：`{"shotId":"S1-Sh1","shot":{"duration":18,"segments":[{"index":0,"duration":9},{"index":1,"duration":9}]}}`。`shot` 白名单：duration/frames/visual/promptEn/audio/narrationRef/facesVisible/acceptance/segments；`assets` 可选：`[{"name":"素材名","status":"ready|pending|waived"}]`。目标 shot 必须已存在（不做模糊匹配、不新增）；改 segments 时 duration 自动取各段之和' },
       },
@@ -4790,6 +4827,21 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           })
         }
 
+        // CV-516 乐观写回：baseRevision 与磁盘 revision 不一致 ⇒ 整笔拒绝，绝不合并。
+        // 分次写不产生版本（versions.baseline 不动），只有单调 revision 能识别
+        // 「我读完后别人又改了」——把「谁后写谁赢」变成显式冲突。
+        let savedRevision = 0
+        if (typeof a.baseRevision === 'number') {
+          const base = a.baseRevision
+          const onDisk = load2.status === 'ok' ? load2.document.revision ?? 0 : 0
+          if (!Number.isInteger(base) || base !== onDisk) {
+            throwError('CS-USER-ERR', {
+              message: `故事板已被改动：你带的 baseRevision=${String(base)}，磁盘当前 revision=${String(onDisk)}。本次写入已拒绝（没有覆盖新版）。请先重新读取故事板，按最新内容重写，并把新的 revision 作为 baseRevision 带上。`,
+              detail: `storyboard write conflict: base=${String(base)} disk=${String(onDisk)}`,
+            })
+          }
+        }
+
         // CV-296 分节合并：没传的分节保留现值（不再被整体替换冲掉），传了的替换该节。
         // 全部仍经 normalizeStoryboard 一条归一化路径收口（与读盘同源，不另写第二套形状）。
         const writeInput = {
@@ -4825,12 +4877,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 版本，把用户真正想留的里程碑淹掉。
         let versionNote: string
         if (load2.status === 'missing') {
-          await saveStoryboard(registry, projectId, createStoryboard({
+          const saved = await saveStoryboard(registry, projectId, createStoryboard({
             projectId,
             title: normalized.title,
             meta: normalized.meta,
             sections: normalized.sections,
           }))
+          savedRevision = saved.revision ?? 0
           versionNote = '首稿已存为 **v1**'
         } else {
           // 骨架预建（项目创建时 ensureStoryboardSkeleton 落的空壳）：agent 的第一笔
@@ -4839,7 +4892,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           const isPristineSkeleton = load2.document.versions.history.length === 1
             && load2.document.versions.history[0]?.version === load2.document.versions.baseline
             && filledSectionCount(load2.document.sections) === 0
-          await updateStoryboard(registry, projectId, (current) => ({
+          const saved = await updateStoryboard(registry, projectId, (current) => ({
             ...current,
             title: normalized.title,
             meta: normalized.meta,
@@ -4853,6 +4906,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               },
             } : {}),
           }))
+          savedRevision = saved?.revision ?? 0
           versionNote = isPristineSkeleton
             ? '首稿已存为 **v1**（骨架壳就地填满）'
             : '活副本已更新（**不产生新版本**；要留里程碑请让用户在覆盖层点「存档为新版本」）'
@@ -4960,7 +5014,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           : []
         return {
           text: [
-            `故事板已落盘（${versionNote}）。`,
+            `故事板已落盘（${versionNote}；revision=${String(savedRevision)} —— 下一笔请带 baseRevision=${String(savedRevision)}）。`,
             `分镜 ${String(summary.scenes)} · shot ${String(summary.shots)} · Σ shot ${summary.shotDuration.toFixed(1)}s`
               + ` · 目标 ${normalized.meta.targetDuration.toFixed(1)}s · 旁白 ${summary.narrationDuration.toFixed(1)}s`
               + ` · 角色 ${String(summary.characters)} · 硬约束 ${String(summary.constraints)}`,

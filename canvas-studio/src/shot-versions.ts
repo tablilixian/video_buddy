@@ -288,7 +288,10 @@ export function planSupersede(
   const ids = new Set<string>()
   if (replaces !== undefined) {
     const target = nodes.find((node) => node.id === replaces)
-    if (target !== undefined && target.kind === kind) ids.add(target.id)
+    // CV-516：废弃节点不能当取代目标 —— agent 拿早期 list_shots 回执里的旧 id
+    // 再传 replaces 时，若仍把它记进 supersedeIds，等于让死亡节点再演一次角色。
+    // 工具层另有前置拒收（version-chain-guard），这里是纯函数侧的第二道闸。
+    if (target !== undefined && target.kind === kind && isActiveShot(target)) ids.add(target.id)
   }
   const fingerprint = kind === 'video' ? shotFingerprintOf(input) : ''
   if (fingerprint !== '') {

@@ -195,3 +195,51 @@ export function upgradeGuardSpec(spec: VideoPromptSpec, aspectRatio?: string): V
 export function hasPromptSpecSegments(spec: VideoPromptSpec): boolean {
   return SPEC_KEYS.some(key => typeof spec[key] === 'string')
 }
+
+/**
+ * REQ-042 阶段 3：从提示词提取 `[Shot N]` 节拍序号（按出现顺序去重）。
+ *
+ * `[Shot N]` 是 H3 **一条视频内部的切镜节拍**（`format-ref2va.md`），不是故事板
+ * 的 shot.id（`S1-Sh1`）；一条 clip 写多个节拍完全合法，所以本函数只做**对账**，
+ * 不做「节拍数 == 分镜卡数」的硬判据。六段式 / 三段式 / 纯文本一视同仁。
+ */
+export function shotBeatsOf(prompt: string): number[] {
+  const out: number[] = []
+  for (const match of prompt.matchAll(/\[Shot\s+(\d+)\]/gu)) {
+    const number = Number(match[1])
+    if (Number.isInteger(number) && number > 0 && !out.includes(number)) out.push(number)
+  }
+  return out
+}
+
+/**
+ * REQ-042 阶段 3：提示词的稳定短指纹（FNV-1a 32 位，8 位十六进制）。
+ *
+ * 随 generationPrompt 落盘（`promptRev`）并在编辑 prompt 时同步刷新，
+ * 让「旧版本提示词回写覆盖新版」可检测：重新计算当前 prompt 的 rev 与
+ * 节点上记的 rev 一比即知，不必靠猜 replaces 链。纯确定性，无运行时依赖。
+ */
+export function promptRevOf(prompt: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < prompt.length; index += 1) {
+    hash ^= prompt.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+/**
+ * 节拍 ↔ 绑镜声明的对账告警（**只报不拦**）。
+ *
+ * 告警条件：提示词有节拍、又有绑镜声明，但数量对不上。文案明说两者层级不同，
+ * 让 agent/用户自行判断是有意的多切镜还是写错了镜号 —— 硬拦会误杀合法多节拍片。
+ */
+export function shotBeatNotice(
+  beats: readonly number[],
+  shotNodeIds: readonly string[] | undefined,
+): string | null {
+  if (beats.length === 0) return null
+  const bound = shotNodeIds?.length ?? 0
+  if (bound === 0 || beats.length === bound) return null
+  return `提示词写了 ${String(beats.length)} 个 [Shot] 节拍（${beats.map(String).join(', ')}），但 shotRefs 指向 ${String(bound)} 张分镜卡。[Shot N] 是片内切镜节拍、不是镜号；若是有意的多切镜可忽略，否则请核对 shotRefs。`
+}

@@ -37,7 +37,7 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
         + '② 要 Drama 后端句柄做生成输入 → `upload_image`（它只上传、不建节点）；'
         + '③ 视频页链接 → `download_video`；④ 文本 → `write_note`。'
         + '\n\n登记后：节点带同源 URL 与 createdAt，时长/尺寸缺省由 ffmpeg 实测；要进素材托盘与故事板 §07 引用链就传 asReference=true。'
-        + '\n\n**要进分镜托盘必须传 shotRefs**（S3）：镜号 / 「分镜 N」/ 分镜卡标题皆可（与生成工具同源解析）。'
+        + '\n\n**要进分镜托盘必须传 shotRefs**（S3）：镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id；运镜名与标题前缀不再认（与生成工具同源严格解析）。'
         + '只登记不传 ⇒ 节点停在自由画布（未绑分镜），回执会明说——不要之后再手改 canvas.json 建组（合并保护外的旁路，会丢节点）。',
       parameters: {
         path: { type: 'string' as const, required: true, description: '本地文件**绝对路径**（如 /Users/…/build/draft-final-480p.mp4）。不接受 http(s) 链接与相对路径' },
@@ -47,7 +47,7 @@ export function defineCanvasAssetTools(deps: CanvasAssetToolsDeps): ReturnType<t
         width: { type: 'number' as const, description: '可选：媒体像素宽（用于画布节点比例）。缺省由 ffmpeg 实测' },
         height: { type: 'number' as const, description: '可选：媒体像素高' },
         asReference: { type: 'boolean' as const, description: '可选：标为参考素材（进素材托盘 / 故事板 §07 可引用）。成片与草稿默认不标' },
-        shotRefs: { type: 'array' as const, description: '可选：分镜引用数组（镜号 / 「分镜 N」/ 分镜卡标题）。**要进分镜托盘必传**——节点会绑到对应分镜卡并归入「分镜 N · 素材」组；不传则仅登记到自由画布' },
+        shotRefs: { type: 'array' as const, description: '可选：分镜引用数组（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id；运镜名与标题前缀不再认）。**要进分镜托盘必传**——节点会绑到对应分镜卡并归入「分镜 N · 素材」组；不传则仅登记到自由画布' },
       },
       output: {
         schema: {

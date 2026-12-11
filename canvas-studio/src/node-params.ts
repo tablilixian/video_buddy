@@ -29,7 +29,7 @@
 
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { LibraryAsset } from './contracts/asset-library.js'
-import { parseVideoPromptSpec } from './prompt-spec.js'
+import { parseVideoPromptSpec, promptRevOf } from './prompt-spec.js'
 
 /** 生成参数（`generationPrompt` 解析后的宽松形态）。 */
 export type GenerationParams = Record<string, unknown>
@@ -316,6 +316,9 @@ export function withPromptField(raw: string | undefined, key: string, value: str
     ? { ...parsed, ...(sceneZh !== undefined ? { sceneZh } : {}) }
     : (sceneZh !== undefined ? { sceneZh } : undefined)
   const rest: Record<string, unknown> = { ...params, prompt: value }
+  // CV-516：提示词一改，指纹必须跟着改 —— 否则版本对账拿旧 rev 当真相，
+  // 旧提示词回写覆盖新版照样查不出来。
+  rest.promptRev = promptRevOf(value)
   if (nextSpec !== undefined) rest.promptSpec = nextSpec
   else delete rest.promptSpec
   return JSON.stringify(rest)

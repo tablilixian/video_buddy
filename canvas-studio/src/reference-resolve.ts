@@ -287,10 +287,14 @@ function bareTitleOf(title: string): string {
  *
  * 旧实现只有 1/2/5 三档，于是 `shotRefs: ['S1-Sh1']` 必然失败（转录实测）。
  */
-function shotMatchTier(node: StudioCanvasNode, token: string): number {
+function shotMatchTier(node: StudioCanvasNode, token: string, strict: boolean): number {
   if (node.id === token) return 1
   const title = (node.title ?? '').trim()
-  if (title !== '' && title === token) return 2
+  if (title !== '' && title === token) {
+    // REQ-042 阶段 3：严格模式只认镜号形态的标题（「分镜 1 · …」）；纯运镜名
+    // （「缓慢推进」）全等命中会把提示词里的运镜词条误当镜号，收紧后拒收。
+    if (!strict || /^分镜\s*\d+(?:\s|·|$)/u.test(title)) return 2
+  }
   const sbRef = (node.sbRef ?? '').trim()
   if (sbRef !== '') {
     if (sbRef === token) return 3
@@ -298,7 +302,10 @@ function shotMatchTier(node: StudioCanvasNode, token: string): number {
     if (tail !== undefined && tail === token) return 3
   }
   const bareToken = bareTitleOf(token)
-  if (bareToken !== '' && title.split(SHOT_TITLE_SEPARATOR).map((part) => part.trim()).includes(bareToken)) return 4
+  if (bareToken !== '' && title.split(SHOT_TITLE_SEPARATOR).map((part) => part.trim()).includes(bareToken)) {
+    // 分段全等同理：只有镜号段（分镜 N / Sx-Shy）算引用，运镜段名不算。
+    if (!strict || /^(?:分镜\s*\d+|S\d+-Sh\d+)$/u.test(bareToken)) return 4
+  }
   const byNumber = /^分镜\s*(\d+)$/u.exec(bareToken)
   if (byNumber !== null && new RegExp(`^分镜 ${byNumber[1]}(?:\\s|·|$)`, 'u').test(title)) return 5
   // CV-500 P1-1（2026-12-03 真机）：自动绑卡传的是 `pointer.shotNo` —— 一个**裸数字**
@@ -310,17 +317,19 @@ function shotMatchTier(node: StudioCanvasNode, token: string): number {
   const bareTitle = bareTitleOf(title)
   if (bareToken !== '' && bareTitle !== '' && bareToken !== bareTitle) {
     const shorter = bareToken.length <= bareTitle.length ? bareToken : bareTitle
-    if (shorter.length >= SHOT_MIN_PREFIX_LENGTH
+    // REQ-042 阶段 3：严格模式彻底禁用前缀模糊匹配（≥4 字前缀会把「江南水乡的晨雾」
+    // 猜成某张卡）——只认结构化镜号。
+    if (!strict && shorter.length >= SHOT_MIN_PREFIX_LENGTH
       && (bareToken.startsWith(bareTitle) || bareTitle.startsWith(bareToken))) return 6
   }
   return 0
 }
 
 /** 按 `shotMatchTier` 取最强一张；同档取数组首个（= 画布创建顺序）。 */
-function pickShotCard(cards: readonly StudioCanvasNode[], token: string): StudioCanvasNode | undefined {
+function pickShotCard(cards: readonly StudioCanvasNode[], token: string, strict: boolean): StudioCanvasNode | undefined {
   let best: { node: StudioCanvasNode; tier: number } | undefined
   for (const card of cards) {
-    const tier = shotMatchTier(card, token)
+    const tier = shotMatchTier(card, token, strict)
     if (tier === 0) continue
     if (best === undefined || tier < best.tier) best = { node: card, tier }
     if (tier <= 3) break // id / 标题全等 / sbRef 命中最强，直接收工
@@ -341,8 +350,9 @@ export async function resolveShotRefs(
   registry: ProjectRegistry,
   projectId: string,
   refs: readonly unknown[],
+  options?: { strict?: boolean },
 ): Promise<string[]> {
-  const map = await resolveShotRefMap(registry, projectId, refs)
+  const map = await resolveShotRefMap(registry, projectId, refs, options)
   const out: string[] = []
   // 保持「首次出现顺序」：两个不同写法指向同一张卡时只留一份。
   for (const id of map.values()) {
@@ -366,13 +376,15 @@ export async function resolveShotRefMap(
   registry: ProjectRegistry,
   projectId: string,
   refs: readonly unknown[],
+  options?: { strict?: boolean },
 ): Promise<Map<string, string>> {
+  const strict = options?.strict === true
   const cards = (await registry.readCanvas(projectId)).nodes.filter((node) => isShotCard(node))
   const out = new Map<string, string>()
   for (const ref of refs) {
     const raw = String(ref).trim()
     if (raw === '') continue
-    const hit = pickShotCard(cards, raw)
+    const hit = pickShotCard(cards, raw, strict)
     if (hit === undefined) {
       const candidates = suggestRefCandidates(cards, raw)
       const hint = cards.length === 0
@@ -380,8 +392,11 @@ export async function resolveShotRefMap(
         : candidates.length === 0
           ? ''
           : `最接近的候选：${candidates.map((title) => `「${title}」`).join('、')} —— 照抄其中一条重试。`
+      const strictHint = strict
+        ? '本工具只认镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」/ 节点 id）；运镜名与标题前缀不算引用。'
+        : ''
       throwError('CS-USER-ERR', {
-        message: `分镜卡「${raw}」未找到：先核对写法（卡片标题如「分镜 1 · 特写」、镜号「分镜 1」或裸数字「1」、sbRef 里的镜号「S1-Sh1」，或节点 id）。${hint}若项目尚未落地（用户还没在覆盖层点「确认落地」），分镜卡还不存在 —— 请停止逐镜出图，等待用户落地后再试；不要换别的参数绕道重试。`,
+        message: `分镜卡「${raw}」未找到：先核对写法（卡片标题如「分镜 1 · 特写」、镜号「分镜 1」或裸数字「1」、sbRef 里的镜号「S1-Sh1」，或节点 id）。${strictHint}${hint}若项目尚未落地（用户还没在覆盖层点「确认落地」），分镜卡还不存在 —— 请停止逐镜出图，等待用户落地后再试；不要换别的参数绕道重试。`,
         detail: `shot card ref not found: ${raw}; cards=${String(cards.length)}`,
       })
     }

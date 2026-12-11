@@ -296,7 +296,7 @@ export async function attachCanvasAsset(
 
   // S3：shotRefs 先解析（整批先解析完再落盘——第 2 个 ref 写错镜号要在花钱落盘前报错）。
   const shotCardIds = Array.isArray(input.shotRefs) && input.shotRefs.length > 0
-    ? await resolveShotRefs(registry, projectId, input.shotRefs)
+    ? await resolveShotRefs(registry, projectId, input.shotRefs, { strict: true })
     : []
 
   const existing = await registry.readCanvas(projectId)

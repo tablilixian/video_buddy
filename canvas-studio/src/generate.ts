@@ -211,6 +211,18 @@ export interface GenerateParams {
    */
   promptSpec?: VideoPromptSpec
   /**
+   * REQ-042 阶段 3：提示词里的 `[Shot N]` 节拍序号（按出现顺序去重）。随
+   * generationPrompt 落盘供版本对账与详情展示；**不进后端请求体**（请求体由
+   * `videoRequestOf` 白名单构造），存量节点无此键。
+   */
+  shotBeats?: number[]
+  /**
+   * REQ-042 阶段 3：生成时提示词的稳定短指纹（`prompt-spec.promptRevOf`）。随
+   * generationPrompt 落盘，UI 编辑 prompt 时同步刷新；用于版本链对账，
+   * 不进后端请求体。旧节点无此键。
+   */
+  promptRev?: string
+  /**
    * **内部字段（agent 工具层不暴露）**：显式指定端点通道（CV-269 工具拆分）。
    * 拆分后「选工具 = 选通道」：`video_generate` 恒 fl2va、`video_composite` 恒 ref2va，
    * 工具 execute 会带上本字段；**节点级重放不带它** —— 旧节点仍按 `capabilityOf`

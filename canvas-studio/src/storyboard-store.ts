@@ -132,11 +132,16 @@ async function writeInQueue(
   registry: StoryboardFileRegistry,
   projectId: string,
   document: StoryboardDocument,
-): Promise<void> {
-  await writeFileAtomic(registry.storyboardFile(projectId), `${JSON.stringify(document, null, 2)}\n`, {
+): Promise<StoryboardDocument> {
+  // CV-516：唯一写口统一打 revision —— 首稿 / 分次写 / 存档 / 回滚 / 落地回写
+  // 一律 +1，agent 的 baseRevision 才有唯一可靠的比对基准（与 versions.baseline
+  // 无关：分次写不产生版本，光看版本号比不出冲突）。存量无键视为 0，读宽容。
+  const stamped: StoryboardDocument = { ...document, revision: (document.revision ?? 0) + 1 }
+  await writeFileAtomic(registry.storyboardFile(projectId), `${JSON.stringify(stamped, null, 2)}\n`, {
     mode: 0o600,
     dirMode: 0o700,
   })
+  return stamped
 }
 
 /**
@@ -155,7 +160,7 @@ export function saveStoryboard(
   registry: StoryboardFileRegistry,
   projectId: string,
   document: StoryboardDocument,
-): Promise<void> {
+): Promise<StoryboardDocument> {
   return enqueue(() => writeInQueue(registry, projectId, document))
 }
 
@@ -184,8 +189,7 @@ export function updateStoryboard(
         detail: '已落地故事板的局部更新试图清空 landed（P0-1 守卫）；局部写入必须保留 {...current, ...}，整体重建请走 saveStoryboard 或显式回滚通道',
       })
     }
-    await writeInQueue(registry, projectId, next)
-    return next
+    return await writeInQueue(registry, projectId, next)
   })
 }
 

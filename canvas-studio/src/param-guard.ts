@@ -192,6 +192,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   narrations: '对象数组（逐镜旁白的 path + shotId），path 存在性与 shotId 归属由 execute 校验',
   shotSeconds: '数值（镜时长），越界由 execute 校验',
   segmentIndex: 'CV-510 数值（一镜多段的段号，0 起），段序连续性由 applyStoryboardPatch 校验（index 不连续整段丢弃）',
+  baseRevision: 'CV-516 数值（故事板乐观写回基准），execute 与磁盘 revision 比对，不一致整笔拒绝',
   withCover: '布尔（是否落首帧封面），schema 校验',
   withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',
   force: '布尔（源码未变时强制重渲），schema 校验',

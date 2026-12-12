@@ -32,7 +32,7 @@ import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。
 import { refreshCreditsAfterGeneration } from './credits-store.js'
 import { invalidateSpendCache } from './spend-store.js'
-import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, retryStudioNode, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
+import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, retryStudioNode, rewriteStudioVideoPrompt, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
 import { createBriefCaptureDefinition } from './brief-capture.js'
 import { cancelStudioRenderJob, fetchPendingStudioRenderJob, fetchStudioRenderJobViews, registerStoryboardUserRefs, reportStudioRenderProgress, type PendingStudioRenderJob } from './api.js'
 // 2026-10-23：渲染轮询的拍内决策表（纯函数，tests/render-poll-gate.test.mjs 钉住）。
@@ -57,7 +57,9 @@ import { currentSession as currentSessionOf, currentSessionId as currentSessionI
 import { routeStudioSend } from '../lobby-route.js'
 import { detachCallerSignal } from '../send-signal.js'
 import { frameSizeOf } from '../canvas-aspect.js'
-import { isReplayable } from '../node-params.js'
+import { isReplayable, withPromptField } from '../node-params.js'
+// REQ-043（CV-521）：英文过期判据与「已同步」回写（与 Host 共用同一份指纹）。
+import { isBriefDriven, isBriefStale, markBriefSynced } from '../native-brief.js'
 // CV-220：生成队列快照 → 客户端投影（与 Host 侧同一份纯函数）。
 import { generationQueueStateOf } from '../queue-view.js'
 // CV-184：落点唯一口径（占位节点与 Host 产物同源）。
@@ -2470,6 +2472,42 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     await binding.session.cancel()
   }
 
+  /**
+   * REQ-043（CV-521）：英文过期就**先重写再重放**（重试入口的唯一补齐点）。
+   *
+   * 为什么放在 `retryNode` 里而不是输入卡的发送按钮里：重试有四个入口（输入卡发送、
+   * 卡面 ↻、右键菜单、节点徽章动作表），只有把它们全部收在同一条链上，「实际生效的
+   * 永远是重写后的英文」才是不变量。漏一个入口，那个入口就会拿旧英文出片、照扣积分。
+   *
+   * 三步（顺序是硬的）：
+   * 1. Host 重写（只产文本，不扣生成积分）；
+   * 2. 写回节点 —— `withPromptField` 顺带刷新 `promptRev` 与 `promptSpec`，
+   *    `markBriefSynced` 写入 `syncedRev` 并清掉 `forwards`（它是一次性要求）；
+   * 3. **先落盘再重放**：`retryStudioNode` 从 store 快照读参数，而重放成功后
+   *    `reloadCanvasQueued` 会从磁盘重读画布 —— 不先落盘，这次重写会被磁盘旧数据冲掉。
+   *
+   * 重写失败不吞：抛给 `retryNode` 的 catch，走既有的「写回节点错误 + 收起加载态」，
+   * 节点保持「英文已过期」，本次不发请求。
+   */
+  const refreshBriefPromptIfStale = async (projectId: string, nodeId: string): Promise<void> => {
+    const node = storeInstance.getSnapshot().nodes[projectId]?.find(entry => entry.id === nodeId)
+    if (node === undefined) return
+    if (!isBriefDriven(node.toolName, node.generationPrompt)) return
+    if (!isBriefStale(node.generationPrompt)) return
+    const rewritten = await rewriteStudioVideoPrompt(projectId, node)
+    const withPrompt = withPromptField(node.generationPrompt, 'prompt', rewritten.prompt)
+    if (withPrompt === null) {
+      throwError('CS-NODE-001', { detail: `brief rewrite: generationPrompt unparsable (node ${nodeId})` })
+    }
+    const synced = markBriefSynced(withPrompt, rewritten.briefRev)
+    if (synced === null) {
+      throwError('CS-NODE-001', { detail: `brief rewrite: brief vanished during write-back (node ${nodeId})` })
+    }
+    storeInstance.actions.updateNode(projectId, nodeId, { generationPrompt: synced })
+    await persistCanvasQueued(projectId)
+    ctx.logger.info(`canvas-studio: brief prompt rewritten (node ${nodeId}, ${rewritten.provider}/${rewritten.model})`)
+  }
+
   // 节点级重试：走 Host 生成路由，结果写回原节点（retryOf）。
   // 验收反馈 2026-08-25「点重试没反应」：此前失败经 markPendingError 只作用于
   // isLoading 的占位节点，对真实节点是空操作 —— 错误被静默吞掉。现在发起时
@@ -2519,6 +2557,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     // 节点创建时刻（重生成旧 BGM 时曾把已耗时算成 8262:09 ≈ 5.7 天）。
     storeInstance.actions.updateNode(projectId, nodeId, { isLoading: true, loadingSince: Date.now(), progress: 0, error: undefined })
     try {
+      // REQ-043（CV-521）：母语/选项改过（英文过期）⇒ 先重写英文、写回并落盘，再重放。
+      // 放在 trackClientGeneration 之外：这是一次文本改写，不该被算进「生成队列在飞」。
+      await refreshBriefPromptIfStale(projectId, nodeId)
       // CV-220：这一条是客户端侧最主要的并发来源（连点多个节点重试 / 打回重出）。
       // 进出各记一次，让队列轮询在飞期间保持存活 —— 自己造成的排队也必须被如实
       // 显示、也必须不被算进「超时」。

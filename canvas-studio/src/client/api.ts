@@ -11,6 +11,8 @@ import { normalizeCanvasView } from '../canvas-view.js'
 import type { SegmentMediaItem } from '../contracts/segment-media.js'
 import { buildRenderCommitFrame } from '../render-protocol.js'
 import { generationParamsOf } from '../node-params.js'
+// REQ-043（CV-521）：重写响应里的六段结构（与发送组装同一个类型）。
+import type { VideoPromptSpec } from '../prompt-spec.js'
 import { normalizeGenerateQueueSnapshot, type GenerateQueueSnapshot } from '../queue-view.js'
 import type { ResolveRefItem, ResolveRefsResponse } from '../contracts/reference.js'
 import type { StudioStorageInfo } from '../storage-info.js'
@@ -1145,6 +1147,40 @@ export async function composeStudioVideo(
     body: JSON.stringify(bgmNodeId === undefined ? { projectId, clipIds } : { projectId, clipIds, bgmNodeId }),
     ...(signal === undefined ? {} : { signal }),
   }))
+  return response
+}
+
+/**
+ * REQ-043（CV-521）：把节点的母语意图重写成英文六段（Host 只产文本、不写盘）。
+ *
+ * 为什么单独一条路由而不是塞进 `/canvas-studio/generate`：重写要在**花生成积分之前**
+ * 完成并且结果可检查 —— 用户点「重新生成」时先拿到新英文、写回节点、再走重试，
+ * 失败就停在「英文仍是旧版」这个可解释的状态，而不是一次偷偷用旧英文出片。
+ *
+ * 返回体：
+ * - `prompt`：组装后的六段正文（写回 `params.prompt`）；
+ * - `spec`：六段结构（写回 `params.promptSpec`，UI 分段视图与发送组装共用）；
+ * - `briefRev`：被重写的那版 brief 指纹（写回 `brief.syncedRev`，**不要**现场重算）。
+ */
+export async function rewriteStudioVideoPrompt(
+  projectId: string,
+  node: Pick<StudioCanvasNode, 'id' | 'generationPrompt'>,
+  signal?: AbortSignal,
+): Promise<{ prompt: string; spec: VideoPromptSpec; promptRev: string; briefRev: string; provider: string; model: string }> {
+  const response = await readJson<{ prompt: string; spec: VideoPromptSpec; promptRev: string; briefRev: string; provider: string; model: string }>(
+    await fetch('/canvas-studio/rewrite-video-prompt', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      // 带上**内存里那份** generationPrompt：落盘是排队异步的，Host 读盘可能还是
+      // 用户改动前的快照（详见路由注释）。缺省时 Host 退回读盘。
+      body: JSON.stringify({
+        projectId,
+        nodeId: node.id,
+        ...(node.generationPrompt === undefined ? {} : { generationPrompt: node.generationPrompt }),
+      }),
+      ...(signal === undefined ? {} : { signal }),
+    }),
+  )
   return response
 }
 

@@ -24,6 +24,11 @@ import { collectNodeMediaSources } from './asset-library.js'
 import type { LibAnchorRef, LibCategory, LibMedia } from './contracts/asset-library.js'
 import { isLibCategory } from './contracts/asset-library.js'
 import { generateAsset, maxVideoSecondsNow, promoteAssetFile, saveLocalAsset, saveLocalAssetBytes, handlesOfAssetFile, unlinkValuesInPromptJson, type GenerateParams } from './generate.js'
+// REQ-043（CV-521）：重写口的两个依赖 —— `briefOfParams` 判「这个节点有没有母语意图」，
+// `rewriteVideoBrief` 是唯一的重写实现（路由与将来的工具通道共用）。
+import { briefOfParams } from './native-brief.js'
+import { referenceCountsOf, rewriteVideoBrief } from './brief-rewrite.js'
+import { parseGenerationParams } from './node-params.js'
 import { assertBillableBalance, isBillingTool } from './billing-gate.js'
 import { gcProjectAssets, gcLibraryAssets, deleteUnreferencedAssets, collectReferencedBasenames, basenameOfUrl } from './asset-gc.js'
 import { isAssetFileName } from './asset-path.js'
@@ -99,6 +104,8 @@ const ROUTE_PROJECT_DRAFT = '/canvas-studio/draft-landing'
 const ROUTE_RESOLVE_REFS = '/canvas-studio/resolve-refs'
 const ROUTE_GROUPS = '/canvas-studio/groups'
 const ROUTE_GENERATE = '/canvas-studio/generate'
+/** REQ-043（CV-521）：母语意图 → 英文六段重写（只产文本，不写盘）。 */
+const ROUTE_REWRITE_VIDEO_PROMPT = '/canvas-studio/rewrite-video-prompt'
 const ROUTE_GENERATE_QUEUE = '/canvas-studio/generate-queue'
 const ROUTE_ASSETS = '/canvas-studio/assets'
 // REQ-001：全局资产库（列表/详情/CRUD/锚点/媒体共用一条前缀，路径内分派）。
@@ -1022,6 +1029,81 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
         if (!res.destroyed) sendJson(res, 200, { items })
       } catch (cause) {
         if (!res.destroyed) sendRouteFailure(res, cause, 500, '取参考图句柄失败，请稍后重试。')
+      }
+    }}),
+
+    // REQ-043（CV-521）：母语意图 → 英文六段的重写口。
+    //
+    // 只产文本**不写盘**：节点写入仍然只有客户端一条通路（`updateNode` + 落盘），
+    // Host 主动写画布会和客户端快照互相覆盖。客户端拿到 `prompt` / `spec` 后自己
+    // 写回再调重试 —— 顺序是硬的：`retryStudioNode` 从 store 快照取节点，写在前
+    // 它才读得到新英文（与 `upgradeResolution` 同一条纪律）。
+    //
+    // 这条路由**不扣生成积分**（只是一次文本改写）；生成失败/用户取消都不该把
+    // 「改写花了钱」算到用户头上。它也不是付费入口，故不过 `assertBillableBalance`。
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_REWRITE_VIDEO_PROMPT, handler: async (req, res) => {
+      if (!mutationAllowed(req, expectedPort())) {
+        sendJson(res, 403, { error: 'canvas-studio rewrite requires a local same-origin POST' })
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: 'rewrite requires POST' })
+        return
+      }
+      const controller = new AbortController()
+      const stopWatching = (): void => {
+        req.off('aborted', onRequestAbort)
+        res.off('close', onResponseClose)
+      }
+      const onRequestAbort = (): void => controller.abort()
+      const onResponseClose = (): void => {
+        if (!res.writableEnded) controller.abort()
+      }
+      req.once('aborted', onRequestAbort)
+      res.once('close', onResponseClose)
+      try {
+        const body = await readJson(req, controller.signal) as { projectId?: unknown; nodeId?: unknown; generationPrompt?: unknown }
+        if (typeof body.projectId !== 'string' || typeof body.nodeId !== 'string') {
+          stopWatching()
+          sendJson(res, 400, { error: '缺少 projectId 或 nodeId' })
+          return
+        }
+        const projectId = body.projectId
+        const nodeId = body.nodeId
+        // 参数的唯一来源 = **客户端正在显示的那份节点**（请求体带上），不是磁盘。
+        // 为什么：用户的编辑走 `updateNode` 后由 `persistCanvas` **排队**落盘，
+        // 请求发出时磁盘可能还是旧快照 —— 读盘重写会拿旧母语重写一遍，用户改的
+        // 那句话当场丢失，而且看起来「重写成功了」。磁盘只作兜底（无 body 时）。
+        const rawPrompt = typeof body.generationPrompt === 'string'
+          ? body.generationPrompt
+          : (await registry.readCanvas(projectId)).nodes.find(entry => entry.id === nodeId)?.generationPrompt
+        if (rawPrompt === undefined) {
+          stopWatching()
+          sendJson(res, 404, { error: `画布上没有节点 ${nodeId}`, code: 'CS-NODE-002' })
+          return
+        }
+        const params = parseGenerationParams(rawPrompt)
+        const brief = briefOfParams(params)
+        if (brief === null) {
+          stopWatching()
+          sendJson(res, 400, { error: '该节点没有母语描述（brief），不需要重写', code: 'CS-USER-ERR' })
+          return
+        }
+        const projects = await registry.list()
+        const project = projects.find(entry => entry.id === projectId)
+        const promptValue = params === null ? undefined : params.prompt
+        const result = await rewriteVideoBrief(ctx, {
+          brief,
+          currentPrompt: typeof promptValue === 'string' ? promptValue : '',
+          refs: referenceCountsOf(params),
+          ...(project?.plan?.aspectRatio === undefined ? {} : { aspectRatio: project.plan.aspectRatio }),
+          signal: controller.signal,
+        })
+        stopWatching()
+        if (!res.destroyed) sendJson(res, 200, result)
+      } catch (cause) {
+        stopWatching()
+        if (!res.destroyed) sendRouteFailure(res, cause, 500, '提示词重写失败，请稍后重试。')
       }
     }}),
 

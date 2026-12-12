@@ -23,7 +23,7 @@ import { resolveResolution } from './resolution-resolve.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID, frameOf } from './resolution-tiers.js'
 import type { ProjectRegistry } from './projects.js'
 import { composeImagePrompt } from './prompt-injection.js'
-import { isBriefDrivenParams } from './native-brief.js'
+import { isBriefDrivenParams, isBriefStaleParams } from './native-brief.js'
 import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
 import type { StudioAsset, StudioCanvasNode, StudioCanvasOperationType } from './contracts/canvas.js'
@@ -2717,6 +2717,18 @@ export async function generateAsset(
     // composeVideoPrompt(spec)（六段重组，含 UI 对段体/护栏句的编辑），否则照旧发
     // prompt 原文。手搭 spec（只有 sceneZh、无段体）不参与组装（compose 会得空串）。
     // 前缀注入只作用于「组装结果的最前」，与现状形态逐字节同构。
+    // REQ-043（CV-521）兜底闸：**英文过期不许发**。
+    //
+    // 正常路径上客户端已经先把母语重写成新英文并写回（`refreshBriefPromptIfStale`），
+    // 走到这里还过期 = 有入口绕过了那条链。此时发出去的英文**不包含用户刚改的描述**，
+    // 却照扣一次生成积分 —— 这是本需求最不能接受的一种失败。宁可拒绝并说清楚，
+    // 让用户重试（重试会重新走重写）。
+    if (isBriefDrivenParams(tool, params) && isBriefStaleParams(params)) {
+      throwError('CS-USER-ERR', {
+        message: '这个节点的描述已改、英文提示词还是旧版：本次生成未发起。请重新点一次「重新生成」，系统会先按新描述重写提示词。',
+        detail: 'brief stale at generation entry: brief.syncedRev !== briefRevOf(brief); client rewrite step was bypassed',
+      })
+    }
     const sendPrompt = params.promptSpec !== undefined && hasPromptSpecSegments(params.promptSpec)
       ? composeVideoPrompt(params.promptSpec)
       : params.prompt

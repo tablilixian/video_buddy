@@ -10958,6 +10958,9 @@ button.csNodeHeadAlert:hover {
 .csBriefEnSegBody.dim { opacity: 0.55; }
 .csBriefEnRow.stale { border-top-color: var(--cs-warn); }
 .csBriefEnEmpty { padding: 2px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
+/* REQ-043（CV-521）：过期说明条 —— 解释「发送时会先重写」，不是禁用提示。
+   令牌只用 --cs-line / --dsw-alias-* 兜底（C10 守卫删掉了 --cs-chip-bg / --cs-chip-line）。 */
+.csBriefEnHint { margin: 0 2px 6px; padding: 5px 8px; border-radius: var(--cs-radius-sm, 6px); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); font-size: var(--cs-fs-xs, 11px); line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
 
 /* ---- F1：选中参考的参数行（role / 强度 = 节点既有字段）---- */.csRefBox { cursor: pointer; }
 .csRefBoxPicked { border-color: var(--cs-accent); box-shadow: 0 0 0 2px var(--cs-accent-soft); cursor: pointer; }

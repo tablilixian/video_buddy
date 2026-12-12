@@ -365,6 +365,12 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
               ))}
           </div>
         )}
+        {/* REQ-043（CV-521）：过期不再等于「不能发」。补齐点在发送/重试链上
+            （Host 重写 → 写回 → 落盘 → 重放），这里只把这件事说清楚，避免用户
+            以为「改了描述不生效」或「得先手动点个什么」。 */}
+        {stale && hasLineage && (
+          <div className="csBriefEnHint">发送或重新生成时会先按上面的描述重写英文，再发起生成。</div>
+        )}
       </div>
     </>
   )

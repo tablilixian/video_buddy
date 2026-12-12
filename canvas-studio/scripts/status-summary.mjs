@@ -43,6 +43,9 @@ function norm(raw) {
   if (/已完成·待验收/.test(s)) return '已完成·待验收';
   if (/待修复/.test(s)) return '已修复·待验收';
   if (/已修复/.test(s)) return '已修复·待验收';
+  // 「已实现·待验收」是 2026-12 起的新写法（CV-516 起），与「已修复·待验收」同一桶 ——
+  // 漏掉这条会让这批条目从速览表里整段消失（数字对不上、没人发现）。
+  if (/已实现·待验收/.test(s)) return '已修复·待验收';
   if (/已完成/.test(s)) return '已完成';
   if (/待处理|远期记录/.test(s)) return '待处理';
   if (/已分配/.test(s)) return '已分配·未登记';

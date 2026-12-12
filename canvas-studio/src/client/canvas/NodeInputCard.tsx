@@ -1181,13 +1181,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const canSend = onRetry !== undefined && node.isLoading !== true && isReplayable(node)
   const send = (): void => {
     if (!canSend) return
-    // REQ-043：母语/选项改过但英文没重写 ⇒ **不许发**。
-    // 发出去的是旧英文，用户改的那句话一个字都不会进提示词，却会按新价格扣积分 ——
-    // 「用户以为改了、其实没改」是最坏的一种失败。宁可挡住并说清楚。
-    if (briefStale) {
-      setError('描述或选项已改，英文还是旧版：本次发送不会包含这些改动。重写通道（CV-521）接入后才能发。')
-      return
-    }
+    // REQ-043（CV-521）：母语/选项改过之后**允许发送** —— 英文过期的补齐点在
+    // `retryNode` → `refreshBriefPromptIfStale`（Host 重写 → 写回 → 落盘 → 重放）。
+    // 这里刻意不再拦：拦截曾是 A1~A3 阶段的临时兜底（那时还没有重写通道），
+    // 留着会挡住唯一正确的路径，还让用户以为「改了不能发」。
     if (isVideo) {
       const omniNames = (key: string): readonly string[] => {
         const value = generationParamOf(rawRef.current, key)

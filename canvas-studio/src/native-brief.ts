@@ -267,13 +267,43 @@ export function patchBrief(
 }
 
 /**
+ * 重写成功后的回写：标记「英文已同步到 `syncedRev`」，并清掉本次修改要求。
+ *
+ * 为什么单独给一个函数而不是让调用方自己拼 `patchBrief`：这一步有两个必须同时发生的
+ * 事实（同步标记 + 清 `forwards`），漏掉后者会让同一条「修改要求」在下次重写时**再被
+ * 喂一遍**（用户只要不改描述，每次都收到那条已经生效过的要求）。`forwards` 是「这次
+ * 的要求」，不是「持续的要求」，语义上必须一次性。
+ *
+ * `syncedRev` 由**重写方**给定（它重写的是哪一版 brief），不是现场重算——重写期间用户
+ * 又改了母语时，现场 `briefRevOf` 已经变了，写进去会把旧英文标成「已同步」（最坏的一种
+ * 静默不一致）。返回 `null` = 参数不可解析，调用方放弃写入。
+ */
+export function markBriefSynced(raw: string | undefined, syncedRev: string): string | null {
+  const params = parseGenerationParams(raw)
+  if (params === null) return null
+  const brief = briefOfParams(params)
+  if (brief === null) return null
+  const next: NativeBrief = { ...brief, briefRev: briefRevOf(brief), syncedRev }
+  delete next.forwards
+  return JSON.stringify({ ...params, brief: next })
+}
+
+/**
  * 英文是否过期（`briefRev ≠ promptRev`）。
  *
  * `promptRev` 由 `withPromptField` 在提示词变更时刷新（CV-516）；本判据与它同源，
  * 不发明第二套版本链。无 brief 的节点恒返回 `false`（legacy 不参与）。
  */
 export function isBriefStale(raw: string | undefined): boolean {
-  const brief = briefOf(raw)
+  return isBriefStaleParams(parseGenerationParams(raw))
+}
+
+/**
+ * 同上，吃已解析参数（发送侧唯一调用形态 —— `generate.ts` 手上就是
+ * `GenerateParams`，为了判一次过期再串行化一遍是白花钱）。
+ */
+export function isBriefStaleParams(params: object | null | undefined): boolean {
+  const brief = briefOfParams(params)
   if (brief === null) return false
   // 没有同步记录 = 不敢假设英文是新的（宁可多标一次过期，也不放旧英文出去）。
   if (brief.syncedRev === undefined) return true

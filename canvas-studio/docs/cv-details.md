@@ -3264,11 +3264,21 @@
 - **无血缘处理**：拍板「手搓节点不弹母语编辑面」落地为**不进入该分支**（brief 不存在就继续走现状英文编辑 + 前缀 chip，零改动），不是弹出来再藏。有分镜血缘但还没 brief 的老节点给一个显式「从分镜载入」入口，不打开就偷偷写盘。
 - **验证**：`scripts/probe/brief-click.probe.mjs` 15 条 CDP 真点击断言全绿（对**产品级** BriefEditor 跑）；反向变异（删 `commitLook` 里的 `setPop(null)`）→ 3 条「浮层关闭」变红，还原后全绿。视觉基准 `docs/demos/2026-12-11-视频节点母语编辑面-改前改后.html`。
 
-#### CV-521 · 重写路由（brief → 六段 → 回写）—— 本期未接（2026-12-11）
+#### CV-521 · 重写路由：brief → 英文六段 → 回写（2026-12-12）
 
-- **状态**：待处理（P0，下一批）
-- **缺口**：改母语/选项后英文标「已过期」，但**没有**把它重新生成成六段的通道。本期用「过期即禁发」兜住（弹错并明说本次发送不含这些改动），避免「用户以为改了、其实按旧英文扣积分」。
-- **待定**：重写用哪个模型。`ctx.llm.stream` 必须显式给 provider + model，而 canvas-studio 自身没有「当前模型」设置（模型选择在 dsh 对话侧）。候选：① 走 `canvas-studio-gateway` provider + `readGatewayCatalog()` 首个文本模型；② 走对话 `sendSession`（自带用户所选模型与完整上下文，但要占一轮对话）。方案文档 §5 的接口形状（Host 只产文本、客户端写盘）对两条路都成立。
+- **状态**：已实现·待真机验收（P1）
+- **缺口（立项时）**：改母语/选项后英文标「已过期」，但**没有**把它重新生成成六段的通道；当时用「过期即禁发」兜住，避免「用户以为改了、其实按旧英文扣积分」。那一脚拦截在本次撤掉——它挡住的正是唯一正确的路径。
+- **模型选择（本批核心决策）**：`ctx.llm.stream` 要求显式 provider + model，而 canvas-studio 自己没有「当前模型」设置。查 dsh 侧结论：**默认模型是 `agentDefaultModel` 服务的 `currentSelection()`**（`packages/core/agent-default-model`）—— 桌面模型选择器每次切换都 `saveSelection` 写回 profile，所以它就是「默认模型配置」的唯一真源。videobuddy 运行时实测值：`provider: canvas-studio-gateway` / `model: deepseek-flash`（`~/.videobuddy/profiles/desktop/cordis.patch.yml`），而 `gateway-catalog.json` 的第一行是 `agnes-flash` —— 取目录首个会直接选错模型。故 `resolveRewriteRoute` 三档降级：① `currentSelection()`；② 网关目录首个 `available !== false`；③ 已注册路由首个模型。三档都过 `llm.listModels` 校验（路由存在但模型被手改掉时要落到下一档，而不是撞 `NO_ADAPTER`）。
+- **实现**：
+  - `src/brief-rewrite.ts`（新增，Host）：`briefRewriteMessages` 拼指令（母语四字段 + `forwards`（标最高优先级）+ 四组选项的中文语义/英文名 + 参考素材编号范围 + **护栏句逐字** + 现有英文）、`parseBriefRewriteReply` 解析（去围栏 → 严格六段 → 失败再 `canonicalizeSegments` 认 `## 段名` / `**段名**:` / 段名与正文同行 → 仍不合法就 `null`；护栏句用 `upgradeGuardSpec` 强制）、`resolveRewriteRoute`、`rewriteVideoBrief`、`referenceCountsOf`。
+  - `src/routes.ts`：`POST /canvas-studio/rewrite-video-prompt`（同源 POST；**只产文本不写盘**）。**请求体带客户端内存那份 `generationPrompt`** —— 用户的编辑经 `updateNode` 后由 `persistCanvas` **排队**落盘，Host 读盘可能还是改动前的快照，读盘重写会拿旧母语重写一遍且看起来「成功了」。磁盘只作无 body 时的兜底。
+  - `src/client/api.ts` + `src/client/index.ts`：`rewriteStudioVideoPrompt` + `refreshBriefPromptIfStale`，后者挂在 `retryNode` 的 try 首行 —— **四个重试入口（输入卡发送 / 卡面 ↻ / 右键菜单 / 节点徽章）共用这一条链**，漏一个入口那个入口就会拿旧英文出片。
+  - `src/native-brief.ts`：新增 `markBriefSynced`（写 `syncedRev`、清 `forwards`）与 `isBriefStaleParams`（吃已解析参数，发送侧不必为了判一次过期再串行化）。`syncedRev` 取**重写方**给的值，不现场重算：重写期间用户又改了母语时，现场指纹已变，写进去会把旧英文标成「已同步」。
+  - `src/generate.ts`：兜底闸 —— `isBriefDrivenParams && isBriefStaleParams` 时抛 `CS-USER-ERR`（「本次生成未发起」），防有入口绕过客户端链路。
+  - `src/client/canvas/NodeInputCard.tsx` / `BriefEditor.tsx` / `styles.ts`：撤掉「过期即禁发」，英文层加一行「发送或重新生成时会先按上面的描述重写英文」。
+- **一处顺序纪律**：写回后**先 `persistCanvasQueued` 再重放**。重放成功会 `reloadCanvasQueued` 从磁盘重读画布 —— 不先落盘，这次重写会被磁盘旧数据冲掉，节点又变回「已过期」。
+- **验证**：`tests/brief-rewrite.test.mjs` 12 条（指令要素 / 空选项不发明 / 节奏按 `en` 反查 / 解析三形态 / 散文必 null / `markBriefSynced` 含竞态 / `referenceCountsOf` / 路由三档 / 整链路假 ctx / 失败抛码）+ `tests/brief-rewrite-wiring.test.mjs` 5 条接线断言；全量 `test:smoke` **5033·5033 / 0 红**；反向变异 4 处（去护栏强制 → 解析测试红；去落盘 → 接线红；去兜底闸 → 接线红；节奏按中文名反查 → 反查测试红）逐一验红后还原。
+- **待真机验收**：① 改一句母语 → 点「重新生成」→ loading 期间日志出现 `brief prompt rewritten`，英文层刷新、过期标消失；② 抓请求体：**没有**三层前缀串，且六段含新描述；③ 断网/改成不可用模型 → 节点标红、**不扣生成积分**、不发旧英文；④ 连点两个过期节点 → 各自重写、不串台。
 
 #### CV-517 · 字幕烧录双语样式统一为短视频风（2026-12-11）
 

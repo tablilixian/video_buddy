@@ -1660,3 +1660,31 @@ test('DD-10 守卫：规格拼装只有一份实现 —— 两条带子都走 sp
     'specPartsOf 必须留在 project-context.ts（抽成 .ts 才能被单测直连）')
 })
 
+/**
+ * CV-516 补二：账务页样式从 styles.ts 搬进 styles-billing.ts 后，幽灵令牌守卫
+ * 没有跟过去 —— 于是 28 处 `--dsw-alias-success/warning/danger`（宿主不存在的
+ * 名字）一路进了产品：状态点变透明、「账户正常」失去绿色、「冻结中」失去琥珀。
+ * 这两条把该页的令牌引用纳入同一套纪律。
+ */
+const BILLING_STYLES_SRC = readSrc('../src/client/styles-billing.ts')
+/** 去掉 CSS 块注释：注释里会提到令牌名，不能算引用。 */
+const billingCssOnly = BILLING_STYLES_SRC.replace(/\/\*[\s\S]*?\*\//g, '')
+
+test('守卫：styles-billing.ts 引用的每个 --cs-* 都必须在 brand.ts 有定义', () => {
+  const used = [...new Set(
+    [...billingCssOnly.matchAll(/var\(\s*(--cs-[a-z0-9-]+)/g)].map((m) => m[1]),
+  )].sort()
+  const ghosts = used.filter((token) => !definedTokens.includes(token))
+  assert.deepEqual(ghosts, [],
+    '以下令牌在 styles-billing.ts 被引用，但 brand.ts 从未定义：' + ghosts.join(', '))
+})
+
+test('守卫：styles-billing.ts 不得引用宿主不存在的 --dsw-alias-success/warning/danger', () => {
+  const legacy = [...new Set(
+    [...billingCssOnly.matchAll(/--dsw-alias-(?:success|warning|danger)(?![\w-])/g)].map((m) => m[0]),
+  )]
+  assert.deepEqual(legacy, [],
+    '宿主只提供 --dsw-alias-state-{success,warn,error}-*；旧名字不存在，整条声明会被丢弃：'
+    + legacy.join(', '))
+})
+

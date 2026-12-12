@@ -2,6 +2,7 @@
 
 > **本文件是什么**：原 `STATUS.md` §8「变更记录」的最新部分，2026-10-13 **整体迁出**（逐字搬运，零改写）。
 > **只追加，不重写**：一行 = `| 日期 | 变更 | 备注 |`。
+| 2026-12-12 | **CV-516 补二：账务页审计收口（8 项）** —— ① `cancel_at_period_end` 恢复语义：hero 页脚 / 订阅面板、状态胶囊 / 当前套餐卡 / 结账条摘要统一显示「到期后停止续费 / 到期日 / 已取消续费」（新纯函数 `cancelsAtPeriodEnd`；旧页有、全页复刻丢了，用户关掉续费后仍被承诺「下次发放」）；② 支付 / Portal 收敛后流水绕 TTL 重拉（`LedgerSection` 收 `settleSignal`，页头刷新同时刷流水），「流水实时同步」不再只是文案；③「已是最高套餐」改由 `isHighestPlan`（按月折算价）证明，无更高档才这么写，否则「暂无可升级套餐」—— 此前只要没有可买项就宣布封顶；④ `styles-billing.ts` 里 28 处宿主不存在的 `--dsw-alias-success/warning/danger` 改为 `state-{success,warn,error}-primary`（此前状态点透明、账户正常无绿色、冻结中无琥珀）；⑤ 购买区页签 `aria-pressed` → `aria-selected`（与流水页签、ARIA tab 语义、交互稿一致）；⑥ 成功横幅补关闭按钮，`notice` 改 `{level,message}`，不再靠 `includes('较慢')` 猜警告样式；⑦ 锁定卡徽标不再重复底部的同一句原因；⑧ CSV 导出 anchor 先入 DOM、延迟 revoke。守卫：`visual-tokens.test.mjs` 新增 styles-billing 的 `--cs-*` 幽灵令牌与旧 `--dsw-alias-*` 禁用两条（此前只扫 `styles.ts`，这 28 处才漏进产品） | P1 · 已实现待验收；`src/client/BillingPage.tsx` / `src/client/billing-store.ts` / `src/client/billing-copy.ts` / `src/client/styles-billing.ts` / `src/billing-selection.ts` / `tests/billing-selection.test.mjs` / `tests/visual-tokens.test.mjs` |
 | 2026-12-11 | CV-521 领号待处理（重写路由 brief→六段→回写未接，过期时禁发兜底） | REQ-043 阶段 A4 |
 | 2026-12-11 | CV-520 输入卡三层改版：`BriefEditor`（母语层 + 选项行 + 英文只读层）；无 brief 节点零改动 | REQ-043 / 15 条 CDP 真点击全绿 |
 | 2026-12-11 | CV-519 前缀退场：`composeImagePrompt` 加 `retirePrefixes`，带 brief 的视频节点不再拼三层前缀 | REQ-043 / 图片与老节点逐字节不变 |

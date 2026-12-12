@@ -201,8 +201,8 @@ const BILLING_STYLES = `
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--dsw-alias-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-success) 12%, transparent);
+  background: var(--dsw-alias-state-success-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
 }
 .csBillIconBtn {
   width: 32px;
@@ -331,9 +331,9 @@ const BILLING_STYLES = `
   border-radius: 999px;
   font-size: 10.5px;
   white-space: nowrap;
-  color: var(--dsw-alias-success);
-  background: color-mix(in srgb, var(--dsw-alias-success) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-success) 18%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 18%, transparent);
 }
 .csBillBadge::before {
   content: '';
@@ -341,15 +341,15 @@ const BILLING_STYLES = `
   height: 5px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-success) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
 }
 .csBillBadgeWarn {
-  color: var(--dsw-alias-warning);
-  background: color-mix(in srgb, var(--dsw-alias-warning) 10%, transparent);
-  border-color: color-mix(in srgb, var(--dsw-alias-warning) 20%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 20%, transparent);
 }
 .csBillBadgeWarn::before {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-warning) 12%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
 }
 .csBillChips {
   display: flex;
@@ -381,13 +381,13 @@ const BILLING_STYLES = `
   font-weight: 600;
 }
 .csBillChipAmber {
-  color: var(--dsw-alias-warning);
-  background: color-mix(in srgb, var(--dsw-alias-warning) 9%, transparent);
-  border-color: color-mix(in srgb, var(--dsw-alias-warning) 18%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
 }
 .csBillChipAmber .csBillIcon,
 .csBillChipAmber b {
-  color: var(--dsw-alias-warning);
+  color: var(--dsw-alias-state-warn-primary);
 }
 .csBillWalletSub {
   display: flex;
@@ -530,7 +530,7 @@ const BILLING_STYLES = `
 .csBillMiniNote .csBillIcon {
   width: 13px;
   height: 13px;
-  color: color-mix(in srgb, var(--dsw-alias-success) 70%, var(--dsw-alias-label-tertiary));
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, var(--dsw-alias-label-tertiary));
 }
 
 /* 页签（购买类型 / 流水筛选共用一套「分段」形态）。 */
@@ -554,10 +554,10 @@ const BILLING_STYLES = `
   cursor: pointer;
   white-space: nowrap;
 }
-.csBillTab:hover:not([aria-pressed='true']) {
+.csBillTab:hover:not([aria-selected='true']) {
   color: var(--dsw-alias-label-secondary);
 }
-.csBillTab[aria-pressed='true'] {
+.csBillTab[aria-selected='true'] {
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
@@ -798,7 +798,7 @@ const BILLING_STYLES = `
   flex: none;
   font-size: 11px;
   line-height: 1.35;
-  color: color-mix(in srgb, var(--dsw-alias-success) 80%, var(--dsw-alias-label-secondary));
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 80%, var(--dsw-alias-label-secondary));
 }
 .csBillBenefits {
   display: flex;
@@ -885,7 +885,7 @@ const BILLING_STYLES = `
 }
 .csBillCheckoutHint {
   font-size: 10px;
-  color: color-mix(in srgb, var(--dsw-alias-success) 82%, var(--dsw-alias-label-secondary));
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 82%, var(--dsw-alias-label-secondary));
 }
 .csBillCheckoutBtn {
   flex: none;
@@ -901,17 +901,36 @@ const BILLING_STYLES = `
   align-items: center;
   gap: 10px;
   padding: 9px 12px 9px 14px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-success) 24%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 24%, transparent);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--dsw-alias-success) 8%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
   font-size: 12.5px;
   color: var(--dsw-alias-label-primary);
 }
 .csBillBanner > .csBillIcon {
-  color: var(--dsw-alias-success);
+  color: var(--dsw-alias-state-success-primary);
 }
 .csBillBannerSpacer {
   margin-left: auto;
+}
+.csBillBannerClose {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.csBillBannerClose:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.csBillBannerClose .csBillIcon {
+  width: 14px;
+  height: 14px;
 }
 
 /* ── 流水表 ────────────────────────────────────────────────────────────── */
@@ -993,16 +1012,16 @@ const BILLING_STYLES = `
   height: 14px;
 }
 .csLedgerTypeIcon[data-kind='commit'] {
-  background: color-mix(in srgb, var(--dsw-alias-danger) 9%, transparent);
-  color: color-mix(in srgb, var(--dsw-alias-danger) 72%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-primary));
 }
 .csLedgerTypeIcon[data-kind='grant'] {
-  background: color-mix(in srgb, var(--dsw-alias-success) 9%, transparent);
-  color: var(--dsw-alias-success);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, transparent);
+  color: var(--dsw-alias-state-success-primary);
 }
 .csLedgerTypeIcon[data-kind='hold'] {
-  background: color-mix(in srgb, var(--dsw-alias-warning) 9%, transparent);
-  color: var(--dsw-alias-warning);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 9%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
 }
 .csLedgerTypeText {
   min-width: 0;
@@ -1034,14 +1053,14 @@ const BILLING_STYLES = `
   color: var(--dsw-alias-label-primary);
 }
 .csLedgerValue[data-kind='commit'] {
-  color: color-mix(in srgb, var(--dsw-alias-danger) 78%, var(--dsw-alias-label-primary));
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 78%, var(--dsw-alias-label-primary));
 }
 .csLedgerValue[data-kind='grant'] {
-  color: var(--dsw-alias-success);
+  color: var(--dsw-alias-state-success-primary);
 }
 /* 真扣钱 vs 只是占住额度：冻结用弱三级色，别让人把 hold 当成已花的钱。 */
 .csLedgerValue[data-kind='hold'] {
-  color: var(--dsw-alias-warning);
+  color: var(--dsw-alias-state-warn-primary);
   font-weight: 500;
 }
 .csLedgerValue[data-kind='release'] {

@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { billingPeriods, isCurrentPlan, purchasablePlans, resolveSelection } from '../lib/billing-selection.js'
+import { billingPeriods, isCurrentPlan, isHighestPlan, purchasablePlans, resolveSelection } from '../lib/billing-selection.js'
 
 function plan(code, billingPeriod, purchasable = true) {
   return {
@@ -70,3 +70,22 @@ test('RV-1211 ★变异锚：当前套餐不可买、不可选、不默认（删
   assert.equal(resolveSelection(selectable, 'starter_monthly'), 'creator_monthly', '旧选中项是当前套餐必须跳走')
   assert.equal(resolveSelection(selectable, null), 'creator_monthly', '默认项也不能落在当前套餐')
 })
+
+test('最高套餐：按目录价格判断，不能拿「没有可买项」冒充封顶', () => {
+  const monthly = { ...plan('pro_monthly', 'month'), price_cents: 2900 }
+  const yearly = { ...plan('pro_yearly', 'year'), price_cents: 29900 } // 月均 2491.67
+  const starter = { ...plan('starter_monthly', 'month'), price_cents: 1000 }
+  assert.equal(isHighestPlan(monthly, [starter, monthly, yearly]), true, '月付 2900 高于年付折算价')
+  assert.equal(isHighestPlan(starter, [starter, monthly, yearly]), false, 'Starter 不是最高档')
+  assert.equal(isHighestPlan(yearly, [yearly, starter]), true, '没有更贵的套餐就是最高')
+  assert.equal(isHighestPlan(null, [starter]), false, '当前套餐不在目录里（已下架）无从比较')
+  assert.equal(isHighestPlan(starter, []), false, '空目录不声称最高')
+})
+
+test('最高套餐：已下架（purchasable=false）的更高档仍算更高', () => {
+  const current = plan('starter_monthly', 'month')
+  const offlineTop = { ...plan('studio_monthly', 'month', false), price_cents: 9900 }
+  assert.equal(isHighestPlan(current, [current, offlineTop]), false,
+    '「暂时买不到」不等于「不存在更高档」，文案不能替用户宣布封顶')
+})
+

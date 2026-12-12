@@ -40,6 +40,12 @@ export interface BillingActionError {
   conflictReason: CheckoutConflictReason | null
 }
 
+/** 结算后的短提示。`level` 与文案一起产生 —— 样式不再靠 `includes('较慢')` 猜。 */
+export interface BillingNotice {
+  level: 'success' | 'warn'
+  message: string
+}
+
 export interface BillingState {
   /** Host 快照；null = 还没问过（首帧，不能当成「没有订阅」）。 */
   view: BillingSnapshot | null
@@ -54,7 +60,7 @@ export interface BillingState {
   /** 最近一次写动作失败；用户下一次操作前一直显示。 */
   actionError: BillingActionError | null
   /** 短暂状态提示（「支付结果已确认」/「确认较慢，请手动刷新」）；null = 无。 */
-  notice: string | null
+  notice: BillingNotice | null
   /** 429 倒计时截止（epoch ms）；0 = 无倒计时。 */
   retryNotBefore: number
 }
@@ -167,7 +173,7 @@ function schedulePollTick(immediate: boolean): void {
     pollTimer = null
     if (pollContext === null) return
     if (Date.now() > pollDeadline) {
-      finishPolling('支付结果确认较慢，请稍后手动刷新')
+      finishPolling('支付结果确认较慢，请稍后手动刷新', 'warn')
       return
     }
     // 轮询必须 force：TTL 内读缓存等于自己骗自己。
@@ -177,7 +183,7 @@ function schedulePollTick(immediate: boolean): void {
   }, immediate ? 0 : PENDING_POLL_MS)
 }
 
-function finishPolling(message: string | null): void {
+function finishPolling(message: string, level: BillingNotice['level'] = 'success'): void {
   if (pollTimer !== null) {
     clearTimeout(pollTimer)
     pollTimer = null
@@ -188,7 +194,7 @@ function finishPolling(message: string | null): void {
   if (!wasPolling) return
   // 支付/管理回来的最后一件事：让余额层也刷新（到账、扣费都可能在这次变化里）。
   refreshCreditsBridge()
-  emit({ notice: message })
+  emit({ notice: { level, message } })
 }
 
 /** 面板关闭时停轮询（组件卸载调用；不停的话关掉页面还在打接口）。 */
@@ -327,6 +333,12 @@ export async function openPortal(): Promise<boolean> {
 export function clearBillingActionError(): void {
   if (state.actionError === null) return
   emit({ actionError: null })
+}
+
+/** 关掉成功/警告提示：提示是「刚刚发生了什么」，不该挂到用户关页面为止。 */
+export function dismissNotice(): void {
+  if (state.notice === null) return
+  emit({ notice: null })
 }
 
 /** 登出 / 换账号 / 关面板：清视图与定时器，**不清幂等键**（同一次购买意图仍可续）。 */

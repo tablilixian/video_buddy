@@ -87,6 +87,20 @@ export function reasonLabel(reason: string | undefined): string {
   }
 }
 
+/**
+ * 是否已安排「到期后停止续费」。
+ *
+ * 只看 `cancel_at_period_end`；`canceled` / `expired` 是订阅已经结束，周期末没有
+ * 「停止续费」这回事，页面该说「本周期至」而不是承诺或否定下一次发放。
+ *
+ * CV-516 补二：旧页在 `cancel_at_period_end === true` 时写「到期后停止续费」，
+ * 全页复刻把它丢了 —— 用户在 Portal 关掉续费后，页面仍承诺「下次发放」。
+ */
+export function cancelsAtPeriodEnd(sub: BillingSubscription | null): boolean {
+  if (sub === null || sub.cancel_at_period_end !== true) return false
+  return sub.status !== 'canceled' && sub.status !== 'expired'
+}
+
 /** 只有 stripe 且未终结的订阅能开 Customer Portal（manual 订阅没有 Stripe Customer）。 */
 export function canManageSubscription(sub: BillingSubscription | null): boolean {
   if (sub === null) return false

@@ -70,3 +70,26 @@ export function purchasablePlans(
 ): BillingPlan[] {
   return plans.filter(plan => plan.purchasable && !isCurrentPlan(plan, subscription))
 }
+
+/** 按月折算价（只用于档位比较，不展示）。年付 / 周付先折成月，跨周期才可比。 */
+function monthlyEquivalentCents(plan: BillingPlan): number {
+  if (plan.billing_period === 'year') return Math.round(plan.price_cents / 12)
+  if (plan.billing_period === 'week') return Math.round((plan.price_cents * 52) / 12)
+  return plan.price_cents
+}
+
+/**
+ * 当前套餐是否已是目录里的**最高档**。
+ *
+ * 为什么需要它：`purchasable=false` 的三种常见原因是「已有订阅」「价格未配置」
+ * 「商品下架」，都不能反推「最高」。CV-516 补二之前，页面只要没有任何可购买项就
+ * 显示「已是最高套餐」—— Starter 用户也会被告知自己已封顶。
+ *
+ * 纪律：这里只做大小判断（按月折算），不展示、不格式化任何金额；金额口径仍归
+ * `billing-copy` / 页面。当前套餐不在目录里（已下架）时无从比较，返回 false。
+ */
+export function isHighestPlan(plan: BillingPlan | null, plans: readonly BillingPlan[]): boolean {
+  if (plan === null || plans.length === 0) return false
+  const own = monthlyEquivalentCents(plan)
+  return plans.every(item => monthlyEquivalentCents(item) <= own)
+}

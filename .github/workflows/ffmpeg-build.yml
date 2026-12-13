@@ -16,7 +16,8 @@ name: ffmpeg
 #     being on the default branch, and implies `allow_unpinned` so the first run
 #     prints the source digests instead of refusing them. Bootstrap tags never
 #     publish a release. `ffmpeg-bootstrap-<key>` builds only that target, which
-#     is the cheap way to debug the scripts.
+#     is the cheap way to debug the scripts; append `-<n>` to run it again
+#     (`ffmpeg-bootstrap-linux-x64-2`), because tag names are unique.
 #
 # Bootstrap order: run with `allow_unpinned` and `only=linux-x64` first (one
 # cheap leg proves the scripts compile), paste the printed digests into
@@ -85,12 +86,20 @@ jobs:
             ];
             // `only` works for dispatch; a `ffmpeg-bootstrap-<key>` tag carries
             // the same filter so the cheap single-target iteration needs no
-            // default-branch run. An unknown suffix means "build everything".
-            const fromTag = (process.env.REF_NAME || "").replace(/^ffmpeg-bootstrap-/, "");
+            // default-branch run. A `-<n>` suffix allows re-running the same
+            // target (tag names are unique). An unknown suffix means "everything".
+            const suffix = (process.env.REF_NAME || "").replace(/^ffmpeg-bootstrap-?/, "");
+            const tagKey = targets
+              .map((t) => t.key)
+              .filter((key) => suffix === key || suffix.startsWith(`${key}-`))[0];
             const requested = process.env.ONLY || "";
-            const only = requested !== ""
-              ? requested
-              : (targets.some((t) => t.key === fromTag) ? fromTag : "");
+            if (requested === "" && suffix !== "" && tagKey === undefined) {
+              // A typo would otherwise build all four targets silently, which is
+              // the expensive mistake this input exists to prevent.
+              console.error(`tag "${process.env.REF_NAME}" names no target; use ffmpeg-bootstrap-<${targets.map((t) => t.key).join("|")}>`);
+              process.exit(1);
+            }
+            const only = requested !== "" ? requested : (tagKey ?? "");
             const picked = only === "" ? targets : targets.filter((t) => t.key === only);
             if (picked.length === 0) {
               console.error(`unknown target "${only}"; expected one of ${targets.map((t) => t.key).join(", ")}`);

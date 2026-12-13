@@ -219,6 +219,20 @@ describe('bundled ffmpeg packaging gate', () => {
       .toThrow('-version exited with 1: bad CPU type')
   })
 
+  it('rejects a build that carries --enable-nonfree, which is unredistributable', () => {
+    const fixture = makeFixture()
+    const run = vi.fn(() => ({
+      status: 0,
+      stdout: 'ffmpeg version 6.0 Copyright (c) 2000-2023 the FFmpeg developers\n'
+        + 'configuration: --enable-gpl --enable-version3 --enable-nonfree\n',
+      stderr: '',
+      elapsedMs: 42,
+    }))
+
+    expect(() => verifyBundledFfmpeg(verifyOptions(fixture, { run })))
+      .toThrow('--enable-nonfree')
+  })
+
   it('rejects a missing bundled binary and names the fetch script', () => {
     const fixture = makeFixture()
     rmSync(join(fixture.bundleDir, fixture.target.key), { recursive: true, force: true })

@@ -50,6 +50,15 @@ export const FFMPEG_DEFAULT_BASE_URL
  */
 export const FFMPEG_MIN_EXECUTION_MS = 5
 
+/**
+ * Configure flag that turns an FFmpeg build into an unredistributable one.
+ *
+ * FFmpeg's LICENSE states that `--enable-nonfree` makes the resulting binary
+ * unredistributable. The product ships its binaries to users, so this flag is a
+ * release blocker rather than a preference.
+ */
+export const FFMPEG_FORBIDDEN_BUILD_FLAG = '--enable-nonfree'
+
 /** One prebuilt binary, its upstream archive, and the pinned integrity metadata. */
 export interface FfmpegTarget {
   /** Bundle directory key; the runtime resolves `ffmpeg/<key>/<binary>`. */
@@ -481,7 +490,19 @@ export function verifyBundledFfmpeg(options: FfmpegVerificationOptions): void {
       + ` ${outcome.stderr.trim().slice(0, 400)}`,
     )
   }
-  const reported = /ffmpeg version \S+/u.exec(`${outcome.stdout}${outcome.stderr}`)
+  const banner = `${outcome.stdout}${outcome.stderr}`
+  // A `--enable-nonfree` build is unredistributable by FFmpeg's own terms
+  // (see the LICENSE shipped beside every binary), so shipping one would turn a
+  // licensing mistake into a shipped installer. Fail here instead: this is the
+  // last gate between `build/ffmpeg/` and a release.
+  if (banner.includes(FFMPEG_FORBIDDEN_BUILD_FLAG)) {
+    throw new Error(
+      `bundled ffmpeg: ${binaryPath} reports ${FFMPEG_FORBIDDEN_BUILD_FLAG}, which makes the binary`
+      + ' unredistributable; rebuild it without that flag'
+      + ' (see dsh-plugin-desktop/scripts/ffmpeg/build-unix.sh)',
+    )
+  }
+  const reported = /ffmpeg version \S+/u.exec(banner)
   if (reported === null) {
     throw new Error(`bundled ffmpeg: ${binaryPath} -version printed no ffmpeg version banner`)
   }

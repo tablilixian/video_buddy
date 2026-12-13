@@ -1,0 +1,352 @@
+#!/usr/bin/env bash
+#
+# Build the bundled GPLv3 ffmpeg for macOS or Linux.
+#
+# The product ships one ffmpeg binary per platform. It must be GPLv3-compatible
+# (`--enable-gpl --enable-version3`) and must never carry `--enable-nonfree`,
+# because that flag makes the resulting binary unredistributable
+# (see the FFmpeg LICENSE shipped beside every binary).
+#
+# Dependencies are compiled from pinned sources into a private prefix, then
+# ffmpeg links them statically. Nothing from Homebrew or the distro may end up
+# in the final binary except the C library, which `verify-artifact.mjs` checks
+# and `assert_no_foreign_dylibs` enforces here.
+#
+# Usage:
+#   ./build-unix.sh --key darwin-arm64 --out dist [--allow-unpinned]
+#
+# `--allow-unpinned` is the bootstrap escape hatch: it builds from the pinned
+# *versions* but prints the SHA-256 of every downloaded archive instead of
+# verifying it. Record those values in `sources.env` and the flag disappears
+# from the workflow.
+
+set -euo pipefail
+
+FFMPEG_VERSION="${FFMPEG_VERSION:-6.0}"
+X264_VERSION="${X264_VERSION:-stable}"
+LAME_VERSION="${LAME_VERSION:-3.100}"
+FREETYPE_VERSION="${FREETYPE_VERSION:-2.13.2}"
+FRIBIDI_VERSION="${FRIBIDI_VERSION:-1.0.13}"
+EXPAT_VERSION="${EXPAT_VERSION:-2.5.0}"
+FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.14.2}"
+LIBASS_VERSION="${LIBASS_VERSION:-0.17.1}"
+
+KEY=""
+OUT=""
+ALLOW_UNPINNED="${FFMPEG_ALLOW_UNPINNED:-0}"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --key) KEY="$2"; shift 2 ;;
+    --out) OUT="$2"; shift 2 ;;
+    --allow-unpinned) ALLOW_UNPINNED=1; shift ;;
+    *) echo "build-unix: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+
+[ -n "$KEY" ] || { echo "build-unix: --key is required" >&2; exit 2; }
+[ -n "$OUT" ] || { echo "build-unix: --out is required" >&2; exit 2; }
+
+case "$KEY" in
+  darwin-arm64) ARCH=arm64 ;;
+  darwin-x64) ARCH=x86_64 ;;
+  linux-x64) ARCH=x86_64 ;;
+  *) echo "build-unix: $KEY is not a Unix target" >&2; exit 2 ;;
+esac
+
+case "$KEY" in
+  darwin-*) OS=darwin ;;
+  linux-*) OS=linux ;;
+esac
+
+WORK="${WORK:-$PWD/.ffmpeg-build}"
+PREFIX="$WORK/prefix"
+SRC="$WORK/src"
+mkdir -p "$SRC" "$PREFIX" "$OUT"
+
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+
+# Extra configure arguments used only when cross-building the Intel slice on
+# Apple silicon; empty on native builds so autoconf's defaults apply.
+HOST_ARG=()
+
+log() { printf '\n=== %s\n' "$1"; }
+
+# Download one archive and verify it against `sources.env`.
+# Without a pinned digest the build refuses to continue unless --allow-unpinned
+# was passed, in which case the digest is printed for `sources.env`.
+SOURCES_FILE="$(dirname "$0")/sources.env"
+# shellcheck disable=SC1090
+[ -f "$SOURCES_FILE" ] && . "$SOURCES_FILE"
+
+fetch() {
+  local name="$1" url="$2" dest="$3"
+  local var="SHA256_$(echo "$name" | tr '[:lower:].-' '[:upper:]__')"
+  local expected="${!var:-}"
+  if [ ! -f "$dest" ]; then
+    log "fetch $name"
+    curl -fsSL --retry 3 --retry-delay 2 --max-time 600 "$url" -o "$dest"
+  fi
+  local actual
+  actual="$(sha256sum_file "$dest")"
+  if [ -n "$expected" ]; then
+    if [ "$expected" != "$actual" ]; then
+      echo "build-unix: $name checksum mismatch" >&2
+      echo "  expected $expected" >&2
+      echo "  received $actual" >&2
+      exit 1
+    fi
+    return
+  fi
+  if [ "$ALLOW_UNPINNED" != "1" ]; then
+    echo "build-unix: $name has no pinned digest in sources.env" >&2
+    echo "  received $actual" >&2
+    echo "  add SHA256_$(echo "$name" | tr '[:lower:].-' '[:upper:]__')=$actual to sources.env" >&2
+    exit 1
+  fi
+  printf 'UNPINNED %-12s %s\n' "$name" "$actual"
+}
+
+sha256sum_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+
+# --- dependencies -----------------------------------------------------------
+
+build_x264() {
+  local dir="$SRC/x264"
+  if [ ! -d "$dir" ]; then
+    fetch x264 "https://code.videolan.org/videolan/x264/-/archive/$X264_VERSION/x264-$X264_VERSION.tar.gz" "$SRC/x264.tar.gz"
+    mkdir -p "$dir"
+    tar -xzf "$SRC/x264.tar.gz" -C "$dir" --strip-components=1
+  fi
+  [ -f "$PREFIX/lib/libx264.a" ] && return
+  log "build x264 $X264_VERSION"
+  (
+    cd "$dir"
+    ./configure --prefix="$PREFIX" --enable-static --disable-shared \
+      --disable-cli --enable-pic "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+build_lame() {
+  local dir="$SRC/lame-$LAME_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch lame "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "$SRC/lame.tar.gz"
+    tar -xzf "$SRC/lame.tar.gz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libmp3lame.a" ] && return
+  log "build lame $LAME_VERSION"
+  (
+    cd "$dir"
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      --disable-frontend "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+build_expat() {
+  local dir="$SRC/expat-$EXPAT_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch expat "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VERSION//./_}/expat-$EXPAT_VERSION.tar.xz" "$SRC/expat.tar.xz"
+    tar -xJf "$SRC/expat.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libexpat.a" ] && return
+  log "build expat $EXPAT_VERSION"
+  (
+    cd "$dir"
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      --without-xmlwf --without-docbook "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+build_freetype() {
+  local dir="$SRC/freetype-$FREETYPE_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch freetype "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" "$SRC/freetype.tar.xz"
+    tar -xJf "$SRC/freetype.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libfreetype.a" ] && return
+  log "build freetype $FREETYPE_VERSION"
+  (
+    cd "$dir"
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      --with-brotli=no --with-bzip2=no --with-png=no --with-harfbuzz=no --with-zlib=yes \
+      "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+build_fribidi() {
+  local dir="$SRC/fribidi-$FRIBIDI_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch fribidi "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" "$SRC/fribidi.tar.xz"
+    tar -xJf "$SRC/fribidi.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libfribidi.a" ] && return
+  log "build fribidi $FRIBIDI_VERSION"
+  (
+    cd "$dir"
+    meson setup _build --prefix="$PREFIX" --buildtype=release \
+      --default-library=static -Ddocs=false -Dtests=false
+    ninja -C _build install
+  )
+}
+
+build_fontconfig() {
+  local dir="$SRC/fontconfig-$FONTCONFIG_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch fontconfig "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$FONTCONFIG_VERSION.tar.xz" "$SRC/fontconfig.tar.xz"
+    tar -xJf "$SRC/fontconfig.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libfontconfig.a" ] && return
+  log "build fontconfig $FONTCONFIG_VERSION"
+  (
+    cd "$dir"
+    PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig" \
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      --disable-docs --with-expat="$PREFIX" --with-arch="$ARCH" \
+      "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+build_libass() {
+  local dir="$SRC/libass-$LIBASS_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch libass "https://github.com/libass/libass/releases/download/$LIBASS_VERSION/libass-$LIBASS_VERSION.tar.xz" "$SRC/libass.tar.xz"
+    tar -xJf "$SRC/libass.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libass.a" ] && return
+  log "build libass $LIBASS_VERSION"
+  (
+    cd "$dir"
+    PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig" \
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      --disable-harfbuzz "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
+# --- ffmpeg -----------------------------------------------------------------
+
+build_ffmpeg() {
+  local dir="$SRC/ffmpeg-$FFMPEG_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$SRC/ffmpeg.tar.xz"
+    tar -xJf "$SRC/ffmpeg.tar.xz" -C "$SRC"
+  fi
+  log "build ffmpeg $FFMPEG_VERSION"
+  (
+    cd "$dir"
+    export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig"
+    ./configure \
+      --prefix="$PREFIX" \
+      --arch="$ARCH" \
+      --target-os="$OS" \
+      --pkg-config-flags=--static \
+      --extra-cflags="-I$PREFIX/include" \
+      --extra-ldflags="-L$PREFIX/lib" \
+      --enable-static --disable-shared \
+      --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
+      --disable-autodetect \
+      --enable-gpl --enable-version3 \
+      --enable-libx264 \
+      --enable-libmp3lame \
+      --enable-libass \
+      --enable-libfreetype \
+      --enable-fontconfig
+    make -j"$JOBS"
+  )
+}
+
+# --- packaging --------------------------------------------------------------
+
+assert_no_foreign_runtime() {
+  local bin="$1"
+  log "assert no foreign runtime dependencies"
+  if [ "$OS" = "darwin" ]; then
+    # Anything from a package manager or our private prefix would break on a
+    # user machine that never ran this build.
+    local foreign
+    foreign="$(otool -L "$bin" | tail -n +2 | awk '{print $1}' \
+      | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
+    if [ -n "$foreign" ]; then
+      echo "build-unix: $bin links non-system libraries:" >&2
+      echo "$foreign" >&2
+      exit 1
+    fi
+  else
+    local foreign
+    foreign="$(ldd "$bin" | awk '{print $1}' \
+      | grep -Ev '^(linux-vdso|libc|libm|libdl|libpthread|librt|ld-linux)' || true)"
+    if [ -n "$foreign" ]; then
+      echo "build-unix: $bin links unexpected shared libraries:" >&2
+      echo "$foreign" >&2
+      exit 1
+    fi
+  fi
+}
+
+package_artifact() {
+  local bin="$SRC/ffmpeg-$FFMPEG_VERSION/ffmpeg"
+  [ -f "$bin" ] || { echo "build-unix: ffmpeg binary missing" >&2; exit 1; }
+
+  if [ "$OS" = "darwin" ]; then
+    strip -x "$bin"
+  else
+    strip --strip-unneeded "$bin"
+  fi
+
+  assert_no_foreign_runtime "$bin"
+
+  log "package $KEY"
+  # -n keeps the gzip header free of timestamps so the archive digest is stable
+  # for identical binaries.
+  gzip -9 -n -c "$bin" > "$OUT/ffmpeg-$KEY.gz"
+  # FFmpeg's own LICENSE is the notice we must ship beside the binary; it states
+  # the GPLv3 terms and the nonfree caveat we deliberately avoid.
+  cp "$SRC/ffmpeg-$FFMPEG_VERSION/LICENSE.md" "$OUT/$KEY.LICENSE"
+}
+
+case "$OS" in
+  darwin)
+    if [ "$ARCH" = "x86_64" ] && [ "$(uname -m)" = "arm64" ]; then
+      # Cross-build the Intel slice on Apple silicon: clang targets x86_64 and
+      # every configure test still runs through Rosetta.
+      HOST_ARG=(--host=x86_64-apple-darwin)
+      export CFLAGS="-arch x86_64"
+      export LDFLAGS="-arch x86_64"
+    elif [ "$ARCH" = "arm64" ] && [ "$(uname -m)" = "x86_64" ]; then
+      HOST_ARG=(--host=arm64-apple-darwin)
+      export CFLAGS="-arch arm64"
+      export LDFLAGS="-arch arm64"
+    fi
+    ;;
+  linux)
+    ;;
+esac
+
+build_x264
+build_lame
+build_expat
+build_freetype
+build_fribidi
+build_fontconfig
+build_libass
+build_ffmpeg
+package_artifact
+
+log "done: $OUT/ffmpeg-$KEY.gz"

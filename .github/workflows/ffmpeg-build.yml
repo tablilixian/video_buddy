@@ -8,9 +8,19 @@ name: ffmpeg
 # exists, so the product builds its own GPLv3 binaries and offers the matching
 # source (see docs/legal/ffmpeg-source-offer.md).
 #
-# Run it manually to bootstrap new pins (`allow_unpinned: true` prints the
-# archive digests to paste into scripts/ffmpeg/sources.env), then again without
-# the flag, then publish a `ffmpeg-*` tag to attach the artifacts to a release.
+# Two ways to start a run:
+#
+#   * Actions -> ffmpeg -> Run workflow. Only offered while this file exists on
+#     the default branch.
+#   * Push an `ffmpeg-bootstrap-*` tag. Works from any branch, and implies
+#     `allow_unpinned` so the first run can print the source digests instead of
+#     refusing them. Bootstrap tags never publish a release.
+#
+# Bootstrap order: run with `allow_unpinned` and `only=linux-x64` first (one
+# cheap leg proves the scripts compile), paste the printed digests into
+# scripts/ffmpeg/sources.env, run all four targets without the flag, copy the
+# four `pins-*.json` files into FFMPEG_TARGETS, then push `ffmpeg-6.0-gpl3` to
+# publish the binaries the installer downloads.
 
 on:
   workflow_dispatch:
@@ -25,6 +35,10 @@ on:
         default: false
       tag:
         description: 'Release tag to publish under (defaults to ffmpeg-<version>-gpl3)'
+        type: string
+        default: ''
+      only:
+        description: 'Build a single target key (e.g. linux-x64) to save CI minutes'
         type: string
         default: ''
   push:
@@ -43,8 +57,41 @@ env:
   FFMPEG_VERSION: '6.0'
 
 jobs:
+  # The target list lives in one place and `only` filters it here rather than in
+  # a job-level `if`, so a skipped leg never reserves a runner. Iterating on the
+  # build scripts with a single target is the cheap path: four macOS legs at
+  # billed rates is a real cost for a one-line script fix.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          node -e '
+            const targets = [
+              // macos-15-intel is the x64 image; arm64 needs its own runner
+              // because the build runs the binaries it compiles during configure.
+              { key: "darwin-arm64", os: "macos-14" },
+              { key: "darwin-x64", os: "macos-15-intel" },
+              { key: "linux-x64", os: "ubuntu-22.04" },
+              { key: "win32-x64", os: "windows-latest" },
+            ];
+            const only = process.env.ONLY || "";
+            const picked = only === "" ? targets : targets.filter((t) => t.key === only);
+            if (picked.length === 0) {
+              console.error(`unknown target "${only}"; expected one of ${targets.map((t) => t.key).join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`matrix=${JSON.stringify({ include: picked })}`);
+          ' >> "$GITHUB_OUTPUT"
+
   build:
     name: build ${{ matrix.key }}
+    needs: plan
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -56,18 +103,7 @@ jobs:
       FFMPEG_ALLOW_UNPINNED: ${{ (inputs.allow_unpinned || startsWith(github.ref_name, 'ffmpeg-bootstrap')) && '1' || '0' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # macos-15-intel is the x64 image; arm64 needs its own runner because
-          # the build runs the binaries it compiles during configure.
-          - key: darwin-arm64
-            os: macos-14
-          - key: darwin-x64
-            os: macos-15-intel
-          - key: linux-x64
-            os: ubuntu-22.04
-          - key: win32-x64
-            os: windows-latest
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -110,7 +146,10 @@ jobs:
           bash dsh-plugin-desktop/scripts/ffmpeg/build-windows.sh \
             --key win32-x64 --out dist
 
+      # `shell: bash` matters on Windows: the default pwsh would treat the
+      # backslash continuation below as a literal argument.
       - name: Verify and pin
+        shell: bash
         run: |
           node dsh-plugin-desktop/scripts/ffmpeg/verify-artifact.mjs \
             --dir dist --key "${{ matrix.key }}" \
@@ -139,10 +178,15 @@ jobs:
   publish:
     name: publish release
     needs: build
+    # Publishing a partial set would ship an installer target nobody built, so a
+    # single-target run never publishes.
     if: >-
-      (startsWith(github.ref, 'refs/tags/ffmpeg-')
-      && !startsWith(github.ref_name, 'ffmpeg-bootstrap'))
-      || inputs.publish
+      inputs.only == ''
+      && (
+        (startsWith(github.ref, 'refs/tags/ffmpeg-')
+        && !startsWith(github.ref_name, 'ffmpeg-bootstrap'))
+        || inputs.publish
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write

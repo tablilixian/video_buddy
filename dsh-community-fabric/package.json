@@ -3,7 +3,7 @@
   "version": "0.1.0-dev.0",
   "private": true,
   "description": "Documentation-first home for a community DSH plugin interoperability standard",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"

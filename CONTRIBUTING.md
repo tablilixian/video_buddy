@@ -46,6 +46,18 @@ corepack yarn dev     # 有图形环境时启动应用
 - 文档改动请中英同步，并更新 `README.i18n.yaml` 的双语 hash 记录。
 - PR 描述说明改动内容、动机和验证方式；CI 通过后再合并。
 
+## 许可与贡献者声明
+
+本项目以 [GNU General Public License v3.0 或更高版本](LICENSE) 发布。提交 PR 即表示你同意以同一许可证授权你的贡献。
+
+我们采用 [Developer Certificate of Origin 1.1](https://developercertificate.org/)（DCO），不使用 CLA：
+
+- 每个提交必须带 `Signed-off-by` 行，`git commit -s` 会自动生成。
+- 该声明表示你有权提交这段代码，并同意它按本项目的许可证分发。
+- 版权仍归你所有，不需要签署任何额外文件。
+
+`Signed-off-by` 里的姓名与邮箱需要真实、可联系。
+
 ## 加入技术团队
 
 如果你希望加入我们的技术团队，欢迎通过 [t4wefan@qq.com](mailto:t4wefan@qq.com) 联系我们。

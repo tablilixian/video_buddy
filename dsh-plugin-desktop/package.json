@@ -2,7 +2,7 @@
   "name": "dsh-plugin-desktop",
   "version": "2.0.4",
   "description": "DSH Desktop: an Electron shell composed as a DeepSeek Harness Cordis plugin",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "publishConfig": {
     "registry": "https://registry.npmjs.org"
   },

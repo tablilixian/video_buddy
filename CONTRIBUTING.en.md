@@ -46,6 +46,18 @@ corepack yarn dev     # launch the application when a graphical session is avail
 - Documentation changes should stay bilingual and update the `README.i18n.yaml` hash record.
 - Describe the change, its motivation, and how it was verified in the PR; merge after CI passes.
 
+## License and contributor statement
+
+This project is released under the [GNU General Public License v3.0 or later](LICENSE). By opening a pull request you agree to license your contribution under the same terms.
+
+We use the [Developer Certificate of Origin 1.1](https://developercertificate.org/) (DCO) instead of a CLA:
+
+- Every commit must carry a `Signed-off-by` line; `git commit -s` adds it for you.
+- It certifies that you have the right to submit the code and agree to its distribution under this project's license.
+- You keep the copyright; there is nothing to sign.
+
+The name and email in `Signed-off-by` must be real and reachable.
+
 ## Join the technical team
 
 If you would like to join our technical team, contact us at [t4wefan@qq.com](mailto:t4wefan@qq.com).

@@ -3,7 +3,7 @@
   "version": "2.0.4",
   "private": true,
   "description": "DSH Desktop product workspace",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "packageManager": "yarn@4.18.0",
   "engines": {
     "node": "^22.19.0 || >=24.0.0"

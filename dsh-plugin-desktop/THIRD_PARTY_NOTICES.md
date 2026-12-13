@@ -426,7 +426,7 @@ the package names, versions, and licenses for transparency.
 | bytes | 3.1.2 | MIT |
 | cacheable-lookup | 7.0.0 | MIT |
 | cacheable-request | 13.0.19 | MIT |
-| canvas-studio | 0.1.0-dev.0 | MIT |
+| canvas-studio | 0.1.0-dev.0 | GPL-3.0-or-later |
 | caseless | 0.12.0 | Apache-2.0 |
 | chokidar | 5.0.0 | MIT |
 | clone | 2.1.2 | MIT |
@@ -447,10 +447,7 @@ the package names, versions, and licenses for transparency.
 | detect-libc | 2.1.2 | Apache-2.0 |
 | dfa | 1.2.0 | MIT |
 | diff | 9.0.0 | BSD-3-Clause |
-| dsh-community-market | 0.1.0-dev.0 | MIT |
-| dsh-free-search | 0.4.28 | MIT |
-| dsh-web-search-hybrid | 0.1.0 | MIT |
-| dsh-web-search-tinyfish | 0.1.0 | MIT |
+| dsh-community-market | 0.1.0-dev.0 | GPL-3.0-or-later |
 | dshmarket | 1.17.1 | MIT |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 |
 | ee-first | 1.1.1 | MIT |

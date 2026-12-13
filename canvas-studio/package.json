@@ -3,7 +3,7 @@
   "version": "0.1.0-dev.0",
   "private": true,
   "description": "Canvas Studio (创意工厂) — the agent-directed AI video production studio for DeepSeek Harness: from idea to final cut.",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",

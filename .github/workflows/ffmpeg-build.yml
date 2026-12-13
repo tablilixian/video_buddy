@@ -3,27 +3,27 @@ name: ffmpeg
 # Builds the bundled ffmpeg binaries and pins their checksums.
 #
 # Why this workflow exists: the shipped binary must be redistributable. The
-# previous upstream build carried `--enable-nonfree`, which FFmpeg's own LICENSE
-# declares unredistributable, and no published macOS build without that flag
-# exists, so the product builds its own GPLv3 binaries and offers the matching
-# source (see docs/legal/ffmpeg-source-offer.md).
+# legacy artifact carried `--enable-nonfree`, which FFmpeg's own LICENSE declares
+# unredistributable, and no published macOS build without that flag exists, so
+# the product builds its own GPLv3 binaries and offers the matching source (see
+# docs/legal/ffmpeg-source-offer.md).
 #
-# Two ways to start a run:
+# IMPORTANT — this file exists twice, and the copies must stay identical:
+#   * `main` (the default branch) holds the copy that makes the "Run workflow"
+#     button appear at all;
+#   * the branch you pick in that dropdown supplies the version that actually
+#     runs, so normal work happens by dispatching against `dev`.
+# That mirrors `.github/workflows/ci.yml`, which this repository has always run
+# by dispatching against `dev` from a copy that lives on `main`.
 #
-#   * Actions -> ffmpeg -> Run workflow. Only offered while this file exists on
-#     the default branch.
-#   * Push an `ffmpeg-bootstrap` tag. Works from any branch without the file
-#     being on the default branch, and implies `allow_unpinned` so the first run
-#     prints the source digests instead of refusing them. Bootstrap tags never
-#     publish a release. `ffmpeg-bootstrap-<key>` builds only that target, which
-#     is the cheap way to debug the scripts; append `-<n>` to run it again
-#     (`ffmpeg-bootstrap-linux-x64-2`), because tag names are unique.
-#
-# Bootstrap order: run with `allow_unpinned` and `only=linux-x64` first (one
-# cheap leg proves the scripts compile), paste the printed digests into
-# scripts/ffmpeg/sources.env, run all four targets without the flag, copy the
-# four `pins-*.json` files into FFMPEG_TARGETS, then push `ffmpeg-6.0-gpl3` to
-# publish the binaries the installer downloads.
+# Bootstrap order for a new ffmpeg version:
+#   1. Run with `allow_unpinned` and `only=linux-x64`. One cheap Ubuntu leg
+#      proves the scripts compile; the log prints `UNPINNED <name> <sha256>`.
+#   2. Paste those digests into scripts/ffmpeg/sources.env.
+#   3. Run all four targets without `allow_unpinned`; every archive is verified.
+#   4. Copy the four `pins-*.json` values into FFMPEG_TARGETS and point the base
+#      URL at this workflow's release.
+#   5. Run with `publish` to attach the binaries to `ffmpeg-<version>-gpl3`.
 
 on:
   workflow_dispatch:
@@ -32,16 +32,22 @@ on:
         description: 'Bootstrap: build without source digests and print them'
         type: boolean
         default: false
+      only:
+        description: 'Target to build'
+        type: choice
+        options:
+          - all
+          - darwin-arm64
+          - darwin-x64
+          - linux-x64
+          - win32-x64
+        default: all
       publish:
         description: 'Attach the artifacts to a release after the build'
         type: boolean
         default: false
       tag:
         description: 'Release tag to publish under (defaults to ffmpeg-<version>-gpl3)'
-        type: string
-        default: ''
-      only:
-        description: 'Build a single target key (e.g. linux-x64) to save CI minutes'
         type: string
         default: ''
   push:
@@ -56,14 +62,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Keeps the build verbose enough to debug a first run without flooding the log.
   FFMPEG_VERSION: '6.0'
 
 jobs:
-  # The target list lives in one place and `only` filters it here rather than in
-  # a job-level `if`, so a skipped leg never reserves a runner. Iterating on the
-  # build scripts with a single target is the cheap path: four macOS legs at
-  # billed rates is a real cost for a one-line script fix.
+  # The target list lives in one place. Filtering here rather than in a
+  # job-level `if` means a target left out of the matrix never reserves a
+  # runner: four macOS legs at billed rates is a real cost for a script fix.
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -73,7 +77,6 @@ jobs:
         shell: bash
         env:
           ONLY: ${{ inputs.only }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
           node -e '
             const targets = [
@@ -84,25 +87,10 @@ jobs:
               { key: "linux-x64", os: "ubuntu-22.04" },
               { key: "win32-x64", os: "windows-latest" },
             ];
-            // `only` works for dispatch; a `ffmpeg-bootstrap-<key>` tag carries
-            // the same filter so the cheap single-target iteration needs no
-            // default-branch run. A `-<n>` suffix allows re-running the same
-            // target (tag names are unique). An unknown suffix means "everything".
-            const suffix = (process.env.REF_NAME || "").replace(/^ffmpeg-bootstrap-?/, "");
-            const tagKey = targets
-              .map((t) => t.key)
-              .filter((key) => suffix === key || suffix.startsWith(`${key}-`))[0];
-            const requested = process.env.ONLY || "";
-            if (requested === "" && suffix !== "" && tagKey === undefined) {
-              // A typo would otherwise build all four targets silently, which is
-              // the expensive mistake this input exists to prevent.
-              console.error(`tag "${process.env.REF_NAME}" names no target; use ffmpeg-bootstrap-<${targets.map((t) => t.key).join("|")}>`);
-              process.exit(1);
-            }
-            const only = requested !== "" ? requested : (tagKey ?? "");
-            const picked = only === "" ? targets : targets.filter((t) => t.key === only);
+            const only = process.env.ONLY || "all";
+            const picked = only === "all" ? targets : targets.filter((t) => t.key === only);
             if (picked.length === 0) {
-              console.error(`unknown target "${only}"; expected one of ${targets.map((t) => t.key).join(", ")}`);
+              console.error(`unknown target "${only}"; expected all or ${targets.map((t) => t.key).join(", ")}`);
               process.exit(1);
             }
             console.log(`matrix=${JSON.stringify({ include: picked })}`);
@@ -114,12 +102,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    # `workflow_dispatch` is only offered once this file is on the default
-    # branch, so the bootstrap run can also be triggered by pushing a
-    # `ffmpeg-bootstrap-*` tag: that path needs no default-branch merge and
-    # still prints the source digests to paste into sources.env.
     env:
-      FFMPEG_ALLOW_UNPINNED: ${{ (inputs.allow_unpinned || startsWith(github.ref_name, 'ffmpeg-bootstrap')) && '1' || '0' }}
+      FFMPEG_ALLOW_UNPINNED: ${{ inputs.allow_unpinned && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -197,13 +181,13 @@ jobs:
   publish:
     name: publish release
     needs: build
-    # Publishing a partial set would ship an installer target nobody built, so a
-    # single-target run never publishes.
+    # A single-target run would publish an installer target nobody built, so it
+    # never publishes. `inputs.only` is empty on a tag push, which builds every
+    # target and is allowed to publish.
     if: >-
-      inputs.only == ''
+      (inputs.only == '' || inputs.only == 'all')
       && (
-        (startsWith(github.ref, 'refs/tags/ffmpeg-')
-        && !startsWith(github.ref_name, 'ffmpeg-bootstrap'))
+        startsWith(github.ref, 'refs/tags/ffmpeg-')
         || inputs.publish
       )
     runs-on: ubuntu-latest

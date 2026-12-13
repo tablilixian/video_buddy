@@ -277,8 +277,30 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 | 来源说明 | ✅ `docs/legal/ffmpeg-source-offer.md` |
 | **待办** | ⏳ A1–A3：跑通首次 CI、回填 `sources.env`、用 `pins-*.json` 覆盖 `FFMPEG_TARGETS` |
 
-首次 CI 运行属于**引导运行**：`sources.env` 里 SHA-256 为空时构建会拒绝执行，除非带 `allow_unpinned=true`；
-那次运行会把每个归档的摘要打到日志，回填后即可常态化校验。
+### 怎么触发
+
+`.github/workflows/ffmpeg-build.yml` 必须**同时存在于 `main`（默认分支）与 `dev`**：
+
+- `main` 上那份只负责让 Actions 页面出现 `ffmpeg` 这个 workflow 和 Run workflow 按钮；
+- 点按钮时在分支下拉框选 `dev`，**实际执行的是 `dev` 上那份文件**。
+
+这与仓库里 `ci.yml` 的既有用法一致（历史上 40 次 run 全是 `CI` + `dev` + `workflow_dispatch`）。
+两份文件必须保持一致；改输入项时要一起提交。
+
+首次运行属于**引导运行**：`sources.env` 的 SHA-256 为空时构建会拒绝执行，除非勾选 `allow_unpinned`。
+建议先用 `only=linux-x64` 跑一个廉价平台验证脚本，再把日志里的 `UNPINNED <name> <sha256>` 回填，
+然后不带该开关跑全部四个平台。
+
+### 换上新二进制之前的已知状态
+
+`FFMPEG_TARGETS` 仍指向 npmmirror 的 `b6.1.1`（带 `--enable-nonfree`），因此：
+
+- 本地 `yarn dev` / `yarn build` / `yarn check` / `yarn test` **完全不受影响**（都不经过 ffmpeg fetch）；
+- `ci.yml` 的 `desktop-macos`（`dist:mac-smoke`）与 `desktop-windows`（`dist:win`）两个打包 job
+  会在 `fetch-ffmpeg` 的 nonfree 守卫上**故意变红**——它们要打包的正是不可分发的产物；
+- `yarn dist:*` / `package:dir` / `ffmpeg:fetch` 本地同样会被拦下。
+
+换完 pin 与 base URL 后这 4 处自动恢复绿色，守卫本身不需要改。
 
 ## 8. 验收标准（DoD）
 

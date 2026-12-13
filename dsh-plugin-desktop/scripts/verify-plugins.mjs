@@ -4,8 +4,8 @@
  *
  * Verifies, in order:
  *   1. MemOS (`memos-local-memory` row) registered its `memos_*` tools on ctx.tools
- *   2. Hybrid provider (`web-search-hybrid` row) is pinned by the web seam and
- *      serves one real keyless search + one real keyless fetch
+ *   2. The active web provider (base bundle: deepseek-official / http) serves one
+ *      real search + one real fetch through `ctx.web`
  *   3. MemOS created its runtime data directory under $DSH_HOME
  *
  * Run: yarn workspace dsh-plugin-desktop verify:plugins
@@ -195,7 +195,7 @@ try {
       : `missing: ${memosMissing.join(', ')}`,
   )
 
-  // 2. Hybrid provider serves a real keyless search
+  // 2. The active web provider serves a real search
   let searchDetail = ''
   let searchOk = false
   try {
@@ -208,9 +208,9 @@ try {
   } catch (error) {
     searchDetail = error instanceof Error ? error.message : String(error)
   }
-  report('hybrid keyless search returns results', searchOk, searchDetail)
+  report('web seam search returns results', searchOk, searchDetail)
 
-  // 3. Hybrid provider serves a real keyless fetch
+  // 3. The active web provider serves a real fetch
   let fetchDetail = ''
   let fetchOk = false
   try {
@@ -220,7 +220,7 @@ try {
   } catch (error) {
     fetchDetail = error instanceof Error ? error.message : String(error)
   }
-  report('hybrid keyless fetch returns page body', fetchOk, fetchDetail)
+  report('web seam fetch returns page body', fetchOk, fetchDetail)
 
   // 4. MemOS runtime data directory materialized under $DSH_HOME
   const memosDataDir = join(home, 'memos-plugin', 'data')

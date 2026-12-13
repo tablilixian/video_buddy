@@ -956,13 +956,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@deepseek-ai/cosmokit@npm:^1.8.2":
-  version: 1.8.2
-  resolution: "@deepseek-ai/cosmokit@npm:1.8.2"
-  checksum: 10c0/2e15902445b984f2d245687f6c3590cc0251eaeec5fd5173138fc61f791a0af0c77e56b27f060ee6868213996578afd36efd52ef18d115aa0ca57fca89c6a2cb
-  languageName: node
-  linkType: hard
-
 "@deepseek-ai/cosmokit@npm:~1.8.6":
   version: 1.8.6
   resolution: "@deepseek-ai/cosmokit@npm:1.8.6"
@@ -5949,16 +5942,6 @@ __metadata:
     "@deepseek-ai/node-addon-system-linux-x64":
       optional: true
   checksum: 10c0/8d8f831f5b695cd67938b588a32c0c330514620052ff1b0573012549f76a0507b5347cddf8196232d66d78ff01a428b25836844fba75203c6894ff11645e1898
-  languageName: node
-  linkType: hard
-
-"@deepseek-ai/schemastery@npm:^3.18.1":
-  version: 3.18.1
-  resolution: "@deepseek-ai/schemastery@npm:3.18.1"
-  dependencies:
-    "@deepseek-ai/cosmokit": "npm:^1.8.2"
-    "@standard-schema/spec": "npm:^1.1.0"
-  checksum: 10c0/3219b8012fb22fcf97bb530150d4492f1ec5b3bc80bb221c4edc6f4793e733ab726824aa7b58622e0108c46172059119685225e3cb0981acd405cfe9955d50de
   languageName: node
   linkType: hard
 
@@ -11046,18 +11029,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"dsh-free-search@npm:0.4.28":
-  version: 0.4.28
-  resolution: "dsh-free-search@npm:0.4.28"
-  dependencies:
-    "@deepseek-ai/schemastery": "npm:^3.18.1"
-  peerDependencies:
-    "@deepseek-ai/dsh-settings": ^0.1.0-rc.7 || ^0.1.1-rc.2 || ^0.1.2-alpha.2 || ^0.1.3-alpha.2 || ^0.1.5-alpha.1
-    "@deepseek-ai/dsh-tools": ^0.1.0-rc.7 || ^0.1.1-rc.2 || ^0.1.2-alpha.2 || ^0.1.3-alpha.2 || ^0.1.5-alpha.1
-  checksum: 10c0/66e73c46ddd3b2741f4789c69e3683b617ff8c5d65830ec1c8a4e61dd87d29e07b95a94c25dae08051f883c5972c966f76d8e0a15d0cea1881d1fcc1a402125c
-  languageName: node
-  linkType: hard
-
 "dsh-plugin-desktop@workspace:dsh-plugin-desktop":
   version: 0.0.0-use.local
   resolution: "dsh-plugin-desktop@workspace:dsh-plugin-desktop"
@@ -11211,8 +11182,6 @@ __metadata:
     class-variance-authority: "npm:^0.7.1"
     clsx: "npm:^2.1.1"
     dsh-community-market: "npm:0.1.0-dev.0"
-    dsh-web-search-hybrid: "workspace:*"
-    dsh-web-search-tinyfish: "workspace:*"
     dshmarket: "npm:1.17.1"
     electron: "npm:43.4.0"
     electron-builder: "npm:26.15.7"
@@ -11242,50 +11211,6 @@ __metadata:
   bin:
     dsh-desktop: lib/bin.js
     dsh-plugin-desktop: lib/bin.js
-  languageName: unknown
-  linkType: soft
-
-"dsh-web-search-hybrid@workspace:*, dsh-web-search-hybrid@workspace:dsh-web-search-hybrid":
-  version: 0.0.0-use.local
-  resolution: "dsh-web-search-hybrid@workspace:dsh-web-search-hybrid"
-  dependencies:
-    "@deepseek-ai/cordis": "npm:4.0.5"
-    "@deepseek-ai/cordis-plugin-loader": "npm:1.0.6"
-    "@deepseek-ai/dsh-credentials": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-launch-environment": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-llm": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-sandbox": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-scope": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-session": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-settings": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-timeout": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-tools": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-web": "npm:0.2.1-rc.2"
-    "@deepseek-ai/schemastery": "npm:^3.18.5"
-    "@types/node": "npm:^22.20.0"
-    dsh-free-search: "npm:0.4.28"
-    dsh-web-search-tinyfish: "workspace:*"
-    tslib: "npm:^2.8.1"
-    typescript: "npm:6.0.3"
-  languageName: unknown
-  linkType: soft
-
-"dsh-web-search-tinyfish@workspace:*, dsh-web-search-tinyfish@workspace:dsh-web-search-tinyfish":
-  version: 0.0.0-use.local
-  resolution: "dsh-web-search-tinyfish@workspace:dsh-web-search-tinyfish"
-  dependencies:
-    "@deepseek-ai/cordis": "npm:4.0.5"
-    "@deepseek-ai/dsh-attachment": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-brand": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-credentials": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-launch-environment": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-llm": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-settings": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-timeout": "npm:0.2.1-rc.2"
-    "@deepseek-ai/dsh-web": "npm:0.2.1-rc.2"
-    "@deepseek-ai/schemastery": "npm:^3.18.5"
-    "@types/node": "npm:^22.20.0"
-    typescript: "npm:6.0.3"
   languageName: unknown
   linkType: soft
 

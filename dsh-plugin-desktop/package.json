@@ -271,8 +271,6 @@
     "adm-zip": "^0.6.0",
     "canvas-studio": "workspace:*",
     "dsh-community-market": "0.1.0-dev.0",
-    "dsh-web-search-hybrid": "workspace:*",
-    "dsh-web-search-tinyfish": "workspace:*",
     "dshmarket": "1.17.1",
     "immer": "^10.1.1",
     "koffi": "3.1.5",

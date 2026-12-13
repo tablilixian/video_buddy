@@ -93,36 +93,14 @@ function GeneralSection(props: {
   const [credState, setCredState] = useState<{ configured: boolean; writable: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // TinyFish 联网搜索 key（凭据域 ref，与 dsh-web-search-tinyfish 插件的 apiKeyEnv 对齐）。
-  const TINYFISH_REF = 'TINYFISH_API_KEY'
-  const [tinyfishInput, setTinyfishInput] = useState('')
-  const [tinyfishCred, setTinyfishCred] = useState<{ configured: boolean; writable: boolean } | null>(null)
-  const [tinyfishBusy, setTinyfishBusy] = useState(false)
-  const [tinyfishError, setTinyfishError] = useState<string | null>(null)
   // 保存成功的瞬时反馈（几秒后自动消失，避免「输入框清空 = 没生效」的歧义）。
   const [dramaSaved, setDramaSaved] = useState(false)
-  const [tinyfishSaved, setTinyfishSaved] = useState(false)
   // fal API key（阶段 4：视频供应商 fal H3 的凭据域，与 Drama key 同一形态）。
   const [falKeyInput, setFalKeyInput] = useState('')
   const [falCred, setFalCred] = useState<{ configured: boolean; writable: boolean } | null>(null)
   const [falBusy, setFalBusy] = useState(false)
   const [falError, setFalError] = useState<string | null>(null)
   const [falSaved, setFalSaved] = useState(false)
-
-  useEffect(() => {
-    if (value === undefined) return
-    const credentials = getCredentials()
-    if (credentials === undefined) { setTinyfishCred(null); return }
-    let cancelled = false
-    credentials.describe([TINYFISH_REF])
-      .then((res) => {
-        if (cancelled) return
-        const view = res.ok ? res.value[TINYFISH_REF] : null
-        setTinyfishCred(view?.configured === true ? view : null)
-      })
-      .catch(() => { if (!cancelled) setTinyfishCred(null) })
-    return () => { cancelled = true }
-  }, [getCredentials, value])
 
   useEffect(() => {
     if (value === undefined) return
@@ -185,27 +163,6 @@ function GeneralSection(props: {
       setBusy(false)
     }
   }
-  /** 保存 TinyFish 联网搜索 key 到凭据域（ref 与 tinyfish 插件一致）。 */
-  const saveTinyfishKey = async (): Promise<void> => {
-    if (tinyfishInput.length === 0) return
-    const credentials = getCredentials()
-    if (credentials === undefined) { setTinyfishError('凭据服务不可用：当前环境未提供 credentials'); return }
-    setTinyfishBusy(true)
-    setTinyfishError(null)
-    try {
-      const res = await credentials.set(TINYFISH_REF, tinyfishInput)
-      if (!res.ok) throwError('CS-CLIENT-ERR', { message: res.error.message })
-      setTinyfishInput('')
-      setTinyfishCred({ configured: true, writable: true })
-      setTinyfishSaved(true)
-      scheduleFeedback(() => { setTinyfishSaved(false) })
-    } catch (cause) {
-      setTinyfishError(cause instanceof Error ? cause.message : 'TinyFish key 保存失败')
-    } finally {
-      setTinyfishBusy(false)
-    }
-  }
-
   /** 保存 fal key 到凭据域（阶段 4；ref 来自设置项 falApiKey，形态与 Drama key 一致）。 */
   const saveFalKey = async (): Promise<void> => {
     if (falKeyInput.length === 0) return
@@ -297,31 +254,6 @@ function GeneralSection(props: {
         </div>
         <p className="csFieldHint">视频供应商切换为「fal H3」时必需；留空则 fal 生成会报「未配置 fal API Key」。</p>
         {falError !== null && <p className="csFieldError" role="alert">{falError}</p>}
-      </div>
-      <div className="csField">
-        <span className="csFieldLabel">
-          TinyFish 联网搜索 Key（{TINYFISH_REF}{tinyfishCred?.configured ? '，已配置' : '，未配置'}）
-        </span>
-        <div className="csFieldRow">
-          <input
-            className="csFieldInput"
-            type="password"
-            placeholder={tinyfishCred?.configured ? '已保存，留空保持不变；输入新值覆盖' : '输入 TinyFish 免费 key 后点保存'}
-            spellCheck={false}
-            value={tinyfishInput}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setTinyfishInput(event.target.value)}
-          />
-          <button
-            type="button"
-            className="csFieldButton"
-            disabled={tinyfishBusy || tinyfishInput.length === 0}
-            onClick={() => { void saveTinyfishKey() }}
-          >
-            {tinyfishBusy ? '保存中…' : '保存密钥'}
-          </button>
-          {tinyfishSaved && <span className="csFieldHint">已保存</span>}
-        </div>
-        {tinyfishError !== null && <p className="csFieldError" role="alert">{tinyfishError}</p>}
       </div>
     </>
   )

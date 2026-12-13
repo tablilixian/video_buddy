@@ -25,6 +25,7 @@ import {
   runImageMatting,
 } from '../lib/image-matting.js'
 import { decodePng } from '../lib/inspect-image.js'
+import { resolveFfmpegPath } from '../lib/ffmpeg-run.js'
 
 test('key 色归一化：别名 / 6 位 hex / 3 位 hex / 非法', () => {
   assert.equal(normalizeKeyColor('white'), '0xFFFFFF')
@@ -82,7 +83,7 @@ test('真 ffmpeg E2E：白底红方块 → colorkey → 角落透明 + 中心不
   const dir = mkdtempSync(join(tmpdir(), 'matting-'))
   try {
     const src = join(dir, 'sheet.png')
-    execFileSync('ffmpeg', [
+    execFileSync(resolveFfmpegPath(), [
       '-v', 'error', '-y',
       '-f', 'lavfi', '-i', 'color=white:s=64x64:d=0.1',
       '-vf', 'drawbox=x=16:y=16:w=32:h=32:color=red:t=fill',

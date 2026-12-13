@@ -20,20 +20,6 @@
       name: dsh-plugin-desktop/updates
     - id: canvas-studio
       name: canvas-studio
-    - id: web-search-tinyfish
-      name: dsh-web-search-tinyfish
-      config:
-        apiKeyEnv: TINYFISH_API_KEY
-    # 2026-10-21: disabled — dsh-free-search@0.4.28 still imports the removed
-    # 0.1.x `SettingsProvider` export from dsh-settings@0.2.1, so the hybrid
-    # entry fails to import and takes the whole shell down. Re-enable after
-    # upgrading dsh-free-search to a 0.2.x-compatible release.
-    - id: web-search-hybrid
-      name: dsh-web-search-hybrid
-      disabled: true
-      config:
-        apiKeyEnv: TINYFISH_API_KEY
-        bingMarket: zh-CN
 # CV-447（P1-A）：spot-check 续渲是**正常**调用 —— agent 改一处版式后常拿同一组
 # spotFrames 再渲一遍，参数逐字符相同，会被 repeat-tool-reminder 当成死循环提醒。
 # `render_composition` 对链条透明（不计数、也不清零其它工具的连续计数）。
@@ -75,9 +61,7 @@
     surfaceContext: true
     trustedHosts: []
 
-# 2026-10-21: back on the base bundle's defaults (deepseek-official search /
-# keyless HTTP fetch) while web-search-hybrid is disabled — the `hybrid`
-# provider names would resolve against an entry that no longer mounts.
+# Base bundle's defaults: deepseek-official search with keyless HTTP fetch.
 - id: web
   config:
     searchProvider: deepseek-official

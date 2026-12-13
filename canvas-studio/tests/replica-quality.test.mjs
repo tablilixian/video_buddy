@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectImageAlpha } from '../lib/remotion/asset-check.js'
 import { lintMotion } from '../lib/remotion/motion-lint.js'
-import { parseEbur128IntegratedLufs, probeLoudnessLufs } from '../lib/ffmpeg-run.js'
+import { parseEbur128IntegratedLufs, probeLoudnessLufs, resolveFfmpegPath } from '../lib/ffmpeg-run.js'
 import { normalizeSpotFrames } from '../lib/remotion/render-job.js'
 
 /** 尽力而为的临时目录清理 —— 受管环境下 unlink 可能被安全删除守卫拒绝，清理失败不算测试失败。 */
@@ -150,7 +150,7 @@ test('Q1 probeLoudnessLufs E2E：正弦波 wav → 有限 LUFS', { timeout: 6000
   const dir = mkdtempSync(join(tmpdir(), 'loud-'))
   try {
     const wav = join(dir, 'tone.wav')
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', wav])
+    execFileSync(resolveFfmpegPath(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', wav])
     const lufs = await probeLoudnessLufs(wav)
     assert.equal(typeof lufs, 'number', `期望测得有限 LUFS，实得 ${String(lufs)}`)
     assert.ok(lufs > -60 && lufs < 0, `LUFS 应在 (-60, 0)，实测 ${lufs}`)

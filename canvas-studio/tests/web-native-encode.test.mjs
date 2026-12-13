@@ -24,7 +24,8 @@ import '../lib/errors/catalog.js'
 
 const exec = promisify(execFile)
 const FFMPEG = resolveFfmpegPath()
-const FFPROBE = FFMPEG.replace(/ffmpeg$/u, 'ffprobe')
+// `ffmpeg.exe`（Windows）也要还原成同目录的 `ffprobe.exe`，否则等于拿 ffmpeg 当 ffprobe 调用。
+const FFPROBE = FFMPEG.replace(/ffmpeg(\.exe)?$/u, 'ffprobe$1')
 
 /** 造一帧可辨认的 BGRA（左半红右半蓝 + 一条绿带）：SSIM 才有意义，纯色块会「怎么压都对」。 */
 function frame(width, height, index = 0) {
@@ -117,6 +118,8 @@ test('T-12 画幅换算：A 档 2x 直出 4K / C 档 1x 1080p；奇数尺寸直�
 })
 
 test('T-12 判据：900 帧 → mp4 帧数 900、时长 30.0s、帧率 30、pix_fmt yuv420p', async () => {
+  // 随包只分发 ffmpeg 单二进制，没有 ffprobe；不能在解码判据上制造假红（与 T-29 同一守卫）。
+  if (!existsSync(FFPROBE)) return
   const dir = await mkdtemp(join(tmpdir(), 'cs-wn-encode-'))
   const out = join(dir, 'shot.mp4')
   try {

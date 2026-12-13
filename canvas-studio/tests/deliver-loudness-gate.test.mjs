@@ -27,7 +27,7 @@ import {
   evaluateLoudnessGate,
   writeDeliverable,
 } from '../lib/deliverable.js'
-import { parseEbur128TruePeakDbtp, probeLoudness } from '../lib/ffmpeg-run.js'
+import { parseEbur128TruePeakDbtp, probeLoudness, resolveFfmpegPath } from '../lib/ffmpeg-run.js'
 
 /** 受管环境下 unlink 可能被拒，清理失败不算测试失败。 */
 function cleanup(dir) {
@@ -256,8 +256,9 @@ test('A1 回执：拒收走 ❌ 且说清 final.mp4 未更新；达标走 📦 �
 // ─────────────────── ⑤ 真 ffmpeg E2E ───────────────────
 
 test('A1 E2E：真 ffmpeg 能同时测出 LUFS 与真峰（解析器对着真实输出验一次）', { timeout: 60000 }, async (t) => {
+  let ffmpeg
   try {
-    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+    ffmpeg = resolveFfmpegPath()
   } catch {
     t.skip('本机无 ffmpeg，跳过 E2E（纯函数与写盘分支已覆盖）')
     return
@@ -265,7 +266,7 @@ test('A1 E2E：真 ffmpeg 能同时测出 LUFS 与真峰（解析器对着真实
   const dir = mkdtempSync(join(tmpdir(), 'a1-ffmpeg-'))
   try {
     const wav = join(dir, 'tone.wav')
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', wav])
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '0.5', wav])
     const probe = await probeLoudness(wav)
     assert.equal(probe.hasAudio, true)
     assert.equal(typeof probe.lufs, 'number', `期望测得 LUFS，实得 ${String(probe.lufs)}`)

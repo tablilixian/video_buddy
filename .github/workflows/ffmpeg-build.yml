@@ -1,0 +1,245 @@
+name: ffmpeg
+
+# Builds the bundled ffmpeg binaries and pins their checksums.
+#
+# Why this workflow exists: the shipped binary must be redistributable. The
+# legacy artifact carried `--enable-nonfree`, which FFmpeg's own LICENSE declares
+# unredistributable, and no published macOS build without that flag exists, so
+# the product builds its own GPLv3 binaries and offers the matching source (see
+# docs/legal/ffmpeg-source-offer.md).
+#
+# IMPORTANT — this file exists twice, and the copies must stay identical:
+#   * `main` (the default branch) holds the copy that makes the "Run workflow"
+#     button appear at all;
+#   * the branch you pick in that dropdown supplies the version that actually
+#     runs, so normal work happens by dispatching against `dev`.
+# That mirrors `.github/workflows/ci.yml`, which this repository has always run
+# by dispatching against `dev` from a copy that lives on `main`.
+#
+# Bootstrap order for a new ffmpeg version:
+#   1. Run with `allow_unpinned` and `only=linux-x64`. One cheap Ubuntu leg
+#      proves the scripts compile; the log prints `UNPINNED <name> <sha256>`.
+#   2. Paste those digests into scripts/ffmpeg/sources.env.
+#   3. Run all four targets without `allow_unpinned`; every archive is verified.
+#   4. Copy the four `pins-*.json` values into FFMPEG_TARGETS and point the base
+#      URL at this workflow's release.
+#   5. Run with `publish` to attach the binaries to `ffmpeg-<version>-gpl3`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_unpinned:
+        description: 'Bootstrap: build without source digests and print them'
+        type: boolean
+        default: false
+      only:
+        description: 'Target to build'
+        type: choice
+        options:
+          - all
+          - darwin-arm64
+          - darwin-x64
+          - linux-x64
+          - win32-x64
+        default: all
+      publish:
+        description: 'Attach the artifacts to a release after the build'
+        type: boolean
+        default: false
+      tag:
+        description: 'Release tag to publish under (defaults to ffmpeg-<version>-gpl3)'
+        type: string
+        default: ''
+  push:
+    tags:
+      - 'ffmpeg-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FFMPEG_VERSION: '6.0'
+
+jobs:
+  # The target list lives in one place. Filtering here rather than in a
+  # job-level `if` means a target left out of the matrix never reserves a
+  # runner: four macOS legs at billed rates is a real cost for a script fix.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          node -e '
+            const targets = [
+              // macos-15-intel is the x64 image; arm64 needs its own runner
+              // because the build runs the binaries it compiles during configure.
+              { key: "darwin-arm64", os: "macos-14" },
+              { key: "darwin-x64", os: "macos-15-intel" },
+              { key: "linux-x64", os: "ubuntu-22.04" },
+              { key: "win32-x64", os: "windows-latest" },
+            ];
+            const only = process.env.ONLY || "all";
+            const picked = only === "all" ? targets : targets.filter((t) => t.key === only);
+            if (picked.length === 0) {
+              console.error(`unknown target "${only}"; expected all or ${targets.map((t) => t.key).join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`matrix=${JSON.stringify({ include: picked })}`);
+          ' >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build ${{ matrix.key }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    env:
+      FFMPEG_ALLOW_UNPINNED: ${{ inputs.allow_unpinned && '1' || '0' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.23.2
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm pkg-config meson ninja gperf
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential nasm pkg-config meson ninja-build gperf \
+            zlib1g-dev curl xz-utils
+
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          update: false
+          path-type: inherit
+
+      - name: Build (macOS / Linux)
+        if: runner.os != 'Windows'
+        run: |
+          chmod +x dsh-plugin-desktop/scripts/ffmpeg/build-unix.sh
+          dsh-plugin-desktop/scripts/ffmpeg/build-unix.sh \
+            --key "${{ matrix.key }}" --out dist
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          bash dsh-plugin-desktop/scripts/ffmpeg/build-windows.sh \
+            --key win32-x64 --out dist
+
+      # `shell: bash` matters on Windows: the default pwsh would treat the
+      # backslash continuation below as a literal argument.
+      - name: Verify and pin
+        shell: bash
+        run: |
+          node dsh-plugin-desktop/scripts/ffmpeg/verify-artifact.mjs \
+            --dir dist --key "${{ matrix.key }}" \
+            --expect-version "${{ env.FFMPEG_VERSION }}"
+
+      - name: Summarise pins
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.key }}"
+            echo '```json'
+            cat "dist/pins-${{ matrix.key }}.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.key }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/ffmpeg-${{ matrix.key }}.gz
+            dist/${{ matrix.key }}.LICENSE
+            dist/pins-${{ matrix.key }}.json
+
+  publish:
+    name: publish release
+    needs: build
+    # A single-target run would publish an installer target nobody built, so it
+    # never publishes. `inputs.only` is empty on a tag push, which builds every
+    # target and is allowed to publish.
+    if: >-
+      (inputs.only == '' || inputs.only == 'all')
+      && (
+        startsWith(github.ref, 'refs/tags/ffmpeg-')
+        || inputs.publish
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -l dist
+
+      - name: Resolve tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            tag="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="ffmpeg-${FFMPEG_VERSION}-gpl3"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag: $tag"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          cat > notes.md <<'NOTES'
+          Prebuilt GPLv3 ffmpeg binaries bundled by DSH Desktop.
+
+          Every archive is built from the pinned sources in
+          `dsh-plugin-desktop/scripts/ffmpeg/sources.env` with
+          `--enable-gpl --enable-version3` and without `--enable-nonfree`, so the
+          binaries are redistributable under GPLv3.
+
+          Corresponding source: https://ffmpeg.org/releases/ plus the build
+          scripts in `dsh-plugin-desktop/scripts/ffmpeg/` (see
+          `docs/legal/ffmpeg-source-offer.md`).
+          NOTES
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "$tag" --notes-file notes.md
+          fi

@@ -246,8 +246,14 @@ build_freetype() {
   log "build freetype $FREETYPE_VERSION"
   (
     cd "$dir"
+    # No zlib on purpose. `--with-zlib=yes` makes freetype2.pc carry
+    # `Requires.private: zlib`, and pkgconf resolves private requirements even
+    # for a plain --cflags query, so the isolated PKG_CONFIG_LIBDIR below turns
+    # that into "Package 'zlib' ... not found" inside fontconfig's configure.
+    # zlib only buys WOFF support, which nothing in this product opens; linking
+    # the system libz.so would also break the no-foreign-dylib assertion.
     ./configure --prefix="$PREFIX" --disable-shared --enable-static \
-      --with-brotli=no --with-bzip2=no --with-png=no --with-harfbuzz=no --with-zlib=yes \
+      --with-brotli=no --with-bzip2=no --with-png=no --with-harfbuzz=no --with-zlib=no \
       "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
     make -j"$JOBS"
     make install
@@ -268,6 +274,10 @@ build_fribidi() {
     # Meson defaults to `lib/x86_64-linux-gnu` on Debian/Ubuntu, which the
     # `$PREFIX/lib` search path below would never see (libass then reports
     # "Package requirements (fribidi >= 0.19.1) were not met").
+    # Isolated search path here too: if meson finds the system glib it writes
+    # `Requires.private: glib-2.0` into fribidi.pc, and libass then fails the
+    # same way it just did for zlib.
+    PKG_CONFIG_LIBDIR="$PKG_DIRS" \
     meson setup _build --prefix="$PREFIX" --libdir=lib --buildtype=release \
       --default-library=static -Ddocs=false -Dtests=false
     ninja -C _build install

@@ -31,6 +31,16 @@ WORK="${WORK:-$PWD/.ffmpeg-build}"
 SRC="$WORK/src"
 mkdir -p "$SRC" "$OUT"
 JOBS="${NUMBER_OF_PROCESSORS:-4}"
+# Every compiler, linker and library has to come from this one installation. The
+# runner image also puts a second mingw-w64 toolchain on PATH (C:/mingw64, gcc
+# 15.2) and its linker searches only its own lib directory, so nothing pacman
+# installs below is visible to it:
+#
+#   cannot find -lass / -lfribidi / -lunibreak / -lintl / -lpcre2-8 ...
+#
+# `mingw-w64-x86_64-gcc` is part of the same transaction as the libraries, so
+# headers, CRT, libgcc and libstdc++ all come from one tree.
+MINGW_ROOT="/mingw64"
 
 log() { printf '\n=== %s\n' "$1"; }
 
@@ -44,6 +54,7 @@ log "install mingw-w64 static dependencies"
 # reported "libass >= 0.11.0 not found using pkg-config" with libass installed.
 # Every package named in that line has to be requested explicitly.
 pacman -S --noconfirm --needed \
+  mingw-w64-x86_64-gcc \
   mingw-w64-x86_64-nasm \
   mingw-w64-x86_64-pkgconf \
   mingw-w64-x86_64-x264 \
@@ -53,7 +64,12 @@ pacman -S --noconfirm --needed \
   mingw-w64-x86_64-harfbuzz \
   mingw-w64-x86_64-libunibreak \
   mingw-w64-x86_64-freetype \
-  mingw-w64-x86_64-fontconfig
+  mingw-w64-x86_64-fontconfig \
+  mingw-w64-x86_64-expat \
+  mingw-w64-x86_64-gettext-runtime \
+  mingw-w64-x86_64-pcre2 \
+  mingw-w64-x86_64-graphite2 \
+  mingw-w64-x86_64-brotli
 
 SOURCES_FILE="$(dirname "$0")/sources.env"
 # shellcheck disable=SC1090
@@ -129,10 +145,14 @@ log "resolve header directories"
 # relying on pkgconf to repeat the prefix; it covers every flat package header
 # (expat, fontconfig, libass) at once.
 INC="$(pkg-config --variable=includedir libass)"
+LIBDIR="$(pkg-config --variable=libdir libass)"
 [ -n "$INC" ] || { echo "build-windows: libass.pc has no includedir" >&2; exit 1; }
-printf '  gcc        %s (%s)\n' "$(command -v gcc)" "$(gcc -dumpmachine)"
+[ -n "$LIBDIR" ] || { echo "build-windows: libass.pc has no libdir" >&2; exit 1; }
+printf '  gcc        %s (%s)\n' "$MINGW_ROOT/bin/gcc" "$("$MINGW_ROOT/bin/gcc" -dumpmachine)"
 printf '  includedir %s\n' "$INC"
+printf '  libdir     %s\n' "$LIBDIR"
 printf '  cflags     %s\n' "$(pkg-config --cflags --static libass)"
+printf '  libs       %s\n' "$(pkg-config --libs --static libass)"
 
 EXTRA_CFLAGS="-I$INC"
 if [ ! -f "$INC/ass/ass.h" ]; then
@@ -149,15 +169,37 @@ if [ ! -f "$INC/ass/ass.h" ]; then
   fi
 fi
 
+# ffmpeg 6.0 predates gcc 14, which turned several C diagnostics into errors by
+# default. The other legs never see them (clang, and apt's gcc 11 on Linux), so
+# downgrade them back to warnings rather than let a modern compiler stop a build
+# that has always been valid C11.
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=incompatible-pointer-types"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=implicit-function-declaration"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=int-conversion"
+
 log "build ffmpeg $FFMPEG_VERSION"
 (
   cd "$local_ffmpeg"
+  # Scope the PATH change to the build. The image's second toolchain (C:/mingw64)
+  # wins the `gcc` lookup otherwise, and its linker cannot see any of the static
+  # archives that were just installed into $MINGW_ROOT.
+  export PATH="$MINGW_ROOT/bin:$PATH"
+  case "$(command -v gcc)" in
+    "$MINGW_ROOT"/*) ;;
+    *) echo "build-windows: gcc resolves to $(command -v gcc), not $MINGW_ROOT/bin/gcc" >&2
+       exit 1 ;;
+  esac
+  # libharfbuzz.a and libgraphite2.a are C++ and MSYS2's harfbuzz.pc does not
+  # carry -lstdc++; gcc links the final binary, so add it after the libraries.
+  # `-L$LIBDIR` is redundant with a same-tree toolchain but keeps the link
+  # working if pkgconf ever filters the system libdir again.
   ./configure \
     --arch=x86_64 \
     --target-os=mingw32 \
     --pkg-config-flags=--static \
     --extra-cflags="$EXTRA_CFLAGS" \
-    --extra-ldflags=-static \
+    --extra-ldflags="-L$LIBDIR -static" \
+    --extra-libs=-lstdc++ \
     --enable-static --disable-shared \
     --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
     --disable-autodetect \
@@ -179,7 +221,9 @@ BIN="$local_ffmpeg/ffmpeg.exe"
 [ -f "$BIN" ] || { echo "build-windows: ffmpeg.exe missing" >&2; exit 1; }
 
 log "package $KEY"
-strip "$BIN" || true
+# The same-tree strip; a foreign one would still work, but nothing about this
+# build should depend on which toolchain the image happens to expose.
+"$MINGW_ROOT/bin/strip" "$BIN" || true
 gzip -9 -n -c "$BIN" > "$OUT/ffmpeg-$KEY.gz"
 cp "$local_ffmpeg/LICENSE.md" "$OUT/$KEY.LICENSE"
 

@@ -358,9 +358,15 @@ export async function resolveRewriteRoute(ctx: Context, diag?: string[]): Promis
   const note = (line: string): void => {
     if (diag !== undefined) diag.push(line)
   }
+  // cordis 里 `ctx.llm` 是**属性访问**，要求插件在 `inject` 里声明 llm，否则直接抛
+  // 「cannot get property "llm" without inject」（canvas-studio 的 inject 不含 llm）。
+  // 改用 `ctx.get('llm')`（显式反射取，不经过 inject 守卫）——与本插件读
+  // credentials / settings / agentDefaultModel 的方式一致。
+  const llm = ctx.get('llm') as Context['llm'] | undefined
+  note(`⓪ ctx.get('llm') => ${llm === undefined ? 'undefined（llm 服务未就绪）' : 'ok'}`)
   let providers: string[] = []
   try {
-    providers = ctx.llm.listProviders().map(provider => provider.id)
+    providers = llm === undefined ? [] : llm.listProviders().map(provider => provider.id)
   } catch (cause) {
     note(`listProviders 抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
     providers = []
@@ -369,7 +375,8 @@ export async function resolveRewriteRoute(ctx: Context, diag?: string[]): Promis
   if (providers.length === 0) return null
   const listed = async (provider: string, model: string): Promise<boolean> => {
     try {
-      const models = await ctx.llm.listModels(provider)
+      if (llm === undefined) return false
+      const models = await llm.listModels(provider)
       note(`   listModels(${provider}) => [${models.map(entry => entry.id).join(', ')}] (共 ${models.length})`)
       return models.some(entry => entry.id === model)
     } catch (cause) {
@@ -421,7 +428,8 @@ export async function resolveRewriteRoute(ctx: Context, diag?: string[]): Promis
   // ④ 已注册路由的首个模型（本地 pi-ai / 自带 key 的部署）
   for (const provider of providers) {
     try {
-      const models = await ctx.llm.listModels(provider)
+      if (llm === undefined) break
+      const models = await llm.listModels(provider)
       const first = models[0]
       if (first !== undefined) {
         note(`   => 命中第三档 first-routable ${provider}/${first.id}`)
@@ -454,15 +462,22 @@ export async function rewriteVideoBrief(ctx: Context, input: BriefRewriteInput):
     } catch {
       // 没有 logger 的调用方（测试）忽略。
     }
+    // 排查期临时把逐档诊断拼进 userMessage：sendRouteFailure 的响应体只取
+    // err.userMessage（devMessage 走 action.message，不进 HTTP body），所以
+    // 只有拼进这里才能在真机 Response 里直接看到。定位到真因后移除该后缀。
     throwError('CS-USER-ERR', {
-      message: '没有可用的文本模型，无法按你的描述重写提示词。请在「设置 → 模型」里选择一个模型后重试。',
-      // CANVAS_STUDIO_DEV_MODE=1 时这段会随响应体透出，供真机排查。
+      message: `没有可用的文本模型，无法按你的描述重写提示词。请在「设置 → 模型」里选择一个模型后重试。 [诊断: ${trace}]`,
       detail: `resolveRewriteRoute: no routable provider/model (诊断: ${trace})`,
     })
   }
   const { system, user } = briefRewriteMessages(input)
+  // 同 resolveRewriteRoute：用 get 显式取（属性访问受 cordis inject 守卫）。
+  const llm = ctx.get('llm') as Context['llm'] | undefined
+  if (llm === undefined) {
+    throwError('CS-USER-ERR', { message: '模型服务未就绪，无法重写提示词，请重启应用后重试。' })
+  }
   let text = ''
-  const chunks = ctx.llm.stream({
+  const chunks = llm.stream({
     provider: route.provider,
     model: route.model,
     system,

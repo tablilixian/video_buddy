@@ -18,6 +18,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   briefRewriteMessages,
   lookInstructionLines,
@@ -224,25 +225,31 @@ test('referenceCountsOf：数组优先、单文件名算一张、非字符串不
 /** 假 Host ctx：只提供 `llm` 与 `agentDefaultModel` 两个面（够跑完整重写）。 */
 function fakeCtx({ selection, models, reply, fail }) {
   const calls = []
-  const ctx = {
-    llm: {
-      listProviders: () => Object.keys(models).map(id => ({ id, name: id })),
-      listModels: async (provider) => (models[provider] ?? []).map(id => ({ id, name: id })),
-      stream: (options) => {
-        calls.push(options)
-        return (async function* () {
-          if (fail !== undefined) {
-            yield { type: 'finish', reason: { kind: 'error', failure: { code: fail.code, message: fail.message } } }
-            return
-          }
-          // 故意劈成两段：真实流是逐 token 的，拼接逻辑必须扛得住
-          yield { type: 'text-delta', index: 0, text: reply.slice(0, Math.floor(reply.length / 2)) }
-          yield { type: 'text-delta', index: 0, text: reply.slice(Math.floor(reply.length / 2)) }
-          yield { type: 'finish', reason: { kind: 'stop' } }
-        })()
-      },
+  // 与真机一致：canvas-studio 用 `ctx.get('llm')` 显式反射取（属性访问受 inject 守卫）。
+  const llm = {
+    listProviders: () => Object.keys(models).map(id => ({ id, name: id })),
+    listModels: async (provider) => (models[provider] ?? []).map(id => ({ id, name: id })),
+    stream: (options) => {
+      calls.push(options)
+      return (async function* () {
+        if (fail !== undefined) {
+          yield { type: 'finish', reason: { kind: 'error', failure: { code: fail.code, message: fail.message } } }
+          return
+        }
+        // 故意劈成两段：真实流是逐 token 的，拼接逻辑必须扛得住
+        yield { type: 'text-delta', index: 0, text: reply.slice(0, Math.floor(reply.length / 2)) }
+        yield { type: 'text-delta', index: 0, text: reply.slice(Math.floor(reply.length / 2)) }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
     },
-    get: (name) => (name === 'agentDefaultModel' ? { currentSelection: () => selection } : undefined),
+  }
+  const ctx = {
+    llm,
+    get: (name) => {
+      if (name === 'agentDefaultModel') return { currentSelection: () => selection }
+      if (name === 'llm') return llm
+      return undefined
+    },
     calls,
   }
   return ctx
@@ -365,4 +372,27 @@ test('路由诊断：diag 收集器逐档记录判定过程（真机排查用，
   assert.equal(route.source, 'default-selection')
   assert.ok(diag2.some(line => /已注册\? true/.test(line)), '必须记录第一档的 provider 注册判定')
   assert.ok(diag2.some(line => /命中第一档/.test(line)), '必须记录命中档位')
+})
+
+test('路由诊断：llm 服务取不到时直说「undefined」，不吞成模糊 TypeError（真机 inject 缺失回归）', async () => {
+  // 真机 2026-12-14 根因：canvas-studio 的 inject 不含 llm，`ctx.llm` 属性访问被
+  // cordis 拦成「cannot get property "llm" without inject」。改用 ctx.get('llm') 后，
+  // 万一服务仍未就绪，诊断要明确记录，而不是让 listProviders 抛一个看不懂的 TypeError。
+  const noLlm = {
+    get: (name) => (name === 'agentDefaultModel' ? { currentSelection: () => ({}) } : undefined),
+  }
+  const diag = []
+  assert.equal(await resolveRewriteRoute(noLlm, diag), null)
+  assert.ok(diag.some(line => /ctx\.get\('llm'\) => undefined/.test(line)), '必须记录 llm 服务未就绪')
+})
+
+test('源码守卫：llm 一律走 ctx.get(\'llm\')，不得回退到 ctx.llm 属性访问（inject 守卫会拦）', () => {
+  const src = readFileSync(new URL('../src/brief-rewrite.ts', import.meta.url), 'utf8')
+  // 去掉注释行，避免注释里解释用的 ctx.llm 误报。
+  const codeOnly = src
+    .split('\n')
+    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+    .join('\n')
+  assert.ok(!/ctx\.llm\b/.test(codeOnly), '代码里不得出现 ctx.llm 属性访问（canvas-studio 未 inject llm）')
+  assert.ok(/ctx\.get\('llm'\)/.test(codeOnly), "必须用 ctx.get('llm') 显式取 llm 服务")
 })

@@ -11768,9 +11768,30 @@ button.csNodeHeadAlert:hover {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   overscroll-behavior: contain; align-content: start;
+  /* 槽位恒定：滚动条出现/消失时四列不左右跳（否则每换一屏卡宽都抖一下）。 */
+  scrollbar-gutter: stable;
 }
-.csMvGrid::-webkit-scrollbar { width: 6px; }
-.csMvGrid::-webkit-scrollbar-thumb { background: #39424f; border-radius: 3px; }
+/*
+ * 滚动条（真机反馈「右边的下拉条难选中」）：原来 width:6px + 3px 圆角，
+ * 视觉细但**命中区也只有 6px**，鼠标要精确压线才能拖 —— 越细越难抓，这是反的。
+ *
+ * 修法：轨道占 10px（好抓），视觉仍细 —— 滑块用 3px 透明边框 + padding-box，
+ * 着色区只剩 4px，看起来跟原来一样细，但可拖面积放大到 10px。
+ * 轨道透明（不画一条贯穿的深色带），hover 提亮做「可拖」提示。
+ *
+ * 刻意**不写 scrollbar-width**：新版 Chromium 一旦设了标准属性就会整个接管，
+ * ::-webkit-scrollbar 那套（含这里的透明边框收窄）当场失效，退回系统默认宽条。
+ * 本插件只跑 Electron(Chromium)，伪元素这条路是通的，别两个都写。
+ */
+.csMvGrid::-webkit-scrollbar { width: 10px; }
+.csMvGrid::-webkit-scrollbar-track { background: transparent; }
+.csMvGrid::-webkit-scrollbar-thumb {
+  background: #39424f; border-radius: 5px;
+  border: 3px solid transparent; background-clip: padding-box;
+}
+.csMvGrid::-webkit-scrollbar-thumb:hover {
+  background: #55606f; border: 3px solid transparent; background-clip: padding-box;
+}
 .csMvCard { cursor: pointer; user-select: none; border: 0; background: transparent; padding: 0; font-family: inherit; min-width: 0; }
 .csMvPh {
   position: relative; display: flex; align-items: center; justify-content: center;

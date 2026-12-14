@@ -2560,10 +2560,20 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       // REQ-043（CV-521）：母语/选项改过（英文过期）⇒ 先重写英文、写回并落盘，再重放。
       // 放在 trackClientGeneration 之外：这是一次文本改写，不该被算进「生成队列在飞」。
       await refreshBriefPromptIfStale(projectId, nodeId)
+      // 重放**必须**用重写后的节点对象，不能用入口抓到的那份。
+      // `updateNode` 走不可变更新（`project-store.ts` 的 `{...node, ...updates}`），
+      // 所以上面写回的 `generationPrompt`（新英文 + 新 `brief.syncedRev`）不会出现在
+      // 入口的 `node` 上 —— 拿旧对象去发，Host 的过期闸（`generate.ts` 的
+      // `isBriefStaleParams`）会判定「英文还是旧版」并拒收（CS-USER-ERR），表现就是
+      // 「重写明明成功了，紧接着的生成却 400」。
+      const replayable = storeInstance.getSnapshot().nodes[projectId]?.find((entry) => entry.id === nodeId)
+      if (replayable === undefined) {
+        throwError('CS-NODE-001', { detail: `retry: node ${nodeId} vanished during brief rewrite` })
+      }
       // CV-220：这一条是客户端侧最主要的并发来源（连点多个节点重试 / 打回重出）。
       // 进出各记一次，让队列轮询在飞期间保持存活 —— 自己造成的排队也必须被如实
       // 显示、也必须不被算进「超时」。
-      await trackClientGeneration(() => retryStudioNode(projectId, node))
+      await trackClientGeneration(() => retryStudioNode(projectId, replayable))
       await reloadCanvasQueued(projectId)
       reportRetry('ok')
     } catch (cause) {
@@ -2580,6 +2590,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       // 码只算一次：写回节点与事件面必须是同一个值（算两次就可能不一致，
       // 排查时最怕「日志说 A、卡片说 B」）。
       const failureCode = studioErrorCodeOf(cause)
+      // 控制台也留一份：节点红卡只在画布上看得到，而「点了重试没成功」的排查
+      // 往往拿着 devtools 日志对时间线（HTTP 400 那行只有状态码，没有码与文案）。
+      console.warn(`[canvas-studio][retry ${nodeId}] ${failureCode ?? '无码'}：${cause instanceof Error ? cause.message : String(cause)}`)
       storeInstance.actions.updateNode(projectId, nodeId, {
         isLoading: false,
         loadingSince: undefined,

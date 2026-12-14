@@ -37,10 +37,14 @@ test('客户端：重试链先重写再重放，且写回后先落盘', async ()
   assert.ok(retryStart > 0, 'retryNode 不见了（改名了？）')
   const retryBody = client.slice(retryStart, client.indexOf('ctx.effect(', retryStart))
   const rewriteCall = retryBody.indexOf('await refreshBriefPromptIfStale(projectId, nodeId)')
-  const replayCall = retryBody.indexOf('retryStudioNode(projectId, node)')
+  const replayCall = retryBody.indexOf('retryStudioNode(projectId, replayable)')
   assert.ok(rewriteCall > 0, '重试链没有调用重写')
   assert.ok(replayCall > 0, '重试链没有调用重放')
   assert.ok(rewriteCall < replayCall, '重写必须在重放之前（重放读 store 快照）')
+  // 反向变异锚：重放拿入口那份 `node` ⇒「重写成功了、紧接着的生成 400」必红。
+  // `updateNode` 是不可变更新，旧对象上还是旧 `brief.syncedRev`，Host 过期闸会拒收。
+  assert.match(retryBody, /const replayable = storeInstance\.getSnapshot\(\)\.nodes\[projectId\]\?\.find/, '重放必须重读 store 里的新节点')
+  assert.ok(!/retryStudioNode\(projectId, node\)/.test(retryBody), '不许再拿入口那份 node 重放（它没有重写结果）')
 
   const helperStart = client.indexOf('const refreshBriefPromptIfStale')
   assert.ok(helperStart > 0, 'refreshBriefPromptIfStale 不见了')

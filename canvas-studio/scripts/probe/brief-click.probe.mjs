@@ -128,11 +128,12 @@ check('运镜选中后浮层关闭', (await popCount()) === 0)
 const movesAfter = await evaluate('window.__brief.dump().brief.look.moves.length')
 check('运镜写入 brief', movesAfter === movesBefore + 1, `点「${moveName}」→ moves ${movesBefore}→${movesAfter}`)
 
-// 节奏：开 → 点一档 → 必须关
+// 节奏：开 → 点一档 → 必须关（与运镜同一个面板，节奏是大卡轮播）
 await evaluate('[...document.querySelectorAll(".csBriefLookRow .csInputPill")][3].click()')
 await sleep(300)
 check('节奏浮层已打开', (await popCount()) === 1)
-await evaluate('[...document.querySelectorAll(".csBriefPaceItem")][2].click()')
+check('节奏面板 = 688 影片面板（与运镜同一套）', await evaluate('document.querySelector(".csFilmPop") !== null'))
+await evaluate('[...document.querySelectorAll(".csPcCard")][2].click()')
 await sleep(300)
 check('节奏选中后浮层关闭', (await popCount()) === 0)
 

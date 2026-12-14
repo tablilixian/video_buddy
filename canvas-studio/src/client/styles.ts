@@ -11230,10 +11230,7 @@ button.csNodeHeadAlert:hover {
 .csBriefAcceptItem { padding: 2px 8px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-secondary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-pill, 999px); }
 .csBriefAcceptItem.muted { font-style: italic; color: var(--dsw-alias-label-tertiary); border-style: dashed; }
 .csBriefLookRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 2px 2px; min-width: 0; }
-.csBriefPop { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
-.csBriefPaceItem { padding: 5px 10px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; color: var(--dsw-alias-label-secondary); background: transparent; border: none; border-radius: var(--cs-radius-sm, 6px); cursor: pointer; }
-.csBriefPaceItem:hover { color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); }
-.csBriefPaceItem.on { color: var(--cs-accent); background: var(--cs-accent-soft); }
+/* 节奏不再有自己的弹层样式：复用 .csFilmPop（688）+ FilmSetupPanel 的 pace tab。 */
 .csBriefNoLineage { margin-top: 8px; padding: 10px 12px; background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px dashed var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-md, 8px); }
 .csBriefNoLineageTitle { margin-bottom: 4px; font-size: var(--cs-fs-xs, 11px); font-weight: 600; color: var(--dsw-alias-label-primary); }
 .csBriefNoLineageBody { font-size: var(--cs-fs-xs, 11px); line-height: 1.7; color: var(--dsw-alias-label-tertiary); }

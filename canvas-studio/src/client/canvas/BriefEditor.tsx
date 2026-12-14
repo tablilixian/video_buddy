@@ -31,7 +31,7 @@ import { CAMERA_MOVES, FILM_PACES } from '../../camera-moves.js'
 import { VISUAL_STYLES } from '../../visual-styles.js'
 import type { BriefLook, NativeBrief } from '../../native-brief.js'
 import { DEFAULT_RIG, rigParts, rigSummary } from '../../camera-rig.js'
-import { FilmSetupPanel } from './FilmSetupPanel.js'
+import { FilmSetupPanel, type FilmTab } from './FilmSetupPanel.js'
 import { RigPicker } from './RigPicker.js'
 import { StylePicker } from './StylePicker.js'
 
@@ -83,6 +83,12 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
   const { brief, hasLineage, segments, stale, sourceStale = false, rewriting = false, disabled = false } = props
   const [open, setOpen] = useState<Record<string, boolean>>({ scene: true, cameraText: false, audio: false, en: false })
   const [pop, setPop] = useState<Pop>(null)
+  /**
+   * 运镜 / 节奏共用一个面板（与底栏那条运镜 chip 是同一个 `FilmSetupPanel`）。
+   * 点哪个 chip 打开就停在哪个 tab；面板内的 tab 是受控的，切了内容跟着换
+   * ——原先两边各自写死 tab、切换回调是空函数，tab 是死按钮。
+   */
+  const [filmTab, setFilmTab] = useState<FilmTab>('moves')
   // 草稿受控：外部 brief 变了（例如「从分镜重新载入」）框里必须跟着变。用
   // `defaultValue` 会出现「值变了但框里还是旧的」——静默不一致比不显示更坏。
   const [drafts, setDrafts] = useState<Record<NativeKey, string>>({
@@ -137,6 +143,34 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
     props.onLookChange(patch)
     setPop(null)
   }
+
+  /**
+   * 运镜 / 节奏两个 chip 共用**同一个**面板实例内容（`FilmSetupPanel` → 688px
+   * `.csFilmPop`，即卡片底栏那条运镜 chip 用的同一套）：宽度、卡片尺寸、轮播
+   * 位移、遮罩统统不另起参数，靠 class 继承。
+   *
+   * 两处 chip 只是「打开时停在哪个 tab」，面板内 tab 由 `filmTab` 受控。
+   */
+  const filmPanel = (): ReturnType<typeof import('react').createElement> => (
+    <FilmSetupPanel
+      tab={filmTab}
+      onTabChange={setFilmTab}
+      selectedMoves={(brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.en ?? id)}
+      /* ⚠️ 签名是 `onInsertMove(move: CameraMove)`，不是英文名串 —— 按串处理
+         会永远 find 不到、回调静默失效（原型首版就是这么挂的）。 */
+      onInsertMove={(move) => {
+        const current = brief.look.moves ?? []
+        const has = current.includes(move.id)
+        commitLook({ moves: has ? current.filter(id => id !== move.id) : [...current, move.id] })
+      }}
+      /* `findIndex` 未命中回 -1 会让轮播位移多算一格（卡停在错位处）；未选 = 自动档 */
+      paceIndex={Math.max(0, FILM_PACES.findIndex(pace => pace.en === brief.look.pace))}
+      onPaceChange={(index) => {
+        const next = FILM_PACES[index]
+        if (next !== undefined) commitLook({ pace: next.en })
+      }}
+    />
+  )
 
   return (
     <>
@@ -293,51 +327,35 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
           <button
             type="button"
             className={lookPillClass(pop === 'moves', (brief.look.moves ?? []).length > 0)}
-            onClick={() => { setPop(pop === 'moves' ? null : 'moves') }}
+            aria-haspopup="dialog"
+            aria-expanded={pop === 'moves'}
+            disabled={disabled}
+            onClick={() => {
+              setFilmTab('moves')
+              setPop(pop === 'moves' ? null : 'moves')
+            }}
           >
             {moveLabel} <span className="csInputPillCaret">▾</span>
           </button>
-          {pop === 'moves' && (
-            <span className="csChipPop csFilmPop csBriefPop">
-              <FilmSetupPanel
-                tab="moves"
-                onTabChange={() => {}}
-                selectedMoves={(brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.en ?? id)}
-                /* ⚠️ 签名是 `onInsertMove(move: CameraMove)`，不是英文名串 —— 按串处理
-                   会永远 find 不到、回调静默失效（原型首版就是这么挂的）。 */
-                onInsertMove={(move) => {
-                  const current = brief.look.moves ?? []
-                  const has = current.includes(move.id)
-                  commitLook({ moves: has ? current.filter(id => id !== move.id) : [...current, move.id] })
-                }}
-                paceIndex={FILM_PACES.findIndex(pace => pace.en === brief.look.pace)}
-                onPaceChange={() => {}}
-              />
-            </span>
-          )}
+          {pop === 'moves' && <span className="csChipPop csFilmPop">{filmPanel()}</span>}
         </span>
 
         <span className="csInputSel">
           <button
             type="button"
             className={lookPillClass(pop === 'pace', brief.look.pace !== undefined)}
-            onClick={() => { setPop(pop === 'pace' ? null : 'pace') }}
+            aria-haspopup="dialog"
+            aria-expanded={pop === 'pace'}
+            disabled={disabled}
+            onClick={() => {
+              setFilmTab('pace')
+              setPop(pop === 'pace' ? null : 'pace')
+            }}
           >
             {paceLabel} <span className="csInputPillCaret">▾</span>
           </button>
-          {pop === 'pace' && (
-            <span className="csChipPop csBriefPop">
-              {FILM_PACES.map(pace => (
-                <button
-                  type="button"
-                  className={brief.look.pace === pace.en ? 'csBriefPaceItem on' : 'csBriefPaceItem'}
-                  key={pace.en}
-                  title={pace.tip}
-                  onClick={() => { commitLook({ pace: pace.en }) }}
-                >{pace.name}</button>
-              ))}
-            </span>
-          )}
+          {/* 与运镜同一个面板、同一份 688 形态：节奏 = 面板的 pace tab（大卡轮播）。 */}
+          {pop === 'pace' && <span className="csChipPop csFilmPop">{filmPanel()}</span>}
         </span>
       </div>
 

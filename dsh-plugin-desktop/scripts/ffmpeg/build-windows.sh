@@ -102,20 +102,18 @@ if [ ! -d "$local_ffmpeg" ]; then
 fi
 
 log "check the static pkg-config graph"
-# ffmpeg only says "libass >= 0.11.0 not found using pkg-config" when any
-# transitive `Requires.private` entry is missing, and the MSYS2 packaging split
-# makes that easy to hit. Name the offender here instead of decoding ffmpeg's
-# message.
-missing=0
-for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak libx264; do
+# ffmpeg only says "X not found using pkg-config" when any transitive
+# `Requires.private` entry is missing, and the MSYS2 packaging split makes that
+# easy to hit. Name what pkg-config actually resolves instead. Non-fatal:
+# configure is still the authority, and the module names here must be the
+# .pc names (`x264`), not ffmpeg's `--enable-libx264` spelling.
+for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264; do
   if version="$(pkg-config --modversion "$pkg" 2>/dev/null)"; then
     printf '  ok      %-12s %s\n' "$pkg" "$version"
   else
     printf '  MISSING %s\n' "$pkg"
-    missing=1
   fi
 done
-[ "$missing" -eq 0 ] || { echo "build-windows: install the missing mingw-w64 packages" >&2; exit 1; }
 
 log "build ffmpeg $FFMPEG_VERSION"
 (
@@ -133,7 +131,12 @@ log "build ffmpeg $FFMPEG_VERSION"
     --enable-libmp3lame \
     --enable-libass \
     --enable-libfreetype \
-    --enable-fontconfig
+    --enable-fontconfig \
+    || {
+      echo "build-windows: ffmpeg configure failed; tail of ffbuild/config.log" >&2
+      tail -n 80 ffbuild/config.log >&2 || true
+      exit 1
+    }
   make -j"$JOBS"
 )
 

@@ -417,9 +417,53 @@ build_ffmpeg() {
       --enable-libmp3lame \
       --enable-libass \
       --enable-libfreetype \
-      --enable-fontconfig
+      --enable-fontconfig \
+      || {
+        # configure only ever prints "X not found using pkg-config"; the reason
+        # (missing dependency in a `Requires` line, or a link error from a static
+        # library) lives in ffbuild/config.log and would otherwise be lost with
+        # the runner.
+        echo "build-unix: ffmpeg configure failed; tail of ffbuild/config.log" >&2
+        tail -n 80 ffbuild/config.log >&2 || true
+        exit 1
+      }
     make -j"$JOBS"
   )
+}
+
+# --- diagnostics ------------------------------------------------------------
+
+# Print what pkg-config resolves for every library ffmpeg asks for, plus one
+# real static link through fontconfig → freetype → expat.
+#
+# configure collapses every failure mode into "X not found using pkg-config":
+# a missing `Requires` entry, a version mismatch, or a linker error from the
+# static archives all look identical. The one build that died this way was on
+# the Intel leg only, so the intent is to make the next failure self-explaining
+# instead of costing another 10-minute run. Nothing here is fatal — configure
+# stays the authority.
+preflight_pkg_config() {
+  log "pkg-config graph"
+  local pkg version
+  pc() { PKG_CONFIG_LIBDIR="$PKG_DIRS" pkg-config "$@"; }
+  for pkg in x264 libass harfbuzz fribidi freetype2 fontconfig libunibreak; do
+    if version="$(pc --modversion "$pkg" 2>/dev/null)"; then
+      printf '  ok      %-12s %-8s %s\n' "$pkg" "$version" \
+        "$(pc --libs --static "$pkg" 2>/dev/null | tr -s ' \n' ' ')"
+    else
+      printf '  MISSING %s\n' "$pkg"
+    fi
+  done
+
+  local probe="$WORK/fc-smoke"
+  printf '#include <fontconfig/fontconfig.h>\nint main(void) { return FcInit(); }\n' > "$probe.c"
+  if ${CC:-cc} -I"$PREFIX/include" "$probe.c" -L"$PREFIX/lib" \
+    $(pc --libs --static fontconfig) -o "$probe" 2> "$probe.err"; then
+    echo "  static link through fontconfig: ok"
+  else
+    echo "  static link through fontconfig: FAILED" >&2
+    sed 's/^/    /' "$probe.err" >&2
+  fi
 }
 
 # --- packaging --------------------------------------------------------------
@@ -511,6 +555,7 @@ build_fribidi
 build_fontconfig
 build_libunibreak
 build_libass
+preflight_pkg_config
 build_ffmpeg
 package_artifact
 

@@ -330,9 +330,25 @@ build_fontconfig() {
   log "build fontconfig $FONTCONFIG_VERSION"
   (
     cd "$dir"
+    # No NLS, on purpose. On the Intel image clang searches /usr/local/include
+    # by default, so configure finds Homebrew's gettext and enables translations:
+    #
+    #   checking for GNU gettext in libintl... yes
+    #   checking how to link with libintl... -lintl -Wl,-framework -Wl,CoreFoundation
+    #
+    # fontconfig then compiles _libintl_dgettext into fccfg.o but never exports
+    # `-lintl` in fontconfig.pc, so the static archive only fails much later,
+    # when ffmpeg links it:
+    #
+    #   Undefined symbols for architecture x86_64: "_libintl_dgettext"
+    #   ERROR: fontconfig not found using pkg-config
+    #
+    # Linking Homebrew's libintl.dylib would be worse than the build error: it
+    # is exactly the foreign runtime the no-dylib assertion forbids. Nothing we
+    # ship reads fontconfig's translated messages, so drop the dependency.
     PKG_CONFIG_LIBDIR="$PKG_DIRS" \
     ./configure --prefix="$PREFIX" --disable-shared --enable-static \
-      --disable-docs --with-expat="$PREFIX" --with-arch="$ARCH" \
+      --disable-docs --disable-nls --with-expat="$PREFIX" --with-arch="$ARCH" \
       "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
     make -j"$JOBS"
     make install
@@ -446,6 +462,7 @@ preflight_pkg_config() {
   log "pkg-config graph"
   local pkg version
   pc() { PKG_CONFIG_LIBDIR="$PKG_DIRS" pkg-config "$@"; }
+
   for pkg in x264 libass harfbuzz fribidi freetype2 fontconfig libunibreak; do
     if version="$(pc --modversion "$pkg" 2>/dev/null)"; then
       printf '  ok      %-12s %-8s %s\n' "$pkg" "$version" \
@@ -454,6 +471,25 @@ preflight_pkg_config() {
       printf '  MISSING %s\n' "$pkg"
     fi
   done
+
+  # Fatal, unlike the probes below. An archive in the prefix that references
+  # libintl means some dependency detected Homebrew's gettext (it lives in
+  # /usr/local/include, which clang searches by default on the Intel image) and
+  # baked a dependency on that dylib into its .a without exporting `-lintl` in
+  # its .pc. The failure then surfaces later and elsewhere, as ffmpeg's
+  # "fontconfig not found using pkg-config". Name the archive here instead.
+  local lib intl=0
+  for lib in "$PREFIX"/lib/*.a; do
+    # Mach-O prefixes symbols with an underscore, ELF does not.
+    if nm -u "$lib" 2>/dev/null | grep -q 'libintl_dgettext'; then
+      echo "  $lib still references libintl" >&2
+      intl=1
+    fi
+  done
+  [ "$intl" -eq 0 ] || {
+    echo "build-unix: a prefix archive needs libintl; pass --disable-nls to whichever dependency pulled it in" >&2
+    exit 1
+  }
 
   local probe="$WORK/fc-smoke"
   printf '#include <fontconfig/fontconfig.h>\nint main(void) { return FcInit(); }\n' > "$probe.c"

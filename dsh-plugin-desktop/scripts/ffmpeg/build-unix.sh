@@ -69,6 +69,12 @@ mkdir -p "$SRC" "$PREFIX" "$OUT" "$DL"
 
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 
+# `PKG_CONFIG_PATH` only *prepends* to the default system path, so a
+# brew- or apt-installed library would still be found and linked dynamically.
+# `PKG_CONFIG_LIBDIR` *replaces* it, which is what a self-contained static build
+# needs: everything resolvable at all must come from `$PREFIX`.
+PKG_DIRS="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig"
+
 # Extra configure arguments used only when cross-building the Intel slice on
 # Apple silicon; empty on native builds so autoconf's defaults apply.
 HOST_ARG=()
@@ -134,7 +140,35 @@ fetch() {
     exit 1
   fi
   printf 'UNPINNED %-12s %s\n' "$name" "$actual"
+  record_unpinned "$var" "$actual"
 }
+
+# Digests collected during a bootstrap run, echoed as a paste-ready block when
+# the script exits. Hunting eight scattered `UNPINNED` lines in a few thousand
+# lines of configure output is the least useful part of a failed build.
+UNPINNED_KEYS=()
+UNPINNED_VALUES=()
+
+record_unpinned() {
+  local key="$1" value="$2" seen
+  for seen in "${UNPINNED_KEYS[@]+"${UNPINNED_KEYS[@]}"}"; do
+    [ "$seen" = "$key" ] && return 0
+  done
+  UNPINNED_KEYS[${#UNPINNED_KEYS[@]}]="$key"
+  UNPINNED_VALUES[${#UNPINNED_VALUES[@]}]="$value"
+}
+
+report_unpinned() {
+  local i=0
+  [ "${#UNPINNED_KEYS[@]}" -eq 0 ] && return 0
+  printf '\n=== unpinned source digests — paste into sources.env\n'
+  while [ "$i" -lt "${#UNPINNED_KEYS[@]}" ]; do
+    printf '%s=%s\n' "${UNPINNED_KEYS[$i]}" "${UNPINNED_VALUES[$i]}"
+    i=$((i + 1))
+  done
+}
+
+trap report_unpinned EXIT
 
 sha256sum_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -231,7 +265,10 @@ build_fribidi() {
   log "build fribidi $FRIBIDI_VERSION"
   (
     cd "$dir"
-    meson setup _build --prefix="$PREFIX" --buildtype=release \
+    # Meson defaults to `lib/x86_64-linux-gnu` on Debian/Ubuntu, which the
+    # `$PREFIX/lib` search path below would never see (libass then reports
+    # "Package requirements (fribidi >= 0.19.1) were not met").
+    meson setup _build --prefix="$PREFIX" --libdir=lib --buildtype=release \
       --default-library=static -Ddocs=false -Dtests=false
     ninja -C _build install
   )
@@ -248,7 +285,7 @@ build_fontconfig() {
   log "build fontconfig $FONTCONFIG_VERSION"
   (
     cd "$dir"
-    PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig" \
+    PKG_CONFIG_LIBDIR="$PKG_DIRS" \
     ./configure --prefix="$PREFIX" --disable-shared --enable-static \
       --disable-docs --with-expat="$PREFIX" --with-arch="$ARCH" \
       "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
@@ -267,9 +304,12 @@ build_libass() {
   log "build libass $LIBASS_VERSION"
   (
     cd "$dir"
-    PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig" \
+    # libass 0.17.1 has no `--disable-harfbuzz` (it warns about unknown
+    # options); isolation above is what keeps a system harfbuzz out. fontconfig
+    # must stay *enabled*: the `ass` filter resolves font names through it.
+    PKG_CONFIG_LIBDIR="$PKG_DIRS" \
     ./configure --prefix="$PREFIX" --disable-shared --enable-static \
-      --disable-harfbuzz "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+      "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
     make -j"$JOBS"
     make install
   )
@@ -286,7 +326,7 @@ build_ffmpeg() {
   log "build ffmpeg $FFMPEG_VERSION"
   (
     cd "$dir"
-    export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig"
+    export PKG_CONFIG_LIBDIR="$PKG_DIRS"
     ./configure \
       --prefix="$PREFIX" \
       --arch="$ARCH" \

@@ -308,6 +308,24 @@ const codeOnly = (src) =>
 const SURFACE_CODE = codeOnly(SURFACE_SRC)
 const NODE_CODE = codeOnly(NODE_SRC)
 
+test('历程节头文字随主题反转：不得写死白字/黑阴影（浅色轨画布是浅底）', () => {
+  // 2026-12-14 真机：节头「分镜 19 镜·38 卡」在浅色模式下几乎看不见 ——
+  // 原因是内联写死 rgba(233,233,240,.92) 白字 + rgba(0,0,0,.55) 黑阴影，
+  // 只按深色画布（--cs-canvas-bg 近黑）设计；浅色轨画布底是 #EFEFF4，
+  // 白字直接糊在浅底上。修法是走宿主 label-primary + bg-layer-1 描边，两轨自动反。
+  const head = SURFACE_CODE.match(/waterfallLayout\?\.sections\.map[\s\S]{0,600}/)
+  assert.ok(head !== null, '节头渲染块不见了，守卫锚点要重新定位')
+  const block = head[0]
+  assert.match(block, /color:\s*'var\(--dsw-alias-label-primary\)'/,
+    '节头颜色必须走宿主 label-primary（浅色=深字 / 深色=浅字），不得写死白字')
+  assert.doesNotMatch(block, /rgba\(233,\s*233,\s*240/,
+    '不得回退到写死的浅色字（浅色轨画布上不可读）')
+  assert.doesNotMatch(block, /textShadow:\s*['"]0[^'"]*rgba\(0,\s*0,\s*0/,
+    '黑阴影只适合深色画布，浅色轨必须改用随主题的描边')
+  assert.match(block, /textShadow:\s*'[^']*var\(--dsw-alias-bg-layer-1\)'/,
+    '阴影必须走与画布背景同轨的令牌，两轨都保持对比')
+})
+
 test('血缘判定只有一份实现，且画布必须消费它（CV-186 恢复压暗）', () => {
   const all = [[SURFACE_SRC, SURFACE_CODE, 'CanvasSurface.tsx'], [NODE_SRC, NODE_CODE, 'CanvasNode.tsx']]
   assert.match(NODE_CODE, /import \{ isComposeProduct \} from '\.\.\/\.\.\/shot-versions\.js'/)
@@ -1520,6 +1538,37 @@ test('CV-182 守卫（REQ-028 v2）：规格选择落在统一弹出框，选中
   assert.doesNotMatch(LOBBY_SPEC_ROW_SRC + LOBBY_POPOVER_SRC, /📁|🎬|⚙/, '图标必须内联 SVG，不得回退成 emoji')
 })
 
+test('画幅+分辨率面板两栏守卫：向上展开不得被 hero 卡上沿裁掉横屏/竖屏卡', () => {
+  // 2026-12-14：两段纵向堆叠 ≈370px，面板 bottom 锚在 chip 上缘 11px，
+  // 顶部越过 hero 卡滚动容器上沿被 overflow 裁 —— 横屏/竖屏两卡整块消失。
+  // 修法是加宽 + 左右并排把高度砍半，不是动宿主 overflow（那是上游 pinned 源码）。
+  const gridRule = ruleBody(STYLES_SRC, '.csLobbySpecGrid')
+  assert.notEqual(gridRule, '', '两栏容器规则不见了 —— 面板退回单列会再次被裁')
+  assert.match(gridRule, /grid-template-columns:\s*repeat\(2,/, '必须显式两列等宽（flex 换行不能保证等宽）')
+  assert.match(gridRule, /minmax\(0,\s*1fr\)/, '列宽必须 minmax(0,…) 兜底，否则长文案撑破列宽')
+  assert.match(ruleBody(STYLES_SRC, '.csLobbySpecCol'), /min-width:\s*0/, '列容器要 min-width:0，否则 grid 子项不收缩')
+
+  // 结构：两段必须在同一 grid 的两个 col 里，而不是又纵向叠回一列。
+  assert.match(LOBBY_SPEC_ROW_SRC, /className="csLobbySpecGrid"/, '两段必须包进两栏容器')
+  assert.equal(
+    (LOBBY_SPEC_ROW_SRC.match(/className="csLobbySpecCol"/g) ?? []).length, 2,
+    '必须恰好两列：左画幅比例 / 右视频清晰度',
+  )
+  // 面板宽度必须撑得起两列（252px 单列宽 —— 正是被裁那版）。锚在画幅面板的
+  // chipLabel 上取，不能匹配文件里第一个 popWidth（那是生成模型 226px）。
+  const specPanel = LOBBY_SPEC_ROW_SRC.match(
+    /chipLabel=\{`画幅与分辨率[^`]*`\}[\s\S]{0,240}?popWidth=\{(\d+)\}/,
+  )
+  assert.ok(specPanel !== null, '画幅面板必须显式给宽')
+  assert.ok(Number(specPanel[1]) >= 480, '两栏面板宽度不得小于 480px，否则列内文案换行又把高度顶回去')
+
+  // 两段都不能丢：比例卡与清晰度菜单仍在，且脚注仍在 grid 外独立成行。
+  assert.match(LOBBY_SPEC_ROW_SRC, /<LobbyRatioCard/, '横屏/竖屏卡必须还在')
+  assert.match(LOBBY_SPEC_ROW_SRC, /<LobbyMenuItem/, '清晰度菜单必须还在')
+  assert.match(LOBBY_SPEC_ROW_SRC, /csLobbySpecGrid[\s\S]*<\/div>\s*<LobbyPopFoot>/,
+    '脚注必须在 grid 闭合之后独占一行，不能挤进某一列')
+})
+
 test('规格行的类名与样式双向配对（有类无规则 = 裸文本；有规则无消费者 = 死样式）', () => {
   // 首页输入框 v2 用到的自有类（REQ-028：LobbyPopover + LobbySpecRow +
   // LobbyStashBar）。.csFieldLabel / .csFieldInput / .csFieldSelect 不在其中：
@@ -1540,6 +1589,8 @@ test('规格行的类名与样式双向配对（有类无规则 = 裸文本；�
     'csLobbyMiMeta',
     'csLobbyDv',
     'csLobbyPopFoot',
+    'csLobbySpecGrid',
+    'csLobbySpecCol',
     'csLobbyRatioGrid',
     'csLobbyRatio',
     'csLobbyRatioBw',

@@ -207,10 +207,13 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
 
       {/* 画幅 + 分辨率合并入口（演示 chip 读数「16:9 · 720P」+ 比例小矩形）。
           合并的是入口不是状态：同一面板两段、两份独立字段，改比例不动档位。
-          多字段面板，选中后保持展开。 */}
+          多字段面板，选中后保持展开。
+          2026-12-14：原本两段纵向堆叠 ≈370px，向上展开时顶部越过 hero 卡上沿
+          被 overflow 裁掉（横屏/竖屏两张卡看不见）。改成左右两栏并排，面板
+          压到 ≈220px，两段都落在卡内可见。 */}
       <LobbySel
         chipLabel={`画幅与分辨率：${formatChipLabel(spec)}`}
-        popWidth={252}
+        popWidth={520}
         tip={`当前：${formatChipLabel(spec)}`}
         chip={(
           <>
@@ -226,40 +229,44 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
       >
         {() => (
           <>
-            <LobbyPopHead>画幅比例</LobbyPopHead>
-            <div className="csLobbyRatioGrid">
-              {LOBBY_ASPECTS.map(aspect => (
-                <LobbyRatioCard
-                  key={aspect.value}
-                  boxWidth={ratioBox(aspect.value).width}
-                  boxHeight={ratioBox(aspect.value).height}
-                  selected={spec.aspect === aspect.value}
-                  label={aspect.value}
-                  sub={aspect.label}
-                  onSelect={() => patch({ aspect: aspect.value })}
+            <div className="csLobbySpecGrid">
+              <div className="csLobbySpecCol">
+                <LobbyPopHead>画幅比例</LobbyPopHead>
+                <div className="csLobbyRatioGrid">
+                  {LOBBY_ASPECTS.map(aspect => (
+                    <LobbyRatioCard
+                      key={aspect.value}
+                      boxWidth={ratioBox(aspect.value).width}
+                      boxHeight={ratioBox(aspect.value).height}
+                      selected={spec.aspect === aspect.value}
+                      label={aspect.value}
+                      sub={aspect.label}
+                      onSelect={() => patch({ aspect: aspect.value })}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="csLobbySpecCol">
+                {/* 2026-10-27 拍板：这个面板**只管视频**。图片清晰度在图片节点里调
+                    （下限 720P），所以这里敢放 480P —— 它压不到图片。 */}
+                <LobbyPopHead>视频清晰度</LobbyPopHead>
+                <LobbyMenuItem
+                  label={`跟随默认 · ${resolutionDisplay(defaultResolution()).label}`}
+                  meta="设置页"
+                  selected={spec.resolutionDirty !== true}
+                  onSelect={() => patch({ resolution: defaultResolution(), resolutionDirty: false })}
                 />
-              ))}
+                {RESOLUTION_DISPLAY.map(item => (
+                  <LobbyMenuItem
+                    key={item.value}
+                    label={item.label}
+                    meta={item.meta}
+                    selected={spec.resolutionDirty === true && spec.resolution === item.value}
+                    onSelect={() => patch({ resolution: item.value })}
+                  />
+                ))}
+              </div>
             </div>
-            <LobbyDivider />
-            {/* 2026-10-27 拍板：这个面板**只管视频**。图片清晰度在图片节点里调
-                （下限 720P），所以这里敢放 480P —— 它压不到图片。 */}
-            <LobbyPopHead>视频清晰度</LobbyPopHead>
-            <LobbyMenuItem
-              label={`跟随默认 · ${resolutionDisplay(defaultResolution()).label}`}
-              meta="设置页"
-              selected={spec.resolutionDirty !== true}
-              onSelect={() => patch({ resolution: defaultResolution(), resolutionDirty: false })}
-            />
-            {RESOLUTION_DISPLAY.map(item => (
-              <LobbyMenuItem
-                key={item.value}
-                label={item.label}
-                meta={item.meta}
-                selected={spec.resolutionDirty === true && spec.resolution === item.value}
-                onSelect={() => patch({ resolution: item.value })}
-              />
-            ))}
-            <LobbyDivider />
             <LobbyPopFoot>画幅与清晰度是同一面板里两份独立状态，改比例不会连带改变像素档位。清晰度只作用于视频；图片在图片节点里单独定（下限 720P）。</LobbyPopFoot>
           </>
         )}

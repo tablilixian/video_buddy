@@ -8386,7 +8386,27 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 画幅大卡（面板上段两卡；下段走 .csLobbyMi）。 */
+/* 画幅+清晰度两栏并排（2026-12-14）：面板加宽到 520px，两段横向并列，
+   把纵向堆叠的 ≈370px 压到 ≈220px —— 否则向上展开顶出 hero 卡被裁，
+   横屏/竖屏两张卡看不见。grid 而非 flex：两列等宽，列内各自纵向堆叠。 */
+.csLobbySpecGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+
+.csLobbySpecCol {
+  min-width: 0;
+}
+
+/* 两栏化后脚注独占一整行（在 grid 外），收紧上间距不再吃高度。 */
+.csLobbySpecGrid + .csLobbyPopFoot {
+  border-top: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  margin-top: 4px;
+  padding-top: 6px;
+}
+
+/* 画幅大卡（左栏两卡并排；右栏走 .csLobbyMi）。 */
 .csLobbyRatioGrid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

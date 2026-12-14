@@ -10,7 +10,7 @@
  *     不做第二份解析。
  *
  * 形态（交互原型 `docs/demos/canvas-waterfall-demo-2026-10-26/` 定稿）：
- *   纵向单列 feed，节 = ① 创意 → ② 分镜（**一行一镜**的行式表格）
+ *   纵向 feed，节 = ① 创意 → ② 分镜（**一行一镜**的行式表格，多镜时分列）
  *   → ③ 音频 → ④ 成片 → ⑤ 其他（兜底，绝不丢节点）。空节自动塌缩。
  *   节内按 手动 order（waterfallOrder）→ createdAt 排序；被取代节点紧跟其
  *   取代者。文本类（创意需求/剧本/口播文案/便签/提示卡）与辅助卡（末帧）
@@ -22,6 +22,11 @@
  *   → 其余按 createdAt；行内上限 4 格，第 5 件折到**同一行框内**的第二排。
  *   分镜卡从「108 高头带」变成网格第 1 格（与媒体等高），音频也是普通格
  *   （不再是独占整行横条）；行框宽统一到节宽（表格感），高度随内容。
+ *
+ * 多镜分列（用户拍板 2026-12-14）：托盘 >5 排两列、>10 排三列，轮询分配
+ *   （镜 1/4/7 第一列、2/5/8 第二列……镜号横向递增）。列宽统一到节内最宽
+ *   托盘（宽托盘不挤压、窄托盘不成细条）；每列按各自托盘实际高度累加，
+ *   高列定节高、矮列底部留白，不为对齐强行拉平。
  */
 import { aspectTierOf } from './canvas-aspect.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
@@ -176,6 +181,8 @@ export interface WaterfallOptions {
 const GAP = 24
 /** 节与节之间的纵向间距（大于节内间距，眼睛才把节读成块 —— CV-223 同一教训）。 */
 const SECTION_GAP = 72
+/** 分镜托盘列间距（与节间距同档 —— 列与节的视觉分隔一致）。 */
+const COLUMN_GAP = SECTION_GAP
 /** 节头保留高度（渲染层在此画节名 + 计数）。导出给 CanvasSurface：节头字号
  *  屏幕恒定（÷scale）缩放时会膨胀，渲染层按本值钳制画布空间字号防压到节点。 */
 export const SECTION_HEAD_H = 56
@@ -490,7 +497,21 @@ export function computeWaterfallLayout(
     width: number
     height: number
     /** stage==='shots' 时为托盘计划，否则为单网格计划。 */
-    trays: readonly { shot: number; cardId?: string; nodeIds: readonly string[]; stats: WaterfallStats; width: number; height: number; offsets: Map<string, { x: number; y: number }>; cellHeights: ReadonlyMap<string, number>; segment?: { id: string; ref: string } }[]
+    trays: readonly {
+      shot: number
+      cardId?: string
+      nodeIds: readonly string[]
+      stats: WaterfallStats
+      width: number
+      height: number
+      /** 分列后所在列（0-based）；单列恒 0。 */
+      column: number
+      /** 列内纵向偏移（相对节内容区顶部）—— 各列按各自托盘高度累加。 */
+      offsetY: number
+      offsets: Map<string, { x: number; y: number }>
+      cellHeights: ReadonlyMap<string, number>
+      segment?: { id: string; ref: string }
+    }[]
     grid?: ReturnType<typeof gridLayout>
   }
 
@@ -550,11 +571,32 @@ export function computeWaterfallLayout(
           ...(segment !== undefined ? { segment } : {}),
         }
       })
-      // 行框统一到节宽（表格感）：先算 sectionWidth，再回填每个托盘 —— 不按内容缩，
-      // 否则「只有一条视频的镜」又变回细长条（本需求要根治的形态）。
-      const width = Math.max(...trayPlans.map(tray => tray.width))
-      const traysPlanned = trayPlans.map(tray => ({ ...tray, width }))
-      const height = traysPlanned.reduce((sum, tray) => sum + tray.height, 0) + TRAY_GAP * (traysPlanned.length - 1)
+      // 分列（用户拍板 2026-12-14）：>5 镜两列、>10 镜三列，轮询分配 ——
+      // 镜号横向递增（1/4/7 首列、2/5/8 次列…），每列数量差 ≤1。
+      // 列宽统一到节内最宽托盘：宽托盘放得下、窄托盘不缩成细条（沿用表格感拍板）；
+      // 每列按各自托盘的**实际高度**累加 —— 宽窄/高低不一不强行拉齐，矮列底部留白。
+      const columnCount = shots.length > 10 ? 3 : shots.length > 5 ? 2 : 1
+      const columnWidth = Math.max(...trayPlans.map(tray => tray.width))
+      const columns: number[][] = Array.from({ length: columnCount }, () => [])
+      trayPlans.forEach((_, index) => { columns[index % columnCount]!.push(index) })
+      const placements = new Map<number, { column: number; offsetY: number }>()
+      columns.forEach((indices, column) => {
+        let offsetY = 0
+        for (const index of indices) {
+          placements.set(index, { column, offsetY })
+          offsetY += trayPlans[index]!.height + TRAY_GAP
+        }
+      })
+      const traysPlanned = trayPlans.map((tray, index) => ({
+        ...tray,
+        width: columnWidth,
+        ...placements.get(index)!,
+      }))
+      const columnHeights = columns.map(indices => indices.reduce(
+        (sum, index) => sum + trayPlans[index]!.height, 0,
+      ) + TRAY_GAP * Math.max(0, indices.length - 1))
+      const height = Math.max(...columnHeights)
+      const width = columnWidth * columnCount + COLUMN_GAP * (columnCount - 1)
       plans.push({
         stage,
         nodeIds: traysPlanned.flatMap(tray => [...tray.nodeIds]),
@@ -598,9 +640,14 @@ export function computeWaterfallLayout(
     // 节头保留区。
     cursorY += SECTION_HEAD_H
     if (plan.stage === 'shots') {
-      let trayY = cursorY
       for (const tray of plan.trays) {
-        const box: WaterfallBox = { x, y: trayY, width: tray.width, height: tray.height }
+        // 分列落位：x 由列号决定（列宽统一 = tray.width），y = 节游标 + 该列内实际累加偏移。
+        const box: WaterfallBox = {
+          x: tray.column * (tray.width + COLUMN_GAP),
+          y: cursorY + tray.offsetY,
+          width: tray.width,
+          height: tray.height,
+        }
         trays.push({
           shot: tray.shot,
           ...(tray.cardId !== undefined ? { cardId: tray.cardId } : {}),
@@ -627,7 +674,6 @@ export function computeWaterfallLayout(
             segmentCells.push({ id: tray.segment.id, shot: tray.shot, ref: tray.segment.ref, box: cellBox })
           }
         }
-        trayY += tray.height + TRAY_GAP
       }
     } else {
       for (const [id, offset] of plan.grid!.offsets) {

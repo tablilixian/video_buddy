@@ -1792,8 +1792,12 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
                  既不越界，缩放时仍保持「尽量大」的屏幕可读性。 */
               fontSize: Math.min(17 / view.scale, SECTION_HEAD_H - 12),
               fontWeight: 600,
-              color: 'rgba(233,233,240,.92)',
-              textShadow: '0 1px 4px rgba(0,0,0,.55)',
+              /* 2026-12-14：此前写死白字+黑阴影，只按深色画布设计 —— 浅色轨
+                 画布是 #EFEFF4，白字糊在浅底上完全读不出「分镜 N 镜·M 卡」。
+                 改走宿主 label-primary：浅色=深灰、深色=近白，随主题自动反转。
+                 阴影同理改为随主题的描边色，浅色轨不再有黑边。 */
+              color: 'var(--dsw-alias-label-primary)',
+              textShadow: '0 1px 2px var(--dsw-alias-bg-layer-1)',
               whiteSpace: 'nowrap',
               pointerEvents: 'none',
             }}

@@ -413,3 +413,88 @@ test('REQ-040 A 视口档位：thumbWidthFromViewport 阶梯 + 钳制', () => {
   assert.equal(thumbWidthFromViewport(1800), 480)
   assert.equal(thumbWidthFromViewport(4000), 480, '大屏钳上限')
 })
+
+/** 分列测试用：n 个镜，每镜一张卡 + 可选若干关键帧（格数不同 ⇒ 托盘宽窄不同）。 */
+const shotsOf = (count, framesByShot = () => 1) => {
+  const result = []
+  for (let shot = 1; shot <= count; shot += 1) {
+    const card = cardNode(`card${shot}`, shot)
+    result.push(card)
+    for (let k = 0; k < framesByShot(shot); k += 1) {
+      result.push(node(`kf${shot}_${k}`, { toolName: 'image_generate', sourceIds: [`card${shot}`] }))
+    }
+  }
+  return result
+}
+const columnsOf = (layout) => [...new Set(layout.trays.map(tray => tray.box.x))].sort((a, b) => a - b)
+
+test('分列阈值：≤5 单列 / >5 两列 / >10 三列，行数不再堆成长条', () => {
+  assert.equal(columnsOf(computeWaterfallLayout(shotsOf(5))).length, 1, '5 镜单列')
+  assert.equal(columnsOf(computeWaterfallLayout(shotsOf(6))).length, 2, '6 镜两列')
+  assert.equal(columnsOf(computeWaterfallLayout(shotsOf(10))).length, 2, '10 镜两列（阈值边界）')
+  assert.equal(columnsOf(computeWaterfallLayout(shotsOf(11))).length, 3, '11 镜三列')
+  assert.equal(columnsOf(computeWaterfallLayout(shotsOf(19))).length, 3, '19 镜三列（截图那版）')
+})
+
+test('分列分配：轮询（镜号横向递增），各列数量差 ≤1', () => {
+  const layout = computeWaterfallLayout(shotsOf(11))
+  const xs = columnsOf(layout)
+  const numInColumn = (x) => layout.trays.filter(tray => tray.box.x === x).length
+  assert.deepEqual(xs.map(numInColumn), [4, 4, 3], '11 镜 → 4/4/3，差 ≤1')
+
+  // 轮询：镜 1/4/7/10 首列、2/5/8/11 次列、3/6/9 第三列 —— 横向读镜号即叙事顺序。
+  const columnIndexOf = (shot) => xs.indexOf(trayOf(layout, shot).box.x)
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(columnIndexOf),
+    [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1],
+    '轮询分配，非分段（后者的列内镜号是 1-4/5-8，读起来要竖扫一列再跳列）',
+  )
+  // 同列内 y 严格递增（每列各自纵向流，不与邻列串行）。
+  for (const x of xs) {
+    const col = layout.trays.filter(tray => tray.box.x === x)
+    for (let i = 1; i < col.length; i += 1) {
+      assert.ok(col[i].box.y > col[i - 1].box.y, `列 x=${x} 内托盘 y 递增`)
+    }
+  }
+})
+
+test('分列宽度：列宽统一到节内最宽托盘，窄托盘不被挤；高度按各列实际累加', () => {
+  // 镜 1 六格（4 格折两排：宽 1624@380 且更高），镜 2-12 各两格（宽 840）—— 宽高都不一。
+  const nodes = shotsOf(12, shot => (shot === 1 ? 5 : 1))
+  const layout = computeWaterfallLayout(nodes, { thumbWidth: 380 })
+  const xs = columnsOf(layout)
+  assert.equal(xs.length, 3, '12 镜三列')
+
+  const wide = trayOf(layout, 1).box
+  const narrow = trayOf(layout, 2).box
+  assert.equal(wide.width, narrow.width, '宽窄托盘的列宽一致（列宽 = 节内 max 内容宽，不是各自内容宽）')
+  assert.equal(wide.width, 4 * 380 + 3 * 24 + 32, '列宽取到最宽那镜（4 格）')
+  assert.ok(wide.x !== narrow.x, '宽镜与窄镜分到了不同列（轮询），但列宽相同')
+
+  // 每列高度 = 该列托盘实高之和 + 列内间距（各列可不同，不强行拉平）。
+  const colHeight = (x) => {
+    const col = layout.trays.filter(tray => tray.box.x === x)
+    const first = col[0].box
+    const last = col[col.length - 1].box
+    return last.y + last.height - first.y
+  }
+  const heights = xs.map(colHeight)
+  assert.ok(heights.some(h => h !== heights[0]), '列高按各自托盘实高累加（镜 1 那列含更宽的托盘，格数也不同）')
+
+  // 单列节宽 = 列宽 × 列数 + 列间距；所有成员盒仍落在各自托盘框内（宽度不一不错位）。
+  const section = layout.sections.find(s => s.stage === 'shots')
+  assert.equal(section.box.width, wide.width * 3 + 72 * 2, '节宽 = 3 列 + 2 个列间距')
+  for (const tray of layout.trays) {
+    for (const id of tray.nodeIds) {
+      const box = layout.boxes.get(id)
+      assert.ok(box.x >= tray.box.x && box.x + box.width <= tray.box.x + tray.box.width,
+        `镜 ${tray.shot} 成员 ${id} 落在列框内`)
+    }
+  }
+})
+
+test('分列静态守卫：列数阈值与轮询分配只有一份实现', () => {
+  assert.match(WF_CODE, /shots\.length > 10 \? 3 : shots\.length > 5 \? 2 : 1/, '列数阈值必须在布局里显式存在')
+  assert.match(WF_CODE, /columns\[index % columnCount\]/, '分配必须是轮询（index % 列数），不许回退分段')
+  assert.match(WF_CODE, /tray\.column \* \(tray\.width \+ COLUMN_GAP\)/, '落位 x 必须按列号算，不能全堆在 x=0')
+})

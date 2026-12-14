@@ -76,9 +76,13 @@ test('REQ-031 摄像机标记 chip：开启后挂输入框上方，× 移除', a
   const card = await read('src/client/canvas/NodeInputCard.tsx')
   assert.match(card, /\{isVideo && cameraOn && \(\n\s*<div className="csCamMarkerRow">/, '标记 chip 必须 video 形态且摄像机开启时渲染')
   assert.match(card, /commitPrompt\('cameraPrefix', ''\)/, '× 必须清 cameraPrefix 参数')
-  // 两形态共用面板（抽取复用），副文案按形态区分。
-  assert.match(card, /cameraPopNode\('参数已作为标记挂在输入框，与预设风格叠加生效'\)/, 'image 副文案不变')
-  assert.match(card, /cameraPopNode\('为整条视频设置机型、镜头、焦段与光圈'\)/, 'video 副文案逐字取演示')
+  // 两形态共用**同一个面板组件**（`RigPicker`，tone=dark），副文案按形态区分。
+  // 改造前这里断言的是两条「副文案里的旧措辞」（机型/焦段、参数已作为标记…）；随
+  // 四轴收敛一并改写 —— 术语统一为 机身 / 镜头 / 焦距 / 光圈，副文案补上「四轴齐全才拼串」
+  // 这条前缀通道的真实语义（空轴补默认，不允许部分填充）。
+  assert.match(card, /<RigPicker\n\s+tone="dark"\n\s+channel="prefix"/, '两处摄像机 chip 必须挂同一个 RigPicker（不许再有第二套四列实现）')
+  assert.match(card, /cameraPopNode\('参数作为标记挂在输入框，与预设风格叠加生效 · 四轴齐全才拼串'\)/, 'image 副文案必须写清「四轴齐全才拼串」')
+  assert.match(card, /cameraPopNode\('改完立即拼进前缀（不计费，与风格叠加）· 四轴齐全才拼串'\)/, 'video 副文案必须写清「改完立即生效」与「四轴齐全才拼串」')
 })
 
 test('REQ-031 运镜 chip：Step 3 转真（影片设置面板接入，占位禁用退役）', async () => {

@@ -9,7 +9,7 @@ import { CHROME_CARD_WIDTH, CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.
 import { CHROME_GAP, chromeScaleOf } from '../../canvas-view.js'
 import { FILM_PACES, filmPaceAt, pacingPrefixOf, parseCameraMoves, type CameraMove } from '../../camera-moves.js'
 import { AUDIO_FNS, DIMS, LAYER_ORDER, LAYERS, audioFnName, audioFnToolName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
-import { generationParamOf, isReplayable, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
+import { generationParamOf, isReplayable, parseGenerationParams, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
 import { RESOLUTION_DISPLAY, resolutionDisplay, resolutionDisplaysFor, resolutionUpgradeTargets } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
@@ -25,14 +25,18 @@ import {
   briefOf,
   isBriefStale,
   isSourceStale,
+  mergeLoadedLook,
   parseShotCardText,
   patchBrief,
   snapshotBriefFromCard,
   withBrief,
   type BriefLook,
+  type BriefRig,
   type NativeBrief,
 } from '../../native-brief.js'
+import { DEFAULT_RIG, parseRigPrefix, rigParts, rigSummary, rigToPrefix } from '../../camera-rig.js'
 import { BriefEditor } from './BriefEditor.js'
+import { RigPicker } from './RigPicker.js'
 import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
 
@@ -307,13 +311,14 @@ const ASPECT_OPTIONS: readonly { value: string; label: string }[] = [
  * （见 docs/api-probe/style-prefix-20261009/）。本文件只消费清单，不再自持一份。
  */
 
-/** 摄像机四列的可选值（逐字取自演示 HTML）。 */
-const CAMERA_BODIES = ['潘那维申 DXL2', 'ARRI Alexa LF'] as const
-const CAMERA_LENSES = ['阿莱大师定焦', '阿莱 Signature'] as const
-const CAMERA_FOCALS = ['14mm', '24mm', '35mm', '50mm', '85mm', '135mm'] as const
-const CAMERA_APERTURES = ['f/1.4', 'f/2', 'f/2.8', 'f/4', 'f/8', 'f/16'] as const
-/** 演示默认：潘那维申 DXL2 · 阿莱大师定焦 · 标准 35mm · 中光圈。 */
-const CAMERA_DEFAULT = { body: 0, lens: 0, focal: 2, aperture: 3 } as const
+/**
+ * 摄像机四轴的候选清单 / 默认值 / 解析 / 拼串 / 步进**已迁至 `src/camera-rig.ts`**
+ * —— 改造前这里自持一份 `CAMERA_BODIES/LENSES/FOCALS/APERTURES` 与
+ * `cameraCursor` 游标，与 brief 弹层的另一套（`brief.look.rig` + 自己的 `RIG_AXES`）
+ * 各改各的：label 漂成三处、hint 语义错位、清单外的值被静默改写成第 1 项。
+ * 现在本文件只做**适配**：读 `cameraPrefix` → `parseRigPrefix`，写 `rigToPrefix`，
+ * 面板交给共用的 `RigPicker`（tone=dark 沿用旧深色族）。
+ */
 
 /**
  * 积分读数（2026-11-24 起）：**不再有前端价目表**。
@@ -456,7 +461,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
     if (card?.text === undefined) return false
     const snapshot = snapshotBriefFromCard(card.text, card.id)
     if (snapshot === null) return false
-    const raw = withBrief(rawRef.current, { ...snapshot, look: brief?.look ?? {} })
+    // 载入 = 唯一一次跨通道搬运：旧前缀（无 brief 时设的摄像机）必须迁进 look.rig，
+    // 否则它会「有值但退场」—— 界面上再没有入口能改回来（D4）。
+    const raw = withBrief(rawRef.current, {
+      ...snapshot,
+      look: mergeLoadedLook(brief?.look, parseGenerationParams(rawRef.current)),
+    })
     if (raw === null) return false
     rawRef.current = raw
     onUpdateNode(node.id, { generationPrompt: raw })
@@ -1011,23 +1021,21 @@ export function NodeInputCard(props: NodeInputCardProps) {
     if (commitRaw('styleId', style.id) && commitRaw('stylePrefix', style.prefix)) setOpenPop(null)
   }
   const cameraPrefix = promptValueOf(node, 'cameraPrefix')
-  const cameraOn = cameraPrefix.trim() !== ''
-  // 摄像机面板的本地游标：从已保存前缀反解（值里没有「·」，按 ' · ' 拆安全）。
-  const cameraParts = cameraPrefix.split(' · ')
-  const cameraCursor = {
-    body: Math.max(0, CAMERA_BODIES.indexOf(cameraParts[0] as typeof CAMERA_BODIES[number])),
-    lens: Math.max(0, CAMERA_LENSES.indexOf(cameraParts[1] as typeof CAMERA_LENSES[number])),
-    focal: Math.max(0, CAMERA_FOCALS.indexOf(cameraParts[2] as typeof CAMERA_FOCALS[number])),
-    aperture: Math.max(0, CAMERA_APERTURES.indexOf(cameraParts[3] as typeof CAMERA_APERTURES[number])),
-  }
-  const [camera, setCamera] = useState(cameraCursor)
-  const cameraText = `${CAMERA_BODIES[camera.body]} · ${CAMERA_LENSES[camera.lens]} · ${CAMERA_FOCALS[camera.focal]} · ${CAMERA_APERTURES[camera.aperture]}`
-  /** 面板内步进/重置即写回（开着总开关才有值；关闭 = 清参数）。 */
-  const applyCamera = (next: typeof camera, on: boolean): void => {
-    setCamera(next)
-    commitPrompt('cameraPrefix', on
-      ? `${CAMERA_BODIES[next.body]} · ${CAMERA_LENSES[next.lens]} · ${CAMERA_FOCALS[next.focal]} · ${CAMERA_APERTURES[next.aperture]}`
-      : '')
+  /**
+   * 摄像机四轴：**受控派生**，不留第二份游标。
+   *
+   * 改造前是 `useState(cameraCursor)` + `Math.max(0, LIST.indexOf(part))` 反解——
+   * 清单外的值（手输的 `T2.0`、换过清单的历史值）会被读成第 1 项，用户按一下步进
+   * 就把原值永久覆盖。现在显示的唯一来源就是 `cameraPrefix`：解析不吞值、步进是
+   * 明确改写（从第 1 项起）。
+   */
+  const cameraRig = parseRigPrefix(cameraPrefix)
+  const cameraOn = rigParts(cameraRig).length > 0
+  /** chip 文案 = 值摘要（不再写「摄像机 · 开」：开关态不是用户要看的信息）。 */
+  const cameraLabel = rigSummary(cameraRig)
+  /** 四轴写回：唯一写键 `cameraPrefix`，定长四段由 `rigToPrefix` 保证（禁 filter+join）。 */
+  const commitCamera = (next: BriefRig): void => {
+    commitPrompt('cameraPrefix', rigToPrefix(next))
   }
   // ---- 预估积分参数（三形态共用一套推导，读数由 CreditChip 渲染）----
   //
@@ -1103,57 +1111,25 @@ export function NodeInputCard(props: NodeInputCardProps) {
     if (audioOn) rows.push(['原生音频', '开'])
     return rows
   })()
-  /** 摄像机弹出层（image/video 两形态共用，副文案按形态区分）。 */
+  /**
+   * 摄像机面板（image/video 两形态共用，副文案按形态区分）。
+   *
+   * 与 brief 侧是**同一个组件**：只差 tone（dark = 旧深色族）与 channel（prefix =
+   * 写 `cameraPrefix`）。开关已删 —— 关闭 = 清空，两个控件管一件事只会让人猜。
+   */
   const cameraPopNode = (subtitle: string) => (
-    <span className="csChipPop csChipPopCamera">
-      <span className="csChipPopSection">摄像机制</span>
-      <span className="csChipPopSub">{subtitle}</span>
-      <span className="csCameraCols">
-        {([
-          ['相机', CAMERA_BODIES, camera.body, 'body'],
-          ['镜头', CAMERA_LENSES, camera.lens, 'lens'],
-          ['焦距', CAMERA_FOCALS, camera.focal, 'focal'],
-          ['光圈', CAMERA_APERTURES, camera.aperture, 'aperture'],
-        ] as const).map(([label, values, index, key]) => (
-          <span className="csCameraCol" key={key}>
-            <span className="csCameraColLabel">{label}</span>
-            <button
-              type="button"
-              className="csCameraStep"
-              aria-label={`上一个${label}`}
-              onClick={() => { applyCamera({ ...camera, [key]: (index - 1 + values.length) % values.length }, cameraOn) }}
-            >ˆ</button>
-            <span className="csCameraValue">{values[index]}</span>
-            <button
-              type="button"
-              className="csCameraStep"
-              aria-label={`下一个${label}`}
-              onClick={() => { applyCamera({ ...camera, [key]: (index + 1) % values.length }, cameraOn) }}
-            >ˇ</button>
-          </span>
-        ))}
-      </span>
-      <span className="csCameraConfig">
-        <span className="csCameraConfigLabel">当前配置</span>
-        <span className="csCameraConfigValue">{cameraText}</span>
-      </span>
-      <span className="csCameraFoot">
-        <button
-          type="button"
-          className="csInputPill csInputPillIconWide"
-          title="恢复演示默认（潘那维申 DXL2 · 阿莱大师定焦 · 35mm · f/4）"
-          onClick={() => { applyCamera({ ...CAMERA_DEFAULT }, cameraOn) }}
-        >↺ 重置参数</button>
-        <button
-          type="button"
-          className={cameraOn ? 'csCameraToggle csCameraToggleOn' : 'csCameraToggle'}
-          role="switch"
-          aria-checked={cameraOn}
-          aria-label={cameraOn ? '关闭摄像机参数' : '启用摄像机参数'}
-          onClick={() => { applyCamera(camera, !cameraOn) }}
-        ><span className="csCameraToggleKnob" /></button>
-      </span>
-    </span>
+    <RigPicker
+      tone="dark"
+      channel="prefix"
+      value={cameraRig}
+      onChange={commitCamera}
+      subtitle={subtitle}
+      onReset={() => { commitPrompt('cameraPrefix', rigToPrefix({ ...DEFAULT_RIG })) }}
+      onClear={() => { commitPrompt('cameraPrefix', '') }}
+      clearLabel="清空前缀"
+      onDone={() => { setOpenPop(null) }}
+      disabled={!canEdit || busy || node.isLoading === true}
+    />
   )
 
   // ---- 影片设置（CV-282 Step 3）：运镜文本插入 + 节奏前缀注入（即时生效，无确定钮）----
@@ -1924,12 +1900,15 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <button
               type="button"
               className={openPop === 'camera' ? 'csInputPill csInputPillOn' : cameraOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-              title="摄像机：参数作前缀注入提示词，与风格叠加、不计费"
+              title="摄像机：四轴（机身 / 镜头 / 焦距 / 光圈）作为提示词前缀注入，与风格叠加、不计费"
+              aria-haspopup="dialog"
+              aria-expanded={openPop === 'camera'}
+              disabled={!canEdit || busy || node.isLoading === true}
               onClick={() => { togglePop('camera') }}
             >
-              摄像机{cameraOn ? ' · 开' : ''}
+              {cameraLabel} <span className="csInputPillCaret">▾</span>
             </button>
-            {openPop === 'camera' && cameraPopNode('参数已作为标记挂在输入框，与预设风格叠加生效')}
+            {openPop === 'camera' && cameraPopNode('参数作为标记挂在输入框，与预设风格叠加生效 · 四轴齐全才拼串')}
           </span>
         </div>
         <div className="csInputCardFootRight">
@@ -2218,12 +2197,15 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <button
                 type="button"
                 className={openPop === 'camera' ? 'csInputPill csInputPillOn' : cameraOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-                title="开启后参数作前缀注入，悬停看说明"
+                title="摄像机：四轴（机身 / 镜头 / 焦距 / 光圈）作为提示词前缀注入，与风格叠加、不计费"
+                aria-haspopup="dialog"
+                aria-expanded={openPop === 'camera'}
+                disabled={!canEdit || busy || node.isLoading === true}
                 onClick={() => { togglePop('camera') }}
               >
-                摄像机{cameraOn ? ' · 开' : ''}
+                {cameraLabel} <span className="csInputPillCaret">▾</span>
               </button>
-              {openPop === 'camera' && cameraPopNode('为整条视频设置机型、镜头、焦段与光圈')}
+              {openPop === 'camera' && cameraPopNode('改完立即拼进前缀（不计费，与风格叠加）· 四轴齐全才拼串')}
             </span>
             <span className="csInputSel">
               <button

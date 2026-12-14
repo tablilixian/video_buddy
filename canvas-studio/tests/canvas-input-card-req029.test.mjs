@@ -126,14 +126,18 @@ test('REQ-029 卡 chips（Step 4）：参数挂卡走同一写回通路，拍板
   assert.doesNotMatch(card, /const STYLE_OPTIONS/, '组件私有 STYLE_OPTIONS 已退役（D9：清单单一导出）')
   // 老节点兼容（N1）：没有 styleId 时按前缀反查，认不出才回落「风格」。
   assert.match(card, /promptValueOf\(node, 'styleId'\) \|\| styleIdOfPrefix\(stylePrefix\)/, '老节点（只有 stylePrefix）必须走兼容反查，不得直接漂回「风格」')
-  assert.match(card, /commitPrompt\('cameraPrefix'/, '摄像机必须写 cameraPrefix 参数')
+  // 摄像机四轴：清单与纯函数迁到 `src/camera-rig.ts`，本文件只做前缀通道适配
+  // —— 写回仍走 cameraPrefix，但值必须由 `rigToPrefix` 拼（定长四段，禁 filter 后 join）。
+  assert.match(card, /commitPrompt\('cameraPrefix', rigToPrefix\(next\)\)/, '摄像机必须写 cameraPrefix 参数，且拼串走唯一实现 rigToPrefix')
   // 积分（2026-11-24 起）：前端价目表退役，读数一律走服务端报价。
   assert.match(card, /imageQuoteParams: CreditQuoteParams = \{/, 'image 积分读数必须声明报价参数')
   assert.doesNotMatch(card, /CREDIT_ESTIMATE/, '前端占位价目表必须退役（与实价最大偏 −49%）')
   assert.match(card, /<CreditChip params=\{imageQuoteParams\}/, 'image chip 必须交给 CreditChip 渲染')
-  // 摄像机四列可选值逐字取自演示。
-  assert.match(card, /潘那维申 DXL2/, '相机列必须含演示值')
-  assert.match(card, /阿莱大师定焦/, '镜头列必须含演示值')
+  // 摄像机四列可选值逐字取自演示 —— 但**只能有一份**：字面量在 `src/camera-rig.ts`，
+  // 本组件不许再抄（改造前这里自持一份 `CAMERA_BODIES`，与 brief 弹层各改各的）。
+  assert.doesNotMatch(card, /潘那维申 DXL2/, '候选清单字面量只允许在 src/camera-rig.ts（组件只 import）')
+  assert.match(card, /from '\.\.\/\.\.\/camera-rig\.js'/, '四轴候选/拼串必须消费根级唯一事实源 camera-rig')
+  assert.match(card, /const cameraOn = rigParts\(cameraRig\)\.length > 0/, '高亮判据 = 已填轴数 > 0（两通道同一条）')
 })
 
 test('REQ-029 卡 chips（Step 4）：发送 = 先落字段再走既有重试链路', async () => {

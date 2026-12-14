@@ -11231,12 +11231,6 @@ button.csNodeHeadAlert:hover {
 .csBriefAcceptItem.muted { font-style: italic; color: var(--dsw-alias-label-tertiary); border-style: dashed; }
 .csBriefLookRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 2px 2px; min-width: 0; }
 .csBriefPop { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
-.csBriefRigPop { padding: 8px; gap: 6px; }
-.csBriefRigRow { display: flex; align-items: center; gap: 6px; }
-.csBriefRigLabel { flex: 0 0 34px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-tertiary); }
-.csBriefRigInput { flex: 1 1 auto; min-width: 0; padding: 3px 6px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); box-sizing: border-box; }
-.csBriefRigDone { align-self: flex-end; margin-top: 2px; padding: 4px 12px; font: inherit; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-sm, 6px); cursor: pointer; }
-.csBriefRigDone:hover { border-color: var(--cs-line-hi, var(--dsw-alias-border-l3)); }
 .csBriefPaceItem { padding: 5px 10px; font: inherit; font-size: var(--cs-fs-xs, 11px); text-align: left; color: var(--dsw-alias-label-secondary); background: transparent; border: none; border-radius: var(--cs-radius-sm, 6px); cursor: pointer; }
 .csBriefPaceItem:hover { color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); }
 .csBriefPaceItem.on { color: var(--cs-accent); background: var(--cs-accent-soft); }
@@ -11648,8 +11642,10 @@ button.csNodeHeadAlert:hover {
 .csStylePreviewVal { color: #b9c0ca; min-width: 0; white-space: pre-wrap; word-break: break-word; }
 .csStylePreviewFoot { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10.5px; color: #6b737f; }
 .csStylePreviewWarn { color: #e8bc63; }
-/* 摄像机面板（演示 .cam 面板：四列步进 + 当前配置 + 重置/总开关）。 */
-.csChipPopCamera { width: 264px; padding: 8px; }
+/* 摄像机面板（四列步进 + 当前配置 + 重置/清空/完成）。
+   宽 352 与 .csRigPop 对齐：同一控件两个宽度会让用户以为功能不同；264 是当年
+   压缩妥协（长值被裁）。颜色仍是旧深色 —— 主题债单开一笔，这里只改这一行几何。 */
+.csChipPopCamera { width: 352px; padding: 8px; }
 .csCameraCols { display: flex; }
 .csChipPopCamera { display: flex; flex-direction: column; }
 .csCameraCol { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 1 1 0; min-width: 0; }
@@ -11679,6 +11675,73 @@ button.csNodeHeadAlert:hover {
   background: #e9ecf1; transition: transform .15s;
 }
 .csCameraToggleOn .csCameraToggleKnob { transform: translateX(18px); }
+/* ---- 摄像机四轴：两 tone 共用的几何（列宽按轴分配）+ dark 侧的输入框适配 ---- */
+/* 列宽不平均分：机身要装下「潘那维申 DXL2」（8 字）、镜头要装下「阿莱 Signature」，
+   4 列等分时这两个值会被省略号裁掉。两族共用同一组比例（R11）。 */
+.csCameraCol[data-axis="body"], .csRigCol[data-axis="body"] { flex: 1.7 1 0; }
+.csCameraCol[data-axis="lens"], .csRigCol[data-axis="lens"] { flex: 1.35 1 0; }
+.csCameraCol[data-axis="focal"], .csRigCol[data-axis="focal"] { flex: 1 1 0; }
+.csCameraCol[data-axis="aperture"], .csRigCol[data-axis="aperture"] { flex: .95 1 0; }
+/* dark 侧从「只读值」变「可编辑输入框」：**只加几何**（display/box-sizing/font），
+   色值继续吃 .csCameraValue 的旧深色 —— 主题债单开一笔，这里一个色值都不改。 */
+.csCameraInput {
+  display: block; box-sizing: border-box; width: 100%; height: 52px;
+  font-family: inherit; font-size: 11px; line-height: 1.25; text-align: center;
+  outline: none; overflow: hidden; text-overflow: ellipsis;
+}
+.csCameraInput::placeholder { color: #6b737f; opacity: 1; font-size: 9.5px; }
+.csCameraInput:disabled { opacity: .55; cursor: not-allowed; }
+/* ---- 摄像机四轴面板（theme tone）：全主题变量，不写死任何色值（T3） ---- */
+.csRigPop {
+  width: 352px; padding: 8px; gap: 6px;
+  background: var(--cs-shell, var(--dsw-alias-bg-base));
+  border-color: var(--cs-line, var(--dsw-alias-border-l2));
+}
+/* 气泡箭头必须跟着换底色：.csChipPop::after 写死 #1a1e25（深灰底 + 深色边框），
+   亮色主题下会在面板底下挂一块深色小三角（T1，现有 brief 弹层已经踩过）。 */
+.csRigPop::after {
+  background: var(--cs-shell, var(--dsw-alias-bg-base));
+  border-color: var(--cs-line, var(--dsw-alias-border-l2));
+}
+.csRigTitle { padding: 1px 2px 0; font-size: 11.5px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.csRigSub { padding: 0 2px 2px; font-size: 10.5px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
+.csRigCols { display: flex; gap: 4px; }
+.csRigCol { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+.csRigColLabel { font-size: 10px; color: var(--dsw-alias-label-tertiary); }
+.csRigStep {
+  width: 100%; height: 17px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--dsw-alias-label-tertiary); cursor: pointer; font-family: inherit; font-size: 10px; line-height: 1;
+}
+.csRigStep:hover:not(:disabled) { background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); }
+.csRigStep:disabled { cursor: not-allowed; opacity: .5; }
+.csRigInput {
+  width: 100%; height: 44px; box-sizing: border-box; padding: 3px; border-radius: 8px;
+  text-align: center; font: inherit; font-size: 10.5px; line-height: 1.25;
+  color: var(--dsw-alias-label-primary);
+  background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
+  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  outline: none; overflow: hidden; text-overflow: ellipsis;
+}
+.csRigInput::placeholder { color: var(--dsw-alias-label-tertiary); opacity: .85; font-size: 9.5px; }
+.csRigInput:focus { border-color: var(--cs-line-hi, var(--dsw-alias-border-l3)); }
+.csRigInput:disabled { opacity: .55; cursor: not-allowed; }
+.csRigConfig {
+  display: flex; flex-direction: column; gap: 2px; padding: 6px 9px;
+  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: 9px;
+}
+.csRigConfigLabel { font-size: 9.5px; letter-spacing: .3px; color: var(--dsw-alias-label-tertiary); }
+.csRigConfigValue { font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-primary); word-break: break-word; }
+.csRigConfigEmpty { font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-tertiary); }
+.csRigMiss { padding: 0 2px; font-size: 10px; color: var(--dsw-alias-label-tertiary); }
+.csRigFoot { display: flex; align-items: center; gap: 6px; }
+.csRigBtn {
+  height: 24px; padding: 0 10px; border-radius: 7px; font-family: inherit; font-size: 11px; cursor: pointer;
+  color: var(--dsw-alias-label-secondary); background: transparent;
+  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+}
+.csRigBtn:hover:not(:disabled) { color: var(--dsw-alias-label-primary); border-color: var(--cs-line-hi, var(--dsw-alias-border-l3)); }
+.csRigBtn:disabled { cursor: not-allowed; opacity: .5; }
+.csRigBtnPrimary { margin-left: auto; color: var(--dsw-alias-label-primary); background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1)); }
 
 /* ================= REQ-031 / CV-282 Step 3：影片设置面板（演示 pop-film 1:1） ================= */
 

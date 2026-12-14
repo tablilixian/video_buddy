@@ -26,6 +26,7 @@
 
 import { promptRevOf } from './prompt-spec.js'
 import { parseGenerationParams } from './node-params.js'
+import { parseRigPrefix } from './camera-rig.js'
 
 /** brief 结构的当前版本（不匹配一律视为「无 brief」，读宽容不猜）。 */
 export const NATIVE_BRIEF_VERSION = 1
@@ -399,6 +400,34 @@ export function snapshotBriefFromCard(cardText: string, cardNodeId: string): Nat
     sourceShotId: cardNodeId,
     sourceHash: promptRevOf(cardText),
   }
+}
+
+/**
+ * 载入分镜时的 `look` 合并（**唯一一次跨通道搬运**，修的是产生路径）。
+ *
+ * 场景：用户在「无 brief」状态下用底栏面板设过摄像机（存成 `params.cameraPrefix`
+ * 拼串），然后点「从分镜载入」。改造前这里保留 `look` 却**不搬**前缀 —— 于是
+ * 前缀被发送侧 `retirePrefixes` 退场、底栏整块又被 `brief !== null` 摘掉、
+ * `brief.look.rig` 还是空的 ⇒ 值在库里、发送不生效、界面上没有入口能改回来。
+ * **那不是「清空」，是蒸发。**
+ *
+ * 规则：
+ * - `look.rig` 已有值 ⇒ 一律不动（用户手填的比旧前缀可信）；
+ * - `rig` 为空且 `cameraPrefix` 非空 ⇒ `parseRigPrefix` 搬进来；
+ * - 前缀本身**不删**（退场 ≠ 删除），历史重放仍能读到原值。
+ */
+export function mergeLoadedLook(
+  previousLook: BriefLook | undefined,
+  params: object | null | undefined,
+): BriefLook {
+  const look: BriefLook = { ...(previousLook ?? {}) }
+  if (readRig(look.rig) !== undefined) return look
+  const raw = params !== null && typeof params === 'object'
+    ? (params as Record<string, unknown>).cameraPrefix
+    : undefined
+  const migrated = parseRigPrefix(typeof raw === 'string' ? raw : '')
+  if (Object.keys(migrated).length === 0) return look
+  return { ...look, rig: migrated }
 }
 
 /**

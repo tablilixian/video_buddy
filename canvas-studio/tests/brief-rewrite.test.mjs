@@ -100,7 +100,9 @@ test('指令里母语 / 选项 / 素材 / 护栏句 / 一次性要求全部到�
   // 选项：风格中文语义 + 运镜英文名 + 摄像机四轴
   assert.match(user, /电影质感/)
   assert.match(user, /Slow Zoom In, Handheld/)
-  assert.match(user, /ARRI Alexa LF \/ 阿莱大师定焦 \/ 50mm \/ f\/2/)
+  // 摄像机四轴带轴名：可部分填充 ⇒ 位置不再表达语义，只有轴名能说清。
+  assert.ok(user.includes('摄像机：机身 ARRI Alexa LF · 镜头 阿莱大师定焦 · 焦距 50mm · 光圈 f/2'),
+    '摄像机指令行必须带轴名（相机/焦段这类旧词已退役）')
   // 参考素材编号范围（没有视频 ⇒ 明确禁止 <Video N>）
   assert.match(user, /参考图 2 张/)
   assert.match(user, /不要出现 <Video N>/)

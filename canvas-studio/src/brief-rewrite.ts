@@ -35,6 +35,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { throwError } from './error-system.js'
 import { GATEWAY_ROUTE_NAME, readGatewayCatalog } from './gateway.js'
 import { briefRevOf, type NativeBrief, type BriefLook } from './native-brief.js'
+import { rigConfigText, rigParts } from './camera-rig.js'
 import { CAMERA_MOVES, FILM_PACES } from './camera-moves.js'
 import { VISUAL_STYLES } from './visual-styles.js'
 import {
@@ -113,13 +114,12 @@ export function lookInstructionLines(look: BriefLook): string[] {
   } else {
     lines.push('风格（画面质感）：跟随正文（不要额外发明风格）')
   }
-  const rig = look.rig
-  const rigParts = rig === undefined
-    ? []
-    : [rig.body, rig.lens, rig.focal, rig.aperture].filter((part): part is string => typeof part === 'string' && part.trim() !== '')
-  lines.push(rigParts.length === 0
+  // 摄像机四轴：**带轴名**。可以只填关心的轴，所以位置不再能表达语义 ——
+  // 「ARRI Alexa 35 / 24mm」到底是机身+焦距还是机身+镜头，只有轴名能说清。
+  // 轴名与顺序的唯一来源是 `camera-rig.ts`（与 UI 面板同源，杜绝「相机 / 机型 / 机身」三套措辞）。
+  lines.push(rigParts(look.rig).length === 0
     ? '摄像机：跟随正文（不要额外发明器材）'
-    : `摄像机：${rigParts.join(' / ')}`)
+    : `摄像机：${rigConfigText(look.rig ?? {}, 'rewrite')}`)
   const moves = (look.moves ?? []).map(id => MOVE_BY_ID.get(id)?.en ?? id)
   lines.push(moves.length === 0
     ? '运镜：跟随正文（不要额外发明运镜）'

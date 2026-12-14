@@ -30,7 +30,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { CAMERA_MOVES, FILM_PACES } from '../../camera-moves.js'
 import { VISUAL_STYLES } from '../../visual-styles.js'
 import type { BriefLook, NativeBrief } from '../../native-brief.js'
+import { DEFAULT_RIG, rigParts, rigSummary } from '../../camera-rig.js'
 import { FilmSetupPanel } from './FilmSetupPanel.js'
+import { RigPicker } from './RigPicker.js'
 import { StylePicker } from './StylePicker.js'
 
 /** 母语段（段名不带英文——用户不需要知道 `subject_definitions` 这类键名）。 */
@@ -41,14 +43,6 @@ const NATIVE_FIELDS = [
 ] as const
 
 type NativeKey = (typeof NATIVE_FIELDS)[number]['key']
-
-/** 摄像机四轴（结构化存放，不再拼 `' · '` 串）。 */
-const RIG_AXES = [
-  { key: 'body', label: '机身', hint: 'ARRI Alexa 35' },
-  { key: 'lens', label: '镜头', hint: '40mm anamorphic' },
-  { key: 'focal', label: '焦段', hint: 'T2.0' },
-  { key: 'aperture', label: '光圈', hint: '浅景深' },
-] as const
 
 type Pop = 'style' | 'rig' | 'moves' | 'pace' | null
 
@@ -105,14 +99,9 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
     return found === undefined ? '风格' : found.name
   }, [brief.look.styleId])
 
-  const rigLabel = useMemo(() => {
-    const rig = brief.look.rig
-    if (rig === undefined) return '摄像机'
-    const parts = [rig.body, rig.lens, rig.focal, rig.aperture]
-      .filter((part): part is string => typeof part === 'string' && part.length > 0)
-    if (parts.length === 0) return '摄像机'
-    return parts.length <= 2 ? parts.join(' · ') : `${parts.slice(0, 2).join(' · ')} +${String(parts.length - 2)}`
-  }, [brief.look.rig])
+  // chip 文案与底栏前缀通道共用同一份摘要规则（短轴优先 + 截断 + 计数）——
+  // 改造前两边各写一份，措辞与取舍迟早漂开。
+  const rigLabel = useMemo(() => rigSummary(brief.look.rig), [brief.look.rig])
 
   const moveLabels = useMemo(
     () => (brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.name ?? id),
@@ -230,118 +219,10 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
               </div>
             </div>
           </div>
-
-          {/* ================= ② 选项层 ================= */}
-          <div className="csBriefLookRow">
-            <span className="csInputSel">
-              <button
-                type="button"
-                className={lookPillClass(pop === 'style', brief.look.styleId !== undefined)}
-                onClick={() => { setPop(pop === 'style' ? null : 'style') }}
-              >
-                {styleLabel} <span className="csInputPillCaret">▾</span>
-              </button>
-              {/* ⚠️ `StylePicker` **自带** `.csChipPop.csStylePop` 容器 —— 外面再包一层会
-                  出现两层浮层（重复边框/阴影/定位）。运镜面板相反，不自带容器。 */}
-              {pop === 'style' && (
-                <StylePicker
-                  selectedId={brief.look.styleId ?? ''}
-                  onSelect={(style) => {
-                    // ⚠️ 签名是 `onSelect(style: VisualStyle | undefined)`，不是 id 串；
-                    // undefined = 「无风格」= 删键（不是写空串）。
-                    commitLook({ styleId: style === undefined ? undefined : style.id })
-                  }}
-                />
-              )}
-            </span>
-
-            <span className="csInputSel">
-              <button
-                type="button"
-                className={lookPillClass(pop === 'rig', brief.look.rig !== undefined)}
-                onClick={() => { setPop(pop === 'rig' ? null : 'rig') }}
-              >
-                {rigLabel} <span className="csInputPillCaret">▾</span>
-              </button>
-              {pop === 'rig' && (
-                <span className="csChipPop csBriefPop csBriefRigPop">
-                  {RIG_AXES.map(axis => (
-                    <label className="csBriefRigRow" key={axis.key}>
-                      <span className="csBriefRigLabel">{axis.label}</span>
-                      <input
-                        className="csBriefRigInput"
-                        defaultValue={brief.look.rig?.[axis.key] ?? ''}
-                        placeholder={axis.hint}
-                        onBlur={event => {
-                          const value = event.target.value.trim()
-                          props.onLookChange({
-                            rig: { ...(brief.look.rig ?? {}), [axis.key]: value === '' ? undefined : value },
-                          })
-                        }}
-                      />
-                    </label>
-                  ))}
-                  {/* 四轴是连续填写，不自动关；给一个显式出口，别让用户猜怎么关。 */}
-                  <button type="button" className="csBriefRigDone" onClick={() => { setPop(null) }}>完成</button>
-                </span>
-              )}
-            </span>
-
-            <span className="csInputSel">
-              <button
-                type="button"
-                className={lookPillClass(pop === 'moves', (brief.look.moves ?? []).length > 0)}
-                onClick={() => { setPop(pop === 'moves' ? null : 'moves') }}
-              >
-                {moveLabel} <span className="csInputPillCaret">▾</span>
-              </button>
-              {pop === 'moves' && (
-                <span className="csChipPop csFilmPop csBriefPop">
-                  <FilmSetupPanel
-                    tab="moves"
-                    onTabChange={() => {}}
-                    selectedMoves={(brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.en ?? id)}
-                    /* ⚠️ 签名是 `onInsertMove(move: CameraMove)`，不是英文名串 —— 按串处理
-                       会永远 find 不到、回调静默失效（原型首版就是这么挂的）。 */
-                    onInsertMove={(move) => {
-                      const current = brief.look.moves ?? []
-                      const has = current.includes(move.id)
-                      commitLook({ moves: has ? current.filter(id => id !== move.id) : [...current, move.id] })
-                    }}
-                    paceIndex={FILM_PACES.findIndex(pace => pace.en === brief.look.pace)}
-                    onPaceChange={() => {}}
-                  />
-                </span>
-              )}
-            </span>
-
-            <span className="csInputSel">
-              <button
-                type="button"
-                className={lookPillClass(pop === 'pace', brief.look.pace !== undefined)}
-                onClick={() => { setPop(pop === 'pace' ? null : 'pace') }}
-              >
-                {paceLabel} <span className="csInputPillCaret">▾</span>
-              </button>
-              {pop === 'pace' && (
-                <span className="csChipPop csBriefPop">
-                  {FILM_PACES.map(pace => (
-                    <button
-                      type="button"
-                      className={brief.look.pace === pace.en ? 'csBriefPaceItem on' : 'csBriefPaceItem'}
-                      key={pace.en}
-                      title={pace.tip}
-                      onClick={() => { commitLook({ pace: pace.en }) }}
-                    >{pace.name}</button>
-                  ))}
-                </span>
-              )}
-            </span>
-          </div>
         </>
       ) : (
         /* 无血缘：按拍板「不弹母语编辑面」。没有母语原文可改，弹出来只会是空槽 +
-           猜出来的选项，比不弹更糟。英文层见下方（可编辑，现状能力不丢）。 */
+           猜出来的选项，比不弹更糟。选项行**不跟着退场**（见下）：rig 是纯参数。 */
         <div className="csBriefNoLineage">
           <div className="csBriefNoLineageTitle">本节点不是从分镜派生的</div>
           <div className="csBriefNoLineageBody">
@@ -349,6 +230,116 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
           </div>
         </div>
       )}
+
+      {/* ================= ② 选项层 ================= */}
+      {/* 无血缘也渲染（R15）：摄像机四轴是纯参数，不依赖母语原文。改造前
+          整块随母语面一起退场 ⇒「摄像机零入口、值永远改不了」，那是缺口不是设计。
+          风格 / 运镜 / 节奏同理（都存 id、都进重写指令），一起留。 */}
+      <div className="csBriefLookRow">
+        <span className="csInputSel">
+          <button
+            type="button"
+            className={lookPillClass(pop === 'style', brief.look.styleId !== undefined)}
+            onClick={() => { setPop(pop === 'style' ? null : 'style') }}
+          >
+            {styleLabel} <span className="csInputPillCaret">▾</span>
+          </button>
+          {/* ⚠️ `StylePicker` **自带** `.csChipPop.csStylePop` 容器 —— 外面再包一层会
+              出现两层浮层（重复边框/阴影/定位）。运镜面板相反，不自带容器。 */}
+          {pop === 'style' && (
+            <StylePicker
+              selectedId={brief.look.styleId ?? ''}
+              onSelect={(style) => {
+                // ⚠️ 签名是 `onSelect(style: VisualStyle | undefined)`，不是 id 串；
+                // undefined = 「无风格」= 删键（不是写空串）。
+                commitLook({ styleId: style === undefined ? undefined : style.id })
+              }}
+            />
+          )}
+        </span>
+
+        <span className="csInputSel">
+          <button
+            type="button"
+            className={lookPillClass(pop === 'rig', rigParts(brief.look.rig).length > 0)}
+            aria-haspopup="dialog"
+            aria-expanded={pop === 'rig'}
+            disabled={disabled}
+            onClick={() => { setPop(pop === 'rig' ? null : 'rig') }}
+          >
+            {rigLabel} <span className="csInputPillCaret">▾</span>
+          </button>
+          {pop === 'rig' && (
+            /* 与底栏共用的同一个面板（tone=theme 走主题变量）。**不自动关**：
+               四轴是连续填写，选中即关那套只适用于单选（风格 / 节奏）。 */
+            <RigPicker
+              tone="theme"
+              channel="rewrite"
+              value={brief.look.rig ?? {}}
+              onChange={next => {
+                // 归一后全空 = 删键（不是写四个空串）——「不约束器材」就是没有 rig。
+                props.onLookChange({ rig: Object.keys(next).length === 0 ? undefined : next })
+              }}
+              subtitle="改完进重写指令：发送时先补英文再生成 · 可只填关心的轴"
+              onReset={() => { props.onLookChange({ rig: { ...DEFAULT_RIG } }) }}
+              onClear={() => { props.onLookChange({ rig: undefined }) }}
+              onDone={() => { setPop(null) }}
+              disabled={disabled}
+            />
+          )}
+        </span>
+
+        <span className="csInputSel">
+          <button
+            type="button"
+            className={lookPillClass(pop === 'moves', (brief.look.moves ?? []).length > 0)}
+            onClick={() => { setPop(pop === 'moves' ? null : 'moves') }}
+          >
+            {moveLabel} <span className="csInputPillCaret">▾</span>
+          </button>
+          {pop === 'moves' && (
+            <span className="csChipPop csFilmPop csBriefPop">
+              <FilmSetupPanel
+                tab="moves"
+                onTabChange={() => {}}
+                selectedMoves={(brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.en ?? id)}
+                /* ⚠️ 签名是 `onInsertMove(move: CameraMove)`，不是英文名串 —— 按串处理
+                   会永远 find 不到、回调静默失效（原型首版就是这么挂的）。 */
+                onInsertMove={(move) => {
+                  const current = brief.look.moves ?? []
+                  const has = current.includes(move.id)
+                  commitLook({ moves: has ? current.filter(id => id !== move.id) : [...current, move.id] })
+                }}
+                paceIndex={FILM_PACES.findIndex(pace => pace.en === brief.look.pace)}
+                onPaceChange={() => {}}
+              />
+            </span>
+          )}
+        </span>
+
+        <span className="csInputSel">
+          <button
+            type="button"
+            className={lookPillClass(pop === 'pace', brief.look.pace !== undefined)}
+            onClick={() => { setPop(pop === 'pace' ? null : 'pace') }}
+          >
+            {paceLabel} <span className="csInputPillCaret">▾</span>
+          </button>
+          {pop === 'pace' && (
+            <span className="csChipPop csBriefPop">
+              {FILM_PACES.map(pace => (
+                <button
+                  type="button"
+                  className={brief.look.pace === pace.en ? 'csBriefPaceItem on' : 'csBriefPaceItem'}
+                  key={pace.en}
+                  title={pace.tip}
+                  onClick={() => { commitLook({ pace: pace.en }) }}
+                >{pace.name}</button>
+              ))}
+            </span>
+          )}
+        </span>
+      </div>
 
       {/* ================= ③ 英文层（派生，只读） ================= */}
       <div className={stale ? 'csBriefEnRow stale' : 'csBriefEnRow'}>

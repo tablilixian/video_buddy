@@ -42,10 +42,16 @@ test('REQ-031 模式 Tab：写 channel 参数（fl2va/ref2va），两模式参�
   assert.match(card, /\{ key: 'audioRefs', label: '音频', kind: 'audio', multi: true, cap: VIDEO_CAPS\.audios \}/, '音频分类 ≤3')
 })
 
-test('REQ-031 音频开关：generateAudio 布尔参数（开=写 true，关=删键），不是槽位显隐', async () => {
+test('REQ-031 音频开关：generateAudio 布尔参数（开=删键，关=显式 false），不是槽位显隐', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
-  assert.match(card, /commitRaw\('generateAudio', next \? true : undefined\)/, '开关必须写布尔参数（关=删键，缺省不发字段纪律）')
-  assert.match(card, /generationParamOf\(node\.generationPrompt, 'generateAudio'\) === true/, '初值必须从参数读布尔')
+  // 语义在 2026-12-14 反转并已由真机证据钉死：后端**不传字段也产出原生音轨**
+  // （docs/av-timeline-plan.md §4.5 实测 AAC 且有声），所以「缺省」= 有声，
+  // 「关」必须显式 false —— 旧断言（开=写 true / 关=删键）会让每个节点开局
+  // 显示「关」却实际有声，正好是用户报的「点了没反应」。
+  assert.match(card, /commitRaw\('generateAudio', next \? undefined : false\)/,
+    '开=删键（后端默认有声），关=显式 false（结算段据此去音轨）——反了就是显示与实际不符')
+  assert.match(card, /generationParamOf\(node\.generationPrompt, 'generateAudio'\) !== false/,
+    '初值必须按 !== false 判：缺省是「有声」，不是「关」')
   // 原生音频（头部 chip）与音频参考槽（audioRefs 分类）是两回事：两者并存。
   assert.match(card, /\{ key: 'audioRefs', label: '音频'/, '音频参考槽仍独立存在')
 })

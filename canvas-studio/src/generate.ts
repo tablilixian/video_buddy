@@ -58,6 +58,8 @@ import { extractTextSpec } from './text-detection.js'
 // 帧模式 ↔ 参考模式（r2v）互斥提示：音频与视频参考共用（原挂在 audio-reference 下）。
 import { referenceModeNotice } from './reference-mode.js'
 import { classifyFile, extensionOf } from './media-extension.js'
+// 「音频」开关的真实落地点：后端没有音轨开关 ⇒ 落盘后去音轨（见模块头注释）。
+import { shouldStripAudio, stripAudioTrack } from './video-audio-strip.js'
 import { recordAssetHistory } from './asset-history.js'
 import { frameSizeOf, DEFAULT_NODE_SIZE } from './canvas-aspect.js'
 // CV-177：托盘（素材组）几何唯一口径 —— 内边距 + 顶部抓取带都算在这里。
@@ -2379,8 +2381,8 @@ export async function generateAsset(
   // 不值得为此多探一次再回头改几何（真偏了客户端自会校正）。
   // image_fix 例外（CV-202）：产物尺寸跟随输入图，声明值无意义 —— 实测在共享结算
   // `persistGeneratedAsset` 内覆盖（display 已随之移入）。
-  // 占坑参数提示：model/generateAudio 尚未接入任何供应商（请求体不携带这些字段），
-  // 显式传入时收集提示并随结果返回，避免 agent 误以为已生效。
+  // 占坑参数提示：model 尚未接入任何供应商（请求体不携带该字段），显式传入时
+  // 收集提示并随结果返回，避免 agent 误以为已生效。
   // resolution 由各供应商真实消费（fal 升档映射、Drama 按档发 megapixels），不再统一提示「已忽略」。
   const warnings: string[] = []
   if (isVideo) {
@@ -3090,7 +3092,9 @@ async function runShotAudit(input: ShotAuditInput): Promise<ShotAuditOutcome> {
  * 与「正常生成的节点」字段口径必然分叉。
  */
 async function persistGeneratedAsset(options: PersistAssetOptions): Promise<GenerateResult> {
-  const { registry, tool, projectId, params, bytes, dramaFilename, generationId, routeModel, isVideo, size, warnings, healedNames, ext, signal } = options
+  const { registry, tool, projectId, params, dramaFilename, generationId, routeModel, isVideo, size, warnings, healedNames, ext, signal } = options
+  // 结算过程中可能被改写（去音轨后字节长度变了），故不留 const 绑定。
+  let bytes = options.bytes
   const finalFilename = dramaFilename
 
   // CV-099 的单镜兜底（时长钳制）依赖项目 plan：结算可由恢复路径触发（无原调用
@@ -3106,6 +3110,19 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, filename), bytes)
+  // 「音频」开关：后端没有音轨开关，且实测产物**默认自带原生音轨**（
+  // av-timeline-plan §4.5）——所以「关」只能在这里落地：产物先落盘，再就地
+  // 流拷贝摘掉音轨，后续探测/资产历史/节点读的都是同一路径。
+  // 放在 recordAssetHistory 之前，让资产账的字节大小是真实（去音轨后）值。
+  if (shouldStripAudio({ isVideo, ...(params.generateAudio === undefined ? {} : { generateAudio: params.generateAudio }) })) {
+    const stripped = await stripAudioTrack({
+      path: join(directory, filename),
+      bytes,
+      ...(signal !== undefined ? { signal } : {}),
+    })
+    bytes = stripped.bytes
+    if (stripped.note !== undefined) warnings.push(stripped.note)
+  }
   // CV-246：生成产物入历史账（图/视频统一走这里，失败不阻断生成主流程）。
   await recordAssetHistory(registry, projectId, { file: filename, tool, size: bytes.length }).catch(() => {})
 

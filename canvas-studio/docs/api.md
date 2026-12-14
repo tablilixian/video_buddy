@@ -37,7 +37,7 @@
 | `video_generate` / `video_composite` | `video.minimax_h3` | `image2videofl2va` / `image2videoref2va` | fl2va ordinal 1=首帧 2=尾帧；ref2va 图≤9+视≤3+音≤3（总≤15） |
 
 **已下线**：`image_fix`（Boogu 改字）——新目录无承载模型（拍板 ①），文字出错走 `image_generate_withtxt` 重出；
-`generate_audio` 字段被新 API 拒收（探测报告 §3，待反馈后台），显式传参回 warning 不发送。
+`generate_audio` 字段被新 API 拒收（探测报告 §3，待反馈后台）⇒ **不发送**。「音频」开关的静音改在产物落盘后用 ffmpeg 去音轨落地（`src/video-audio-strip.ts`，流拷贝、画质无损），因为实测 H3 **默认就产出原生音轨**（`av-timeline-plan.md` §4.5）。
 
 ## 3. 请求契约（`POST /v1/generations`，202）
 

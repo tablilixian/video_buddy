@@ -267,13 +267,8 @@ export function createFalProvider(): VideoProvider {
       input.prompt = prompt
 
       // 原生音轨：fal 的 H3 音频随画面**同一次推理**产出，没有独立开关。
-      // 传 true = 默认行为已满足（不重复传参）；传 false 时只能落在提示词层，
-      // 这里如实说明，不让 agent 误以为参数已被后端接受。
-      if (req.generateAudio === true) {
-        warnings.push('fal H3 原生音轨随画同步产出，无需额外参数即已生效')
-      } else if (req.generateAudio === false) {
-        warnings.push('fal H3 没有「关闭原生音轨」的开关；如需静音请在提示词里写明 silent / no audio')
-      }
+      // 静音不在这一层做 —— 统一由结算段落地（`video-audio-strip.ts`：
+      // 产物落盘后去音轨），否则两个供应商各写一套「静音」必然漂开。
 
       const submitted = await falFetch(
         `${QUEUE_BASE}/${modelId}`,

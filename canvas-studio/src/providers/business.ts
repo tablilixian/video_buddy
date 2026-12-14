@@ -70,13 +70,9 @@ export function createBusinessVideoProvider(): VideoProvider {
       }
       const warnings: string[] = []
       // 拍板 ②（2026-11-22）：generate_audio 被新 API 拒收（400 invalid_argument，
-      // 探测报告 §3）——显式传参时如实告知「未生效」，不发送该字段。
-      if (req.generateAudio !== undefined) {
-        warnings.push(
-          '当前后台版本不支持音轨开关（generate_audio 字段被新业务 API 拒收），参数未生效；'
-          + '是否带原生音轨以后端默认行为为准。',
-        )
-      }
+      // 探测报告 §3），**不发**该字段。这里不再回「参数未生效」的 warning ——
+      // 静音改由结算段落地（`video-audio-strip.ts`：产物落盘后去音轨），
+      // 那一步会自己回一条准确的结果说明，两处各说一句只会互相打脸。
 
       // —— 素材引用：按 capability 定 role/ordinal（顺序 = prompt 里的 <Picture N> 引用序）。
       const buildRefs = (): GenerationRef[] => {

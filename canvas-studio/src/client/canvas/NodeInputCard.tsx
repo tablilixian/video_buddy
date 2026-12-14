@@ -101,9 +101,10 @@ export interface NodeInputCardProps {
  * - 首尾帧 = `filename`（首帧）/ `filenameTail`（尾帧）双特殊单值槽（仅首/尾也可生成）；
  * - 全能参考 = 三分类托盘：图片 `filenames` ≤9 / 视频 `videoRefs` ≤3 / 音频
  *   `audioRefs` ≤3（H3 官方分路上限），合计 ≤12（`H3_MAX_TOTAL_FILES`）；
- * - 头部「音频」chip = **原生音频开关**（`generateAudio` 布尔参数，演示计费行
- *   「原生音频 8」）——注意它不是音频参考槽位的显隐（那是托盘里的音频分类）；
- *   Host 侧 generateAudio 目前为占坑参数（generate.ts「尚未接入」提示），UI 先行；
+ * - 头部「音频」chip = **原生音轨开关**（`generateAudio` 布尔参数）——不是音频参考
+ *   槽位的显隐（那是托盘里的音频分类）。**默认开**（后端不传字段也产出原生音轨）；
+ *   关 = 显式 `false`，由 Host 结算段在产物落盘后去音轨（后端没有该开关，
+ *   `generate_audio` 字段被业务 API 拒收，见 `src/video-audio-strip.ts`）；
  * - 发送前校验（UI 层）：合计 >12 拦截 + **音频不能作为唯一参考**（官方硬规则，
  *   与 `audio-reference.ts` 同文案）；参考视频合计时长 ≤15s 由 Host
  *   `validateH3VideoReferences` 在生成链路强校验（UI 无实测时长，不做假校验）。
@@ -497,7 +498,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // ==================== video 形态：模式 Tab + 三分类托盘（CV-282 Step 1） ====================
   const initialChannel = generationParamOf(node.generationPrompt, 'channel')
   const [mode, setModeState] = useState<VideoMode>(initialChannel === 'fl2va' ? 'fl' : 'omni')
-  const [audioOn, setAudioOn] = useState(() => generationParamOf(node.generationPrompt, 'generateAudio') === true)
+  /**
+   * 「音频」= 原生音轨开关。
+   *
+   * **默认开**：实测后端不传字段也产出原生音轨（docs/av-timeline-plan.md §4.5，
+   * fl2va 产物 AAC 32kHz 且有真实声音）——所以「缺省」不等于静音，初值必须按
+   * `=== false` 判，写成 `=== true` 会让每个节点开局显示「关」却实际有声。
+   */
+  const [audioOn, setAudioOn] = useState(() => generationParamOf(node.generationPrompt, 'generateAudio') !== false)
   const [videoMenuFor, setVideoMenuFor] = useState<TrayCategory | null>(null)
   const [playingKey, setPlayingKey] = useState<string | null>(null)
   const playingAudioRef = useRef<HTMLAudioElement | null>(null)
@@ -539,8 +547,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const toggleAudio = (): void => {
     const next = !audioOn
     setAudioOn(next)
-    // 缺省不发该字段（与 videoRequestOf 的透传纪律一致）：关 = 删键。
-    commitRaw('generateAudio', next ? true : undefined)
+    // 开 = 删键（后端默认就产出原生音轨，不必发字段）；关 = 显式 false，
+    // 这才是结算段去音轨的唯一触发条件（缺省不等于静音）。
+    commitRaw('generateAudio', next ? undefined : false)
   }
 
   // ---- video 候选池：按模态过滤（画布节点 kind / 资产库 media.kind）；已被任意
@@ -1108,7 +1117,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
         .filter((item): item is string => item !== null)
       if (refs.length > 0) rows.push(['参考素材', refs.join(' · ')])
     }
-    if (audioOn) rows.push(['原生音频', '开'])
+    // 原生音轨：默认就开（后端默认行为），所以开/关都要显示 —— 只写「开」时
+    // 用户看到的是常驻行，会以为这条在报错。
+    rows.push(['原生音频', audioOn ? '开' : '关'])
     return rows
   })()
   /**
@@ -1316,7 +1327,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
           <button
             type="button"
             className={audioOn ? 'csAudioChip on' : 'csAudioChip'}
-            title="原生音频：生成结果自带音轨（H3 支持音频；Host 侧参数暂为占坑，接入前生成会提示）"
+            title={audioOn
+              ? '原生音轨：开 · 生成结果自带 H3 随画同步产出的音轨（后端默认行为）'
+              : '原生音轨：关 · 生成后把产物音轨摘掉（后端没有该开关，字段会被拒收，改在落盘后去音轨）'}
             aria-pressed={audioOn}
             onClick={() => { toggleAudio() }}
           >音频 <span className="csAudioDot" /></button>

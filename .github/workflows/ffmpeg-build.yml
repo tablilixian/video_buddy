@@ -80,9 +80,12 @@ jobs:
         run: |
           node -e '
             const targets = [
-              // macos-15-intel is the x64 image; arm64 needs its own runner
-              // because the build runs the binaries it compiles during configure.
-              { key: "darwin-arm64", os: "macos-14" },
+              // macOS 14 arm64 was retired on 2026-11-02 ("configuration
+              // 'macos-14-arm64-us-default' is not supported"), so the arm64
+              // slice runs on macOS 15. macos-15-intel is the x64 image; it needs
+              // its own runner because the build executes what it just compiled
+              // during configure.
+              { key: "darwin-arm64", os: "macos-15" },
               { key: "darwin-x64", os: "macos-15-intel" },
               { key: "linux-x64", os: "ubuntu-22.04" },
               { key: "win32-x64", os: "windows-latest" },
@@ -116,9 +119,44 @@ jobs:
         with:
           node-version: 22.23.2
 
+      # `macos-15-intel` is a Homebrew "Tier 3" configuration: no bottles are
+      # built for Intel macOS any more, so `brew install meson` compiles cmake
+      # (21 min), python@3.15 (10 min) and openssl@4 (6 min) from source and then
+      # still exits 1. Two consequences for this step:
+      #
+      # * on Intel, take only the poured bottles and never resolve deps — nasm,
+      #   gperf and pkgconf/ninja are bottles or preinstalled already;
+      # * get meson from a venv, which needs nothing but the python3 the image
+      #   already ships, and gives both macOS legs the same meson version.
+      #
+      # The tool check at the end is the real gate; brew's exit status on a
+      # Tier 3 image is not trustworthy and would fail an otherwise usable job.
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install nasm pkg-config meson ninja gperf
+        run: |
+          if [ "$(uname -m)" = "x86_64" ]; then
+            brew install --ignore-dependencies nasm pkg-config ninja gperf || true
+          else
+            brew install nasm pkg-config ninja gperf
+          fi
+          python3 -m venv "$RUNNER_TEMP/meson-venv"
+          "$RUNNER_TEMP/meson-venv/bin/pip" install --quiet 'meson>=1.3'
+          echo "$RUNNER_TEMP/meson-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Verify build tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          missing=0
+          for tool in nasm pkg-config meson ninja gperf; do
+            if path="$(command -v "$tool")"; then
+              printf '%-10s %s\n' "$tool" "$path"
+            else
+              printf '%-10s MISSING\n' "$tool"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          meson --version
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'

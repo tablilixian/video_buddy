@@ -35,12 +35,23 @@ JOBS="${NUMBER_OF_PROCESSORS:-4}"
 log() { printf '\n=== %s\n' "$1"; }
 
 log "install mingw-w64 static dependencies"
+# `mingw-w64-x86_64-libass` declares an *empty* DEPENDS (it statically bundles
+# nothing), while its `libass.pc` still carries
+#
+#   Requires.private: freetype2, fribidi, harfbuzz, libunibreak, fontconfig
+#
+# so pacman never installed fribidi/harfbuzz/libunibreak and ffmpeg's configure
+# reported "libass >= 0.11.0 not found using pkg-config" with libass installed.
+# Every package named in that line has to be requested explicitly.
 pacman -S --noconfirm --needed \
   mingw-w64-x86_64-nasm \
   mingw-w64-x86_64-pkgconf \
   mingw-w64-x86_64-x264 \
   mingw-w64-x86_64-lame \
   mingw-w64-x86_64-libass \
+  mingw-w64-x86_64-fribidi \
+  mingw-w64-x86_64-harfbuzz \
+  mingw-w64-x86_64-libunibreak \
   mingw-w64-x86_64-freetype \
   mingw-w64-x86_64-fontconfig
 
@@ -89,6 +100,22 @@ if [ ! -d "$local_ffmpeg" ]; then
   fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$DL/ffmpeg.tar.xz"
   tar -xf "$DL/ffmpeg.tar.xz" -C "$SRC"
 fi
+
+log "check the static pkg-config graph"
+# ffmpeg only says "libass >= 0.11.0 not found using pkg-config" when any
+# transitive `Requires.private` entry is missing, and the MSYS2 packaging split
+# makes that easy to hit. Name the offender here instead of decoding ffmpeg's
+# message.
+missing=0
+for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak libx264; do
+  if version="$(pkg-config --modversion "$pkg" 2>/dev/null)"; then
+    printf '  ok      %-12s %s\n' "$pkg" "$version"
+  else
+    printf '  MISSING %s\n' "$pkg"
+    missing=1
+  fi
+done
+[ "$missing" -eq 0 ] || { echo "build-windows: install the missing mingw-w64 packages" >&2; exit 1; }
 
 log "build ffmpeg $FFMPEG_VERSION"
 (

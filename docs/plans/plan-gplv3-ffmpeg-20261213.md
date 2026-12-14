@@ -163,6 +163,11 @@ configure flags = **当前 buildconf 原样，删掉 `--enable-nonfree` 这一�
 （`ar.c` 里 `ALLOWBREAK(glyph) = (glyph == ' ')`），中文长句会溢出画面而不是换行；
 Windows 那份本来就从 MSYS2 的 `mingw-w64-libass` 带上了它，不补反而会让平台间不一致。
 
+`libass` 0.17.1 还把 **harfbuzz 变成必需依赖**（`configure.ac` 里的
+`PKG_CHECK_MODULES([HARFBUZZ], ...)` 没有 if-not-found 分支，`ass_shaper.c` 又要
+`hb-ft.h`），所以 macOS/Linux 必须自建 harfbuzz 15.2.0（meson，只开 `freetype` 后端，
+glib/cairo/icu/zlib/coretext/graphite2 全关）。Windows 那份同样由 MSYS2 提供。
+
 产物要求：
 
 ```text

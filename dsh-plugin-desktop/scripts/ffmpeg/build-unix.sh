@@ -260,6 +260,41 @@ build_freetype() {
   )
 }
 
+build_harfbuzz() {
+  local dir="$SRC/harfbuzz-$HARFBUZZ_VERSION"
+  if [ ! -d "$dir" ]; then
+    fetch harfbuzz "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VERSION/harfbuzz-$HARFBUZZ_VERSION.tar.xz" "$DL/harfbuzz.tar.xz"
+    tar -xf "$DL/harfbuzz.tar.xz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libharfbuzz.a" ] && return
+  log "build harfbuzz $HARFBUZZ_VERSION"
+  (
+    cd "$dir"
+    # libass 0.17.1 makes harfbuzz mandatory: its `PKG_CHECK_MODULES(HARFBUZZ)`
+    # has no if-not-found branch, and `ass_shaper.c` includes `hb-ft.h`, so the
+    # freetype backend is the one piece that must stay enabled.
+    #
+    # Everything else is off deliberately. These options default to `auto`, and
+    # meson resolves `auto` through plain pkg-config, which `PKG_CONFIG_LIBDIR`
+    # also isolates — but a runner with a real glib/zlib/cairo would otherwise
+    # get it linked in, and `hb-ft` plus the bundled Unicode tables is all libass
+    # uses. `-Dutilities/-Dtests/-Ddocs` only cost build time.
+    PKG_CONFIG_LIBDIR="$PKG_DIRS" \
+    meson setup _build --prefix="$PREFIX" --libdir=lib \
+      --buildtype=release --default-library=static \
+      -Dfreetype=enabled \
+      -Dglib=disabled -Dgobject=disabled -Dicu=disabled -Dcairo=disabled \
+      -Dchafa=disabled -Dpng=disabled -Dzlib=disabled -Dgraphite2=disabled \
+      -Dcoretext=disabled -Dgdi=disabled -Ddirectwrite=disabled \
+      -Dfontations=disabled -Dharfrust=disabled -Dkbts=disabled -Dwasm=disabled \
+      -Dsubset=disabled -Draster=disabled -Dvector=disabled -Dgpu=disabled \
+      -Dgpu_demo=disabled \
+      -Dintrospection=disabled -Ddocs=disabled -Dtests=disabled \
+      -Dutilities=disabled -Dbenchmark=disabled
+    ninja -C _build install
+  )
+}
+
 build_fribidi() {
   local dir="$SRC/fribidi-$FRIBIDI_VERSION"
   if [ ! -d "$dir" ]; then
@@ -458,6 +493,7 @@ build_x264
 build_lame
 build_expat
 build_freetype
+build_harfbuzz
 build_fribidi
 build_fontconfig
 build_libunibreak

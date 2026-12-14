@@ -135,6 +135,14 @@ jobs:
           update: false
           path-type: inherit
 
+      # Only the downloaded archives are cached, never build output: a mirror
+      # hiccup (the first real run died on a 504 from savannah) then costs a
+      # rerun instead of a full re-download, while every leg still compiles.
+      - uses: actions/cache@v6
+        with:
+          path: .ffmpeg-build/downloads
+          key: ffmpeg-src-${{ runner.os }}-${{ hashFiles('dsh-plugin-desktop/scripts/ffmpeg/sources.env') }}
+
       - name: Build (macOS / Linux)
         if: runner.os != 'Windows'
         run: |

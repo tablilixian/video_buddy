@@ -50,13 +50,23 @@ SOURCES_FILE="$(dirname "$0")/sources.env"
 
 sha256sum_file() { sha256sum "$1" | awk '{print $1}'; }
 
+# Same layout as build-unix.sh so the workflow can cache one path per runner.
+DL="$WORK/downloads"
+mkdir -p "$DL"
+
+# Same contract as build-unix.sh: retry transient mirror errors, write to
+# `<dest>.part` and rename only on success, and print digests when unpinned.
 fetch() {
   local name="$1" url="$2" dest="$3"
   local var="SHA256_$(echo "$name" | tr '[:lower:].-' '[:upper:]__')"
   local expected="${!var:-}"
   if [ ! -f "$dest" ]; then
     log "fetch $name"
-    curl -fsSL --retry 3 --retry-delay 2 --max-time 900 "$url" -o "$dest"
+    printf '  %s\n' "$url"
+    curl -fsSL --retry 5 --retry-delay 10 \
+      --connect-timeout 30 --max-time 900 "$url" -o "$dest.part" \
+      || { echo "build-windows: download failed for $name" >&2; exit 1; }
+    mv -f "$dest.part" "$dest"
   fi
   local actual
   actual="$(sha256sum_file "$dest")"
@@ -76,8 +86,8 @@ fetch() {
 
 local_ffmpeg="$SRC/ffmpeg-$FFMPEG_VERSION"
 if [ ! -d "$local_ffmpeg" ]; then
-  fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$SRC/ffmpeg.tar.xz"
-  tar -xJf "$SRC/ffmpeg.tar.xz" -C "$SRC"
+  fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$DL/ffmpeg.tar.xz"
+  tar -xf "$DL/ffmpeg.tar.xz" -C "$SRC"
 fi
 
 log "build ffmpeg $FFMPEG_VERSION"

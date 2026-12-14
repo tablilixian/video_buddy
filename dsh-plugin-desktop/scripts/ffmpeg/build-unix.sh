@@ -62,7 +62,10 @@ esac
 WORK="${WORK:-$PWD/.ffmpeg-build}"
 PREFIX="$WORK/prefix"
 SRC="$WORK/src"
-mkdir -p "$SRC" "$PREFIX" "$OUT"
+# Downloads live apart from the unpacked sources so CI can cache them without
+# caching build output: a rerun after a mirror hiccup then costs nothing.
+DL="$WORK/downloads"
+mkdir -p "$SRC" "$PREFIX" "$OUT" "$DL"
 
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 
@@ -73,6 +76,13 @@ HOST_ARG=()
 log() { printf '\n=== %s\n' "$1"; }
 
 # Download one archive and verify it against `sources.env`.
+#
+# Extra arguments are fallback mirrors. That is not decoration: savannah and
+# freedesktop return 5xx under load often enough that a single-URL fetch fails a
+# whole CI run (the first real build died on a 504 from download.savannah.gnu.org).
+# Each attempt writes `<dest>.part` and renames only after curl exits clean, so a
+# truncated download is never mistaken for a cached archive on the next run.
+#
 # Without a pinned digest the build refuses to continue unless --allow-unpinned
 # was passed, in which case the digest is printed for `sources.env`.
 SOURCES_FILE="$(dirname "$0")/sources.env"
@@ -81,11 +91,30 @@ SOURCES_FILE="$(dirname "$0")/sources.env"
 
 fetch() {
   local name="$1" url="$2" dest="$3"
+  shift 3
   local var="SHA256_$(echo "$name" | tr '[:lower:].-' '[:upper:]__')"
   local expected="${!var:-}"
   if [ ! -f "$dest" ]; then
-    log "fetch $name"
-    curl -fsSL --retry 3 --retry-delay 2 --max-time 600 "$url" -o "$dest"
+    local mirror got=""
+    for mirror in "$url" "$@"; do
+      log "fetch $name"
+      printf '  %s\n' "$mirror"
+      # `--retry` already covers the transient class (5xx, timeouts, resets);
+      # `--retry-all-errors` would also burn 50s on a genuine 404 such as a
+      # mistyped version, which is exactly when a fast fallback is wanted.
+      if curl -fsSL --retry 5 --retry-delay 10 \
+        --connect-timeout 30 --max-time 900 "$mirror" -o "$dest.part"; then
+        mv -f "$dest.part" "$dest"
+        got="$mirror"
+        break
+      fi
+      rm -f "$dest.part"
+      echo "build-unix: $name download failed, trying next mirror" >&2
+    done
+    if [ -z "$got" ]; then
+      echo "build-unix: every mirror failed for $name" >&2
+      exit 1
+    fi
   fi
   local actual
   actual="$(sha256sum_file "$dest")"
@@ -120,9 +149,9 @@ sha256sum_file() {
 build_x264() {
   local dir="$SRC/x264"
   if [ ! -d "$dir" ]; then
-    fetch x264 "https://code.videolan.org/videolan/x264/-/archive/$X264_VERSION/x264-$X264_VERSION.tar.gz" "$SRC/x264.tar.gz"
+    fetch x264 "https://code.videolan.org/videolan/x264/-/archive/$X264_VERSION/x264-$X264_VERSION.tar.gz" "$DL/x264.tar.gz"
     mkdir -p "$dir"
-    tar -xzf "$SRC/x264.tar.gz" -C "$dir" --strip-components=1
+    tar -xf "$DL/x264.tar.gz" -C "$dir" --strip-components=1
   fi
   [ -f "$PREFIX/lib/libx264.a" ] && return
   log "build x264 $X264_VERSION"
@@ -138,8 +167,9 @@ build_x264() {
 build_lame() {
   local dir="$SRC/lame-$LAME_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch lame "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "$SRC/lame.tar.gz"
-    tar -xzf "$SRC/lame.tar.gz" -C "$SRC"
+    fetch lame "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "$DL/lame.tar.gz" \
+      "https://distfiles.macports.org/lame/lame-$LAME_VERSION.tar.gz"
+    tar -xzf "$DL/lame.tar.gz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libmp3lame.a" ] && return
   log "build lame $LAME_VERSION"
@@ -155,8 +185,8 @@ build_lame() {
 build_expat() {
   local dir="$SRC/expat-$EXPAT_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch expat "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VERSION//./_}/expat-$EXPAT_VERSION.tar.xz" "$SRC/expat.tar.xz"
-    tar -xJf "$SRC/expat.tar.xz" -C "$SRC"
+    fetch expat "https://github.com/libexpat/libexpat/releases/download/R_${EXPAT_VERSION//./_}/expat-$EXPAT_VERSION.tar.xz" "$DL/expat.tar.xz"
+    tar -xf "$DL/expat.tar.xz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libexpat.a" ] && return
   log "build expat $EXPAT_VERSION"
@@ -172,8 +202,11 @@ build_expat() {
 build_freetype() {
   local dir="$SRC/freetype-$FREETYPE_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch freetype "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" "$SRC/freetype.tar.xz"
-    tar -xJf "$SRC/freetype.tar.xz" -C "$SRC"
+    # savannah 5xx'd the first real build; both fallbacks serve the same tarball.
+    fetch freetype "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" "$DL/freetype.tar.xz" \
+      "https://downloads.sourceforge.net/project/freetype/freetype2/$FREETYPE_VERSION/freetype-$FREETYPE_VERSION.tar.xz" \
+      "https://distfiles.macports.org/freetype/freetype-$FREETYPE_VERSION.tar.xz"
+    tar -xf "$DL/freetype.tar.xz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libfreetype.a" ] && return
   log "build freetype $FREETYPE_VERSION"
@@ -190,8 +223,9 @@ build_freetype() {
 build_fribidi() {
   local dir="$SRC/fribidi-$FRIBIDI_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch fribidi "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" "$SRC/fribidi.tar.xz"
-    tar -xJf "$SRC/fribidi.tar.xz" -C "$SRC"
+    fetch fribidi "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VERSION/fribidi-$FRIBIDI_VERSION.tar.xz" "$DL/fribidi.tar.xz" \
+      "https://distfiles.macports.org/fribidi/fribidi-$FRIBIDI_VERSION.tar.xz"
+    tar -xf "$DL/fribidi.tar.xz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libfribidi.a" ] && return
   log "build fribidi $FRIBIDI_VERSION"
@@ -206,8 +240,9 @@ build_fribidi() {
 build_fontconfig() {
   local dir="$SRC/fontconfig-$FONTCONFIG_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch fontconfig "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$FONTCONFIG_VERSION.tar.xz" "$SRC/fontconfig.tar.xz"
-    tar -xJf "$SRC/fontconfig.tar.xz" -C "$SRC"
+    fetch fontconfig "https://www.freedesktop.org/software/fontconfig/release/fontconfig-$FONTCONFIG_VERSION.tar.xz" "$DL/fontconfig.tar.xz" \
+      "https://distfiles.macports.org/fontconfig/fontconfig-$FONTCONFIG_VERSION.tar.xz"
+    tar -xf "$DL/fontconfig.tar.xz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libfontconfig.a" ] && return
   log "build fontconfig $FONTCONFIG_VERSION"
@@ -225,8 +260,8 @@ build_fontconfig() {
 build_libass() {
   local dir="$SRC/libass-$LIBASS_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch libass "https://github.com/libass/libass/releases/download/$LIBASS_VERSION/libass-$LIBASS_VERSION.tar.xz" "$SRC/libass.tar.xz"
-    tar -xJf "$SRC/libass.tar.xz" -C "$SRC"
+    fetch libass "https://github.com/libass/libass/releases/download/$LIBASS_VERSION/libass-$LIBASS_VERSION.tar.xz" "$DL/libass.tar.xz"
+    tar -xf "$DL/libass.tar.xz" -C "$SRC"
   fi
   [ -f "$PREFIX/lib/libass.a" ] && return
   log "build libass $LIBASS_VERSION"
@@ -245,8 +280,8 @@ build_libass() {
 build_ffmpeg() {
   local dir="$SRC/ffmpeg-$FFMPEG_VERSION"
   if [ ! -d "$dir" ]; then
-    fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$SRC/ffmpeg.tar.xz"
-    tar -xJf "$SRC/ffmpeg.tar.xz" -C "$SRC"
+    fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$DL/ffmpeg.tar.xz"
+    tar -xf "$DL/ffmpeg.tar.xz" -C "$SRC"
   fi
   log "build ffmpeg $FFMPEG_VERSION"
   (

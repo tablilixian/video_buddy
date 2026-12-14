@@ -27,6 +27,9 @@ canvas-studio/codebuddy-toybox.*
 # Bundled ffmpeg prebuilts (fetched per packaging run; ~119MB for macOS universal)
 dsh-plugin-desktop/build/ffmpeg/
 
+# Working tree of scripts/ffmpeg/build-unix.sh (sources, downloads, prefix)
+.ffmpeg-build/
+
 .env.yarn
 # Local tooling / third-party reference material (not part of the MIT product)
 .workbuddy/

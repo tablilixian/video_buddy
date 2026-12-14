@@ -293,14 +293,29 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 
 ### 换上新二进制之前的已知状态
 
-`FFMPEG_TARGETS` 仍指向 npmmirror 的 `b6.1.1`（带 `--enable-nonfree`），因此：
+`FFMPEG_TARGETS` 仍指向 npmmirror 的 `b6.1.1`。四个目标里**只有 `darwin-arm64` 带
+`--enable-nonfree`**（那是一份 Homebrew 风格的构建，`--prefix=/Volumes/tempdisk/sw`）；
+另外三个没有该 flag，但来源并不统一：
+
+| 目标 | 版本 | nonfree | 说明 |
+| --- | --- | --- | --- |
+| darwin-arm64 | 6.0 | ❌ 有 | 不可分发，CI 红的唯一原因 |
+| darwin-x64 | 6.1.1-tessus | ✅ 无 | 来自 evermeet.cx，与 arm64 **版本不同** |
+| linux-x64 | 6.x | ✅ 无 | |
+| win32-x64 | 6.x | ✅ 无 | CI 的 `dist:win` 已通过守卫，可独立佐证 |
+
+两个 macOS 切片跑着不同版本的 ffmpeg，本身就是隐患（滤镜行为、默认参数都可能不同），
+所以四个目标要一次性自建成同一版本，而不是只补 arm64 那一个。
+
+在此之前：
 
 - 本地 `yarn dev` / `yarn build` / `yarn check` / `yarn test` **完全不受影响**（都不经过 ffmpeg fetch）；
-- `ci.yml` 的 `desktop-macos`（`dist:mac-smoke`）与 `desktop-windows`（`dist:win`）两个打包 job
-  会在 `fetch-ffmpeg` 的 nonfree 守卫上**故意变红**——它们要打包的正是不可分发的产物；
-- `yarn dist:*` / `package:dir` / `ffmpeg:fetch` 本地同样会被拦下。
+- `ci.yml` 的 `desktop-macos`（`dist:mac-smoke`）会在 nonfree 守卫上**故意变红**，
+  因为它在 arm64 runner 上要打包的正是那份不可分发的二进制；
+- `desktop-windows` 不受影响（win32 二进制本来就没有 nonfree flag）；
+- `yarn dist:*` / `package:dir` / `ffmpeg:fetch` 在 macOS 上同样会被拦下。
 
-换完 pin 与 base URL 后这 4 处自动恢复绿色，守卫本身不需要改。
+换完 pin 与 base URL 后自动恢复绿色，守卫本身不需要改。
 
 ## 8. 验收标准（DoD）
 

@@ -259,9 +259,35 @@ test('路由：优先用用户在用的模型（不是目录第一行）', async
   assert.equal(route.model, 'deepseek-flash')
 })
 
+test('路由：listModels advisory 假阴性（已注册 provider 报空表）⇒ 仍用 agent 当前模型（CV-521 真机回归）', async () => {
+  // 真机成因：pi-ai adapter 在凭证未随本次调用解析时 listModels 返回 []
+  // （llm-pi-ai/adapter.ts:295-308），但 provider 真实注册、agent 正在用 deepseek-flash
+  // 出片。旧实现把 advisory 空表当「没有可用模型」，重写恒报 CS-USER-ERR。
+  const ctx = fakeCtx({
+    selection: { provider: 'canvas-studio-gateway', model: 'deepseek-flash' },
+    models: { 'canvas-studio-gateway': [] }, // provider 注册了，但 advisory 报空
+    reply: SIX,
+  })
+  const route = await resolveRewriteRoute(ctx)
+  assert.equal(route.source, 'default-selection', 'provider 已注册 ⇒ 直接用 agent 模型，不被 advisory 空表误杀')
+  assert.deepEqual([route.provider, route.model], ['canvas-studio-gateway', 'deepseek-flash'])
+})
+
 test('路由：默认模型不可用 → 退注册路由首个模型（不静默失败）', async () => {
   const ctx = fakeCtx({
     selection: { provider: 'canvas-studio-gateway', model: 'removed-model' },
+    models: { workbuddy: ['glm-5.3'] },
+    reply: SIX,
+  })
+  const route = await resolveRewriteRoute(ctx)
+  assert.equal(route.source, 'first-routable')
+  assert.deepEqual([route.provider, route.model], ['workbuddy', 'glm-5.3'])
+})
+
+test('路由：selection provider 未注册 ⇒ 不硬用，退其他档（不静默失败）', async () => {
+  // providers.includes 这道闸必须留着：agent 选了一个没注册的 provider 时不能硬发。
+  const ctx = fakeCtx({
+    selection: { provider: 'ghost-provider', model: 'm' },
     models: { workbuddy: ['glm-5.3'] },
     reply: SIX,
   })
@@ -312,7 +338,10 @@ test('整条重写：模型报错 / 回复不合格 ⇒ 抛 CS-USER-ERR（不发
     () => rewriteVideoBrief(junk, { brief: BRIEF, currentPrompt: '', refs: { images: 0, videos: 0, audios: 0 } }),
     (error) => error.code === 'CS-USER-ERR' && /六段格式/.test(error.message),
   )
-  const none = fakeCtx({ selection: { provider: 'p', model: 'm' }, models: { p: [] }, reply: SIX })
+  // 「没有可用模型」= 三档全空：selection 的 provider 未注册 + 无任何已注册路由。
+  // 注意 models:{p:[]}（provider 注册但 advisory 空表）不能再用来测这个 —— 新规则
+  // 下它命中第 1 档直接用 agent 模型（advisory 假阴性，正是 2026-12-14 真机 bug）。
+  const none = fakeCtx({ selection: { provider: 'ghost', model: 'm' }, models: {}, reply: SIX })
   await assert.rejects(
     () => rewriteVideoBrief(none, { brief: BRIEF, currentPrompt: '', refs: { images: 0, videos: 0, audios: 0 } }),
     (error) => error.code === 'CS-USER-ERR' && /没有可用的文本模型/.test(error.message),

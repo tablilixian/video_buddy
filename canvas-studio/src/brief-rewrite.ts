@@ -348,8 +348,11 @@ function nonEmpty(value: unknown): string | undefined {
  *    「这套餐能用」的判据）；
  * 3. 已注册路由里第一个能列模型的 provider 的首个模型。
  *
- * 每一档都用 `ctx.llm.listModels` 校验——路由存在但模型没配（用户在设置页手改了
- * provider 行）时必须落到下一档，而不是发出去撞 `NO_ADAPTER` / 404。
+ * 第 2/3 档仍用 `ctx.llm.listModels` 选目录里的可用模型；**第 1 档不走这道校验**
+ * （用户拍板 2026-12-14「重写直接用 agent 当前模型」）：listModels 是 advisory，
+ * pi-ai 在凭证未随本次调用解析时返回空表，会把 agent 正在用的模型误判成不可用。
+ * 第 1 档只校验 `listProviders()` 里 provider 真实注册（同步、稳定），model 发不
+ * 出去由 `stream` 明确报错，不静默降级。
  */
 export async function resolveRewriteRoute(ctx: Context): Promise<RewriteRoute | null> {
   let providers: string[] = []
@@ -367,14 +370,24 @@ export async function resolveRewriteRoute(ctx: Context): Promise<RewriteRoute | 
       return false
     }
   }
-  // ① 用户默认模型
+  // ① 用户默认模型 = agent 当前在用的那个（用户拍板 2026-12-14：重写直接用它）
+  //
+  // 只校验 provider 真实注册（providers = listProviders 同步读已注册 adapter，
+  // 稳定可靠），**不再用 listed() 校验 model**：
+  // - `ctx.llm.listModels()` 是 advisory（llm/src/index.ts:256「core routing accepts
+  //   unlisted model ids」）；pi-ai adapter 在凭证未随本次调用解析时返回空表
+  //   （llm-pi-ai/adapter.ts:295-308），拿它当准入闸会把 agent 正在用的模型
+  //   误判成「没有可用模型」—— 2026-12-14 真机 CS-USER-ERR 就是这个成因。
+  // - model 是 agentDefaultModel 里用户/agent 已选定的那个，本身可发；若真的
+  //   发不出去，`ctx.llm.stream` 会明确回 finish/error（rewriteVideoBrief 抛
+  //   CS-USER-ERR），不会静默失败。
   const defaults = ctx.get('agentDefaultModel') as AgentDefaultModelLike | undefined
   if (defaults !== undefined && typeof defaults.currentSelection === 'function') {
     try {
       const selection = defaults.currentSelection()
       const provider = nonEmpty(selection.provider)
       const model = nonEmpty(selection.model)
-      if (provider !== undefined && model !== undefined && providers.includes(provider) && await listed(provider, model)) {
+      if (provider !== undefined && model !== undefined && providers.includes(provider)) {
         return { provider, model, source: 'default-selection' }
       }
     } catch {

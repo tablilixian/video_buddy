@@ -347,3 +347,22 @@ test('整条重写：模型报错 / 回复不合格 ⇒ 抛 CS-USER-ERR（不发
     (error) => error.code === 'CS-USER-ERR' && /没有可用的文本模型/.test(error.message),
   )
 })
+
+test('路由诊断：diag 收集器逐档记录判定过程（真机排查用，detail 透出依赖它）', async () => {
+  const diag = []
+  // 无 provider 注册 ⇒ 第一句话就要说明 listProviders 结果，方便定位闸口。
+  const empty = fakeCtx({ selection: { provider: 'canvas-studio-gateway', model: 'deepseek-flash' }, models: {}, reply: SIX })
+  assert.equal(await resolveRewriteRoute(empty, diag), null)
+  assert.ok(diag.some(line => /① listProviders\(\)/.test(line)), '必须记录 listProviders 结果')
+  // provider 已注册但 advisory 空表 + agent 选择命中 ⇒ 诊断要记下「该 provider 已注册? true」。
+  const diag2 = []
+  const hit = fakeCtx({
+    selection: { provider: 'canvas-studio-gateway', model: 'deepseek-flash' },
+    models: { 'canvas-studio-gateway': [] },
+    reply: SIX,
+  })
+  const route = await resolveRewriteRoute(hit, diag2)
+  assert.equal(route.source, 'default-selection')
+  assert.ok(diag2.some(line => /已注册\? true/.test(line)), '必须记录第一档的 provider 注册判定')
+  assert.ok(diag2.some(line => /命中第一档/.test(line)), '必须记录命中档位')
+})

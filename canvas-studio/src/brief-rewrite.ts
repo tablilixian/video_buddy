@@ -354,19 +354,26 @@ function nonEmpty(value: unknown): string | undefined {
  * 第 1 档只校验 `listProviders()` 里 provider 真实注册（同步、稳定），model 发不
  * 出去由 `stream` 明确报错，不静默降级。
  */
-export async function resolveRewriteRoute(ctx: Context): Promise<RewriteRoute | null> {
+export async function resolveRewriteRoute(ctx: Context, diag?: string[]): Promise<RewriteRoute | null> {
+  const note = (line: string): void => {
+    if (diag !== undefined) diag.push(line)
+  }
   let providers: string[] = []
   try {
     providers = ctx.llm.listProviders().map(provider => provider.id)
-  } catch {
+  } catch (cause) {
+    note(`listProviders 抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
     providers = []
   }
+  note(`① listProviders() => [${providers.join(', ')}] (共 ${providers.length})`)
   if (providers.length === 0) return null
   const listed = async (provider: string, model: string): Promise<boolean> => {
     try {
       const models = await ctx.llm.listModels(provider)
+      note(`   listModels(${provider}) => [${models.map(entry => entry.id).join(', ')}] (共 ${models.length})`)
       return models.some(entry => entry.id === model)
-    } catch {
+    } catch (cause) {
+      note(`   listModels(${provider}) 抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
       return false
     }
   }
@@ -382,40 +389,49 @@ export async function resolveRewriteRoute(ctx: Context): Promise<RewriteRoute | 
   //   发不出去，`ctx.llm.stream` 会明确回 finish/error（rewriteVideoBrief 抛
   //   CS-USER-ERR），不会静默失败。
   const defaults = ctx.get('agentDefaultModel') as AgentDefaultModelLike | undefined
+  note(`② agentDefaultModel 服务: ${defaults === undefined ? 'undefined（未注册/取不到）' : typeof defaults.currentSelection === 'function' ? 'currentSelection 可用' : 'currentSelection 不是函数'}`)
   if (defaults !== undefined && typeof defaults.currentSelection === 'function') {
     try {
       const selection = defaults.currentSelection()
       const provider = nonEmpty(selection.provider)
       const model = nonEmpty(selection.model)
+      note(`   agent 当前选择: provider=${provider ?? '空'} model=${model ?? '空'}；该 provider 已注册? ${provider !== undefined ? String(providers.includes(provider)) : 'n/a'}`)
       if (provider !== undefined && model !== undefined && providers.includes(provider)) {
+        note(`   => 命中第一档 default-selection ${provider}/${model}`)
         return { provider, model, source: 'default-selection' }
       }
-    } catch {
-      // 选择器服务读到脏配置时只是「这一档不可用」，不影响下面两档。
+    } catch (cause) {
+      note(`   currentSelection() 抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
     }
   }
-  // ② 网关目录（登录后 Host 写入的缓存；未登录 / 首次启动时没有这个文件）
+  // ③ 网关目录（登录后 Host 写入的缓存；未登录 / 首次启动时没有这个文件）
   try {
     const catalog = readGatewayCatalog(dshHomePath('canvas-studio'))
     const first = catalog?.models.find(model => model.available !== false)
+    note(`③ gateway-catalog: 文件=${catalog === undefined ? '无' : '有'} 首个可用模型=${first?.code ?? '空'}；${GATEWAY_ROUTE_NAME} 已注册? ${String(providers.includes(GATEWAY_ROUTE_NAME))}`)
     if (first !== undefined && providers.includes(GATEWAY_ROUTE_NAME)) {
       if (await listed(GATEWAY_ROUTE_NAME, first.code)) {
+        note(`   => 命中第二档 gateway-catalog ${GATEWAY_ROUTE_NAME}/${first.code}`)
         return { provider: GATEWAY_ROUTE_NAME, model: first.code, source: 'gateway-catalog' }
       }
     }
-  } catch {
-    // 目录不可读 = 这一档不存在。
+  } catch (cause) {
+    note(`   gateway-catalog 读取抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
   }
-  // ③ 已注册路由的首个模型（本地 pi-ai / 自带 key 的部署）
+  // ④ 已注册路由的首个模型（本地 pi-ai / 自带 key 的部署）
   for (const provider of providers) {
     try {
       const models = await ctx.llm.listModels(provider)
       const first = models[0]
-      if (first !== undefined) return { provider, model: first.id, source: 'first-routable' }
-    } catch {
-      continue
+      if (first !== undefined) {
+        note(`   => 命中第三档 first-routable ${provider}/${first.id}`)
+        return { provider, model: first.id, source: 'first-routable' }
+      }
+    } catch (cause) {
+      note(`   first-routable ${provider} 抛错: ${cause instanceof Error ? cause.message : String(cause)}`)
     }
   }
+  note('④ 三档全落空 => 返回 null')
   return null
 }
 
@@ -428,11 +444,20 @@ export async function resolveRewriteRoute(ctx: Context): Promise<RewriteRoute | 
  * 路由层原样转成 HTTP 错误体 —— 客户端据此**不发请求**，节点保持「英文已过期」。
  */
 export async function rewriteVideoBrief(ctx: Context, input: BriefRewriteInput): Promise<BriefRewriteResult> {
-  const route = await resolveRewriteRoute(ctx)
+  const diag: string[] = []
+  const route = await resolveRewriteRoute(ctx, diag)
   if (route === null) {
+    const trace = diag.join(' | ')
+    // host 启动终端日志（DevTools 看不到 host 侧，双保险）。
+    try {
+      ctx.logger?.warn(`[canvas-studio][rewrite-route] 模型路由诊断: ${trace}`)
+    } catch {
+      // 没有 logger 的调用方（测试）忽略。
+    }
     throwError('CS-USER-ERR', {
       message: '没有可用的文本模型，无法按你的描述重写提示词。请在「设置 → 模型」里选择一个模型后重试。',
-      detail: 'resolveRewriteRoute: no routable provider/model (agentDefaultModel / gateway-catalog / llm.listProviders all empty)',
+      // CANVAS_STUDIO_DEV_MODE=1 时这段会随响应体透出，供真机排查。
+      detail: `resolveRewriteRoute: no routable provider/model (诊断: ${trace})`,
     })
   }
   const { system, user } = briefRewriteMessages(input)

@@ -115,6 +115,40 @@ for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264; do
   fi
 done
 
+log "resolve header directories"
+# ffmpeg includes <ass/ass.h> and <fontconfig/fontconfig.h>, both reached through
+# `-I${includedir}` in the respective .pc files. The pkgconf that MSYS2 builds
+# treats its own `/mingw64/include` as a system directory and therefore never
+# emits that flag, so configure's probe compiled a file whose first line was
+# `#include <ass/ass.h>` with no way to find it:
+#
+#   fatal error: ass/ass.h: No such file or directory
+#   ERROR: libass >= 0.11.0 not found using pkg-config
+#
+# The header was installed all along. Pass the directory explicitly instead of
+# relying on pkgconf to repeat the prefix; it covers every flat package header
+# (expat, fontconfig, libass) at once.
+INC="$(pkg-config --variable=includedir libass)"
+[ -n "$INC" ] || { echo "build-windows: libass.pc has no includedir" >&2; exit 1; }
+printf '  gcc        %s (%s)\n' "$(command -v gcc)" "$(gcc -dumpmachine)"
+printf '  includedir %s\n' "$INC"
+printf '  cflags     %s\n' "$(pkg-config --cflags --static libass)"
+
+EXTRA_CFLAGS="-I$INC"
+if [ ! -f "$INC/ass/ass.h" ]; then
+  # Some packagings install the libass headers flat. Give ffmpeg the `ass/`
+  # layout it asks for instead of dying on a packaging detail.
+  if [ -f "$INC/ass.h" ] && [ -f "$INC/ass_types.h" ]; then
+    mkdir -p "$WORK/shim/ass"
+    cp "$INC/ass.h" "$INC/ass_types.h" "$WORK/shim/ass/"
+    EXTRA_CFLAGS="$EXTRA_CFLAGS -I$WORK/shim"
+    printf '  shim       %s (flat libass headers)\n' "$WORK/shim"
+  else
+    echo "build-windows: neither $INC/ass/ass.h nor a flat $INC/ass.h exists" >&2
+    exit 1
+  fi
+fi
+
 log "build ffmpeg $FFMPEG_VERSION"
 (
   cd "$local_ffmpeg"
@@ -122,6 +156,7 @@ log "build ffmpeg $FFMPEG_VERSION"
     --arch=x86_64 \
     --target-os=mingw32 \
     --pkg-config-flags=--static \
+    --extra-cflags="$EXTRA_CFLAGS" \
     --extra-ldflags=-static \
     --enable-static --disable-shared \
     --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \

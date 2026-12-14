@@ -146,8 +146,8 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
 
   /**
    * 运镜 / 节奏两个 chip 共用**同一个**面板实例内容（`FilmSetupPanel` → 688px
-   * `.csFilmPop`，即卡片底栏那条运镜 chip 用的同一套）：宽度、卡片尺寸、轮播
-   * 位移、遮罩统统不另起参数，靠 class 继承。
+   * `.csFilmPop`，即卡片底栏那条运镜 chip 用的同一套）：宽度、卡片尺寸、格子
+   * 体例统统不另起参数，靠 class 继承。
    *
    * 两处 chip 只是「打开时停在哪个 tab」，面板内 tab 由 `filmTab` 受控。
    */
@@ -163,7 +163,7 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
         const has = current.includes(move.id)
         commitLook({ moves: has ? current.filter(id => id !== move.id) : [...current, move.id] })
       }}
-      /* `findIndex` 未命中回 -1 会让轮播位移多算一格（卡停在错位处）；未选 = 自动档 */
+      /* `findIndex` 未命中回 -1 会把「自动」灯打错位置（-1 不等于任何下标）；未选 = 自动档 */
       paceIndex={Math.max(0, FILM_PACES.findIndex(pace => pace.en === brief.look.pace))}
       onPaceChange={(index) => {
         const next = FILM_PACES[index]
@@ -354,7 +354,7 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
           >
             {paceLabel} <span className="csInputPillCaret">▾</span>
           </button>
-          {/* 与运镜同一个面板、同一份 688 形态：节奏 = 面板的 pace tab（大卡轮播）。 */}
+          {/* 与运镜同一个面板、同一份 688 形态：节奏 = 面板的 pace tab（同一套格子卡面）。 */}
           {pop === 'pace' && <span className="csChipPop csFilmPop">{filmPanel()}</span>}
         </span>
       </div>

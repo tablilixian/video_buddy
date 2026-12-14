@@ -128,14 +128,17 @@ check('运镜选中后浮层关闭', (await popCount()) === 0)
 const movesAfter = await evaluate('window.__brief.dump().brief.look.moves.length')
 check('运镜写入 brief', movesAfter === movesBefore + 1, `点「${moveName}」→ moves ${movesBefore}→${movesAfter}`)
 
-// 节奏：开 → 点一档 → 必须关（与运镜同一个面板，节奏是大卡轮播）
+// 节奏：开 → 点一档 → 必须关（与运镜同一个面板；节奏 tab 也是格子，一排 5 档）
 await evaluate('[...document.querySelectorAll(".csBriefLookRow .csInputPill")][3].click()')
 await sleep(300)
 check('节奏浮层已打开', (await popCount()) === 1)
 check('节奏面板 = 688 影片面板（与运镜同一套）', await evaluate('document.querySelector(".csFilmPop") !== null'))
-await evaluate('[...document.querySelectorAll(".csPcCard")][2].click()')
+check('节奏是网格 5 档（与运镜同一套卡面/尺寸）', (await evaluate('document.querySelectorAll(".csFilmPane .csMvGrid .csMvCard").length')) === 5)
+await evaluate('[...document.querySelectorAll(".csFilmPane .csMvGrid .csMvCard")][2].click()')
 await sleep(300)
 check('节奏选中后浮层关闭', (await popCount()) === 0)
+const paceLabel = await evaluate('[...document.querySelectorAll(".csBriefLookRow .csInputPill")][3].textContent.trim()')
+check('节奏选中回显到 chip', paceLabel.startsWith('舒缓'), `chip 文案 = ${paceLabel}`)
 
 // 改母语 → 英文标「已过期」
 await evaluate(`(() => {

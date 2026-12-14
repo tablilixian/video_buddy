@@ -37,8 +37,10 @@ const PACE_ICON = (
  * - **运镜**（多选有序）：33 词条网格 4 列；点卡片把官方英文名追加进提示词
  *   （可重复、退格可删）；已选回显 = accent 边 + 出现顺序序号（F26，从提示词
  *   反向解析）；悬停荧光绿浮标「添加到提示词」；说明行「建议一 Shot 一运镜」。
- * - **节奏**（单选即时生效）：5 档轮播（‹ › + 中央大卡 + 相邻暗卡）+ 段数
- *   指示条（segs 0/1/3/8/12）+ 档名 pill + tip。
+ * - **节奏**（单选即时生效）：与运镜**同一个四列网格、同一套格子卡面**
+ *   （`.csMvGrid` + `.csMvCard`，尺寸零新增参数）＋ 段数角标（segs 0 = 不限）
+ *   ＋ 卡内剪辑率指示条 ＋ 档名；档位扩充时自动换行、跟运镜一样往下滚。
+ *   选中 = accent 边框 + 左上勾选角标（单选，`aria-pressed` 回显）；档位说明在悬停 title。
  * - **即时生效、无确定钮**：关闭 = 点外 / Esc / 再点 chip（演示注释原文语义）。
  * - **偏差登记**：官方演示视频（Higgsfield CDN 33+5 个 mp4）不复用第三方素材
  *   （拍板②）——运镜卡保留示意动画、节奏卡静态示意 + title 说明。
@@ -47,8 +49,6 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
   const { tab, onTabChange, selectedMoves, onInsertMove, paceIndex, onPaceChange } = props
   const selectedOrder = new Map(selectedMoves.map((en, index) => [en, index + 1]))
   const pace = filmPaceAt(paceIndex)
-  // 轮播位移：卡宽 300 + 间距 16 = 步长 316；150 = 半卡宽（把当前卡推到舞台正中）。
-  const step = 316
   return (
     <>
       <div className="csFilmSeg" role="tablist" aria-label="影片设置">
@@ -94,56 +94,43 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
             </div>
           </div>
         ) : (
-          <div className="csFilmPane csFilmPanePace">
+          <div className="csFilmPane">
             <div className="csPcHd"><b>选择节奏</b><span>决定分镜 Shot 数量和切换频率</span></div>
-            <div className="csPcStage" title="官方演示视频不复用（拍板②偏差登记）：卡面为静态示意">
-              <div
-                className="csPcTrack"
-                // 卡片始终全部渲染（相邻暗卡露边是演示的轮播形态）；位移把当前卡推到正中。
-                style={{ transform: `translate(${-paceIndex * step - 150}px, -50%)` }}
-              >
-                {FILM_PACES.map((entry, index) => (
+            {/* 与运镜**完全同一套格子**（同一个 .csMvGrid 四列 / 同一个 .csMvCard 卡面）：
+                尺寸不另立参数，档位以后扩充就跟运镜一样往下滚。
+                官方演示视频不复用（拍板②偏差登记）：卡面为静态示意，档位说明在悬停 title。 */}
+            <div className="csMvGrid">
+              {FILM_PACES.map((entry, index) => {
+                const on = index === paceIndex
+                return (
                   <button
                     type="button"
-                    className={index === paceIndex ? 'csPcCard on' : 'csPcCard'}
+                    className={on ? 'csMvCard on' : 'csMvCard'}
                     key={entry.en}
-                    aria-label={entry.name}
+                    aria-pressed={on}
+                    title={`${entry.name} · ${entry.tip}`}
                     onClick={() => { onPaceChange(index) }}
                   >
-                    <span className="csPcCardBody">
-                      <span className="csPcIcon">{PACE_ICON}</span>
-                      <span className="csPcEn">{entry.en}</span>
+                    <span className="csMvPh">
+                      <span className="csMvIcon">{PACE_ICON}</span>
+                      {/* 段数 = 剪辑率（自动档没有固定段数，写「不限」）。 */}
+                      <span className="csPcSegs">{entry.segs > 0 ? `${entry.segs} 段` : '不限'}</span>
+                      {on && (
+                        <span className="csPcPick" aria-hidden>
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 12.5l5 5 10-11" /></svg>
+                        </span>
+                      )}
+                      {entry.segs > 0 && (
+                        <span className="csPcBar" aria-hidden>
+                          {Array.from({ length: entry.segs }, (_, seg) => <i key={seg} />)}
+                        </span>
+                      )}
                     </span>
-                    <span className="csPcScrim" aria-hidden />
-                    {entry.segs > 0 && (
-                      <span className="csPcBar" aria-hidden>
-                        {Array.from({ length: entry.segs }, (_, seg) => <i key={seg} />)}
-                      </span>
-                    )}
+                    <span className="csMvNm">{entry.name}</span>
                   </button>
-                ))}
-              </div>
+                )
+              })}
             </div>
-            <div className="csPcName">
-              <button
-                type="button"
-                className="csPcAr"
-                aria-label="上一档节奏"
-                onClick={() => { onPaceChange((paceIndex - 1 + FILM_PACES.length) % FILM_PACES.length) }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
-              </button>
-              <span className="csPcVal">{pace.name}</span>
-              <button
-                type="button"
-                className="csPcAr"
-                aria-label="下一档节奏"
-                onClick={() => { onPaceChange((paceIndex + 1) % FILM_PACES.length) }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5" /></svg>
-              </button>
-            </div>
-            <div className="csPcTip"><em>{pace.name}</em>{pace.tip}</div>
           </div>
         )}
       </div>

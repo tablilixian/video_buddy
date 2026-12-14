@@ -11758,7 +11758,6 @@ button.csNodeHeadAlert:hover {
 .csFilmDot.has { opacity: 1; }
 .csFilmBody { height: 466px; max-height: min(64vh, 470px); overflow: hidden; display: flex; flex-direction: column; }
 .csFilmPane { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 12px 14px 14px; }
-.csFilmPanePace { justify-content: center; }
 .csFilmSub { font-size: 12px; color: #6b737f; padding: 0 0 10px; }
 /* 运镜网格：minmax(0,1fr) 自适应列宽（演示注释：多 1px padding 都会顶出横向滚动条）。 */
 .csMvGrid {
@@ -11816,53 +11815,24 @@ button.csNodeHeadAlert:hover {
 }
 .csMvNm { display: block; text-align: center; font-size: 12px; color: #9aa2ae; padding: 5px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .csMvCard.on .csMvNm { color: #e9ecf1; }
-/* 节奏轮播（演示 pc-*：中央大卡 + 相邻暗卡 + 底部 ‹ 名称 pill ›）。 */
-.csPcHd { padding: 0 4px 11px; margin: 0 0 14px; border-bottom: 1px solid #171a20; }
+/* 节奏网格（与运镜同一套格子体例）：一排 5 档，卡面/悬停/选中态全部复用 .csMvCard。 */
+/* 标题区比轮播时代收紧 10px：5 档用运镜同尺寸格子刚好两行放下（466 高），
+   留 6px 余量，档位再扩充就越界变滚动 —— 与运镜一致。 */
+.csPcHd { padding: 0 4px 11px; margin: 0 0 10px; border-bottom: 1px solid #171a20; }
 .csPcHd b { display: block; font-size: 14px; font-weight: 600; color: #e9ecf1; letter-spacing: .3px; }
 .csPcHd span { display: block; font-size: 11.5px; color: #6b737f; margin-top: 3px; letter-spacing: .2px; }
-.csPcStage {
-  position: relative; height: 200px; overflow: hidden; flex: 0 0 auto;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 84px, #000 calc(100% - 84px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 84px, #000 calc(100% - 84px), transparent 100%);
+/* 段数角标（右上）：segs = 剪辑率数量级，自动档没有固定段数，写「不限」。 */
+.csPcSegs { position: absolute; right: 7px; top: 7px; font-size: 10px; letter-spacing: .2px; color: #6b737f; }
+.csMvCard.on .csPcSegs { color: #ffb066; }
+/* 单选勾选角标（左上，与运镜的出现序号角标同位置同形制）。 */
+.csPcPick {
+  position: absolute; left: 6px; top: 6px; width: 17px; height: 17px; border-radius: 50%;
+  background: #ffb066; color: #2a1704; display: flex; align-items: center; justify-content: center;
 }
-.csPcTrack { position: absolute; left: 50%; top: 50%; display: flex; gap: 16px; transition: transform .32s ease; will-change: transform; }
-.csPcCard {
-  position: relative; width: 300px; height: 169px; border-radius: 18px; overflow: hidden;
-  background: #12161c; border: 1px solid transparent; flex: 0 0 auto; cursor: pointer; padding: 0; font-family: inherit;
-  opacity: .26; transform: scale(.72); filter: saturate(.55) brightness(.5);
-  transition: opacity .32s ease, transform .32s ease, filter .32s ease, border-color .32s ease, border-radius .32s ease;
-}
-.csPcCard:hover { opacity: .5; filter: saturate(.8) brightness(.72); }
-.csPcCard.on { opacity: 1; transform: scale(1); filter: none; border-radius: 22px; border-color: color-mix(in srgb, var(--cs-line-hi, #f2f4f8) 16%, transparent); box-shadow: 0 16px 40px rgba(0, 0, 0, .6); }
-.csPcCard.on:hover { opacity: 1; }
-/* 官方演示视频不复用（拍板②置灰偏差）：静态示意卡面（胶片框 + 官方英文名）。 */
-.csPcCardBody {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
-  background: linear-gradient(160deg, #171d26 0%, #10141a 100%);
-}
-.csPcIcon { color: #3d4653; display: flex; }
-.csPcIcon svg { width: 44px; height: 44px; }
-.csPcCard.on .csPcIcon { color: #59636f; }
-.csPcEn { font-size: 11px; color: #59636f; letter-spacing: .4px; }
-.csPcCard.on .csPcEn { color: #9aa2ae; }
-.csPcScrim { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; pointer-events: none; background: linear-gradient(180deg, transparent, rgba(6, 8, 12, .62)); }
-/* 卡内剪辑率指示条：段数 = segs（演示口径：一镜到底 = 1 整根不断裂）。 */
-.csPcBar { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; gap: 5px; }
+.csPcPick svg { width: 10px; height: 10px; }
+/* 卡内剪辑率指示条：段数 = segs（一镜到底 = 1 整根不断裂），贴卡底。 */
+.csPcBar { position: absolute; left: 10px; right: 10px; bottom: 9px; display: flex; gap: 3px; }
 .csPcBar > i { flex: 1 1 0; height: 3px; border-radius: 2px; background: #d8ff3e; opacity: .9; }
-.csPcName { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px 0 0; }
-.csPcAr {
-  width: 32px; height: 32px; border-radius: 50%; border: 1px solid #252a33; background: #161b22; color: #9aa2ae;
-  display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; transition: .15s; padding: 0;
-}
-.csPcAr svg { width: 15px; height: 15px; }
-.csPcAr:hover { color: #e9ecf1; border-color: #4a5563; background: #1c222a; }
-.csPcVal { min-width: 118px; text-align: center; font-size: 14px; font-weight: 600; letter-spacing: .2px; color: #e9ecf1; background: #1a2027; border: 1px solid #2b323c; border-radius: 99px; padding: 9px 20px; }
-.csPcTip { margin: 11px 0 0; text-align: center; font-size: 11.5px; color: #6b737f; letter-spacing: .2px; }
-.csPcTip em { font-style: normal; color: #9aa2ae; font-weight: 600; margin-right: 5px; }
-@media (prefers-reduced-motion: reduce) {
-  .csPcTrack { transition: none; }
-  .csPcCard { transition: none; }
-}
 /* ================= REQ-032 / CV-287 Step 1：audio 形态（音色设计 / 语音生成 / 音乐生成） =================
    类名映射（演示 canvas-audionode-inputbox.html → 本表）：
    .cap-wrap→.csAudioCapWrap / #caption→chips+.csAudioCapFree / .tok→.csAudioTok /

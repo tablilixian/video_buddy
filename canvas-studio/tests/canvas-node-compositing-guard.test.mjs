@@ -56,7 +56,7 @@ test('G1-②：世界层用 3D transform 提升而非 will-change（批 3：10% 
   assert.match(SURFACE, /translate3d\(\$\{view\.x\}px, \$\{view\.y\}px, 0\) scale\(\$\{view\.scale\}\)/,
     '世界层必须用 translate3d 保持合成提升（平移仍是纯合成更新）')
   const count = (STYLES.match(/will-change/g) ?? []).length
-  assert.equal(count, 1, `styles.ts 的 will-change 应只剩 csPcTrack 一处，实测 ${count}`)
+  assert.equal(count, 0, `styles.ts 不得再有 will-change（原唯一一处是节奏轮播轨道 csPcTrack，已改网格），实测 ${count}`)
 })
 
 test('G1-③：CanvasNode 定位必须是 2D translate —— translate3d 本身就强制合成层', () => {

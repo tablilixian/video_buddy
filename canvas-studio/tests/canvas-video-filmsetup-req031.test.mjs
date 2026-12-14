@@ -81,7 +81,7 @@ test('REQ-031 运镜解析回显：按文本出现顺序去重保序（F26）', 
   assert.equal(parseCameraMoves('没有运镜的提示词').length, 0)
 })
 
-test('REQ-031 面板结构：双 Tab 固定高度 + 荧光绿浮标 + 置灰偏差 + 轮播 segs', async () => {
+test('REQ-031 面板结构：双 Tab 固定高度 + 荧光绿浮标 + 置灰偏差 + 节奏格子', async () => {
   const panel = await read('src/client/canvas/FilmSetupPanel.tsx')
   const styles = await read('src/client/styles.ts')
   // 双 Tab（演示 film-seg 逐字标签 + 有选择时的圆点）。
@@ -94,11 +94,11 @@ test('REQ-031 面板结构：双 Tab 固定高度 + 荧光绿浮标 + 置灰偏�
   assert.match(styles, /\.csMvAdd \{[\s\S]*?background: #d8ff3e/, '浮标必须为演示荧光绿 #d8ff3e')
   // 悬停演示视频置灰（拍板②偏差登记：官方 CDN mp4 不复用）。
   assert.match(panel, /官方演示视频不复用（拍板②偏差登记）/, '必须登记演示视频置灰偏差')
-  // 节奏轮播：5 卡全渲染 + segs 指示条（0 不渲染）+ 名称 pill + tip。
-  assert.match(panel, /csPcTrack/, '轮播轨道必须存在')
+  // 节奏 = 与运镜同一个网格、同一套卡面（尺寸不另立参数），不再是轮播大卡。
+  assert.match(panel, /className="csMvGrid"/, '节奏必须用网格体例（与运镜同一个 .csMvGrid）')
   assert.match(panel, /entry\.segs > 0 && \(/, '自动档（segs=0）不得渲染指示条')
-  assert.match(panel, /csPcVal">\{pace\.name\}/, '名称 pill 必须显示当前档名')
-  assert.match(panel, /<em>\{pace\.name\}<\/em>\{pace\.tip\}/, 'tip 行必须 = 档名强调 + 提示文案')
+  assert.match(panel, /csMvNm">\{entry\.name\}/, '卡名必须显示档名')
+  assert.doesNotMatch(panel, /csPcTrack|csPcStage|csPcVal|csPcCard|csPcAr/, '旧轮播结构必须删干净（否则两套实现并存）')
   // 面板固定高度（演示注释：切换时弹层尺寸零变化）。
   assert.match(styles, /\.csFilmBody \{ height: 466px/, '双 Tab 必须共用固定高度')
   // 即时生效：无确定/重置钮（演示注释原文语义）。只查按钮文本节点，注释里的说明不误伤。

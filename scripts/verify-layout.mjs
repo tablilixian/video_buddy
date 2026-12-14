@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { sameRemoteIdentity } from './upstream-origin.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const readJson = path => JSON.parse(readFileSync(resolve(root, path), 'utf8'))
@@ -100,8 +101,18 @@ if (run('git', ['rev-parse', 'HEAD'], upstreamDir) !== upstream.commit) {
 if (run('git', ['status', '--porcelain'], upstreamDir) !== '') {
   fail('deepseek-harness contains local changes')
 }
-if (run('git', ['remote', 'get-url', 'origin'], upstreamDir) !== upstream.repository) {
-  fail('deepseek-harness origin differs from upstream.json')
+const configuredOrigin = (() => {
+  try {
+    return run('git', ['config', '--get', 'remote.origin.url'], upstreamDir)
+  } catch {
+    return ''
+  }
+})()
+const resolvedOrigin = configuredOrigin !== ''
+  ? configuredOrigin
+  : run('git', ['remote', 'get-url', 'origin'], upstreamDir)
+if (!sameRemoteIdentity(resolvedOrigin, upstream.repository)) {
+  fail(`deepseek-harness origin differs from upstream.json (${resolvedOrigin || 'unset'} vs ${upstream.repository})`)
 }
 if (upstreamPackage.version !== upstream.sourceVersion) {
   fail('deepseek-harness package version differs from upstream.json')

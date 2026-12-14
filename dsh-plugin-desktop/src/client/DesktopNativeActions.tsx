@@ -5,6 +5,23 @@ import { useEffect, useRef, useState } from 'react'
 import type { DesktopSettingsApi } from './desktop-settings-api.ts'
 import type { DesktopSettingsLocaleKey } from './desktop-settings-locales.ts'
 
+/**
+ * 验收版临时收口：titlebar 默认只保留「重启选项」（测试/恢复时用）。
+ * 终端与开发者工具入口暂不展示；完整能力仍由可选 prop 提供（测试显式全开验证），
+ * 恢复时改这里的默认值即可。settings 页不受此开关影响。
+ */
+const DEFAULT_TITLEBAR_ACTIONS = {
+  terminal: false,
+  restart: true,
+  developer: false,
+} as const
+
+export interface TitlebarActionsVisibility {
+  readonly terminal?: boolean
+  readonly restart?: boolean
+  readonly developer?: boolean
+}
+
 export interface DesktopNativeActionsProps {
   readonly api: Pick<
     DesktopSettingsApi,
@@ -13,6 +30,8 @@ export interface DesktopNativeActionsProps {
     & Partial<Pick<DesktopSettingsApi, 'exportDiagnostics'>>
   readonly t: (key: DesktopSettingsLocaleKey) => string
   readonly placement: 'settings' | 'titlebar'
+  /** 验收版临时收口用；缺省走 DEFAULT_TITLEBAR_ACTIONS。 */
+  readonly titlebarActions?: TitlebarActionsVisibility
 }
 
 interface DesktopRestartMenuItemsProps {
@@ -64,7 +83,8 @@ export function DesktopDeveloperMenuItems({
   )
 }
 
-export function DesktopNativeActions({ api, t, placement }: DesktopNativeActionsProps) {
+export function DesktopNativeActions({ api, t, placement, titlebarActions }: DesktopNativeActionsProps) {
+  const visible = { ...DEFAULT_TITLEBAR_ACTIONS, ...titlebarActions }
   const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
   const [opening, setOpening] = useState(false)
   const [restarting, setRestarting] = useState(false)
@@ -207,16 +227,19 @@ export function DesktopNativeActions({ api, t, placement }: DesktopNativeActions
       {failed !== undefined && (
         <span className="dshDesktopNativeActionError" role="alert">{t(failureKey)}</span>
       )}
-      <button
-        type="button"
-        className="dshDesktopTitlebarIconButton"
-        aria-label={t('openTerminal')}
-        title={t('openTerminal')}
-        disabled={busy}
-        onClick={open}
-      >
-        <SquareTerminal aria-hidden="true" />
-      </button>
+      {visible.terminal && (
+        <button
+          type="button"
+          className="dshDesktopTitlebarIconButton"
+          aria-label={t('openTerminal')}
+          title={t('openTerminal')}
+          disabled={busy}
+          onClick={open}
+        >
+          <SquareTerminal aria-hidden="true" />
+        </button>
+      )}
+      {visible.restart && (
       <div className="dshDesktopNativeActionMenuAnchor" ref={restartMenuRef}>
         <button
           type="button"
@@ -245,6 +268,8 @@ export function DesktopNativeActions({ api, t, placement }: DesktopNativeActions
           </div>
         )}
       </div>
+      )}
+      {visible.developer && (
       <div className="dshDesktopNativeActionMenuAnchor" ref={developerMenuRef}>
         <button
           type="button"
@@ -271,6 +296,7 @@ export function DesktopNativeActions({ api, t, placement }: DesktopNativeActions
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

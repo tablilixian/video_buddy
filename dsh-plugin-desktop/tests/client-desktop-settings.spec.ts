@@ -282,17 +282,31 @@ describe('Desktop native action presentation', () => {
   }
   const t = (key: DesktopSettingsLocaleKey): string => en[key]
 
-  it('uses accessible icon actions in the extended title bar', () => {
+  it('uses accessible icon actions in the extended title bar when all are enabled', () => {
     const markup = renderToStaticMarkup(createElement(DesktopNativeActions, {
       api,
       t,
       placement: 'titlebar',
+      titlebarActions: { terminal: true, restart: true, developer: true },
     }))
 
     expect(markup.match(/dshDesktopTitlebarIconButton/g)).toHaveLength(3)
     expect(markup).toContain('aria-label="Open DSH Terminal"')
     expect(markup).toContain('aria-label="Restart options"')
     expect(markup).toContain('aria-label="Developer options"')
+  })
+
+  it('keeps only the restart action in the acceptance-build title bar by default', () => {
+    const markup = renderToStaticMarkup(createElement(DesktopNativeActions, {
+      api,
+      t,
+      placement: 'titlebar',
+    }))
+
+    expect(markup.match(/dshDesktopTitlebarIconButton/g)).toHaveLength(1)
+    expect(markup).toContain('aria-label="Restart options"')
+    expect(markup).not.toContain('aria-label="Open DSH Terminal"')
+    expect(markup).not.toContain('aria-label="Developer options"')
   })
 
   it('renders the Host-supplied version through the shadcn hover-card trigger', () => {

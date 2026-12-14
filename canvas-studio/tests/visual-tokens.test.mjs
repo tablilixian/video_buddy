@@ -815,6 +815,9 @@ const HOST_INJECTED_DATA_ATTRS = new Set([
   // 0.2.1：embedded 变体的相位钩子（ConversationContent.tsx:196 的 .body）。main
   // 变体仍用 data-phase；嵌入态只写 data-content-phase —— 两套都由宿主写入。
   'data-content-phase',
+  // 2026-12-14：ui-sidebar-right 的 ExpandButton 写在会话卡右上角按钮上的布尔
+  // 属性（ExpandButton.tsx:46）—— hero 态据此藏掉这枚多余的右栏开关。
+  'data-sidebar-right-expand',
 ])
 
 /**
@@ -934,6 +937,24 @@ test('CV-259 守卫（2026-10-11 二次反转）：hero 模型座椅白名单在
     '权限触发器的 aria-label 必须仍取 input.accessMode 模板 —— 换成别的属性，前缀锚就是死规则')
   assert.match(locales, /'input\.accessMode': '访问模式，当前：\{name\}'/,
     '中文 aria-label 前缀锚必须与上游模板逐字一致 —— 模板改了锚就落空')
+})
+
+test('2026-12-14 验收收口守卫：hero 态藏上游右栏开关，且锚仍是上游布尔属性', () => {
+  // 两个失效方向各防一条：
+  //   ① CSS 规则被清掉 / 少了 !important —— 死控件（打开右侧边栏）漏回首页，
+  //      老板验收时点一下要么没反应、要么弹多余面板；
+  //   ② 上游 ExpandButton 不再挂 data-sidebar-right-expand —— 规则成死选择器，
+  //      DD-08 同款「不报错、不警告、什么都不发生」静默失败。
+  const HIDE_RIGHT_TOGGLE = '.csChat [data-phase="hero"] [data-sidebar-right-expand]'
+  assert.match(ruleBody(STYLES_SRC, HIDE_RIGHT_TOGGLE), /display:\s*none\s*!important/,
+    `${HIDE_RIGHT_TOGGLE} 必须 display:none !important —— 否则上游右栏开关漏回首页`)
+
+  const expandButton = readHost('ui-sidebar-right/src/client/shell/ExpandButton.tsx')
+  if (expandButton === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(expandButton, /data-sidebar-right-expand\b/,
+    '上游 ExpandButton 必须仍挂 data-sidebar-right-expand 布尔属性 —— 去掉后隐藏规则就是死选择器')
+  assert.match(expandButton, /actions\.setExpanded\(/,
+    '上游这枚按钮必须仍调 actions.setExpanded —— 变成别的控件后隐藏规则要重新拍板')
 })
 
 test('REQ-028 守卫：hero 快捷键脚注行 + 悬停预览方位（验收拍板后固化）', () => {

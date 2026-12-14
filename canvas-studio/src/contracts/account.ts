@@ -96,7 +96,7 @@ export interface CreditQuoteParams {
 /**
  * 这个数字是**哪来的**。
  *
- * - `quote`：服务端报价（与实扣一分不差）；
+ * - `quote`：服务端报价（**值**与实扣一分不差，展示按积分整数截断）；
  * - `table`：本地价目表推算（`capabilities/pricing.json`，quote 不可用时的兜底）。
  *
  * 两者的展示纪律完全不同：`table` 必须显示成「约 N」且说明表龄，**绝不允许**

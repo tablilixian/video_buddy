@@ -13,13 +13,24 @@
  * | 情况 | 读数 | 语义 |
  * |---|---|---|
  * | 在飞、无旧值 | `…` | 正在问服务端 |
- * | 服务端报价 | `30` / `21.1354` | 与实扣一分不差 |
+ * | 服务端报价 | `30` / `21` | 服务端原值，**整数展示** |
  * | 价目表兜底（B2） | `约 90`（标灰） | quote 不可用，本地按采样价推算 |
  * | 同一组参数的旧报价 | `约 30`（标灰） | 上次成功的数，仅供参考 |
  * | 没有任何数 | `—` | 不知道，不猜 |
  *
  * 「约」不只是文案：它是**唯一**允许出现「不精确数字」的形态。价目表兜底与过期
  * 缓存都走这一档，绝不允许把推算值渲染成精确值。
+ *
+ * ## 整数展示（2026-12-14 用户口径：跟视频一致，取整数）
+ *
+ * 报价原值是 4 位小数（图片按面积：720P 16:9 = 21.1354），视频恰好都是整数（6 分/秒
+ * × 整秒）—— 同一行读数因此长成两种样子。积分一律走 {@link formatCredits}
+ * （**截断**、千分位），与余额、实扣、订阅页同一把尺：显示值不超过真实值，用户看到
+ * `21` 一定花得出去。**不在这里写 toFixed / Math.round** —— 那正是「两处数字不一致」
+ * 的老坑（`account-format.ts` 调用纪律）。
+ *
+ * 明细行例外：拆解数要能相加对得上，保留服务端原始精度（视频侧本来就是整数，
+ * 图片侧目前没有明细弹层）。合计与明细精度不同时，脚注会说明。
  */
 import type { ReactElement } from 'react'
 import { useSyncExternalStore } from 'react'
@@ -53,11 +64,12 @@ function useCreditChipReading(params: CreditQuoteParams | null, hint: string | u
   const creditsState = useSyncExternalStore(subscribeCredits, getCreditsState, getCreditsState)
   const available = creditsState.view?.balance?.available_balance ?? null
 
+  // 读数与余额同尺：整数、截断（`formatCredits`），这里不许出现小数位。
   const shown = quote.status === 'loading'
     ? '…'
     : quote.credits === null
       ? '—'
-      : `${quote.stale ? '约 ' : ''}${formatQuoteCredits(quote.credits)}`
+      : `${quote.stale ? '约 ' : ''}${formatCredits(quote.credits)}`
 
   const parts: string[] = []
   if (quote.status === 'loading') {
@@ -65,12 +77,13 @@ function useCreditChipReading(params: CreditQuoteParams | null, hint: string | u
   } else if (quote.credits !== null && quote.source === 'table') {
     // 兜底值：说清「这是本地算的」，并给出表龄 —— 「约 90」配「3 天前采样」
     // 与配「两个月前采样」是两种可信度。
-    parts.push(`本地价目表估算 ${formatQuoteCredits(quote.credits)} 积分（服务端报价暂不可用，仅供参考）`)
+    parts.push(`本地价目表估算 ${formatCredits(quote.credits)} 积分（服务端报价暂不可用，仅供参考）`)
     if (quote.tableAgeDays !== null) parts.push(`价目表采样于 ${quote.tableAgeDays} 天前`)
   } else if (quote.credits !== null && !quote.stale) {
-    parts.push(`本次预计消耗 ${formatQuoteCredits(quote.credits)} 积分（服务端报价，与实扣一致）`)
+    // 报价已取整展示 ⇒ 不再写「与实扣一分不差」（那是原值口径）；差额来自取整，说明清楚。
+    parts.push(`本次预计消耗 ${formatCredits(quote.credits)} 积分（服务端报价，积分按整数展示）`)
   } else if (quote.credits !== null) {
-    parts.push(`上次报价 ${formatQuoteCredits(quote.credits)} 积分（本次报价失败，仅供参考）`)
+    parts.push(`上次报价 ${formatCredits(quote.credits)} 积分（本次报价失败，仅供参考）`)
   } else {
     parts.push('本次报价暂不可用（不影响提交，服务端仍会按实价扣费）')
   }
@@ -169,7 +182,9 @@ export function CreditChipButton(props: CreditChipButtonProps): ReactElement {
           </span>
           <span className="csCreditFoot">
             {reading.lines !== null && reading.lines.length > 0
-              ? '金额按服务端报价逐项拆解；生成结束后以实际结算为准。'
+              // 合计取整、明细不取整（拆解数要能相加）—— 两者精度不同必须说明，否则
+              // 「明细加起来 41.78、总计写 41」会被当成算错。
+              ? '金额按服务端报价逐项拆解（明细为原始精度，合计取整展示）；生成结束后以实际结算为准。'
               : props.foot}
           </span>
         </span>

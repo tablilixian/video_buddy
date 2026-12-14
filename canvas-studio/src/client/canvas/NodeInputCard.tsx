@@ -1926,7 +1926,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
         </div>
         <div className="csInputCardFootRight">
           <span className="csInputPill csInputPillIcon" title="提示词增强：功能挂 REQ-003 Step 4 拍板，当前置灰（偏差登记 §九）">✦</span>
-          {/* 预估：服务端报价（图片按像素面积计价，与实扣一分不差）。 */}
+          {/* 预估：服务端报价（图片按像素面积计价；值精确，展示与视频同尺取整）。 */}
           <CreditChip params={imageQuoteParams} hint="按服务端报价；生成结束后以实际结算为准" />
           <button
             type="button"
@@ -2254,7 +2254,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               open={openPop === 'credit'}
               onToggle={() => { togglePop('credit') }}
               rows={videoCreditRows}
-              foot="数字来自服务端报价（与实扣一致）；报价不可用时显示本地价目表估算并标「约」。视频按时长计价，清晰度不影响。"
+              foot="数字来自服务端报价（积分按整数展示，与视频同尺）；报价不可用时显示本地价目表估算并标「约」。视频按时长计价，清晰度不影响。"
             />
             <button
               type="button"

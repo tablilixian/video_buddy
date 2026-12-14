@@ -1,8 +1,15 @@
 /**
  * CV-069：左栏底部用户卡 + 个人信息 popover（三态常驻，竞品对标 MiniMax Design）。
  *
- * 诚实边界（拍板四项之一）：主题与设置接**真实功能**（ctx.theme / 现有
- * SettingsModal —— 用户卡恰是 CV-059「设置入口 = 左下角」的插件内落点）；
+ * ## 唯一设置入口（2026-12-14 重排）
+ *
+ * 画布就是这个 app 展示出来的全部功能 ⇒ 设置**只有一张脸**：左下角齿轮 →
+ * `SettingsModal`。本组件里的两处重复入口已删除：
+ * - 面板内的**主题三态**（与设置页「外观」重复 ⇒ 同一项两处可改，改一处另一处
+ *   显示旧值，用户分不清哪个是准的）→ 删，主题只在设置页改；
+ * - 面板内的**「设置」行**（与齿轮指向同一个弹窗）→ 删，齿轮常驻。
+ *
+ * 诚实边界（拍板四项之一）：设置接**真实功能**（现有 SettingsModal）；
  * 积分与订阅已于 2026-11-02 接真实数据（`creditsAvailable` / `subscriptionLabel`
  * 来自 `credits-store` 与 `billing-store`，点行打开订阅页）；记忆管理、教程、
  * 更新日志仍是 **reserved 入口**（挂「待接入」角标，不伪造已生效）；「接入飞书/微信」
@@ -17,17 +24,14 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { ACCOUNT_COPY } from '../brand-copy.js'
 // 积分展示与左栏余额卡共用同一个格式化函数（整数 + 截断，2026-11-02 统一口径）。
 import { formatCredits } from '../account-format.js'
 import { signOutAuth, type AuthState } from './auth/auth-store.js'
 
 export interface UserCardProps {
-  /** 打开 Canvas Studio 设置弹窗（真实功能）。 */
+  /** 打开 Canvas Studio 设置弹窗（真实功能）—— 全 app 唯一设置入口。 */
   onOpenSettings(): void
-  /** 桌面主题运行时（真实功能；连接未就绪时主题组整体隐藏）。 */
-  theme?: ThemeRuntime
   /** 登录态快照（undefined = Supabase 未配置 ⇒ 走「本地模式」中性文案）。 */
   auth?: AuthState | undefined
   /** 打开登录弹窗（未登录态点「登录」按钮）。 */
@@ -43,12 +47,27 @@ export interface UserCardProps {
   onOpenBilling?(): void
 }
 
-/** 主题 id → 中文标签（与 SettingsModal 同规则）。 */
-function themeLabel(id: string): string {
-  if (id === 'light') return '浅色'
-  if (id === 'dark') return '深色'
-  if (id === 'system') return '跟随系统'
-  return id
+/**
+ * 设置齿轮 —— **唯一**物理入口，登录与否都在（登录态放在用户条右侧）。
+ *
+ * 点它时顺带关掉个人信息面板：两个浮层同时开着会互相盖住，用户要先关一个
+ * 才能看另一个。
+ */
+function SettingsGear(props: { onOpen: () => void }): ReactElement {
+  return (
+    <button
+      type="button"
+      className="csUserSettingsBtn"
+      aria-label="设置"
+      title="设置"
+      onClick={props.onOpen}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2" />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1Z" />
+      </svg>
+    </button>
+  )
 }
 
 /**
@@ -101,7 +120,7 @@ export function GuestAvatar(props: { size?: number }): ReactElement {
 }
 
 export function UserCard(props: UserCardProps): ReactElement {
-  const { onOpenSettings, theme, auth, onOpenLogin } = props
+  const { onOpenSettings, auth, onOpenLogin } = props
   const signedIn = auth?.status === 'signed-in' && auth.user !== null
   // 计费两行（2026-11-02 接真数据）：
   //   creditsText —— 已登录且读到余额才显示数字；读到失败显示破折号（**不是 0**，
@@ -179,13 +198,6 @@ export function UserCard(props: UserCardProps): ReactElement {
     }
   }, [open])
 
-  // 主题三态（真实功能）：setTheme 同步生效（与 SettingsModal ThemeSection 同款）。
-  const themeSnap = theme !== undefined ? theme.getTheme() : null
-  const activeThemeId = themeSnap === null ? null : (themeSnap.preference === 'system' ? 'system' : themeSnap.active.id)
-  const themeOptions = themeSnap === null
-    ? []
-    : [...themeSnap.themes.map((definition) => definition.id), 'system']
-
   return (
     <div className="csUser" ref={rootRef}>
       {/* P1 登录闭环：未登录态 → 用户条切换为「登录」入口（面板不渲染）。
@@ -201,18 +213,7 @@ export function UserCard(props: UserCardProps): ReactElement {
           </button>
           {/* 未登录态不渲染用户面板（面板是身份/账号信息，未登录没有可显示的内容），
               但设置入口不能随面板一起消失 —— 用独立齿轮按钮承接。 */}
-          <button
-            type="button"
-            className="csUserSettingsBtn"
-            aria-label="设置"
-            title="设置"
-            onClick={onOpenSettings}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3.2" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.2.62.76 1.05 1.42 1.09H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1Z" />
-            </svg>
-          </button>
+          <SettingsGear onOpen={() => { onOpenSettings() }} />
         </div>
       )}
       {/* 未登录态**不渲染面板**：用户条本身就是「登录 / 注册」入口，再补一个只写着
@@ -270,23 +271,8 @@ export function UserCard(props: UserCardProps): ReactElement {
               {canOpenBilling && <span className="csUserChevron">›</span>}
             </span>
           </button>
-          {theme !== undefined && themeSnap !== null && (
-            <div className="csUserGroup">
-              <span className="csUserGroupLabel">主题</span>
-              <div className="csUserThemeRow">
-                {themeOptions.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={activeThemeId === id ? 'csUserThemeBtn csUserThemeActive' : 'csUserThemeBtn'}
-                    onClick={() => { theme.setTheme(id) }}
-                  >
-                    {themeLabel(id)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* 主题三态已删（2026-12-14）：主题只在设置页「外观」里改 ——
+              同一项两处可改，用户改一处、另一处显示旧值，分不清哪个是准的。 */}
           <div className="csUserGroup">
             <span className="csUserGroupLabel">帮助</span>
             <button type="button" className="csUserEntry" disabled title="记忆管理尚未接入">
@@ -317,29 +303,32 @@ export function UserCard(props: UserCardProps): ReactElement {
               <span className="csUserChevron">›</span>
             </button>
           )}
-          <button type="button" className="csUserEntry csUserSettings" onClick={() => { setOpen(false); onOpenSettings() }}>
-            <span className="csUserRowLabel">设置</span>
-            <span className="csUserChevron">›</span>
-          </button>
+          {/* 面板内的「设置」行已删（2026-12-14）：设置入口统一为左下角齿轮，
+              两处指向同一个弹窗属于重复入口。 */}
         </div>
       )}
-      {/* CV-069：单个用户条按钮（点开面板；设置入口在面板内部 .csUserSettings）。
+      {/* CV-069：单个用户条按钮（点开面板）。
+          2026-12-14：设置齿轮**常驻**在用户条右侧（登录与否都在）——
+          画布就是这个 app 的全部界面，设置只允许一个入口。
           P1 登录闭环：已登录 / 未配置账号体系（本地模式）显示用户条；未登录态见上方登录按钮。 */}
       {!signedOut && (
-        <button
-          type="button"
-          className="csUserBar"
-          aria-expanded={open}
-          onClick={toggle}
-        >
-          {signedIn ? <LetterAvatar name={displayName} size={30} /> : <GuestAvatar size={30} />}
-          <span className="csUserBarMeta">
-            <span className="csUserBarName">{displayName}</span>
-            {/* DD-08 / R6：副行取**真实存在**的账号信息（已登录 = 邮箱；本地模式 = 未配置说明）。
-                积分 / 订阅 / 记忆仍是 reserved，按 CV-069 的诚实边界留在面板内部。 */}
-            <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : ACCOUNT_COPY.localHint}</span>
-          </span>
-        </button>
+        <div className="csUserBarRow">
+          <button
+            type="button"
+            className="csUserBar"
+            aria-expanded={open}
+            onClick={toggle}
+          >
+            {signedIn ? <LetterAvatar name={displayName} size={30} /> : <GuestAvatar size={30} />}
+            <span className="csUserBarMeta">
+              <span className="csUserBarName">{displayName}</span>
+              {/* DD-08 / R6：副行取**真实存在**的账号信息（已登录 = 邮箱；本地模式 = 未配置说明）。
+                  积分 / 订阅 / 记忆仍是 reserved，按 CV-069 的诚实边界留在面板内部。 */}
+              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : ACCOUNT_COPY.localHint}</span>
+            </span>
+          </button>
+          <SettingsGear onOpen={() => { setOpen(false); onOpenSettings() }} />
+        </div>
       )}
     </div>
   )

@@ -1308,8 +1308,7 @@ const STUDIO_STYLES = `
   gap: var(--cs-space-2, 8px);
 }
 .csUserSigninRow .csUserBarSignin {
-  flex: 1 1 auto;
-  width: auto;
+  flex: 1 1 auto;  width: auto;
 }
 .csUserSettingsBtn {
   display: flex;
@@ -1328,6 +1327,16 @@ const STUDIO_STYLES = `
 .csUserSettingsBtn:hover {
   background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
   color: var(--dsw-alias-label-primary);
+}
+/* 已登录态：用户条 + 设置齿轮同一行（2026-12-14 唯一设置入口）。 */
+.csUserBarRow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--cs-space-2, 8px);
+}
+.csUserBarRow .csUserBar {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* 已登录面板的「退出登录」行：与设置行同款布局，文字走次级色（破坏性弱提示）。 */
 .csUserSignout .csUserRowLabel {
@@ -6530,6 +6539,262 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-tertiary);
   vertical-align: middle;
 }
+
+/* ============================================================
+   设置页重排（2026-12-14）：唯一入口 + 6 分区 + 元数据驱动角标
+   ============================================================ */
+
+/* 导航副标题（"Canvas Studio 唯一设置入口"）与分区命中数。 */
+.csNavSub {
+  padding: 0 12px;
+  margin-top: -10px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csNavCount {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 内容区标题（分区名 + 一行说明）。 */
+.csContentTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.csContentHeading {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+.csContentSub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+/* 标题栏高度随搜索框自适应（原 54px 固定高度会裁掉输入框）。 */
+.csContentHeader {
+  height: auto;
+  min-height: 54px;
+  align-items: center;
+  padding: 14px 14px 10px 22px;
+}
+
+/* 搜索框：23 项平铺 7 区，找字段靠滚 —— 搜索是最省事的解法。 */
+.csSearchInput {
+  font: inherit;
+  font-size: 13px;
+  width: 200px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+}
+.csSearchInput:focus {
+  outline: none;
+  border-color: var(--dsw-alias-interactive-bg-active);
+}
+
+/* 字段头：标题 + 状态角标（角标文案由 settings-field-meta.ts 驱动）。 */
+.csFieldHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 状态角标四态：生效 / 条件生效 / 当前用不上 / 高级。 */
+.csStatusBadge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csStatusBadge-live {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: var(--dsw-alias-state-success-primary);
+}
+.csStatusBadge-cond {
+  color: var(--cs-accent);
+  border-color: var(--cs-accent);
+}
+.csStatusBadge-legacy {
+  color: var(--cs-gold);
+  border-color: var(--cs-gold);
+}
+
+/* 深链定位命中的一行：红框 + 浅底。 */
+.csFieldFocused {
+  outline: 1px solid var(--dsw-alias-state-error-primary);
+  outline-offset: -1px;
+  background: var(--dsw-alias-state-error-bg, transparent);
+}
+
+/* 顶部排查横幅（错误卡跳进来时）。 */
+.csFocusBanner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-state-error-border);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+.csFocusBanner .csFieldButton {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* 连接状态卡（哪几项配置真的在生效）。 */
+.csStatusList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+}
+.csStatusRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  min-width: 0;
+}
+.csStatusName {
+  flex: none;
+  width: 150px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.csStatusValue {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+.csStatusTag {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+}
+.csStatusTag-ok {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: var(--dsw-alias-state-success-primary);
+}
+.csStatusTag-warn {
+  color: var(--cs-gold);
+  border-color: var(--cs-gold);
+}
+
+/* 高级折叠块（环境切换 / 规划中项）。 */
+.csAdvanced {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--dsw-alias-bg-base);
+}
+.csAdvanced > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csAdvanced > summary::-webkit-details-marker {
+  display: none;
+}
+.csAdvanced > summary::before {
+  content: '▸';
+  margin-right: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 10px;
+}
+.csAdvanced[open] > summary::before {
+  content: '▾';
+}
+.csAdvancedBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 12px;
+}
+
+/* 只读说明块（恒开的门禁等"不是开关的事实"）。 */
+.csNoteBlock {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 规划中项清单。 */
+.csPlannedRow {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--dsw-alias-border-l2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.csPlannedRow:last-child {
+  border-bottom: none;
+}
+.csPlannedKey {
+  flex: none;
+  width: 150px;
+  color: var(--dsw-alias-label-primary);
+}
+.csPlannedNote {
+  flex: 1 1 auto;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 次要按钮（恢复默认 / 清除 / 知道了）。 */
+.csFieldButtonGhost {
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  border-color: transparent;
+}
+.csFieldButtonGhost:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 存储目录信息块。 */
+.csStorageInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.csStorageInfo code {
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 
 /* ---- Model settings panel (provider-aware, complete) ---- */
 .csModelPanel {

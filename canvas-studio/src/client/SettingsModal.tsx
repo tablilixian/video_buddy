@@ -1,35 +1,40 @@
 /**
  * Canvas Studio 设置弹窗（浏览器半侧，自包含 UI）。
  *
- * 不依赖桌面全局 Plugins 面板（ui-settings-plugins 未装入当前桌面），由 canvas-studio
- * 自带弹窗承载配置；主页画布上的「设置」按钮 → 弹出本弹窗 → 分区编辑 → 经
- * 不同作用域回写：
- * - 通用：绑定 'canvas-studio' 命名空间（Drama 连接；Host 侧 source() 实时读到）。
- * - 输出 / 工作流 / 存储：同样绑定 'canvas-studio' 命名空间，分字段回写（画幅比例已接入
- *   生成兜底、默认分辨率已接入档位决策、**默认执行模式已接入新建项目**，其余字段待
- *   P2-P4 管线消费，见 plan.md §1.7 消费状态表）。
- * - 主题：复用桌面 dsh-client-ui-theme 的 ctx.theme 运行时（全局浅色/深色/跟随系统）。
- * - 诊断（CV-234）：错误可见性开关（`errorVisibility`）——打开后所有错误一律展示，
- *   用于验收「错误按受众隐藏」这条规则本身；同样走 'canvas-studio' 命名空间。
- * - 模型：自实现的 provider 感知面板（见 ModelSettingsPanel）。直接复用桌面 dsh 的
- *   `ModelsSettingsStore` / `ModelsSection` 不可行——它们包内私有、不导出，且没有打开
- *   桌面设置页的命令。本面板改为调用与 dsh 完全相同的 Host wire 接口（llm.providers /
- *   settings.describe + settings.mutate / credentials.set），因此与桌面「设置 → 模型」
- *   共享同一份存储、功能对等：支持 DeepSeek / Anthropic / 自部署 OpenAI 兼容 / 自定义
- *   provider，填 Base URL + API Key、拉模型清单、设为默认。该配置为桌面全局默认模型，
- *   驱动 Canvas Studio 创作流水线。
+ * ## 这个 app 只有一个设置入口（2026-12-14 重排）
  *
- * 密钥走凭据域（credentials.set），不落明文。订阅方式照搬 dsh-plugin-desktop 的
- * DesktopSettingsSection.useScope（useSyncExternalStore）。
+ * 画布就是这个 app 展示出来的全部功能 ⇒ 设置**只有一张脸**：左下角齿轮 →
+ * 本弹窗。同一项配置**不允许在两处都能改**（旧版的主题在用户面板里还有一份
+ * 切换，用户改一处、另一处显示旧值，分不清哪个是准的）。
+ *
+ * 分区从 7 个重排为 6 个：
+ * - 连接与凭据（后端地址 / 登录态 / 密钥 + 连接状态）
+ * - 模型与 AI（画布就是 app，模型是 app 的大脑 ⇒ 独立成区，不藏进「高级」）
+ * - 创作默认值（用户最常改的都在这）
+ * - 外观（app 级外观：主题 + 品牌配色）
+ * - 存储（资产库位置 + 存储目录信息）
+ * - 高级与诊断（排障开关 + 规划中项）
+ *
+ * 三条纪律：
+ * 1. **状态角标由元数据驱动**（`settings-field-meta.ts` 的 `SETTINGS_FIELD_STATUS`），
+ *    不再手写文案 —— 上一版「最大并行生成数」标着「待接入 + 本项不会生效」，
+ *    而它实际是已接入的。手写的角标必然漂移。
+ * 2. **能勾的必然真能执行**：没有消费方的字段（导出 3 项 / 自动保存 2 项 /
+ *    关键帧 HITL / 自动重试）从界面撤下 —— 字段仍留在配置里（旧配置读得出来），
+ *    但不再摆一个「勾了没反应」的开关。
+ * 3. **每项写清生效范围与覆盖优先级**：用户最常见的疑问是「我改了设置为什么
+ *    这次生成没变」—— 绝大多数是别的层覆盖了它。
+ *
+ * 密钥走凭据域（credentials.set / unset），不落明文。订阅方式照搬
+ * dsh-plugin-desktop 的 DesktopSettingsSection.useScope（useSyncExternalStore）。
  */
 import { DraftField } from './DraftField.js'
 import {
-  useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent, type ReactElement,
+  useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactElement, type ReactNode,
 } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { BRAND_PRESETS, BRAND_PRESET_IDS, type BrandPresetId } from '../brand.js'
-import { BRAND } from '../brand-copy.js'
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi, CanvasStudioSettingsScope } from './contracts.js'
 import { applyBrandPreset } from './brand-inject.js'
@@ -41,9 +46,23 @@ import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '..
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
+import {
+  SETTINGS_FIELD_DEFAULTS,
+  SETTINGS_FIELD_HINTS,
+  SETTINGS_FIELD_LABELS,
+  SETTINGS_FIELD_STATUS,
+  SETTINGS_PLANNED_ITEMS,
+  SETTINGS_TAB_FIELDS,
+  SETTINGS_TABS,
+  matchesQuery,
+  type SettingsFieldStatus,
+  type SettingsTab,
+} from './settings-field-meta.js'
+import type { SettingsFocus } from './settings-focus.js'
+import { GATEWAY_CREDENTIAL_REF } from '../settings-shared.js'
 
 export interface SettingsModalProps {
-  /** 绑定 'canvas-studio' 命名空间的 settings 作用域（通用分区用）。 */
+  /** 绑定 'canvas-studio' 命名空间的 settings 作用域（各分区通用）。 */
   settingsScope: CanvasStudioSettingsScope
   /** 惰性取凭据客户端（密钥写凭据域，不落明文）。 */
   getCredentials: () => CanvasStudioCredentials | undefined
@@ -51,14 +70,16 @@ export interface SettingsModalProps {
   getModelApi: () => CanvasStudioModelApi | undefined
   /** 惰性取桌面原生目录选择器（资产库位置用）；dsh workspaces 服务未就绪时返回 undefined。 */
   getDirectoryPicker: () => { pick: () => Promise<string | null> } | undefined
-  /** 桌面主题运行时（主题分区复用，切换全局浅色/深色/跟随系统）。 */
+  /** 桌面主题运行时（外观分区用，切换全局浅色/深色/跟随系统）。 */
   theme: ThemeRuntime
+  /**
+   * 深链定位目标：画布错误卡的「去设置」按钮带上下文跳进来时用
+   * （落到相关分区 + 高亮那一行 + 顶部排查横幅）。没有则 undefined。
+   */
+  focus?: SettingsFocus | undefined
   /** 关闭弹窗（点背景 / 关闭按钮 / Esc）。 */
   onClose: () => void
 }
-
-/** 复用桌面 agent-default-model 命名空间的编排 LLM 配置形状（见 ModelSettingsPanel）。 */
-type SettingsTab = 'general' | 'theme' | 'model' | 'output' | 'workflow' | 'storage' | 'diagnostics'
 
 /** 订阅 settingsScope 的响应式快照（与 DesktopSettingsSection.useScope 同构）。 */
 function useScope<T>(scope: ConfigForm<T>) {
@@ -75,12 +96,90 @@ function themeLabel(id: string): string {
   return id
 }
 
-/** 通用分区：Drama API 基址 / 视频时长上限 / API Key（凭据域）。 */
-function GeneralSection(props: {
+/** 状态角标：文案由元数据决定（`SETTINGS_FIELD_STATUS`），不在 JSX 里手写。 */
+const STATUS_LABEL: Readonly<Record<SettingsFieldStatus, string>> = {
+  live: '生效',
+  cond: '条件生效',
+  legacy: '当前用不上',
+  adv: '高级',
+}
+
+function StatusBadge(props: { status: SettingsFieldStatus }): ReactElement {
+  return (
+    <span className={`csStatusBadge csStatusBadge-${props.status}`}>
+      {STATUS_LABEL[props.status]}
+    </span>
+  )
+}
+
+/**
+ * 字段外壳：标题 + 状态角标 + 控件 + 「生效范围 / 优先级」说明。
+ *
+ * 说明文案取自元数据（`SETTINGS_FIELD_HINTS`）—— 纯文本，不含 HTML，
+ * 因此不需要在渲染侧处理标记。
+ */
+function FieldShell(props: {
+  fieldKey: string
+  children?: ReactNode
+  /** 深链定位命中时给这一行加高亮。 */
+  focused?: boolean
+}): ReactElement {
+  const { fieldKey, children, focused } = props
+  const status = SETTINGS_FIELD_STATUS[fieldKey]
+  const hint = SETTINGS_FIELD_HINTS[fieldKey]
+  const label = SETTINGS_FIELD_LABELS[fieldKey] ?? fieldKey
+  return (
+    <div
+      className={`csField${focused === true ? ' csFieldFocused' : ''}`}
+      data-field={fieldKey}
+    >
+      <div className="csFieldHead">
+        <span className="csFieldLabel">{label}</span>
+        {status !== undefined && <StatusBadge status={status} />}
+      </div>
+      {children}
+      {hint !== undefined && <p className="csFieldHint">{hint}</p>}
+    </div>
+  )
+}
+
+/** 「恢复默认」按钮：把字段写回出厂值（schema default，同源常量）。 */
+function ResetButton(props: { fieldKey: string; onReset: (value: string | number | boolean) => void }): ReactElement | null {
+  const fallback = SETTINGS_FIELD_DEFAULTS[props.fieldKey]
+  if (fallback === undefined) return null
+  return (
+    <button
+      type="button"
+      className="csFieldButton csFieldButtonGhost"
+      onClick={() => { props.onReset(fallback) }}
+    >
+      恢复默认
+    </button>
+  )
+}
+
+/** 搜索过滤谓词（命中字段名 / 标题 / 说明 / 补充词）。 */
+function useFieldFilter(query: string): (fieldKey: string) => boolean {
+  return useMemo(
+    () => (fieldKey: string) => matchesQuery(fieldKey, SETTINGS_FIELD_LABELS[fieldKey] ?? fieldKey, query),
+    [query],
+  )
+}
+
+/**
+ * 连接与凭据分区。
+ *
+ * 除了地址与密钥，这里多了一张**连接状态卡**：把「哪些配置在生效」摆到明面上 ——
+ * 业务面 / 登录 / 网关凭据都是真的在起作用的字段，但旧版界面上一个入口都没有，
+ * 排查 401 / 余额 / 登录问题时无处可查。
+ */
+function ConnectionSection(props: {
   settingsScope: CanvasStudioSettingsScope
   getCredentials: () => CanvasStudioCredentials | undefined
+  query: string
+  focusFieldId: string | undefined
 }): ReactElement {
-  const { settingsScope, getCredentials } = props
+  const { settingsScope, getCredentials, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
     [settingsScope],
@@ -88,62 +187,46 @@ function GeneralSection(props: {
   const snapshot = useScope(scope)
   const value = snapshot.value
   const base = snapshot.base as Partial<CanvasStudioConfig> | undefined
+  const show = useFieldFilter(query)
 
   const [keyInput, setKeyInput] = useState('')
-  const [credState, setCredState] = useState<{ configured: boolean; writable: boolean } | null>(null)
+  const [falKeyInput, setFalKeyInput] = useState('')
+  const [credState, setCredState] = useState<Record<string, { configured: boolean; writable: boolean }>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // 保存成功的瞬时反馈（几秒后自动消失，避免「输入框清空 = 没生效」的歧义）。
-  const [dramaSaved, setDramaSaved] = useState(false)
-  // fal API key（阶段 4：视频供应商 fal H3 的凭据域，与 Drama key 同一形态）。
-  const [falKeyInput, setFalKeyInput] = useState('')
-  const [falCred, setFalCred] = useState<{ configured: boolean; writable: boolean } | null>(null)
   const [falBusy, setFalBusy] = useState(false)
   const [falError, setFalError] = useState<string | null>(null)
+  const [dramaSaved, setDramaSaved] = useState(false)
   const [falSaved, setFalSaved] = useState(false)
 
+  // 一次 describe 问三个引用：Drama key / fal key / 网关令牌。
+  // 网关令牌是**真正在用的 LLM 凭据**，旧版界面上完全没有它的位置 ——
+  // 而 /v1/llm 的 401 恰恰来自它（不是「Drama API Key」）。
   useEffect(() => {
     if (value === undefined) return
-    const ref = value.dramaApiKey
+    const refs = [value.dramaApiKey, value.falApiKey, GATEWAY_CREDENTIAL_REF]
     let cancelled = false
     const credentials = getCredentials()
-    if (credentials === undefined) { setCredState(null); return }
-    credentials.describe([ref])
+    if (credentials === undefined) { setCredState({}); return }
+    credentials.describe(refs)
       .then((res) => {
         if (cancelled) return
-        const view = res.ok ? res.value[ref] : null
-        setCredState(view?.configured === true ? view : null)
+        if (!res.ok) { setCredState({}); return }
+        const next: Record<string, { configured: boolean; writable: boolean }> = {}
+        for (const ref of refs) {
+          const view = res.value[ref]
+          if (view?.configured === true) next[ref] = view
+        }
+        setCredState(next)
       })
-      .catch(() => { if (!cancelled) setCredState(null) })
+      .catch(() => { if (!cancelled) setCredState({}) })
     return () => { cancelled = true }
-  }, [getCredentials, value?.dramaApiKey])
-
-  useEffect(() => {
-    if (value === undefined) return
-    const ref = value.falApiKey
-    let cancelled = false
-    const credentials = getCredentials()
-    if (credentials === undefined) { setFalCred(null); return }
-    credentials.describe([ref])
-      .then((res) => {
-        if (cancelled) return
-        const view = res.ok ? res.value[ref] : null
-        setFalCred(view?.configured === true ? view : null)
-      })
-      .catch(() => { if (!cancelled) setFalCred(null) })
-    return () => { cancelled = true }
-  }, [getCredentials, value?.falApiKey])
+  }, [getCredentials, value?.dramaApiKey, value?.falApiKey])
 
   if (value === undefined) {
     return <div className="csField">加载中…</div>
   }
 
-  const onSeconds = (v: string): void => {
-    // CR-050：清空输入（'' → Number 为 0）跳过，不把 maxVideoSeconds 写成 0。
-    if (v.trim().length === 0) return
-    const n = Number(v)
-    if (Number.isFinite(n)) void scope.set('maxVideoSeconds', Math.min(15, Math.max(1, Math.round(n))))
-  }
   const onSaveKey = async (): Promise<void> => {
     if (keyInput.length === 0) return
     const credentials = getCredentials()
@@ -154,7 +237,7 @@ function GeneralSection(props: {
       const res = await credentials.set(value.dramaApiKey, keyInput)
       if (!res.ok) throwError('CS-CLIENT-ERR', { message: res.error.message })
       setKeyInput('')
-      setCredState({ configured: true, writable: true })
+      setCredState((prev) => ({ ...prev, [value.dramaApiKey]: { configured: true, writable: true } }))
       setDramaSaved(true)
       scheduleFeedback(() => { setDramaSaved(false) })
     } catch (cause) {
@@ -163,8 +246,29 @@ function GeneralSection(props: {
       setBusy(false)
     }
   }
-  /** 保存 fal key 到凭据域（阶段 4；ref 来自设置项 falApiKey，形态与 Drama key 一致）。 */
-  const saveFalKey = async (): Promise<void> => {
+
+  /** 清除凭据：unset 后凭据域不再有这条记录（模型面板用的是同一条通道）。 */
+  const onClearKey = async (ref: string): Promise<void> => {
+    const credentials = getCredentials()
+    if (credentials === undefined) { setError('凭据服务不可用：当前环境未提供 credentials'); return }
+    setBusy(true)
+    setError(null)
+    try {
+      await credentials.unset(ref)
+      setCredState((prev) => {
+        const next = { ...prev }
+        delete next[ref]
+        return next
+      })
+      scheduleFeedback(() => { setError(null) })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '凭据清除失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onSaveFalKey = async (): Promise<void> => {
     if (falKeyInput.length === 0) return
     const credentials = getCredentials()
     if (credentials === undefined) { setFalError('凭据服务不可用：当前环境未提供 credentials'); return }
@@ -174,7 +278,7 @@ function GeneralSection(props: {
       const res = await credentials.set(value.falApiKey, falKeyInput)
       if (!res.ok) throwError('CS-CLIENT-ERR', { message: res.error.message })
       setFalKeyInput('')
-      setFalCred({ configured: true, writable: true })
+      setCredState((prev) => ({ ...prev, [value.falApiKey]: { configured: true, writable: true } }))
       setFalSaved(true)
       scheduleFeedback(() => { setFalSaved(false) })
     } catch (cause) {
@@ -184,84 +288,359 @@ function GeneralSection(props: {
     }
   }
 
+  const businessEnabled = value.businessApiBase.trim() !== '' && value.supabaseUrl.trim() !== ''
+  const loginEnabled = value.supabaseUrl.trim() !== ''
+  const gatewayReady = credState[GATEWAY_CREDENTIAL_REF]?.configured === true
+  const dramaKeyReady = credState[value.dramaApiKey]?.configured === true
+  const falKeyReady = credState[value.falApiKey]?.configured === true
+
   return (
     <>
-      <label className="csField">
-        <span className="csFieldLabel">Drama API 基址</span>
-        <DraftField
-          value={value.dramaApiBase}
-          placeholder={base?.dramaApiBase}
-          onCommit={(next) => { void scope.set('dramaApiBase', next) }}
-        />
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">视频时长上限（秒，1–15）</span>
-        <input
-          className="csFieldInput"
-          type="number"
-          min={1}
-          max={15}
-          value={value.maxVideoSeconds}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onSeconds(event.target.value)}
-        />
-      </label>
-      <div className="csField">
-        <span className="csFieldLabel">
-          Drama API Key（凭据引用 {value.dramaApiKey}{credState?.configured ? '，已配置' : '，未配置'}）
-        </span>
-        <div className="csFieldRow">
-          <input
-            className="csFieldInput"
-            type="password"
-            placeholder={credState?.configured ? '已保存，留空保持不变；输入新值覆盖' : '输入密钥后点保存'}
-            value={keyInput}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setKeyInput(event.target.value)}
-          />
-          <button
-            type="button"
-            className="csFieldButton"
-            disabled={busy || keyInput.length === 0}
-            onClick={() => { void onSaveKey() }}
-          >
-            {busy ? '保存中…' : '保存密钥'}
-          </button>
-          {dramaSaved && <span className="csFieldHint">已保存</span>}
-        </div>
-        {error !== null && <p className="csFieldError" role="alert">{error}</p>}
-      </div>
-      <div className="csField">
-        <span className="csFieldLabel">
-          fal API Key（凭据引用 {value.falApiKey}{falCred?.configured ? '，已配置' : '，未配置'}）
-        </span>
-        <div className="csFieldRow">
-          <input
-            className="csFieldInput"
-            type="password"
-            placeholder={falCred?.configured ? '已保存，留空保持不变；输入新值覆盖' : '输入 fal 密钥（Key xxx）后点保存'}
-            spellCheck={false}
-            value={falKeyInput}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => setFalKeyInput(event.target.value)}
-          />
-          <button
-            type="button"
-            className="csFieldButton"
-            disabled={falBusy || falKeyInput.length === 0}
-            onClick={() => { void saveFalKey() }}
-          >
-            {falBusy ? '保存中…' : '保存密钥'}
-          </button>
-          {falSaved && <span className="csFieldHint">已保存</span>}
-        </div>
-        <p className="csFieldHint">视频供应商切换为「fal H3」时必需；留空则 fal 生成会报「未配置 fal API Key」。</p>
-        {falError !== null && <p className="csFieldError" role="alert">{falError}</p>}
-      </div>
+      {show('connectionStatus') && (
+        <FieldShell fieldKey="connectionStatus" focused={focusFieldId === 'connectionStatus'}>
+          <div className="csStatusList">
+            <div className="csStatusRow">
+              <span className="csStatusName">Drama 生成端点</span>
+              <span className="csStatusValue">{value.dramaApiBase}</span>
+              <span className="csStatusTag csStatusTag-ok">已配置</span>
+            </div>
+            <div className="csStatusRow">
+              <span className="csStatusName">业务面（登录 / 计费）</span>
+              <span className="csStatusValue">{value.businessApiBase}</span>
+              <span className={`csStatusTag ${businessEnabled ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
+                {businessEnabled ? '已启用' : '已关闭'}
+              </span>
+            </div>
+            <div className="csStatusRow">
+              <span className="csStatusName">登录（Supabase）</span>
+              <span className="csStatusValue">{value.supabaseUrl}</span>
+              <span className={`csStatusTag ${loginEnabled ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
+                {loginEnabled ? '已启用' : '未配置'}
+              </span>
+            </div>
+          </div>
+        </FieldShell>
+      )}
+
+      {show('dramaApiBase') && (
+        <FieldShell fieldKey="dramaApiBase" focused={focusFieldId === 'dramaApiBase'}>
+          <div className="csFieldRow">
+            <DraftField
+              value={value.dramaApiBase}
+              placeholder={base?.dramaApiBase}
+              onCommit={(next) => { void scope.set('dramaApiBase', next) }}
+            />
+            <ResetButton fieldKey="dramaApiBase" onReset={(v) => { void scope.set('dramaApiBase', String(v)) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('dramaApiKey') && (
+        <FieldShell fieldKey="dramaApiKey" focused={focusFieldId === 'dramaApiKey'}>
+          <div className="csFieldRow">
+            <input
+              className="csFieldInput"
+              type="password"
+              placeholder={dramaKeyReady ? '已保存，留空保持不变；输入新值覆盖' : '输入密钥后点保存'}
+              value={keyInput}
+              spellCheck={false}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => { setKeyInput(event.target.value) }}
+            />
+            <button
+              type="button"
+              className="csFieldButton"
+              disabled={busy || keyInput.length === 0}
+              onClick={() => { void onSaveKey() }}
+            >
+              {busy ? '保存中…' : '保存密钥'}
+            </button>
+            {dramaKeyReady && (
+              <button
+                type="button"
+                className="csFieldButton csFieldButtonGhost"
+                disabled={busy}
+                onClick={() => { void onClearKey(value.dramaApiKey) }}
+              >
+                清除
+              </button>
+            )}
+            {dramaSaved && <span className="csFieldHint">已保存</span>}
+          </div>
+          {error !== null && <p className="csFieldError" role="alert">{error}</p>}
+        </FieldShell>
+      )}
+
+      {show('falApiKey') && (
+        <FieldShell fieldKey="falApiKey" focused={focusFieldId === 'falApiKey'}>
+          <div className="csFieldRow">
+            <input
+              className="csFieldInput"
+              type="password"
+              placeholder={falKeyReady ? '已保存，留空保持不变；输入新值覆盖' : '输入 fal 密钥（Key xxx）后点保存'}
+              spellCheck={false}
+              value={falKeyInput}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => { setFalKeyInput(event.target.value) }}
+            />
+            <button
+              type="button"
+              className="csFieldButton"
+              disabled={falBusy || falKeyInput.length === 0}
+              onClick={() => { void onSaveFalKey() }}
+            >
+              {falBusy ? '保存中…' : '保存密钥'}
+            </button>
+            {falKeyReady && (
+              <button
+                type="button"
+                className="csFieldButton csFieldButtonGhost"
+                disabled={falBusy}
+                onClick={() => { void onClearKey(value.falApiKey) }}
+              >
+                清除
+              </button>
+            )}
+            {falSaved && <span className="csFieldHint">已保存</span>}
+          </div>
+          {falError !== null && <p className="csFieldError" role="alert">{falError}</p>}
+        </FieldShell>
+      )}
+
+      {show('gatewayCredential') && (
+        <FieldShell fieldKey="gatewayCredential" focused={focusFieldId === 'gatewayCredential'}>
+          <div className="csStatusRow">
+            <span className="csStatusName">凭据引用</span>
+            <span className="csStatusValue">{GATEWAY_CREDENTIAL_REF}</span>
+            <span className={`csStatusTag ${gatewayReady ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
+              {gatewayReady ? '已就绪' : '未就位'}
+            </span>
+          </div>
+        </FieldShell>
+      )}
+
+      {(show('businessApiBase') || show('supabaseUrl') || show('supabasePublishableKey')) && (
+        <details className="csAdvanced">
+          <summary>高级环境配置（切换部署环境用）</summary>
+          <div className="csAdvancedBody">
+            {show('businessApiBase') && (
+              <FieldShell fieldKey="businessApiBase" focused={focusFieldId === 'businessApiBase'}>
+                <DraftField
+                  value={value.businessApiBase}
+                  placeholder={base?.businessApiBase}
+                  onCommit={(next) => { void scope.set('businessApiBase', next) }}
+                />
+                <ResetButton fieldKey="businessApiBase" onReset={(v) => { void scope.set('businessApiBase', String(v)) }} />
+              </FieldShell>
+            )}
+            {show('supabaseUrl') && (
+              <FieldShell fieldKey="supabaseUrl" focused={focusFieldId === 'supabaseUrl'}>
+                <DraftField
+                  value={value.supabaseUrl}
+                  placeholder={base?.supabaseUrl}
+                  onCommit={(next) => { void scope.set('supabaseUrl', next) }}
+                />
+                <ResetButton fieldKey="supabaseUrl" onReset={(v) => { void scope.set('supabaseUrl', String(v)) }} />
+              </FieldShell>
+            )}
+            {show('supabasePublishableKey') && (
+              <FieldShell fieldKey="supabasePublishableKey" focused={focusFieldId === 'supabasePublishableKey'}>
+                <DraftField
+                  value={value.supabasePublishableKey}
+                  placeholder={base?.supabasePublishableKey}
+                  onCommit={(next) => { void scope.set('supabasePublishableKey', next) }}
+                />
+                <ResetButton fieldKey="supabasePublishableKey" onReset={(v) => { void scope.set('supabasePublishableKey', String(v)) }} />
+              </FieldShell>
+            )}
+          </div>
+        </details>
+      )}
     </>
   )
 }
 
-/** 主题分区：复用桌面 ctx.theme，切换全局浅色/深色/跟随系统。 */
-function ThemeSection(props: { theme: ThemeRuntime }): ReactElement {
-  const { theme } = props
+/** 模型与 AI 分区：自实现的 provider 感知面板（见 ModelSettingsPanel）。 */
+function ModelSection(props: {
+  settingsScope: CanvasStudioSettingsScope
+  getModelApi: () => CanvasStudioModelApi | undefined
+  query: string
+  focusFieldId: string | undefined
+}): ReactElement {
+  const { settingsScope, getModelApi, query, focusFieldId } = props
+  const show = useFieldFilter(query)
+  if (!show('defaultModel')) return <></>
+  return (
+    <FieldShell fieldKey="defaultModel" focused={focusFieldId === 'defaultModel'}>
+      <ModelSettingsPanel settingsScope={settingsScope} getModelApi={getModelApi} />
+    </FieldShell>
+  )
+}
+
+/** 创作默认值分区：用户最常改的默认值都在这一屏。 */
+function CreationSection(props: {
+  settingsScope: CanvasStudioSettingsScope
+  query: string
+  focusFieldId: string | undefined
+}): ReactElement {
+  const { settingsScope, query, focusFieldId } = props
+  const scope = useMemo(
+    () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
+    [settingsScope],
+  )
+  const snapshot = useScope(scope)
+  const value = snapshot.value
+  const show = useFieldFilter(query)
+  if (value === undefined) return <div className="csField">加载中…</div>
+
+  const onSeconds = (v: string): void => {
+    // CR-050：清空输入（'' → Number 为 0）跳过，不把 maxVideoSeconds 写成 0。
+    if (v.trim().length === 0) return
+    const n = Number(v)
+    if (Number.isFinite(n)) void scope.set('maxVideoSeconds', Math.min(15, Math.max(1, Math.round(n))))
+  }
+  const onParallel = (raw: string): void => {
+    if (raw.trim().length === 0) return
+    const n = Number(raw)
+    if (Number.isFinite(n)) void scope.set('maxParallel', Math.min(8, Math.max(1, Math.round(n))))
+  }
+
+  return (
+    <>
+      {show('defaultAspectRatio') && (
+        <FieldShell fieldKey="defaultAspectRatio" focused={focusFieldId === 'defaultAspectRatio'}>
+          <div className="csFieldRow">
+            <select
+              className="csFieldSelect"
+              value={value.defaultAspectRatio}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultAspectRatio', event.target.value as CanvasStudioConfig['defaultAspectRatio'])}
+            >
+              <option value="16:9">16:9（横屏）</option>
+              <option value="9:16">9:16（竖屏）</option>
+              <option value="1:1">1:1（方形）</option>
+            </select>
+            <ResetButton fieldKey="defaultAspectRatio" onReset={(v) => { void scope.set('defaultAspectRatio', String(v) as CanvasStudioConfig['defaultAspectRatio']) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('defaultVideoResolution') && (
+        <FieldShell fieldKey="defaultVideoResolution" focused={focusFieldId === 'defaultVideoResolution'}>
+          <div className="csFieldRow">
+            <select
+              className="csFieldSelect"
+              value={resolutionDisplay(value.defaultVideoResolution).value}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoResolution', event.target.value as CanvasStudioConfig['defaultVideoResolution'])}
+            >
+              {RESOLUTION_OPTIONS.map(option => (
+                <option value={option.value} key={option.value}>{option.text}</option>
+              ))}
+            </select>
+            <ResetButton fieldKey="defaultVideoResolution" onReset={(v) => { void scope.set('defaultVideoResolution', String(v) as CanvasStudioConfig['defaultVideoResolution']) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('defaultImageResolution') && (
+        <FieldShell fieldKey="defaultImageResolution" focused={focusFieldId === 'defaultImageResolution'}>
+          <div className="csFieldRow">
+            <select
+              className="csFieldSelect"
+              value={resolutionDisplay(value.defaultImageResolution).value}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultImageResolution', event.target.value as CanvasStudioConfig['defaultImageResolution'])}
+            >
+              {resolutionOptionsWith('image', value.defaultImageResolution).map(option => (
+                <option value={option.value} key={option.value}>{option.text}</option>
+              ))}
+            </select>
+            <ResetButton fieldKey="defaultImageResolution" onReset={(v) => { void scope.set('defaultImageResolution', String(v) as CanvasStudioConfig['defaultImageResolution']) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('defaultVideoProvider') && (
+        <FieldShell fieldKey="defaultVideoProvider" focused={focusFieldId === 'defaultVideoProvider'}>
+          <div className="csFieldRow">
+            <select
+              className="csFieldSelect"
+              value={value.defaultVideoProvider}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoProvider', event.target.value as CanvasStudioConfig['defaultVideoProvider'])}
+            >
+              <option value="drama">Drama（默认）</option>
+              <option value="fal">fal H3</option>
+            </select>
+            <ResetButton fieldKey="defaultVideoProvider" onReset={(v) => { void scope.set('defaultVideoProvider', String(v) as CanvasStudioConfig['defaultVideoProvider']) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('maxVideoSeconds') && (
+        <FieldShell fieldKey="maxVideoSeconds" focused={focusFieldId === 'maxVideoSeconds'}>
+          <div className="csFieldRow">
+            <input
+              className="csFieldInput"
+              type="number"
+              min={1}
+              max={15}
+              value={value.maxVideoSeconds}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => onSeconds(event.target.value)}
+            />
+            <ResetButton fieldKey="maxVideoSeconds" onReset={(v) => { void scope.set('maxVideoSeconds', Number(v)) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('workflowMode') && (
+        <FieldShell fieldKey="workflowMode" focused={focusFieldId === 'workflowMode'}>
+          <div className="csFieldRow">
+            <select
+              className="csFieldSelect"
+              value={value.workflowMode}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('workflowMode', event.target.value as CanvasStudioConfig['workflowMode'])}
+            >
+              {/* 选项文字取自 ModeSwitch 的 MODE_COPY —— 与画布顶部 / 首页创作台上那两枚
+                  按钮说同一组词，不另写一份（两处措辞分叉时，用户会以为它们不是一回事）。 */}
+              <option value="confirm">{MODE_COPY.confirm.main}（{MODE_COPY.confirm.sub}）</option>
+              <option value="auto">{MODE_COPY.auto.main}（{MODE_COPY.auto.sub}）</option>
+            </select>
+            <ResetButton fieldKey="workflowMode" onReset={(v) => { void scope.set('workflowMode', String(v) as CanvasStudioConfig['workflowMode']) }} />
+          </div>
+        </FieldShell>
+      )}
+
+      {show('maxParallel') && (
+        <FieldShell fieldKey="maxParallel" focused={focusFieldId === 'maxParallel'}>
+          <div className="csFieldRow">
+            <input
+              className="csFieldInput"
+              type="number"
+              min={1}
+              max={8}
+              value={value.maxParallel}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => onParallel(event.target.value)}
+            />
+            <ResetButton fieldKey="maxParallel" onReset={(v) => { void scope.set('maxParallel', Number(v)) }} />
+          </div>
+        </FieldShell>
+      )}
+    </>
+  )
+}
+
+/** 外观分区：app 级外观。主题是它**唯一**的修改位置。 */
+function AppearanceSection(props: {
+  settingsScope: CanvasStudioSettingsScope
+  theme: ThemeRuntime
+  query: string
+  focusFieldId: string | undefined
+}): ReactElement {
+  const { settingsScope, theme, query, focusFieldId } = props
+  const scope = useMemo(
+    () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
+    [settingsScope],
+  )
+  const snapshot = useScope(scope)
+  const value = snapshot.value
+  const show = useFieldFilter(query)
+
   // 用 useSyncExternalStore 让 React 每次渲染都拿最新 snapshot。
   // dsh 的 ThemeRuntime 不暴露 subscribe，但 setTheme 是同步的：
   //   内部 this.preference = id → this.publish() → this.snapshot 重建 → ctx.emit('theme/change')。
@@ -277,10 +656,7 @@ function ThemeSection(props: { theme: ThemeRuntime }): ReactElement {
 
   const select = (id: string): void => {
     theme.setTheme(id)
-    // 同步读一次立即刷新弹窗文字（setTheme 内部同步重建 snapshot）。
     forceTick((n) => n + 1)
-    // rAF 兜底：等 dsh layout 在下一帧把 body[data-ds-dark-theme] / token 应用到 DOM 后，
-    // 再读一次确保弹窗的「当前：xxx（深/浅）」显示跟实际渲染一致。
     requestAnimationFrame(() => { forceTick((n) => n + 1) })
   }
   const options = [
@@ -289,263 +665,77 @@ function ThemeSection(props: { theme: ThemeRuntime }): ReactElement {
   ]
   const activeId = snap.preference === 'system' ? 'system' : snap.active.id
 
-  return (
-    <div className="csField">
-      <span className="csFieldLabel">外观主题（全局生效，影响整个桌面）</span>
-      <div className="csThemeOptions">
-        {options.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            className={activeId === opt.id ? 'csThemeOption csThemeOptionActive' : 'csThemeOption'}
-            onClick={() => select(opt.id)}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-      <p className="csFieldHint">
-        当前：{themeLabel(activeId)}（{snap.active.colorScheme === 'dark' ? '深色' : '浅色'}）
-      </p>
-    </div>
-  )
-}
-
-/** 模型分区：provider 感知的完整设置面板（写 host wire 三域，状态与桌面设置共享）。 */
-function ModelSection(props: { settingsScope: CanvasStudioSettingsScope; getModelApi: () => CanvasStudioModelApi | undefined }): ReactElement {
-  const { settingsScope, getModelApi } = props
-  return <ModelSettingsPanel settingsScope={settingsScope} getModelApi={getModelApi} />
-}
-
-/** 品牌配色分区：4 套 --cs-* 预设 swatch，选择即切换并持久化到 'canvas-studio' 命名空间。 */
-function BrandSection(props: { settingsScope: CanvasStudioSettingsScope }): ReactElement {
-  const { settingsScope } = props
-  const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
-  const snapshot = useScope(scope)
-  const value = snapshot.value
-  if (value === undefined) return <div className="csField">加载中…</div>
-  const onSelect = (id: BrandPresetId): void => {
-    // 立即应用（更新 --cs-* 令牌与 data-cs-brand 属性）+ 持久化，重启保持。
+  const onBrand = (id: BrandPresetId): void => {
     applyBrandPreset(id)
     void scope.set('brandPreset', id)
   }
-  return (
-    <div className="csField">
-      <span className="csFieldLabel">品牌配色（{BRAND.name} 专属，不影响宿主主题）</span>
-      <div className="csBrandSwatches">
-        {BRAND_PRESET_IDS.map((id) => {
-          const preset = BRAND_PRESETS[id]
-          return (
-            <button
-              key={id}
-              type="button"
-              title={preset.description}
-              aria-pressed={value.brandPreset === id}
-              className={value.brandPreset === id ? 'csBrandSwatch csBrandSwatchActive' : 'csBrandSwatch'}
-              onClick={() => onSelect(id)}
-            >
-              <span className="csBrandSwatchChip" style={{ background: preset.accent }} aria-hidden="true" />
-              <span className="csBrandSwatchName">{preset.label}</span>
-            </button>
-          )
-        })}
-      </div>
-      <p className="csFieldHint">切换即时生效并记住选择；默认「电影紫」。</p>
-    </div>
-  )
-}
 
-/** 输出与导出分区：默认画幅比例（已接入生成兜底）+ 导出格式/目录/质量（待 P3 导出管线）。 */
-function OutputSection(props: { settingsScope: CanvasStudioSettingsScope }): ReactElement {
-  const { settingsScope } = props
-  const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
-  const snapshot = useScope(scope)
-  const value = snapshot.value
   if (value === undefined) return <div className="csField">加载中…</div>
+
   return (
     <>
-      <label className="csField">
-        <span className="csFieldLabel">默认画幅比例</span>
-        <select
-          className="csFieldSelect"
-          value={value.defaultAspectRatio}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultAspectRatio', event.target.value as CanvasStudioConfig['defaultAspectRatio'])}
-        >
-          <option value="16:9">16:9（横屏）</option>
-          <option value="9:16">9:16（竖屏）</option>
-          <option value="1:1">1:1（方形）</option>
-        </select>
-        <p className="csFieldHint">agent 未指定画幅时，生成按此兜底（已生效）。</p>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">默认视频供应商</span>
-        <select
-          className="csFieldSelect"
-          value={value.defaultVideoProvider}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoProvider', event.target.value as CanvasStudioConfig['defaultVideoProvider'])}
-        >
-          <option value="drama">Drama（默认）</option>
-          <option value="fal">fal H3</option>
-        </select>
-        <p className="csFieldHint">生成视频时未显式指定供应商则走此项；升级后默认 Drama，既有项目行为不变。</p>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">图片默认分辨率</span>
-        <select
-          className="csFieldSelect"
-          value={resolutionDisplay(value.defaultImageResolution).value}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultImageResolution', event.target.value as CanvasStudioConfig['defaultImageResolution'])}
-        >
-          {resolutionOptionsWith('image', value.defaultImageResolution).map(option => (
-            <option value={option.value} key={option.value}>{option.text}</option>
-          ))}
-        </select>
-        <p className="csFieldHint">
-          agent 未指定分辨率档位时，图片生成按此兜底（宽高均为 32 的倍数）。
-          <strong>图片下限 720P</strong>（480P 只给视频试片用 —— 图片是定内容的依据，降档会让判断失真）。
-          首页的清晰度与项目预置<strong>不影响图片</strong>。竖屏取反宽高（如 720P → 768×1376），1:1 画幅三档共用 1024×1024。
-        </p>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">视频默认分辨率</span>
-        <select
-          className="csFieldSelect"
-          value={resolutionDisplay(value.defaultVideoResolution).value}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoResolution', event.target.value as CanvasStudioConfig['defaultVideoResolution'])}
-        >
-          {RESOLUTION_OPTIONS.map(option => (
-            <option value={option.value} key={option.value}>{option.text}</option>
-          ))}
-        </select>
-        <p className="csFieldHint">
-          agent 未指定分辨率档位时，视频生成按此兜底（宽高均为 32 的倍数）。
-          <strong>首页选过「视频清晰度」的项目按项目走</strong>（没选则用这里的值）。
-          视频侧实际只发 megapixels（480P=0.4 / 720P=1.0 / 1080P=2.0）。
-          先出 480P 看内容、确认后在节点上「升档重出」是推荐用法。
-        </p>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">导出格式 <span className="csReserved">待接入</span></span>
-        <select
-          className="csFieldSelect"
-          value={value.exportFormat}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('exportFormat', event.target.value)}
-        >
-          <option value="mp4">mp4</option>
-        </select>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">导出目录 <span className="csReserved">待接入</span></span>
-        <DraftField
-          value={value.exportDir}
-          placeholder="留空=项目默认目录"
-          onCommit={(next) => { void scope.set('exportDir', next) }}
-        />
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">导出质量 <span className="csReserved">待接入</span></span>
-        <select
-          className="csFieldSelect"
-          value={value.videoQuality}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('videoQuality', event.target.value as CanvasStudioConfig['videoQuality'])}
-        >
-          <option value="standard">标准</option>
-          <option value="high">高</option>
-        </select>
-        <p className="csFieldHint">成片导出时的码率档位（P3 导出管线），<strong>与上面的生成分辨率无关</strong>。</p>
-      </label>
+      {show('theme') && (
+        <FieldShell fieldKey="theme" focused={focusFieldId === 'theme'}>
+          <div className="csThemeOptions">
+            {options.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={activeId === opt.id ? 'csThemeOption csThemeOptionActive' : 'csThemeOption'}
+                onClick={() => { select(opt.id) }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="csFieldHint">当前：{themeLabel(activeId)}（{snap.active.colorScheme === 'dark' ? '深色' : '浅色'}）</p>
+        </FieldShell>
+      )}
+
+      {show('brandPreset') && (
+        <FieldShell fieldKey="brandPreset" focused={focusFieldId === 'brandPreset'}>
+          <div className="csBrandSwatches">
+            {BRAND_PRESET_IDS.map((id) => {
+              const preset = BRAND_PRESETS[id]
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={preset.description}
+                  aria-pressed={value.brandPreset === id}
+                  className={value.brandPreset === id ? 'csBrandSwatch csBrandSwatchActive' : 'csBrandSwatch'}
+                  onClick={() => { onBrand(id) }}
+                >
+                  <span className="csBrandSwatchChip" style={{ background: preset.accent }} aria-hidden="true" />
+                  <span className="csBrandSwatchName">{preset.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </FieldShell>
+      )}
     </>
   )
 }
 
-/**
- * 工作流偏好分区：执行模式（**已接入**：首页创作台的初始值 + registry 创建回落，
- * REQ-005 后新建入口只剩这一处）
- * / HITL 门禁 / 自动重试 / 并行数（后三项待 P2-P4 agent 编排接入消费）。
- */
-function WorkflowSection(props: { settingsScope: CanvasStudioSettingsScope }): ReactElement {
-  const { settingsScope } = props
-  const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
-  const snapshot = useScope(scope)
-  const value = snapshot.value
-  if (value === undefined) return <div className="csField">加载中…</div>
-  const onParallel = (raw: string): void => {
-    // CR-050：清空输入跳过，不把 maxParallel 写成 0。
-    if (raw.trim().length === 0) return
-    const n = Number(raw)
-    if (Number.isFinite(n)) void scope.set('maxParallel', Math.min(8, Math.max(1, Math.round(n))))
-  }
-  return (
-    <>
-      <label className="csField">
-        <span className="csFieldLabel">默认执行模式</span>
-        <select
-          className="csFieldSelect"
-          value={value.workflowMode}
-          onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('workflowMode', event.target.value as CanvasStudioConfig['workflowMode'])}
-        >
-          {/* 选项文字取自 ModeSwitch 的 MODE_COPY —— 与画布顶部 / 首页创作台上那两枚
-              按钮说同一组词，不另写一份（两处措辞分叉时，用户会以为它们不是一回事）。 */}
-          <option value="confirm">{MODE_COPY.confirm.main}（{MODE_COPY.confirm.sub}）</option>
-          <option value="auto">{MODE_COPY.auto.main}（{MODE_COPY.auto.sub}）</option>
-        </select>
-        <p className="csFieldHint">
-          新建项目时「执行模式」的初始值（弹窗里可当场改）；创建后仍可在画布顶部按<strong>项目</strong>切换。
-          选「{MODE_COPY.auto.main}」的项目<strong>不再向你提问</strong>，按锁定规格一路做到成片。
-        </p>
-      </label>
-      <label className="csToggle">
-        <input type="checkbox" checked={value.hitlStoryboard} onChange={(event: ChangeEvent<HTMLInputElement>) => void scope.set('hitlStoryboard', event.target.checked)} />
-        <span>分镜阶段需人工批准（HITL 门禁） <span className="csReserved">待接入</span></span>
-      </label>
-      <p className="csFieldHint">
-        该开关尚未接入：分镜审批门禁<strong>当前始终开启</strong>（无条件要求先提交分镜表获批），
-        取消勾选也不会关闭它。
-      </p>
-      <label className="csToggle">
-        <input type="checkbox" checked={value.hitlKeyframe} onChange={(event: ChangeEvent<HTMLInputElement>) => void scope.set('hitlKeyframe', event.target.checked)} />
-        <span>关键帧阶段需人工批准 <span className="csReserved">待接入</span></span>
-      </label>
-      <label className="csToggle">
-        <input type="checkbox" checked={value.autoRetry} onChange={(event: ChangeEvent<HTMLInputElement>) => void scope.set('autoRetry', event.target.checked)} />
-        <span>生成失败自动重试 <span className="csReserved">待接入</span></span>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">最大并行生成数（1–8） <span className="csReserved">待接入</span></span>
-        <input
-          className="csFieldInput"
-          type="number"
-          min={1}
-          max={8}
-          value={value.maxParallel}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onParallel(event.target.value)}
-        />
-      </label>
-      <p className="csFieldHint">
-        <strong>本项不会生效</strong>：Drama 后端是<strong>同步单任务</strong>（同刻只处理一个请求），
-        并行提交只会排队、墙钟不变。等后端提供并发队列后再评估接入。
-      </p>
-    </>
-  )
-}
-
-/** 存储与缓存分区：资产库位置（已接通）+ 画布自动保存开关/间隔（待客户端画布自动保存接入）。 */
+/** 存储分区：资产库位置（已接通）+ 存储目录信息（从诊断区搬回来的只读块）。 */
 function StorageSection(props: {
   settingsScope: CanvasStudioSettingsScope
   getDirectoryPicker: () => { pick: () => Promise<string | null> } | undefined
+  query: string
+  focusFieldId: string | undefined
 }): ReactElement {
-  const { settingsScope, getDirectoryPicker } = props
-  const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
+  const { settingsScope, getDirectoryPicker, query, focusFieldId } = props
+  const scope = useMemo(
+    () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
+    [settingsScope],
+  )
   const snapshot = useScope(scope)
   const value = snapshot.value
+  const show = useFieldFilter(query)
   const [picking, setPicking] = useState(false)
   const [pickError, setPickError] = useState<string | null>(null)
-  const onInterval = (raw: string): void => {
-    // CR-050：清空输入跳过，不把 autoSaveInterval 写成 0。
-    if (raw.trim().length === 0) return
-    const n = Number(raw)
-    if (Number.isFinite(n)) void scope.set('autoSaveInterval', Math.min(600, Math.max(5, Math.round(n))))
-  }
+
   // dsh 官方 pickDirectory() 全平台走宿主原生 chooser（macOS→osascript /
   // Linux→Zenity、KDialog / Windows→IFileOpenDialog），返回的路径 Host 端已
   // 校验可写；用户取消返回 null。
@@ -568,48 +758,36 @@ function StorageSection(props: {
     }
   }
   if (value === undefined) return <div className="csField">加载中…</div>
+
   return (
     <>
-      <label className="csField">
-        <span className="csFieldLabel">资产库位置 <span className="csReserved">已接入</span></span>
-        <div className="csFieldRow">
-          <DraftField
-            value={value.assetDir}
-            placeholder="留空=默认 ($DSH_HOME/canvas-studio)"
-            onCommit={(next) => { void scope.set('assetDir', next) }}
-          />
-          <button
-            type="button"
-            className="csFieldButton"
-            disabled={picking}
-            onClick={() => { void onPickDirectory() }}
-            title="弹系统文件夹选择器"
-          >
-            {picking ? '选择中…' : '浏览…'}
-          </button>
-        </div>
-        {pickError !== null && <p className="csFieldError" role="alert">{pickError}</p>}
-        <p className="csFieldHint">
-          切换即<strong>换库</strong>：项目与全局资产库都以该路径为根，改完<strong>立即生效</strong>（不需重启），
-          但旧位置的项目在新库中<strong>不可见</strong>（文件仍在原处，不迁移、不删除），改回原路径即可重新看到。
-          留空 = 使用桌面默认 `$DSH_HOME/canvas-studio`。
-        </p>
-      </label>
-      <label className="csToggle">
-        <input type="checkbox" checked={value.autoSave} onChange={(event: ChangeEvent<HTMLInputElement>) => void scope.set('autoSave', event.target.checked)} />
-        <span>画布自动保存 <span className="csReserved">待接入</span></span>
-      </label>
-      <label className="csField">
-        <span className="csFieldLabel">自动保存间隔（秒，5–600） <span className="csReserved">待接入</span></span>
-        <input
-          className="csFieldInput"
-          type="number"
-          min={5}
-          max={600}
-          value={value.autoSaveInterval}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onInterval(event.target.value)}
-        />
-      </label>
+      {show('assetDir') && (
+        <FieldShell fieldKey="assetDir" focused={focusFieldId === 'assetDir'}>
+          <div className="csFieldRow">
+            <DraftField
+              value={value.assetDir}
+              placeholder="留空=默认 ($DSH_HOME/canvas-studio)"
+              onCommit={(next) => { void scope.set('assetDir', next) }}
+            />
+            <button
+              type="button"
+              className="csFieldButton"
+              disabled={picking}
+              onClick={() => { void onPickDirectory() }}
+              title="弹系统文件夹选择器"
+            >
+              {picking ? '选择中…' : '浏览…'}
+            </button>
+            <ResetButton fieldKey="assetDir" onReset={(v) => { void scope.set('assetDir', String(v)) }} />
+          </div>
+          {pickError !== null && <p className="csFieldError" role="alert">{pickError}</p>}
+        </FieldShell>
+      )}
+      {show('storageInfo') && (
+        <FieldShell fieldKey="storageInfo" focused={focusFieldId === 'storageInfo'}>
+          <StorageInfoBlock />
+        </FieldShell>
+      )}
     </>
   )
 }
@@ -625,6 +803,9 @@ function StorageSection(props: {
  *
  * 数据来自只读路由 `GET /canvas-studio/storage-info`（api.fetchStudioStorageInfo）。
  * 挂载即拉一次，不轮询 —— 目录构成变化低频，需要新数据重开设置页即可。
+ *
+ * 2026-12-14：这块从「诊断」分区搬到「存储」分区 —— 它讲的就是存储，
+ * 放在排障区是错位（同一轮重排的 P-7）。
  */
 function StorageInfoBlock(): ReactElement {
   const [info, setInfo] = useState<StudioStorageInfo | null>(null)
@@ -652,8 +833,7 @@ function StorageInfoBlock(): ReactElement {
     setCopyError(clipboardResultMessage(result))
   }
   return (
-    <div className="csField">
-      <span className="csFieldLabel">存储目录</span>
+    <div className="csStorageInfo">
       {loadError !== null && <p className="csFieldHint" role="alert">存储信息读取失败：{loadError}</p>}
       {info === null && loadError === null && <p className="csFieldHint">读取中…</p>}
       {info !== null && (
@@ -692,104 +872,98 @@ function StorageInfoBlock(): ReactElement {
             <p className="csFieldHint">（还没有已登记的项目）</p>
           )}
           {copyError !== null && <p className="csFieldHint" role="alert">{copyError}</p>}
-          <p className="csFieldHint">
-            备份/网盘同步请包含 <code>.draft-*</code> 开头的目录——点前缀目录在 macOS Finder
-            默认不可见，但可能承载未认领的草稿（认领成功即改名出现在正常列表里，
-            改名失败的已认领项目也保留点前缀）。
-          </p>
         </>
       )}
     </div>
   )
 }
 
-/**
- * 诊断分区（CV-234）：错误可见性开关。
- *
- * 存在的理由：默认行为是「把 `developer` / `agent` 受众的错误藏起来」，而**藏起来的
- * 东西没有可观察迹象** ⇒ 没有这个开关，就分不清「被正确隐藏」与「压根没触发」。
- * 打开后所有错误一律展示（含本该静默重试的），并在文案后附 `[dev]` 诊断细节。
- *
- * 写入走 `canvas-studio` 命名空间：Host 与 Client 是**两个独立运行时**，各自读同一份
- * 值同步自己进程内的标志（标志不共享，设置值共享）。
- */
-function DiagnosticsSection(props: { settingsScope: CanvasStudioSettingsScope }): ReactElement {
-  const { settingsScope } = props
-  const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
+/** 高级与诊断分区：排障开关 + 规划中项清单。 */
+function DiagnosticsSection(props: {
+  settingsScope: CanvasStudioSettingsScope
+  query: string
+  focusFieldId: string | undefined
+}): ReactElement {
+  const { settingsScope, query, focusFieldId } = props
+  const scope = useMemo(
+    () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
+    [settingsScope],
+  )
   const snapshot = useScope(scope)
   const value = snapshot.value
+  const show = useFieldFilter(query)
   if (value === undefined) return <div className="csField">加载中…</div>
   const revealAll = value.errorVisibility === 'all'
+
   return (
     <>
-      <label className="csToggle">
-        <input
-          type="checkbox"
-          checked={revealAll}
-          onChange={(event: ChangeEvent<HTMLInputElement>) =>
-            void scope.set('errorVisibility', event.target.checked ? 'all' : 'audience')}
-        />
-        <span>显示全部错误（诊断模式）</span>
-      </label>
-      <p className="csFieldHint">
-        打开后<strong>所有</strong>错误都当成用户可见：本该只进日志的
-        （<code>developer</code> / <code>agent</code> 受众）会画红标 / 弹提示，
-        本该静默重试的也会照报，并在文案后附 <code>[dev]</code> 诊断细节。
-      </p>
-      <p className="csFieldHint">
-        <strong>仅用于验收与排障</strong>：它会把正常失败放大成一片红。
-        验收完请关掉 —— 关掉即恢复「按受众判定」的生产行为。
-      </p>
-      <label className="csToggle">
-        <input
-          type="checkbox"
-          checked={value.testMode}
-          onChange={(event: ChangeEvent<HTMLInputElement>) =>
-            void scope.set('testMode', event.target.checked)}
-        />
-        <span>显示应用内自动测试入口（REQ-021）</span>
-      </label>
-      <p className="csFieldHint">
-        打开后首页与画布出现「▶ 自动测试」浮窗：app 自己扮演用户建项目、发剧本、
-        等生成，并对持久化产物做机器断言、生成 test-report.md。<strong>日常使用保持关闭。</strong>
-      </p>
-      <p className="csFieldHint">
-        开关<strong>只控制入口可见</strong>：跑不跑、何时跑永远由你手点开始，
-        没有任何定时或自动触发；运行期间也不会修改你的任何真实设置。
-      </p>
-      <StorageInfoBlock />
+      {show('errorVisibility') && (
+        <FieldShell fieldKey="errorVisibility" focused={focusFieldId === 'errorVisibility'}>
+          <label className="csToggle">
+            <input
+              type="checkbox"
+              checked={revealAll}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                void scope.set('errorVisibility', event.target.checked ? 'all' : 'audience')}
+            />
+            <span>显示全部错误</span>
+          </label>
+        </FieldShell>
+      )}
+
+      {show('testMode') && (
+        <FieldShell fieldKey="testMode" focused={focusFieldId === 'testMode'}>
+          <label className="csToggle">
+            <input
+              type="checkbox"
+              checked={value.testMode}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                void scope.set('testMode', event.target.checked)}
+            />
+            <span>显示应用内自动测试入口</span>
+          </label>
+        </FieldShell>
+      )}
+
+      {show('hitlStoryboard') && (
+        <FieldShell fieldKey="hitlStoryboard" focused={focusFieldId === 'hitlStoryboard'}>
+          <div className="csNoteBlock">
+            分镜审批门禁<b>当前恒开</b>（无条件要求先提交分镜表获批）。
+          </div>
+        </FieldShell>
+      )}
+
+      {show('plannedItems') && (
+        <FieldShell fieldKey="plannedItems" focused={focusFieldId === 'plannedItems'}>
+          <details className="csAdvanced">
+            <summary>规划中的设置项（{SETTINGS_PLANNED_ITEMS.length} 项，暂不在界面呈现）</summary>
+            <div className="csAdvancedBody">
+              {SETTINGS_PLANNED_ITEMS.map((item) => (
+                <div className="csPlannedRow" key={item.key}>
+                  <span className="csPlannedKey">{item.key}</span>
+                  <span className="csPlannedNote">{item.note}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        </FieldShell>
+      )}
     </>
   )
 }
 
-/** 导航项配置。 */
-interface NavItem {
-  id: SettingsTab
-  label: string
-}
-
-/** 导航项列表。 */
-const NAV_ITEMS: readonly NavItem[] = [
-  { id: 'general', label: '通用' },
-  { id: 'theme', label: '外观' },
-  { id: 'model', label: '模型' },
-  { id: 'output', label: '输出' },
-  { id: 'workflow', label: '工作流' },
-  { id: 'storage', label: '存储' },
-  { id: 'diagnostics', label: '诊断' },
-]
-
 /**
- * Render the Canvas Studio settings popup with seven sections: 通用 / 外观 / 模型 / 输出 /
- * 工作流 / 存储 / 诊断。
- * 通用/输出/工作流/存储/诊断经 canvas-studio 命名空间回写；外观 = 全局主题（ctx.theme）+ 品牌配色
- * （--cs-* 预设，见 BrandSection）；模型经 host wire 三域。
+ * Render the Canvas Studio settings popup —— 这个 app 唯一的设置面。
  *
- * 布局采用 DeepSeek Harness 风格：左侧 188px 垂直导航栏 + 右侧内容区。
+ * 左侧 6 分区导航（带各分区命中数）+ 右侧内容列；顶部是搜索框。
+ * 错误卡跳进来时（focus）直接落到相关分区、高亮那一行并显示排查横幅。
  */
 export function SettingsModal(props: SettingsModalProps): ReactElement {
-  const { settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, onClose } = props
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
+  const { settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, focus, onClose } = props
+  const [activeTab, setActiveTab] = useState<SettingsTab>(focus?.tab ?? 'conn')
+  const [query, setQuery] = useState('')
+  const [banner, setBanner] = useState<SettingsFocus | undefined>(undefined)
+  const contentRef = useRef<HTMLDivElement>(null)
 
   // Esc 关闭弹窗。
   useEffect(() => {
@@ -799,6 +973,72 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
   }, [onClose])
   // UI-11：卸载时清掉所有瞬时反馈计时器。
   useEffect(() => clearFeedbackTimers, [])
+
+  // 深链定位：带上下文跳进来（错误卡「去设置」）⇒ 落到对应分区 + 显示横幅。
+  useEffect(() => {
+    if (focus === undefined) return
+    setActiveTab(focus.tab)
+    setBanner(focus)
+  }, [focus])
+  // 定位行：分区切换后内容才在 DOM 里，下一帧再滚。
+  useEffect(() => {
+    if (banner?.fieldId === undefined) return
+    const el = contentRef.current?.querySelector(`[data-field="${banner.fieldId}"]`)
+    el?.scrollIntoView({ block: 'center' })
+  }, [banner, activeTab])
+
+  const filter = useFieldFilter(query)
+  const counts = SETTINGS_TABS.map((tab) => ({
+    tab,
+    count: SETTINGS_TAB_FIELDS[tab.id].filter((key) => filter(key)).length,
+  }))
+  const focusFieldId = banner?.tab === activeTab ? banner.fieldId : undefined
+
+  const renderPanel = (): ReactElement => {
+    if (activeTab === 'conn') {
+      return (
+        <ConnectionSection
+          settingsScope={settingsScope}
+          getCredentials={getCredentials}
+          query={query}
+          focusFieldId={focusFieldId}
+        />
+      )
+    }
+    if (activeTab === 'model') {
+      return (
+        <ModelSection
+          settingsScope={settingsScope}
+          getModelApi={getModelApi}
+          query={query}
+          focusFieldId={focusFieldId}
+        />
+      )
+    }
+    if (activeTab === 'create') {
+      return (
+        <CreationSection settingsScope={settingsScope} query={query} focusFieldId={focusFieldId} />
+      )
+    }
+    if (activeTab === 'look') {
+      return (
+        <AppearanceSection settingsScope={settingsScope} theme={theme} query={query} focusFieldId={focusFieldId} />
+      )
+    }
+    if (activeTab === 'store') {
+      return (
+        <StorageSection
+          settingsScope={settingsScope}
+          getDirectoryPicker={getDirectoryPicker}
+          query={query}
+          focusFieldId={focusFieldId}
+        />
+      )
+    }
+    return (
+      <DiagnosticsSection settingsScope={settingsScope} query={query} focusFieldId={focusFieldId} />
+    )
+  }
 
   return (
     // 遮罩关闭按「按下起点」判定：拖选文本越过边界松手时 click 会落在遮罩上，
@@ -818,16 +1058,18 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
         {/* 左侧导航栏 */}
         <nav className="csNav">
           <div className="csNavTitle" id="cs-settings-title">设置</div>
+          <div className="csNavSub">Canvas Studio 唯一设置入口</div>
           <div className="csNavList">
-            {NAV_ITEMS.map((item) => (
+            {counts.map(({ tab, count }) => (
               <button
-                key={item.id}
+                key={tab.id}
                 type="button"
-                className={activeTab === item.id ? 'csNavCell csNavCellActive' : 'csNavCell'}
-                aria-current={activeTab === item.id ? 'true' : undefined}
-                onClick={() => { setActiveTab(item.id) }}
+                className={activeTab === tab.id ? 'csNavCell csNavCellActive' : 'csNavCell'}
+                aria-current={activeTab === tab.id ? 'true' : undefined}
+                onClick={() => { setActiveTab(tab.id) }}
               >
-                <span className="csNavLabel">{item.label}</span>
+                <span className="csNavLabel">{tab.label}</span>
+                <span className="csNavCount">{query.trim() === '' ? count : (count > 0 ? count : '—')}</span>
               </button>
             ))}
           </div>
@@ -836,31 +1078,44 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
         {/* 右侧内容区 */}
         <div className="csContent">
           <div className="csContentHeader">
-            <div className="csContentActions" />
-            <button type="button" className="csClose" aria-label="关闭" onClick={onClose}>
-              <span className="csCloseIcon">×</span>
-            </button>
+            <div className="csContentTitle">
+              <div className="csContentHeading">{SETTINGS_TABS.find((t) => t.id === activeTab)?.label}</div>
+              <div className="csContentSub">{SETTINGS_TABS.find((t) => t.id === activeTab)?.sub}</div>
+            </div>
+            <div className="csContentActions">
+              <input
+                className="csSearchInput"
+                type="search"
+                value={query}
+                placeholder="搜索设置项…"
+                aria-label="搜索设置项"
+                onChange={(event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }}
+              />
+              <button className="csClose" aria-label="关闭" onClick={onClose}>
+                <span className="csCloseIcon">×</span>
+              </button>
+            </div>
           </div>
-          <div className="csContentOptions">
-            {activeTab === 'general' && <GeneralSection settingsScope={settingsScope} getCredentials={getCredentials} />}
-            {activeTab === 'theme' && (
-              <>
-                <ThemeSection theme={theme} />
-                <BrandSection settingsScope={settingsScope} />
-              </>
+          <div className="csContentOptions" ref={contentRef}>
+            {banner !== undefined && banner.tab === activeTab && (
+              <div className="csFocusBanner" role="status">
+                <span>{banner.message ?? '正在排查相关设置'}</span>
+                <button
+                  type="button"
+                  className="csFieldButton csFieldButtonGhost"
+                  onClick={() => { setBanner(undefined) }}
+                >
+                  知道了
+                </button>
+              </div>
             )}
-            {activeTab === 'model' && <ModelSection settingsScope={settingsScope} getModelApi={getModelApi} />}
-            {activeTab === 'output' && <OutputSection settingsScope={settingsScope} />}
-            {activeTab === 'workflow' && <WorkflowSection settingsScope={settingsScope} />}
-            {activeTab === 'storage' && <StorageSection settingsScope={settingsScope} getDirectoryPicker={getDirectoryPicker} />}
-            {activeTab === 'diagnostics' && <DiagnosticsSection settingsScope={settingsScope} />}
+            {renderPanel()}
           </div>
         </div>
       </div>
     </div>
   )
 }
-
 
 /**
  * UI-11：所有「已保存 / 已复制」这类瞬时反馈共用一个计时器集合，

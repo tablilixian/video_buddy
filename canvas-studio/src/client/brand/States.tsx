@@ -70,7 +70,7 @@ export interface StudioErrorStateProps {
   /** 重试回调。终态错误（`uiKind: 'terminal'`）不会渲染它 —— 重试必然复发。 */
   onRetry: () => void
   /** 打开设置回调（配置缺失时显示；不传则隐藏该按钮）。 */
-  onOpenSettings?: () => void
+  onOpenSettings?: (() => void) | undefined
   /**
    * 关闭回调：右上角 × 始终可用，终态错误另有一个「知道了」主按钮。
    * 不传 = 卡片没有关闭出口，只在「必须挡住用户」的极少数场景这么用。

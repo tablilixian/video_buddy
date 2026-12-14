@@ -105,7 +105,14 @@ export interface ProjectListProps {
   onRenameGroup(groupId: string, name: string): Promise<void>
   /** CV-091：删除分组（组内项目回落未分组）。 */
   onDeleteGroup(groupId: string): Promise<void>
-  onOpenSettings(): void
+  /**
+   * 打开设置弹窗（**唯一**设置入口；左下角齿轮）。
+   *
+   * `code` 是当前错误码（若这张列表正在报错）：设置弹窗据此**深链定位**到
+   * 相关分区并高亮那一行（2026-12-14 重排）—— 错误卡上的「去设置」不是第二个
+   * 设置面，而是带着上下文跳进同一个设置面。
+   */
+  onOpenSettings(code?: string): void
   /**
    * 关掉当前错误卡（清全局错误槽）。
    *
@@ -510,7 +517,7 @@ function ProjectListInner(props: ProjectListProps) {
           message={error}
           code={errorCode ?? undefined}
           onRetry={onRefresh}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={onOpenSettings === undefined ? undefined : () => { onOpenSettings(errorCode ?? undefined) }}
           onDismiss={onDismissError}
         />
       )}

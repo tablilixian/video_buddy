@@ -64,6 +64,7 @@ import {
   DEFAULT_SUPABASE_PUBLISHABLE_KEY,
   DEFAULT_SUPABASE_URL,
 } from './host-config.js'
+import { DEFAULT_MAX_PARALLEL } from './settings-shared.js'
 import { DEFAULT_BRAND_PRESET } from './brand.js'
 import { DEFAULT_RESOLUTION } from './config.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID } from './resolution-tiers.js'
@@ -110,7 +111,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     hitlStoryboard: true,
     hitlKeyframe: false,
     autoRetry: true,
-    maxParallel: 2,
+    maxParallel: DEFAULT_MAX_PARALLEL,
     assetDir: '',
     autoSave: true,
     autoSaveInterval: 30,

@@ -44,9 +44,16 @@ import {
 import { DEFAULT_RESOLUTION } from './config.js'
 import { resolveResolution, type ResolutionSource } from './resolution-resolve.js'
 import type { VideoResolution } from './providers/types.js'
+import { DEFAULT_ASPECT_RATIO } from './settings-shared.js'
 
-/** 兜底画幅（项目未预置、设置页也没读到时的最后一层）。 */
-export const FALLBACK_ASPECT_RATIO: StudioPlanAspectRatio = '16:9'
+/**
+ * 兜底画幅（项目未预置、设置页也没读到时的最后一层）。
+ *
+ * 与设置项 schema 的 default **同一个常量**（`settings-shared.ts` 的
+ * `DEFAULT_ASPECT_RATIO`）—— 两者若是两个字面量，改一处忘一处就会出现
+ * 「设置页默认 9:16、放手跑兜底 16:9」这种自相矛盾（CV-196）。
+ */
+export const FALLBACK_ASPECT_RATIO: StudioPlanAspectRatio = DEFAULT_ASPECT_RATIO
 
 /**
  * 兜底目标总时长（秒）。

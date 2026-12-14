@@ -41,32 +41,60 @@ const RESOLUTION_SETTING_KEYS = [
   ...RESOLUTION_TIERS.flatMap(tier => tier.deprecatedAliases),
 ] as unknown as [ResolutionId, ...ResolutionId[]]
 
-/** Drama Backend API 基址默认值（WL 自架后端）。 */
-export const DEFAULT_DRAMA_API_BASE = 'http://117.50.108.73:8082'
-
 /**
- * DramaServer 业务 API 基址默认值（方案 P1/CV-355；管理面 auth/sync · models ·
- * credits + /v1/llm 网关；与生成后端同机不同端口，2026-10-20 部署确认 80 端口）。
- * **清空 = 管理面整体降级关闭**（同 supabaseUrl 空 = 隐藏登录的既有语义）。
- */
-export const DEFAULT_BUSINESS_API_BASE = 'http://117.50.108.73'
-
-/** Drama Backend API Key 的默认凭据引用（值不落明文，经 credentials 解析）。 */
-export const DEFAULT_DRAMA_API_KEY_REF = 'CANVAS_STUDIO_DRAMA_API_KEY'
-
-/**
- * P1 登录闭环：Supabase 项目配置默认值（沿用 reelsbuddy-auth 的项目，其
- * Redirect URLs 已含 127.0.0.1 随机端口的回调地址，通配形态见迁移文档 §5.1；
- * 2026-10-15 拍板）。
+ * 出厂默认值统一放在 `settings-shared.ts`（纯模块）。
  *
- * publishable key 属**公开信息**（会被打进前端产物，数据安全由 RLS 把关），
- * 因此走普通设置字段而非 credential 域 —— 参考 frontend/.env 的同款注释。
+ * 为什么搬：设置 schema 在 Host 侧（本文件带 zod），设置弹窗在客户端侧
+ * （**不能**把 zod 打进客户端 bundle）—— 两边都要用同一份默认值，各写一份
+ * 字面量就会出现「设置页显示 9:16、schema 默认 16:9」这种自相矛盾。
+ * 本模块是纯字面量，Host 与客户端都可 import。
  */
-export const DEFAULT_SUPABASE_URL = 'https://rotkecckjazdfujgacvb.supabase.co'
-export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_gGXNbjjJTc9yFT0CSO94CA_O0dZMyGm'
+import {
+  DEFAULT_ASSET_DIR,
+  DEFAULT_AUTOSAVE,
+  DEFAULT_AUTOSAVE_INTERVAL,
+  DEFAULT_BUSINESS_API_BASE,
+  DEFAULT_DRAMA_API_BASE,
+  DEFAULT_DRAMA_API_KEY_REF,
+  DEFAULT_ERROR_VISIBILITY,
+  DEFAULT_EXPORT_DIR,
+  DEFAULT_EXPORT_FORMAT,
+  DEFAULT_FAL_API_KEY_REF,
+  DEFAULT_MAX_PARALLEL,
+  DEFAULT_MAX_VIDEO_SECONDS,
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_TEST_MODE,
+  DEFAULT_VIDEO_PROVIDER,
+  DEFAULT_VIDEO_QUALITY,
+  DEFAULT_WORKFLOW_MODE,
+} from './settings-shared.js'
 
-/** fal API Key 的默认凭据引用（阶段 4；值不落明文，经 credentials 解析）。 */
-export const DEFAULT_FAL_API_KEY_REF = 'CANVAS_STUDIO_FAL_API_KEY'
+/**
+ * 旧路径的转出：Host 侧其它模块（`generate.ts` / `index.ts`）历史上从本文件
+ * import 这些常量，保留转出免得改动散到多处。新代码请直接从
+ * `settings-shared.js` import。
+ */
+export {
+  DEFAULT_ASSET_DIR,
+  DEFAULT_AUTOSAVE,
+  DEFAULT_AUTOSAVE_INTERVAL,
+  DEFAULT_BUSINESS_API_BASE,
+  DEFAULT_DRAMA_API_BASE,
+  DEFAULT_DRAMA_API_KEY_REF,
+  DEFAULT_ERROR_VISIBILITY,
+  DEFAULT_EXPORT_DIR,
+  DEFAULT_EXPORT_FORMAT,
+  DEFAULT_FAL_API_KEY_REF,
+  DEFAULT_MAX_PARALLEL,
+  DEFAULT_MAX_VIDEO_SECONDS,
+  DEFAULT_SUPABASE_PUBLISHABLE_KEY,
+  DEFAULT_SUPABASE_URL,
+  DEFAULT_TEST_MODE,
+  DEFAULT_VIDEO_PROVIDER,
+  DEFAULT_VIDEO_QUALITY,
+  DEFAULT_WORKFLOW_MODE,
+} from './settings-shared.js'
 
 /** Canvas Studio 设置分区解析后的运行时值类型。 */
 export interface CanvasStudioConfig {
@@ -190,42 +218,42 @@ export const CanvasStudioConfig = z.object({
   // P1 登录闭环（沿用 reelsbuddy-auth 项目；空串 = 未配置，客户端登录入口降级隐藏）。
   supabaseUrl: z.string().default(DEFAULT_SUPABASE_URL),
   supabasePublishableKey: z.string().default(DEFAULT_SUPABASE_PUBLISHABLE_KEY),
-  maxVideoSeconds: z.number().step(1).min(1).max(15).default(15),
+  maxVideoSeconds: z.number().step(1).min(1).max(15).default(DEFAULT_MAX_VIDEO_SECONDS),
 
   // 输出与导出
   defaultAspectRatio: z.union(['16:9', '9:16', '1:1']).default(FALLBACK_ASPECT_RATIO),
-  defaultVideoProvider: z.union(['drama', 'fal']).default('drama'),
+  defaultVideoProvider: z.union(['drama', 'fal']).default(DEFAULT_VIDEO_PROVIDER),
   // CV-187 / 2026-10-27：默认分辨率档位。取值与 `VideoResolution` 由下面的类型标注强绑
   // （漏改任一侧即编译失败），真值表在 `resolution-tiers.ts`。
   // 图片默认 720P，视频默认 480P（出厂值刻意不同：图片贵在分辨率、视频贵在时长）。
   defaultImageResolution: z.union(RESOLUTION_SETTING_KEYS).default(DEFAULT_RESOLUTION),
   defaultVideoResolution: z.union(RESOLUTION_SETTING_KEYS).default(DEFAULT_VIDEO_RESOLUTION_ID),
-  exportFormat: z.string().default('mp4'),
-  exportDir: z.string().default(''),
-  videoQuality: z.union(['standard', 'high']).default('standard'),
+  exportFormat: z.string().default(DEFAULT_EXPORT_FORMAT),
+  exportDir: z.string().default(DEFAULT_EXPORT_DIR),
+  videoQuality: z.union(['standard', 'high']).default(DEFAULT_VIDEO_QUALITY),
 
   // 工作流偏好
-  workflowMode: z.union(['confirm', 'auto']).default('confirm'),
+  workflowMode: z.union(['confirm', 'auto']).default(DEFAULT_WORKFLOW_MODE),
   hitlStoryboard: z.boolean().default(true),
   hitlKeyframe: z.boolean().default(false),
   autoRetry: z.boolean().default(true),
   // 迁移 B3-3（拍板 ④）：接线生效，出厂默认 1 保守起步（旧默认 2）。
-  maxParallel: z.number().step(1).min(1).max(8).default(1),
+  maxParallel: z.number().step(1).min(1).max(8).default(DEFAULT_MAX_PARALLEL),
 
   // 存储与缓存
-  assetDir: z.string().default(''),
-  autoSave: z.boolean().default(true),
-  autoSaveInterval: z.number().step(1).min(5).max(600).default(30),
+  assetDir: z.string().default(DEFAULT_ASSET_DIR),
+  autoSave: z.boolean().default(DEFAULT_AUTOSAVE),
+  autoSaveInterval: z.number().step(1).min(5).max(600).default(DEFAULT_AUTOSAVE_INTERVAL),
 
   // 品牌与外观（默认电影紫）
   brandPreset: z.union([...BRAND_PRESET_IDS] as [BrandPresetId, ...BrandPresetId[]]).default(DEFAULT_BRAND_PRESET),
 
   // 诊断（CV-234）：默认 `audience` = 生产行为，与加这个字段之前完全一致
   //（漏改默认值会让整个错误系统默认变成「全显示」，那是行为倒退）。
-  errorVisibility: z.union(['audience', 'all']).default('audience'),
+  errorVisibility: z.union(['audience', 'all']).default(DEFAULT_ERROR_VISIBILITY),
 
   // 测试（REQ-021）：默认关闭 —— 日常用户界面上不出现自动测试入口。
-  testMode: z.boolean().default(false),
+  testMode: z.boolean().default(DEFAULT_TEST_MODE),
 }).volatile()
 
 /** 插件 Config 值类型：对象级 volatile 包装后的运行时形态。 */

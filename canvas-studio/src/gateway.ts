@@ -17,9 +17,18 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CatalogModel } from './drama-management.js'
 import { gatewayReasoningEfforts } from './model-directory.js'
+/**
+ * 网关行的凭据引用名。
+ *
+ * 常量本体在 `settings-shared.ts`（纯模块）：客户端设置页要显示它的状态
+ * （「真正在用的令牌有没有就位」），而本模块 import node:fs，客户端不可 import。
+ * 这里 import + 转出，Host 侧引用路径不变。
+ */
+import { GATEWAY_CREDENTIAL_REF } from './settings-shared.js'
+
+export { GATEWAY_CREDENTIAL_REF }
 
 export const GATEWAY_ROUTE_NAME = 'canvas-studio-gateway'
-export const GATEWAY_CREDENTIAL_REF = 'CANVAS_STUDIO_GATEWAY_TOKEN'
 /** 网关行所在的 settings 命名空间（llm-pi-ai 的 providers 表）。 */
 export const GATEWAY_SETTINGS_NS = 'llm-pi-ai'
 export const GATEWAY_CATALOG_FILE = 'gateway-catalog.json'

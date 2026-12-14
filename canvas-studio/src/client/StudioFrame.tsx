@@ -12,6 +12,7 @@ import { ProjectList } from './ProjectList.js'
 import { RailStrip } from './RailStrip.js'
 import { ChatStrip } from './ChatStrip.js'
 import { SettingsModal } from './SettingsModal.js'
+import { settingsFocusForCode, type SettingsFocus } from './settings-focus.js'
 import { AutoTestPanel } from './AutoTestPanel.js'
 import { ModeSwitch } from './ModeSwitch.js'
 import { ConfirmDialog, ConfirmHost } from './ConfirmDialog.js'
@@ -644,6 +645,9 @@ export function StudioFrame(props: StudioFrameProps) {
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null)
   // 设置弹窗开合状态：主页画布上的「设置」按钮 → 弹出设置界面。
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // 深链定位目标：画布错误卡的「去设置」按钮带着错误码跳进来时，决定设置弹窗
+  // 落到哪个分区、高亮哪一行（2026-12-14 唯一入口重排）。
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocus | undefined>(undefined)
   // ── P1 登录闭环（2026-10-15）：登录态订阅 + 登录弹窗开合 ──
   // store 是模块级单例（initAuthStore 幂等）；Supabase 配置从 settingsScope 快照
   // 取（schema 默认值即生效，用户可在设置页覆盖）。未配置 = unconfigured，
@@ -2576,7 +2580,7 @@ export function StudioFrame(props: StudioFrameProps) {
                 onCreateGroup={createGroup}
                 onRenameGroup={renameGroup}
                 onDeleteGroup={deleteGroup}
-                onOpenSettings={() => { setSettingsOpen(true) }}
+                onOpenSettings={(code) => { setSettingsFocus(settingsFocusForCode(code)); setSettingsOpen(true) }}
                 // 2026-11-06（会话 18 §13）：错误卡要有用户可用的关闭出口。
                 onDismissError={() => { actions.dismissError() }}
                 effectTest={effectTest}
@@ -2602,8 +2606,7 @@ export function StudioFrame(props: StudioFrameProps) {
             {/* CV-069 / CV-070：左栏底部用户卡（三态常驻；主题/设置接真实功能，
                 固定在侧栏底部不随项目列表滚动）。 */}
             <UserCard
-              onOpenSettings={() => { setSettingsOpen(true) }}
-              theme={theme}
+              onOpenSettings={() => { setSettingsFocus(undefined); setSettingsOpen(true) }}
               auth={auth.status === 'unconfigured' ? undefined : auth}
               onOpenLogin={() => { setLoginOpen(true) }}
               creditsAvailable={creditsState.view?.balance?.available_balance ?? null}
@@ -2685,7 +2688,7 @@ export function StudioFrame(props: StudioFrameProps) {
           onToggleMinimap={() => { handleViewChange({ minimapVisible: !view.minimapVisible }) }}
           onOpenSkills={() => { setSkillMarketOpen(true) }}
           onOpenLibrary={() => { setLibOpen(true); void refreshLibrary() }}
-          onOpenSettings={() => { setSettingsOpen(true) }}
+          onOpenSettings={() => { setSettingsFocus(undefined); setSettingsOpen(true) }}
           showDeprecated={showDeprecated}
           onToggleShowDeprecated={() => {
             // A-2 步骤三（bug-analysis/A-2.md 热点 3）：开关退化为**纯过滤**。
@@ -3324,7 +3327,8 @@ export function StudioFrame(props: StudioFrameProps) {
           getModelApi={getModelApi}
           getDirectoryPicker={getDirectoryPicker}
           theme={theme}
-          onClose={() => { setSettingsOpen(false) }}
+          focus={settingsFocus}
+          onClose={() => { setSettingsOpen(false); setSettingsFocus(undefined) }}
         />
       )}
       {/* P1 登录闭环：登录弹窗（左渠道右视频）；开合只由左下角入口驱动。 */}

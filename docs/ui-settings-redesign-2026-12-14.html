@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canvas Studio · 设置页重排方案 v2（唯一入口 / 2026-12-14）</title>
+<style>
+/* ===== Canvas Studio 设置页重排 v2 · 交互稿 =====
+   前提（用户拍板）：整个画布就是这个 app 展示出来的全部功能 ⇒ **只能有一个设置入口**。
+   v1 → v2 的关键变化：
+   ① 「模型」不再移出桌面设置，而是独立成区（画布就是 app，模型是 app 的大脑）；
+   ② 用户面板里的主题切换删除 —— 同一项只能有一个可改的地方；
+   ③ 入口从 3 处物理入口收敛为 1 处（左下角齿轮），错误卡改为「深链定位」跳进同一个设置面。
+   视觉沿用 docs/ui-mockup-2026-11-10.html 的 --vb-* 令牌；结构沿用真实实现 SettingsModal.tsx。 */
+:root{
+  --vb-bg:#131217; --vb-panel:#1b1a21; --vb-panel2:#212028; --vb-line:rgba(255,255,255,.09); --vb-line2:rgba(255,255,255,.16);
+  --vb-text:#e9ecf1; --vb-mut:#9aa2ae; --vb-accent:#6c5ce7; --vb-accent-soft:rgba(108,92,231,.16);
+  --vb-amber:#e0b464; --vb-amber-soft:rgba(224,180,100,.14);
+  --vb-ok:#58c08a; --vb-ok-soft:rgba(88,192,138,.14);
+  --vb-danger:#e24b4a; --vb-danger-soft:rgba(226,75,74,.14);
+  --vb-font:-apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#0d0c11;color:var(--vb-text);font-family:var(--vb-font);font-size:13px;line-height:1.55}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;font-size:12.5px}
+
+.demo-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--vb-line);background:#17161c;position:sticky;top:0;z-index:20}
+.demo-bar .t{font-weight:600;font-size:12.5px}
+.demo-bar .s{color:var(--vb-mut);font-size:11.5px}
+.demo-bar .sp{flex:1}
+.demo-btn{background:var(--vb-panel2);color:var(--vb-text);border:1px solid var(--vb-line2);border-radius:7px;padding:4px 10px;font-size:12px}
+.demo-btn:hover{border-color:var(--vb-accent)}
+.demo-btn.on{background:var(--vb-accent);border-color:var(--vb-accent);color:#fff}
+.demo-search{background:var(--vb-panel2);border:1px solid var(--vb-line2);border-radius:7px;color:var(--vb-text);padding:5px 9px;width:180px}
+
+.stage{min-height:calc(100vh - 52px);display:flex;align-items:flex-start;justify-content:center;padding:28px 16px;
+  background:radial-gradient(1200px 500px at 50% -10%,rgba(108,92,231,.16),transparent 60%),#0d0c11}
+
+/* ===== 设置弹窗（结构同真实实现） ===== */
+.csSettingsModal{width:880px;max-width:100%;height:min(780px,calc(100vh - 96px));display:flex;border-radius:20px;overflow:hidden;
+  background:var(--vb-panel);border:1px solid var(--vb-line2);box-shadow:0 30px 80px rgba(0,0,0,.55)}
+.csNav{flex:none;display:flex;flex-direction:column;gap:14px;width:200px;padding:20px 12px 12px;border-right:1px solid var(--vb-line);background:var(--vb-panel)}
+.csNavTitle{padding:0 12px;font-size:16px;font-weight:600}
+.csNavSub{padding:0 12px;font-size:11px;color:var(--vb-mut);margin-top:-10px}
+.csNavList{display:flex;flex-direction:column;gap:3px}
+.csNavCell{display:flex;align-items:center;gap:8px;height:38px;padding:8px 12px;border:none;border-radius:10px;background:transparent;color:var(--vb-text);
+  font-size:13.5px;text-align:left;width:100%}
+.csNavCell:hover{background:rgba(255,255,255,.05)}
+.csNavCellActive{background:var(--vb-accent-soft);color:#c3b8ff}
+.csNavCell .dot{width:6px;height:6px;border-radius:50%;background:var(--vb-line2);flex:none}
+.csNavCellActive .dot{background:var(--vb-accent)}
+.csNavCell .label{flex:1;min-width:0}
+.csNavCell .cnt{font-size:10.5px;color:var(--vb-mut);font-variant-numeric:tabular-nums}
+.csNavCell.hit .cnt{color:var(--vb-amber)}
+.csNavFoot{margin-top:auto;padding:10px 12px;border-top:1px solid var(--vb-line);color:var(--vb-mut);font-size:11.5px}
+.csNavFoot b{color:var(--vb-amber);font-variant-numeric:tabular-nums}
+
+.csContent{flex:1;min-width:0;display:flex;flex-direction:column}
+.csContentHeader{flex:none;display:flex;align-items:center;gap:10px;padding:16px 16px 10px 22px;border-bottom:1px solid var(--vb-line)}
+.csContentHeader .h1{font-size:14.5px;font-weight:600}
+.csContentHeader .h2{font-size:11.5px;color:var(--vb-mut);margin-top:1px}
+.csContentHeader .sp{flex:1}
+.csClose{width:28px;height:28px;border:none;border-radius:8px;background:transparent;color:var(--vb-mut);font-size:18px;line-height:1}
+.csClose:hover{background:rgba(255,255,255,.06);color:var(--vb-text)}
+.csContentOptions{flex:1;min-height:0;padding:16px 22px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+
+/* 深链定位横幅 */
+.focusbar{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:11px;border:1px solid rgba(226,75,74,.45);
+  background:var(--vb-danger-soft);color:#ffd9d8;font-size:12px;margin-bottom:6px}
+.focusbar .sp{flex:1}
+.focusbar .mini{border-color:rgba(255,255,255,.25)}
+
+/* 字段 */
+.field{display:flex;flex-direction:column;gap:5px;padding:11px 12px;border-radius:12px;border:1px solid transparent}
+.field:hover{background:var(--vb-panel2)}
+.field.hidden{display:none}
+.field.focus{border-color:var(--vb-danger);background:var(--vb-danger-soft)}
+.field .row{display:flex;align-items:center;gap:8px}
+.field .label{font-size:13px}
+.field .sp{flex:1}
+.field .hint{font-size:11.5px;color:var(--vb-mut);line-height:1.5}
+.field .hint b{color:#c9cfd8;font-weight:600}
+.field .hint code{background:rgba(255,255,255,.07);border-radius:4px;padding:0 4px;font-size:11px}
+.field input[type=text],.field input[type=password],.field input[type=number],.field select{
+  background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;min-width:0}
+.field input[type=text],.field select{width:340px}
+.field input[type=number]{width:96px}
+.field input:focus,.field select:focus{outline:none;border-color:var(--vb-accent)}
+.mini{background:transparent;border:1px solid var(--vb-line2);color:var(--vb-text);border-radius:7px;padding:4px 10px;font-size:12px;white-space:nowrap}
+.mini:hover{border-color:var(--vb-accent);color:#c3b8ff}
+.mini.ghost{border-color:transparent;color:var(--vb-mut);padding:2px 6px;font-size:11px}
+.mini.ghost:hover{color:var(--vb-text);background:rgba(255,255,255,.06)}
+.mini:disabled{opacity:.45;cursor:not-allowed}
+
+.badge{font-size:10.5px;padding:1px 7px;border-radius:99px;border:1px solid transparent;white-space:nowrap}
+.badge.live{color:var(--vb-ok);background:var(--vb-ok-soft);border-color:rgba(88,192,138,.35)}
+.badge.cond{color:#8fd3ff;background:rgba(143,211,255,.13);border-color:rgba(143,211,255,.32)}
+.badge.adv{color:var(--vb-mut);background:rgba(255,255,255,.06);border-color:var(--vb-line2)}
+.badge.legacy{color:var(--vb-amber);background:var(--vb-amber-soft);border-color:rgba(224,180,100,.38)}
+.badge.planned{color:var(--vb-mut);background:rgba(255,255,255,.04);border-color:var(--vb-line)}
+
+.toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px}
+.toggle input{display:none}
+.tswitch{width:34px;height:19px;border-radius:99px;background:rgba(255,255,255,.16);position:relative;transition:background .16s;flex:none}
+.tswitch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:transform .16s}
+.toggle input:checked+.tswitch{background:var(--vb-accent)}
+.toggle input:checked+.tswitch::after{transform:translateX(15px)}
+
+.card{border:1px solid var(--vb-line);border-radius:12px;background:var(--vb-panel2);padding:12px;display:flex;flex-direction:column;gap:9px}
+.card .ct{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.card .ct .sp{flex:1}
+.strow{display:flex;align-items:center;gap:9px;font-size:12px}
+.strow .nm{color:var(--vb-mut);width:112px;flex:none}
+.strow .vl{flex:1;color:var(--vb-text);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vv{font-size:10.5px;padding:1px 7px;border-radius:99px;white-space:nowrap}
+.vv.ok{color:var(--vb-ok);background:var(--vb-ok-soft)}
+.vv.warn{color:var(--vb-amber);background:var(--vb-amber-soft)}
+.vv.bad{color:var(--vb-danger);background:var(--vb-danger-soft)}
+.vv.wait{color:var(--vb-mut);background:rgba(255,255,255,.06)}
+.checkline{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--vb-mut);padding:2px 0}
+.checkline .spin{width:11px;height:11px;border-radius:50%;border:2px solid rgba(255,255,255,.2);border-top-color:var(--vb-accent);animation:sp .7s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.kv{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--vb-mut)}
+.kv code{background:rgba(255,255,255,.06);border-radius:5px;padding:2px 6px;color:#cdd3dc;font-size:11px}
+
+.swatches{display:flex;gap:8px;flex-wrap:wrap}
+.swatch{display:flex;align-items:center;gap:7px;border:1px solid var(--vb-line2);background:var(--vb-bg);color:var(--vb-text);border-radius:10px;padding:6px 11px;font-size:12px}
+.swatch[aria-pressed=true]{border-color:var(--vb-accent);background:var(--vb-accent-soft);color:#c3b8ff}
+.chip{width:14px;height:14px;border-radius:4px;flex:none}
+.seg{display:inline-flex;border:1px solid var(--vb-line2);border-radius:9px;overflow:hidden}
+.seg button{background:transparent;border:none;color:var(--vb-mut);font-size:12px;padding:5px 13px}
+.seg button.on{background:var(--vb-accent);color:#fff}
+
+details.adv{border:1px solid var(--vb-line);border-radius:12px;padding:0 12px;background:rgba(255,255,255,.02)}
+details.adv>summary{cursor:pointer;list-style:none;padding:10px 0;font-size:12px;color:var(--vb-mut);display:flex;align-items:center;gap:8px}
+details.adv>summary::-webkit-details-marker{display:none}
+details.adv>summary::before{content:"▸";color:var(--vb-line2);font-size:10px}
+details.adv[open]>summary::before{content:"▾"}
+details.adv .inner{padding:2px 0 12px;display:flex;flex-direction:column;gap:10px}
+
+.planned-item{display:flex;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px dashed var(--vb-line);font-size:12px}
+.planned-item:last-child{border-bottom:none}
+.planned-item .nm{color:var(--vb-text);width:150px;flex:none}
+.planned-item .de{color:var(--vb-mut);flex:1}
+
+.prow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--vb-line);border-radius:10px;background:var(--vb-bg)}
+.prow .nm{flex:1}
+.prow .md{font-size:11px;color:var(--vb-mut)}
+
+.empty{padding:36px 12px;text-align:center;color:var(--vb-mut);font-size:12.5px}
+.pillrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pill{font-size:11px;padding:2px 9px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--vb-mut);border:1px solid var(--vb-line)}
+.pill.ok{color:var(--vb-ok);background:var(--vb-ok-soft);border-color:rgba(88,192,138,.3)}
+.pill.warn{color:var(--vb-amber);background:var(--vb-amber-soft);border-color:rgba(224,180,100,.3)}
+
+.drawer{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:94vw;background:#151419;border-left:1px solid var(--vb-line2);
+  transform:translateX(102%);transition:transform .2s ease;z-index:40;display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(0,0,0,.5)}
+.drawer.open{transform:none}
+.drawer header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--vb-line)}
+.drawer header .t{font-weight:600}
+.drawer header .sp{flex:1}
+.drawer .body{overflow-y:auto;padding:14px 16px 30px;display:flex;flex-direction:column;gap:14px}
+.drawer .grp{font-size:11.5px;color:var(--vb-mut);display:flex;align-items:center;gap:8px}
+.drawer .grp::after{content:"";flex:1;height:1px;background:var(--vb-line)}
+.drawer ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.drawer li code{background:rgba(255,255,255,.07);border-radius:4px;padding:0 4px;font-size:11px}
+
+/* 入口收敛示意图 */
+.wire{display:flex;flex-direction:column;gap:8px;align-items:stretch;font-size:11.5px}
+.wirebox{border:1px solid var(--vb-line2);border-radius:10px;padding:8px 10px;background:var(--vb-panel2)}
+.wirebox b{display:block;font-size:12px;margin-bottom:3px}
+.wirebox .muted{color:var(--vb-mut)}
+.wirearrow{text-align:center;color:var(--vb-line2);font-size:13px;line-height:1}
+.wirebox.only{border-color:var(--vb-accent);background:var(--vb-accent-soft)}
+.wirebox.dead{opacity:.55}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);background:#22212a;border:1px solid var(--vb-line2);border-radius:10px;
+  padding:8px 14px;font-size:12px;opacity:0;pointer-events:none;transition:.18s;z-index:60}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <span class="t">设置页重排 v2 · 唯一入口</span>
+  <span class="s">2026-12-14｜6 分区 · 24 项｜前提：画布 = 整个 app</span>
+  <span class="sp"></span>
+  <input id="q" class="demo-search" type="text" placeholder="搜索设置项…">
+  <button class="demo-btn" id="jump">模拟：错误卡 → 定位到设置</button>
+  <button class="demo-btn" id="togglePlanned">显示规划中项</button>
+  <button class="demo-btn" id="toggleSummary">改动摘要</button>
+  <button class="demo-btn" id="resetDemo">重置演示</button>
+</div>
+
+<div class="stage">
+  <div class="csSettingsModal">
+    <nav class="csNav">
+      <div class="csNavTitle">设置</div>
+      <div class="csNavSub">Canvas Studio 唯一设置入口</div>
+      <div class="csNavList" id="nav">
+        <button class="csNavCell active" data-sec="conn"><span class="dot"></span><span class="label">连接与凭据</span><span class="cnt" data-cnt="conn"></span></button>
+        <button class="csNavCell" data-sec="model"><span class="dot"></span><span class="label">模型与 AI</span><span class="cnt" data-cnt="model"></span></button>
+        <button class="csNavCell" data-sec="create"><span class="dot"></span><span class="label">创作默认值</span><span class="cnt" data-cnt="create"></span></button>
+        <button class="csNavCell" data-sec="look"><span class="dot"></span><span class="label">外观</span><span class="cnt" data-cnt="look"></span></button>
+        <button class="csNavCell" data-sec="store"><span class="dot"></span><span class="label">存储</span><span class="cnt" data-cnt="store"></span></button>
+        <button class="csNavCell" data-sec="adv"><span class="dot"></span><span class="label">高级与诊断</span><span class="cnt" data-cnt="adv"></span></button>
+      </div>
+      <div class="csNavFoot">本次调整：<b id="navSum">14</b> 项改动</div>
+    </nav>
+
+    <div class="csContent">
+      <div class="csContentHeader">
+        <div>
+          <div class="h1" id="secTitle">连接与凭据</div>
+          <div class="h2" id="secSub">后端地址 · 登录态 · 密钥 · 自检</div>
+        </div>
+        <span class="sp"></span>
+        <div class="pillrow" id="secPills"></div>
+        <button class="csClose" title="关闭">×</button>
+      </div>
+      <div class="csContentOptions" id="panel"></div>
+    </div>
+  </div>
+</div>
+
+<aside class="drawer" id="drawer">
+  <header>
+    <span class="t">改动摘要</span>
+    <span class="sp"></span>
+    <button class="mini" id="closeDrawer">关闭</button>
+  </header>
+  <div class="body">
+    <div class="grp">前提</div>
+    <div class="wire">
+      <div class="wirebox"><b>画布 = 这个 app 展示出来的全部功能</b><span class="muted">⇒ 设置只能有一个入口、一个设置面；模型、主题这些「全局」项不是别人的配置，就是这个 app 的配置。</span></div>
+    </div>
+
+    <div class="grp">落地状态 · 2026-12-14</div>
+    <ul>
+      <li><b>P0 + P1 已落码</b>（CV-522）：入口收敛、分区重排、撤死项、露出隐藏项、搜索 / 恢复默认 / 凭据清除、深链定位 —— 已跑通 canvas-studio 验证链。</li>
+      <li><b>P2 顺延</b>：连接自检（下方动效为示意）、导出 / 自动保存真接线。</li>
+      <li>本文件是<b>交互设计稿</b>，不是实现说明；已落地部分与线上一致。</li>
+    </ul>
+
+    <div class="grp">入口收敛 · 3 处 → 1 处</div>
+    <div class="wire">
+      <div class="wirebox dead"><b>左下角用户面板里的主题三态</b><span class="muted">删除 —— 同一项只能有一个可改的地方（外观分区）</span></div>
+      <div class="wirebox dead"><b>左下角用户面板里的「设置」行</b><span class="muted">删除 —— 与齿轮指向同一个弹窗，属重复入口</span></div>
+      <div class="wirebox only"><b>左下角齿轮（常驻，登录与否都在）</b><span class="muted">← 唯一物理入口，打开下面这个设置弹窗</span></div>
+      <div class="wirearrow">↓</div>
+      <div class="wirebox only"><b>设置弹窗（唯一设置面）</b><span class="muted">6 分区，覆盖 app 全部配置</span></div>
+      <div class="wirearrow">↑</div>
+      <div class="wirebox"><b>画布错误卡的「去设置」按钮</b><span class="muted">不是新入口，而是<b>深链定位</b>：直接跳到相关分区并高亮那一行（如 401 → 网关凭据）</span></div>
+    </div>
+
+    <div class="grp">分区重排 · 7 区 → 6 区</div>
+    <ul>
+      <li><b>模型从「高级」里独立出来</b>：画布就是 app，模型是 app 的大脑，不该藏在高级区。仍是同一份存储（<code>agent-default-model</code> / <code>llm-pi-ai</code>），桌面改这边也生效。</li>
+      <li>连接与凭据 / 模型与 AI / 创作默认值 / 外观 / 存储 / 高级与诊断</li>
+      <li>「存储目录信息块」从诊断区搬回存储区（讲存储却放排障区）</li>
+      <li>主题保留在「外观」—— 它现在是 app 级外观的<b>唯一</b>修改点</li>
+    </ul>
+
+    <div class="grp">修正 · 1 项</div>
+    <ul>
+      <li><b>最大并行生成数</b>：原标「待接入 + 本项不会生效」，实际<b>已生效</b>（在途任务宽度 = min(此项, 套餐并发上限)）→ 标签改「已接入」，说明按真实语义重写。</li>
+    </ul>
+
+    <div class="grp">撤下 · 7 项（字段仍留在配置里，不删）</div>
+    <ul>
+      <li>输出：导出格式 / 导出目录 / 导出质量</li>
+      <li>存储：画布自动保存 / 自动保存间隔</li>
+      <li>工作流：关键帧阶段需人工批准 / 生成失败自动重试</li>
+    </ul>
+
+    <div class="grp">改为只读说明 · 1 项</div>
+    <ul>
+      <li>分镜阶段需人工批准 → 「当前恒开」只读说明（分镜门禁是硬闸，勾选框从来没用过）。</li>
+    </ul>
+
+    <div class="grp">露出 · 3 项 + 1 凭据</div>
+    <ul>
+      <li>业务 API 基址（管理面：登录 / 余额 / 计费 / 模型目录）</li>
+      <li>Supabase 登录配置</li>
+      <li>网关凭据 <code>CANVAS_STUDIO_GATEWAY_TOKEN</code> 的状态（真正在用的 LLM 网关令牌）</li>
+    </ul>
+
+    <div class="grp">新增能力 · 5 项</div>
+    <ul>
+      <li>搜索框</li>
+      <li>每项「恢复默认」</li>
+      <li>连接自检（Drama / 业务面 / 网关令牌 / fal 密钥一次验完）<b>—— P2，本批未实现</b>（需新增 Host 只读探测路由，稿内为动效示意）</li>
+      <li>凭据「清除」（<code>credentials.unset</code>）</li>
+      <li>状态角标由字段元数据驱动（<code>status: live | cond | legacy | adv | planned</code>），不再手写文案</li>
+    </ul>
+
+    <div class="grp">已拍板 + 顺延</div>
+    <ul>
+      <li>已拍板：7 项撤下的设置点 <b>撤 UI</b>（schema 字段保留，清单在「规划中的设置项」可查）</li>
+      <li>已拍板：隐藏项（业务面 / 登录 / 网关令牌）<b>只读露出</b>，高级折叠里可编辑</li>
+      <li>顺延：连接自检、导出 / 自动保存真接线（P2，下一批）</li>
+    </ul>
+  </div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== 6 个分区 ===== */
+const SEC = {
+  conn:{ title:'连接与凭据', sub:'后端地址 · 登录态 · 密钥 · 自检', items:[
+    { id:'conn-status', type:'card', status:'live', label:'连接状态',
+      hint:'每一项都是<b>真实</b>的连通性判断：点「连接自检」逐项验。<b>注：自检属 P2，本批未实现</b>，此处为动效示意。网关令牌是真正在用的 LLM 凭据（随登录态自动轮换），<b>不是</b>「Drama API Key」。' },
+    { id:'dramaBase', status:'live', label:'Drama API 基址', ctrl:'text', value:'http://117.50.108.73:8082',
+      hint:'<b>生效范围</b>：所有 Drama 生成请求的 URL（提交 / 轮询 / health）。<b>优先级</b>：唯一来源，填错则生成全线失败。' },
+    { id:'dramaKey', status:'legacy', label:'Drama API Key', ctrl:'cred', value:'', ref:'CANVAS_STUDIO_DRAMA_API_KEY', state:'未配置',
+      hint:'<b>当前用不上</b>：Drama 请求的鉴权走<b>登录会话 Bearer</b>，后端目前不做服务端 key 校验 ⇒ 留空不影响生成。只有后端开启 key 校验时才需要填。' },
+    { id:'falKey', status:'cond', label:'fal API Key', ctrl:'cred', value:'', ref:'CANVAS_STUDIO_FAL_API_KEY', state:'未配置',
+      hint:'<b>生效范围</b>：仅当「默认视频供应商 = fal H3」时必需；留空则 fal 生成报「未配置 fal API Key」。<b>当前默认供应商 = Drama，用不到。</b>' },
+    { id:'hidden-env', type:'adv', status:'adv', label:'高级环境配置（原本没有入口）', ctrl:'adv',
+      hint:'这三个字段<b>一直在生效</b>，但旧版设置页没有入口 —— 排查登录 / 余额 / 401 时无处可查。' },
+  ]},
+  model:{ title:'模型与 AI', sub:'这个 app 的大脑 · 与桌面同一份存储', items:[
+    { id:'defModel', status:'live', label:'默认模型（驱动创作流水线）', ctrl:'select', value:'canvas-studio-gateway / deepseek-flash',
+      options:[['canvas-studio-gateway / deepseek-flash','DramaServer · deepseek-flash'],
+               ['llm-pi-ai / qwen3-max','自部署 · qwen3-max'],
+               ['deepseek / deepseek-chat','DeepSeek 官方 · deepseek-chat']],
+      hint:'<b>生效范围</b>：整个 app 的编排模型。<b>优先级</b>：调用参数显式指定 &gt; 本设置。<b>同一份存储</b>：桌面「设置 → 模型」改这里立刻生效，反之亦然。' },
+    { id:'effort', status:'live', label:'推理强度', ctrl:'select', value:'medium',
+      options:[['low','低（快）'],['medium','中'],['high','高（慢，质量优先）']],
+      hint:'<b>生效范围</b>：默认模型的 reasoning effort。<b>影响</b>：调高会变慢、变贵，但复杂剧本的分镜与文案更稳。' },
+    { id:'official', type:'info', status:'live', label:'DramaServer 官方模型（只读）', ctrl:'official',
+      hint:'目录由登录态自动维护（<code>/v1/models</code>）、凭据随会话轮换，<b>不可手动编辑</b>，可一键设为默认。' },
+    { id:'myprov', status:'live', label:'我的 Provider', ctrl:'prov',
+      hint:'自定义端点填 Base URL + API Key；密钥只存凭据域不落明文。底层要求非空密钥 —— 无鉴权自部署端点填任意占位符（如 <code>-</code>）。' },
+    { id:'addprov', status:'live', label:'添加自定义 Provider', ctrl:'addprov',
+      hint:'路由 id 规则同桌面：小写字母数字 + 连字符。新增后可在上面一行卡里编辑、展开、设为默认。' },
+  ]},
+  create:{ title:'创作默认值', sub:'影响生成结果的默认值 · 项目内可覆盖', items:[
+    { id:'aspect', status:'live', label:'默认画幅比例', ctrl:'select', value:'16:9',
+      options:[['16:9','16:9（横屏）'],['9:16','9:16（竖屏）'],['1:1','1:1（方形）']],
+      hint:'<b>生效范围</b>：agent 未指定画幅时的生成兜底。<b>优先级</b>：项目已指定 &gt; 本设置。' },
+    { id:'videoRes', status:'live', label:'视频默认分辨率', ctrl:'select', value:'480p',
+      options:[['480p','480P（试片，0.4MP）'],['720p','720P（1.0MP）'],['1080p','1080P（2.0MP）']],
+      hint:'<b>生效范围</b>：agent 未指定档位时的视频兜底。<b>优先级</b>：首页选过「视频清晰度」的项目按项目走，没选才用这里。视频侧只发 megapixels。' },
+    { id:'imageRes', status:'live', label:'图片默认分辨率', ctrl:'select', value:'720p',
+      options:[['720p','720P（1.0MP）'],['1080p','1080P（2.0MP）']],
+      hint:'<b>生效范围</b>：agent 未指定档位时的图片兜底。<b>下限 720P</b>（480P 只给视频试片用：图片是定内容的依据，降档会让判断失真）。首页清晰度与项目预置<b>不影响图片</b>。' },
+    { id:'provider', status:'live', label:'默认视频供应商', ctrl:'select', value:'drama',
+      options:[['drama','Drama（默认）'],['fal','fal H3']],
+      hint:'<b>生效范围</b>：生成视频时未显式指定供应商则走此项。<b>优先级</b>：调用参数显式指定 &gt; 本设置 &gt; Drama。' },
+    { id:'maxSec', status:'live', label:'单段视频时长上限（秒，1–15）', ctrl:'number', value:'15', min:1, max:15,
+      hint:'<b>生效范围</b>：钳住<b>单段</b>视频时长（成片总长不受此限）。<b>优先级</b>：报价扣费与生成用同一把尺，改这里会同步改报价。' },
+    { id:'mode', status:'live', label:'默认执行模式', ctrl:'select', value:'confirm',
+      options:[['confirm','逐步确认（每步问你）'],['auto','放手跑（一路做到成片）']],
+      hint:'<b>生效范围</b>：新建项目时的初始模式（弹窗里可当场改）。<b>优先级</b>：创建后仍可在画布顶部按<b>项目</b>切换。' },
+    { id:'parallel', status:'live', label:'最大并行生成数（1–8）', ctrl:'number', value:'1', min:1, max:8, fixed:'已接入',
+      hint:'<b>已接入（旧版标「待接入」，是错的）</b>：同时在途的生成任务数上限。实际宽度 = min(此项, 套餐并发上限)；未登录时套餐值未知，则完全按此项。出厂 1（保守起步）。' },
+  ]},
+  look:{ title:'外观', sub:'app 级外观 · 唯一的修改位置', items:[
+    { id:'theme', status:'live', label:'外观主题', ctrl:'theme',
+      hint:'<b>生效范围</b>：整个 app（浅色 / 深色 / 跟随系统）。<b>这是主题唯一的修改位置</b> —— 左下角用户面板里的主题切换已删除，避免同一项两处可改。' },
+    { id:'brand', status:'live', label:'品牌配色', ctrl:'brand',
+      hint:'<b>生效范围</b>：只影响画布品牌层（--cs-* 令牌），不改变宿主主题。切换即时生效并记住选择；默认「电影紫」。' },
+  ]},
+  store:{ title:'存储', sub:'资产库位置 · 磁盘占用', items:[
+    { id:'assetDir', status:'live', label:'资产库位置', ctrl:'dir', value:'',
+      hint:'切换即<b>换库</b>：项目与全局资产库都以该路径为根，<b>立即生效</b>（不需重启）。旧位置的项目在新库中不可见（文件仍在原处，不迁移不删除），改回原路径即可重新看到。留空 = 桌面默认 <code>$DSH_HOME/canvas-studio</code>。' },
+    { id:'storageInfo', type:'info', status:'live', label:'存储目录', ctrl:'info',
+      hint:'存储根 / draft 堆积 / 每个项目落在哪个目录 —— 这块信息原来挂在「诊断」区，但它讲的就是存储，搬回来了。' },
+  ]},
+  adv:{ title:'高级与诊断', sub:'排障开关 · 规划中项', items:[
+    { id:'errVis', status:'live', label:'显示全部错误（诊断模式）', ctrl:'toggle', value:'off',
+      hint:'打开后<b>所有</b>错误都当用户可见：本该只进日志的会画红标 / 弹提示，并在文案后附 <code>[dev]</code> 细节。<b>仅用于验收与排障</b>，验收完请关掉。' },
+    { id:'testMode', status:'live', label:'显示应用内自动测试入口', ctrl:'toggle', value:'off',
+      hint:'打开后首页与画布出现「▶ 自动测试」浮窗。<b>开关只控制入口可见</b>：跑不跑、何时跑永远由你手点，没有任何定时或自动触发。' },
+    { id:'planned', type:'planned', status:'planned', label:'规划中的设置项（8 项，暂不在界面呈现）', ctrl:'planned',
+      hint:'这些字段<b>仍留在配置文件里</b>（旧配置读得出来），只是不再摆到界面上 —— 避免「能勾、点了没反应」被当成故障。' },
+  ]},
+};
+
+const PLANNED = [
+  ['导出格式','成片固定 mp4，无消费方；导出管线未上线'],
+  ['导出目录','成片固定落项目 assets 根（export-&lt;uuid&gt;.mp4）'],
+  ['导出质量','编码参数不读它'],
+  ['画布自动保存','视口持久化恒开（400ms 防抖）'],
+  ['自动保存间隔','同上，实际固定 400ms'],
+  ['分镜阶段需人工批准','分镜门禁是硬闸，<b>恒开</b> —— 已改为只读说明，不再是可勾选开关'],
+  ['关键帧阶段需人工批准','无消费方'],
+  ['生成失败自动重试','无消费方'],
+];
+
+const BRANDS = [['cine','电影紫','#6c5ce7'],['sunset','落日橙','#e08a3c'],['forest','雾林绿','#3fa87a'],['ink','石墨灰','#5a6072']];
+const DEFAULTS = { dramaBase:'http://117.50.108.73:8082', aspect:'16:9', videoRes:'480p', imageRes:'720p', provider:'drama',
+  maxSec:'15', mode:'confirm', parallel:'1', assetDir:'', errVis:'off', testMode:'off' };
+const state = Object.assign({}, DEFAULTS);
+let cur = 'conn', showPlanned = false, query = '', focusId = null, focusMsg = null, focusSec = 'conn';
+
+const $ = (s, r) => (r||document).querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const badge = (st) => {
+  const map = { live:['live','生效'], cond:['cond','条件生效'], legacy:['legacy','当前用不上'], adv:['adv','高级'], planned:['planned','规划中'] };
+  const m = map[st] || map.live; return `<span class="badge ${m[0]}">${m[1]}</span>`;
+};
+const hay = (it) => (it.label + ' ' + (it.hint||'').replace(/<[^>]+>/g,' ') + ' ' + (it.id||'')).toLowerCase();
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1600); }
+
+function ctrlHtml(it){
+  if (it.type==='card') return `
+    <div class="card">
+      <div class="ct"><span>后端连通性</span><span class="sp"></span><button class="mini" data-act="selfcheck">连接自检（示意 · P2 未实现）</button></div>
+      <div class="strow"><span class="nm">Drama 生成端点</span><span class="vl">http://117.50.108.73:8082</span><span class="vv wait" id="vv-drama">未检查</span></div>
+      <div class="strow"><span class="nm">业务面（登录/计费）</span><span class="vl">http://117.50.108.73</span><span class="vv ok" id="vv-biz">已启用</span></div>
+      <div class="strow"><span class="nm">登录（Supabase）</span><span class="vl">rotkecckjazdfujgacvb.supabase.co</span><span class="vv ok" id="vv-login">已启用</span></div>
+      <div class="strow" id="row-gw"><span class="nm">网关凭据</span><span class="vl"><code>CANVAS_STUDIO_GATEWAY_TOKEN</code> · 随登录态自动轮换</span><span class="vv ok" id="vv-gw">已就绪</span></div>
+      <div id="checkOut"></div>
+    </div>`;
+  if (it.type==='info' && it.ctrl==='official') return `
+    <div class="card">
+      <div class="ct"><span>DramaServer 官方模型</span><span class="sp"></span><span class="vv ok">内置 · 只读</span></div>
+      <div class="prow"><span class="nm">deepseek-flash</span><span class="md">默认</span><button class="mini" data-act="setdef">设为默认</button></div>
+      <div class="prow"><span class="nm">deepseek-v3</span><span class="md">目录来自 /v1/models</span><button class="mini" data-act="setdef">设为默认</button></div>
+      <div class="prow"><span class="nm">qwen3-max</span><span class="md">目录来自 /v1/models</span><button class="mini" data-act="setdef">设为默认</button></div>
+      <div class="kv">目录与凭据由登录态自动维护，<b>无需手动填写</b>；登录后自动出现。</div>
+    </div>`;
+  if (it.type==='info' && it.ctrl==='info') return `
+    <div class="card">
+      <div class="strow"><span class="nm">存储根</span><span class="vl"><code>~/.videobuddy/canvas-studio</code></span><button class="mini ghost" data-act="copy">复制路径</button></div>
+      <div class="strow"><span class="nm">draft 堆积</span><span class="vl">空 3 / 非空 1（共 4）· 未认领的空目录过期后自动回收</span></div>
+      <div class="strow"><span class="nm">项目落点</span><span class="vl"><code>相遇篇-宝莱坞风推广版 → draft-相遇篇-宝莱坞风推广版</code></span><button class="mini ghost" data-act="copy">复制路径</button></div>
+      <div class="kv">备份 / 网盘同步请包含 <code>.draft-*</code> 开头的目录 —— 点前缀目录在 macOS Finder 默认不可见，但可能承载未认领的草稿。</div>
+    </div>`;
+  if (it.type==='adv') return `
+    <details class="adv"><summary>展开：业务 API 基址 / Supabase 登录配置</summary><div class="inner">
+      <div><div class="row"><span class="label">业务 API 基址</span>${badge('adv')}<span class="sp"></span></div>
+        <input type="text" value="http://117.50.108.73" data-set="businessBase" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">
+        <div class="hint" style="margin-top:5px"><b>生效范围</b>：管理面（登录 / 余额 / 计费 / 模型目录）+ 素材上传与生成同源。<b>清空 = 管理面整体降级关闭</b>（余额卡不渲染、登录入口隐藏）。</div></div>
+      <div><div class="row"><span class="label">Supabase URL</span>${badge('adv')}<span class="sp"></span></div>
+        <input type="text" value="https://rotkecckjazdfujgacvb.supabase.co" data-set="supabaseUrl" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">
+        <div class="hint" style="margin-top:5px"><b>生效范围</b>：登录（PKCE + Google）。<b>清空 = 登录入口隐藏</b>，Drama 请求回到免登录旧行为。</div></div>
+      <div><div class="row"><span class="label">Supabase Publishable Key</span>${badge('adv')}<span class="sp"></span></div>
+        <input type="text" value="sb_publishable_…gO0dZMyGm" data-set="supabaseKey" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">
+        <div class="hint" style="margin-top:5px">公开信息（会打进前端产物），数据安全由 RLS 把关；<b>绝不能放 service_role / secret</b>。</div></div>
+    </div></details>`;
+  if (it.type==='planned') return `
+    <div class="card">
+      ${PLANNED.map(p=>`<div class="planned-item"><span class="nm">${p[0]}</span><span class="de">${p[1]}</span></div>`).join('')}
+      <div class="hint" style="margin-top:8px">需要临时启用某一项时，配置文件里仍可写值 —— 界面不呈现 ≠ 字段被删。</div>
+    </div>`;
+  if (it.ctrl==='cred'){
+    const configured = it.state === '已配置';
+    return `<div class="ctrl"><input type="password" placeholder="${configured?'已保存，留空保持不变；输入新值覆盖':'输入密钥后点保存'}" data-cred="${it.id}">
+      <button class="mini" data-act="savecred" data-id="${it.id}">保存</button>
+      ${configured?`<button class="mini ghost" data-act="clearcred" data-id="${it.id}">清除</button>`:''}
+      <span class="badge ${configured?'live':'adv'}">${it.ref} · ${configured?'已配置':'未配置'}</span></div>`;
+  }
+  if (it.ctrl==='select'){
+    return `<div class="ctrl"><select data-set="${it.id}">${it.options.map(o=>`<option value="${o[0]}"${o[0]===it.value?' selected':''}>${o[1]}</option>`).join('')}</select>
+      <button class="mini ghost" data-act="default" data-id="${it.id}">恢复默认</button></div>`;
+  }
+  if (it.ctrl==='number'){
+    return `<div class="ctrl"><input type="number" min="${it.min}" max="${it.max}" value="${it.value}" data-set="${it.id}">
+      <button class="mini ghost" data-act="default" data-id="${it.id}">恢复默认</button></div>`;
+  }
+  if (it.ctrl==='text' || it.ctrl==='dir'){
+    return `<div class="ctrl"><input type="text" value="${it.value}" data-set="${it.id}" placeholder="留空 = 桌面默认">
+      ${it.ctrl==='dir'?'<button class="mini" data-act="pick">浏览…</button>':''}
+      <button class="mini ghost" data-act="default" data-id="${it.id}">恢复默认</button></div>`;
+  }
+  if (it.ctrl==='toggle'){
+    const on = state[it.id]==='on';
+    return `<div class="ctrl"><label class="toggle"><input type="checkbox" ${on?'checked':''} data-toggle="${it.id}"><span class="tswitch"></span></label></div>`;
+  }
+  if (it.ctrl==='brand'){
+    return `<div class="swatches">${BRANDS.map(b=>`<button class="swatch" data-brand="${b[0]}" aria-pressed="${b[0]==='cine'}"><span class="chip" style="background:${b[2]}"></span>${b[1]}</button>`).join('')}</div>`;
+  }
+  if (it.ctrl==='theme'){
+    return `<div class="ctrl"><div class="seg" data-theme><button class="on">深色</button><button>浅色</button><button>跟随系统</button></div></div>`;
+  }
+  if (it.ctrl==='prov'){
+    return `<div class="card">
+      <div class="prow"><span class="nm">llm-pi-ai</span><span class="md">http://127.0.0.1:8317/v1 · deepseek-chat</span><button class="mini" data-act="expand">编辑</button></div>
+      <div class="prow"><span class="nm">my-openai</span><span class="md">https://api.example.com/v1 · gpt-4o-mini</span><button class="mini" data-act="expand">编辑</button></div>
+      <div class="kv">未使用的官方 provider 折叠在下方；点「编辑」展开，同时只展开一张。</div>
+    </div>`;
+  }
+  if (it.ctrl==='addprov'){
+    return `<div class="card"><div class="ct"><span>添加自定义 Provider</span><span class="sp"></span><button class="mini" data-act="addprov">＋ 展开表单</button></div>
+      <div class="kv">路由 id（小写字母数字 + 连字符）· Base URL · API Key · 协议（默认 openai-completions）· 拉模型清单。</div></div>`;
+  }
+  return '';
+}
+
+function render(){
+  const sec = SEC[cur];
+  $('#secTitle').textContent = sec.title;
+  $('#secSub').textContent = sec.sub;
+  const q = query.trim().toLowerCase();
+  let shown = 0;
+  const focusbar = (focusMsg && cur === focusSec) ? `<div class="focusbar"><span>⚠ ${focusMsg}</span><span class="sp"></span><button class="mini" data-act="clearfocus">知道了</button></div>` : '';
+  const html = sec.items.map(it => {
+    const match = !q || hay(it).includes(q);
+    if (match) shown++;
+    const isFocus = focusId === it.id;
+    return `<div class="field${match?'':' hidden'}${isFocus?' focus':''}" data-id="${it.id}" data-name="${esc(hay(it))}">
+      <div class="row"><span class="label">${it.label}</span>${badge(it.status)}${it.fixed?`<span class="badge live">${it.fixed}</span>`:''}<span class="sp"></span></div>
+      ${ctrlHtml(it)}
+      ${it.hint?`<div class="hint">${it.hint}</div>`:''}
+    </div>`;
+  }).join('');
+  const hits = Object.keys(SEC).filter(k => SEC[k].items.some(it => !q || hay(it).includes(q)));
+  const empty = (shown===0) ? `<div class="empty">本分区没有匹配的设置项<br><span style="color:#5f6672">${hits.length ? '「'+hits.map(k=>SEC[k].title).join('」「')+'」里有匹配项，点左侧切过去看' : '换个关键词试试'}</span></div>` : '';
+  $('#panel').innerHTML = focusbar + empty + html;
+  const counts = {};
+  Object.keys(SEC).forEach(k => { counts[k] = SEC[k].items.filter(it => !q || hay(it).includes(q)).length; });
+  document.querySelectorAll('[data-cnt]').forEach(el => {
+    const k = el.getAttribute('data-cnt');
+    el.textContent = q ? (counts[k] ? counts[k] : '—') : SEC[k].items.length;
+    el.parentElement.classList.toggle('hit', !!q && counts[k] > 0);
+  });
+  const live = sec.items.filter(i => i.status==='live').length;
+  const cond = sec.items.filter(i => i.status==='cond').length;
+  $('#secPills').innerHTML = `<span class="pill ok">${live} 项生效</span>` +
+    (cond?`<span class="pill warn">${cond} 项条件生效</span>`:'') + (q?`<span class="pill">匹配 ${shown} 项</span>`:'');
+  const pi = $('#panel [data-id=planned]');
+  if (pi) pi.classList.toggle('hidden', !showPlanned);
+  $('#togglePlanned').classList.toggle('on', showPlanned);
+}
+
+function selfcheck(){
+  const out = $('#checkOut');
+  const items = [['Drama 生成端点 /health','ok','200 · 12ms'],['业务面 /v1/models','ok','200 · 3 个模型'],
+                 ['网关凭据（/v1/llm）','ok','已就绪 · 未过期'],['fal 密钥','warn','未配置（当前供应商 = Drama，不影响）']];
+  out.innerHTML = `<div class="hint" style="margin-top:4px">正在检查…</div>`;
+  let i = 0;
+  const tick = () => {
+    if (i >= items.length) { out.innerHTML = `<div class="hint" style="margin-top:6px">自检完成：<b>3 项正常 · 1 项提示</b>。若出现 401，先看「网关凭据」那行 —— 它才是真正在用的令牌。</div>`; return; }
+    const [name, kind, val] = items[i];
+    out.innerHTML = `<div class="checkline"><span class="spin"></span>${name}</div>`;
+    setTimeout(() => {
+      out.innerHTML += `<div class="checkline"><span class="vv ${kind}">${kind==='ok'?'正常':'提示'}</span>${name} — ${val}</div>`;
+      if (i===0) $('#vv-drama').outerHTML = '<span class="vv ok" id="vv-drama">正常</span>';
+      if (i===2) $('#vv-gw').outerHTML = '<span class="vv ok" id="vv-gw">正常</span>';
+      i++; tick();
+    }, 420);
+  };
+  tick();
+}
+
+document.addEventListener('click', (e) => {
+  const nav = e.target.closest('.csNavCell');
+  if (nav){ document.querySelectorAll('.csNavCell').forEach(b=>b.classList.remove('active')); nav.classList.add('active'); cur = nav.dataset.sec; render(); return; }
+  const brand = e.target.closest('[data-brand]');
+  if (brand){ document.querySelectorAll('[data-brand]').forEach(b=>b.setAttribute('aria-pressed', b===brand)); toast('品牌配色已切换（演示）'); return; }
+  const seg = e.target.closest('[data-theme] button');
+  if (seg){ seg.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on')); seg.classList.add('on'); toast('主题已切换（演示 · app 级）'); return; }
+  const act = e.target.closest('[data-act]');
+  if (act){
+    const a = act.dataset.act;
+    if (a==='selfcheck') selfcheck();
+    if (a==='clearfocus'){ focusId=null; focusMsg=null; render(); }
+    if (a==='default'){ const id=act.dataset.id; if (DEFAULTS[id]!==undefined){ state[id]=DEFAULTS[id]; const el=document.querySelector(`[data-set="${id}"]`); if(el) el.value=DEFAULTS[id]; toast('已恢复默认值'); } }
+    if (a==='copy') toast('路径已复制到剪贴板（演示）');
+    if (a==='pick') toast('弹出系统文件夹选择器（演示）');
+    if (a==='setdef') toast('已设为默认模型（演示）');
+    if (a==='expand') toast('展开该 Provider 的编辑行（演示）');
+    if (a==='addprov') toast('展开自定义 Provider 表单（演示）');
+    if (a==='savecred'){ const it = SEC.conn.items.find(x=>x.id===act.dataset.id); if (it){ it.state='已配置'; render(); } toast('密钥已写入凭据域（演示）'); }
+    if (a==='clearcred'){ const it = SEC.conn.items.find(x=>x.id===act.dataset.id); if (it){ it.state='未配置'; render(); toast('凭据已清除'); } }
+    return;
+  }
+});
+document.addEventListener('change', (e) => {
+  const set = e.target.closest('[data-set]');
+  if (set){ state[set.dataset.set]=set.value; toast('已保存（演示）'); return; }
+  const tg = e.target.closest('[data-toggle]');
+  if (tg){ state[tg.dataset.toggle]= tg.checked?'on':'off'; toast(tg.checked?'已开启（演示）':'已关闭（演示）'); return; }
+});
+$('#q').addEventListener('input', (e)=>{ query = e.target.value; render(); });
+$('#togglePlanned').addEventListener('click', ()=>{ showPlanned=!showPlanned; render(); });
+$('#toggleSummary').addEventListener('click', ()=> $('#drawer').classList.add('open'));
+$('#closeDrawer').addEventListener('click', ()=> $('#drawer').classList.remove('open'));
+$('#jump').addEventListener('click', ()=>{
+  // 深链定位：画布错误卡的「去设置」→ 打开唯一设置面，直接落到相关分区并高亮那一行
+  document.querySelectorAll('.csNavCell').forEach(b=>b.classList.toggle('active', b.dataset.sec==='conn'));
+  cur = 'conn'; focusId = 'conn-status'; focusMsg = '正在排查：/v1/llm 401（来自画布错误卡）—— 下面是最可能的两个位置';
+  render();
+  toast('已定位到「连接与凭据」');
+});
+$('#resetDemo').addEventListener('click', ()=>{
+  Object.assign(state, DEFAULTS); query=''; $('#q').value=''; showPlanned=false; focusId=null; focusMsg=null;
+  SEC.conn.items.forEach(it=>{ if (it.state) it.state='未配置'; });
+  render(); toast('演示已重置');
+});
+$('#navSum').textContent = '14';
+render();
+</script>
+</body>
+</html>

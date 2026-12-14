@@ -79,11 +79,18 @@ test('UI-09 / UI-06：toast 层级接令牌且高于全屏覆盖层', () => {
 })
 
 test('UI-04：强语义文本配置走 DraftField 失焦提交，不再即键即存', () => {
-  for (const key of ['dramaApiBase', 'exportDir', 'assetDir']) {
+  // 2026-12-14 设置页重排：`exportDir`（导出目录）已从界面撤下 —— 它没有消费方
+  // （成片固定落项目 assets 根），「能改但没反应」的设置点一律从界面拿掉。
+  // **字段仍留在 schema 里**（旧配置读得出来），所以断言范围收窄到仍在界面上的
+  // 强语义字段，并额外守住「撤下 ≠ 删字段」这条边界。
+  for (const key of ['dramaApiBase', 'assetDir']) {
     assert.match(read('SettingsModal.tsx'), new RegExp(`<DraftField[\\s\\S]{0,240}${key}`, 'u'), key)
   }
   assert.match(read('FirstRunSettings.tsx'), /<DraftField/u)
   assert.doesNotMatch(read('SettingsModal.tsx'), /const onBase =/u)
+  // 撤下的字段仍在 schema 里（旧配置读得出来），只是不再摆到界面上。
+  assert.match(readSrc('host-config.ts'), /exportDir: z\.string\(\)\.default/u)
+  assert.match(read('settings-field-meta.ts'), /'exportDir'/u)
 })
 
 test('UI-14：role="menu" 已降级，名实相符', () => {

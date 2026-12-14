@@ -261,6 +261,15 @@ catch {
 if (!licenseText.includes('GNU General Public License')) {
   fail(`${licenseName} does not look like FFmpeg's GPL license text`)
 }
+// FFmpeg's LICENSE.md alone is a map of which parts are GPL; it names
+// `COPYING.GPLv3` without including it. A GPLv3 binary has to ship the license
+// text itself, so demand the actual GPLv3 body rather than just the prose.
+if (!licenseText.includes('Version 3, 29 June 2007') || !licenseText.includes('TERMS AND CONDITIONS')) {
+  fail(
+    `${licenseName} does not contain the GPLv3 text itself;`
+    + ' concatenate the tree\'s COPYING.GPLv3 ahead of LICENSE.md',
+  )
+}
 
 const pins = {
   key: options.key,

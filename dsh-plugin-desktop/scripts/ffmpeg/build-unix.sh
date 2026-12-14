@@ -559,9 +559,16 @@ package_artifact() {
   # -n keeps the gzip header free of timestamps so the archive digest is stable
   # for identical binaries.
   gzip -9 -n -c "$bin" > "$OUT/ffmpeg-$KEY.gz"
-  # FFmpeg's own LICENSE is the notice we must ship beside the binary; it states
-  # the GPLv3 terms and the nonfree caveat we deliberately avoid.
-  cp "$SRC/ffmpeg-$FFMPEG_VERSION/LICENSE.md" "$OUT/$KEY.LICENSE"
+  # A GPLv3 binary must travel with a copy of the license itself. FFmpeg's
+  # LICENSE.md is only the notice: it explains which parts are GPL and points at
+  # `COPYING.GPLv3` / `COPYING.LGPLv2.1`, which are separate files nobody ships
+  # beside the binary. Put the license text first and the notice after it, so one
+  # hash-pinned file carries both.
+  {
+    cat "$SRC/ffmpeg-$FFMPEG_VERSION/COPYING.GPLv3"
+    printf '\n'
+    cat "$SRC/ffmpeg-$FFMPEG_VERSION/LICENSE.md"
+  } > "$OUT/$KEY.LICENSE"
 }
 
 case "$OS" in

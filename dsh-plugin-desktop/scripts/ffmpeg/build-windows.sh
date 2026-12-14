@@ -225,6 +225,11 @@ log "package $KEY"
 # build should depend on which toolchain the image happens to expose.
 "$MINGW_ROOT/bin/strip" "$BIN" || true
 gzip -9 -n -c "$BIN" > "$OUT/ffmpeg-$KEY.gz"
-cp "$local_ffmpeg/LICENSE.md" "$OUT/$KEY.LICENSE"
+# Same composition as the Unix legs: the GPLv3 text itself, then FFmpeg's notice.
+{
+  cat "$local_ffmpeg/COPYING.GPLv3"
+  printf '\n'
+  cat "$local_ffmpeg/LICENSE.md"
+} > "$OUT/$KEY.LICENSE"
 
 log "done: $OUT/ffmpeg-$KEY.gz"

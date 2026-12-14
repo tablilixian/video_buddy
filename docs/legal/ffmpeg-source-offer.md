@@ -13,7 +13,7 @@
 | `win32-x64` | `ffmpeg.exe` |
 | `linux-x64` | `ffmpeg` |
 
-同目录下还有 `<platform>-<arch>.LICENSE`，即 FFmpeg 自带的 `LICENSE.md` 原文。
+同目录下还有 `<platform>-<arch>.LICENSE`：先是 FFmpeg 源码树里的 `COPYING.GPLv3` **许可全文**，随后是 `LICENSE.md` 原文（说明哪些部分属 GPL）。只带 `LICENSE.md` 不够——它是一份指向 `COPYING.GPLv3` 的说明，而那个文件并不在安装包里；GPLv3 要求随二进制提供许可全文，故二者拼成一个被 sha256 钉死的文件。
 
 二进制只以**独立子进程**方式被调用（`spawn`/`execFile`），不做动态链接。
 

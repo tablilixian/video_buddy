@@ -304,6 +304,28 @@ build_fontconfig() {
   )
 }
 
+build_libunibreak() {
+  local dir="$SRC/libunibreak-$LIBUNIBREAK_VERSION"
+  if [ ! -d "$dir" ]; then
+    # GitHub release assets are the only place this one is published.
+    fetch libunibreak "https://github.com/adah1972/libunibreak/releases/download/libunibreak_${LIBUNIBREAK_VERSION//./_}/libunibreak-$LIBUNIBREAK_VERSION.tar.gz" "$DL/libunibreak.tar.gz"
+    tar -xf "$DL/libunibreak.tar.gz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libunibreak.a" ] && return
+  log "build libunibreak $LIBUNIBREAK_VERSION"
+  (
+    cd "$dir"
+    # The release tarball ships a generated `configure`; a git checkout does
+    # not, so fall back to regenerating it rather than failing on a mirror that
+    # serves the tagged tree.
+    [ -x ./configure ] || autoreconf -fi
+    ./configure --prefix="$PREFIX" --disable-shared --enable-static \
+      "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+    make -j"$JOBS"
+    make install
+  )
+}
+
 build_libass() {
   local dir="$SRC/libass-$LIBASS_VERSION"
   if [ ! -d "$dir" ]; then
@@ -317,9 +339,17 @@ build_libass() {
     # libass 0.17.1 has no `--disable-harfbuzz` (it warns about unknown
     # options); isolation above is what keeps a system harfbuzz out. fontconfig
     # must stay *enabled*: the `ass` filter resolves font names through it.
+    #
+    # libunibreak is requested explicitly rather than left at its `check`
+    # default. Without it libass wraps lines only at spaces, so a long Chinese
+    # subtitle line overflows the frame instead of wrapping; with it, libass
+    # would instead quietly drop to that same fallback if pkg-config ever
+    # stopped finding the library. Windows already gets it through MSYS2's
+    # mingw-w64-libass, so leaving it out here would also make the platforms
+    # disagree.
     PKG_CONFIG_LIBDIR="$PKG_DIRS" \
     ./configure --prefix="$PREFIX" --disable-shared --enable-static \
-      "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
+      --enable-libunibreak "${HOST_ARG[@]+"${HOST_ARG[@]}"}"
     make -j"$JOBS"
     make install
   )
@@ -430,6 +460,7 @@ build_expat
 build_freetype
 build_fribidi
 build_fontconfig
+build_libunibreak
 build_libass
 build_ffmpeg
 package_artifact

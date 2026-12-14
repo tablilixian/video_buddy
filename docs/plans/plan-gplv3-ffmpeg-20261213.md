@@ -153,6 +153,16 @@ configure flags = **当前 buildconf 原样，删掉 `--enable-nonfree` 这一�
 
 > 若某些可选库（libbluray / libvmaf / libkvazaar）在新环境里编不动，可以先裁剪，但必须用 §3 Step 1 的 diff 命令确认生产用到的编码器/滤镜一个没少。
 
+**实际实现（`build-unix.sh` / `build-windows.sh`）裁剪到 §1.2 的必需项**：`libx264` +
+`libmp3lame` + `libass` / `libfreetype` / `fontconfig`。生产代码里 `codestream` 只出现
+`-c:v copy`（17 处）、`-c:v libx264`（1 处）、`-c:a aac`（1 处），`libx265` / `libvpx` /
+`libopus` 等只存在于文档与归档计划中（`rg` 已确认），所以不启用它们不改变任何现有行为。
+真要加回时按上面的 flag 列表逐个补静态依赖即可。
+
+`libass` 另外显式启用 `libunibreak`（8.0.1）。缺它时 libass 只在空格处折行
+（`ar.c` 里 `ALLOWBREAK(glyph) = (glyph == ' ')`），中文长句会溢出画面而不是换行；
+Windows 那份本来就从 MSYS2 的 `mingw-w64-libass` 带上了它，不补反而会让平台间不一致。
+
 产物要求：
 
 ```text

@@ -11221,6 +11221,11 @@ button.csNodeHeadAlert:hover {
 .csBriefArea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .csBriefPreview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 100%; padding: 0 9px 8px 27px; font: inherit; font-size: var(--cs-fs-xs, 11px); line-height: 1.7; text-align: left; color: var(--dsw-alias-label-secondary); background: none; border: none; cursor: text; }
 .csBriefPreview:hover { color: var(--dsw-alias-label-primary); }
+/* 被选项接管：母语原文划掉（2026-12-14 验收：不标看不出哪句生效）。只做视觉标记，
+   原文一个字都不改 —— 它仍然进重写，只是机位动作让位给选项。 */
+.csBriefPreviewOverridden { text-decoration: line-through; text-decoration-thickness: 1px; color: var(--dsw-alias-label-tertiary); }
+.csBriefPreviewOverridden:hover { color: var(--dsw-alias-label-secondary); }
+.csBriefOverrideNote { padding: 0 9px 6px 27px; font-size: var(--cs-fs-xs, 11px); line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
 .csBriefAccept { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px 27px; }
 .csBriefAcceptItem { padding: 2px 8px; font-size: var(--cs-fs-xs, 11px); color: var(--dsw-alias-label-secondary); background: var(--cs-shell-2, var(--dsw-alias-bg-base)); border: 1px solid var(--cs-line, var(--dsw-alias-border-l2)); border-radius: var(--cs-radius-pill, 999px); }
 .csBriefAcceptItem.muted { font-style: italic; color: var(--dsw-alias-label-tertiary); border-style: dashed; }

@@ -176,6 +176,10 @@ const REWRITE_SYSTEM = [
   '5. 不要写画幅比例（画幅由下面的护栏句统一给出），不要写负向清单（除输入明确要求的排除项）。',
   '6. detailed_description 的第一句必须是给定的护栏句，一个字都不许改；随后是风格句，再是 [Shot N] 节拍。',
   '7. 如果输入给了「用户本次的修改要求」，以它为准；与母语描述冲突时听它的。',
+  // 2026-12-14 验收问题 ①：母语「运镜」写「轻微推进」+ 选项选「左摇/焦点转移」时，
+  // 模型会收到两条互斥的运镜要求，而此前没有任何优先级 —— 同一份输入两次重写出
+  // 不同的机位动作。规则 8 把这件事钉死：选项是用户在面板上点出来的，算"明确指定"。
+  '8. 结构化选项（风格 / 摄像机 / 运镜 / 节奏）与母语描述冲突时，以选项为准：母语只补充选项说不出来的细节（起幅、落幅、速度感受、与表演的配合）。',
 ].join('\n')
 
 /**
@@ -189,9 +193,15 @@ export function briefRewriteMessages(input: BriefRewriteInput): BriefRewriteMess
   const guard = guardSentences(input.aspectRatio)
   const { brief } = input
   const userLines: string[] = []
+  // 选了运镜选项 ⇒ 机位动作由选项说了算，母语那段降级成「细节补充」。标签必须跟着说，
+  // 否则模型把两段都当硬要求（用户看到的就是「我明明选了左摇，出来还是缓慢推进」）。
+  const movesChosen = (brief.look.moves ?? []).length > 0
   userLines.push('# 本镜母语意图（这是用户的语言，不是要翻译的文本，是要表达的意图）')
   userLines.push(`画面：${brief.scene.trim() === '' ? '（未填写）' : brief.scene}`)
-  userLines.push(`运镜描述：${brief.cameraText.trim() === '' ? '（未填写）' : brief.cameraText}`)
+  const cameraText = brief.cameraText.trim() === '' ? '（未填写）' : brief.cameraText
+  userLines.push(movesChosen
+    ? `运镜描述（母语原文；机位动作以「结构化选项」的运镜为准，这里只取选项没说的细节）：${cameraText}`
+    : `运镜描述：${cameraText}`)
   userLines.push(`声音：${brief.audio.trim() === '' ? '（未填写）' : brief.audio}`)
   if (brief.acceptance !== undefined && brief.acceptance.length > 0) {
     userLines.push('验收要素（必须能在成片里看到/听到）：')

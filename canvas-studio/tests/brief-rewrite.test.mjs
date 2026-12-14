@@ -115,6 +115,32 @@ test('空选项一律写「跟随正文」，不发明约束', () => {
   for (const line of lines) assert.match(line, /跟随正文/)
 })
 
+/**
+ * 2026-12-14 验收问题 ①：母语「运镜」与「运镜」选项抢同一件事。
+ * 真机现象：选了左摇/焦点转移，成片还是「缓慢推进」—— 因为两条互斥要求同时给了
+ * 模型，且 system 里没有优先级。
+ */
+test('冲突优先级：选了运镜选项 ⇒ 母语运镜降级为「细节补充」+ system 有第 8 条', () => {
+  const { system, user } = briefRewriteMessages({
+    brief: BRIEF,
+    currentPrompt: '',
+    refs: { images: 1, videos: 0, audios: 0 },
+  })
+  // 母语原文仍然带上（它是细节来源），但标签要说明谁说了算
+  assert.ok(user.includes(BRIEF.cameraText), '母语运镜原文不许丢')
+  assert.match(user, /运镜描述（母语原文；机位动作以「结构化选项」的运镜为准/, '选了选项就必须改标签')
+  // 反向变异锚：删掉第 8 条 → 这里必红
+  assert.match(system, /8\. 结构化选项（风格 \/ 摄像机 \/ 运镜 \/ 节奏）与母语描述冲突时，以选项为准/)
+  // 没选运镜 ⇒ 老标签原样（母语就是唯一来源，别加"以选项为准"这种空话）
+  const plain = briefRewriteMessages({
+    brief: { ...BRIEF, look: { ...BRIEF.look, moves: [] } },
+    currentPrompt: '',
+    refs: { images: 1, videos: 0, audios: 0 },
+  })
+  assert.match(plain.user, /^运镜描述：镜头缓慢推近到女主角侧脸$/m, '没选选项时标签不许变')
+  assert.match(plain.user, /运镜：跟随正文/)
+})
+
 test('节奏按 en 反查（brief.pace 存的是官方英文名，不是中文名）', () => {
   const lines = lookInstructionLines({ pace: 'Dynamic', styleId: 'no-such-style' })
   assert.match(lines[3], /动感（Dynamic）/)

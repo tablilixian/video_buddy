@@ -80,3 +80,15 @@ test('输入卡：过期不再禁止发送（拦截是重写通道上线前的�
   assert.match(card, /英文过期的补齐点在/)
   assert.match(card, /refreshBriefPromptIfStale/)
 })
+
+test('母语面：选了运镜选项 ⇒ 原文划删除线 + 接管说明（不能静默让位）', async () => {
+  const editor = await read('src/client/canvas/BriefEditor.tsx')
+  // 判据只有一处：moveLabels 非空 = 机位动作被选项接管
+  assert.match(editor, /const cameraOverridden = moveLabels\.length > 0/, '接管判据不见了')
+  assert.match(editor, /csBriefPreviewOverridden/, '删除线类名不见了（用户看不出哪句生效）')
+  assert.match(editor, /机位动作已由选项接管/, '接管说明不见了')
+  // 删除线只挂在折叠预览上：textarea 里划不了局部，别假装能划。
+  assert.ok(!/csBriefArea[^"]*Overridden/.test(editor), 'textarea 不该带删除线')
+  const styles = await read('src/client/styles.ts')
+  assert.match(styles, /\.csBriefPreviewOverridden \{[^}]*line-through/, '样式必须真的划线')
+})

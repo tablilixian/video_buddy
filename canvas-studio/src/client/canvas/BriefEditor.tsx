@@ -124,6 +124,8 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
     : moveLabels.length <= 2
       ? `运镜 · ${moveLabels.join('/')}`
       : `运镜 · ${moveLabels.slice(0, 2).join('/')} +${String(moveLabels.length - 2)}`
+  /** 选了运镜选项 ⇒ 母语「运镜」那段的机位动作被接管（只标原文，不改原文）。 */
+  const cameraOverridden = moveLabels.length > 0
 
   const paceLabel = useMemo(
     () => FILM_PACES.find(pace => pace.en === brief.look.pace)?.name ?? '节奏',
@@ -166,6 +168,10 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
               const expanded = open[field.key] === true
               const value = brief[field.key]
               const empty = value.trim().length === 0
+              // 运镜行与「运镜」选项抢同一件事时，把母语原文标成「已被接管」：
+              // 选项是 id（会逐条译进英文的机位动作），母语是散文（可能写着另一套动作）。
+              // 不标 → 用户看不出到底哪句生效（2026-12-14 验收问题 ①）。
+              const overridden = field.key === 'cameraText' && cameraOverridden
               return (
                 <div className={expanded ? 'csBriefSeg on' : 'csBriefSeg'} key={field.key}>
                   <button
@@ -191,11 +197,19 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
                       onBlur={() => { commitField(field.key) }}
                     />
                   )}
+                  {overridden && (
+                    <div
+                      className="csBriefOverrideNote"
+                      title="机位动作以「运镜」选项为准；这段文字仍然会进重写，只补起幅 / 落幅 / 速度感受这类选项说不出来的细节。"
+                    >
+                      机位动作已由选项接管：{moveLabels.join(' / ')}
+                    </div>
+                  )}
                   {/* 折叠态的预览本身也是展开入口 —— 两行摘要不点白不点。 */}
                   {!expanded && !empty && (
                     <button
                       type="button"
-                      className="csBriefPreview"
+                      className={overridden ? 'csBriefPreview csBriefPreviewOverridden' : 'csBriefPreview'}
                       title="点开编辑"
                       onClick={() => { setOpen(previous => ({ ...previous, [field.key]: true })) }}
                     >{value}</button>

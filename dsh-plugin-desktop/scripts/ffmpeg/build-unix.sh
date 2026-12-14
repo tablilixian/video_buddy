@@ -439,12 +439,25 @@ assert_no_foreign_runtime() {
       exit 1
     fi
   else
+    # `ldd` prints the dynamic loader by absolute path
+    # (`/lib64/ld-linux-x86-64.so.2`) and everything else by soname, so compare
+    # basenames. Only the glibc family plus the compiler runtime may show up;
+    # anything else means a static dependency was silently resolved from the
+    # runner instead of `$PREFIX`. libstdc++ is deliberately not allowed:
+    # harfbuzz is built with `-fno-exceptions -fno-rtti` precisely so that a C
+    # linker can absorb it.
+    #
+    # Plain `sed` + `grep` rather than a `case` statement: bash 3.2 (macOS) has
+    # a parser bug that rejects `case` inside a command substitution here.
     local foreign
-    foreign="$(ldd "$bin" | awk '{print $1}' \
-      | grep -Ev '^(linux-vdso|libc|libm|libdl|libpthread|librt|ld-linux)' || true)"
+    foreign="$(ldd "$bin" 2>/dev/null | awk '{print $1}' | sed 's#.*/##' \
+      | grep -Ev '^(linux-vdso\.so|ld-linux.*\.so|libc\.so|libm\.so|libdl\.so|libpthread\.so|librt\.so|libgcc_s\.so|libatomic\.so)' \
+      || true)"
     if [ -n "$foreign" ]; then
       echo "build-unix: $bin links unexpected shared libraries:" >&2
       echo "$foreign" >&2
+      echo "--- ldd $bin" >&2
+      ldd "$bin" >&2 || true
       exit 1
     fi
   fi

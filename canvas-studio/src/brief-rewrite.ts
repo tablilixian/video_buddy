@@ -462,11 +462,12 @@ export async function rewriteVideoBrief(ctx: Context, input: BriefRewriteInput):
     } catch {
       // 没有 logger 的调用方（测试）忽略。
     }
-    // 排查期临时把逐档诊断拼进 userMessage：sendRouteFailure 的响应体只取
-    // err.userMessage（devMessage 走 action.message，不进 HTTP body），所以
-    // 只有拼进这里才能在真机 Response 里直接看到。定位到真因后移除该后缀。
+    // 逐档诊断走 host 日志（上面那条 warn）+ `detail`（devMode 给开发者看），
+    // **不再拼进 userMessage**：响应体只取 userMessage（`sendRouteFailure`），把内部
+    // 档位名塞进去等于把实现细节长期摆在用户面前。2026-12-14 定位 inject 缺 llm 时
+    // 曾临时拼过一次，真因修掉后已撤回。
     throwError('CS-USER-ERR', {
-      message: `没有可用的文本模型，无法按你的描述重写提示词。请在「设置 → 模型」里选择一个模型后重试。 [诊断: ${trace}]`,
+      message: '没有可用的文本模型，无法按你的描述重写提示词。请在「设置 → 模型」里选择一个模型后重试。',
       detail: `resolveRewriteRoute: no routable provider/model (诊断: ${trace})`,
     })
   }

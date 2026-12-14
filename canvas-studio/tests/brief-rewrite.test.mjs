@@ -351,7 +351,14 @@ test('整条重写：模型报错 / 回复不合格 ⇒ 抛 CS-USER-ERR（不发
   const none = fakeCtx({ selection: { provider: 'ghost', model: 'm' }, models: {}, reply: SIX })
   await assert.rejects(
     () => rewriteVideoBrief(none, { brief: BRIEF, currentPrompt: '', refs: { images: 0, videos: 0, audios: 0 } }),
-    (error) => error.code === 'CS-USER-ERR' && /没有可用的文本模型/.test(error.message),
+    (error) => {
+      assert.ok(/没有可用的文本模型/.test(error.message))
+      // 反向变异锚：逐档诊断是**排查期**的临时后缀，只能留在 detail / host 日志里。
+      // 有人把它拼回 userMessage ⇒ 用户会在错误卡上看到 `[诊断: ① listProviders() …]`，必红。
+      assert.ok(!/诊断/.test(error.message), '诊断不得出现在用户可见文案里（响应体只取 userMessage）')
+      assert.ok(/诊断/.test(error.devMessage ?? ''), '诊断仍要留在 detail（⇒ devMessage），便于真机排查')
+      return true
+    },
   )
 })
 

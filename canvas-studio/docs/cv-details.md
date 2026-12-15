@@ -3325,3 +3325,18 @@
 - **验证**：typecheck×2 + tsdown + tsc emit + verify:loader 全绿；`test:smoke` **5053·5053 0 失败**（新增 `tests/settings-entry.test.mjs` 7 条结构性守卫：入口唯一 / 角标元数据化 / 并行数标签 / 死项撤下但字段保留 / 隐藏字段露出 / 出厂值同源 / 深链定位）。`ui-hardening.test.mjs` 的 UI-04 断言随「导出目录撤出界面」收窄，并补一条「撤下 ≠ 删字段」边界（断言 `exportDir` 仍在 schema 与规划清单里）。
 - **下一批（未做）**：① **连接自检按钮**（要新增 Host 只读路由验 Drama `/health`、业务面 `/v1/models`、网关令牌、fal 密钥 —— 本批只做了「配置状态」只读卡，没做网络自检）；② **导出 / 自动保存真接线**（等「下载 / 另存为」入口上线时一起放）。
 - **待桌面验收**：真机打开设置页走一遍六个分区；确认齿轮是唯一入口；确认错误卡「去设置」能落到对应项；确认撤下的 8 项确实不再出现但旧配置仍读得出来。
+
+#### CV-523 · 分镜托盘错绑：`Sx-Shy` 镜 id 按尾数字对卡（2026-12-15）
+
+- **状态**：已修复·待桌面验收（P0）
+- **现场（冰块气泡会话）**：5 镜短片渲完后，`S2-Sh1` / `S2-Sh2` / `S3-Sh1` 的成片、封面、抽帧评审、评审大图**全挂进了分镜 1/2 的托盘**（`canvas.json`：分镜 1 · 素材 28 卡 = 7 版×4，分镜 2 · 素材 16 卡 = 4 版×4，分镜 3/4/5 的托盘根本不存在）；工具回执也自证「`S2-Sh1` → 分镜 1」。
+- **根因**：`web-native/card-pointer.ts` 的 `shotNumberOf` 只取 shotId 的**末尾数字**。而故事板镜 id 是 `S{场次}-Sh{场内镜序}`（`storyboard-seed` 铸号规则），`S2-Sh1` 的尾数字是"场内第 1 镜"、不是全局镜号 3 ⇒ `S1-Sh1/S1-Sh2` 恰好蒙对，第二场之后全被当成第 1/2 镜。两套坐标（分支镜 id vs 镜卡全局号）此前只有数字这一条换算通道。
+- **修复**：
+  - `shotNumberOf` 对 `^S\d+-Sh\d+$` 形态**直接返回 undefined**（不猜）；新增 `shotIdOfSbRef`（`04:S2/shots/S2-Sh1` → `S2-Sh1`）。
+  - `judgeShotCardPointer` 改两级对位：先按 `sbRef` 末段 == shotId、其次标题里的镜 id 段 == shotId；镜号只在 shotId 自带全局号（`shot-03` / `3`）时兜底。两条都不成立 ⇒ 拒绑并给可操作文案。
+  - `host-tools-web-native` 的四类产物（成片 / 封面 / 抽帧评审 / 评审大图）绑托盘一律传**分镜卡 id**，不再把镜号回传 `attach_canvas_asset` 做二次换算；回执按卡标题镜号（无镜号时按卡 id）输出。
+  - 同源缺陷一并修：`web-preview-store` 的按镜重开预览此前同样按尾数字对位（分镜 3/5 的卡会打开第 1 镜的网页或按钮消失）⇒ 新 `findForNode`：有 `sbRef` 按镜 id，无 `sbRef` 才退镜号；`CanvasSurface` 传入 `actionBarNode.sbRef`。
+- **落点（同批真机取证）**：① `attach_canvas_asset` 落点恒传空来源 ⇒ 成员被全局网格撒开、素材组框按包围盒被拉到 10804×17268；改为把解析出的 `shotCardIds` 当血缘锚点（卡右缘 + 60、顶对齐）。② `character_sheet` / `music_generation` / `tts_voiceover` 三处落卡写死 `x:0, y:0`（真机上 5 条配音 + BGM 压在原点上，只有用户手点"整理布局"才归位）⇒ 统一补 `deriveNodePlacement`（与 `cut_audio` 同口径）。
+- **未做（登记待办）**：存量画布的数据迁移（旧项目里错绑的 `sourceIds` / 素材组仍在分镜 1/2）；`canvas-view` 的 `shotNumberOfTitle` 仍只认标题里的「分镜 N」（无该前缀的分镜卡会掉进"其他"兜底）；`attachCanvasAsset` 的落点快照仍在写队列外读（并发两次 attach 可能算到同一空格）；被取代的托盘成员不退出组框（框尺寸被历史版本撑住）。瀑布流分列阈值维持 `>5 两列 / >10 三列`（本轮曾改 `>3`，用户确认改回）。
+- **验证**：typecheck×2 + tsdown + tsc emit + verify:loader + 生成物一致性（three-iife / manifest-fields / spec-fields / card-catalog / card-usage / card-rules / spec-capability / spec-geometry）全绿；`test:smoke` **5124·5124 0 失败、基线名单外新增 0**。新增守卫：`web-native-card-pointer`（多场 5 镜各归其位、`shotNumberOf('S2-Sh1')===undefined`）、`web-preview-shot-mapping`（`S2-Sh1` 的预览不被 `S1-Sh1` 卡打开）、`attach-shot-binding` S3 ④（绑镜落点 = 卡右缘 + 60、顶对齐）、`canvas-placement`（generate.ts 不得再写死原点 + attach 必须传 shotCardIds）。
+- **待桌面验收**：新渲一镜后看托盘是否落在**自己那张卡**的「分镜 N · 素材」里、托盘框是否紧凑（不再跨屏）；重开预览按钮是否只打开本镜网页。

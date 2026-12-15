@@ -13,7 +13,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const LIB = resolve(HERE, '../lib/web-native')
 const { STORYBOARD_NODE_TOOL, SEED_SHOT_TOOL } = await import(resolve(HERE, '../lib/contracts/canvas.js'))
 const {
-  cardShotNumberOf, judgeShotCardPointer, shotNumberOf,
+  cardShotNumberOf, judgeShotCardPointer, shotIdOfSbRef, shotNumberOf,
 } = await import(join(LIB, 'card-pointer.js'))
 
 const card = (id, title, extra = {}) => ({ id, title, toolName: STORYBOARD_NODE_TOOL, ...extra })
@@ -27,6 +27,43 @@ test('T-22 shotId 镜号解析：只认尾部数字，取不到就明说', () =>
   assert.equal(cardShotNumberOf('分镜 3 · 开场'), 3)
   assert.equal(cardShotNumberOf('S3 开场'), 3)
   assert.equal(cardShotNumberOf('随便的标题'), undefined)
+})
+
+test('T-22 场次内镜 id（`S2-Sh1`）的尾数字不是全局镜号 —— 不许猜', () => {
+  // 回归：2026-12-15 冰块气泡会话，故事板镜 id 是 S1-Sh1/S2-Sh1/S3-Sh1 …
+  // 旧实现取尾数字 ⇒ 三张卡都被当成「第 1 镜」，5 镜只建出 2 个托盘。
+  assert.equal(shotNumberOf('S2-Sh1'), undefined)
+  assert.equal(shotNumberOf('S3-Sh1'), undefined)
+  assert.equal(shotNumberOf('S1-Sh2'), undefined)
+  assert.equal(shotIdOfSbRef('04:S2/shots/S2-Sh1'), 'S2-Sh1')
+  assert.equal(shotIdOfSbRef(''), undefined)
+})
+
+test('T-22 多场镜 id 按 sbRef 结构对卡：5 镜各归其位（不串到第一场）', () => {
+  const nodes = [
+    card('c1', '分镜 1 · S1-Sh1 · 固定（缓慢推进）', { sbRef: '04:S1/shots/S1-Sh1', segmentRef: 'spec:s1' }),
+    card('c2', '分镜 2 · S1-Sh2 · 固定（缓慢推进）', { sbRef: '04:S1/shots/S1-Sh2', segmentRef: 'spec:s2' }),
+    card('c3', '分镜 3 · S2-Sh1 · 固定（缓慢推进）', { sbRef: '04:S2/shots/S2-Sh1', segmentRef: 'spec:s3' }),
+    card('c4', '分镜 4 · S2-Sh2 · 固定（缓慢推进）', { sbRef: '04:S2/shots/S2-Sh2', segmentRef: 'spec:s4' }),
+    card('c5', '分镜 5 · S3-Sh1 · 固定（缓慢推进）', { sbRef: '04:S3/shots/S3-Sh1', segmentRef: 'spec:s5' }),
+  ]
+  const got = ['S1-Sh1', 'S1-Sh2', 'S2-Sh1', 'S2-Sh2', 'S3-Sh1'].map((shotId) => {
+    const verdict = judgeShotCardPointer(nodes, shotId)
+    assert.equal(verdict.ok, true, `${shotId}: ${verdict.issues.join('；')}`)
+    return [verdict.cardId, verdict.shotNo]
+  })
+  assert.deepEqual(got, [['c1', 1], ['c2', 2], ['c3', 3], ['c4', 4], ['c5', 5]])
+})
+
+test('T-22 卡上没有 sbRef 时退回标题镜 id 段；都没有才拒', () => {
+  const nodes = [
+    card('c3', '分镜 3 · S2-Sh1 · 固定', {}),
+  ]
+  const verdict = judgeShotCardPointer(nodes, 'S2-Sh1', { requireSegmentRef: false })
+  assert.equal(verdict.cardId, 'c3')
+  assert.equal(verdict.shotNo, 3)
+  // 纯场次镜 id 又对不上任何卡 ⇒ 拒，绝不用尾数字随便绑一张
+  assert.equal(judgeShotCardPointer(nodes, 'S3-Sh1', { requireSegmentRef: false }).ok, false)
 })
 
 test('T-22 指针齐全 ⇒ 可绑（返回卡 id 与镜号）', () => {

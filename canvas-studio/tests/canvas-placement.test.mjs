@@ -44,6 +44,7 @@ const STORE_CODE = codeOnly(readSource('../src/client/project-store.ts'))
 const FRAME_CODE = codeOnly(readSource('../src/client/StudioFrame.tsx'))
 const SURFACE_CODE = codeOnly(readSource('../src/client/canvas/CanvasSurface.tsx'))
 const PLACEMENT_CODE = codeOnly(readSource('../src/canvas-placement.ts'))
+const ATTACH_CODE = codeOnly(readSource('../src/canvas-asset-attach.ts'))
 
 /** 最小节点壳：落点只读 id / x / y / width / height / sourceIds。 */
 const at = (id, x, y, width, height, sourceIds = []) => ({
@@ -71,6 +72,16 @@ test('CV-184 唯一实现：落点只准在 canvas-placement.ts 里算（四处�
     assert.match(src, /from '(\.\.\/|\.\/)canvas-placement\.js'/,
       `${name} 必须 import 共享落点模块`)
   }
+})
+
+test('2026-12-15 落点回归：新增节点不得写死 (0,0)，绑镜产物必须锚在自己那张卡右侧', () => {
+  // 真机：`tts_voiceover` / `music_generation` / `character_sheet` 三处 append 前直接写
+  // `x: 0, y: 0` ⇒ 一批配音 / BGM / 定妆照全叠在画布原点，只有用户手点「整理布局」才归位。
+  assert.doesNotMatch(GENERATE_CODE, /\bx: 0,\s*\n\s*y: 0,/u,
+    'generate.ts 不得再有写死原点的落卡（要算 deriveNodePlacement）')
+  // attach_canvas_asset 此前恒传空来源 ⇒ 成员被全局网格撒开、素材组框被拉成跨屏大框。
+  assert.match(ATTACH_CODE, /deriveNodePlacement\(existing\.nodes, shotCardIds/u,
+    'attach 必须把解析出的分镜卡当血缘锚点（空来源 = 托盘框爆炸）')
 })
 
 test('CV-184 无血缘落位要避开已有节点（改造前 index 与「格子被占」毫无关系）', () => {

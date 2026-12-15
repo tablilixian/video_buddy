@@ -1493,8 +1493,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
    * 工具条上「网页预览」按钮指向哪一次预览（B3-2）。
    *
    * 三级判据，顺序不能换：
-   * ① 选中节点的标题里有镜号（`分镜 3` / `S3 开场`）、且台账里**这一镜**有记录
-   *    ⇒ 按镜重开（第 3 镜的卡绝不会打开第 1 镜的网页）；
+   * ① 选中节点的 `sbRef` 镜 id（`S2-Sh1`）或标题镜号（`分镜 3` / `S3 开场`）在台账里
+   *    **这一镜**有记录 ⇒ 按镜重开（第 3 镜的卡绝不会打开第 1 镜的网页）；
    * ② 标题里有镜号但这一镜没有记录 ⇒ 不显示 —— 摆一个点了没反应的按钮比没有更糟；
    * ③ 标题里没有镜号（角色图 / 场景图这类非分镜卡）⇒ 回退「重开最近一次」，
    *    与 B3-2 之前的行为一致，否则这些卡会平白丢掉唯一入口。
@@ -1506,7 +1506,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     if (actionBarNode === null) return null
     const title = actionBarNode.title
     const shotNo = webPreviewShotNoOfTitle(title)
-    if (shotNo !== undefined) return hasWebPreviewForNodeTitle(title) ? { shotNo } : null
+    if (shotNo !== undefined) return hasWebPreviewForNodeTitle(title, actionBarNode.sbRef) ? { shotNo } : null
     return hasAnyWebPreview() ? 'last' : null
     // webPreviewVersion 是台账变化的唯一信号，显式进依赖。
   }, [actionBarNode, webPreviewVersion])
@@ -2053,7 +2053,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
             : actionBarWebPreview !== null
               ? {
                   webPreviewShotNo: actionBarWebPreview.shotNo,
-                  onOpenWebPreview: () => { void reopenWebPreviewForNodeTitle(actionBarNode.title) },
+                  onOpenWebPreview: () => { void reopenWebPreviewForNodeTitle(actionBarNode.title, actionBarNode.sbRef) },
                 }
               : {})}
         />

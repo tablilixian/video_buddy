@@ -449,16 +449,23 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           if (!pointer.ok) {
             lines.push(`⚠ 未绑分镜托盘：${pointer.issues.join('；')}`, `修法：${pointer.fixHint ?? ''}`)
           } else {
+            // 绑托盘一律用**分镜卡 id**，不再把镜号回传给 `attach_canvas_asset`：故事板镜 id 是
+            // `S{场次}-Sh{场内镜序}`，镜号与它是两套坐标，来回换算就是「绑错托盘」的温床
+            // （2026-12-15 冰块气泡会话：S2-Sh1/S3-Sh1 的尾数字都是 1 ⇒ 全绑到分镜 1）。
+            const trayRef = pointer.cardId ?? ''
+            const trayLabel = pointer.shotNo === undefined
+              ? `分镜卡 \`${String(pointer.cardId)}\``
+              : `分镜 ${String(pointer.shotNo)}`
             if (pointer.issues.length > 0) {
               // sbRef 缺失这类「提示级」问题照旧说出来，但不能挡住绑卡。
-              lines.push(`· 分镜卡已对位（\`${String(pointer.cardId)}\` → 分镜 ${String(pointer.shotNo)}）：${pointer.issues.join('；')}`)
+              lines.push(`· 分镜卡已对位（\`${String(pointer.cardId)}\` → ${trayLabel}）：${pointer.issues.join('；')}`)
             }
             try {
               const bound = await attachCanvasAsset(deps.registry, projectId, {
                 path: outputPath,
                 kind: 'video',
                 title: `${shotId} 成片`,
-                shotRefs: [pointer.shotNo],
+                shotRefs: [trayRef],
               }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
               // CV-502 · T1：新成片落卡后补版本链（旧成片 + 伴随图一起取代）。
               // 只在这条「按分镜渲染」的路径上做；手工 attach_canvas_asset 不自动取代。
@@ -475,13 +482,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                   versionNote = `版本链写入失败（不影响产物）：${cause instanceof Error ? cause.message : String(cause)}`
                 }
               }
-              lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → 分镜 ${String(bound.shotNo ?? pointer.shotNo)}（${versionNote}）`)
+              lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → ${trayLabel}（${versionNote}）`)
               if (withCover && existsSync(coverPath)) {
                 const cover = await attachCanvasAsset(deps.registry, projectId, {
                   path: coverPath,
                   kind: 'image',
                   title: `${shotId} 封面`,
-                  shotRefs: [pointer.shotNo],
+                  shotRefs: [trayRef],
                 }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
                 lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
               }
@@ -490,7 +497,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                   path: snapshotPath,
                   kind: 'image',
                   title: `${shotId} 抽帧评审（${String(snapshotNote.extracted)} 格）`,
-                  shotRefs: [pointer.shotNo],
+                  shotRefs: [trayRef],
                 }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
                 lines.push(`抽帧拼版图已落卡：\`${grid.nodeId}\`（人眼判接缝与残影，机器不判质量）`)
                 // CV-502 · Q3：大格图看「要素是否可见 / 几何是否成立」，缩略图看不清不等于没问题。
@@ -499,7 +506,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                     path: largeSnapshotPath,
                     kind: 'image',
                     title: `${shotId} 评审大图（2×2）`,
-                    shotRefs: [pointer.shotNo],
+                    shotRefs: [trayRef],
                   }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
                   lines.push(`评审大图已落卡：\`${large.nodeId}\`（单格 960px，看原分辨率关键区）`)
                 }

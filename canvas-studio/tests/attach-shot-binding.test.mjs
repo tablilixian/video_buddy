@@ -97,6 +97,27 @@ test('S3 ①：传 shotRefs ⇒ sourceIds 绑分镜卡 + 素材组出现 + 回�
   }
 })
 
+test('S3 ④：绑镜产物落在**自己那张卡**右侧，不再被全局网格撒开（托盘框才不会跨屏）', async () => {
+  const fixture = await makeFixture()
+  try {
+    await seedCard(fixture) // 卡在 (100,100) 260×120
+    const mp4 = join(fixture.project.dir, 'seg-s1.mp4')
+    await writeFile(mp4, fakeMp4Bytes())
+    await fixture.attach.execute(
+      { path: mp4, title: 'S1 · 电视播报', shotRefs: ['分镜 1'], duration: 3, width: 640, height: 360 },
+      EXEC(fixture.cwd),
+    )
+    const doc = JSON.parse(await readFile(join(fixture.project.dir, 'canvas.json'), 'utf8'))
+    const video = doc.nodes.find((n) => n.title === 'S1 · 电视播报')
+    // 2026-12-15 真机：此前落点恒传空来源 ⇒ 成员按全局网格撒到画布各处，而素材组
+    // 按成员包围盒建框 ⇒ 托盘被拉到 10804×17268。锚定分镜卡后：右缘 + PLACEMENT_GAP、顶对齐。
+    assert.equal(video.x, 100 + 260 + 60, '必须锚在分镜卡右缘 + 间隙（血缘落位）')
+    assert.equal(video.y, 100, '与分镜卡顶对齐')
+  } finally {
+    await cleanup(fixture)
+  }
+})
+
 test('S3 ②：不传 shotRefs ⇒ sourceIds 保持 [] + 回执明说「未绑分镜」（删绑定行此用例红）', async () => {
   const fixture = await makeFixture()
   try {

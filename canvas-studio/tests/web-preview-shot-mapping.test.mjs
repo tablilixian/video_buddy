@@ -77,6 +77,21 @@ test('B3-2 · 多镜共存：每镜各自对位，第 3 镜的卡不会打开第
   assert.equal(hasWebPreviewForNodeTitle('分镜 2'), false)
 })
 
+test('B3-2 · 场次内镜 id：带 sbRef 的卡按镜 id 对位，不会跨场串到第 1 镜', () => {
+  resetWebPreviewForTests()
+  // 回归：2026-12-15 冰块气泡会话。镜 id 是 S1-Sh1/S2-Sh1/S3-Sh1，尾数字全是 1，
+  // 旧实现按尾数字对位 ⇒ 分镜 3/5 的卡会打开第 1 镜的网页（或按钮直接消失）。
+  openWebPreview(request('S2-Sh1', 12))
+  assert.equal(hasWebPreviewForNodeTitle('分镜 3 · S2-Sh1 · 固定（缓慢推进）', '04:S2/shots/S2-Sh1'), true)
+  assert.equal(hasWebPreviewForNodeTitle('分镜 1 · S1-Sh1 · 固定（缓慢推进）', '04:S1/shots/S1-Sh1'), false)
+  // 没有 sbRef 的老项目退回镜号：第 1 镜没有记录 ⇒ 仍然 false（不误开 S2-Sh1 那条）
+  assert.equal(hasWebPreviewForNodeTitle('分镜 1 · 开场'), false)
+
+  assert.equal(reopenWebPreviewForNodeTitle('分镜 3 · S2-Sh1 · 固定（缓慢推进）', '04:S2/shots/S2-Sh1'), true)
+  assert.equal(getWebPreviewSnapshot()?.shotId, 'S2-Sh1')
+  assert.equal(getWebPreviewSnapshot()?.frame, 12)
+})
+
 test('B3-2 · 无记录不伪造入口：没开过预览的镜返回 false', () => {
   resetWebPreviewForTests()
   assert.equal(reopenWebPreviewForNodeTitle('分镜 5'), false)

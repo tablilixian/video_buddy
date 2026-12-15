@@ -19,7 +19,7 @@
  * 永远不再弹；模型真的又调了一次 `web_preview_open`（新 callId）照常弹。
  */
 import type { WebPreviewRequest } from './web-preview-capture.js'
-import { cardShotNumberOf, shotNumberOf } from './web-native/card-pointer.js'
+import { cardShotNumberOf, shotIdOfSbRef, shotNumberOf } from './web-native/card-pointer.js'
 
 type Listener = () => void
 
@@ -200,21 +200,32 @@ export function webPreviewShotNoOfTitle(title: string | undefined): number | und
 }
 
 /**
- * B3-2：这个节点有没有可按镜重开的预览（按钮要不要出现）。
+ * 这张卡在台账里对应的那条预览记录：**镜 id 优先（`sbRef` 末段），镜号兜底**。
  *
- * 判据是「标题镜号 → 台账里同号的记录」，而不是「本次会话开过任意预览」——
- * 后者会让第 3 镜的卡点开第 1 镜的网页，比没有入口更糟。
+ * 故事板镜 id 是 `S{场次}-Sh{场内镜序}`，与镜号是两套坐标：`S2-Sh1` 的尾数字是 1，
+ * 按镜号对位会打开第 1 镜的网页（2026-12-15 冰块气泡会话实测）。所以有 `sbRef` 就按
+ * 镜 id 精确对位，只有老项目（卡上没有 `sbRef`）才退回镜号。
  */
-export function hasWebPreviewForNodeTitle(title: string | undefined): boolean {
+function findForNode(title: string | undefined, sbRef?: string): WebPreviewRequest | undefined {
+  const shotId = shotIdOfSbRef(sbRef)
+  if (shotId !== undefined) return lastByShot.get(shotId)
   const shotNo = cardShotNumberOf(title)
-  return shotNo === undefined ? false : findByShotNo(shotNo) !== undefined
+  return shotNo === undefined ? undefined : findByShotNo(shotNo)
 }
 
-/** B3-2：按节点标题里的镜号重开该镜最近一次的预览。返回 `false` = 该镜没有记录。 */
-export function reopenWebPreviewForNodeTitle(title: string | undefined): boolean {
-  const shotNo = cardShotNumberOf(title)
-  if (shotNo === undefined) return false
-  const request = findByShotNo(shotNo)
+/**
+ * B3-2：这个节点有没有可按镜重开的预览（按钮要不要出现）。
+ *
+ * 判据是「这张卡的镜 id / 镜号 → 台账里同一镜的记录」，而不是「本次会话开过任意预览」
+ * —— 后者会让第 3 镜的卡点开第 1 镜的网页，比没有入口更糟。
+ */
+export function hasWebPreviewForNodeTitle(title: string | undefined, sbRef?: string): boolean {
+  return findForNode(title, sbRef) !== undefined
+}
+
+/** B3-2：按节点对位到的镜重开该镜最近一次的预览。返回 `false` = 该镜没有记录。 */
+export function reopenWebPreviewForNodeTitle(title: string | undefined, sbRef?: string): boolean {
+  const request = findForNode(title, sbRef)
   if (request === undefined) return false
   current = { ...request }
   emit()

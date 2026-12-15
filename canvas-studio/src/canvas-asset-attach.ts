@@ -300,7 +300,11 @@ export async function attachCanvasAsset(
     : []
 
   const existing = await registry.readCanvas(projectId)
-  const placement = deriveNodePlacement(existing.nodes, [], box.width, box.height)
+  // 落点：**绑了分镜卡就锚在卡右侧**（与生成工具同一条 `deriveNodePlacement` 口径）。
+  // 2026-12-15 真机：此前恒传空来源 ⇒ 每个成员按全局网格撒到画布各处，而
+  // `attachShotGroup` 按成员包围盒建组 ⇒ 托盘框被拉到 10804×17268（跨屏大框、
+  // 内容却只有几格）。传 shotCardIds 后，产物永远贴着自己那张卡排开。
+  const placement = deriveNodePlacement(existing.nodes, shotCardIds, box.width, box.height)
   const node: StudioCanvasNode = {
     id: newAssetId(),
     kind,

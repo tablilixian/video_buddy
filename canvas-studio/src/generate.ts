@@ -3699,6 +3699,10 @@ export async function generateCharacterSheet(
   // 非 PNG 解析失败时回退占位尺寸。
   const sheetSize = pngSizeOf(sheetBytes)
   const sheetBox = sheetSize !== null ? frameSizeOf(sheetSize) : { ...DEFAULT_NODE_SIZE }
+  // 落点：血缘来源右侧（与普通媒体卡同一条 `deriveNodePlacement` 口径）。
+  // 2026-12-15 真机：此前写死 `(0,0)`，新出的定妆照直接叠在画布原点，只有用户手点
+  // 「整理布局」才会归位（那次画布上 6 个节点压在原点）。
+  const sheetPlacement = deriveNodePlacement(canvas.nodes, sourceIds, sheetBox.width, sheetBox.height)
   // D-3（2026-10-03）：给新拼图换 Drama 句柄并写回节点——下游改写需要「可用的
   // 新句柄」，否则 filenames 里只能继续留旧句柄（= 旧形象仍在被引用）。与
   // 「节点 filename 恒为后端当前可用名」的不变式一致；manifest 记账由
@@ -3711,8 +3715,8 @@ export async function generateCharacterSheet(
     ...(sheetHandle !== undefined ? { filename: sheetHandle } : {}),
     isReference: true,
     referenceRole: 'character',
-    x: 0,
-    y: 0,
+    x: sheetPlacement.x,
+    y: sheetPlacement.y,
     // C10：用统一出口（画面 + 镜头条 chrome），不写 260×180 —— 那是画面尺寸。
     // CV-229：尺寸优先取**实测**（拼图 IHDR），解析不出才回退占位。
     width: sheetBox.width,
@@ -4083,13 +4087,16 @@ export async function generateMusic(
   // 差正是「BGM 比成片短」这类报错能不能触发的分野）。探测失败仍回退请求值。
   const probedDuration = await probeMediaDuration(join(directory, file), undefined, signal)
   const realDuration = probedDuration > 0 ? probedDuration : duration
+  // 落点：血缘来源右侧。2026-12-15 真机：此前写死 `(0,0)`，新出的 BGM 叠在画布原点，
+  // 只有用户手点「整理布局」才归位（同批 5 条配音也压在原点）。
+  const placement = deriveNodePlacement(canvas.nodes, sourceIds, AUDIO_NODE_WIDTH, AUDIO_NODE_HEIGHT)
   // CV-128：独立 kind='audio'（此前复用 kind='video'，会被取镜逻辑当成一镜）。
   const node: StudioCanvasNode = {
     id: nodeId,
     kind: 'audio',
     url,
-    x: 0,
-    y: 0,
+    x: placement.x,
+    y: placement.y,
     // CV-130：尺寸取契约常量（与 client NODE_SIZE.audio / 占位节点同源），
     // 卡片四行 = 标题 + 波形 + 播放条 + 歌词摘要。
     width: AUDIO_NODE_WIDTH,
@@ -4308,12 +4315,15 @@ export async function generateSpeech(
   // 真实时长以 ffprobe 实测为准（响应 duration 是生成耗时，探针实测差 2.8 倍）；
   // 探测失败不伪造时长 —— 节点省略 duration 字段（角标不显示，好过显示错值）。
   const probedDuration = await probeMediaDuration(join(directory, file), undefined, signal)
+  // 落点：血缘来源右侧（绑了分镜卡就贴着自己那张卡）。2026-12-15 真机：此前写死
+  // `(0,0)`，一批配音生成完全叠在画布原点，只有用户手点「整理布局」才归位。
+  const placement = deriveNodePlacement(canvas.nodes, sourceIds, AUDIO_NODE_WIDTH, AUDIO_NODE_HEIGHT)
   const node: StudioCanvasNode = {
     id: nodeId,
     kind: 'audio',
     url,
-    x: 0,
-    y: 0,
+    x: placement.x,
+    y: placement.y,
     width: AUDIO_NODE_WIDTH,
     height: AUDIO_NODE_HEIGHT,
     createdAt: Date.now(),

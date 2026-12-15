@@ -8,17 +8,20 @@
  * 而每一镜的版本关系（replaces）彻底失效。
  *
  * web-native 镜同样是「一镜一产物」，同样要进分镜托盘。所以绑卡之前先问三个问题：
- * ① 这个 shotId 能不能对位到某一镜（`shot-03` → 第 3 镜）；
+ * ① 这个 shotId 能不能对位到某一镜（`S2-Sh1` → sbRef 末段为 `S2-Sh1` 的卡；
+ *    `shot-03` → 第 3 镜）；
  * ② 画布上有没有这张分镜卡；
  * ③ 这张卡上有没有 `segmentRef`（指回 `spec.sections[]` 的那根指针）。
  *
  * 三条任一不成立 ⇒ **不绑**并说清怎么修，绝不用「先挂上去再说」蒙混过去 —— 挂错托盘的
  * 产物比没挂更难收拾（版本链从此有两条）。
  *
- * ## 为什么用标题里的「分镜 N」而不用节点 id
+ * ## 为什么对位要先看 `sbRef` / 标题里的镜 id，而不是镜号
  *
- * 节点 id 是 append 时现铸的（重试会换一批），标题里的镜号才是用户与故事板共用的稳定坐标；
- * `resolveShotRefs` 走的也是这条路。本模块只做**只读判定**，不写画布（写口唯一）。
+ * 节点 id 是 append 时现铸的（重试会换一批），`sbRef` 末段与标题里的镜 id 段才是用户与
+ * 故事板共用的稳定坐标（`resolveShotRefs` 走的也是这条路）。镜号只在 shotId 自带全局号
+ * （`shot-03`）时才作兜底 —— 故事板镜 id 是 `S{场次}-Sh{场内镜序}`，尾数字不是全局镜号，
+ * 见 `SCENE_SCOPED_SHOT_ID`。本模块只做**只读判定**，不写画布（写口唯一）。
  */
 
 import { isShotCard } from '../contracts/canvas.js'
@@ -34,12 +37,42 @@ export interface ShotCardNodeLike {
   readonly sbRef?: string | undefined
 }
 
-/** `shot-03` / `shot3` / `S03` → 3；取不到返回 undefined。 */
+/**
+ * 场次内镜 id 形态（`S2-Sh1` = 第 2 场第 1 镜）。
+ *
+ * 尾数字是「**场内**第几镜」，不是全局镜号 —— 拿它当镜号会把 `S2-Sh1` / `S3-Sh1`
+ * 全部对到「分镜 1」上。2026-12-15 真机（冰块气泡会话，故事板镜 id 正是
+ * `S1-Sh1`/`S2-Sh1`/…）：5 镜只建出 2 个托盘，S2/S3 的成片与封面全挤进分镜 1/2。
+ * 这类 id 只允许按**结构**对卡（`sbRef` 末段 / 标题里的镜 id 段），不参与数字匹配。
+ */
+const SCENE_SCOPED_SHOT_ID = /^S\d+-Sh\d+$/iu
+
+/** `shot-03` / `shot3` / `S03` → 3；`S2-Sh1` 这类场次内镜 id 与取不到的都返回 undefined。 */
 export function shotNumberOf(shotId: string): number | undefined {
-  const match = /(\d+)\s*$/u.exec(shotId)
+  const trimmed = shotId.trim()
+  if (SCENE_SCOPED_SHOT_ID.test(trimmed)) return undefined
+  const match = /(\d+)\s*$/u.exec(trimmed)
   if (match === null) return undefined
   const value = Number(match[1])
   return Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+/**
+ * `sbRef` 末段 = 故事板镜 id（`04:S2/shots/S2-Sh1` → `S2-Sh1`）。
+ *
+ * 这是分镜卡能给出的**最权威**镜标识（`storyboard-seed` 落地时写在卡上，与
+ * `web_render_shot` 的 `shotId` 同源），对卡必须优先走它。
+ */
+export function shotIdOfSbRef(sbRef: string | undefined): string | undefined {
+  if (sbRef === undefined) return undefined
+  const tail = sbRef.split('/').filter((part) => part !== '').pop()
+  return tail === undefined || tail === '' ? undefined : tail
+}
+
+/** 标题里的镜 id 段（`分镜 3 · S2-Sh1 · 固定` → `S2-Sh1`）；运镜名不算。 */
+function titleShotIdOf(title: string | undefined): string | undefined {
+  if (title === undefined) return undefined
+  return title.split('·').map((part) => part.trim()).find((part) => SCENE_SCOPED_SHOT_ID.test(part))
 }
 
 /** 从分镜卡标题里读镜号（`分镜 3 · 开场` / `S3 开场`）。 */
@@ -65,6 +98,13 @@ export interface PointerVerdict {
 /**
  * 判这张分镜卡能不能承接 web-native 产物。
  *
+ * 对位分两级，**顺序不能换**：
+ * 1. **结构对位**（`sbRef` 末段 == shotId，其次标题里的镜 id 段 == shotId）——
+ *    `S2-Sh1` 这类场次内镜 id 的唯一正确路线，与 `resolveShotRefs` 的 tier 3/4 同源；
+ * 2. 退回镜号：只有 shotId 自己带全局镜号（`shot-03` / `3`）时成立；`Sx-Shy` 由
+ *    `shotNumberOf` 直接返回 undefined，绝不按尾数字猜（猜错 = 绑错托盘，见
+ *    `SCENE_SCOPED_SHOT_ID` 的注释）。
+ *
  * `requireSegmentRef` 默认 true：spec 指针是「对着这张卡说话」能唯一落段的前提；
  * 只有调用方明确只做视觉落卡（不参与 spec 编辑）时才允许放宽。
  */
@@ -74,17 +114,23 @@ export function judgeShotCardPointer(
   options: { readonly requireSegmentRef?: boolean } = {},
 ): PointerVerdict {
   const requireSegmentRef = options.requireSegmentRef !== false
-  const shotNo = shotNumberOf(shotId)
-  if (shotNo === undefined) {
+  const wanted = shotId.trim()
+  const cards = nodes.filter((node) => isShotCard(node))
+  const exact = cards.find((node) => shotIdOfSbRef(node.sbRef) === wanted)
+    ?? cards.find((node) => titleShotIdOf(node.title) === wanted)
+  const shotNo = exact !== undefined
+    ? cardShotNumberOf(exact.title) ?? shotNumberOf(shotId)
+    : shotNumberOf(shotId)
+  if (exact === undefined && shotNo === undefined) {
     return {
       ok: false,
       shotNo: undefined,
       cardId: undefined,
-      issues: [`shotId \`${shotId}\` 里没有镜号（形如 shot-03），无法对位画布上的分镜卡`],
-      fixHint: '把镜 id 改成带序号的形式（如 `shot-03`），或先用 `list_shots` 看画布上分镜卡的编号',
+      issues: [`shotId \`${shotId}\` 里没有镜号（形如 shot-03），也不是画布上任何分镜卡的 sbRef 镜 id，无法对位`],
+      fixHint: '用故事板里的镜 id（`list_shots` 可见，如 `S2-Sh1`）或形如 `shot-03` 的镜号；不要猜',
     }
   }
-  const card = nodes.find((node) => isShotCard(node) && cardShotNumberOf(node.title) === shotNo)
+  const card = exact ?? cards.find((node) => cardShotNumberOf(node.title) === shotNo)
   if (card === undefined) {
     return {
       ok: false,
@@ -106,7 +152,8 @@ export function judgeShotCardPointer(
   }
   return {
     ok: !blocking,
-    shotNo,
+    // 结构命中的卡可能没有「分镜 N」标题（老项目），此时镜号缺失但不影响绑卡。
+    shotNo: shotNo ?? cardShotNumberOf(card.title),
     cardId: card.id,
     issues,
     // CV-500 P1-1：这里必须只写**真实存在的工具名**。旧文案指向 `scaffold_from_spec` /
@@ -114,7 +161,7 @@ export function judgeShotCardPointer(
     // 而立刻能解决的动作（attach_canvas_asset 手动登记）从没出现在回执里。
     fixHint: !blocking
       ? undefined
-      : '立刻可用的修法：`attach_canvas_asset({ path: \'<镜 mp4 路径>\', shotRefs: [' + String(shotNo) + '] })` 手动登记这一镜（不依赖段指针）；'
+      : '立刻可用的修法：`attach_canvas_asset({ path: \'<镜 mp4 路径>\', shotRefs: [\'' + card.id + '\'] })` 手动登记这一镜（不依赖段指针）；'
         + '或补段指针后再绑托盘：`scaffold_manifest` 建 spec（每镜一段）后用 `patch_spec_section` 对齐。不要猜一个段',
   }
 }

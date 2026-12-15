@@ -112,6 +112,7 @@ const TOOL_PARAMS = {
   tts_narration: ['lines', 'fps', 'voice', 'startFrame', 'gapSeconds', 'speed', 'pitchSemitones', 'maxSeconds'],
   music_generation: ['prompt', 'lyrics', 'duration', 'filmDuration', 'durationMargin'],
   web_render_timeline: ['shotIds', 'quality', 'fps', 'narrations', 'narrationPath', 'bgmPath', 'bgmVolume', 'outputName'],
+  cut_audio: ['audio', 'start', 'end'],
 }
 
 for (const [tool, params] of Object.entries(TOOL_PARAMS)) {

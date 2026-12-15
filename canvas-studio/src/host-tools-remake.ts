@@ -51,6 +51,7 @@ export function defineRemakeTools(deps: RemakeToolsDeps): ReturnType<typeof defi
         '媒体探针：一条命令摸清本地媒体文件的真实参数 —— 时长（秒）/ 分辨率 / fps / 音轨数 / 容器 / **综合响度（LUFS）**。'
         + '\n\n**什么时候用**：① 拆解表头部（时长/fps/音轨）—— 拆解与映射前先探，别拿声明值当真值（H3 实测请求 5s 出 5.167s，帧级对齐全偏）；'
         + '② **响度对齐**——复刻观感对齐的硬数据（甜品复刻实测：成片 -15.3 LUFS vs 原片 -11.4，无人发现）：先探参考片 LUFS，成片渲完再探一次，差值 >2 LUFS 就调 BGM/旁白音量重渲。'
+        + '**成片只探一次**：只对交付成片 `deliver/final.mp4` 探一次；不要逐个探中间 mp3 / 未混音 timeline / 旧版本混音件（真机 session-3db418cc 探了 5 次）。中间音源仅在要定 `bgmVolume` 比例时各探一次即可。'
         + '\n\n**不再临场拼 ffmpeg 命令**——本工具是唯一入口，内部用 ffmpeg -i + ebur128，不需要你写 argv。'
         + '响度只在有音轨时测量；无声 / 测量失败不阻塞探针（如实标注原因）。绝不抛错到「探不出来」之外——文件不存在会明确报错。',
       parameters: {
@@ -84,7 +85,7 @@ export function defineRemakeTools(deps: RemakeToolsDeps): ReturnType<typeof defi
           `综合响度：${loudness}`,
         ]
         if (result.hasAudio) {
-          lines.push('响度用法：把参考片 LUFS 记进拆解便签；成片渲完 media_probe 一次，差值 >2 LUFS 调音量重渲（SKILL §4 口径）。')
+          lines.push('响度用法：把参考片 LUFS 记进拆解便签；成片交付后只对 `deliver/final.mp4` 探一次（不要逐个探中间 mp3 / 混音中间件），差值 >2 LUFS 再调音量重渲（SKILL §4 口径）。')
         } else {
           lines.push('本片无音轨 —— 拆解只看画面节奏，不需要响度对齐。')
         }

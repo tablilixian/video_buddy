@@ -34,6 +34,7 @@ import { prepareRenderManifest } from './prepare-render-manifest.js'
 // 核心逻辑在 render-anchor.ts —— 这里只是接线，省掉本文件的行数棘轮压力。
 import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
 import { resolveAssetPathIn } from './asset-path.js'
+import { classifyFile } from './media-extension.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
 // CV-500 批 C2：拼装成片的交付面（写卡 + 响度闸；实现外置，避免 host-tools 体积棘轮）。
 import { deliverComposedVideo } from './compose-delivery.js'
@@ -1032,19 +1033,23 @@ async function resolveCutAudioSource(
     const { file } = await materializeLibraryMedia(library, registry, projectId, asset.id, media)
     return { file, source: undefined }
   }
-  // CV-376：**裸文件名优先当文件**。`findNodeByRef` 现在也认资产文件名（模型常把工具返回
-  // 的 URL 末段当句柄），不先拦就会把 `song.mp3` 解析成那个节点 —— 本链的分工是
-  // 「`@ref[...]` 才是引用节点，裸文件名就是 assets/ 下的文件」，且裸名不该产生血缘。
-  if (refTokens.length === 0 && isAssetFileName(token)) return { file: token, source: undefined }
+  // CV-376：**带媒体扩展名的裸文件名优先当文件**。`findNodeByRef` 现在也认资产文件名
+  // （模型常把工具返回的 URL 末段当句柄），不先拦就会把 `song.mp3` 解析成那个节点 ——
+  // 本链的分工是「`@ref[...]` 才是引用节点，裸文件名就是 assets/ 下的文件」，且裸名不该
+  // 产生血缘。但必须带媒体扩展名：裸节点 id（`2b97416c-…`）形状也过 `isAssetFileName`，
+  // 若走这条分支会被 `classifyFile` 判「未知类型」永远裁不了（2026-12-15 真机 session-3db418cc
+  // 连试 3 次 id / local: / assets/ 前缀，第 4 次加 `.mp3` 才成功）。
+  const bareFileName = refTokens.length === 0 && isAssetFileName(token) && classifyFile(token) !== null
+  if (bareFileName) return { file: token, source: undefined }
   const node = findNodeByRef(nodes, token)
   if (node === undefined) {
-    // 没命中节点时回落成「文件名」。但中文/带空格的串根本不可能是资产名 —— 硬走
-    // 下游会得到「音频文件名不合法」，把「你引用的东西不存在」说成文件名问题，
-    // 模型会照着去改文件名而不是去核对节点标题。这里先分诊。
-    if (!isAssetFileName(token)) {
+    // 没命中节点时回落成「文件名」。但中文/带空格/无扩展名的串不可能是可裁资产名 ——
+    // 硬走下游会把「你引用的东西不存在」说成文件名问题，模型会照着去改文件名而不是
+    // 去核对节点标题或直接传节点 id。这里先分诊。
+    if (!isAssetFileName(token) || classifyFile(token) === null) {
       throwError('CS-USER-ERR', {
-        message: `画布上没有可引用的节点「${token}」，它也不是项目资产文件名；请传节点 id、@ref[节点标题]，或 assets/ 下的纯文件名`,
-        detail: `no node for ref and not a plain asset name: ${token}`,
+        message: `画布上没有可引用的节点「${token}」，它也不是项目资产文件名；请传节点 id 本身（不要加 .mp3 / local: / assets/ 前缀）、@ref[节点标题]，或 assets/ 下的纯文件名（如 <nodeId>.mp3）`,
+        detail: `no node for ref and not a cuttable plain asset name: ${token}`,
       })
     }
     return { file: token, source: undefined }
@@ -3776,6 +3781,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
+        + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '**返回结构（契约，免查源码）**：`{ clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }], voiceOver: [{ src, startFrame }], totalFrames, anchorNodeId, warnings, … }` —— **没有 `path` 字段**。'
         + '每段音频的本地绝对路径 = `<项目目录>/assets/<clips[i].nodeId>.mp3`（`nodeId` 即回执表格「节点」列 = 画布音频节点 id）；'
@@ -4007,11 +4013,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         '裁切音频片段（**Host 侧本地 ffmpeg，不调后端、不占后端单任务、秒级完成**）。'
         + '把一段音频从 start 裁到 end，产物写成**新的音频节点**落到画布（血缘指向源节点），可直接作 compose_video 的 bgmNodeId 混音，或用 @ref[新节点标题] 作 video_generate / video_composite 的参考音频（audioRefs 合计 ≤15s —— 音乐超长时正是先用本工具裁短）。'
         + '⚠️ **用户说「把这首音乐裁一下 / 只要 12 到 20 秒 / 这段 BGM 太长了 / 只留副歌那 15 秒」时用本工具**，不要试图自己拼 ffmpeg 命令、也不要去找 ffmpeg 在哪 —— 路径与调用都封装在这里。'
-        + 'audio 传画布音频节点（或带音轨的视频节点）的 id、@ref[显示名]，或项目本地资产文件名；start/end 单位秒，区间左闭右开（0 ≤ start < end）。'
+        + 'audio 传画布音频节点（或带音轨的视频节点）的 **id 本身**（不要加 `.mp3` / `local:` / `assets/` 前缀）、@ref[显示名]，或项目本地资产文件名（如 `<nodeId>.mp3`）；start/end 单位秒，区间左闭右开（0 ≤ start < end）。'
         + '源文件总长可探测时：start 越界直接报错并给出可用区间；end 超长**自动截到末尾**并在 warnings 里说明（不打断调用）。'
         + '重复裁切互不影响：每次都落一张新卡，源节点保留。',
       parameters: {
-        audio: { type: 'string' as const, required: true, description: '要裁的素材：画布音频节点 id 或 @ref[显示名]（首选，含视频节点 = 抽它的音轨），或项目本地资产文件名' },
+        audio: { type: 'string' as const, required: true, description: '要裁的素材：画布音频节点 id 本身（首选；裸 id 直接传，不要加 .mp3 / local: / assets/ 前缀）、@ref[显示名]（含视频节点 = 抽它的音轨），或项目本地资产文件名（如 <nodeId>.mp3）' },
         start: { type: 'number' as const, required: true, description: '起点（秒，含）' },
         end: { type: 'number' as const, required: true, description: '终点（秒，不含）。超过源文件总长时自动截到末尾并给出 warnings' },
       },

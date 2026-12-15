@@ -58,6 +58,8 @@ import {
 } from './web-native/snapshot-review.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
+import { loadStoryboard } from './storyboard-store.js'
+import { judgeShotIdAgainstStoryboard } from './web-native/shot-id.js'
 import {
   clearRenderFingerprint, computeRenderFingerprint, judgeRenderReuse, readRenderFingerprint, writeRenderFingerprint,
 } from './web-native/source-fingerprint.js'
@@ -115,6 +117,32 @@ function baseUrlOf(port: number | (() => number | undefined)): string {
   return `http://127.0.0.1:${String(value)}`
 }
 
+/** 读已落地故事板的镜号表（没有 / 读不到 / registry 没这个方法 ⇒ 空数组 = 不在这一层校验）。 */
+async function storyboardShotIdsOf(deps: WebNativeToolDeps, projectId: string): Promise<string[]> {
+  try {
+    const registry = deps.registry as unknown as { storyboardFile?: unknown }
+    if (typeof registry.storyboardFile !== 'function') return []
+    const loaded = await loadStoryboard(deps.registry, projectId)
+    if (loaded.status !== 'ok') return []
+    const ids: string[] = []
+    for (const scene of loaded.document.sections['04_storyboard'].scenes) {
+      for (const shot of scene.shots) {
+        const id = typeof shot.id === 'string' ? shot.id.trim() : ''
+        if (id !== '' && !ids.includes(id)) ids.push(id)
+      }
+    }
+    return ids
+  } catch {
+    return []
+  }
+}
+
+/** 镜号必须与已落地故事板逐字一致（大小写不符直接拒收并给出正确镜号，避免先落错目录再改名）。 */
+async function assertShotIdInStoryboard(deps: WebNativeToolDeps, projectId: string, shotId: string): Promise<void> {
+  const verdict = judgeShotIdAgainstStoryboard(shotId, await storyboardShotIdsOf(deps, projectId))
+  if (!verdict.ok) throwError('CS-WEB-004', { detail: verdict.note })
+}
+
 export function defineWebNativeTools(deps: WebNativeToolDeps) {
   return [
     defineTool({
@@ -124,7 +152,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '（+ 可选 `data.json`），首次写入自动生成 `tokens.css` 与随包字体，写完立即跑 WN 预检并回执'
         + '（含 WN-11/12/13 三条质量 warning：SVG 属性里的 var()、svg 内游离 div、虚线周期与线长不符 —— 不挡渲染，但会让画面错）。'
         + '**预检不过也照样写入**（改稿是循环：写入 → 看报错 → 改 → 再写），但回执会说清哪几条没过、该镜不会被渲染。'
-        + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒。'
+        + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒；**镜号必须与已落地故事板 `04_storyboard.scenes[].shots[].id` 逐字一致**（大小写不符直接拒收并给出正确镜号）。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
         + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 非 3D 镜动画只走 CSS animation/keyframes。'
         + '**3D 镜（three.js）**：传可选 `script` 参数写纯 JS 场景代码（暴露 `window.__wn3d = { buildReady, renderAt(t) }`），'
@@ -135,7 +163,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '视觉风格类镜（渐变 / 光效 / 复杂排版 / 复刻网页 / 观感优先）不查模板、不改道。'
         + WEB_ROUTE_SUMMARY,
       parameters: {
-        shotId: { type: 'string' as const, description: '镜 id（只允许字母数字下划线连字符，1–64 字符）' },
+        shotId: { type: 'string' as const, description: '镜 id：与已落地故事板 shots[].id 逐字一致（如 S1-Sh1，大小写敏感）；只允许字母数字下划线连字符，1–64 字符' },
         html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）。非 3D 镜一个 <script> 都不要写' },
         script: {
           type: 'string' as const,
@@ -170,6 +198,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         // CV-500 P0-1：盘路径统一走 registry 解析的项目目录（标题 sanitize），不拿 projectId 拼。
         const projectDir = deps.registry.projectDir(projectId)
+        await assertShotIdInStoryboard(deps, projectId, shotId)
         const canvas = parseCanvas(a.width, a.height)
         // 首写 vs 改稿：一次通过率的分母只算首写（写十遍才过不等于十镜）。
         const firstWrite = !existsSync(join(shotPaths(projectDir, projectId, shotId).dir, 'index.html'))
@@ -213,8 +242,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         )
         lines.push(...(result.ok
           ? [script === undefined
-            ? '下一步：`web_render_shot({ shotId })` 出片（预检已过，会真渲）。'
-            : '下一步：`web_render_shot({ shotId })` 出片（3D 脚本预检已过）。脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可。']
+            ? '下一步：先 `web_preview_open({ shotId })` 核对构图；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+            : '下一步：先 `web_preview_open({ shotId })` 核对；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
           : [
             '**该镜当前不会被渲染**（预检有 error）。逐条改完再写一次即可 —— 不要为了过预检把 `data-bind` 删掉改成硬编码文案。',
             ...(scriptFailed
@@ -244,12 +273,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '（先在 `web_write_shot_html` 的回执里改完再渲）。'
         + '**路由（§2.4，先判再动手）**：' + WEB_ROUTE_SUMMARY
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
-        + '`quality`: `high`（默认，2x 直出）/ `standard`（2x，crf23）/ `draft`（1x 原生，快速草稿）。'
+        + '`quality`: `high`（默认，2x 直出，交付档）/ `standard`（2x，crf23）/ `draft`（1x 原生，仅临时看节奏）。'
+        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 自查）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）；若已渲过 draft，交给 `web_render_timeline({ shotIds, quality: "high" })` 一次自动升级，不必逐镜再调 high。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。'
         + '**无变更不重渲**：三份源文件 + 渲染参数指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（须先由 web_write_shot_html 写过）' },
-        quality: { type: 'string' as const, description: 'high | standard | draft（缺省 high）' },
+        quality: { type: 'string' as const, description: 'high | standard | draft（缺省 high）。预览用 web_preview_open，不要用 draft 替代预览；定稿一次 high 出片，不要 draft→high 重复渲' },
         shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒），须与 data.json 的绑定一致；缺省读页面 data-shot-seconds' },
         width: { type: 'number' as const, description: '可选：画幅宽（缺省用页面 data-canvas）' },
         height: { type: 'number' as const, description: '可选：画幅高' },
@@ -284,6 +314,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_render_shot 缺 shotId' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         const projectDir = deps.registry.projectDir(projectId)
+        await assertShotIdInStoryboard(deps, projectId, shotId)
         const quality = parseRenderQuality(a.quality)
         // 画幅三处必须同源：shell 的 `?w=&h=`、渲染计划的画幅、回执里写的画幅。
         // 显式参数 > 页面 `data-canvas` 声明 > 出厂 1920×1080（`DEFAULT_CANVAS`）。
@@ -392,6 +423,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push(...receiptLines(outcome.receipt))
         } else {
           lines.push(outcome.note)
+        }
+        if (quality.quality === 'draft' && outcome.ok) {
+          lines.push('（draft 草稿档：只用于临时看节奏/排查；定稿成片请直接 `web_render_timeline({ shotIds, quality: "high", ... })` —— 它只把草稿镜按 high 重渲、正式档复用，不必逐镜再调 `web_render_shot high`。）')
         }
         // CV-502 · J1：封面就是第 0 帧，顺手判「画面是不是空的」（D3：<2% 只 warning）。
         if (withCover && existsSync(coverPath)) {
@@ -579,6 +613,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_preview_open 缺 shotId' })
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         const projectDir = deps.registry.projectDir(projectId)
+        await assertShotIdInStoryboard(deps, projectId, shotId)
         // 镜页必须存在：否则弹层只会给用户一个 404 的 iframe（比报错更难查）。
         const shot = await readShot({ projectDir, projectId, shotId }).catch(() => undefined)
         if (shot === undefined) {
@@ -616,7 +651,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               ? '⚠ 该镜没有 data.json：`data-bind` 会以占位文本显示（有意的静态镜可忽略）'
               : `data.json 已就位（${String(Buffer.byteLength(shot.data))}B）—— 预览里的数字就是成片里的数字`,
             ...(recheck?.htmlExists === true ? [recheck.compact] : []),
-            '改完 HTML 重新 `web_write_shot_html` 再刷新预览即可（不用重渲）；确认观感后再 `web_render_shot` 出片。',
+            '改完 HTML 重新 `web_write_shot_html` 再刷新预览即可（不用重渲）；确认观感后直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft 再 high**）。',
           ].join('\n'),
         }
       },
@@ -640,6 +675,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '（真机 2026-12-04：手工拼的成片真峰 −1.5 dBTP 超标）。'
         + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
         + '（与 `narrationPath` 互斥，单文件旁白仍走 `narrationPath`）；不要因为「旁白要拼接」就整条管线手写。'
+        + '**一次到位**：成片质量缺省 high —— 盘上的 1x 草稿镜会按 high 自动重渲升级（已正式档的复用），**不必逐镜再调 `web_render_shot high`**；只有显式 `quality:"draft"` 才允许成片混草稿。'
+        + '**定稿后只调一次**：等旁白合成定稿（`tts_narration`）、BGM 定长（`music_generation` / `cut_audio`）与镜头 HTML 都定稿后再拼；`bgmVolume` 是创作比例、响度由工具自动校正到 −16 LUFS，不要为试响度反复混。成片落 `deliver/final.mp4` 后只需对这一个文件 `media_probe` 一次。'
         + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
         + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。'
         + '**音频路径从哪拿**：`tts_narration` 回执的 `clips[i].nodeId` → 绝对路径 = `<项目目录>/assets/<nodeId>.mp3`（返回里没有 path 字段，按此规则拼）；`music_generation` 的 `nodeId` 同理拼 `bgmPath`。',
@@ -651,9 +688,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         },
         quality: {
           type: 'string' as const,
-          description: 'high | standard | draft（缺省 high）。只对本次要渲的镜生效；'
-            + '**显式传 high / standard 时，盘上的 1x 草稿镜也会按该档重渲**（避免草稿画面混进成片），'
-            + '缺省不升、只在回执里提示含几镜草稿档',
+          description: 'high | standard | draft（缺省 high）。成片缺省 high：盘上的 1x 草稿镜会按请求档位自动重渲升级'
+            + '（已正式档的复用），不必逐镜再调 web_render_shot high；只有显式传 draft 才允许成片保留草稿镜',
         },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
@@ -722,7 +758,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               throwError('CS-WEB-004', { detail: 'narrations 的每一项都要有非空的 path 与 shotId —— path = <项目目录>/assets/<tts_narration 回执 clips[i].nodeId>.mp3（绝对路径，不是 url / @ref / 节点 id）' })
             }
             if (!shotIds.includes(shotId)) {
-              throwError('CS-WEB-004', { detail: `narrations 的 shotId \`${shotId}\` 不在 shotIds 里（旁白只能落在本次要拼的镜上）—— 传该段 shotRef 对应的镜 id，且必须出现在 shotIds 数组中` })
+              const caseMatch = shotIds.find((id) => id.toLowerCase() === shotId.toLowerCase())
+              throwError('CS-WEB-004', { detail: caseMatch === undefined
+                ? `narrations 的 shotId \`${shotId}\` 不在 shotIds 里（旁白只能落在本次要拼的镜上）—— 传该段 shotRef 对应的镜 id，且必须出现在 shotIds 数组中`
+                : `narrations 的 shotId \`${shotId}\` 与 shotIds 里的大小写不一致：应逐字写 \`${caseMatch}\`` })
             }
             if (seen.has(shotId)) {
               throwError('CS-WEB-004', { detail: `镜 \`${shotId}\` 给了多段旁白 —— 同一镜只能落一段（要合并请先合成一个文件）` })
@@ -738,9 +777,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           throwError('CS-WEB-004', { detail: 'narrationPath 与 narrations 互斥：单文件旁白与逐镜旁白只能给一种' })
         }
 
+        for (const shotId of shotIds) await assertShotIdInStoryboard(deps, projectId, shotId)
+
         const segments = []
-        // CV-502 · J4：显式传 quality 时，盘上的 1x 草稿镜按该档重渲；缺省只提示。
-        const explicitQuality = a.quality !== undefined
+        // 成片缺省 high：盘上的 1x 草稿镜一律按请求档位重渲升级；只有显式 quality:'draft'
+        // 才允许成片混草稿（避免「缺省拼出 1x 草稿片」还要用户回头重跑）。
         const draftShots: string[] = []
         for (const shotId of shotIds) {
           const outputPath = join(outDir, `${shotId}.mp4`)
@@ -764,14 +805,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           if (reuse.reuse) {
             const existing = await probeSegment(shotId, outputPath, renderDeps.ffmpegPath)
             const tier = judgeArtifactTier(existing, shotCanvas)
-            const upgrade = explicitQuality && quality.quality !== 'draft' && tier.tier === 'draft'
+            const upgrade = quality.quality !== 'draft' && tier.tier === 'draft'
             if (tier.tier === 'draft' && !upgrade) draftShots.push(shotId)
             if (!upgrade) {
               lines.push(`· \`${shotId}\` ${reuse.note}`)
               segments.push(existing)
               continue
             }
-            lines.push(`· \`${shotId}\` ${tier.note} ⇒ 按显式 quality=${quality.quality} 重渲`)
+            lines.push(`· \`${shotId}\` ${tier.note} ⇒ 按 quality=${quality.quality} 重渲（草稿镜升级，不必逐镜手动 high）`)
           } else {
             lines.push(`· \`${shotId}\` ${reuse.note} …`)
           }
@@ -798,11 +839,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + (outcome.ok ? '' : '（⚠ 该镜成片不完整，见上面的告警）'))
           segments.push(await probeSegment(shotId, outputPath, renderDeps.ffmpegPath))
         }
-        if (draftShots.length > 0 && !explicitQuality) {
+        if (draftShots.length > 0) {
           lines.push(
             `⚠ 含 ${String(draftShots.length)} 镜草稿档（1x）：${draftShots.join('、')}。`
-            + '草稿镜的人物/文字边缘会比正式档软；要统一成正式档，显式传 `quality: "high"` 重跑一次'
-            + '（只会重渲这几镜草稿镜，已正式档的不动）。',
+            + '本次显式 `quality:"draft"`，成片混入了草稿镜；交付请重调 '
+            + '`web_render_timeline({ shotIds, quality: "high" })` 一次升级（只重渲这几镜草稿，已正式档的不动）。',
           )
         }
 
@@ -974,6 +1015,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ...(exec.signal === undefined ? {} : { signal: exec.signal }),
         })
         lines.push('', '**交付**：', ...delivery.lines)
+        if (delivery.result !== null) {
+          lines.push('（成片已落 `deliver/final.mp4`：只需对这一个文件 `media_probe` 一次核对响度；不要逐个探中间 mp3 / build 里的混音中间件。）')
+        }
 
         // T-34 收尾（2026-12-03）：指标从「只写不读」变成「每次拼片报一次」。
         // §2.5 的收敛条件本来就是「≥3 个真机轮次」累计出来的结论，不报出来就永远得

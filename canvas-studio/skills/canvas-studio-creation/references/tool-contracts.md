@@ -10,6 +10,9 @@
 1. **按阶段取用**：故事板阶段只看 §1；落地后才看 §2 / §3。不要为了下游工具提前通读。
 2. **每个工具的参数都是独立 schema**：`write_storyboard` 的节参数是 **JSON 字符串**（不是对象）；`dataJson` 是对象。
 3. **契约以工具回执为准**：本页与回执冲突时信回执；回执没写的按本页。
+4. **bash 用项目根相对路径**：会话 cwd 就是项目根，不要 `cd` 进 `web-native` 等子目录再 `ls/mv`
+   （真机 PTY 下 `cd "<项目>/web-native" && ls` 会 120s 超时；创作会话会被工具层直接拒收）：
+   写 `ls -1 web-native`、`mv web-native/s1-sh1 web-native/S1-Sh1`，不要 `cd`。
 
 ---
 
@@ -113,11 +116,16 @@ write_storyboard({
 
 参数：`shotId`（必填）、`atFrame` / `width` / `height`（可选）。
 返回：`text`（预览地址 + 画幅 + 该镜 data.json 状态 + 注入自检）。不产生 mp4；改完 HTML 重新 `web_write_shot_html` 再刷新。
+**预览阶段一律用它**，不要用 `draft` 渲染代替预览；确认构图后定稿直接 `web_render_shot({ shotId, quality: "high" })`（缺省就是 high）。
 
 ### 2.3 `web_render_shot`
 
-参数：`shotId`（必填）；`quality` = `draft`（1x 快草稿）/ `standard`（2x crf23）/ `high`（2x crf18 交付，缺省）；
+参数：`shotId`（必填，须与故事板逐字一致）；`quality` = `draft`（1x 快草稿）/ `standard`（2x crf23）/ `high`（2x crf18 交付，缺省）；
 `shotSeconds` / `width` / `height` / `fps`；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
+
+- **定稿一次到位**：预览构图用 `web_preview_open`；定稿直接缺省 `high` 渲一次（回执自带抽帧评审拼版图，可 `read_image` 自查）。
+  **不要「先 draft 再 high」**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
+- 若已渲过草稿镜：直接 `web_render_timeline({ shotIds, quality: "high" })` 会自动把草稿镜升级，不必逐镜再调 `web_render_shot high`。
 返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
 
@@ -154,6 +162,9 @@ write_storyboard({
   例：`clips[0].nodeId = "4445595b-…"` ⇒ `/…/projects/<项目名>/assets/4445595b-….mp3`。
   （`clips[].url` 是同源 URL `/canvas-studio/assets/<projectId>/<nodeId>.mp3`，**不能**直接当 `path` 传。）
 - 同批同文本+音色+镜位命中缓存 → 复用旧节点（`cacheHits`），不重复扣额度。
+- **先定稿再合成**：合成前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把台词一次定稿；
+  估超会被预检拒收（**0 额度**，回执告诉「最多约 N 字」），按它改完再一次合成。
+  **不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
 
 ### 3.2 `music_generation`（可选 BGM）
@@ -161,13 +172,14 @@ write_storyboard({
 参数：`prompt`（必填：情绪/风格/乐器/节奏/速度）；`duration`（秒）或 `filmDuration` + `durationMargin`（缺省 1.3）；`lyrics`（纯器乐留空）。
 返回：`{ url, filename, nodeId, duration, declaredDuration, lyrics, attempts, variants }`。
 `bgmPath` 取法同 3.1：`<项目目录>/assets/<nodeId>.mp3`。
+BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 拼 `bgmPath`。
 
 ### 3.3 `web_render_timeline`（拼片 + 混音 + 响度校正 + 交付，唯一成片出口）
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `shotIds` | 是 | 按播放顺序的镜 id（≥1） |
-| `quality` | 否 | `high`(缺省) / `standard` / `draft`；显式传 high/standard 会重渲草稿镜 |
+| `quality` | 否 | `high`(缺省) / `standard` / `draft`；缺省 high 时盘上草稿镜**自动升级重渲**（正式档复用）；只有显式 `draft` 才留草稿镜 |
 | `fps` | 否 | 缺省 30，必须与各镜一致 |
 | `narrations` | 否 | `[{ path, shotId }]`：逐镜旁白；**同一镜只能一段**；`shotId` 必须在 `shotIds` 里；`path` 必须存在（绝对路径） |
 | `narrationPath` | 否 | 单文件旁白绝对路径；与 `narrations` **互斥** |
@@ -176,6 +188,21 @@ write_storyboard({
 
 返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。
 混音后自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP；**不要手写 ffmpeg 拼片或混音**。
+
+- **定稿后只调一次**：旁白定稿（3.1）、BGM 定长（3.2/3.4）、镜头 HTML 与渲染定稿后再拼一次；
+  `bgmVolume` 是创作比例、响度由工具自动校正，不要为试响度反复混（session-3db418cc 调 4 次 timeline）。
+- **成片只 probe 一次**：交付后只对 `deliver/final.mp4` 调 `media_probe` 一次；不要逐个探中间 mp3 / 未混音 timeline / 旧混音件。
+
+### 3.4 `cut_audio`（BGM 超长时裁短）
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `audio` | 是 | 画布音频/视频节点 **id 本身**（如 `2b97416c-…`；**不要**加 `.mp3` / `local:` / `assets/` 前缀）、`@ref[节点标题]`，或纯资产文件名 `<nodeId>.mp3` |
+| `start` | 是 | 起点（秒，含） |
+| `end` | 是 | 终点（秒，不含；超源长自动截到末尾并给 warnings） |
+
+返回：`url` / `nodeId`（新音频节点）/ `duration` / `start` / `end` / `warnings?`。
+裁后路径 = `<项目目录>/assets/<nodeId>.mp3`，可直接作 `web_render_timeline` 的 `bgmPath`。
 
 ---
 
@@ -186,7 +213,7 @@ write_storyboard({
 | `web_render_timeline` 的 `narrations.path` 用什么 | `tts_narration` 回执 `clips[i].nodeId` → `<项目目录>/assets/<nodeId>.mp3`（不是 `clips[].url`，不是 `voiceOver[].src`） |
 | `tts_narration` 返回里为什么没有 path | 只有 `nodeId` / `url`；本地路径按上一条公式拼（节点 id = 文件名） |
 | `bgmPath` 用什么 | `music_generation` 回执 `nodeId` → `<项目目录>/assets/<nodeId>.mp3` |
-| 镜 id 怎么写 | 故事板 `storyboard.scenes[].shots[].id` 原样（如 `S1-Sh1`）；`web_write_shot_html` 覆盖写同 id |
+| 镜 id 怎么写 | 故事板 `04_storyboard.scenes[].shots[].id` 原样（如 `S1-Sh1`，大小写敏感）；大小写不符或不在故事板里会被工具直接拒收并给出正确镜号 |
 | 画幅 / 帧数写在哪 | HTML 的 `body[data-canvas="1920x1080"]` 与 `body[data-shot-seconds]` |
 | 页面文案为什么不能被预检拦 | 每个文案/数字都要 `data-bind="token"` + `web_write_shot_html` 的 `dataJson` 键名一致 |
 | 写故事板回执的 `revision` 用在哪 | 下一笔 `write_storyboard` 的 `baseRevision` |
@@ -203,3 +230,6 @@ write_storyboard({
 | 预检 WN-07 失败 | 每个 `data-bind` 键都在 `dataJson` 里有值；不留 `{{token}}`；不写死正文 |
 | 预检 WN-09 失败 | 页面里删掉 `<audio>` / `AudioContext` / 带音轨 `<video>`；声音只走 `web_render_timeline` |
 | 写故事板被拒「有阻断项」 | 清 `assets` 的 `pending`（备齐改 `ready`，不要的改 `waived`）；补齐 `promptEn`；总时长对齐 `meta.targetDuration` |
+| `shotId` 大小写不一致 / 不在已落地故事板里 | 逐字用回执点名的故事板镜号（如 `S1-Sh1` 不是 `s1-sh1`）；不要先落小写目录再改名（改名走相对路径，不要 `cd` 进子目录） |
+| `cut_audio` 报「未知类型：<id> 不在可裁范围」或「没有可引用的节点」 | `audio` 传画布节点 **id 本身**（不带 `.mp3` / `local:` / `assets/` 前缀）；节点不存在时才用纯文件名 `<nodeId>.mp3` |
+| `cd "<项目>/web-native" && ls/mv` 超时 120s | 不要 cd 进子目录：用相对路径 `ls -1 web-native`、`mv web-native/s1-sh1 web-native/S1-Sh1`（创作会话会被工具层拒收） |

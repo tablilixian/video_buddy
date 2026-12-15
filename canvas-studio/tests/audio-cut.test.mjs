@@ -363,6 +363,48 @@ test('cut_audio 工具：@ref 解析 → 裁切 → 新音频节点落画布（�
   }
 })
 
+test('cut_audio 工具：裸画布节点 id（无扩展名）能裁 —— 不被误当成资产文件名判「未知类型」', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
+  const ctx = await makeWorkspace('cs-audio-cut-node-id-')
+  const previousFfmpegPath = process.env.FFMPEG_PATH
+  try {
+    process.env.FFMPEG_PATH = ctx.ffmpegPath
+    const nodeId = '2b97416c-75b8-4032-a2ae-c37f7a07842d'
+    await writeFile(join(ctx.assetsDir, `${nodeId}.mp3`), 'FAKESOURCE')
+    // 假 ffmpeg 的时长分档按名字猜（其余 5s），给一个 .dur 旁路把它标成 20s，
+    // 否则 end:15 会被「截到源末尾 5s」从而测不出 15s 的裁切。
+    await writeFile(join(ctx.assetsDir, `${nodeId}.mp3.dur`), '20')
+    const source = {
+      id: nodeId,
+      kind: 'audio',
+      url: `/canvas-studio/assets/${ctx.project.id}/${nodeId}.mp3`,
+      x: 0,
+      y: 0,
+      width: 480,
+      height: 168,
+      createdAt: 1000,
+      title: 'BGM',
+      duration: 20,
+      origin: 'agent',
+      sourceIds: [],
+    }
+    await ctx.registry.writeCanvas(ctx.project.id, [source])
+    const tools = createStudioTools(ctx.registry, 3005)
+    const cutAudio = tools.find((tool) => tool.name === 'cut_audio')
+
+    const res = await cutAudio.execute({ audio: nodeId, start: 0, end: 15 }, EXEC(ctx.project.dir))
+    assert.equal(res.duration, 15)
+    const doc = await ctx.registry.readCanvas(ctx.project.id)
+    const node = doc.nodes.find((candidate) => candidate.id === res.nodeId)
+    assert.ok(node, '新裁剪节点应落画布')
+    assert.deepEqual(node.sourceIds, [nodeId], '裸节点 id 要保留血缘（不能当裸文件名丢源节点）')
+    assert.match(node.title, /^BGM · 裁剪 0–15s$/u)
+  } finally {
+    if (previousFfmpegPath === undefined) delete process.env.FFMPEG_PATH
+    else process.env.FFMPEG_PATH = previousFfmpegPath
+    await rm(ctx.dir, { recursive: true, force: true })
+  }
+})
+
 test('cut_audio 工具：end 超长走 warnings 而非报错，且 warnings 进 render', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
   const ctx = await makeWorkspace('cs-audio-cut-tool-tail-')
   const previousFfmpegPath = process.env.FFMPEG_PATH

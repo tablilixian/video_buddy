@@ -28,6 +28,7 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
+import { judgeWebNativeCd } from './workdir-cd-policy.js'
 import { finishStoryboardStage, judgeStageBudget } from './stage-budget.js'
 import { shrinkToolResult } from './context-budget.js'
 import { appendClockLine } from './tool-error-boundary.js'
@@ -68,6 +69,11 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       if (budgetVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 故事板阶段预算耗尽，拒收：${exec.name}`)
         return { kind: 'deny', reason: budgetVerdict.reason }
+      }
+      const workdirVerdict = judgeWebNativeCd(exec.name, exec.arguments, { creationSession })
+      if (workdirVerdict.block) {
+        ctx.logger.warn(`[canvas-studio] 拒绝 cd 进 web-native 子目录：${exec.name}`)
+        return { kind: 'deny', reason: workdirVerdict.reason }
       }
       const verdict = judgeBashCommand(exec.name, exec.arguments)
       if (!verdict.block) return await next()

@@ -155,6 +155,17 @@ for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264; do
   fi
 done
 
+# MSYS2's x264.pc marks the whole API `__declspec(dllimport)` and cancels that
+# in `Cflags.private`, which pkgconf only emits in `--static` mode. Everything
+# here links libx264.a, so a stray `-DX264_API_IMPORTS` would turn every call
+# into an `__imp_x264_*` reference a static archive cannot satisfy. Drop it from
+# the public cflags rather than depend on that mode.
+X264_PC="$(pkg-config --variable=pcfiledir x264)/x264.pc"
+if [ -f "$X264_PC" ] && grep -q -- '-DX264_API_IMPORTS' "$X264_PC"; then
+  sed -i 's/ -DX264_API_IMPORTS//' "$X264_PC"
+  printf '  x264.pc    dropped -DX264_API_IMPORTS (static link)\n'
+fi
+
 log "resolve header directories"
 # ffmpeg includes <ass/ass.h> and <fontconfig/fontconfig.h>, both reached through
 # `-I${includedir}` in the respective .pc files. The pkgconf that MSYS2 builds
@@ -199,7 +210,10 @@ fi
 # that has always been valid C11.
 EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=incompatible-pointer-types"
 EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=implicit-function-declaration"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=implicit-int"
 EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=int-conversion"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=return-mismatch"
+EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=declaration-missing-parameter-type"
 
 log "probe the static link ffmpeg will perform"
 # configure turns any failed pkg-config probe into "libass >= 0.11.0 not found",
@@ -223,7 +237,7 @@ cat > "$PROBE/probe.c" <<'PROBE_SOURCE'
 #include <x264.h>
 
 int main(void) {
-  ass_library_t *library = ass_library_init();
+  ASS_Library *library = ass_library_init();
   ass_library_done(library);
   FcConfig *fc = FcInitLoadConfigAndFonts();
   FcConfigDestroy(fc);
@@ -237,7 +251,12 @@ int main(void) {
   return param.i_width;
 }
 PROBE_SOURCE
-PROBE_CFLAGS="$(pkg-config --cflags libass fontconfig freetype2 x264)"
+# `--static` is not optional: MSYS2's x264.pc advertises `-DX264_API_IMPORTS`
+# (dllimport) and cancels it in `Cflags.private`, which pkgconf only emits with
+# `--static`. Without it every static link against libx264.a fails on
+# `__imp_x264_*`, which is exactly what `--pkg-config-flags=--static` prevents
+# inside configure.
+PROBE_CFLAGS="$(pkg-config --cflags --static libass fontconfig freetype2 x264)"
 PROBE_LIBS="$(pkg-config --libs --static libass fontconfig freetype2 x264)"
 # shellcheck disable=SC2086 # both strings are flag lists and must word-split
 probe_static_link() {

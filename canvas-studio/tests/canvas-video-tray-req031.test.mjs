@@ -17,6 +17,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import {
+  parseGenerationParams,
+  resolveReferenceSummaries,
+  typedRefSourcesOf,
+  withCategorySources,
+} from '../lib/node-params.js'
 
 const read = async (relative) => readFile(new URL(`../${relative}`, import.meta.url), 'utf8')
 
@@ -86,26 +92,40 @@ test('REQ-031 候选池：按模态过滤（画布 kind / 资产库 media.kind�
   assert.match(card, /entry\.kind === kind/, '资产库候选必须按媒体 kind 过滤')
 })
 
-test('CV-5xx 断链根治：commitCategory 走 withCategorySources，resolveIntoCategory 传 learned', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
-  // 接线锚①：分类写回必须经 withCategorySources（不是裸 commitRaw）——否则不记来源。
-  assert.match(card, /withCategorySources,/, '必须从 node-params 引入 withCategorySources')
-  assert.match(
-    card,
-    /const commitCategory = \(cat: TrayCategory, names: readonly string\[\], learned: readonly TypedRefSource\[\] = \[\]\)/,
-    'commitCategory 必须接受 learned 来源参数',
+test('CV-5xx 断链根治（行为断言）：分类写回带来源，源节点换名后反查仍命中、删类别不误伤他类来源', () => {
+  // 行为断言替代源码正则：直接驱动「选择参考 → 写回 generationPrompt → 显示层反查」
+  // 的实际结果。源节点换名后若无 refSources 必断链；有来源则按节点 id 命中。
+  const raw = JSON.stringify({ prompt: 'p', channel: 'ref2va', filenames: ['old.png'] })
+  const written = withCategorySources(raw, 'filenames', ['old.png', 'new-handle'], [
+    { handle: 'new-handle', sourceRef: 'node-src' },
+  ])
+  assert.ok(written !== null)
+  const params = parseGenerationParams(written)
+  assert.deepEqual(params.filenames, ['old.png', 'new-handle'])
+  assert.deepEqual(typedRefSourcesOf(written), [{ handle: 'new-handle', sourceRef: 'node-src' }])
+  // 源节点在 Host 侧换名（filename 不再等于句柄）：显示反查仍按来源节点 id 命中
+  const renamedSource = {
+    id: 'node-src', kind: 'image',
+    filename: 'renamed-after-heal', url: '/canvas-studio/assets/p1/src.png',
+  }
+  assert.equal(
+    resolveReferenceSummaries(['new-handle'], [renamedSource], typedRefSourcesOf(written))[0].node,
+    renamedSource,
+    '换名后仍命中（反向变异锚：withCategorySources 丢掉 learned 即红）',
   )
-  assert.match(
-    card,
-    /const raw = withCategorySources\(rawRef\.current, cat\.key, value, learned\)/,
-    'commitCategory 必须经 withCategorySources 写回（反向变异锚：换回 commitRaw 即红）',
-  )
-  assert.doesNotMatch(
-    card,
-    /const commitCategory = [\s\S]{0,160}?return commitRaw\(cat\.key, value\)/,
-    'commitCategory 不得回退到裸 commitRaw（那条路不记来源，必现断链）',
-  )
-  // 接线锚②：解析成功项必须回显来源并下传 —— 只写句柄不记来源等于没修。
-  assert.match(card, /learned\.push\(\{ handle: item\.handle, sourceRef: item\.ref \}\)/, 'resolveIntoCategory 必须收集 item.ref 来源')
-  assert.match(card, /commitCategory\(cat, \[\.\.\.current, \.\.\.handles\], learned\)/, '解析结果必须把 learned 传给 commitCategory')
+  // 删除某分类只清该分类自己的来源，其他分类来源保留
+  const multi = JSON.stringify({
+    prompt: 'p', filenames: ['h-img'], videoRefs: ['h-vid'], audioRefs: ['h-aud'],
+    refSources: [
+      { handle: 'h-img', sourceRef: 'node-img' },
+      { handle: 'h-vid', sourceRef: 'node-vid' },
+      { handle: 'h-aud', sourceRef: 'lib:lib-9' },
+    ],
+  })
+  const pruned = withCategorySources(multi, 'filenames', undefined)
+  assert.ok(pruned !== null)
+  assert.deepEqual(typedRefSourcesOf(pruned), [
+    { handle: 'h-vid', sourceRef: 'node-vid' },
+    { handle: 'h-aud', sourceRef: 'lib:lib-9' },
+  ])
 })

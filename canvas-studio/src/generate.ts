@@ -27,6 +27,7 @@ import { isBriefDrivenParams, isBriefStaleParams } from './native-brief.js'
 import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
 import type { StudioAsset, StudioCanvasNode, StudioCanvasOperationType } from './contracts/canvas.js'
+import { allReferenceHandlesOf } from './node-params.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, INSTRUMENTAL_LYRICS, SEED_SHOT_TOOL, STORYBOARD_NODE_TOOL, isShotCard, isSoundSpecNode } from './contracts/canvas.js'
 import type { StudioRuntimeConfig } from './host-tools.js'
 import { DEFAULT_BUSINESS_API_BASE, DEFAULT_DRAMA_API_BASE } from './host-config.js'
@@ -793,8 +794,18 @@ async function readSourceBytes(
 
 /** 上传一张图（本地路径 / canvas 资产 URL / 托管 URL）到素材通道，返回 asset_id。 */
 async function uploadImage(sourceUrl: string, signal?: AbortSignal, port?: number, registry?: ProjectRegistry, projectId?: string): Promise<string> {
+  const asset = parseCanvasAsset(sourceUrl)
   const { bytes, ext } = await readSourceBytes(sourceUrl, port, signal, registry, projectId)
-  return uploadBytesToDrama(bytes, ext, signal)
+  const handle = await uploadBytesToDrama(bytes, ext, signal)
+  // P0-2（断链根治）：项目资产 URL 换得的句柄补记 manifest（handle → 本地资产文件）。
+  // 此前只有 promoteAssetFile 记账，upload_image 走本函数不碰 manifest —— 源节点
+  // filename 一旦被自愈/重新 promote 改写，旧句柄既不能用 filename 兜底、也无法经
+  // manifest 反查到源节点。外链（http/https）没有本地 assetFile，反查靠磁盘 filename
+  // 命中，不在此记账。manifest 是自愈加速器，写失败不得让上传本身失败。
+  if (asset !== null && registry !== undefined && projectId !== undefined && asset.projectId === projectId) {
+    await recordReferenceHandle(registry, projectId, handle, asset.file).catch(() => {})
+  }
+  return handle
 }
 
 /**
@@ -2325,6 +2336,95 @@ async function replayDetachedAsset(
 }
 
 /**
+ * 同一资产的多个候选节点里确定性选源（P0-1）：
+ * ① 未废弃优先（`retired !== true && supersededBy === undefined`）；
+ * ② `createdAt` 新者优先；
+ * ③ 仍并列按节点 `id` 字典序 —— 同一输入重复调用必须选同一节点，避免每次生成
+ *    来源漂移（显示命中哪个节点必须可复现）。
+ */
+function pickSourceNode<T extends StudioCanvasNode>(candidates: readonly T[]): T {
+  const retiredRank = (node: T): number => (node.retired === true || node.supersededBy !== undefined ? 1 : 0)
+  return [...candidates].sort((a, b) => {
+    const byActive = retiredRank(a) - retiredRank(b)
+    if (byActive !== 0) return byActive
+    const byTime = (b.createdAt ?? 0) - (a.createdAt ?? 0)
+    if (byTime !== 0) return byTime
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })[0]!
+}
+
+/**
+ * 参考句柄 → 画布源节点 id 的确定性反查（P0-1 / 断链根治的唯一反查实现）。
+ *
+ * ① 磁盘上的 `node.filename === handle` 精确命中（Host 视角最新字段）；
+ * ② `reference-manifest.json.handles[handle] → assetFile`，再按节点 `url` 的
+ *    assetKey（`<projectId>/<assetFile>`）命中（源节点 filename 已被改写/自愈后
+ *    仍能追回源节点——前提是上传路径已记账，见 uploadImage / promoteAssetFile）。
+ * 未命中返回 `null`，不伪造来源（外部无锚点句柄保持无缩略图占位）。
+ */
+export async function resolveReferenceSourceId(
+  registry: ProjectRegistry,
+  projectId: string,
+  handle: string,
+  nodes: readonly StudioCanvasNode[],
+): Promise<string | null> {
+  const byName = nodes.filter((node) => node.filename === handle)
+  if (byName.length > 0) return pickSourceNode(byName).id
+  const assetFile = await lookupReferenceAssetFile(registry, projectId, handle)
+  if (assetFile === null) return null
+  const key = `${projectId}/${assetFile}`
+  const byAsset = nodes.filter((node) => node.url !== undefined && assetKeyFromUrl(node.url) === key)
+  return byAsset.length > 0 ? pickSourceNode(byAsset).id : null
+}
+
+/**
+ * P0-1（断链根治）：生成入口统一补齐 `params.refSources`。
+ *
+ * 为什么必须钉在生成入口而不是各调用点：`refSources` 是显示层缩略图的来源索引，
+ * 旧口径靠各工具/UI「记得调 recordRefSources」，裸句柄直通（`sourceRef: null`）与
+ * 路由重试（`/generate` 直调 generateAsset）都漏记 ⇒ 源节点 filename 一改就显示
+ * 「参考已断链」。这里扫描本次参数里**所有会被显示的参考句柄**（allReferenceHandlesOf），
+ * 已有条目一律保留（不覆盖解析链/UI 已记的来源），缺失的逐句柄反查：
+ * - `lib:` 句柄 → 来源即自身（资产库回填，不依赖画布节点）；
+ * - 其它 → resolveReferenceSourceId（磁盘 filename → manifest → assetKey）；
+ * - 未命中保持缺失（外部无锚点句柄，不伪造来源）。
+ * 只有新增条目才写回 `params.refSources`（不留空数组噪音）；顺序按首次遍历稳定。
+ *
+ * `nodes` 可选：调用方已读过画布时传入，避免二次读盘。
+ */
+export async function attachMissingReferenceSources(
+  registry: ProjectRegistry,
+  projectId: string,
+  params: GenerateParams,
+  nodes?: readonly StudioCanvasNode[],
+): Promise<void> {
+  const handles = allReferenceHandlesOf(JSON.stringify(params))
+  if (handles.length === 0) return
+  const existing = new Map<string, string>()
+  for (const entry of Array.isArray(params.refSources) ? params.refSources : []) {
+    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+      const handle = (entry as Record<string, unknown>).handle
+      const sourceRef = (entry as Record<string, unknown>).sourceRef
+      if (typeof handle === 'string' && handle.length > 0 && typeof sourceRef === 'string' && sourceRef.length > 0) {
+        if (!existing.has(handle)) existing.set(handle, sourceRef)
+      }
+    }
+  }
+  const missing = handles.filter((handle) => !existing.has(handle))
+  if (missing.length === 0) return
+  const canvasNodes = nodes ?? (await registry.readCanvas(projectId)).nodes
+  const merged = new Map(existing)
+  for (const handle of missing) {
+    const sourceRef = handle.startsWith('lib:')
+      ? handle
+      : await resolveReferenceSourceId(registry, projectId, handle, canvasNodes)
+    if (sourceRef !== null) merged.set(handle, sourceRef)
+  }
+  if (merged.size === existing.size) return
+  params.refSources = [...merged].map(([handle, sourceRef]) => ({ handle, sourceRef }))
+}
+
+/**
  * 执行一次生成并落盘。
  * @param registry - 项目注册表（提供 assetsDir）。
  * @param tool - 生成工具名（image_generate / character_generate / video_generate /
@@ -2345,6 +2445,9 @@ export async function generateAsset(
   // 的 G1 只拦「已注册工具」；直调本函数的路径（host-tools 转发工具 / generateCharacterSheet）
   // 也要过闸 —— 分派口兜底，名单由 BILLING_TOOL_NAMES 单一事实源驱动。
   if (isBillingTool(tool)) assertBillableBalance()
+  // P0-1（断链根治）：所有工具 / 路由重试 / 重放都必经本入口 —— 缺失的参考来源
+  // 在落卡前一次性补齐（先于 replayDetachedAsset 分流与任何 generationPromptOf）。
+  await attachMissingReferenceSources(registry, projectId, params)
   // CV-195：三类旁路产物先分流 —— 它们没有画幅 / 档位 / 血缘装配那一套，混进
   // 下面的链会掉进图片分支（无 prompt、无参考图 ⇒ 打 txt2image）。
   // CV-271：tts_voiceover 同型加入（语音合成走独立生产函数 generateSpeech）。
@@ -3557,6 +3660,16 @@ export async function generateCharacterSheet(
   // 2) 拼图下载落盘 + 落画布节点（资产卡唯一锚点）。资产卡 id 在此提前生成，
   // 拼图节点携带，保证节点 → 资产卡的双向可追溯。
   const canvas = await registry.readCanvas(projectId)
+  // P0-1（断链根治）：四视图节点的 generationPrompt 是非标准形态 `{image, step}`，
+  // 不经过 generationPromptOf —— 单独补齐参考位来源记录（只落 generationPrompt，
+  // 不进后端请求体；未命中时不留 refSources 键，旧形状不变）。
+  const sheetRefParams: GenerateParams = { prompt: '', filename: params.filename }
+  await attachMissingReferenceSources(registry, projectId, sheetRefParams, canvas.nodes)
+  const sheetGenerationPrompt = JSON.stringify({
+    image: params.filename,
+    step: 'four-view',
+    ...(sheetRefParams.refSources !== undefined ? { refSources: sheetRefParams.refSources } : {}),
+  })
   const sourceIds = mergeSourceIds(
     resolveSourceIds(canvas.nodes, params.sourceUrls),
     resolveSourceIdsByFilename(canvas.nodes, [params.filename]),
@@ -3614,7 +3727,7 @@ export async function generateCharacterSheet(
     // DD-09 修复：资产卡四视图拼图属「定妆」段（过去写 text-to-image → 被算成
     // 关键帧，而定妆段永远是空的）。
     operationType: 'character-sheet',
-    generationPrompt: JSON.stringify({ image: params.filename, step: 'four-view' }),
+    generationPrompt: sheetGenerationPrompt,
     assetId,
   }
   // CV-195：节点级重试原地重写（id 已复用，故资产卡锚点无需搬动）。
@@ -3627,7 +3740,7 @@ export async function generateCharacterSheet(
       height: sheetBox.height,
       ...(sheetSize !== null ? { mediaWidth: sheetSize.width, mediaHeight: sheetSize.height } : {}),
       generationId: sheet.generationId,
-      generationPrompt: JSON.stringify({ image: params.filename, step: 'four-view' }),
+      generationPrompt: sheetGenerationPrompt,
     })
   } else {
     await registry.appendCanvasNode(projectId, sheetNode)

@@ -1225,8 +1225,20 @@ export function StudioFrame(props: StudioFrameProps) {
   const resolveRefsForProject = useCallback(async (refs: readonly string[]): Promise<readonly ResolveRefItem[]> => {
     if (projectId === null) return []
     if (!requireSignIn()) return []
-    return resolveStudioRefs(projectId, refs)
-  }, [projectId])
+    const items = await resolveStudioRefs(projectId, refs)
+    // P1（断链根治配套）：resolve-refs 的 Host 侧惰性提升会把源节点 filename 改成
+    // 新句柄，但回执只带 {ref, handle}；这里就地同步 store 的源节点快照，避免旧
+    // filename 兜底链 / 后续重试读到过期值。只改内存态、不落盘、不标脏——磁盘上
+    // Host 已是新值，ProjectRegistry.writeCanvas 的 filename 保护也会兜住保存。
+    for (const item of items) {
+      if (item.handle === undefined) continue
+      const node = nodesRef.current.find((entry) => entry.id === item.ref)
+      if (node !== undefined && node.filename !== item.handle) {
+        actions.updateNode(projectId, item.ref, { filename: item.handle })
+      }
+    }
+    return items
+  }, [projectId, actions])
   /**
    * CV-241 D2：上传文字文件 → 素材 chip（kind: 'text'，与图片 import 同级）。
    * 正文截前 4000 字符入 `node.text`（详情/画布可读）；文件本体经 uploadStudioMedia

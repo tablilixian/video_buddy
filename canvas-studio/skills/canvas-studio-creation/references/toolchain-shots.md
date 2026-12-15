@@ -38,6 +38,12 @@
 | upload_image | 上传**图片**到 Drama Backend（后端**唯一**上传端点 `POST /api/v1/generate/upload`）。**标准流程：所有以文件名为入参的接口（image / image1..9 / video1..3 / audio1..3）都必须先上传拿名字，再填参数**。⚠️ **仅图片**：mp4 / mp3 等非图片**硬拒**（回执指路 `attach_canvas_asset`），本工具**只上传、不创建画布节点**。**外部图片链接（REQ-037/CV-408）：传 http(s) 外链时会自动落一个参考图片节点**（进素材托盘、可 §07 登记；产物 URL 与重复导入按 URL 去重不建新节点） | imageUrl（图片产物 URL、项目内图片绝对路径或外部图片链接；**不接受视频 / 音频**） |
 | extract_last_frame | 抽视频**真实末帧**（本地 ffmpeg，不占后端），供 `shotTransition=chain` 链帧用 | videoUrl（视频片段的同源 URL，即 `video_generate` / `video_composite` 返回的 `url`）。**只在衔接语义为 `chain` 时调用**；返回的 `filename` 直接作下一镜的 `filename`/`filenames[0]` |
 | inspect_image | **像素级图像检测**（本地零依赖，只支持 PNG，CV-362）：bbox 定位（暗/亮阈值 → 画布百分比中心与宽高，与 render_composition 的 box 同口径）/ 主色 top-N / 基础信息。**把代码 UI 落进素材物理区域（如表盘屏幕暗区）用 bbox-dark 拿百分比直接填轨道**；**这是唯一像素真值来源，禁止手写 PNG 解码脚本 / 找 PIL** | filePath（PNG 绝对路径）、mode（`profile`/`bbox-dark`/`bbox-bright`/`colors`）、threshold?（dark 缺省 40，bright 缺省 215）、topN?（colors，缺省 8） |
+| write_script | 产出结构化文案（对白 / 字幕 / BGM / SFX 说明）落到「文案」节点（受故事板落地闸约束，被 `compose_video` 当 `scriptId` 消费） | script（markdown） |
+
+
+## 文案小节（第 8 步）
+
+需要成片文案（对白 / 音效 / BGM 说明 / 字幕文本）时用 `write_script` 落一个「文案」节点：`script` 传 markdown 正文；对白写 `<d>[语言]原话</d>`，音效 + BGM 描述写进 `overall_soundscape:`，多镜时 `non_diegetic_music: N/A`。它受故事板落地闸约束，会被 `compose_video` 当 `scriptId` 消费；与 `write_note`（过程便签，不参与渲染、不受闸约束）不同。有字幕 / 台词就必须先定配音（第 2d 步 / `audio-first.md`）。
 
 
 **视频供应商（不要主动向用户提问选哪家）**：视频由「供应商」产出，可在设置页切换（默认 Drama），也可用 `provider` 参数对单次生成临时指定（取值 `drama` / `fal`）。**不要主动询问用户用哪个供应商，也不要提供切换选项**——除非用户明确要求，否则一律用默认值出片。重试画布节点时会自动沿用该片原来的供应商，无需你干预。

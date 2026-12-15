@@ -19,6 +19,8 @@
  *   - 故事板之前工具调用 ≤ 6 次（`--max-calls-before-storyboard` 可改）
  *   - 读源码 0 次
  *   - 已出成片时：会话开始→web_render_timeline ≤ 8 分钟（`--max-timeline-ms` 可改）
+ *   - 下游阶段非分册、非交付调用数（CV-524）：S2 ≤8 / S3 ≤6 / S4 ≤8 / S5 ≤3
+ *     （`--max-s2-calls` / `--max-s3-calls` / `--max-s4-calls` / `--max-s5-calls` 可改）
  *
  * 用法：
  *   node scripts/benchmark-creation.mjs <session.jsonl[.zstd]> [选项]
@@ -31,6 +33,10 @@
  *     --max-storyboard-ms N     覆盖故事板耗时阈值（缺省 90000）
  *     --max-calls-before-storyboard N  覆盖调用数阈值（缺省 6）
  *     --max-timeline-ms N       覆盖成片耗时阈值（缺省 480000）
+ *     --max-s2-calls N          覆盖 S2 素材与逐镜阶段非分册调用阈值（缺省 8）
+ *     --max-s3-calls N          覆盖 S3 声音与文案阶段阈值（缺省 6）
+ *     --max-s4-calls N          覆盖 S4 合成交付阶段阈值（缺省 8）
+ *     --max-s5-calls N          覆盖 S5 质检阶段阈值（缺省 3）
  *
  * 例（改 skill / 提示词前后各跑一次，对比同一主题）：
  *   node scripts/benchmark-creation.mjs ~/.videobuddy/sessions/.../session.v4.jsonl.zstd \
@@ -45,6 +51,44 @@ const DEFAULT_LIMITS = {
   maxStoryboardMs: 90_000,
   maxCallsBeforeStoryboard: 6,
   maxTimelineMs: 480_000,
+  maxStageCalls: { S2: 8, S3: 6, S4: 8, S5: 3 },
+}
+
+/**
+ * 与 `src/stage-budget.ts` 同一张工具→阶段映射表（CV-524；测试比对两份一致）。
+ * 基准脚本保持 standalone（不依赖已构建的 lib），所以这里维护一份镜像常量。
+ */
+export const STAGE_DELIVERABLES = {
+  S1: ['write_storyboard'],
+  S2: [
+    'character_sheet', 'character_generate', 'image_generate', 'video_composite', 'upload_image',
+    'web_write_shot_html', 'web_render_shot',
+  ],
+  S3: ['tts_narration', 'tts_voiceover', 'music_generation', 'subtitle_burn', 'write_script'],
+  S4: ['render_composition', 'web_render_timeline', 'compose_video'],
+  S5: ['qc_shot'],
+}
+export const STAGE_OWNED_TOOLS = {
+  S1: [],
+  S2: ['image_matting', 'image_crop'],
+  S3: ['cut_audio', 'analyze_beats', 'snap_cuts_to_beats', 'list_voice_templates', 'asr2txt'],
+  S4: [
+    'scaffold_manifest', 'validate_manifest', 'patch_spec_section', 'patch_segment_tracks',
+    'rerender_segment', 'list_templates', 'list_recipes', 'list_cards', 'video_rerender',
+  ],
+  S5: [],
+}
+const CONTROL_TOOLS = new Set([
+  'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',
+  'submit_keyframes_for_approval', 'web_preview_open',
+])
+const DELIVERABLE_STAGE = new Map()
+const OWNED_STAGE = new Map()
+for (const [stage, tools] of Object.entries(STAGE_DELIVERABLES)) {
+  for (const tool of tools) DELIVERABLE_STAGE.set(tool, stage)
+}
+for (const [stage, tools] of Object.entries(STAGE_OWNED_TOOLS)) {
+  for (const tool of tools) OWNED_STAGE.set(tool, stage)
 }
 
 function fail(message) {
@@ -60,7 +104,7 @@ function parseArgs(argv) {
     json: false,
     out: null,
     baseline: null,
-    limits: { ...DEFAULT_LIMITS },
+    limits: { ...DEFAULT_LIMITS, maxStageCalls: { ...DEFAULT_LIMITS.maxStageCalls } },
   }
   const need = (i, flag) => {
     const value = argv[i + 1]
@@ -77,6 +121,10 @@ function parseArgs(argv) {
     else if (arg === '--max-storyboard-ms') { opts.limits.maxStoryboardMs = Number(need(i, arg)); i += 1 }
     else if (arg === '--max-calls-before-storyboard') { opts.limits.maxCallsBeforeStoryboard = Number(need(i, arg)); i += 1 }
     else if (arg === '--max-timeline-ms') { opts.limits.maxTimelineMs = Number(need(i, arg)); i += 1 }
+    else if (/^--max-s[2-5]-calls$/u.test(arg)) {
+      const stage = arg.slice('--max-'.length, '--max-s2'.length).toUpperCase()
+      opts.limits.maxStageCalls[stage] = Number(need(i, arg)); i += 1
+    }
     else if (arg.startsWith('--')) fail(`未知选项：${arg}`)
     else if (opts.input === null) opts.input = arg
     else fail(`多余的位置参数：${arg}`)
@@ -85,7 +133,11 @@ function parseArgs(argv) {
     fail('用法: node scripts/benchmark-creation.mjs <session.jsonl[.zstd]> [--theme <主题>] [--gate] [--json] [--out <file>] [--baseline <file>]')
   }
   for (const [key, value] of Object.entries(opts.limits)) {
+    if (key === 'maxStageCalls') continue
     if (!Number.isFinite(value) || value < 0) fail(`阈值 ${key} 不是合法数字`)
+  }
+  for (const [stage, value] of Object.entries(opts.limits.maxStageCalls)) {
+    if (!Number.isFinite(value) || value < 0) fail(`阈值 maxStageCalls.${stage} 不是合法数字`)
   }
   return opts
 }
@@ -247,6 +299,52 @@ export function analyzeEvents(events) {
     }
   }
 
+  // CV-524：下游阶段非分册、非交付调用数（静态映射 + 活跃阶段；交付只认成功）
+  const stageCounts = { S1: 0, S2: 0, S3: 0, S4: 0, S5: 0 }
+  const stageDelivered = { S1: false, S2: false, S3: false, S4: false, S5: false }
+  let activeStage = 'S1'
+  let stageStarted = false
+  for (const call of calls) {
+    if (call.name === 'confirm_intent_card') {
+      stageStarted = true
+      stageDelivered.S1 = false
+      activeStage = 'S1'
+      continue
+    }
+    if (!stageStarted) continue
+    const result = call.callId === null ? undefined : results.get(call.callId)
+    const failed = result !== undefined && result.isError === true
+    if (call.name === 'write_storyboard') {
+      if (!stageDelivered.S1) {
+        if (failed) stageCounts.S1 += 1
+        else {
+          stageDelivered.S1 = true
+          activeStage = 'S2'
+        }
+      }
+      continue
+    }
+    if (CONTROL_TOOLS.has(call.name)) continue
+    if (isKnowledgeCall(call.name, call.argsText)) continue
+    if (!stageDelivered.S1) {
+      // S1 交付前：非知识非控制调用一律计 S1（与 stage-budget 旧口径一致）
+      stageCounts.S1 += 1
+      continue
+    }
+    const deliverableStage = DELIVERABLE_STAGE.get(call.name)
+    if (deliverableStage !== undefined) {
+      if (failed) stageCounts[deliverableStage] += 1
+      else {
+        stageDelivered[deliverableStage] = true
+        if (deliverableStage !== 'S1') activeStage = deliverableStage
+      }
+      continue
+    }
+    const ownedStage = OWNED_STAGE.get(call.name)
+    if (ownedStage !== undefined) activeStage = ownedStage
+    stageCounts[activeStage] += 1
+  }
+
   return {
     source: {
       sessionId: typeof session.id === 'string' ? session.id : null,
@@ -275,6 +373,10 @@ export function analyzeEvents(events) {
       timeToTimelineMs: timelineCall !== undefined && timelineCall.time !== null
         ? timelineCall.time - startedAt
         : null,
+      stageS2Calls: stageCounts.S2,
+      stageS3Calls: stageCounts.S3,
+      stageS4Calls: stageCounts.S4,
+      stageS5Calls: stageCounts.S5,
     },
   }
 }
@@ -291,6 +393,17 @@ export function judgeGate(metrics, limits = DEFAULT_LIMITS) {
   add('source-read-calls', '读插件源码次数', metrics.sourceReadCalls === 0, metrics.sourceReadCalls, '=0')
   if (metrics.hasTimeline && metrics.timeToTimelineMs !== null) {
     add('time-to-timeline', '会话开始→出成片耗时', metrics.timeToTimelineMs <= limits.maxTimelineMs, metrics.timeToTimelineMs, `≤${limits.maxTimelineMs}ms`)
+  }
+  // CV-524：下游阶段非分册、非交付调用数（与 stage-budget 阶段总闸同值）
+  const stageLimits = limits.maxStageCalls ?? DEFAULT_LIMITS.maxStageCalls
+  for (const [stage, key, label] of [
+    ['S2', 'stageS2Calls', 'S2 素材与逐镜阶段非分册调用数'],
+    ['S3', 'stageS3Calls', 'S3 声音与文案阶段非分册调用数'],
+    ['S4', 'stageS4Calls', 'S4 合成交付阶段非分册调用数'],
+    ['S5', 'stageS5Calls', 'S5 质检阶段非分册调用数'],
+  ]) {
+    const actual = metrics[key] ?? 0
+    add(`stage-calls-${stage}`, label, actual <= stageLimits[stage], actual, `≤${stageLimits[stage]}`)
   }
   return { pass: checks.every((check) => check.pass), checks }
 }
@@ -317,12 +430,20 @@ function printHuman(report, baseline) {
   console.log(`  预检：web_write_shot_html ${m.preflightRounds} 轮（失败 ${m.preflightFailedRounds} 轮）`)
   console.log(`  上下文：compaction ${m.compactionCount} 次 / ${formatMs(m.compactionMs)} ｜ LLM 等待 ${formatMs(m.llmWaitMs)}`)
   console.log(`  成片：${m.hasTimeline ? `yes（${formatMs(m.timeToTimelineMs)}）` : '未产出（无 web_render_timeline）'}`)
+  console.log(`  下游阶段非分册调用：S2 ${m.stageS2Calls} ｜ S3 ${m.stageS3Calls} ｜ S4 ${m.stageS4Calls} ｜ S5 ${m.stageS5Calls}`)
   console.log('')
   if (baseline !== null) {
     const base = baseline.metrics ?? baseline
     console.log('与基线对比（当前 - 基线）：')
-    const countKeys = new Set(['callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls', 'preflightFailedRounds'])
-    for (const key of ['timeToStoryboardMs', 'callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls', 'preflightFailedRounds', 'compactionMs', 'llmWaitMs', 'timeToTimelineMs', 'durationMs']) {
+    const countKeys = new Set([
+      'callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls', 'preflightFailedRounds',
+      'stageS2Calls', 'stageS3Calls', 'stageS4Calls', 'stageS5Calls',
+    ])
+    for (const key of [
+      'timeToStoryboardMs', 'callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls',
+      'preflightFailedRounds', 'stageS2Calls', 'stageS3Calls', 'stageS4Calls', 'stageS5Calls',
+      'compactionMs', 'llmWaitMs', 'timeToTimelineMs', 'durationMs',
+    ]) {
       const now = m[key]
       const before = base[key]
       if (typeof now !== 'number' || typeof before !== 'number') continue

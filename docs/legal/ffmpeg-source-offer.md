@@ -48,7 +48,7 @@
 
 CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 release 附件发布。
 
-依赖全部静态编译进二进制（x264、lame、libass、freetype、fribidi、fontconfig、expat），因此使用者的机器不需要安装任何库。构建脚本会断言二进制除系统 C 库之外没有其他动态依赖。
+依赖全部静态编译进二进制（x264、lame、libass、freetype、fribidi、fontconfig、expat、harfbuzz、libunibreak），因此使用者的机器不需要安装任何库。构建脚本会断言二进制除系统 C 库之外没有其他动态依赖。
 
 ## 4. 对应源码（GPLv3 §6）
 
@@ -63,10 +63,12 @@ CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 re
 | expat | https://github.com/libexpat/libexpat/releases | `EXPAT_VERSION` |
 | fontconfig | https://www.freedesktop.org/software/fontconfig/release/ | `FONTCONFIG_VERSION` |
 | libass | https://github.com/libass/libass/releases | `LIBASS_VERSION` |
+| harfbuzz | https://github.com/harfbuzz/harfbuzz/releases | `HARFBUZZ_VERSION` |
+| libunibreak | https://github.com/adah1972/libunibreak/releases | `LIBUNIBREAK_VERSION` |
 
 精确版本与每个归档的 SHA-256 以 `dsh-plugin-desktop/scripts/ffmpeg/sources.env` 为准；构建脚本会在下载后逐个校验。
 
-Windows 构建使用 MSYS2 的 mingw-w64 静态包，其源码获取方式见 https://www.msys2.org/docs/package-management/（`mingw-w64-x86_64-x264`、`-lame`、`-libass`、`-freetype`、`-fontconfig`）。
+Windows 构建使用 MSYS2 的 mingw-w64 静态包，其源码获取方式见 https://www.msys2.org/docs/package-management/（`mingw-w64-x86_64-x264`、`-lame`、`-libass`、`-freetype`、`-fontconfig`、`-harfbuzz`、`-libunibreak`）。
 
 ## 5. 二进制本身的校验值
 

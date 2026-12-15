@@ -33,11 +33,11 @@ export const ALLOWED_LICENSES = new Set<string>([
  * inside the @img/sharp-win32-* package on Windows. Their license texts ship
  * inside node_modules in the installer.
  *
- * GPL-3.0-or-later (ffmpeg-static's prebuilt GPL ffmpeg binary) additionally
- * requires offering the corresponding source; the upstream ffmpeg-static
- * project publishes the matching source revisions for its released binaries,
- * and the license text ships inside node_modules. Keep this list minimal and
- * review any addition.
+ * GPL-3.0-or-later (the bundled ffmpeg binary this repository builds, plus the
+ * ffmpeg-static npm package shipped alongside it) additionally requires offering
+ * the corresponding source; `docs/legal/ffmpeg-source-offer.md` names every
+ * source archive and patch, and the license text ships beside the binary. Keep
+ * this list minimal and review any addition.
  */
 export const NOTICE_LICENSES = new Set<string>([
   'LGPL-3.0-or-later',

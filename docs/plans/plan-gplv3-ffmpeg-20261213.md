@@ -278,19 +278,44 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 
 ---
 
-## 7. 实施状态（2026-12-13）
+## 7. 实施状态（2026-12-15 收尾）
 
 | 项 | 状态 |
 | --- | --- |
-| 构建方式 | ✅ 已定：GitHub Actions（`.github/workflows/ffmpeg-build.yml`，四平台矩阵） |
-| 贡献协议 | ✅ 已定：DCO 1.1（`CONTRIBUTING.md` / `CONTRIBUTING.en.md` 已写） |
-| 构建脚本 | ✅ `scripts/ffmpeg/build-unix.sh`（macOS/Linux）、`build-windows.sh`（MSYS2） |
-| 产物验收 | ✅ `scripts/ffmpeg/verify-artifact.mjs`：nonfree / 编码器 / 封装器 / 滤镜 / 架构 / pins |
-| 源码钉 | ✅ `scripts/ffmpeg/sources.env`（首次运行 `allow_unpinned` 回填 SHA-256） |
-| nonfree 守卫 | ✅ `FFMPEG_FORBIDDEN_BUILD_FLAG` + 单元测试；已用真实的旧二进制验证会拦下 |
-| 许可证切换 | ✅ `LICENSE` 换 GPLv3，5 个 manifest + 两份 README 已改 |
-| 来源说明 | ✅ `docs/legal/ffmpeg-source-offer.md` |
-| **待办** | ⏳ A1–A3：跑通首次 CI、回填 `sources.env`、用 `pins-*.json` 覆盖 `FFMPEG_TARGETS` |
+| 构建方式 | ✅ GitHub Actions（`.github/workflows/ffmpeg-build.yml`，四平台矩阵 `macos-15` / `macos-15-intel` / `ubuntu-22.04` / `windows-latest`） |
+| 贡献协议 | ✅ DCO 1.1（`CONTRIBUTING.md` / `CONTRIBUTING.en.md`） |
+| 构建脚本 | ✅ `scripts/ffmpeg/build-unix.sh`（macOS/Linux）、`build-windows.sh`（MSYS2 MINGW64） |
+| 源码钉 | ✅ `scripts/ffmpeg/sources.env`：10 个归档的 SHA-256 全部回填 |
+| 源码补丁 | ✅ `patches/0001`（全平台）+ `patches/win32/0002`（仅 Windows），由 `apply-patches.sh` 应用 |
+| 产物验收 | ✅ `scripts/ffmpeg/verify-artifact.mjs`：nonfree / 编码器 / 封装器 / 滤镜 / 架构 / GPLv3 正文 / pins |
+| nonfree 守卫 | ✅ `FFMPEG_FORBIDDEN_BUILD_FLAG` + 单元测试；对旧二进制验证过会拦下 |
+| 产物发布 | ✅ run `49463646819` 四条腿全绿，release `ffmpeg-6.0-gpl3`（12 个附件） |
+| pin 回写 | ✅ `FFMPEG_TARGETS` 四目标 = 发布轮 `pins-*.json`，base URL 指向该 release |
+| 许可证切换 | ✅ `LICENSE` 换 GPLv3 全文，5 个 manifest + 两份 README + `README.i18n.yaml` |
+| 来源说明 | ✅ `docs/legal/ffmpeg-source-offer.md`（含 harfbuzz / libunibreak） |
+| **剩余** | ⏳ §5 的 B1（Remotion 双轨许可）、B2（H.264 专利）、B3（release 页与 About 页的源码链接）：**都是发布前的非技术项，不阻塞构建** |
+
+### 发布结果（2026-12-15）
+
+run `49463646819`（`dev` @ `8bc6617785`，`only=all` + `publish`）：plan 5s，linux-x64 5m14s，
+win32-x64 7m47s，darwin-arm64 6m54s，darwin-x64 **30m44s**（Tier 3 Intel 镜像，见 §11），
+publish 19s，全程 31m20s。
+
+| target | 二进制字节 | 归档字节 | 旧 pin 的二进制字节 |
+| --- | --- | --- | --- |
+| `darwin-arm64` | 23,741,352 | 11,204,609 | 45,568,216 |
+| `darwin-x64` | 28,859,112 | 12,464,814 | 78,862,176 |
+| `linux-x64` | 28,318,896 | 12,092,787 | 79,826,272 |
+| `win32-x64` | 30,614,016 | 13,500,394 | 82,797,568 |
+
+四份合计**未压缩 106.4 MiB**（旧 273.8 MiB，−61%）；mac universal 两切片 50.2 MiB
+（旧 118.7 MiB，未压缩少 68.5 MiB）。变小的原因是双重的：旧 pin 是四个来源不一的「全能」
+第三方构建（带 x265 / vpx / aom / svt-av1 / opus 等十几个库，`darwin-arm64` 还带
+`--enable-nonfree`），现在按 §1.2 只留 5 个库，并 `--disable-ffprobe --disable-ffplay
+--disable-doc --disable-autodetect`。
+
+四平台 `<key>.LICENSE` 同为 39,524 字节（`COPYING.GPLv3` 全文 + `LICENSE.md`），
+`licenseSha256` 因此四份一致。
 
 ### 怎么触发
 
@@ -306,31 +331,17 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 建议先用 `only=linux-x64` 跑一个廉价平台验证脚本，再把日志里的 `UNPINNED <name> <sha256>` 回填，
 然后不带该开关跑全部四个平台。
 
-### 换上新二进制之前的已知状态
+### 换上新二进制之前的已知状态（历史，已被上面替换）
 
-`FFMPEG_TARGETS` 仍指向 npmmirror 的 `b6.1.1`。四个目标里**只有 `darwin-arm64` 带
-`--enable-nonfree`**（那是一份 Homebrew 风格的构建，`--prefix=/Volumes/tempdisk/sw`）；
-另外三个没有该 flag，但来源并不统一：
+旧 pin 指的是 npmmirror 上 `ffmpeg-static` 的 `b6.1.1`。四个目标里**只有 `darwin-arm64`
+带 `--enable-nonfree`**（一份 Homebrew 风格构建），另外三个没有该 flag，但来源并不统一：
+`darwin-x64` 是 `6.1.1-tessus`（evermeet.cx），`linux-x64` / `win32-x64` 是 6.x。两个 macOS
+切片跑着不同版本的 ffmpeg，本身就是隐患——所以四个目标一次性自建成同一版本，而不是只补
+arm64 那一个。
 
-| 目标 | 版本 | nonfree | 说明 |
-| --- | --- | --- | --- |
-| darwin-arm64 | 6.0 | ❌ 有 | 不可分发，CI 红的唯一原因 |
-| darwin-x64 | 6.1.1-tessus | ✅ 无 | 来自 evermeet.cx，与 arm64 **版本不同** |
-| linux-x64 | 6.x | ✅ 无 | |
-| win32-x64 | 6.x | ✅ 无 | CI 的 `dist:win` 已通过守卫，可独立佐证 |
-
-两个 macOS 切片跑着不同版本的 ffmpeg，本身就是隐患（滤镜行为、默认参数都可能不同），
-所以四个目标要一次性自建成同一版本，而不是只补 arm64 那一个。
-
-在此之前：
-
-- 本地 `yarn dev` / `yarn build` / `yarn check` / `yarn test` **完全不受影响**（都不经过 ffmpeg fetch）；
-- `ci.yml` 的 `desktop-macos`（`dist:mac-smoke`）会在 nonfree 守卫上**故意变红**，
-  因为它在 arm64 runner 上要打包的正是那份不可分发的二进制；
-- `desktop-windows` 不受影响（win32 二进制本来就没有 nonfree flag）；
-- `yarn dist:*` / `package:dir` / `ffmpeg:fetch` 在 macOS 上同样会被拦下。
-
-换完 pin 与 base URL 后自动恢复绿色，守卫本身不需要改。
+那段时期的现象：`ci.yml` 的 `desktop-macos`（`dist:mac-smoke`）在 nonfree 守卫上**故意变红**，
+`yarn dist:*` / `package:dir` / `ffmpeg:fetch` 在 macOS 上同样被拦下，`desktop-windows` 不受
+影响。pin 换掉之后自动恢复绿色，守卫本身没有改。
 
 ## 8. 验收标准（DoD）
 
@@ -342,3 +353,131 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 6. 根 `LICENSE` 与 5 个 `package.json` 的 `license` 均为 `GPL-3.0-or-later`。
 7. `docs/legal/ffmpeg-source-offer.md` 能让第三方独立复现出同一份二进制。
 8. 业务代码 diff 为空（`git diff --stat -- canvas-studio/src` 只应包含 `SettingsModal.tsx` 这类既有改动，不新增）。
+
+| DoD | 结果 |
+| --- | --- |
+| 1 | ✅ `verify-artifact.mjs` 在四腿构建期断言；打包期 `verifyBundledFfmpeg` 再查一次 |
+| 2 | ✅ 3 个编码器 / 3 个封装器 / 28 个滤镜在构建期逐个断言（`REQUIRED_ENCODERS` / `_MUXERS` / `_FILTERS`） |
+| 3 | ⏳ `verifyBundledFfmpeg` 已由单测覆盖，但**真字节**的打包闸本机没跑（§9 说明原因） |
+| 4 | ✅ `test:smoke` 0 红（`ffmpeg` 在 PATH 时），未见画质回归 |
+| 5 | ✅ notices 已重新生成，源码链接指向本仓 release |
+| 6 | ✅ |
+| 7 | ✅ 脚本 + `sources.env` + 两个补丁 + 发布产物，三件齐全 |
+| 8 | ✅ 本轮提交只碰常量、文案与法律文档 |
+
+---
+
+## 9. 收尾记录：这一轮到底验了什么
+
+**pin 的正确性**（最要紧的一条）：四个 target 的 7 个字段与发布轮 `pins-<key>.json`
+逐字段比对，全部一致；随包 LICENSE 也按 release 上的字节重算过 SHA-256（39,524 B、
+含 GPLv3 正文），四平台同哈希。走的是 `api.github.com` 的 asset 接口，因为本机
+`github.com` 不可达（见 §10 第 7 条）。
+
+**没做到的**：在本机把四份归档整个下载下来重算 `archiveSha256` / `binarySha256`。
+到 artifact 主机的单次请求在 45 秒内连 256 KiB 都传不完（1024 字节的 range 要 1.6–2.7 秒，
+纯握手延迟），四次后台尝试都卡在同一处。等价证据在发布轮本身：`pins-*.json` 由**同一次
+运行**的 `verify-artifact.mjs` 从它刚验收过的 `dist/` 算出，`publish` 又是把这批 artifact
+直接 `gh release upload`，中间没有第二次构建。
+
+**本地 gate**：
+
+```text
+corepack yarn check:layout        ✓ （含 bilingual docs、架构方向、layout）
+corepack yarn typecheck           ✓ （contract-types 4 个生成文件 current）
+corepack yarn test                ✓ desktop 1000 passed / 4 skipped
+                                    market   270 passed
+                                    canvas-studio smoke 0 红（含真 ffmpeg E2E）
+```
+
+> `yarn test` 必须让 `ffmpeg` 在 PATH 上（`export PATH="/opt/homebrew/bin:$PATH"`）。窄 PATH
+> 下 canvas-studio 的真 ffmpeg E2E 会整片红（11 条用例 + 5 个文件），`baseline-red.json` 是空的，
+> 看起来像回归，实际是环境 —— **这条坑会骗人，先查 PATH 再查代码**。
+
+**没跑的两项及原因**：
+
+- `check:mac-package` / `check:win-package`：要 electron-builder 真打包，本机没有
+  `github.com` 可达性也缺签名环境；pin 的等价校验由上面那两条覆盖（逐字段比对 +
+  发布轮同源 artifact）。
+- `verify:plugins`：需要 Electron + 网络 + API key，不在任何 gate 内（既有事实）。
+
+---
+
+## 10. 与计划正文的偏差
+
+正文按 2026-12-13 的假设写；实际做完有 7 处不一样。**历史文档（本目录其余条目、
+`docs/代码审查-2026-10-28/`）一律不改，偏差只报在这里。**
+
+1. **runner 换了**：计划写 `macos-14`（arm64）/ `macos-13`（x64），实际 `macos-15` /
+   `macos-15-intel`——`macos-14-arm64` 于 2026-11-02 退役，`macos-13` 已不可用。Linux 用
+   `ubuntu-22.04` 而非 `-latest`，让 apt 的 gcc 11 与计划假设的编译器保持一致。
+2. **计划没预见要改 ffmpeg 源码**：正文假定 tarball 直接可编，实际必须两个补丁（§11 第 1、2 条）。
+   这两个补丁是 tarball 与产物源码之间的**唯一**差异，已写进 `docs/legal/ffmpeg-source-offer.md` §3。
+3. **§3 Step 1 的 22 个 `--enable-*` 没照抄**：实际只开 5 个（x264 / mp3lame / ass / freetype /
+   fontconfig），依据是 §1.2 的生产能力表；`-c:v copy` 17 处、`-c:v libx264` 1 处、`-c:a aac` 1 处。
+4. **libass 的隐式依赖比计划多一个**：0.17.1 把 harfbuzz 变成硬依赖（`configure.ac` 无
+   if-not-found 分支、`ass_shaper.c` 要 `hb-ft.h`），计划只提到 libunibreak。macOS/Linux 因此
+   自建 harfbuzz 15.2.0（meson，只留 freetype 后端）。
+5. **`verify:notices` 没有进 `check` 链**（计划 §4 风险表建议「进 check 链即可」）：它目前是
+   **写文件**的命令，塞进 `check` 会在 CI 里改工作区。正确做法是加 `--check` 模式（生成到内存、
+   与磁盘比字节），本轮未做，留作待办。
+6. **notices 的 diff 不止 ffmpeg 那 2 行**（计划 §3 Step 3 的预期）：还要改「unmodified upstream
+   builds」「upstream license text」两句——现在的二进制是我们自己打的补丁版，随包许可是
+   GPLv3 全文 + `LICENSE.md` 的拼接体；版本列同时改为常量插值。
+7. **本机走不通 `ffmpeg:fetch`**：base URL 变成 `github.com/.../releases/download/...`，而本机
+   `github.com` 不可达（只有 `api.github.com`）。CI 不受影响；本地 `yarn dist:*` 需要镜像、
+   代理或 `FFMPEG_BINARIES_URL` 覆盖 —— 这正是保留该环境变量的意义。
+
+**历史文档现在读起来会误导的地方**（只登记，不改）：
+
+| 文件 | 仍写着 |
+| --- | --- |
+| `canvas-studio/docs/archive/plans/bundled-ffmpeg.md` | tag `b6.1.1` + npmmirror 镜像、旧 pin 表 |
+| `canvas-studio/docs/canvas-ux-backlog.md`（CV-201） | ffmpeg-static 四目标、「GPL 先落地、nonfree 待法务复核」 |
+| `canvas-studio/docs/archive/status-header-history.md`、`docs/cv-details.md` | 同上（CV-201 条目原文） |
+| `canvas-studio/docs/archive/canvas-studio-phase2.md` | 「接受引入 ffmpeg-static（LGPL 构建）」 |
+| `THIRD_PARTY_NOTICES.md:467` | `ffmpeg-static \| 5.3.0 \| GPL-3.0-or-later` —— **故意保留**：该 npm 包仍在生产依赖图里（`canvas-studio/src/ffmpeg-run.ts` 的兜底档），只是它的 postinstall 二进制从来没进过包 |
+
+---
+
+## 11. 踩坑（按代价排序）
+
+1. **binutils ≥ 2.41 拒绝 `shrl $248`**。ffmpeg 6.0 的 `libavcodec/x86/mathops.h` 用超宽移位
+   立即数做 clip，2024 年后的汇编器直接报 `operand type mismatch for 'shr'`，与 nonfree 无关，
+   但让首轮 linux/win 腿全红。修法是 backport 上游 `effadce6c756`（6.1 起包含）——
+   `patches/0001`，打完与上游 n6.1 **逐字节相同**，全平台打。
+2. **MSYS 给 native 程序的命令行只有 8192 字节，`ar` 还会静默成功**。`archives` 目标把上千个
+   `*.o` 写在命令行上，超长部分被丢掉，`ar` 以 0 退出却少了几百个成员——产物**能链接、能跑**，
+   只是少了编解码器与滤镜。最贵的一条：没有报错，只能靠断言抓。修法两件：
+   `patches/win32/0002`（`$(file >$@.members,$^)` + `ar @$@.members`）+ `build-windows.sh` 里
+   「`ar t` 成员数 == 磁盘 `*.o` 数」的归档完整性断言。macOS 自带 GNU make 3.81 没有
+   `$(file ...)`，所以这个补丁**不能**全平台打。
+3. **gcc 16 把一批 C 诊断升成错误**。MSYS2 MINGW64 的 16.2.0 让 ffmpeg 6.0（早于 gcc 14）在
+   `incompatible-pointer-types` / `implicit-function-declaration` / `implicit-int` /
+   `int-conversion` / `return-mismatch` / `declaration-missing-parameter-type` 上停编。逐条
+   `-Wno-error=` 降回警告，而不是关掉整类警告。
+4. **x264 的 dllimport 陷阱**。`x264.pc` 的 `Cflags` 带 `-DX264_API_IMPORTS`，抵消它的
+   `-UX264_API_IMPORTS` 只在 `Cflags.private` 里，而 pkgconf **只有 `--static` 才会吐**。
+   漏了就是一片 `__imp_x264_*` 未定义符号。探针因此固定用 `pkg-config --cflags --static`。
+5. **静态链接顺序**。`libmp3lame.a`(→mpg123)、`libintl.a`(→iconv)、`libharfbuzz.a`/`libgraphite2.a`(C++)
+   的下游依赖 pkg-config 排不出来，只能走 `--extra-libs`（configure 把它追加到链接行最后）：
+   `LINK_EXTRALIBS="-lmpg123 -lshlwapi -liconv -lstdc++"`。
+6. **MSYS2 的 `mingw-w64-x86_64-libass` 的 DEPENDS 是空的**，而 `libass.pc` 的
+   `Requires.private` 列着 freetype2 / fribidi / harfbuzz / libunibreak / fontconfig。不逐个显式
+   装，就得到「libass >= 0.11.0 not found using pkg-config」，而 libass 明明装着。
+7. **MSYS2 的 pkgconf 不吐 `-I/mingw64/include`**（它认为那是系统目录），configure 探针于是
+   找不到 `<ass/ass.h>`。显式 `-I$(pkg-config --variable=includedir libass)`，外加平铺头文件的
+   shim 兜底。
+8. **镜像抖动与包名**：savannah 504、`mirror.msys2.org` 瞬时 403（同文件稍后 200）；
+   `mingw-w64-x86_64-x264` 只是 CLI，库/头/`x264.pc` 在 `mingw-w64-x86_64-libx264`；
+   pacman 事务失败不重试且整笔回滚 → 下载落 `.part` 再 rename、pacman 事务级重试 3 次。
+9. **Tier 3 的 Intel runner**：`macos-15-intel` 不再有 bottled meson，`brew install meson` 会从
+   源码编 cmake(21m) + python(10m) + openssl(6m)，**然后仍 exit 1**。改成 venv 里的 meson +
+   Intel 上 `brew install --ignore-dependencies`，并把「工具在不在」当门禁，不信 brew 的退出码。
+10. **fontconfig 被 Homebrew gettext 污染**：Intel 镜像的 clang 默认搜 `/usr/local/include`，
+    configure 于是启用 NLS，把 `_libintl_dgettext` 编进 `fccfg.o` 却不往 `.pc` 里导出 `-lintl`，
+    直到 ffmpeg 链接才炸成「fontconfig not found using pkg-config」。修法 `--disable-nls`，
+    外加「前缀内任何 `.a` 的 `nm -u` 都不得引用 `libintl_dgettext`」的断言。
+11. **freetype 的 zlib**：`--with-zlib` 让 `freetype2.pc` 带 `Requires.private: zlib`，pkgconf
+    连 `--cflags` 都会解析私有依赖 → 隔离 `PKG_CONFIG_LIBDIR` 下直接「Package 'zlib' not found」。
+    WOFF 用不上，关掉；链系统 `libz` 还会踩坏「无非系统动态库」的断言。

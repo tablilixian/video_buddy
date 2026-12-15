@@ -14,9 +14,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  allReferenceHandlesOf,
   parseGenerationParams,
   resolveReferenceSummaries,
   typedRefSourcesOf,
+  withCategorySources,
   withPromptField,
   withRefSources,
 } from '../lib/node-params.js'
@@ -130,6 +132,104 @@ test('真断链：来源记录存在但源节点已删除——与「无记录�
   assert.equal(summaries[0].node, null)
   assert.equal(summaries[0].source, null, '节点已删：source 为 null（占位可说「源节点已删除」）')
   assert.equal(summaries[0].sourceRef, 'node-gone', '来源原文保留，供排查')
+})
+
+// --------------------- CV-5xx：video 托盘分类写回同步维护 refSources ---------------------
+//
+// 断链根因：video 全能参考托盘此前只写 filenames/videoRefs/audioRefs 句柄、不记来源；
+// 源节点经 resolveRefEntries 自愈换名（filename=asset_id）后，客户端 store 不知情，
+// UI 反查只能退回 filename 相等兜底 → 句柄有效却显示「已断链」。image 槽走 commitRefs
+// 有记来源不受影响。这里把「写分类键 + 同步来源」的唯一实现点做成行为断言。
+
+test('allReferenceHandlesOf：跨 video 两模式 + image 槽 + 历史键全读，去重保序', () => {
+  const raw = JSON.stringify({
+    prompt: 'p',
+    filename: 'head',
+    filenameTail: 'tail',
+    filenames: ['img1', 'img2', 'img1'],
+    videoRefs: ['vid1'],
+    audioRefs: ['aud1'],
+    styleFilename: 'legacy',
+  })
+  assert.deepEqual(allReferenceHandlesOf(raw), [
+    'head', 'tail', 'legacy', 'img1', 'img2', 'vid1', 'aud1',
+  ])
+  assert.deepEqual(allReferenceHandlesOf('not json'), [])
+})
+
+test('withCategorySources：新增分类句柄带来源写入 refSources（断链根治的主路径）', () => {
+  const raw = JSON.stringify({ prompt: 'p', channel: 'ref2va', filenames: ['old'] })
+  const next = withCategorySources(raw, 'filenames', ['old', 'h1'], [
+    { handle: 'h1', sourceRef: 'node-a' },
+  ])
+  assert.ok(next !== null)
+  const params = parseGenerationParams(next)
+  assert.deepEqual(params.filenames, ['old', 'h1'])
+  assert.deepEqual(params.refSources, [{ handle: 'h1', sourceRef: 'node-a' }])
+})
+
+test('withCategorySources：删某类句柄只清该类来源，其他分类来源保留', () => {
+  // 真实多分类场景：图片类删一项，视频/音频类来源必须留着（共用一份 refSources）。
+  const raw = JSON.stringify({
+    prompt: 'p',
+    filenames: ['img1', 'img2'],
+    videoRefs: ['vid1'],
+    audioRefs: ['aud1'],
+    refSources: [
+      { handle: 'img1', sourceRef: 'node-img1' },
+      { handle: 'img2', sourceRef: 'node-img2' },
+      { handle: 'vid1', sourceRef: 'node-vid1' },
+      { handle: 'aud1', sourceRef: 'lib:voice-9' },
+    ],
+  })
+  const next = withCategorySources(raw, 'filenames', ['img1'])
+  assert.ok(next !== null)
+  const params = parseGenerationParams(next)
+  assert.deepEqual(params.filenames, ['img1'])
+  assert.deepEqual(params.refSources, [
+    { handle: 'img1', sourceRef: 'node-img1' },
+    { handle: 'vid1', sourceRef: 'node-vid1' },
+    { handle: 'aud1', sourceRef: 'lib:voice-9' },
+  ], '删 img2 只清它自己的来源，视频/音频来源不受牵连')
+})
+
+test('withCategorySources：同句柄 learned 后写覆盖先写；来源清空即删键', () => {
+  const raw = JSON.stringify({
+    prompt: 'p',
+    filenames: ['h1'],
+    refSources: [{ handle: 'h1', sourceRef: 'node-old' }],
+  })
+  // 同一句柄换来源：learned 覆盖旧值。
+  const overwrite = parseGenerationParams(withCategorySources(raw, 'filenames', ['h1'], [
+    { handle: 'h1', sourceRef: 'node-new' },
+  ]))
+  assert.deepEqual(overwrite.refSources, [{ handle: 'h1', sourceRef: 'node-new' }])
+  // 删光所有句柄：来源跟随删键，不留空数组 / 孤儿来源。
+  const emptied = parseGenerationParams(withCategorySources(raw, 'filenames', undefined))
+  assert.equal(emptied.filenames, undefined)
+  assert.equal(emptied.refSources, undefined)
+})
+
+test('withCategorySources：不可解析返回 null（放弃写入，不留半截状态）', () => {
+  assert.equal(withCategorySources('not json', 'filenames', ['h1'], [{ handle: 'h1', sourceRef: 'n' }]), null)
+})
+
+test('反向变异锚：源节点换名后，withCategorySources 记的来源让缩略图反查仍命中', () => {
+  // 复刻真机断链：分镜 2 视频节点的参考句柄 = asset_id，源节点 filename 已被 promote
+  // 改成另一个 asset_id；没有 refSources 时 filename 兜底必失败，有来源则按 id 命中。
+  const renamedSource = { id: 'node-src', kind: 'image', filename: 'promoted-new-id', url: '/assets/x.png' }
+  const handle = 'old-handle-asset-id'
+  const raw = JSON.stringify({ prompt: 'p', filenames: [handle] })
+  const withSources = withCategorySources(raw, 'filenames', [handle], [
+    { handle, sourceRef: renamedSource.id },
+  ])
+  // 无来源：兜底失配（这就是用户看到的断链）。
+  assert.equal(resolveReferenceSummaries([handle], [renamedSource])[0].node, null, '无来源：filename 不相等 ⇒ 断链')
+  // 有来源：按 sourceRef 节点 id 命中 —— 守卫证明新写入路径根治假断链。
+  const summaries = resolveReferenceSummaries(
+    [handle], [renamedSource], typedRefSourcesOf(withSources),
+  )
+  assert.equal(summaries[0].node, renamedSource, '有 refSources：换名后仍按节点 id 命中')
 })
 
 // --------------------- CV-515：PromptSpec 段体随 prompt 编辑同步 ---------------------

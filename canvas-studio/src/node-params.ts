@@ -457,8 +457,58 @@ export function withReferenceNames(
   if (unique.length === 1) {
     const single = slot.keys.includes('filename') ? 'filename' : 'filenames'
     next[single] = single === 'filenames' ? [...unique] : unique[0]
-  } else if (unique.length > 1) {
+  } else   if (unique.length > 1) {
     next.filenames = [...unique]
   }
   return JSON.stringify(next)
+}
+
+/**
+ * 读节点当前持有的**全部**参考句柄（跨 video 两模式 + image 槽 + 历史键），去重保序。
+ *
+ * `referenceNamesOf` 只服务 image 详情托盘（filename / filenames / 历史键），不含
+ * video 托盘的 `filenameTail` / `videoRefs` / `audioRefs`。来源维护必须看到全部分类：
+ * 删掉某一类的一项时，其他类里仍被引用的句柄来源不能被连带清掉。
+ */
+export function allReferenceHandlesOf(raw: string | undefined): readonly string[] {
+  const params = parseGenerationParams(raw)
+  if (params === null) return []
+  const out: string[] = []
+  const push = (value: unknown): void => {
+    if (typeof value !== 'string' || value.length === 0) return
+    if (!out.includes(value)) out.push(value)
+  }
+  push(params.filename)
+  push(params.filenameTail)
+  for (const key of LEGACY_REFERENCE_KEYS) push(params[key])
+  for (const key of ['filenames', 'videoRefs', 'audioRefs']) {
+    const list = params[key]
+    if (Array.isArray(list)) list.forEach(push)
+  }
+  return out
+}
+
+/**
+ * video 全能参考托盘的**唯一写入口**：写分类参数键的同时同步维护 `refSources`。
+ *
+ * `commitCategory` 此前只写句柄（filenames/videoRefs/audioRefs），不带来源；而
+ * `resolveRefEntries` 在解析时会 Host 侧回写源节点 `filename = asset_id`，客户端
+ * store 不知情。UI 反查缩略图只能退回 `node.filename === handle` 兜底 → 源节点一旦
+ * 自愈换名，句柄还有效却显示「参考已断链」（image 槽走 `commitRefs` 有记来源，
+ * 不受影响；vide 托盘这条漏了）。
+ *
+ * 与 image 槽 `commitRefs` 同口径：保留仍被**任一**分类引用的旧来源 +
+ * 本轮新解析的 `learned`（同句柄后写覆盖先写）；写回后没有任何来源则删键。
+ */
+export function withCategorySources(
+  raw: string | undefined,
+  key: string,
+  value: unknown,
+  learned: readonly TypedRefSource[] = [],
+): string | null {
+  const written = withGenerationParam(raw, key, value)
+  if (written === null) return null
+  const liveHandles = allReferenceHandlesOf(written)
+  const kept = typedRefSourcesOf(written).filter(entry => liveHandles.includes(entry.handle))
+  return withRefSources(written, [...kept, ...learned])
 }

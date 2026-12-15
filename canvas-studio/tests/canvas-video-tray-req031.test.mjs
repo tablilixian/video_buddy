@@ -85,3 +85,27 @@ test('REQ-031 候选池：按模态过滤（画布 kind / 资产库 media.kind�
   assert.match(card, /candidate\.kind === kind/, '画布候选必须按节点 kind 过滤')
   assert.match(card, /entry\.kind === kind/, '资产库候选必须按媒体 kind 过滤')
 })
+
+test('CV-5xx 断链根治：commitCategory 走 withCategorySources，resolveIntoCategory 传 learned', async () => {
+  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  // 接线锚①：分类写回必须经 withCategorySources（不是裸 commitRaw）——否则不记来源。
+  assert.match(card, /withCategorySources,/, '必须从 node-params 引入 withCategorySources')
+  assert.match(
+    card,
+    /const commitCategory = \(cat: TrayCategory, names: readonly string\[\], learned: readonly TypedRefSource\[\] = \[\]\)/,
+    'commitCategory 必须接受 learned 来源参数',
+  )
+  assert.match(
+    card,
+    /const raw = withCategorySources\(rawRef\.current, cat\.key, value, learned\)/,
+    'commitCategory 必须经 withCategorySources 写回（反向变异锚：换回 commitRaw 即红）',
+  )
+  assert.doesNotMatch(
+    card,
+    /const commitCategory = [\s\S]{0,160}?return commitRaw\(cat\.key, value\)/,
+    'commitCategory 不得回退到裸 commitRaw（那条路不记来源，必现断链）',
+  )
+  // 接线锚②：解析成功项必须回显来源并下传 —— 只写句柄不记来源等于没修。
+  assert.match(card, /learned\.push\(\{ handle: item\.handle, sourceRef: item\.ref \}\)/, 'resolveIntoCategory 必须收集 item.ref 来源')
+  assert.match(card, /commitCategory\(cat, \[\.\.\.current, \.\.\.handles\], learned\)/, '解析结果必须把 learned 传给 commitCategory')
+})

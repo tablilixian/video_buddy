@@ -9,7 +9,7 @@ import { CHROME_CARD_WIDTH, CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.
 import { CHROME_GAP, chromeScaleOf } from '../../canvas-view.js'
 import { FILM_PACES, filmPaceAt, pacingPrefixOf, parseCameraMoves, type CameraMove } from '../../camera-moves.js'
 import { AUDIO_FNS, DIMS, LAYER_ORDER, LAYERS, audioFnName, audioFnToolName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
-import { generationParamOf, isReplayable, parseGenerationParams, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
+import { generationParamOf, isReplayable, parseGenerationParams, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withCategorySources, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
 import { RESOLUTION_DISPLAY, resolutionDisplay, resolutionDisplaysFor, resolutionUpgradeTargets } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
@@ -532,10 +532,20 @@ export function NodeInputCard(props: NodeInputCardProps) {
   }
   const videoTotal = videoCategories.reduce((sum, cat) => sum + categoryNames(cat).length, 0)
 
-  /** 分类写回：multi 空数组 / single 空串都**删键**（空值不许「已定义」透传给生成链）。 */
-  const commitCategory = (cat: TrayCategory, names: readonly string[]): boolean => {
+  /**
+   * 分类写回：multi 空数组 / single 空串都**删键**（空值不许「已定义」透传给生成链）。
+   *
+   * CV-5xx：走 `withCategorySources` 而非裸 `commitRaw` —— 写分类句柄的同时同步
+   * `refSources`（保留仍被任一分类引用的来源 + 本轮新解析的 learned）。否则
+   * sourceRef 回写换名后 UI 反查只能靠 filename 兜底，句柄有效却显示「已断链」。
+   */
+  const commitCategory = (cat: TrayCategory, names: readonly string[], learned: readonly TypedRefSource[] = []): boolean => {
     const value = cat.multi ? (names.length > 0 ? [...names] : undefined) : (names[0] ?? undefined)
-    return commitRaw(cat.key, value)
+    const raw = withCategorySources(rawRef.current, cat.key, value, learned)
+    if (raw === null) return false
+    rawRef.current = raw
+    onUpdateNode(node.id, { generationPrompt: raw })
+    return true
   }
 
   const switchMode = (next: VideoMode): void => {
@@ -591,9 +601,13 @@ export function NodeInputCard(props: NodeInputCardProps) {
       const items = await onResolveRefs(refs)
       const handles: string[] = []
       const failures: string[] = []
+      /** 本轮解析到的来源（item.ref = 节点 id 或 lib:<id>，ResolveRefItem 契约回显）——与 image 形态 resolveAndCommit 同款，供 refSources 反查。 */
+      const learned: TypedRefSource[] = []
       for (const item of items) {
-        if (item.handle !== undefined) handles.push(item.handle)
-        else failures.push(`${item.ref}：${item.error?.message ?? '解析失败'}`)
+        if (item.handle !== undefined) {
+          handles.push(item.handle)
+          learned.push({ handle: item.handle, sourceRef: item.ref })
+        } else failures.push(`${item.ref}：${item.error?.message ?? '解析失败'}`)
       }
       const current = categoryNames(cat)
       const room = cat.cap - current.length
@@ -607,7 +621,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
         setBusy(false)
         return
       }
-      if (handles.length > 0) commitCategory(cat, [...current, ...handles])
+      if (handles.length > 0) commitCategory(cat, [...current, ...handles], learned)
       setError(failures.length > 0 ? failures.join('；') : null)
       setVideoMenuFor(null)
     } catch (cause) {

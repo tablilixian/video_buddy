@@ -3463,6 +3463,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '卡片内联在对话区，用户逐字段核对、改完一次提交（**不是**整包「同意 / 不同意」）。这是 confirm 模式下阶段一唯一允许的一次打断；'
         + '逐项 ask_user_choice 仅作降级路径。放手跑（auto）下本工具**不弹卡、不等待**，直接返回按默认值组装的意图卡。'
         + '用户答案以 JSON 字符串回流（{key: value}）；超时 / 内部错误按默认值继续，不把 turn 带崩。'
+        + '知识型需求（科普 / 讲解 / 原理 / 机制，含 web-native）fields 必带 memoryPoint（记住哪一件事）/ structure（T1–T4 模板）/ keyPoints（要点清单 2–5 条）三字段，并在调用前先加载 explainer-format-director 完成定向。'
         + 'choice 字段请填 options 候选项（1–8 条），客户端渲染成可点选 chip；needsUser/inferred 默认展开，'
         + 'explicit/conflict/defaults 收进折叠区（显式与缺省只读，冲突可改）。'
         + '路线修正只重调本工具并提交**一个** key=route 的字段（同时传 route 参数，question 写「只需确认路线改动」）；'
@@ -4743,7 +4744,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         '产出 / 更新本项目的「拍摄定稿」故事板（storyboard.json，全片规划的唯一事实源）。**这是两阶段流程的阶段一终点**：在此之前一切都在拍前规划，落地之后才进画布产出。**分节合并语义：本次传了的分节替换对应节内容，没传的分节保留现值不动（不会把之前写的冲掉）**；要把某一节清空必须显式传空内容（如 `"[]"` / `{"brief":""}`），空串会被拒收。**例外：图片引用不归本工具管** —— `§02` 的基调样张引用 `lookRef` 与 `§04` 各 shot 的效果图引用 `refImage` 由 Host 的挂图通道维护（你在 `image_generate` 里传 `storyboardRef` 即自动写入），**重写这两节也不会冲掉它们**，你也不必在 JSON 里带这类字段（确需纠错时可显式传引用对象覆盖，传 `null` 清空）。各入参收一段 **JSON 字符串**（不是散文），解析不出会显式报错且不落盘；内容按契约 §4 的字段口径写。**强烈建议分次写**：先落 `meta`+`creative`+`visual` 骨架，再补 `storyboard`，再补 `characters`/`narration`/`sound`，最后 `facts`/`assets`/`constraints`；用户在覆盖层里能看到「已填充 n/9 节」一节节涨上去。整体重写 = 九节全传（当前活副本会先自动存成一版，不丢内容）。首稿会自动存为版本 v1。本工具**只写 JSON 不落画布**，也不生成任何图片/视频。落画布有两条路：**confirm 模式**由用户在覆盖层点「确认落地」；**auto 模式**则在你传收尾信号（`awaitingLanding:true`）且落地阻断项清零时由 Host **自动落地**，无需用户点击。写完后请让用户在画布顶条「拍摄定稿」里审阅。\n\n**CV-510 落地后改分镜**：项目已落地（executing）时本工具的整体重写会被拒；要改一个镜头（含"10s 镜拆两段 9s"）请传 `mode:"patch"` + `patch`（JSON 字符串，见 patch 参数），只改白名单字段、不增删镜头、不重新落地、不动已生成片段。一镜多段：改 `shot.segments` 后按段序重新生成视频（传 segmentIndex）、用 compose_video 的 clipIds 拼接。'
         + '\n\n字段口径（各段 JSON 的键名与形态）：'
         + '\n- meta：{"genre":"民国悬疑","targetDuration":30,"aspect":"16:9","audience":"可选"}'
-        + '\n- creative：{"brief":"一句话意图（季节/时间/地域前提也写这里，它决定全片用词）"}'
+        + '\n- creative：{"brief":"一句话意图（季节/时间/地域前提也写这里，它决定全片用词）","memoryPoint":"看完记住哪一件事","structure":"T1|T2|T3|T4 原理拆解型","keyPoints":["要点1","要点2","要点3"]}（**知识型必填后三项信息骨架**，模板判据见 `structure-patterns.md`；≤15s 至少 2 条要点，>15s 至少 3 条、最多 5 条）'
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
@@ -4758,7 +4759,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       parameters: {
         title: { type: 'string' as const, description: '片名（如「《雨夜来信》」）' },
         meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅' },
-        creative: { type: 'string' as const, description: 'JSON：创意理解（对用户原始创意的理解，**以用户原话为锚不偏离**；一句话意图 + 季节/时间/地域前提）' },
+        creative: { type: 'string' as const, description: 'JSON：创意理解（对用户原始创意的理解，**以用户原话为锚不偏离**；`brief` 一句话意图 + 季节/时间/地域前提；**知识型再加信息骨架** `memoryPoint` 记住哪一件事 / `structure` 结构模板 T1–T4 / `keyPoints` 要点清单 2–5 条）' },
         visual: { type: 'string' as const, description: 'JSON：视觉规范 5 项 tokens（`{"tokens":[{"k":"色彩","v":"…"}]}`）。基调样张引用 `lookRef` 由 Host 维护，不用你传' },
         storyboard: { type: 'string' as const, description: 'JSON：两级分镜脚本（scenes[].shots[]）；每个 shot 建议带 `acceptance`（1–6 条验收要素，每条 ≤80 字）' },
         narration: { type: 'string' as const, description: '可选 JSON：逐句旁白（无旁白片省略）' },
@@ -4958,6 +4959,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         }
 
         const summary = summarizeStoryboard(normalized.sections)
+        // 内容密度体检（知识型）：确定性 warning，不进 blockers。回执单独点名 + 明确「最多补一轮」，防止模型自评循环。
+        const densityNotes = warnings.filter((line) => line.startsWith('[内容密度]'))
+        const otherWarnings = warnings.filter((line) => !line.startsWith('[内容密度]'))
 
         // ── 故事板强约束 L3：auto 模式自动落地 ─────────────────────────────────
         //
@@ -5031,7 +5035,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               ? '落地完成度：无阻断项。'
               : `落地阻断项 ${String(blockers.length)} 条（不影响落盘，但落地前必须补）：${blockers.join('；')}`,
             ...(autoLandText === undefined ? [] : [autoLandText]),
-            ...(warnings.length === 0 ? [] : [`提示 ${String(warnings.length)} 条：${warnings.join('；')}`]),
+            ...(densityNotes.length === 0 ? [] : [
+              `内容密度体检 ${String(densityNotes.length)} 条（只提示、不阻断；缺项顺手在下一笔补上即可，**最多补一轮**，不要为提示读回全文反复自评改写）\n${densityNotes.map((line) => `· ${line}`).join('\n')}`,
+            ]),
+            ...(otherWarnings.length === 0 ? [] : [`提示 ${String(otherWarnings.length)} 条：${otherWarnings.join('；')}`]),
             // F-18：自动修过什么必须说出来，不能让"悄悄改了输入"变成新的坑。
             ...(parseNotes.length === 0 ? [] : [`已自动修正：${parseNotes.join('；')}`]),
             // 下一步指引：auto 与 confirm 是两条不同的路，文案必须分开说 —— 让 agent 在

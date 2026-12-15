@@ -41,6 +41,7 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 1. **计划只产一次**：第 3 轮之后禁止重新规划、复述全片结构、再核一次已裁决数值。
 2. **唯一长 reasoning 轮 = 第 3 轮**：其余轮只做执行与回执（≤5k 字符）。`Hmm / Actually / Wait` 式自我修正只允许出现在计划轮。
 3. **执行不新增中介**：直接调既有工具（`write_storyboard` 九节全传、`write_note`、`facts-builder.mjs`），不要为了「再确认一遍」多一轮。
+4. **体检提示不自评循环**：`write_storyboard` 回执的「内容密度体检」只是确定性代码提示（不调模型、不作为阻断项）。缺项顺手在下一笔补上即可，**最多补一轮**；不要读回全文反复「看看好不好」或为提示多写几轮——好不好由用户在覆盖层裁决。
 
 > 不靠关 reasoning / 换模型档——插件层不持有 LLM 推理配置。只靠**减少需要推理的轮次 + 禁复述**。
 
@@ -65,6 +66,20 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 不许在 JSX 里另写一套。字段可带 `options`（1–8 条候选）：客户端点「改」后把候选渲染成 chip，
 点一下即填入，同时保留全宽输入框供自由改；改完点「完成」，底部仍只有一次「按卡片继续」。
 不许恢复「五段全展开 + 值/理由同排」的旧版式——聊天区虽然够宽（640–920px），同排会把值挤成胶囊。
+
+**知识型必含三字段「信息骨架」**（科普 / 讲解 / 原理 / 机制类，含 `route=web-native`）：
+
+| key | 含义 | 取值 / 例子 |
+|---|---|---|
+| `memoryPoint` | 看完记住哪一件事（一句话） | 「气泡是水里的空气被冰晶挤出来封进冰里的，不是冰里长出的气」 |
+| `structure` | 结构模板（查 `structure-patterns.md`） | `T4 原理拆解型`（对比用 T2、时间线用 T3、陈述用 T1） |
+| `keyPoints` | 要点清单（3±2 条；≤15s 至少 2 条） | 「水里溶着空气 / 冰晶前沿把空气挤走 / 气泡被冰面封住」 |
+
+三字段 `source` 填 `inferred`（可改），**用户核对后原样落到故事板 §00 的 `creative`**（与 `brief` 同节），
+`keyPoints` 必须与 §03 逐句旁白对得上。写故事板时不要重新发明结构：意图卡定了哪个模板就用哪个。
+
+**时长预置是可改默认**：`duration` 字段若来自项目预置，标「项目预置（可改）」、`source:"inferred"`；
+用户原话指定时长的才锁 `explicit`。知识型内容放不下时给出建议时长（如「项目预置 15s（可改）：机制片建议 30s 留出 2–3 层拆解」），不要用「只有 15 秒」当压扁信息量的理由。
 
 **必含字段「结构起点」（structure）**：`模板` / `配方卡` / `自由编排` 三选一，**裁决依据 = `list_templates({requirements})` 与 `list_recipes({requirements})` 的五判据机器判定输出**（每档恰好 1 个 ✅ 自主选该档；≥2 个列给用户挑；模板 0 ✅ 续查配方，配方 0 个才自由编排 —— **配方档 0✅ 时不得选配方、落自由编排**），不许凭「这创意要代码绘制 / 要定制」的直觉静默选边——代码动效类创意（UI 动效 / 字卡 / 落版 / 图表 / 数据镜头）无论体裁**先查再判**。真机实证（session-15e9433a）：创意与 `outro/strip-away` summary 逐字相符，意图卡却直接锁「单镜精品短片（代码动效驱动）」、全程 0 次 `list_templates`，手写生成器重造 31+ 轨——字段值须写明判定来源（如「模板 outro/strip-away：五判据 5✅」或「自由编排：五判据 0✅」）。**自由编排档内的单镜头选卡同样先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 卡级五判据检索**（CV-493）：恰好 1 张 ✅ 自主选并记依据、0 张用自由编排原语、≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的主题标签与已固化卡号带给 `themeTags`/`usedCards`（冷启动，不从零猜）。**每一屏/每一段选卡都要重新调 `list_cards` 并传全片已用 `usedCards`（滚动互斥）——不许复用上一段的候选集**；首尾呼应等有意重复须在回复里显式声明重复意图（真机 session-c59eaebb：只在第一段检索 1 次，第三段同卡当主角且未声明 —— 工具不被调用就不判互斥）。
 
@@ -141,7 +156,7 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 
 | 入口分流命中 | 澄清→写故事板阶段要读的分册（一批读完） |
 |---|---|
-| 知识型图文 / 科普（第 6 条） | `clarification.md` + `screenplay.md` + `shot-format.md`（契约查 `tool-contracts.md` §1） |
+| 知识型图文 / 科普（第 6 条） | `clarification.md` + `screenplay.md` + `shot-format.md` + `structure-patterns.md` + `knowledge-sources.md`；**先加载 `explainer-format-director` 做定向三问**（契约查 `tool-contracts.md` §1） |
 | 单镜精品短片（第 1 条） | `clarification.md` + `screenplay.md`（简化流程；契约查 `tool-contracts.md` §1） |
 | 带参考图 / 视频（第 3/4 条） | 上面 + `look.md` + `consistency.md` |
 | 标准多镜叙事（第 2 条） | `clarification.md` + `look.md` + `screenplay.md` + `shot-format.md` + `consistency.md` |

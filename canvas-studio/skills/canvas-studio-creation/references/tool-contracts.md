@@ -22,12 +22,13 @@
 
 | 参数 | 必填 | 形态 |
 |---|---|---|
-| `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–12 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly |
+| `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–12 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly。**知识型必带 `memoryPoint` / `structure` / `keyPoints` 三项**（值为字符串，`keyPoints` 写在一项里用顿号分隔） |
 | `question` | 否 | 卡片标题（缺省「请核对本次制作的意图与假设」） |
 | `route` | **强烈建议填** | `web-native` / `remotion` / `mixed` —— 填了工具层才按它拒另一条路的工具 |
 
 - 返回：`text`（意图卡 JSON / 默认值说明 + 路线锁定行）。
 - 下一步：**立即 `write_storyboard`**（见 1.3），不要再读下游分册。
+- 知识型（科普 / 讲解 / 原理 / 机制）：`fields` 必带 `memoryPoint` / `structure`（T1–T4）/ `keyPoints` 三字段，并先加载 `explainer-format-director` 完成定向。
 
 ### 1.2 `write_note`（过程便签）
 
@@ -49,7 +50,7 @@
 |---|---|
 | `title` | 片名（普通字符串） |
 | `meta` | `{"genre":"科普短片","targetDuration":15,"aspect":"16:9","audience":"大众"}` |
-| `creative` | `{"brief":"一句话意图（季节/时间/地域前提也写这里）"}` |
+| `creative` | `{"brief":"一句话意图（季节/时间/地域前提也写这里）","memoryPoint":"看完记住哪一件事","structure":"T4 原理拆解型","keyPoints":["要点1","要点2","要点3"]}`（后三项为知识型信息骨架，≤15s 至少 2 条要点，>15s 至少 3 条、最多 5 条） |
 | `visual` | `{"tokens":[{"k":"色彩","v":"…"},{"k":"光线","v":"…"},{"k":"材质","v":"…"},{"k":"镜头语汇","v":"…"},{"k":"节奏","v":"…"}]}` |
 | `storyboard` | `{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":8,"frames":240,"camera":"缓慢推近","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","acceptance":["观众必须看见什么","几何是否成立"]}]}]}` |
 | `narration` | `{"lines":[{"id":"V1","text":"…","duration":7,"shotRef":"S1-Sh1"}]}`（旁白只在这里写一次） |
@@ -68,10 +69,10 @@
 write_storyboard({
   "title": "为什么冰块里会有气泡",
   "meta": "{\"genre\":\"科普短片\",\"targetDuration\":15,\"aspect\":\"16:9\",\"audience\":\"大众\"}",
-  "creative": "{\"brief\":\"用微观动画解释水结冰时气泡被冰晶前沿封进冰里的过程\"}",
+  "creative": "{\"brief\":\"用微观动画解释水结冰时气泡被冰晶前沿封进冰里的过程\",\"memoryPoint\":\"气泡是水里的空气被冰晶挤出来封进冰里的，不是冰里长出的气\",\"structure\":\"T4 原理拆解型\",\"keyPoints\":[\"水里溶着空气\",\"冰晶前沿把空气挤走\",\"气泡被前进的冰面封住\"]}",
   "visual": "{\"tokens\":[{\"k\":\"色彩\",\"v\":\"冰蓝底 + 深蓝文字\"},{\"k\":\"光线\",\"v\":\"冷白散射柔光\"},{\"k\":\"材质\",\"v\":\"透明水体与冰晶\"},{\"k\":\"镜头语汇\",\"v\":\"正视剖面固定机位\"},{\"k\":\"节奏\",\"v\":\"舒缓匀速\"}]}",
   "storyboard": "{\"scenes\":[{\"id\":\"S1\",\"title\":\"气泡的来历\",\"shots\":[{\"id\":\"S1-Sh1\",\"duration\":8,\"frames\":240,\"camera\":\"缓慢推近\",\"visual\":\"水中溶解的气体分子随冰晶前沿推进被推向未冻结的水\",\"audio\":\"水流环境音\",\"narrationRef\":\"V1\",\"promptEn\":\"Microscopic cross-section: dissolved gas molecules pushed ahead of the advancing ice front\",\"acceptance\":[\"冰晶前沿在画面内推进\",\"气体分子被推向未冻结水\"]},{\"id\":\"S1-Sh2\",\"duration\":7,\"frames\":210,\"camera\":\"固定\",\"visual\":\"气体聚成气泡被前进的冰面封进冰里\",\"audio\":\"轻微气泡声\",\"narrationRef\":\"V2\",\"promptEn\":\"Gas molecules coalesce into bubbles trapped by the ice front\",\"acceptance\":[\"气泡形成并被冰面封住\"]}]}]}",
-  "narration": "{\"lines\":[{\"id\":\"V1\",\"text\":\"水里其实溶着空气。\",\"duration\":3,\"shotRef\":\"S1-Sh1\"},{\"id\":\"V2\",\"text\":\"结冰时气体被冰面封进冰里。\",\"duration\":3,\"shotRef\":\"S1-Sh2\"}]}",
+  "narration": "{\"lines\":[{\"id\":\"V1\",\"text\":\"水里其实溶着空气。\",\"duration\":2.5,\"shotRef\":\"S1-Sh1\"},{\"id\":\"V2\",\"text\":\"结冰时冰晶前沿把空气挤走。\",\"duration\":2.5,\"shotRef\":\"S1-Sh1\"},{\"id\":\"V3\",\"text\":\"所以空气聚成气泡，被冰面封住。\",\"duration\":3,\"shotRef\":\"S1-Sh2\"}]}",
   "sound": "{\"bgm\":{\"bpm\":60,\"lufs\":-16},\"sfx\":[]}",
   "facts": "{\"facts\":[{\"claim\":\"水结冰时溶解气体被生长中的冰晶前沿排斥\",\"source\":\"https://en.wikipedia.org/wiki/Ice\",\"status\":\"verified\"}]}",
   "assets": "[]",
@@ -84,6 +85,7 @@ write_storyboard({
 - 放手跑模式：阻断项清零且 `awaitingLanding:true` ⇒ Host **自动落地**（画布出现分镜卡）。
 - 逐步确认模式：等用户在覆盖层点「确认落地」，**不要重试**。
 - 阻断项常见来源：`assets` 里有 `status:"pending"`、总时长与 `meta.targetDuration` 不符、分镜缺 `promptEn`/`acceptance`、旁白缺 `shotRef`。
+- **内容密度体检**（知识型，确定性 warning、**不阻断落地**）：回执单列「内容密度体检 N 条」，点名到节（`§00` 缺 `memoryPoint`/`structure`/`keyPoints`、`§03` 旁白字数或因果句不足、`§04` 缺 `acceptance`）。这只是代码提示，**缺项顺手补一轮即可，不要读回全文反复自评**；好不好由覆盖层用户裁决。
 
 ---
 

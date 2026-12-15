@@ -231,9 +231,22 @@ function renderSourceIdea(sourceIdea: string | undefined): string {
 // ────────────────────────────── 各节渲染 ──────────────────────────────
 
 function renderCreative(sections: StoryboardSections, ctx: DiffContext): string {
-  const brief = sections['00_creative'].brief.trim()
+  const creative = sections['00_creative']
+  const brief = creative.brief.trim()
   if (brief === '') return emptySection('还没有写创意理解。')
-  return `<p class="intro">${marked(ctx, '00 创意理解.创意', escapeHtml(brief))}</p>`
+  const lines = [`<p class="intro">${marked(ctx, '00 创意理解.创意', escapeHtml(brief))}</p>`]
+  const extra: string[] = []
+  if (creative.structure !== undefined && creative.structure.trim() !== '') {
+    extra.push(`结构模板：${escapeHtml(creative.structure.trim())}`)
+  }
+  if (creative.memoryPoint !== undefined && creative.memoryPoint.trim() !== '') {
+    extra.push(`记住一件事：${escapeHtml(creative.memoryPoint.trim())}`)
+  }
+  if (creative.keyPoints !== undefined && creative.keyPoints.length > 0) {
+    extra.push(`要点：${creative.keyPoints.map((point) => escapeHtml(point)).join(' / ')}`)
+  }
+  if (extra.length > 0) lines.push(`<p class="intro">${extra.join(' · ')}</p>`)
+  return lines.join('\n')
 }
 
 function renderFacts(sections: StoryboardSections, ctx: DiffContext): string {

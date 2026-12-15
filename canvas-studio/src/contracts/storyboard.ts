@@ -24,6 +24,8 @@
  */
 
 /** 当前 schema 版本（写入时固定，读取时只做容忍性检查）。 */
+import { knowledgeDensityWarnings } from './storyboard-density.js'
+
 export const STORYBOARD_SCHEMA_VERSION = 2
 
 /** 全片 shot 上限（样板上限口径，契约 §4.2）。超限只告警不阻断——它是预算提示，不是合法性。 */
@@ -207,7 +209,15 @@ export interface StoryboardAsset {
 
 /** `sections` 九节（规划内容，**进入版本快照**）。 */
 export interface StoryboardSections {
-  readonly '00_creative': { readonly brief: string }
+  readonly '00_creative': {
+    readonly brief: string
+    /** 看完记住哪一件事（知识型信息骨架）。 */
+    readonly memoryPoint?: string
+    /** 结构模板（T1–T4，见 `structure-patterns.md`）。 */
+    readonly structure?: string
+    /** 要点清单（3±2 条；≤15s 至少 2 条）。 */
+    readonly keyPoints?: readonly string[]
+  }
   readonly '01_facts': { readonly facts: readonly StoryboardFact[] }
   readonly '02_visual': {
     readonly tokens: readonly StoryboardVisualToken[]
@@ -777,7 +787,20 @@ export function normalizeStoryboardSections(value: unknown): StoryboardSections 
   const sound = isRecord(record['06_sound']) ? record['06_sound'] : {}
   const bgm = isRecord(sound.bgm) ? sound.bgm : {}
   return {
-    '00_creative': { brief: str(creative.brief) },
+    '00_creative': (() => {
+      const memoryPoint = str(creative.memoryPoint).trim()
+      const structure = str(creative.structure).trim()
+      const keyPoints = (Array.isArray(creative.keyPoints) ? creative.keyPoints : [])
+        .map((item) => str(item).trim())
+        .filter((item) => item !== '')
+        .slice(0, 8)
+      return {
+        brief: str(creative.brief),
+        ...(memoryPoint === '' ? {} : { memoryPoint }),
+        ...(structure === '' ? {} : { structure }),
+        ...(keyPoints.length === 0 ? {} : { keyPoints }),
+      }
+    })(),
     '01_facts': { facts: Array.isArray(facts.facts) ? facts.facts.map(normalizeFact) : [] },
     '02_visual': {
       tokens: Array.isArray(visual.tokens) ? visual.tokens.map((item) => {
@@ -1033,6 +1056,19 @@ export function validateForSeed(
   if (mechanismMissing.length > 0) {
     warnings.push(`机制镜 ${mechanismMissing.join('、')} 缺验收要素（Q4）：渲后无法逐项对照`)
   }
+
+  // ── 内容密度体检（知识型；确定性提示，只 warning 不阻断）──
+  const shotsForDensity = scenes.flatMap((scene) => scene.shots)
+  warnings.push(...knowledgeDensityWarnings({
+    genre: meta.genre,
+    brief: sections['00_creative'].brief,
+    ...(sections['00_creative'].memoryPoint === undefined ? {} : { memoryPoint: sections['00_creative'].memoryPoint }),
+    ...(sections['00_creative'].structure === undefined ? {} : { structure: sections['00_creative'].structure }),
+    ...(sections['00_creative'].keyPoints === undefined ? {} : { keyPoints: sections['00_creative'].keyPoints }),
+    targetDuration: meta.targetDuration,
+    narration: sections['03_narration'].lines,
+    shots: shotsForDensity,
+  }))
 
   // ── §03 旁白引用 ──
   const narrationIds = new Set(sections['03_narration'].lines.map((line) => line.id))

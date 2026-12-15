@@ -108,6 +108,8 @@ const CREATION_BOOKLETS = [
   'intent-card.md', 'audio-first.md',
   // CV-500 / T-24（2026-12-01）：web-native（HTML 原生渲染）逐镜 HTML 创作分册
   'web-native-authoring.md',
+  // 2026-12-15（剧本单薄治理）：叙事结构模板与内容密度（两路线共用）、知识来源规则
+  'structure-patterns.md', 'knowledge-sources.md',
   // P0-3（2026-12-15）：工具契约卡（字段级 参数→返回→下一步），替代「翻源码确认契约」
   'tool-contracts.md',
   // P1-3（2026-12-15）：toolchain.md 按阶段拆为 4 篇分册（各 ≤16KB），公共底座留 toolchain.md

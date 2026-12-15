@@ -14,7 +14,7 @@ import { clipboardEnv } from './clipboard-env.js'
 import { PromptEditor } from './PromptEditor.js'
 import { ReferenceSlotEditor } from './ReferenceSlotEditor.js'
 import { useGenerationSpend } from '../spend-store.js'
-import { formatQuoteCredits } from '../use-credit-quote.js'
+import { formatCredits } from '../../account-format.js'
 
 /** 抽屉高度的下限：再矮就连表头都放不下。 */
 const MIN_DRAWER_HEIGHT = 148
@@ -325,13 +325,13 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
               <span
                 className="csDetailValue"
                 title={spend.phase === 'settled'
-                  ? '服务端流水里的结算金额（任务失败会自动释放，那时这里会回落）'
+                  ? '服务端流水里的结算金额（整数截断展示，与预估同尺；精确值见积分流水页）'
                   : spend.phase === 'pending'
                     ? '已提交，服务端还在结算，稍后自动更新'
                     : '服务端最近 200 笔流水里没有这一笔（更早的账不再随画布展示）'}
               >
                 {spend.phase === 'settled' && spend.credits !== null
-                  ? formatQuoteCredits(spend.credits)
+                  ? formatCredits(spend.credits)
                   : spend.phase === 'pending' ? '结算中…' : '—'}
               </span>
             </div>

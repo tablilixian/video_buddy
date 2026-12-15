@@ -19,7 +19,7 @@ import { KIND_LABEL, REFERENCE_ROLE_SHORT, kindAccentOf } from './labels.js'
 import { HOVER_PREVIEW_DELAY, claimHoverVideo, releaseHoverVideo, prefersReducedMotion } from './hover-video.js'
 import { useWaveBars } from '../use-waveform.js'
 import { useGenerationSpend } from '../spend-store.js'
-import { formatQuoteCredits } from '../use-credit-quote.js'
+import { formatCredits } from '../../account-format.js'
 
 /**
  * Tool names for the transient (loading) node titles.
@@ -1028,13 +1028,16 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               <span className="csNodeMediaDims">{mediaDims.width} × {mediaDims.height}</span>
             )}
             {/* 2026-11-24：本次生成**真实消耗**（流水 commit 金额）。只在已结算时
-                出现——「结算中」放脚部会让一排卡片反复闪，详情面板里说更合适。 */}
+                出现——「结算中」放脚部会让一排卡片反复闪，详情面板里说更合适。
+                2026-12-15：与预估 chip 同尺 —— 走 formatCredits（整数、截断），
+                不再吐 21.1354；否则同卡「预估 21 / 实扣 21.1354」并列对不上。
+                账本精确值留在「积分流水」页（toFixed(4)，那是账，不是读数）。 */}
             {spend.phase === 'settled' && spend.credits !== null && (
               <span
                 className="csNodeSpend"
-                title={`本次生成实际消耗 ${formatQuoteCredits(spend.credits)} 积分（服务端流水结算）`}
+                title={`本次生成实际消耗 ${formatCredits(spend.credits)} 积分（服务端流水结算，整数截断展示）`}
               >
-                ✦ {formatQuoteCredits(spend.credits)}
+                ✦ {formatCredits(spend.credits)}
               </span>
             )}
             {/* C10：卡自带读数（不依赖媒体加载）—— 分镜卡的「3.2s」声明时长、

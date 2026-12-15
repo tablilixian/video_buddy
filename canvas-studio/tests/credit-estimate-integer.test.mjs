@@ -69,3 +69,33 @@ test('取整单源：account-format 是唯一实现，余额/实扣同尺', asyn
   // 余额那一行本来就走 formatCredits；预估与它同尺才叫「跟视频一致」。
   assert.match(chip, /当前可用 \$\{formatCredits\(available\)\} 积分/, '余额口径不得与预估分叉')
 })
+
+test('实扣读数同尺：卡面角与详情抽屉都走 formatCredits，不再吐 4 位小数', async () => {
+  // 2026-12-15 用户拍板「卡面角那条也按整数来」：同卡「预估 21 / 实扣 21.1354」
+  // 并列对不上，实扣读数必须和预估、余额同一把尺。
+  const node = await read('src/client/canvas/CanvasNode.tsx')
+  const drawer = await read('src/client/canvas/NodeDetailDrawer.tsx')
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  for (const [name, raw] of [['CanvasNode', node], ['NodeDetailDrawer', drawer]]) {
+    const code = strip(raw)
+    assert.match(code, /import \{ formatCredits \} from '\.\.\/\.\.\/account-format\.js'/,
+      `${name} 必须从 formatCredits 引入（不得本地自写取整）`)
+    assert.doesNotMatch(code, /formatQuoteCredits/, `${name} 不得再留 4 位小数的实扣读数`)
+    // 只锁 toFixed：这两个文件里另有与积分无关的 Math.round（时长取整、音量条、
+    // 不透明度百分比），全局禁会把它们误伤 —— 金额表达式的取整在下面单锁。
+    assert.doesNotMatch(code, /toFixed/, `${name} 内不得自写小数位`)
+    assert.doesNotMatch(code, /Math\.round\(spend\.credits/, `${name} 不得对实扣金额自写取整`)
+  }
+  // 卡面角两处（title + 角标）都是同一个整数读数。
+  assert.match(node, /本次生成实际消耗 \$\{formatCredits\(spend\.credits\)\} 积分/,
+    '卡面角 title 必须整数展示')
+  assert.match(node, /✦ \{formatCredits\(spend\.credits\)\}/, '卡面角读数必须整数展示')
+  // 详情抽屉的「消耗积分」行同口径。
+  assert.match(drawer, /\? formatCredits\(spend\.credits\)/, '详情抽屉消耗积分必须同口径')
+})
+
+test('账本例外：积分流水页保留 4 位小数（账不取整，否则对不上余额）', async () => {
+  // 读数可以取整，账本不行：流水页把 −21.1354 显示成 −21 会让用户对不上余额末位。
+  const billing = await read('src/client/BillingPage.tsx')
+  assert.match(billing, /toFixed\(4\)/, '流水页金额必须保留 4 位小数（账本口径，不跟着读数取整）')
+})

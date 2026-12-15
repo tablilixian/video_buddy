@@ -1,0 +1,38 @@
+Windows only. Passes the archive member list through a file instead of the
+command line.
+
+The MSYS runtime hands a command line to a native (mingw) program through a
+fixed 8192-character buffer and silently drops whatever does not fit. ffmpeg
+archives 400-1000 objects in one `ar` call — 11 KB for libavformat, 25 KB for
+libavcodec — so the tail of the member list never reaches `ar`:
+
+  ar.exe: libav: No such file or directory
+  ar.exe: libavformat/rtpenc_h26: No such file or directory
+
+Those two names are the last member of each list cut in half at the 8192-byte
+boundary, which is why the build failed on libavfilter and libavformat but not
+on the smaller archives. It is FFmpeg trac #6620 ("Build fails on Windows due
+to command line truncation"), open since 2017 and only reachable by a Windows
+build that gets this far.
+
+`ar` itself expands `@file` before parsing its options (binutils/ar.c calls
+`expandargv`), and `$(file >...,...)` writes the list from make without running
+anything, so the command line becomes `ar rc lib.a @lib.a.members` — 40
+characters, no matter how many objects.
+
+Not applied to the macOS/Linux legs for two reasons: they never hit the limit,
+and `$(file ...)` needs GNU make 4.0 while macOS ships 3.81. This is a build
+system change only; the compiled source of the binary is identical.
+
+--- a/ffbuild/library.mak
++++ b/ffbuild/library.mak
+@@ -35,7 +35,8 @@
+ endif
+ $(SUBDIR)$(LIBNAME): $(OBJS) $(STLIBOBJS)
+ 	$(RM) $@
+-	$(AR) $(ARFLAGS) $(AR_O) $^
++	$(file >$@.members,$^)
++	$(AR) $(ARFLAGS) $(AR_O) @$@.members
+ 	$(RANLIB) $@
+ 
+ install-headers: install-lib$(NAME)-headers install-lib$(NAME)-pkgconfig

@@ -149,7 +149,7 @@ if [ ! -d "$local_ffmpeg" ]; then
 fi
 
 log "apply source backports"
-"$(dirname "$0")/apply-patches.sh" "$local_ffmpeg"
+"$(dirname "$0")/apply-patches.sh" "$local_ffmpeg" win32
 
 log "check the static pkg-config graph"
 # ffmpeg only says "X not found using pkg-config" when any transitive
@@ -224,6 +224,13 @@ log "probe the static link ffmpeg will perform"
 # needs.
 printf '  gcc        %s\n' "$("$MINGW_ROOT/bin/gcc" --version | head -n 1)"
 printf '  ld         %s\n' "$("$MINGW_ROOT/bin/ld" --version | head -n 1)"
+# make and ar are the two programs that see the whole object list, and the MSYS
+# command-line truncation happens between them; log both, since neither survives
+# in the runner after the job.
+printf '  make       %s (%s)\n' "$(command -v make)" \
+  "$(make --version 2>/dev/null | head -n 1)"
+printf '  ar         %s (%s)\n' "$(command -v ar)" \
+  "$("$MINGW_ROOT/bin/ar" --version 2>/dev/null | head -n 1)"
 PROBE="$WORK/probe"
 rm -rf "$PROBE"
 mkdir -p "$PROBE"
@@ -332,6 +339,37 @@ log "build ffmpeg $FFMPEG_VERSION"
     }
   make -j"$JOBS"
 )
+
+log "assert the archives hold every object"
+# The MSYS runtime truncates a native program's command line at 8192 characters
+# (patches/win32/0002 has the details). A truncated `ar` call that happens to
+# cut between two members exits 0 and leaves an archive silently missing a few
+# hundred objects — ffmpeg would still link, just without those codecs,
+# demuxers and filters. Count the members against the objects on disk so that
+# can never pass unnoticed.
+archives_failed=0
+for lib in libavutil libavcodec libavformat libavdevice libavfilter \
+           libswresample libswscale; do
+  archive="$local_ffmpeg/$lib/$lib.a"
+  if [ ! -f "$archive" ]; then
+    echo "build-windows: $archive missing" >&2
+    archives_failed=1
+    continue
+  fi
+  on_disk="$(find "$local_ffmpeg/$lib" -name '*.o' | wc -l | tr -d ' ')"
+  in_archive="$("$MINGW_ROOT/bin/ar" t "$archive" | wc -l | tr -d ' ')"
+  printf '  %-12s %4s objects on disk, %4s in archive\n' \
+    "$lib" "$on_disk" "$in_archive"
+  if [ "$on_disk" != "$in_archive" ]; then
+    echo "build-windows: $archive holds $in_archive of $on_disk objects" >&2
+    "$MINGW_ROOT/bin/ar" t "$archive" | sort > "$WORK/archive-$lib.txt"
+    (cd "$local_ffmpeg" && find "$lib" -name '*.o' | sort) > "$WORK/disk-$lib.txt"
+    echo "  first objects not in the archive:" >&2
+    comm -13 "$WORK/archive-$lib.txt" "$WORK/disk-$lib.txt" | head -n 20 >&2
+    archives_failed=1
+  fi
+done
+[ "$archives_failed" -eq 0 ] || exit 1
 
 BIN="$local_ffmpeg/ffmpeg.exe"
 [ -f "$BIN" ] || { echo "build-windows: ffmpeg.exe missing" >&2; exit 1; }

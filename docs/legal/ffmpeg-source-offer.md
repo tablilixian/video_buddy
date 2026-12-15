@@ -44,7 +44,7 @@
 - `dsh-plugin-desktop/scripts/ffmpeg/patches/` + `apply-patches.sh`：解压后应用的源码补丁
 - `dsh-plugin-desktop/scripts/ffmpeg/verify-artifact.mjs`：产物验收 + 生成 pin
 
-补丁是 ffmpeg.org 的 6.0 tarball 与产物实际源码之间**唯一的**差异，四个平台打同一份。每个补丁文件开头写明取自哪个上游 commit、为什么需要它；目前只有一个（`effadce6c756`，binutils 2.41 起不再接受超出操作数宽度的移位立即数，而上游 6.1 才修）。
+补丁是 ffmpeg.org 的 6.0 tarball 与产物实际源码之间**唯一的**差异。`patches/*.patch` 四个平台都打；`patches/win32/*.patch` 只给 Windows 腿——它只改 `ffbuild/library.mak` 的归档方式（`ar @文件` 代替把几百个目标文件名写在命令行上），不改任何被编译的源码，理由是 macOS 自带的 GNU make 3.81 没有它需要的 `$(file ...)`。每个补丁文件开头写明来自哪个上游 commit（若来自上游）、为什么需要它。
 
 CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 release 附件发布。
 
@@ -55,7 +55,7 @@ CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 re
 | 组件 | 源码 | 版本 |
 | --- | --- | --- |
 | FFmpeg | https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz | 6.0 |
-| FFmpeg 补丁 | 本仓库 `dsh-plugin-desktop/scripts/ffmpeg/patches/` | 上游 `effadce6c756`（6.1 起包含） |
+| FFmpeg 补丁 | 本仓库 `dsh-plugin-desktop/scripts/ffmpeg/patches/` | 上游 `effadce6c756`（6.1 起包含）；另有仅供 Windows 的归档补丁 |
 | x264 | https://code.videolan.org/videolan/x264 | `sources.env` 中的 `X264_VERSION` |
 | lame | https://downloads.sourceforge.net/project/lame/lame/ | `LAME_VERSION` |
 | freetype | https://download.savannah.gnu.org/releases/freetype/ | `FREETYPE_VERSION` |

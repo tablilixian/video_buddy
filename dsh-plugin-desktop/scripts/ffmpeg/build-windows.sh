@@ -53,7 +53,22 @@ log "install mingw-w64 static dependencies"
 # so pacman never installed fribidi/harfbuzz/libunibreak and ffmpeg's configure
 # reported "libass >= 0.11.0 not found using pkg-config" with libass installed.
 # Every package named in that line has to be requested explicitly.
-pacman -S --noconfirm --needed \
+#
+# pacman aborts the whole transaction on the first failed download and never
+# retries, while the MSYS2 mirrors do answer with transient 403/5xx (a 403 for
+# one file, served fine a minute later, was seen while writing this). Retry the
+# transaction, not the job.
+install_packages() {
+  local attempt
+  for attempt in 1 2 3; do
+    if pacman -S --noconfirm --needed "$@"; then return 0; fi
+    printf '\nbuild-windows: pacman failed (attempt %s of 3), retrying\n' "$attempt" >&2
+    sleep "$((attempt * 10))"
+  done
+  return 1
+}
+
+install_packages \
   mingw-w64-x86_64-gcc \
   mingw-w64-x86_64-nasm \
   mingw-w64-x86_64-pkgconf \
@@ -70,6 +85,15 @@ pacman -S --noconfirm --needed \
   mingw-w64-x86_64-pcre2 \
   mingw-w64-x86_64-graphite2 \
   mingw-w64-x86_64-brotli
+
+# Record what actually landed. A failure is a mismatch between the toolchain and
+# the packages, and the versions are the only way to tell that apart from a
+# missing header in a log that is gone by the next morning.
+log "installed versions"
+pacman -Q mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils mingw-w64-x86_64-libass \
+  mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-freetype mingw-w64-x86_64-fontconfig \
+  mingw-w64-x86_64-glib2 mingw-w64-x86_64-x264 mingw-w64-x86_64-lame \
+  mingw-w64-x86_64-gettext-runtime mingw-w64-x86_64-libiconv 2>&1 || true
 
 SOURCES_FILE="$(dirname "$0")/sources.env"
 # shellcheck disable=SC1090
@@ -177,6 +201,61 @@ EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=incompatible-pointer-types"
 EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=implicit-function-declaration"
 EXTRA_CFLAGS="$EXTRA_CFLAGS -Wno-error=int-conversion"
 
+log "probe the static link ffmpeg will perform"
+# configure turns any failed pkg-config probe into "libass >= 0.11.0 not found",
+# with the real linker error buried in ffbuild/config.log — which is how a
+# missing library looked like a missing library *version* twice. Reproduce the
+# same compile and link once, up front, and print the command and error if it
+# fails. This is the exact set of libraries `--enable-libx264
+# --enable-libmp3lame --enable-libass --enable-libfreetype --enable-fontconfig`
+# needs.
+printf '  gcc        %s\n' "$("$MINGW_ROOT/bin/gcc" --version | head -n 1)"
+printf '  ld         %s\n' "$("$MINGW_ROOT/bin/ld" --version | head -n 1)"
+PROBE="$WORK/probe"
+rm -rf "$PROBE"
+mkdir -p "$PROBE"
+cat > "$PROBE/probe.c" <<'PROBE_SOURCE'
+#include <ass/ass.h>
+#include <fontconfig/fontconfig.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <lame/lame.h>
+#include <x264.h>
+
+int main(void) {
+  ass_library_t *library = ass_library_init();
+  ass_library_done(library);
+  FcConfig *fc = FcInitLoadConfigAndFonts();
+  FcConfigDestroy(fc);
+  FT_Library ft;
+  FT_Init_FreeType(&ft);
+  FT_Done_FreeType(ft);
+  x264_param_t param;
+  x264_param_default(&param);
+  lame_global_flags *lame = lame_init();
+  lame_close(lame);
+  return param.i_width;
+}
+PROBE_SOURCE
+PROBE_CFLAGS="$(pkg-config --cflags libass fontconfig freetype2 x264)"
+PROBE_LIBS="$(pkg-config --libs --static libass fontconfig freetype2 x264)"
+# shellcheck disable=SC2086 # both strings are flag lists and must word-split
+probe_static_link() {
+  "$MINGW_ROOT/bin/gcc" -c $PROBE_CFLAGS -I"$INC" -o "$PROBE/probe.o" "$PROBE/probe.c" \
+    && "$MINGW_ROOT/bin/gcc" -static -o "$PROBE/probe.exe" "$PROBE/probe.o" \
+      $PROBE_LIBS -lmp3lame -lstdc++
+}
+if ! probe_static_link; then
+  {
+    echo "build-windows: the static link ffmpeg needs does not work"
+    echo "  compile: gcc -c $PROBE_CFLAGS -I$INC -o probe.o probe.c"
+    echo "  link:    gcc -static -o probe.exe probe.o $PROBE_LIBS -lmp3lame -lstdc++"
+    echo "  pkg-config --libs --static libass: $(pkg-config --libs --static libass || true)"
+  } >&2
+  exit 1
+fi
+printf '  probe      linked %s\n' "$PROBE/probe.exe"
+
 log "build ffmpeg $FFMPEG_VERSION"
 (
   cd "$local_ffmpeg"
@@ -211,7 +290,7 @@ log "build ffmpeg $FFMPEG_VERSION"
     --enable-fontconfig \
     || {
       echo "build-windows: ffmpeg configure failed; tail of ffbuild/config.log" >&2
-      tail -n 80 ffbuild/config.log >&2 || true
+      tail -n 160 ffbuild/config.log >&2 || true
       exit 1
     }
   make -j"$JOBS"

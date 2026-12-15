@@ -89,6 +89,12 @@ if [ "$NEED_INSTALL" = "1" ]; then
   # 完全看不出是锁文件过期。开发态一键启动脚本的职责是自愈，不是校验（锁一致性由
   # CI 的 `yarn install --immutable` 把关）。
   corepack yarn install
+  # 2026-12-15 修：Yarn 在「清单有更新但无需实际改动」时**不会**刷新
+  # node_modules/.yarn-state.yml（实测 mtime 停在上一次真正变更的那天），而上面的
+  # 判据只看 mtime —— 于是此后每次启动都会白跑一次 install，并刷出上百行 YN0002
+  # 告警，看起来像「又装了一遍」。install 成功后补一次 touch，判据才真正幂等；
+  # Yarn 只读该文件内容、不看 mtime，改时间戳不影响它的安装状态判断。
+  touch node_modules/.yarn-state.yml
 fi
 
 # 2.1 内置 ffmpeg（开发态镜像，幂等）
@@ -98,13 +104,52 @@ fi
 #     未打包的 Electron 资源目录**，让 process.resourcesPath 在两种形态下解析到
 #     同一条路径（否则开发态只能退回系统 ffmpeg，两条路跑不同版本）。
 #     网络不可用时**只告警不中断**：解析链会自动回退系统 ffmpeg / FFMPEG_PATH。
+#     2026-12-15 修：本步骤原先在「二进制已存在」时静默执行且**无超时**
+#     （>/dev/null 2>&1 || true）。ffmpeg pin 一换（0711b0df12 重钉四个平台），
+#     旧缓存必判失效 → 每次都回源 GitHub Release 下载；实测本机到该 CDN 仅 ~6KB/s，
+#     11MB 归档要跑半小时，而终端一行不输出，表现就是「启动卡死」。
+#     现在：显式打印 + 限时（默认 120s，可用 FFMPEG_DEV_TIMEOUT 覆盖），超时即放弃
+#     并沿用现有二进制（运行时会回退系统 ffmpeg / FFMPEG_PATH）。下载慢可先设镜像：
+#     export FFMPEG_BINARIES_URL="https://<mirror>/https://github.com/<owner>/<repo>/releases/download/<tag>"
 FFMPEG_KEY="$(node -p "process.platform + '-' + process.arch")"
+FFMPEG_DEV_TIMEOUT="${FFMPEG_DEV_TIMEOUT:-120}"
+
+# 限时执行命令：macOS 无 timeout(1)，这里用后台 + 看门狗实现，超时返回 124。
+# 超时时按进程树清理，避免留下的下载进程继续占着终端。
+run_with_timeout() {
+  local seconds="$1"
+  shift
+  "$@" &
+  local pid=$!
+  local waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$seconds" ]; then
+      pkill -TERM -P "$pid" 2>/dev/null || true
+      kill -TERM "$pid" 2>/dev/null || true
+      sleep 2
+      pkill -KILL -P "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
+
 if [ -f "dsh-plugin-desktop/build/ffmpeg/$FFMPEG_KEY/ffmpeg" ]; then
-  corepack yarn workspace dsh-plugin-desktop ffmpeg:dev >/dev/null 2>&1 || true
+  echo "==> 校验内置 ffmpeg（缓存与 pin 一致时只做校验，秒级；不一致会重新下载，上限 ${FFMPEG_DEV_TIMEOUT}s）..."
+  if ! run_with_timeout "$FFMPEG_DEV_TIMEOUT" \
+    corepack yarn workspace dsh-plugin-desktop ffmpeg:dev; then
+    echo "⚠️ 内置 ffmpeg 校验/同步未完成（超时 ${FFMPEG_DEV_TIMEOUT}s 或失败）：沿用现有二进制启动"
+  fi
 else
-  echo "==> 准备内置 ffmpeg（首次约 20~45MB，走 npmmirror 镜像；失败不阻断启动）..."
-  corepack yarn workspace dsh-plugin-desktop ffmpeg:dev \
-    || echo "⚠️ 内置 ffmpeg 未就绪：开发态回退系统 ffmpeg / FFMPEG_PATH（不影响打包产物）"
+  echo "==> 准备内置 ffmpeg（约 11MB，走 GitHub Release 或 FFMPEG_BINARIES_URL 镜像；失败不阻断启动）..."
+  if ! run_with_timeout "$FFMPEG_DEV_TIMEOUT" \
+    corepack yarn workspace dsh-plugin-desktop ffmpeg:dev; then
+    echo "⚠️ 内置 ffmpeg 未就绪：开发态回退系统 ffmpeg / FFMPEG_PATH（不影响打包产物）"
+  fi
 fi
 
 # 3. --fast：不重建，直接启动已构建桌面

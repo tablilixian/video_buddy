@@ -1,8 +1,9 @@
 /**
- * P1-4：故事板阶段调用 / 墙钟预算（stage-budget.ts）行为级判据 + 接线守卫。
+ * P1-4：故事板阶段调用 / 墙钟 / 知识读取预算（stage-budget.ts）行为级判据 + 接线守卫。
  *
- * 状态机口径：`confirm_intent_card` 起点 → 首个 `write_storyboard` 终点；
- * 期间非分册工具 ≤3 次、墙钟 ≤180s，超限 deny 非白名单工具（只放行交付与读分册）。
+ * 状态机口径：`confirm_intent_card` 起点 → **成功**的 `write_storyboard` 终点（由
+ * `tools/post-execute` 调 `finishStoryboardStage` 清状态；失败的交付调用不清预算）；
+ * 期间非分册工具 ≤3 次、墙钟 ≤180s、读分册 / 加载 skill ≤8 次，超限 deny。
  *
  * 运行：corepack yarn workspace canvas-studio test:smoke
  */
@@ -12,8 +13,9 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  judgeStageBudget, resetStageBudgetForTests, stageBudgetSnapshot,
-  STORYBOARD_CALL_BUDGET, STORYBOARD_TIMEOUT_MS, STAGE_BUDGET_REJECT_TEXT,
+  judgeStageBudget, finishStoryboardStage, resetStageBudgetForTests, stageBudgetSnapshot,
+  STORYBOARD_CALL_BUDGET, STORYBOARD_TIMEOUT_MS, STORYBOARD_KNOWLEDGE_READ_BUDGET,
+  STAGE_BUDGET_REJECT_TEXT, STAGE_KNOWLEDGE_REJECT_TEXT,
 } from '../lib/stage-budget.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -48,26 +50,59 @@ test('P1-4：意图卡之后最多 3 次非分册工具调用，第 4 次被 den
   assert.match(fourth.reason, /write_storyboard/u, '拒收回执必须点名交付动作')
 })
 
-test('P1-4：超限后 write_storyboard 与读 skill 分册仍放行；write_storyboard 交付后关闭预算', () => {
+test('P1-4：超限后 write_storyboard 与读 skill 分册仍放行；成功交付后才由 finish 关闭预算', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
   for (let i = 0; i < 4; i += 1) judgeStageBudget('bash', { command: 'echo x' }, base())
 
-  // 读分册：/skills/ 或 references/ 路径、skill 工具本身 → 不计预算、不被拒
+  // 读分册：/skills/ 路径、skill 工具本身、控制类 → 不占非分册预算、不被拒
   const reads = [
     ['read', { file_path: '/repo/canvas-studio/skills/canvas-studio-creation/references/tool-contracts.md' }],
     ['grep', { pattern: 'write_storyboard', path: 'skills/canvas-studio-creation/references/' }],
     ['skill', { name: 'canvas-studio-creation' }],
     ['ask_user_choice', { question: 'q', options: ['a'] }],
+    ['write_note', { title: 't', body: 'b' }],
   ]
   for (const [name, args] of reads) {
     assert.equal(judgeStageBudget(name, args, base()).block, false, `${name} 读分册/控制类必须放行`)
   }
 
-  // 交付动作永远放行，并结束阶段
+  // 交付动作永远放行；**只放行不关闭** —— 失败调用不能重置预算
   assert.equal(judgeStageBudget('write_storyboard', { title: 'x' }, base()).block, false)
-  assert.equal(stageBudgetSnapshot('s-budget-test').active, false, 'write_storyboard 之后预算必须关闭')
+  assert.equal(stageBudgetSnapshot('s-budget-test').active, true, 'write_storyboard 本身不结束阶段（失败不清预算）')
+  assert.equal(judgeStageBudget('bash', { command: 'echo after-fail' }, base()).block, true, '失败的交付后仍受预算约束')
+
+  // 成功的交付由接线层调 finishStoryboardStage 关闭预算
+  finishStoryboardStage('s-budget-test')
+  assert.equal(stageBudgetSnapshot('s-budget-test').active, false, 'finish 之后预算必须关闭')
   assert.equal(judgeStageBudget('bash', { command: 'echo after' }, base()).block, false, '交付后恢复无预算')
+})
+
+test('P1-4：读分册 / 加载 skill 有 8 次上限（连读分册不能绕过预算）', () => {
+  resetStageBudgetForTests()
+  judgeStageBudget('confirm_intent_card', {}, base())
+  for (let i = 0; i < STORYBOARD_KNOWLEDGE_READ_BUDGET; i += 1) {
+    const verdict = judgeStageBudget('read', { file_path: 'skills/x/references/a.md' }, base())
+    assert.equal(verdict.block, false, `第 ${i + 1} 次读分册应放行`)
+  }
+  assert.equal(stageBudgetSnapshot('s-budget-test').knowledgeReads, STORYBOARD_KNOWLEDGE_READ_BUDGET)
+  const over = judgeStageBudget('skill', { name: 'code-driven-explainer' }, base())
+  assert.equal(over.block, true, '第 9 次知识读取必须被拒')
+  assert.equal(over.reason, STAGE_KNOWLEDGE_REJECT_TEXT)
+  assert.match(over.reason, /write_storyboard/u, '拒收回执必须点名交付动作')
+  // 交付通道仍开
+  assert.equal(judgeStageBudget('write_storyboard', {}, base()).block, false)
+})
+
+test('P1-4：项目内裸 `references/` 路径不免费（必须位于 /skills/ 下才算知识读取）', () => {
+  resetStageBudgetForTests()
+  judgeStageBudget('confirm_intent_card', {}, base())
+  for (let i = 0; i < STORYBOARD_CALL_BUDGET; i += 1) {
+    assert.equal(judgeStageBudget('read', { file_path: '/project/references/a.md' }, base()).block, false)
+  }
+  assert.equal(stageBudgetSnapshot('s-budget-test').counted, STORYBOARD_CALL_BUDGET)
+  const fourth = judgeStageBudget('read', { file_path: '/project/references/b.md' }, base())
+  assert.equal(fourth.block, true, '裸 references/ 路径按非分册调用计预算')
 })
 
 test('P1-4：墙钟超时同样触发拒收（不需要调用次数用满）', () => {
@@ -89,14 +124,19 @@ test('P1-4：会话键隔离（一个会话耗尽不影响另一个会话）', (
   assert.equal(judgeStageBudget('bash', { command: 'x' }, base({ sessionKey: 'B' })).block, false)
 })
 
-test('P1-4 接线守卫：预算判定挂在 tools/pre-execute（唯一派发前拦截点）', () => {
+test('P1-4 接线守卫：预算判定挂在 tools/pre-execute，成功交付的收尾挂在 tools/post-execute', () => {
   const src = readFileSync(resolve(HERE, '../src/bash-command-policy.ts'), 'utf8')
   const handlerAt = src.indexOf("ctx.root.on('tools/pre-execute'")
   assert.ok(handlerAt >= 0, '找不到 pre-execute 接线')
-  const handler = src.slice(handlerAt)
+  const handler = src.slice(handlerAt, src.indexOf("ctx.root.on('tools/post-execute'"))
   assert.match(handler, /judgeStageBudget\(exec\.name, exec\.arguments/u, 'pre-execute 内必须调用 judgeStageBudget')
   assert.match(handler, /kind: 'deny', reason: budgetVerdict\.reason/u, '命中时必须返回 deny（不是放行）')
   assert.match(src, /agentPreset === 'canvas'/u, '必须限定创作会话')
   // 反向变异靶：删掉 judgeStageBudget 的调用，本条必须变红
   assert.ok(handler.includes('judgeStageBudget'), '反向变异靶：删掉预算接线本断言变红')
+
+  const postAt = src.indexOf("ctx.root.on('tools/post-execute'")
+  const post = src.slice(postAt)
+  assert.match(post, /finishStoryboardStage\(sessionIdOf\(exec\)\)/u, 'post-execute 必须在成功交付后调用 finishStoryboardStage')
+  assert.match(post, /exec\.name === 'write_storyboard'[\s\S]{0,160}isError !== true/u, '只有成功的 write_storyboard 才清预算（失败不清）')
 })

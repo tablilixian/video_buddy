@@ -2,8 +2,7 @@
 
 > 本册是 `voiceover-writing` 的**选型分册**，与 `voice-design.md`（写法分册）互补：
 > 先在这里把「用什么语言、什么声音、参考谁」定下来，再去写七维 `instructPrompt`。
-> 完整版（含 303 条 Edge 样本清单与试听页）见 `docs/voice-refs/VOICE-GUIDE.md`；
-> 本册把**发布后仍然可用**的部分压进 skill，不依赖本地音频文件。
+> 发布后只靠本册可用；完整试听页属于开发环境资料（不在发布包内），创作会话不要去找。
 
 ---
 
@@ -230,7 +229,5 @@
 ## 六、参考库缺失时
 
 - **真人模板**：先调 `list_voice_templates`；回执说目录缺失时，安装版说明安装不完整（该目录随包提供，重装即可），开发环境在仓库根目录运行 `node scripts/fetch-voice-templates.mjs` 补齐（Common Voice 22.0 / AISHELL-3）。
-- **Edge 试听库**：`corepack yarn voice-refs:edge --langs=all --all-voices` 生成到
-  `canvas-studio/docs/voice-refs/edge-tts/`（默认 gitignore，不随包发布；需要本地
-  `edge-tts` 容器在 `http://localhost:5050`）。
+- **Edge 试听库**（仅开发环境 / 非创作会话）：`corepack yarn voice-refs:edge --langs=all --all-voices`（默认 gitignore，不随包发布；需要本地 `edge-tts` 容器）。创作会话**不要**执行这条命令，也**不要**去读 `docs/` 下的资料（会被源码禁读守卫拒收）。
 - **两者都没有**：只写七维 `instructPrompt`，不影响合成；不要在回复里假装试听过。

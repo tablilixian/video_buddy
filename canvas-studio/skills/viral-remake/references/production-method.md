@@ -68,7 +68,7 @@ caption / textCard / shape 轨，逐层对应 §2 映射表。
 - **逐镜一值**，复合镜用 `底层=X / 叠加=Y` 写在同一格，不拆行（拆行会打乱镜序与转场接续）。
 - 画面判据**看图本身**：本地抽帧 / 素材先用 `read_image(file_path=…)` 看图给语义，
   精确数值用 `inspect_image`；`video2vl` 的文字转述仅作保底且**不可当事实**。
-  **禁拿 manifest 字段自证画面**。全契约见 `canvas-studio-creation/references/toolchain.md` §7。
+  **禁拿 manifest 字段自证画面**。全契约见 `canvas-studio-creation/references/toolchain.md` §平台事实清单 第7条。
 - 平台转码样片容易把实拍误判成渲染；判不出就写「存疑 + 理由」，不要靠猜补齐。
 - 本列**不参与时序回核**：`verify_teardown` 只管段边界，制作方式判错是在 §2 映射时改路径。
 - **制作方式 ≠ 复刻承诺**：填了「实拍」不等于能还原那台摄影机的画面，见 `SKILL.md` §6。

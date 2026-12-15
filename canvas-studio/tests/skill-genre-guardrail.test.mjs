@@ -42,7 +42,7 @@ test('B-6 六壳：三层取证层级 + 交付复述纪律在位', () => {
     for (const marker of ['read_image(file_path', 'inspect_image', '不可当事实', '复述未决项', '体检']) {
       assert.ok(s.includes(marker), `${name}/SKILL.md 缺工程纪律标记「${marker}」（B-6 统一节被删了？）`)
     }
-    assert.ok(s.includes('toolchain.md` §7'), `${name} 缺 toolchain §7 指针（全契约唯一权威）`)
+    assert.ok(s.includes('toolchain.md` §平台事实清单 第7条'), `${name} 缺 toolchain §平台事实清单 第7条 指针（全契约唯一权威；旧写法 §7 无对应标题）`)
   }
 })
 

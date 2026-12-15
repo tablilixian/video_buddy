@@ -9,7 +9,7 @@
 | **参考句柄** | `asset_id`（UUID，如 `c2700b9e-4dee-4e9b-be77-388bfc3bd514`；老通道回 `ref-xxxxxxxx.png`） | `upload_image` 返回，或 `@ref[...]` / `look_card` 解析结果 | ✅ 所有带文件端点通用 |
 | **后端产物名** | `img_01287_.png`、`z-image_00852_.png` | 生成类工具结果里的 `filename` 字段 | ❌ 约 0.1s 内笼统 500 |
 
-后端把「文件不存在」与「服务端错误」统一报成 `Internal Server Error`，所以把产物名当入参**看不出真因**（2026-09-11 实测定案，证据见 `docs/api-probe/archive/2026-09-11-filename-consumability.md`）。
+后端把「文件不存在」与「服务端错误」统一报成 `Internal Server Error`，所以把产物名当入参**看不出真因**（2026-09-11 实测定案）。
 
 把**产物**喂给下游的合规路径（二选一）：
 

@@ -28,7 +28,7 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
-import { judgeStageBudget } from './stage-budget.js'
+import { finishStoryboardStage, judgeStageBudget } from './stage-budget.js'
 import { shrinkToolResult } from './context-budget.js'
 import { appendClockLine } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
@@ -82,6 +82,11 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
     () => ctx.root.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
       const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
       if (!creationSession) return await next()
+      // P1-4 修正：故事板阶段只在**成功**的 write_storyboard 之后结束（失败调用不清预算，
+      // 否则传一份校验失败的 storyboard 就能重置 3 次 / 180s 额度）。
+      if (exec.name === 'write_storyboard' && (result as { isError?: boolean }).isError !== true) {
+        finishStoryboardStage(sessionIdOf(exec))
+      }
       const shrunk = shrinkToolResult(exec.name, result.content)
       if (!shrunk.truncated) return await next()
       const decision = await next()

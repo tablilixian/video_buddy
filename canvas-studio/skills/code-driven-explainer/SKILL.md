@@ -85,7 +85,9 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 ## 组装要点（细则已下沉分册）
 
-- **工具地图**：每个工具干什么、参数与返回见 `../canvas-studio-creation/references/toolchain.md`——别靠工具名猜用途。
+> **大文档按节读**：`shotcraft-catalog.md`（约 89k 字符）/ `manifest-contract.md`（约 39k）/ `card-usage.generated.md`（约 35k）这类大册，先 `grep` 标题行拿行号，再用 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行且 ≤12,000 字符）。读文档 / 命令类工具结果超过 12,000 字符会被工具层截断成「头 + 截断说明 + 尾」——被截就按节重读，不要整篇重读，更不要转去读源码（会被拒收）。
+
+- **工具地图**：每个工具干什么、参数与返回见 `../canvas-studio-creation/references/toolchain.md`（阶段→分册导览）：合成 / 渲染 / 模板 / 卡片工具在 `toolchain-assemble.md`，配音 / 配乐在 `toolchain-voice.md`，素材生成在 `toolchain-shots.md`。别靠工具名猜用途。
 - **整片模板（先查，默认路径）**：`list_templates` 五判据（容量 / 素材 / 时长 / 条目数 / 信息充足度）筛出的候选**恰好 1 个才自主选**；`scaffold_manifest({ templateId, slots })` 的 `title` / `durationSeconds` 由模板固定（传了就拒收）；`dryRun: true` 回完整槽位合同。模板带**配乐位**时（`dryRun` 会列提示词与时长）先生成一条 ≥ 模板时长的纯器乐，再 `scaffold_manifest({ …, bgmUrl })` 重编 —— 音量/淡出自动写入，**不要手改 manifest 的 audio 段** → `references/template-usage.md`。
 - **素材轨时长硬口径**：video 轨 `durationInFrames` 必须来自 `list_shots` 真值，禁止目测或估算 → `references/source-duration.md`。
 - **句级字幕时序**：按旁白真值总长 + 字数占比分配，末句吸收舍入误差 → `references/subtitle-timing.md`。
@@ -116,10 +118,10 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 ## 纪律
 
-- **画面判据三层取证（B-6，executor 同款）**：本地产物（抽帧 / 素材）的画面判据**首选 `read_image(file_path=…)` 看图本身**，禁拿 manifest 字段自证；精确数值用 `inspect_image`；`image2vl` / `video2vl` 是 VLM 文字转述，仅保底且**不可当事实**。全契约见 `canvas-studio-creation/references/toolchain.md` §7。
-- **禁止用 bash 读 `src/remotion/**` 推契约**：真机两次会话复读 60–304 次（会话 19 单次 60 次）。字段认 `references/manifest-fields.generated.md`，**合法值 / 合法键 / 默认常量 / 行为语义认 `references/component-contract.generated.md`**，组合认 `references/manifest-contract.md`；均由源码机器生成。生成物没覆盖到的：**先在回复里点名缺口（引用条目名）再读源码，并把缺口写进交付未决项**——这是读源码的唯一合法前置。
+- **画面判据三层取证（B-6，executor 同款）**：本地产物（抽帧 / 素材）的画面判据**首选 `read_image(file_path=…)` 看图本身**，禁拿 manifest 字段自证；精确数值用 `inspect_image`；`image2vl` / `video2vl` 是 VLM 文字转述，仅保底且**不可当事实**。全契约见 `canvas-studio-creation/references/toolchain.md` §平台事实清单 第7条。
+- **禁止用 bash 读 `src/remotion/**` 推契约**：真机两次会话复读 60–304 次（会话 19 单次 60 次）。字段认 `references/manifest-fields.generated.md`，**合法值 / 合法键 / 默认常量 / 行为语义认 `references/component-contract.generated.md`**，组合认 `references/manifest-contract.md`；均由源码机器生成。生成物没覆盖到的：**在回复里点名缺口（引用条目名）并把缺口写进交付未决项，然后按已有信息继续出片**——创作会话禁止读插件源码（`src/**` 会被工具层直接拒收），不要尝试绕过。
   - **「没覆盖到」包括组件内部几何**：绘图区内缩（如 chart 的 `CHART_PLOT` 左9/右8/上7/下12）、`overflow: hidden` 裁切、描边外径 vs viewBox 余量、布局预算——这些合同只记字段不记几何，**按「字段合法 ≠ 画面完整」对待**（2026-11-13 真机教训：gauge 环几何三个陷阱零文档，字段全合法照样裁切）。
-  - **盲猜硬上限**：同一视觉 / 几何问题渲染试错 **≥3 次仍未收敛 ⇒ 禁止继续盲猜**，必须走上面的点名缺口 + 读源码路径。盲猜的实测代价：gauge 裁切一案 6 个校准 manifest / 24 渲染 / 40 分钟，而读源码 2 个 grep 就定位。
+  - **盲猜硬上限**：同一视觉 / 几何问题渲染试错 **≥3 次仍未收敛 ⇒ 禁止继续盲猜**，也**不要转去读源码**（工具层拒收）；改走下方「四级降级」（换同义卡 / 加单元 / `carry` / `write_note` 记「这条做不到」），把几何缺口写进交付未决项继续出片。盲猜的实测代价：gauge 裁切一案 6 个校准 manifest / 24 渲染 / 40 分钟。
 - **能力发现只看生成文档与检索工具（禁读源码枚举）**：**有哪些卡 / 挑哪张**认 `list_cards` 工具（卡级五判据检索）与 `references/card-catalog.generated.md`（卡号 / 卡名 / 适用 / 能量 / 时长 / 素材，机器生成；「怎么用」读 `card-usage.generated.md`）；**能不能表达**认 `references/spec-capability.generated.md`（能 / 不能 + 不可表达清单 + 降级路径，结论全部由探测得出）。这些之外**没有第三种「卡号」坐标系** —— `subtitle` / `chartBars` / `wipeLeft` 是 manifest 参数，写进 `section.card` 会被拒收。
   - **禁幻影搜索**：文档说「没有」就是没有，再 `grep` 三遍也不会出现。真机两次会话共 **184 次 bash** 里约 32 次就是在找「我是不是漏了个字段」（最后一条是 `grep -rn "chrome" src/`）。若怀疑文档过期 ⇒ 在回复里说一句「疑似文档漂移：<点名哪条>」，**然后继续出片**，别停下。
 - **决策预算（硬指标，防「信息够了也不敢决策」）**：每屏选卡最多查 **2 次**；本轮除本文提到的必读分册外，额外读分册**≤2 份**。**到预算就必须落笔**：先 `write_storyboard` → 再 spec → 再 `render(draft)`。真机第二轮 53 分钟零落盘的机制就是「每步都重新推一遍全案」（推理 45 万字符 / 输出 13.4 万 token），而它当时的信息早就够了。

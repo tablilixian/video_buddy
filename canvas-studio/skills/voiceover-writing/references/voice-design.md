@@ -86,11 +86,7 @@
 
 **B. 只要风格 / 本地试听 → Edge TTS 参考库（不要用于商业成片）**
 
-- 说明与选型算法：[`docs/voice-refs/VOICE-GUIDE.md`](../../../docs/voice-refs/VOICE-GUIDE.md)
-- 选型分册（skill 内，发布后可用）：[`voice-selection.md`](./voice-selection.md)
-- 试听页（本地生成，默认 gitignore）：
-  `corepack yarn voice-refs:edge --langs=all --all-voices` →
-  `canvas-studio/docs/voice-refs/edge-tts/index.html`
+- 选型依据（skill 内，发布后可用）：[`voice-selection.md`](./voice-selection.md)（开发环境试听页资料不在发布包内，创作会话不要去找 `docs/`）
 
 **边界**：Edge 样本是微软合成语音，**不是运行时音色表**——`tts_voiceover` /
 `tts_narration` 没有 `voiceId`。样本只用来听「语言 × 性别 × 年龄」并反推七维

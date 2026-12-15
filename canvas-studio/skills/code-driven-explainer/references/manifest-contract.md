@@ -11,13 +11,13 @@
 
 **校验在宿主侧**：这四类由 `validateManifest` 与 manifest lint 检查，**不在 `assets/manifest-builder.mjs` 里**。
 报错已经给修法，就按提示改那一条轨，**不要 bash sed `src/remotion/**` 去找「校验写在哪」**；
-只有生成物确实没覆盖到的缺口，才按纪律节「先点名缺口再读源码」处理。
+生成物确实没覆盖到的缺口：按纪律节点名缺口并写进交付未决项，**不要读源码**（创作会话源码禁读，工具层会拒收）。
 
 > **字段名与枚举取值看 [`manifest-fields.generated.md`](./manifest-fields.generated.md)** —— 那份由 `src/remotion/manifest.ts` **机器生成**（`node scripts/gen-manifest-fields.mjs`，有门禁守着不漂）。要确认「这个字段叫什么 / 必填吗 / 有哪几个取值」直接查它，**不要再去读 src/remotion/manifest.ts**（读一次平均 30 秒以上，而那份文件里就有答案）。
 >
 > **合法值 / 各结构合法键 / 默认常量看 [`component-contract.generated.md`](./component-contract.generated.md)**：`SHAPES`、`EFFECTS`、`TRACK_FX`、`KNOWN_TRACK_KEYS.<轨型>`、reveal 默认帧、组件默认色都由源码 AST 抽出（`node scripts/gen-component-contract.mjs`，漂移门禁守着）。这些以前只能 bash 读 `src/remotion/**` 才拿得到 —— 现在别读了，读一次就把上一版设计推翻一次的循环就是这么来的。
 
-`render_composition` 的 manifest 入参二选一：字段 `manifest`（一段 JSON 字符串），或字段 `manifestPath`（manifest JSON 文件的**绝对路径**）。本文是该结构的字段手册与硬约束；上游口径见 `skills/canvas-studio-creation/references/toolchain.md`。
+`render_composition` 的 manifest 入参二选一：字段 `manifest`（一段 JSON 字符串），或字段 `manifestPath`（manifest JSON 文件的**绝对路径**）。本文是该结构的字段手册与硬约束；工具参数见 `skills/canvas-studio-creation/references/toolchain.md`（阶段导览）与其 `toolchain-assemble.md`（`render_composition` 等合成工具）。
 
 **长片必须走 `manifestPath`**：先把 manifest 写进项目内文件（如 `build/manifest.json`），再把绝对路径传给 `manifestPath`。原因：内联 JSON 过大时会被工具入参截断——宿主的「尾部完整性校验」会拦下缩水的 manifest（`meta.durationInFrames` 必须 = 全部轨道的最大结束帧，少一帧都报 `CS-USER-ERR`），但那已经浪费了一轮调用；文件通道没有入参体积风险。短 manifest（草稿迭代）内联即可。
 

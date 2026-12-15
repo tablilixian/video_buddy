@@ -28,7 +28,7 @@
 
 ## 参考素材预处理 / 定妆锚点 / 逐镜出图（对应工作流第 4–6 步）
 
-4. **参考素材预处理 + 建一致性资产卡（含角色的片子必经；纯场景/产品片可选）**：用户提供角色参考图/定妆照时，先 `character_sheet` 建资产卡（filename=**定妆照/设计图的句柄**——`@ref[节点 id / 标题]` 或 upload_image 返回的 `asset_id`；**画布节点 id 不能裸传**（C-14：裸节点 id 会被 CS-USER-002 拒绝，`@ref[...]` 才会换句柄）；name=稳定角色名，lockedPrompt=**与用户确认后的 SAME 块**），产出四视图拼图整图作锚点（自动落画布参考托盘）；`character_generate` 只在「只要一张立绘图、不建卡」时用。风格参考图/参考视频**不建角色卡**：澄清第 ② 步已按 `references/look.md` 把它们归纳成 5 项 tokens，并在 ②-2 样张确认后用 **`look_card` 落卡**（`role=style`），tokens 逐镜注入 prompt，**不加载风格 skill**；参考图本身也可按 role=style 用于 image_generate 图生图。**参考图来自对话附件时，附件已自动标记为参考（list_references 可见），直接用消息正文里的 `@ref[文件名]` token 作为参考 filename 进入本步（图生图风格统一；要看图归纳时本地图直接 `read_image`，只有远端句柄才 `image2vl`——见 `toolchain.md` §7/§8），不要忽略附件重新生成替代素材**。用户上传过参考视频时，先调 list_references 读画布上的风格归纳便签与抽帧图（帧图已带 filename），按归纳结论用 image_generate 传风格参考图（图生图）统一风格或取帧作首帧——不要凭空假设风格。⚠️ **上传只落视频节点**，便签与帧图要用户右键「拆分视频」才会产生（见 `look.md` §2.0）：画布上只有视频节点时**提示用户去拆**，不要自己编风格、也不要把视频节点当参考图用。风格统一一律用 image_generate 传参考图。以上均不强制：也可直接用原素材仅作关键帧参考。
+4. **参考素材预处理 + 建一致性资产卡（含角色的片子必经；纯场景/产品片可选）**：用户提供角色参考图/定妆照时，先 `character_sheet` 建资产卡（filename=**定妆照/设计图的句柄**——`@ref[节点 id / 标题]` 或 upload_image 返回的 `asset_id`；**画布节点 id 不能裸传**（C-14：裸节点 id 会被 CS-USER-002 拒绝，`@ref[...]` 才会换句柄）；name=稳定角色名，lockedPrompt=**与用户确认后的 SAME 块**），产出四视图拼图整图作锚点（自动落画布参考托盘）；`character_generate` 只在「只要一张立绘图、不建卡」时用。风格参考图/参考视频**不建角色卡**：澄清第 ② 步已按 `references/look.md` 把它们归纳成 5 项 tokens，并在 ②-2 样张确认后用 **`look_card` 落卡**（`role=style`），tokens 逐镜注入 prompt，**不加载风格 skill**；参考图本身也可按 role=style 用于 image_generate 图生图。**参考图来自对话附件时，附件已自动标记为参考（list_references 可见），直接用消息正文里的 `@ref[文件名]` token 作为参考 filename 进入本步（图生图风格统一；要看图归纳时本地图直接 `read_image`，只有远端句柄才 `image2vl`——见 `toolchain.md` §平台事实清单 第7条），不要忽略附件重新生成替代素材**。用户上传过参考视频时，先调 list_references 读画布上的风格归纳便签与抽帧图（帧图已带 filename），按归纳结论用 image_generate 传风格参考图（图生图）统一风格或取帧作首帧——不要凭空假设风格。⚠️ **上传只落视频节点**，便签与帧图要用户右键「拆分视频」才会产生（见 `look.md` §2.0）：画布上只有视频节点时**提示用户去拆**，不要自己编风格、也不要把视频节点当参考图用。风格统一一律用 image_generate 传参考图。以上均不强制：也可直接用原素材仅作关键帧参考。
 5. **定妆锚点**：已有资产卡时**直接用它的锚点**（`list_references` 的 `assets` 里取 filename，即四视图拼图整图），不要再另出一张定妆照；无卡时 image_generate 生成主角定妆照（要建卡就回到第 4 步用 character_sheet）。含明确场景的片子**同时生成场景概念图**——两者是全片一致性的锚点（优先用第 4 步预处理后的四视图拼图），也是第 9 步 Ref2VA 参考组合的必备输入，缺场景概念图时第 9 步只能降级 FL2VA。
 6. **逐镜出图（按需，默认不出；见总纲第 6 步）**：视频默认走第 9 步 Ref2VA 参考组合（定妆/四视图锚点 + 场景概念图），**不要求逐镜关键帧**。仅当某镜对构图/走位有精确要求（复杂调度、多人空间关系、运镜起点要钉死）才为该镜出一张**姿态关键帧**，并把它作为第 9 步参考组合的最后一席。出图规则：调 image_generate —— **prompt 必须以第 ② 步的 Look tokens + 该角色资产卡的 lockedPrompt 原样开头**（均逐字节复用，不得改写/翻译/润色），后面接本镜 NEW ACTION / CAMERA 段（动作、景别、运镜、光线）；filenames 传 `[角色锚点拼图, 场景概念图]`（拼图整图 1 张 + 场景图，image_generate 最多 4 张——拼图作单锚点反而更省预算；无卡时退回定妆照；需要全局风格统一时第 3 张传 Look 卡锚点（样张）；未采集 Look 时退回首镜成图），同时锁角色与场景一致性，**并传 shotRefs=[该镜分镜卡标题]**（如「分镜 1 · 特写」，来自提交分镜的工具结果）——关键帧会连到对应分镜卡并排在其右侧；无场景概念图时退回只传定妆照单参考。**全部镜头都不出关键帧（默认路径）时，跳过本职，不产生任何关键帧、不走 QC（质检不参与过程）、不进 6a 关键帧确认门。**
 
@@ -87,7 +87,7 @@
 | ②-2 Look 样张 | 1 轮内用户说"再暗一点"/"别那么冷" | 只改 tokens 对应行 + `image_generate` 传 `replaces`（旧样张退出参考池，CV-159） | 无预算 | look.md §6 |
 | ④-⑥ 出图 | ~~qc_shot 过程质检~~（**CV-240 取消：质检不参与过程**） | 生成流程不调 qc_shot；仅成片交付后逐镜出结果汇总《质检报告》，FAIL/WARN 仅供用户参考、不触发返工 | 无 | `quality-check.ts` + `host-tools.ts` `qc_shot` |
 | ⑦ 上传后的逐镜 | 用户对话「这镜重做」「第 X 镜座位不一致要改」 | `video_generate`/`video_composite` 传 `replaces=<旧版 nodeId>` 旧版自动失效（CV-108） | 用户驱动，无预算 | shot-format.md「镜头衔接」 |
-| ⑦ 上传后的逐镜 | 同一关键帧 + 同参数 + 同样时长重复调 | **自动取代上一版**（不需要显式 replaces） | 无 | toolchain.md §"返工与版本" |
+| ⑦ 上传后的逐镜 | 同一关键帧 + 同参数 + 同样时长重复调 | **自动取代上一版**（不需要显式 replaces） | 无 | 本文 §返工与版本 |
 | ⑨ 视频 | chain 镜衔接未拿到上一镜真实末帧 | 先 `extract_last_frame` 失败 → 重抽 | 重抽 ≤ 2 次 | shot-format.md「镜头衔接 C3」 |
 | 文字类出图（含文字海报 / 招牌） | prompt 出现**未被否定**的引号非 ASCII 文本 | 路由自动走 Qwen 文字渲染链路（`image.qwen-image-2.1`），产物逐字正确，无修复兜底（迁移 2026-11-22：Boogu 特化下线） | 不适用 | `src/model-route.ts`（探测报告 docs/api-probe/generation-migration-20261122） |
 
@@ -102,15 +102,15 @@
 | 视频模式错位（CV-156） | "模式声明不一致" | toolchain-shots.md §IR 预检模式 |
 | 音频参考不合规 | `>3 段 / 单段 >15s / 合计 >15s / 唯一输入` 直接报错 | toolchain-shots.md §audioRefs |
 | **BGM 短于成片**（CV-138 / CV-209） | "BGM 比成片短 X 秒，建议按余量梯度 Y"，不落半成品 | `src/compose.ts` `bgmShortfallMessage` |
-| resolveRefFilenames 失败 | `@ref[标题]` 解析不到节点 | toolchain.md §参考图回退 |
+| resolveRefFilenames 失败 | `@ref[标题]` 解析不到节点 | 先 `list_references` 核对节点标题，用逐字一致的 `@ref[标题]` 重试 |
 | IR 软提示被忽略 | `degradedFields: ['keyscale', ...]`，500 后自动重试 | music-prompt-writing §四 |
 | IR 预检不合规（段名/格式/时间戳） | 校验器报 IR_INVALID_* | `src/h3-ir-validate.ts` |
 | 图像参考图上限（CV-189） | image_generate 第 5 张起静默丢弃 | toolchain-shots.md `image_generate` 行 |
 | music_generation duration 超界 | ≤300 稳定、>4min 可能重复 | music-prompt-writing §四 |
 | music_generation 后端偶发 500 | 工具自动重试成功后算正常 | music-prompt-writing §四 |
 | 占位工具调用 | 返回降级路径 | `src/skills/placeholder-tools.ts` |
-| 视频生成 audio 参数占坑 | "暂未接入，已忽略" 提示 | toolchain-shots.md §视频参数 |
-| drama 侧 resolution 占坑 | "暂未接入，已忽略" | toolchain-shots.md §视频参数 |
+| 视频生成 audio 参数占坑 | "暂未接入，已忽略" 提示 | toolchain-shots.md §视频生成参数现状 |
+| drama 侧 resolution 占坑 | "暂未接入，已忽略" | toolchain-shots.md §视频生成参数现状 |
 
 ### C. 仅记录（放手跑下进回合末汇总）
 

@@ -34,7 +34,7 @@ const READ_LIKE_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'bash', 'shell'])
 
 /** 截断说明里固定写明的读法（模型下次就能自己按节读，而不是再通读一遍）。 */
 export const SECTION_READ_HINT =
-  '按节读：先 grep 标题行拿到行号，再用 read 的 offset / limit 只读那一节（单次 ≤200 行）；'
+  '按节读：先 grep 标题行拿到行号，再用 read 的 offset / limit 只读那一节（单次 ≤200 行且 ≤12,000 字符）；'
   + '不要整篇通读，也不要因为中间被截断去读插件源码。'
 
 export interface ShrinkResult {

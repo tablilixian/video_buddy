@@ -71,4 +71,4 @@
 4. **改头部计数**（第 4 行的「30 条」）——漏改即被对账测试抓红。
 5. **跑验证链**：`corepack yarn typecheck && corepack yarn build && corepack yarn verify:loader && corepack yarn test:smoke`，提交信息带 CV 号。
 
-**什么时候该升级成真正的 skill（而不是继续加行）**：某风格开始需要**自己的流程**（分镜骨架、专属门禁、逐镜约束）时，按 `docs/skill-expansion-spec.md` §3/§5 走完整扩 skill 流程（建目录 + `platform.yaml` + 预设表加行 + GIF 按需）。**行是知识，skill 是流水线，别互相越界**——本册永不承载流程。
+**什么时候该升级成真正的 skill（而不是继续加行）**：某风格开始需要**自己的流程**（分镜骨架、专属门禁、逐镜约束）时，按扩 skill 流程（建目录 + `platform.yaml` + 预设表加行 + GIF 按需；细则属开发文档，创作会话不要读 `docs/`）。**行是知识，skill 是流水线，别互相越界**——本册永不承载流程。

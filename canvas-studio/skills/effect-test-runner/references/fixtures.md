@@ -6,7 +6,7 @@
 
 ## 通用 image2vl 比对 prompt（两段，逐字使用）
 
-> 取证层级（`canvas-studio-creation/references/toolchain.md` §7）：关键帧 / 抽帧都是本地图，**判定一致性先逐张 `read_image(file_path=…)` 看图本身**；下面两段 prompt 只用于产出可复算的特征词交集（自动化趋势指标，CV-214）。
+> 取证层级（`canvas-studio-creation/references/toolchain.md` §平台事实清单 第7条）：关键帧 / 抽帧都是本地图，**判定一致性先逐张 `read_image(file_path=…)` 看图本身**；下面两段 prompt 只用于产出可复算的特征词交集（自动化趋势指标，CV-214）。
 
 - **角色特征提取**：`List this person's visual features as short tags: hair (style/color/length), face shape, clothing (type/color), shoes, and any accessories. Output tags only, one per line.`
 - **场景特征提取**：`List this scene's visual features as short tags: landmarks, ground/road type, light direction and color, weather effects, and notable props. Output tags only, one per line.`

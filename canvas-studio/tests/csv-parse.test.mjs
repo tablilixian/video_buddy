@@ -68,7 +68,9 @@ test('4.2 注册面：import_csv 进全量名单 + presentation A 档 + 零后�
   assert.ok(registry.includes('43 → 44'), '计数注释必须登记 43 → 44')
   const presentation = srcOf('src/tool-presentation.ts')
   assert.match(presentation, /import_csv: \{ tier: 'A', title: 'CSV 导入', icon: '表' \}/)
-  const toolchain = srcOf('skills/canvas-studio-creation/references/toolchain.md')
-  assert.ok(toolchain.includes('| import_csv |'), 'toolchain.md 必须有 import_csv 行')
+  // P1-3（2026-12-15）：toolchain 按阶段拆分，import_csv 行在 toolchain-assemble.md；不受约束清单在底座 toolchain.md
+  const toolchain = ['toolchain.md', 'toolchain-assemble.md']
+    .map((file) => srcOf(`skills/canvas-studio-creation/references/${file}`)).join('\n')
+  assert.ok(toolchain.includes('| import_csv |'), 'toolchain-assemble.md 必须有 import_csv 行')
   assert.ok(toolchain.includes('`import_csv` / `series_manage` / `episode_brief`（`download_video`'), '不受约束清单必须含 import_csv')
 })

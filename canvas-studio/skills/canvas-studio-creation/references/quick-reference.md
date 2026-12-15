@@ -3,14 +3,16 @@
 > **为什么有这页**：真机 session-f5535cf0 做一支 8 秒片，前 17 分钟全花在 `grep`/`sed` 源码上
 > （22 万字符推理，30+ 次 bash 翻 `narration.ts` / `mux.ts` / `host-tools*.js` /
 > `reference-resolve.js` / `segment-binding.js`），只为确认"这个参数到底叫什么、该传什么形态"。
-> 本页把那些高频问题**一次答完**。契约类问题只认本页与 `toolchain.md`；**不要去翻 `lib/`
-> 或 `src/` 实现**——实现会变，且翻实现得出的"用法"经常是错的（真机就是这样把 `shotRefs`
-> 传成裸数字触发 P1-1 的）。
+> 本页把那些高频问题**一次答完**。契约类问题只认本页、`tool-contracts.md`（字段级：参数 → 返回 → 下一步）
+> 与 `toolchain.md`（公共底座：能力槽位/平台事实/调用节奏）及四篇阶段分册 `toolchain-storyboard.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md`；**不要去翻 `lib/`、`src/` 或任何插件源码**——实现会变，且翻实现得出的"用法"经常是错的
+> （真机就是这样把 `shotRefs` 传成裸数字触发 P1-1 的）；2026-12-15 复测又出现 34 分钟 / 46 次 bash 翻源码，
+> 创作会话读插件源码现在会被工具层直接拒绝。
 
 ## 1. 高频契约速查（真机反复 grep 的符号，答案在这里）
 
 | 符号 / 疑问 | 权威答案 | 别踩 |
 |---|---|---|
+| `tts_narration` 返回什么 / 音频绝对路径怎么拿 | 返回 `clips[]: {index,nodeId,url,duration,startFrame,endFrame,text}`（**没有 path**）；本地路径 = `<项目目录>/assets/<clips[i].nodeId>.mp3`；`bgmPath` 同理取 `music_generation.nodeId` | 别把 `url` / `voiceOver[].src` 当 `path` 传；逐镜字段表见 `tool-contracts.md` §3 |
 | `web_write_shot_html` 的 `shotId` | 只允许 `[A-Za-z0-9_-]{1,64}`；**改稿覆盖写同一个 id**，不要新建 id | 新建 id = 多出一镜，不是改稿 |
 | 画幅从哪来 | `body` 上 `data-canvas="1080x1920"` + `data-shot-seconds`；或工具参数 `width`/`height` 成对给 | 只给宽不给高 = 画幅不确定 |
 | 数字 / 文案怎么落 | `data-bind="token"` + `dataJson`（只放字符串/数字/布尔），不许写死进 HTML | 写死正文 = 改稿时漏改、预览与成片不一致 |
@@ -46,9 +48,10 @@
 
 1. **意图卡最先**：读完总纲 + 最多 2 本分册就调 `confirm_intent_card`。
 2. **骨架先抄**：能 `list_templates` 命中就别手写 manifest / HTML；写代码前先看 `web-native-authoring.md` §2 骨架。
-3. **参数只认本页**：契约问题查 `quick-reference.md` / `toolchain.md`，不 grep 源码。
+3. **参数只认本页**：契约问题查 `tool-contracts.md` / `quick-reference.md` / `toolchain.md`（按阶段读对应分册：故事板→`toolchain-storyboard.md`，素材→`toolchain-shots.md`，声音→`toolchain-voice.md`，合成→`toolchain-assemble.md`），不 grep 源码；故事板阶段只查 `tool-contracts.md` §1。
 4. **渲前先绑卡**：第一镜前确认 `segmentRef`，没有先 `scaffold_manifest`。
 5. **每档只渲一次**：改稿覆盖同一 id，draft 通过就直奔 high。
 6. **响度不手搓**：`audio-compose` 已内置归一化，复测不达标再排查音源。
 7. **阶段留痕**：每阶段 `write_note` + 1–3 行可见文本，不让用户只看滚动思考。
 8. **形容词换数字、默认值点名禁**：写 prompt 前过 `look.md` §12 的对照表和 `BANNED by default`，别让画面长成「暗底 + 发光 + 居中」。
+9. **大文档按节读（P2-1）**：读分册 / 参考文档先 `grep` 标题行拿行号，再 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行），不要整篇一次读完。读文档 / 命令类工具结果超过 12,000 字符会被工具层截断成「头 + 截断说明 + 尾」——看见截断说明就按节重读，不要重读整篇、更不要转去读源码。

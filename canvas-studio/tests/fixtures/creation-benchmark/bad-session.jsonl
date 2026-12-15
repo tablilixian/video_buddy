@@ -1,0 +1,20 @@
+{"type":"session","version":4,"id":"session-bad-ice","createdAt":1700000000000,"cwd":"/tmp/demo-ice","agentPreset":"canvas"}
+{"type":"turn/start","seq":0,"time":1700000000000,"data":{"turn":1}}
+{"type":"tool/call","seq":1,"time":1700000001000,"data":{"turn":1,"step":1,"callId":"b1","name":"skill","arguments":"{\"name\": \"canvas-studio-creation\"}"}}
+{"type":"tool/result","seq":2,"time":1700000001200,"data":{"turn":1,"step":1,"message":{"role":"tool","toolCallId":"b1","content":[{"type":"text","text":"<skill_content>ok</skill_content>"}],"isError":false}}}
+{"type":"tool/call","seq":3,"time":1700000005000,"data":{"turn":1,"step":1,"callId":"b2","name":"confirm_intent_card","arguments":"{\"fields\": \"[]\", \"route\": \"web-native\"}"}}
+{"type":"tool/result","seq":4,"time":1700000005200,"data":{"turn":1,"step":1,"message":{"role":"tool","toolCallId":"b2","content":[{"type":"text","text":"意图卡已登记"}],"isError":false}}}
+{"type":"tool/call","seq":5,"time":1700000010000,"data":{"turn":1,"step":2,"callId":"b3","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":6,"time":1700000010100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b3","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}
+{"type":"tool/call","seq":7,"time":1700000300000,"data":{"turn":1,"step":2,"callId":"b4","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":8,"time":1700000300100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b4","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}
+{"type":"tool/call","seq":9,"time":1700000600000,"data":{"turn":1,"step":2,"callId":"b5","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":10,"time":1700000600100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b5","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}
+{"type":"tool/call","seq":11,"time":1700000900000,"data":{"turn":1,"step":2,"callId":"b6","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":12,"time":1700000900100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b6","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}
+{"type":"compaction/start","seq":13,"time":1700000950000,"data":{}}
+{"type":"compaction/end","seq":14,"time":1700000990000,"data":{}}
+{"type":"tool/call","seq":15,"time":1700001200000,"data":{"turn":1,"step":2,"callId":"b7","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":16,"time":1700001200100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b7","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}
+{"type":"tool/call","seq":17,"time":1700001500000,"data":{"turn":1,"step":2,"callId":"b8","name":"bash","arguments":"{\"command\": \"cd /Users/x/play/canvas-studio && grep -rn \\\"narrations\\\" src/host-tools-web-native.ts\"}"}}
+{"type":"tool/result","seq":18,"time":1700001500100,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"b8","content":[{"type":"text","text":"src/host-tools-web-native.ts:661: narrations: {"}],"isError":false}}}

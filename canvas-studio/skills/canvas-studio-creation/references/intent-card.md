@@ -139,12 +139,17 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 
 一次读全 ≠ 全读。`clarification.md` 第 ① 步入口分流的结果决定本阶段所需分册：
 
-| 入口分流命中 | 一批要读的分册 |
+| 入口分流命中 | 澄清→写故事板阶段要读的分册（一批读完） |
 |---|---|
-| 知识型图文 / 科普（第 6 条） | `clarification.md` + `toolchain.md` + `screenplay.md` + `shot-format.md` + 下游 explainer 的 `references/facts.md` |
-| 单镜精品短片（第 1 条） | `clarification.md` + `toolchain.md` + `screenplay.md`（简化流程） |
+| 知识型图文 / 科普（第 6 条） | `clarification.md` + `screenplay.md` + `shot-format.md`（契约查 `tool-contracts.md` §1） |
+| 单镜精品短片（第 1 条） | `clarification.md` + `screenplay.md`（简化流程；契约查 `tool-contracts.md` §1） |
 | 带参考图 / 视频（第 3/4 条） | 上面 + `look.md` + `consistency.md` |
-| 标准多镜叙事（第 2 条） | `clarification.md` + `toolchain.md` + `look.md` + `screenplay.md` + `shot-format.md` + `consistency.md` |
+| 标准多镜叙事（第 2 条） | `clarification.md` + `look.md` + `screenplay.md` + `shot-format.md` + `consistency.md` |
+
+**阶段门（P0-2）**：`toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md`（原 67KB `toolchain.md` 按阶段拆出的分册）、`web-native-authoring.md`、`audio-first.md` 是**故事板落地之后**
+（镜头 HTML / 配音 / 混音）才用的分册，**故事板写出来之前不要读**（`toolchain.md` 只留能力槽位绑定表与平台事实清单，可按需查）；参数 / 返回结构 / 音频路径先查
+`tool-contracts.md`（字段级，按 §1 / §2 / §3 分阶段取用）。`tool-contracts.md` 与 `quick-reference.md`
+可以随时按需读，不算在「澄清前最多读 2 份」配额里。
 
 **禁止**把 93KB 规范一次读进来后每轮重发；实测这会把每轮固定开销从 6s 抬到 13.5s。
 未命中白名单的分册等真正需要时再补一批，**不要为了「万一要用到」先读**。

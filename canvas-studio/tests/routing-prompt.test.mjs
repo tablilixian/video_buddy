@@ -72,3 +72,21 @@ test('B1-2 负向路由：explainer-format-director 的调度链只对 remotion 
   assert.match(body, /只对 `route=remotion` \/ `route=mixed` 有效/u, '调度链的适用边界必须写清')
   assert.match(body, /不要[^\n]{0,20}manifest/u)
 })
+
+test('P0-2 系统提示词：意图卡之后的步骤门（下一个动作必须是 write_storyboard，禁止提前调研下游）', () => {
+  const text = SKILL_ROUTING_SECTION_TEXT
+  assert.match(text, /步骤门/u, '缺步骤门小节')
+  assert.match(text, /下一个动作必须是[^\n]{0,10}write_storyboard/u, '缺「意图卡后下一个动作必须是 write_storyboard」硬规则')
+  assert.match(text, /工具调用数到 4[^\n]{0,20}故事板还没写/u, '缺自检阈值（4 次调用还没写就停）')
+  assert.match(text, /故事板阶段只读/u, '缺阶段只读分册的边界')
+  assert.match(text, /web-native-authoring\.md/u, '要点名禁止提前读的 web-native 分册')
+  assert.match(text, /toolchain\.md/u, '要点名禁止提前读的 toolchain 分册')
+  assert.ok(!text.includes('{{'), '系统提示词里不能有 {{ 变量引用')
+})
+
+test('P0-1 系统提示词：创作会话禁止读插件源码，缺契约查 tool-contracts.md', () => {
+  const text = SKILL_ROUTING_SECTION_TEXT
+  assert.match(text, /禁止读插件源码/u, '缺禁读源码硬规则')
+  assert.match(text, /tool-contracts\.md/u, '必须给出替代知识入口 tool-contracts.md')
+  assert.match(text, /运行时会被直接拒/u, '要让模型知道守卫在运行时生效，不是建议')
+})

@@ -21,10 +21,15 @@
  * `tools/execute`（环绕）—— 命令照跑，成功返回后在回执尾部补一行正路。判定在
  * `web-native/bypass-notes.ts`。只有调用方给了 `projectDirOf` 才启用（不给 = 零行为变化）。
  */
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
+import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 
 import { judgeBashCommand } from './bash-policy.js'
+import { judgeSourceProbe } from './source-read-policy.js'
+import { judgeStageBudget } from './stage-budget.js'
+import { shrinkToolResult } from './context-budget.js'
 import { appendClockLine } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
 import { detectShotIdsInPath, detectTouchedShots, recheckTouchedShots } from './web-native/script-recheck.js'
@@ -37,16 +42,55 @@ export interface BashPolicyDeps {
   readonly projectDirOf?: (cwd: string | undefined) => Promise<string | undefined>
 }
 
-/** 注册 CLI 拒收策略 + 绕过提示（幂等：多个插件实例各注一份，判定本身无状态）。 */
+/** 插件包根目录（lib/bash-command-policy.js → 包根）；用于拦住创作会话对实现源码的读取。 */
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** 注册 CLI 拒收策略 + 源码禁读守卫 + 绕过提示（幂等：多个插件实例各注一份，判定本身无状态）。 */
 export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {}): void {
   ctx.effect(
     () => ctx.root.on('tools/pre-execute', async (exec, next) => {
+      // P0-1：创作会话禁止读插件源码 / 把 cwd 切进插件包根（真机 34 分钟全花在读 src）。
+      const sourceVerdict = judgeSourceProbe(exec.name, exec.arguments, {
+        creationSession: exec.agent?.session?.header?.agentPreset === 'canvas',
+        pluginRoot: PLUGIN_ROOT,
+      })
+      if (sourceVerdict.block) {
+        ctx.logger.warn(`[canvas-studio] 拒绝创作会话读取插件源码：${exec.name}`)
+        return { kind: 'deny', reason: sourceVerdict.reason }
+      }
+      // P1-4：故事板阶段硬预算（意图卡后到首个 write_storyboard 之间：非分册工具 ≤3 次 / ≤180s）。
+      const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
+      const budgetVerdict = judgeStageBudget(exec.name, exec.arguments, {
+        creationSession,
+        sessionKey: sessionIdOf(exec),
+        now: Date.now(),
+      })
+      if (budgetVerdict.block) {
+        ctx.logger.warn(`[canvas-studio] 故事板阶段预算耗尽，拒收：${exec.name}`)
+        return { kind: 'deny', reason: budgetVerdict.reason }
+      }
       const verdict = judgeBashCommand(exec.name, exec.arguments)
       if (!verdict.block) return await next()
       ctx.logger.warn(`[canvas-studio] 拒绝执行上游 CLI：${exec.name}`)
       return { kind: 'deny', reason: verdict.reason }
     }),
     'canvas-studio: bash command policy',
+  )
+  // P2-1：超长工具结果瘦身（仅创作会话；读文档/命令类 12k 字符、业务回执 30k 字符）。
+  // 上下文被分册 / bash 输出撑满会触发 40s compaction（session-88feed01 第 22 步），压缩后还会原地打转。
+  ctx.effect(
+    () => ctx.root.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
+      const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
+      if (!creationSession) return await next()
+      const shrunk = shrinkToolResult(exec.name, result.content)
+      if (!shrunk.truncated) return await next()
+      const decision = await next()
+      // 别的后置策略已经改写过内容 / 值时就尊重它，避免把更权威的改写覆盖掉。
+      if (decision.kind !== 'accept' || decision.content !== undefined || decision.value !== undefined) return decision
+      ctx.logger.info(`[canvas-studio] 截断超长工具结果：${exec.name} ${shrunk.originalChars}→${shrunk.keptChars} 字符`)
+      return { kind: 'accept', content: shrunk.content }
+    }),
+    'canvas-studio: context budget (tool result shrink)',
   )
   const projectDirOf = deps.projectDirOf
   if (projectDirOf === undefined) return
@@ -93,6 +137,13 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
     }),
     'canvas-studio: bash assembly & script recheck notes',
   )
+}
+
+/** 会话 id（`exec.agent.session.header.id`；取不到返回 undefined，交由预算兜底桶处理）。 */
+function sessionIdOf(exec: unknown): string | undefined {
+  const header = (exec as { agent?: { session?: { header?: { id?: unknown } } } } | null)?.agent?.session?.header
+  const id = header?.id
+  return typeof id === 'string' && id !== '' ? id : undefined
 }
 
 function commandOf(args: unknown): string | undefined {

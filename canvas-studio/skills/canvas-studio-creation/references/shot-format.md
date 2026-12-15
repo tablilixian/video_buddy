@@ -62,7 +62,7 @@
 - **单镜整出**（成片 = 1 个视频节点）：保留该镜原生环境声。视频工具调 `generateAudio=true` 让 H3 顺便出原生音轨（含台词/环境/场景音效），不需要 BGM 也直接有声成片。
 - **多镜拼接**（成片 = ≥2 个视频节点）：**每镜都开 `generateAudio=true`**；compose_video 用 `acrossfade` 链把所有镜的原生音轨首尾串接（含对白、场景音效 —— 这是成片主声轨，**不再丢**）；BGM 由 `music_generation` 单独生成，作为辅轨与主声轨 `amix` 叠加（`BGM_MIX_VOLUME=0.35`，铺底不抢台词）。
 - **多镜跳过 BGM 时**：主声轨 = 各镜原生音轨首尾串接，仍是有声成片；不需要"必须给 BGM 否则无声"，因为不再丢原生音频了。
-- 主声轨的两条硬约束：① `generateAudio=true` 在 prompts 与工具调用里都默认开（toolchain.md §"视频生成参数现状"已支持）；② `extract_last_frame` 仍按 chain/cut/bridge 规则处理。
+- 主声轨的两条硬约束：① `generateAudio=true` 在 prompts 与工具调用里都默认开（toolchain-shots.md §"视频生成参数现状"已支持）；② `extract_last_frame` 仍按 chain/cut/bridge 规则处理。
 - 成片节点角标仍会显示音轨构成：`native`（单镜原生）/ `native+bgm`（多镜原生串接 + BGM 铺底）/ `bgm`（多镜纯 BGM；用户主动静音的场景）/ `none`（强行静音）。
 
 **BGM 视角再说明**：BGM 不再"补音量不足"——多镜时它是配乐层；多镜无 BGM 也能正常出有声片，只是少一层配乐。`non_diegetic_music:` 在多镜 prompt 里**写 `N/A`**（明确告诉 H3 不要在本镜强行塞 BGM，让原生音轨干净）；单镜可保留 `non_diegetic_music:` 由 H3 决定是否配乐。

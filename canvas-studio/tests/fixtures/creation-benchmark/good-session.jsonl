@@ -1,0 +1,28 @@
+{"type":"session","version":4,"id":"session-good-ice","createdAt":1700000000000,"cwd":"/tmp/demo-ice","agentPreset":"canvas"}
+{"type":"turn/start","seq":0,"time":1700000000000,"data":{"turn":1}}
+{"type":"step/start","seq":1,"time":1700000000000,"data":{"turn":1,"step":1}}
+{"type":"assistant/message","seq":2,"time":1700000001000,"data":{"message":{"role":"assistant","content":[{"type":"reasoning","text":"先加载创作规范"}]}}}
+{"type":"tool/call","seq":3,"time":1700000001000,"data":{"turn":1,"step":1,"callId":"c1","name":"skill","arguments":"{\"name\": \"canvas-studio-creation\"}"}}
+{"type":"tool/result","seq":4,"time":1700000001200,"data":{"turn":1,"step":1,"message":{"role":"tool","toolCallId":"c1","content":[{"type":"text","text":"<skill_content>ok</skill_content>"}],"isError":false}}}
+{"type":"step/start","seq":5,"time":1700000002000,"data":{"turn":1,"step":2}}
+{"type":"assistant/message","seq":6,"time":1700000004500,"data":{"message":{"role":"assistant","content":[{"type":"reasoning","text":"出意图卡"}]}}}
+{"type":"tool/call","seq":7,"time":1700000005000,"data":{"turn":1,"step":2,"callId":"c2","name":"confirm_intent_card","arguments":"{\"fields\": \"[]\", \"route\": \"web-native\"}"}}
+{"type":"tool/result","seq":8,"time":1700000005200,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"c2","content":[{"type":"text","text":"意图卡已登记，路线锁定 web-native"}],"isError":false}}}
+{"type":"tool/call","seq":9,"time":1700000008000,"data":{"turn":1,"step":2,"callId":"c3","name":"read","arguments":"{\"file_path\": \"/x/canvas-studio/skills/canvas-studio-creation/references/screenplay.md\"}"}}
+{"type":"tool/result","seq":10,"time":1700000008200,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"c3","content":[{"type":"text","text":"# 剧本分册"}],"isError":false}}}
+{"type":"tool/call","seq":11,"time":1700000012000,"data":{"turn":1,"step":2,"callId":"c4","name":"read","arguments":"{\"file_path\": \"/x/canvas-studio/skills/canvas-studio-creation/references/shot-format.md\"}"}}
+{"type":"tool/result","seq":12,"time":1700000012200,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"c4","content":[{"type":"text","text":"# 镜头格式"}],"isError":false}}}
+{"type":"tool/call","seq":13,"time":1700000030000,"data":{"turn":1,"step":2,"callId":"c5","name":"write_storyboard","arguments":"{\"title\": \"为什么冰块里会有气泡\"}"}}
+{"type":"tool/result","seq":14,"time":1700000030500,"data":{"turn":1,"step":2,"message":{"role":"tool","toolCallId":"c5","content":[{"type":"text","text":"落盘成功 revision=1；阻断项 0"}],"isError":false}}}
+{"type":"tool/call","seq":15,"time":1700000090000,"data":{"turn":1,"step":3,"callId":"c6","name":"web_write_shot_html","arguments":"{\"shotId\": \"S1-Sh1\", \"html\": \"<!DOCTYPE html>\"}"}}
+{"type":"tool/result","seq":16,"time":1700000091000,"data":{"turn":1,"step":3,"message":{"role":"tool","toolCallId":"c6","content":[{"type":"text","text":"下一步：`web_render_shot({ shotId })` 出片（预检已过，会真渲）。"}],"isError":false}}}
+{"type":"tool/call","seq":17,"time":1700000100000,"data":{"turn":1,"step":3,"callId":"c7","name":"web_write_shot_html","arguments":"{\"shotId\": \"S1-Sh1\", \"html\": \"<!DOCTYPE html>\"}"}}
+{"type":"tool/result","seq":18,"time":1700000101000,"data":{"turn":1,"step":3,"message":{"role":"tool","toolCallId":"c7","content":[{"type":"text","text":"**该镜当前不会被渲染**（预检有 error）。\n- WN-07 变量绑定完备：缺 1 个绑定 → 修法：补齐 dataJson"}],"isError":false}}}
+{"type":"tool/call","seq":19,"time":1700000110000,"data":{"turn":1,"step":3,"callId":"c8","name":"web_write_shot_html","arguments":"{\"shotId\": \"S1-Sh1\", \"html\": \"<!DOCTYPE html>\"}"}}
+{"type":"tool/result","seq":20,"time":1700000111000,"data":{"turn":1,"step":3,"message":{"role":"tool","toolCallId":"c8","content":[{"type":"text","text":"下一步：`web_render_shot({ shotId })` 出片（预检已过，会真渲）。"}],"isError":false}}}
+{"type":"tool/call","seq":21,"time":1700000130000,"data":{"turn":1,"step":4,"callId":"c9","name":"web_render_shot","arguments":"{\"shotId\": \"S1-Sh1\"}"}}
+{"type":"tool/result","seq":22,"time":1700000131000,"data":{"turn":1,"step":4,"message":{"role":"tool","toolCallId":"c9","content":[{"type":"text","text":"渲染完成：240 帧 / 8.0s"}],"isError":false}}}
+{"type":"tool/call","seq":23,"time":1700000160000,"data":{"turn":1,"step":5,"callId":"c10","name":"tts_narration","arguments":"{\"lines\": [{\"text\": \"水里其实溶着空气。\"}], \"fps\": 30}"}}
+{"type":"tool/result","seq":24,"time":1700000161000,"data":{"turn":1,"step":5,"message":{"role":"tool","toolCallId":"c10","content":[{"type":"text","text":"clips: [{nodeId: n1}]"}],"isError":false}}}
+{"type":"tool/call","seq":25,"time":1700000240000,"data":{"turn":1,"step":6,"callId":"c11","name":"web_render_timeline","arguments":"{\"shotIds\": [\"S1-Sh1\"]}"}}
+{"type":"tool/result","seq":26,"time":1700000245000,"data":{"turn":1,"step":6,"message":{"role":"tool","toolCallId":"c11","content":[{"type":"text","text":"成片完成：8.0s"}],"isError":false}}}

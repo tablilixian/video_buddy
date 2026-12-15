@@ -3777,6 +3777,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
+        + '**返回结构（契约，免查源码）**：`{ clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }], voiceOver: [{ src, startFrame }], totalFrames, anchorNodeId, warnings, … }` —— **没有 `path` 字段**。'
+        + '每段音频的本地绝对路径 = `<项目目录>/assets/<clips[i].nodeId>.mp3`（`nodeId` 即回执表格「节点」列 = 画布音频节点 id）；'
+        + '`web_render_timeline` 的 `narrations[].path` 就填这个绝对路径、`shotId` 填该段 `shotRef`（或该段所属镜 id）。'
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
         lines: {
@@ -4743,7 +4746,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
         + '\n- constraints：**bare 数组，不要包 `{"constraints":[…]}` 外壳**（同 assets，wrapper 会被静默清空）：["每个 shot prompt 只保留一个 camera motion 动词"]'
-        + '\n\n语义 ID（S1 / S1-Sh1 / C1 / V1）**一次铸造、永不复用**；改了内容不要改已有 ID，只增不重排。',
+        + '\n\n语义 ID（S1 / S1-Sh1 / C1 / V1）**一次铸造、永不复用**；改了内容不要改已有 ID，只增不重排。'
+        + '\n\n**最小可抄示例与逐节 JSON 骨架**见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3（15s 科普两镜、放手跑一笔九节齐传）。'
+        + '别为确认字段形态去读源码或提前读下游分册；按示例写完即交付。',
       parameters: {
         title: { type: 'string' as const, description: '片名（如「《雨夜来信》」）' },
         meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅' },

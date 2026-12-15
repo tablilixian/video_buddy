@@ -87,8 +87,9 @@ test('REQ-017：tts_voiceover 反判据（角色对白走 <d>）落在工具描�
   assert.match(hostTools, /反判据（REQ-017）/, 'tts 工具描述必须带反判据（模型每回合都读）')
   const skill = read('skills/voiceover-writing/SKILL.md')
   assert.match(skill, /反向判据（REQ-017）/, 'voiceover-writing 必须有第 0 条反向判据')
-  const toolchain = read('skills/canvas-studio-creation/references/toolchain.md')
-  assert.match(toolchain, /角色对白不用它/, 'toolchain tts 行必须补对白边界短句')
+  // P1-3：tts 行在 toolchain-voice.md（原 toolchain.md 按阶段拆分）
+  const toolchain = read('skills/canvas-studio-creation/references/toolchain-voice.md')
+  assert.match(toolchain, /角色对白不用它/, 'toolchain-voice.md tts 行必须补对白边界短句')
 })
 
 test('R-P1-03（2026-10-04 拍板）：withtxt 判据收编进模型路由，三处口径一致', () => {
@@ -104,8 +105,9 @@ test('R-P1-03（2026-10-04 拍板）：withtxt 判据收编进模型路由，三
   assert.match(toolsDoc, /Host 逐次现算/, 'canvas-studio-tools.md 路由句必须反映现算口径')
   assert.match(toolsDoc, /选工具 ≠ 选端点/, 'A1b 判据段必须改为路由现算口径')
   assert.ok(!toolsDoc.includes('不要求逐字可读的装饰性文字'), '工具文档不得残留 REQ-019 装饰性排除旧判据')
-  const toolchain = read('skills/canvas-studio-creation/references/toolchain.md')
-  assert.match(toolchain, /Host 逐次现算端点/, 'toolchain 必须反映路由现算口径')
+  // P1-3：image_generate 行在 toolchain-shots.md
+  const toolchain = read('skills/canvas-studio-creation/references/toolchain-shots.md')
+  assert.match(toolchain, /Host 逐次现算端点/, 'toolchain-shots.md 必须反映路由现算口径')
   assert.ok(!toolchain.includes('drama 暂不消费') && !toolsDoc.includes('仅 `fal` 生效'), 'REQ-015：drama 按档生效口径不得回退（C-8/CV-190a）')
 })
 

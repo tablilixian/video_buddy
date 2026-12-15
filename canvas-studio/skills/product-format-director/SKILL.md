@@ -48,7 +48,7 @@ description: 产品讲解体裁的 L2 编排壳（format director）。凡「产
 ## 5. 不做清单
 
 - **不复述锚点照体系与排印细则**：唯一权威 = `minimalist-product-ad-generator`（三张独立锚点照 / 画面内排印两色两段式），本壳只给一句话指针。
-- **不复述配方字段**：`product-walkthrough` 配方展开与素材清单唯一权威 = `scaffold_manifest`（toolchain.md §scaffold_manifest），本壳只指路由。
+- **不复述配方字段**：`product-walkthrough` 配方展开与素材清单唯一权威 = `scaffold_manifest`（toolchain-assemble.md §scaffold_manifest），本壳只指路由。
 - **不替代总纲的审批语义**：覆盖层「确认落地」等门禁原样归 `canvas-studio-creation`，本壳不设门也不放行。
 
 ## 工程纪律（六体裁统一，2026-11-05）

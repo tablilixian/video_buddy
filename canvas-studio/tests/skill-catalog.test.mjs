@@ -108,6 +108,10 @@ const CREATION_BOOKLETS = [
   'intent-card.md', 'audio-first.md',
   // CV-500 / T-24（2026-12-01）：web-native（HTML 原生渲染）逐镜 HTML 创作分册
   'web-native-authoring.md',
+  // P0-3（2026-12-15）：工具契约卡（字段级 参数→返回→下一步），替代「翻源码确认契约」
+  'tool-contracts.md',
+  // P1-3（2026-12-15）：toolchain.md 按阶段拆为 4 篇分册（各 ≤16KB），公共底座留 toolchain.md
+  'toolchain-storyboard.md', 'toolchain-shots.md', 'toolchain-voice.md', 'toolchain-assemble.md',
 ]
 
 /** executor 侧分册清单（code-driven-explainer）。screen-plan.md 为 2026-11-14 版面层（R7-B2）新增：

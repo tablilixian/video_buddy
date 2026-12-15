@@ -106,7 +106,7 @@ test('3.1 注册面：两工具进全量名单 + presentation + toolchain/docs �
   const presentation = srcOf('src/tool-presentation.ts')
   assert.match(presentation, /series_manage: \{ tier: 'A', title: '剧集管理', icon: '剧' \}/)
   assert.match(presentation, /episode_brief: \{ tier: 'A', title: '前情上下文', icon: '前' \}/)
-  const toolchain = srcOf('skills/canvas-studio-creation/references/toolchain.md')
+  const toolchain = srcOf('skills/canvas-studio-creation/references/toolchain-storyboard.md')
   assert.ok(toolchain.includes('`series_manage` / `episode_brief`') || toolchain.includes('| series_manage |'))
   const toolsDoc = srcOf('docs/canvas-studio-tools.md')
   assert.ok(toolsDoc.includes('`series_manage`'))

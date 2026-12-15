@@ -97,11 +97,12 @@ test('B5-4 接线：挂在 tools/pre-execute 上，返回 deny 而不是抛错',
     logger: { warn: () => {} },
   }
   registerBashCommandPolicy(ctx)
-  assert.equal(handlers.length, 1)
-  assert.equal(handlers[0].name, 'tools/pre-execute')
+  // P2-1 之后还挂了 tools/post-execute（上下文瘦身），这里只取 pre-execute 守卫。
+  const pre = handlers.find((h) => h.name === 'tools/pre-execute')
+  assert.ok(pre !== undefined, '必须挂在 tools/pre-execute 上')
 
   let called = false
-  const deny = await handlers[0].handler(
+  const deny = await pre.handler(
     { name: 'bash', arguments: { command: 'npx hyperframes render' } },
     async () => { called = true; return { kind: 'allow' } },
   )
@@ -109,7 +110,7 @@ test('B5-4 接线：挂在 tools/pre-execute 上，返回 deny 而不是抛错',
   assert.equal(deny.kind, 'deny')
   assert.match(deny.reason, /已拒绝/u)
 
-  const allow = await handlers[0].handler(
+  const allow = await pre.handler(
     { name: 'bash', arguments: { command: 'ls' } },
     async () => { called = true; return { kind: 'allow' } },
   )

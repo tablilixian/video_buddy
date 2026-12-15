@@ -57,6 +57,7 @@
     "gen:voice-templates-page": "node scripts/gen-voice-templates-page.mjs",
     "probe:surface": "tsdown -c scripts/probe/tsdown.probe.config.ts && cp scripts/probe/surface-probe.html /tmp/cs-surface-probe/ && node scripts/probe/drive.mjs",
     "test:smoke": "node scripts/run-smoke.mjs",
+    "bench:creation": "node scripts/benchmark-creation.mjs",
     "check": "node scripts/build-three-iife.mjs --check && yarn run typecheck && node scripts/gen-manifest-fields.mjs --check && node scripts/gen-spec-fields.mjs --check && yarn run build && node scripts/gen-card-catalog.mjs --check && node scripts/gen-card-usage.mjs --check && node scripts/gen-card-rules.mjs --check && node scripts/gen-spec-capability.mjs --check && node scripts/gen-spec-geometry.mjs --check && yarn run verify:loader && yarn run test:smoke",
     "dev:install": "node scripts/dev-install.mjs",
     "test:smoke:raw": "node --test \"tests/*.test.mjs\""

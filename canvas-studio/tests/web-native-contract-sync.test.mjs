@@ -29,7 +29,9 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(resolve(HERE, '../src/host-tools-web-native.ts'), 'utf8')
 const SKILL_DIR = resolve(HERE, '../skills/canvas-studio-creation/references')
-const TOOLCHAIN = readFileSync(join(SKILL_DIR, 'toolchain.md'), 'utf8')
+// P1-3（2026-12-15）：web-native 工具表在 toolchain-assemble.md；底座 toolchain.md 不再放工具行。
+const TOOLCHAIN = ['toolchain.md', 'toolchain-storyboard.md', 'toolchain-shots.md', 'toolchain-voice.md', 'toolchain-assemble.md']
+  .map((file) => readFileSync(join(SKILL_DIR, file), 'utf8')).join('\n')
 
 const WEB_NATIVE_TOOLS = ['web_write_shot_html', 'web_render_shot', 'web_preview_open', 'web_render_timeline']
 
@@ -113,7 +115,7 @@ test('S3 描述与实现同口径：web_render_timeline 不再声称「只接画
 })
 
 test('S3 skill 四处不再把 web_render_timeline 说成「只做拼接、音频另加」', () => {
-  for (const file of ['toolchain.md', 'intent-card.md', 'quick-reference.md', 'web-native-authoring.md']) {
+  for (const file of ['toolchain.md', 'toolchain-assemble.md', 'intent-card.md', 'quick-reference.md', 'web-native-authoring.md']) {
     const text = readFileSync(join(SKILL_DIR, file), 'utf8')
     assert.doesNotMatch(text, /它只做 `concat -c copy`|音频不在这一步|只接画面|由后续混音加/u, `${file} 里仍有与实现相反的说法`)
   }

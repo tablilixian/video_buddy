@@ -97,20 +97,20 @@
 |---|---|---|
 | 审批门禁（仅 confirm，REQ-022 后唯一审阅态 = 关键帧确认） | "关键帧正在等待用户确认（画布上方确认条）" | `src/approval-gate.ts` + REVIEW_MESSAGES |
 | drafting 模式产线拦截 | "分镜未获批前不能调产线工具" | `src/approval-gate.ts:91` |
-| filename 可消费性（CV-155） | `Internal Server Error` | toolchain.md §"两类 filename" |
-| 视频画幅越界 | 1:1 静默降级 16:9；fal 仅收 16:9/9:16 | toolchain.md |
-| 视频模式错位（CV-156） | "模式声明不一致" | toolchain.md §IR 预检模式 |
-| 音频参考不合规 | `>3 段 / 单段 >15s / 合计 >15s / 唯一输入` 直接报错 | toolchain.md §audioRefs |
+| filename 可消费性（CV-155） | `Internal Server Error` | toolchain-shots.md §"两类 filename" |
+| 视频画幅越界 | 1:1 静默降级 16:9；fal 仅收 16:9/9:16 | toolchain-shots.md |
+| 视频模式错位（CV-156） | "模式声明不一致" | toolchain-shots.md §IR 预检模式 |
+| 音频参考不合规 | `>3 段 / 单段 >15s / 合计 >15s / 唯一输入` 直接报错 | toolchain-shots.md §audioRefs |
 | **BGM 短于成片**（CV-138 / CV-209） | "BGM 比成片短 X 秒，建议按余量梯度 Y"，不落半成品 | `src/compose.ts` `bgmShortfallMessage` |
 | resolveRefFilenames 失败 | `@ref[标题]` 解析不到节点 | toolchain.md §参考图回退 |
 | IR 软提示被忽略 | `degradedFields: ['keyscale', ...]`，500 后自动重试 | music-prompt-writing §四 |
 | IR 预检不合规（段名/格式/时间戳） | 校验器报 IR_INVALID_* | `src/h3-ir-validate.ts` |
-| 图像参考图上限（CV-189） | image_generate 第 5 张起静默丢弃 | toolchain.md `image_generate` 行 |
+| 图像参考图上限（CV-189） | image_generate 第 5 张起静默丢弃 | toolchain-shots.md `image_generate` 行 |
 | music_generation duration 超界 | ≤300 稳定、>4min 可能重复 | music-prompt-writing §四 |
 | music_generation 后端偶发 500 | 工具自动重试成功后算正常 | music-prompt-writing §四 |
 | 占位工具调用 | 返回降级路径 | `src/skills/placeholder-tools.ts` |
-| 视频生成 audio 参数占坑 | "暂未接入，已忽略" 提示 | toolchain.md §视频参数 |
-| drama 侧 resolution 占坑 | "暂未接入，已忽略" | toolchain.md §视频参数 |
+| 视频生成 audio 参数占坑 | "暂未接入，已忽略" 提示 | toolchain-shots.md §视频参数 |
+| drama 侧 resolution 占坑 | "暂未接入，已忽略" | toolchain-shots.md §视频参数 |
 
 ### C. 仅记录（放手跑下进回合末汇总）
 

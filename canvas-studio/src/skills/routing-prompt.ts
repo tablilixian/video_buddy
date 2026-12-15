@@ -66,6 +66,15 @@ export const SKILL_ROUTING_SECTION_TEXT = `## Canvas Studio 创作任务路由�
 - 意图卡请**显式填 \`route\`**：\`web-native\`（逐镜 HTML）/ \`remotion\`（manifest）/ \`mixed\`（同片逐镜混排）。填了工具层就会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不做判断。
 - 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
 
+## 步骤门：每个阶段只交付当前步骤的结果（P0-2 · 2026-12-15 真机复盘）
+
+- **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ 故事板（\`write_storyboard\`）→ 落地 → 逐镜 HTML / 配音 / 混音。上一阶段的结果交付之前，不做下一阶段的调研。
+- **意图卡之后，下一个动作必须是 \`write_storyboard\`**：放手跑模式下短稿一笔九节齐传并带 \`awaitingLanding:true\`；逐步确认模式分笔写、收尾笔带 \`awaitingLanding:true\`。**自检**：意图卡之后工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」（真机 session-88feed01：34 分钟、43 步、46 次 bash 全在读插件源码，故事板一次没调）。
+- **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`；参数/返回契约查 \`tool-contracts.md\` §1。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看（\`toolchain.md\` 只留能力槽位绑定表与平台事实清单，可按需查）。
+- **工具链按阶段读对应分册（P1-3）**：素材生成 → \`toolchain-shots.md\`；配音 / 配乐 / 字幕 → \`toolchain-voice.md\`；manifest / 渲染 / 拼片 / web-native → \`toolchain-assemble.md\`；参考素材登记与拆解参考片 → \`toolchain-storyboard.md\`。不要通读全部。
+- **故事板阶段硬预算（P1-4）**：意图卡之后到首个 \`write_storyboard\` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）。超限后工具层会直接拒收非白名单调用，只放行 \`write_storyboard\` 与读分册；收到拒收就立刻交付故事板，缺的字段留空或标 pending。
+- **禁止读插件源码**：\`canvas-studio\` 的 \`src/\` / \`lib/\` / \`scripts/\` / \`tests/\` / \`docs/\` 是插件实现，禁止用 \`bash\` / \`read\` / \`grep\` 读取（运行时会被直接拒绝）。缺什么契约就查 \`tool-contracts.md\` 与 \`quick-reference.md\`；预检失败按 \`web_write_shot_html\` 回执点名的 WN 规则就地改 HTML，不要翻实现。
+
 本段只约束创作任务的执行顺序，不改变你的身份、语气与能力范围。`
 
 /**

@@ -1,0 +1,205 @@
+# 工具契约卡（字段级：参数 → 返回 → 下一步）
+
+> **何时读这页**：调用工具前要确认「参数怎么传、会返回什么、下一步接什么」时读对应那一节。
+> **为什么不读源码**：真机 session-88feed01（2026-12-15）为查 `tts_narration` 返回什么、`narrations.path`
+> 从哪来，花了 **34 分钟、46 次 bash 读 `canvas-studio/src`**，故事板一个字没写。下面这些答案全在这里，
+> 创作会话读 `src/` / `lib/` 会被工具层直接拒绝。分册没写的细节，按本页契约先调一次，用工具回执纠错。
+
+## 0 三条调用纪律
+
+1. **按阶段取用**：故事板阶段只看 §1；落地后才看 §2 / §3。不要为了下游工具提前通读。
+2. **每个工具的参数都是独立 schema**：`write_storyboard` 的节参数是 **JSON 字符串**（不是对象）；`dataJson` 是对象。
+3. **契约以工具回执为准**：本页与回执冲突时信回执；回执没写的按本页。
+
+---
+
+## 1 阶段一 · 意图卡 / 便签 / 故事板
+
+### 1.1 `confirm_intent_card`（需求澄清唯一闸口）
+
+| 参数 | 必填 | 形态 |
+|---|---|---|
+| `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–12 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly |
+| `question` | 否 | 卡片标题（缺省「请核对本次制作的意图与假设」） |
+| `route` | **强烈建议填** | `web-native` / `remotion` / `mixed` —— 填了工具层才按它拒另一条路的工具 |
+
+- 返回：`text`（意图卡 JSON / 默认值说明 + 路线锁定行）。
+- 下一步：**立即 `write_storyboard`**（见 1.3），不要再读下游分册。
+
+### 1.2 `write_note`（过程便签）
+
+| 参数 | 必填 | 形态 |
+|---|---|---|
+| `title` | 是 | 短标题（≤20 字） |
+| `text` | 是 | Markdown 风格纯文本；不许占位载荷 |
+| `anchorNodeId` / `sourceIds` | 否 | 挂靠的节点 id |
+
+- 返回：`text`（含便签节点 id）。每次调用新建一张，不覆盖旧便签。
+- 用途：阶段收尾把「本轮做了什么 / 假设与风险」摊给用户看。
+
+### 1.3 `write_storyboard`（拍摄定稿，唯一写入口）
+
+所有节参数都是 **JSON 字符串**；**分节合并**（传了的替换、没传的保留）。短稿（≤60s 且九节 ≤10k 字符）
+允许一笔九节齐传 + `awaitingLanding:true`。
+
+| 参数 | 形态（JSON 字符串内容） |
+|---|---|
+| `title` | 片名（普通字符串） |
+| `meta` | `{"genre":"科普短片","targetDuration":15,"aspect":"16:9","audience":"大众"}` |
+| `creative` | `{"brief":"一句话意图（季节/时间/地域前提也写这里）"}` |
+| `visual` | `{"tokens":[{"k":"色彩","v":"…"},{"k":"光线","v":"…"},{"k":"材质","v":"…"},{"k":"镜头语汇","v":"…"},{"k":"节奏","v":"…"}]}` |
+| `storyboard` | `{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":8,"frames":240,"camera":"缓慢推近","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","acceptance":["观众必须看见什么","几何是否成立"]}]}]}` |
+| `narration` | `{"lines":[{"id":"V1","text":"…","duration":7,"shotRef":"S1-Sh1"}]}`（旁白只在这里写一次） |
+| `characters` | `[{"id":"C1","label":"ROLE A","name":"…","tags":["…"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"…","negativePrompt":"…"}}]`（`gen.lockedPrompt` 必填） |
+| `sound` | `{"bgm":{"bpm":60,"lufs":-16,"sidechain":"…"},"sfx":[]}` |
+| `facts` | `{"facts":[{"claim":"…","source":"https://…","status":"verified"}]}`（搜不到标 `pending`，不虚构） |
+| `assets` | **裸数组**：`[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]`（`pending` 会阻断落地） |
+| `constraints` | **裸数组**：`["每个 shot prompt 只保留一个 camera motion 动词"]` |
+| `awaitingLanding` | 布尔的普通参数（不是 JSON 字符串）：**收尾笔必传 `true`**；中间笔不传 |
+| `baseRevision` | 数字：填**上一笔回执里的 `revision=`**（CAS 乐观写回）；首笔不传 |
+| `mode` / `patch` | 落地后改分镜才用 `mode:"patch"` + `patch:"{…}"`；规划期不要传 |
+
+最小示例（15s 科普、两镜、放手跑一笔写完）：
+
+```json
+write_storyboard({
+  "title": "为什么冰块里会有气泡",
+  "meta": "{\"genre\":\"科普短片\",\"targetDuration\":15,\"aspect\":\"16:9\",\"audience\":\"大众\"}",
+  "creative": "{\"brief\":\"用微观动画解释水结冰时气泡被冰晶前沿封进冰里的过程\"}",
+  "visual": "{\"tokens\":[{\"k\":\"色彩\",\"v\":\"冰蓝底 + 深蓝文字\"},{\"k\":\"光线\",\"v\":\"冷白散射柔光\"},{\"k\":\"材质\",\"v\":\"透明水体与冰晶\"},{\"k\":\"镜头语汇\",\"v\":\"正视剖面固定机位\"},{\"k\":\"节奏\",\"v\":\"舒缓匀速\"}]}",
+  "storyboard": "{\"scenes\":[{\"id\":\"S1\",\"title\":\"气泡的来历\",\"shots\":[{\"id\":\"S1-Sh1\",\"duration\":8,\"frames\":240,\"camera\":\"缓慢推近\",\"visual\":\"水中溶解的气体分子随冰晶前沿推进被推向未冻结的水\",\"audio\":\"水流环境音\",\"narrationRef\":\"V1\",\"promptEn\":\"Microscopic cross-section: dissolved gas molecules pushed ahead of the advancing ice front\",\"acceptance\":[\"冰晶前沿在画面内推进\",\"气体分子被推向未冻结水\"]},{\"id\":\"S1-Sh2\",\"duration\":7,\"frames\":210,\"camera\":\"固定\",\"visual\":\"气体聚成气泡被前进的冰面封进冰里\",\"audio\":\"轻微气泡声\",\"narrationRef\":\"V2\",\"promptEn\":\"Gas molecules coalesce into bubbles trapped by the ice front\",\"acceptance\":[\"气泡形成并被冰面封住\"]}]}]}",
+  "narration": "{\"lines\":[{\"id\":\"V1\",\"text\":\"水里其实溶着空气。\",\"duration\":3,\"shotRef\":\"S1-Sh1\"},{\"id\":\"V2\",\"text\":\"结冰时气体被冰面封进冰里。\",\"duration\":3,\"shotRef\":\"S1-Sh2\"}]}",
+  "sound": "{\"bgm\":{\"bpm\":60,\"lufs\":-16},\"sfx\":[]}",
+  "facts": "{\"facts\":[{\"claim\":\"水结冰时溶解气体被生长中的冰晶前沿排斥\",\"source\":\"https://en.wikipedia.org/wiki/Ice\",\"status\":\"verified\"}]}",
+  "assets": "[]",
+  "constraints": "[\"每镜只保留一个 camera motion 动词\"]",
+  "awaitingLanding": true
+})
+```
+
+- 返回：`text` —— 落盘结果 + **`revision=N`**（下一笔 `baseRevision=N`）+ 落地状态 / 阻断项清单。
+- 放手跑模式：阻断项清零且 `awaitingLanding:true` ⇒ Host **自动落地**（画布出现分镜卡）。
+- 逐步确认模式：等用户在覆盖层点「确认落地」，**不要重试**。
+- 阻断项常见来源：`assets` 里有 `status:"pending"`、总时长与 `meta.targetDuration` 不符、分镜缺 `promptEn`/`acceptance`、旁白缺 `shotRef`。
+
+---
+
+## 2 阶段二 · web-native 逐镜 HTML（仅 `route=web-native`）
+
+链路：`write_storyboard`（已落地）→ `web_write_shot_html` → `web_preview_open` → `web_render_shot` →（§3 配音/配乐）→ `web_render_timeline`。
+
+### 2.1 `web_write_shot_html`
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `shotId` | 是 | 只允许 `[A-Za-z0-9_-]{1,64}`；**改稿覆盖写同一个 id**（与故事板镜 id 对齐，如 `S1-Sh1`） |
+| `html` | 是 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2 |
+| `dataJson` | 否 | 对象：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
+| `script` | 否 | 仅 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }` |
+| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（缺省读页面 `data-canvas` / `data-shot-seconds` / 30fps） |
+
+- 落点：`<项目目录>/web-native/<shotId>/index.html`（+ `data.json`、自动生成 `tokens.css` 与随包字体）。
+- 返回：`text`（预检逐条 + 绑定摘要 + 下一步）。**预检不过也会写入**：按回执点名的 WN 规则改 HTML 再写一次。
+- 可用的 `tokens.css` 变量（只用这些，禁系统字体名/远程字体）：
+  `--wn-color-bg` `--wn-color-bg-layer` `--wn-color-fg` `--wn-color-accent` `--wn-color-accent-2` `--wn-color-muted`
+  `--wn-font-display` `--wn-font-body` `--wn-radius` `--wn-space-1`…`--wn-space-6` `--wn-shadow` `--wn-ease` `--wn-motion-unit`
+- 预检规则（error 级会拒渲）：WN-01 无网络引用 · WN-02 动画可枚举/零不确定源 · WN-03 字体就绪 ·
+  WN-04 本地资产齐全 · WN-05 画幅合法（`body[data-canvas="1920x1080"]`）· WN-06 时长覆盖（finite 动画 ≥ 镜长 60%）·
+  WN-07 变量绑定完备 · WN-08 seek 幂等 · WN-09 无音轨 · WN-10 3D 脚本契约。
+  质量 warning：WN-11 SVG 表现属性里不用 `var()` · WN-12 `svg` 内不留 html 元素 · WN-13 虚线周期=线长 · WN-14 机制镜几何自洽。
+- 必须：非 3D 镜**零 `<script>`**；文案/数字全走 `data-bind` + `dataJson`；页面零音频；`overflow:hidden`。
+
+### 2.2 `web_preview_open`
+
+参数：`shotId`（必填）、`atFrame` / `width` / `height`（可选）。
+返回：`text`（预览地址 + 画幅 + 该镜 data.json 状态 + 注入自检）。不产生 mp4；改完 HTML 重新 `web_write_shot_html` 再刷新。
+
+### 2.3 `web_render_shot`
+
+参数：`shotId`（必填）；`quality` = `draft`（1x 快草稿）/ `standard`（2x crf23）/ `high`（2x crf18 交付，缺省）；
+`shotSeconds` / `width` / `height` / `fps`；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
+返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
+产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
+
+---
+
+## 3 阶段三 · 旁白 / 配乐 / 成片（web-native 混音）
+
+### 3.1 `tts_narration`（多段旁白一次合成 + 算帧）
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `lines` | 是 | 1–12 段；每项 `{text, gapSeconds?, instructPrompt?, shotRef?}`；**镜内旁白逐段写 `shotRef`**（镜 id 如 `S1-Sh1`） |
+| `fps` | 是 | 24/25/30/60，必须与成片一致 |
+| `voice` | 否 | `{instructPrompt?, refaudio?}`；`refaudio` 是音色锚（`lib:<音色id>` / `@ref[音频节点标题]` / 节点 id）；不给则第一段当锚 |
+| `startFrame` | 否 | 第一段起始帧（缺省 0） |
+| `gapSeconds` | 否 | 全局段间隔（秒） |
+| `speed` / `pitchSemitones` | 否 | 0.5–2.0 / -12~+12 |
+| `maxSeconds` | 否 | 合成前预算上限（秒）；超了直接拒收且不合成 |
+
+**返回（`NarrationToolResult`，没有 `path` 字段！）**：
+
+```
+{
+  anchorNodeId, anchorSource: "given"|"first-line", fps,
+  clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }],
+  voiceOver: [{ src, startFrame }],      // 给 Remotion manifest 抄的；web-native 不用它
+  totalFrames, estimatedSeconds, estimatedCharsPerSecond,
+  charsPerSecondSource: "default"|"measured", cacheHits, warnings: string[]
+}
+```
+
+- **要本地绝对路径（`web_render_timeline.narrations[].path`）**：音频落盘在
+  `<项目目录>/assets/<nodeId>.mp3` —— 文件名就是 `clips[i].nodeId`，`<项目目录>` 就是会话 cwd。
+  例：`clips[0].nodeId = "4445595b-…"` ⇒ `/…/projects/<项目名>/assets/4445595b-….mp3`。
+  （`clips[].url` 是同源 URL `/canvas-studio/assets/<projectId>/<nodeId>.mp3`，**不能**直接当 `path` 传。）
+- 同批同文本+音色+镜位命中缓存 → 复用旧节点（`cacheHits`），不重复扣额度。
+- 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
+
+### 3.2 `music_generation`（可选 BGM）
+
+参数：`prompt`（必填：情绪/风格/乐器/节奏/速度）；`duration`（秒）或 `filmDuration` + `durationMargin`（缺省 1.3）；`lyrics`（纯器乐留空）。
+返回：`{ url, filename, nodeId, duration, declaredDuration, lyrics, attempts, variants }`。
+`bgmPath` 取法同 3.1：`<项目目录>/assets/<nodeId>.mp3`。
+
+### 3.3 `web_render_timeline`（拼片 + 混音 + 响度校正 + 交付，唯一成片出口）
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `shotIds` | 是 | 按播放顺序的镜 id（≥1） |
+| `quality` | 否 | `high`(缺省) / `standard` / `draft`；显式传 high/standard 会重渲草稿镜 |
+| `fps` | 否 | 缺省 30，必须与各镜一致 |
+| `narrations` | 否 | `[{ path, shotId }]`：逐镜旁白；**同一镜只能一段**；`shotId` 必须在 `shotIds` 里；`path` 必须存在（绝对路径） |
+| `narrationPath` | 否 | 单文件旁白绝对路径；与 `narrations` **互斥** |
+| `bgmPath` / `bgmVolume` | 否 | BGM 绝对路径 / 混音比（缺省 0.35，不是响度旋钮） |
+| `outputName` | 否 | 缺省 `timeline-<镜数>shots.mp4`（落 `<项目目录>/build/web-native/`） |
+
+返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。
+混音后自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP；**不要手写 ffmpeg 拼片或混音**。
+
+---
+
+## 4 高频疑问 → 字段位置（别再猜 / 别再翻源码）
+
+| 疑问 | 答案 |
+|---|---|
+| `web_render_timeline` 的 `narrations.path` 用什么 | `tts_narration` 回执 `clips[i].nodeId` → `<项目目录>/assets/<nodeId>.mp3`（不是 `clips[].url`，不是 `voiceOver[].src`） |
+| `tts_narration` 返回里为什么没有 path | 只有 `nodeId` / `url`；本地路径按上一条公式拼（节点 id = 文件名） |
+| `bgmPath` 用什么 | `music_generation` 回执 `nodeId` → `<项目目录>/assets/<nodeId>.mp3` |
+| 镜 id 怎么写 | 故事板 `storyboard.scenes[].shots[].id` 原样（如 `S1-Sh1`）；`web_write_shot_html` 覆盖写同 id |
+| 画幅 / 帧数写在哪 | HTML 的 `body[data-canvas="1920x1080"]` 与 `body[data-shot-seconds]` |
+| 页面文案为什么不能被预检拦 | 每个文案/数字都要 `data-bind="token"` + `web_write_shot_html` 的 `dataJson` 键名一致 |
+| 写故事板回执的 `revision` 用在哪 | 下一笔 `write_storyboard` 的 `baseRevision` |
+| 意图卡路线值 | `confirm_intent_card` 的 `route`：`web-native` / `remotion` / `mixed` |
+
+## 5 常见错误 → 修法
+
+| 回执 / 现象 | 修法 |
+|---|---|
+| `narrations 的 shotId ... 不在 shotIds 里` | `shotId` 必须是本次 `shotIds` 里的原样字符串 |
+| `旁白文件不存在：…` | 用 `<项目目录>/assets/<nodeId>.mp3` 绝对路径；先 `ls <项目目录>/assets` 确认文件名 |
+| `narrationPath 与 narrations 互斥` | 逐镜旁白只传 `narrations`，删掉 `narrationPath` |
+| 预检 WN-02 / WN-06 失败 | 删 `rAF` / `setInterval` / `Math.random` / `Date.now`；动画改纯 CSS `@keyframes`，finite 动画撑到镜长 60% |
+| 预检 WN-07 失败 | 每个 `data-bind` 键都在 `dataJson` 里有值；不留 `{{token}}`；不写死正文 |
+| 预检 WN-09 失败 | 页面里删掉 `<audio>` / `AudioContext` / 带音轨 `<video>`；声音只走 `web_render_timeline` |
+| 写故事板被拒「有阻断项」 | 清 `assets` 的 `pending`（备齐改 `ready`，不要的改 `waived`）；补齐 `promptEn`；总时长对齐 `meta.targetDuration` |

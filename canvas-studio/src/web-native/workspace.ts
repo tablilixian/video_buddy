@@ -188,7 +188,7 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
     ? `已写入 ${options.projectId}/${options.shotId}（${String(Buffer.byteLength(assembled.html))}B）`
       + `${scriptNote}${scaffoldNote}${bindingSummary === undefined ? '' : `；${bindingSummary.note}`}；预检全过`
     : `已写入 ${options.projectId}/${options.shotId}，但预检未过 ${String(failed.length)} 条：`
-      + failed.map((entry) => `${entry.id}（${entry.detail ?? ''}）`).join('；')
+      + failed.map((entry) => `${entry.id}（${entry.detail ?? ''}${entry.fix === undefined ? '' : ` → 修法：${entry.fix}`}）`).join('；')
       + '。可继续改稿，但该镜不会被渲染'
 
   return {

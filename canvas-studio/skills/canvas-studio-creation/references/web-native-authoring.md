@@ -1,7 +1,7 @@
 # 逐镜 HTML 创作分册（web-native 路线）
 
 > **加载时机**：意图卡裁决行走 web-native（HTML 原生渲染）之后、第一次调 `web_write_shot_html` 之前，**一次读完**。
-> 工具与参数在 `toolchain.md` §「web-native 路线工具」；这一镜要画什么从分镜 spec 来（`shot-format.md`）；
+> 工具与参数在 `toolchain-assemble.md` §「web-native 路线工具」；这一镜要画什么从分镜 spec 来（`shot-format.md`）；
 > 版式照抄 `layout-recipes.md` 的配方；风格与 token 口径见 `style-presets.md`。
 >
 > **一句话**：HTML 是分镜的像素级展开，不是二次创作 —— 页面上出现的每一个字、每一个数字，都必须能在分镜 spec 或 `dataJson` 里找到出处。
@@ -349,3 +349,25 @@ S1-Sh2 验收：①齿轮互相啮合 ❌（中心距大于半径和，悬空）
 
 12. **验收要素对照（Q4）**：故事板这一镜的 `acceptance` 每条都能在画面里指出对应对象（「哪一秒 / 哪一格看到什么」）；写不出对应关系的，要么这条要素没做到，要么要素本身写空了 —— 改要素或重写这一镜，不要跳过。
 13. **内容三问**：① 这一镜观众必须看见什么？② 画面里真的看见了吗？③ 有没有用 `acceptable` / `good enough` / 「大致 OK」替自己放行？三问里任何一问含糊 ⇒ 重写这一镜，不交。
+
+## 9 预检错误 → 最小修法（P1-2：先写一版，让回执教你改）
+
+预检失败是**改稿循环**的正常一环，不是故障：`web_write_shot_html` 回执会按规则给出「详情 → 修法」，
+照改、写回同一个 `shotId` 再调即可。**不要为了躲开报错去提前读源码或整篇翻文档**；也不要删 `data-bind` 改成硬编码。
+
+| 规则 | 回执常见说法 | 最小修法 |
+|---|---|---|
+| WN-01 | 外部网络引用（`<link href>` / `url()` / `<img src>`） | 删外链：文件拷进镜页同目录用相对路径，或 `data:` 内联 |
+| WN-02 | `Math.random()` / `Date.now()` / `setTimeout` / `requestAnimationFrame` | 动画改用 CSS `@keyframes`（可 seek）；随机换固定值或种子化 PRNG；时间换帧号 / `renderAt(t)` |
+| WN-03 | 字体未生效 / 无字体来源 | 只用 `var(--wn-font-display)` / `var(--wn-font-body)`，删系统字体名与远程字体 |
+| WN-04 | 缺 N 个本地资产 | 文件拷进 `web-native/<shotId>/` 同目录或 `data:` 内联；删掉不存在文件的引用 |
+| WN-05 | 页面声明 WxH ≠ 分镜 WxH | 改 `body[data-canvas]` 与分镜一致，或不声明 |
+| WN-06 | 动画时长不足镜长 60% | 加长 `animation-duration` 让终态落在 60% 之后；删无限循环/过短动画 |
+| WN-07 | `{{token}}` 残留 / `data-bind` 为空 / 缺占位文本 / dataJson 缺键/多键/非标量 | 全部改 `<span data-bind="k">___</span>` + dataJson 同名标量键；删模板串；补齐缺键、删多余键 |
+| WN-08 | seek 不幂等（同帧两次像素不同） | 去掉时间/随机依赖，只用纯 CSS 或 `renderAt(t)` 纯函数 |
+| WN-09 | `<audio>` / `AudioContext` / `<video>` | 删 `<audio>` 与 WebAudio；声音交给 `tts_narration` + `web_render_timeline` 后置混音 |
+| WN-10 | 3D 脚本越界 | 只暴露 `window.__wn3d = { buildReady, renderAt(t) }`，不碰 `currentTime`/`postMessage`/随机/时钟；改 `script` 参数重传 |
+| WN-11 | SVG 表现属性写 `var()` | 颜色挪进 `style` / class，或写字面值 |
+| WN-12 | `<svg>` 内有 `<div>` | 叠 HTML 用 `<foreignObject>`，或把 HTML 移出 `<svg>` |
+| WN-13 | `stroke-dasharray` 与线长对不上 | 周期改成等于几何线长，或拆短虚线 |
+| WN-14 | 机制镜几何锚点问题 | 按回执点名项改 `data-mech-*` 锚点（影子背向太阳 / 起点贴杆底 / 标签不重叠） |

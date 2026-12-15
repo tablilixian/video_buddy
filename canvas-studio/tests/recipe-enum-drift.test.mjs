@@ -11,7 +11,7 @@
  * 覆盖面：
  * 1. `docs/canvas-studio-tools.md` —— scaffold_manifest 行的 recipe 枚举；
  * 2. `skills/code-driven-explainer/SKILL.md` —— 整片结构入口的配方清单；
- * 3. `skills/canvas-studio-creation/references/toolchain.md` —— 工具链表的 recipe 参数；
+ * 3. `skills/canvas-studio-creation/references/toolchain-assemble.md` —— 工具链表的 recipe 参数（P1-3 拆分后）；
  * 4. `src/param-guard.ts` —— `recipe` 豁免原因串里的枚举清单（登记面漂移同族）。
  *
  * 定向跑：node --test tests/recipe-enum-drift.test.mjs
@@ -26,7 +26,7 @@ const ids = Object.keys(RECIPES)
 const DOC_SOURCES = [
   'docs/canvas-studio-tools.md',
   'skills/code-driven-explainer/SKILL.md',
-  'skills/canvas-studio-creation/references/toolchain.md',
+  'skills/canvas-studio-creation/references/toolchain-assemble.md',
 ]
 
 for (const doc of DOC_SOURCES) {

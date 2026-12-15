@@ -9,9 +9,9 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 
 > **加载时机铁律**：本规范必须在任务第一步被加载。若你已在提问或调用工具之后才读到本段，立即停止，向用户说明「已加载创作规范，按规范重走需求澄清」，从「需求澄清」第 ① 步重开始。
 
-> **分册一览**（均在 `references/` 下）：**契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链与**能力槽位绑定表** `toolchain.md` · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look（含**形容词→数字 + 默认审美禁用**）`look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
+> **分册一览**（均在 `references/` 下）：**工具契约卡（字段级：参数→返回→下一步）`tool-contracts.md`** · **契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链公共底座与导览 `toolchain.md`（**按阶段分册**：`toolchain-storyboard.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md`；能力槽位绑定表与平台事实在本页） · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look（含**形容词→数字 + 默认审美禁用**）`look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
 >
-> **开工第一读 `quick-reference.md`**：真机 session-f5535cf0 前 17 分钟全花在 grep 源码确认工具参数（`shotRefs` 形态 / `narrationPath` / `segmentRef` / `voiceOver` / 响度口径……）。**契约类问题只认速查页与 `toolchain.md`，不要翻 `lib/` 或 `src/` 实现**——实现会变，翻出来"看似可用"的用法经常是错的。速查页里还有「症状→修法对照表」，遇错先查它。
+> **开工第一读 `quick-reference.md`**：真机 session-f5535cf0 前 17 分钟全花在 grep 源码确认工具参数（`shotRefs` 形态 / `narrationPath` / `segmentRef` / `voiceOver` / 响度口径……）；2026-12-15 又复测到一次（session-88feed01：34 分钟 / 46 次 bash 读 `src/`，故事板还没写）。**契约类问题只认 `tool-contracts.md`（字段级：参数 / 返回结构 / 音频落盘路径 / 下一步）、速查页与 `toolchain.md`，禁止读插件源码（`src/` / `lib/` / `scripts/` / `tests/` / `docs/`）——创作会话会被工具层直接拒绝**。速查页里还有「症状→修法对照表」，遇错先查它。
 >
 > **分册一次读全**：开工前把当前阶段要用的分册**一批读完**（如澄清期一次读澄清+工具链+Look），禁止读一批想一轮再读下一批。按入口分流结果挑白名单（`intent-card.md` §4），**不要为「万一要用到」先读全部分册**——实测 93KB 规范一次进上下文后每轮重发，固定开销 6s→13.5s。
 
@@ -54,6 +54,15 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 > **第 43.5 分钟**才调，而它在放手跑模式下本来就不阻塞（返回「全部采用默认假设」）——
 > 早调 43 分钟，就多 43 分钟做正事；晚调的代价是前面 43 分钟的调研全部白做。
 
+### 步骤门（P0-2，2026-12-15 真机复盘）：每个阶段只交付当前步骤的结果
+
+- **意图卡之后，下一个动作必须是 `write_storyboard`**：放手跑短稿一笔九节齐传并带 `awaitingLanding:true`；逐步确认分笔写、收尾笔带 `awaitingLanding:true`。**自检**：意图卡之后工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」。
+- **故事板阶段只读**：`intent-card.md`（已读）、`screenplay.md`、`shot-format.md`；参数 / 返回契约查 `tool-contracts.md` §1。`web-native-authoring.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md` / `audio-first.md` 及渲染 / TTS / 混音细节**等故事板落地后再看**，不要提前加载（`toolchain.md` 只剩能力槽位绑定表与平台事实清单）。
+- **工具链按阶段读对应分册（P1-3）**：素材生成 → `toolchain-shots.md`；配音 / 配乐 / 字幕 → `toolchain-voice.md`；manifest / 渲染 / 拼片 / web-native → `toolchain-assemble.md`；参考素材登记与拆解参考片 → `toolchain-storyboard.md`。不要通读全部。
+- **故事板阶段硬预算（P1-4）**：意图卡之后到首个 `write_storyboard` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）。超限后工具层直接拒收非白名单调用，只放行 `write_storyboard` 与读分册；收到拒收立刻交付故事板，缺的字段留空或标 pending。
+- **禁止读插件源码**：缺契约查 `tool-contracts.md` / `quick-reference.md`；预检失败按 `web_write_shot_html` 回执点名的 WN 规则就地改。细节见 `tool-contracts.md` §0。
+- **大文档按节读（P2-1）**：读分册 / 参考文档先 `grep` 标题行拿到行号，再用 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行）；不要把整篇分册一次读进来。超长工具结果（读文档/命令类 >12,000 字符）会被工具层自动截断成「头 + 截断说明 + 尾」，被截断就按节重读该节，不要重读整篇。
+
 **跳过规则**：画幅与时长已项目预置 → 不问（**但用户本轮明确说过的指示永远压过项目预置 / 配方缺省 / skill 建议**——直接按用户指示执行并复述一次即可，实测有会话在 15s 预设与用户 45s 指示之间反复权衡数轮）；用户已点名具体技能或风格 → **Look 采集整体跳过**（**只跳 Look，不跳体裁壳定向**：三问答案可由 brief 给全、不必再问用户，但定向仍须完成；点名只决定链路，不替代定向）；画布已有 `role=style` 参考或风格便签 → ②-1 直接归纳、不再问风格。options 2–4 个短标签，**只有用户已说出的内容能命中时才标「（推荐）」**。确认后输出需求摘要（预置标「项目预置」、推断标「默认」）；放手跑跳过提问并自列假设。关键词表与逐字选项模板见 `clarification.md`。**数值冲突同样按 explicit 优先裁决**：用户写 23.5°、来源写 23.4° ⇒ 用用户值、来源值记 `facts` 脚注，**不再推理权衡、不再联网复核**（`intent-card.md` §3）。两壳同时命中须先裁决（见 `clarification.md` §体裁壳互斥判据）。
 
 ## 能力槽位与加载规则（CV-319）
@@ -68,18 +77,18 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 **对话附件（REQ-037，2026-11-26 反转拍板）**：用户在项目里发的附件**发送即自动落画布**（标参考、进参考托盘，正文带 `@ref[…]` 令牌），**图片同时随消息直接给你看** —— 不要再要求用户点「落进画布」。仅当落盘失败时条目才留在「待落画布」条：这时**先提醒用户点「落进画布」**，再用 `list_references` 取节点 id，不要假装读得到；链接类参考用 `download_video` 落盘，不受此限。
 **先粗后精**：要「快速出效果」→ `quality:"draft"` + 位置参数框先出一版按反馈调，勿先做像素量测（定位用 `inspect_image` bbox）；声明「不需要精准」后禁量测。
 1. **需求澄清 + Look 采集**：逐步确认模式逐项点选提问（先读 `clarification.md`）；第 ② 步按 `look.md` 采集 5 项 tokens 并出 1 张基调样张，**确认通过后调 `look_card` 落卡**（§9.1）。放手跑自行假设。
-2b. **拍摄定稿创作**（两种形态必经）：**前置硬门——本轮尚未调过 `confirm_intent_card` 就先调它（意图卡），再 `write_storyboard`；顺序反了会被 CS-USER-ERR 拦（连续 3 个真机会话在此重复失手，不要成为第 4 个）**。然后读 `screenplay.md` + `shot-format.md`，用 `write_storyboard` 落**拍摄定稿**（`storyboard.json`）——剧本进 §00 / §03 / §05，分镜进 §04。**禁止另建大纲节点**；阶段一不要写文案节点。
+2b. **拍摄定稿创作**（两种形态必经）：**前置硬门——本轮尚未调过 `confirm_intent_card` 就先调它（意图卡），再 `write_storyboard`；顺序反了会被 CS-USER-ERR 拦（连续 3 个真机会话在此重复失手，不要成为第 4 个）**。然后读 `screenplay.md` + `shot-format.md`，用 `write_storyboard` 落**拍摄定稿**（`storyboard.json`）——剧本进 §00 / §03 / §05，分镜进 §04。**禁止另建大纲节点**；阶段一不要写文案节点。参数与最小示例见 `tool-contracts.md` §1（别查源码）。
 2c. **分次写、逐步填满**：`write_storyboard` 是**分节合并**语义——传了的替换、**没传的保留不动**。不要憋大招一次写完；**每笔之间不要问用户**，**收尾笔传 `awaitingLanding=true`**。⚠️ 版本次数不因分次写而增长。四笔怎么分见 `screenplay.md` 第 7 条；**短稿（≤60s 且九节 ≤10k 字符）允许一笔九节齐写 + `awaitingLanding=true`**，阈值与判据也在该条第 7 条。
-2d. **声音规划**（分镜定稿后、出视频前一次定死；细则见 `references/audio-first.md`）：三件事——**人声/纯器乐**、**有没有旁白**（逐步确认模式下把第 8 步的「是否需要配音」问在这里）、**BGM 目标时长 = 预计成片总时长**（余量梯度见 `toolchain.md` §"BGM 时长铁律"）。多句旁白写 `voiceOverNodeIds`（起点 = 镜头起始秒 + 入点留白，**禁止自己算 ffmpeg**）；BGM 先行/视频先行两条路线的失败判据见 `audio-first.md`。
+2d. **声音规划**（分镜定稿后、出视频前一次定死；细则见 `references/audio-first.md`）：三件事——**人声/纯器乐**、**有没有旁白**（逐步确认模式下把第 8 步的「是否需要配音」问在这里）、**BGM 目标时长 = 预计成片总时长**（余量梯度见 `toolchain-voice.md` §"BGM 时长铁律"）。多句旁白写 `voiceOverNodeIds`（起点 = 镜头起始秒 + 入点留白，**禁止自己算 ffmpeg**）；BGM 先行/视频先行两条路线的失败判据见 `audio-first.md`。
 3. **落地（用户操作）**：覆盖层点「确认落地」→ Host 跑三层校验并 seed 落画布，有缺项会弹清单。**落地前不要抢跑**（样张 / 定妆照除外，见 `clarification.md`）。
-4. **参考素材预处理 + 一致性资产卡**（含角色的片子必经）：读 `consistency.md`「参考素材预处理」—— character_sheet 建卡（`lockedPrompt` 先经用户确认）、附件 @ref 直用。**上传附件 Host 已自动登记 §07（CV-459，勿重复）**；口述参考（落便签）与下载素材仍需你按 `source:"user"` 登记，详见 `toolchain.md` §"参考素材登记"。
+4. **参考素材预处理 + 一致性资产卡**（含角色的片子必经）：读 `consistency.md`「参考素材预处理」—— character_sheet 建卡（`lockedPrompt` 先经用户确认）、附件 @ref 直用。**上传附件 Host 已自动登记 §07（CV-459，勿重复）**；口述参考（落便签）与下载素材仍需你按 `source:"user"` 登记，详见 `toolchain-storyboard.md` §"参考素材登记"。
 5. **定妆锚点**：按 `consistency.md` 执行——有资产卡用其锚点，无卡出定妆照；含明确场景的片子**同时出场景概念图**（第 9 步 Ref2VA 输入）。
 6. **逐镜出图（按需，默认不出）**：默认全走第 9 步 Ref2VA；仅构图 / 走位需钉死的镜才出姿态关键帧，规则见 `consistency.md`「逐镜出图」。**凡出关键帧必须传 `shotRefs=<该镜分镜卡>`**（分镜卡落地后才有；落地前不得出逐镜图）。
 6a. **关键帧确认（条件门）**：出过关键帧时逐步确认下调 `submit_keyframes_for_approval(summary=…)` 提交并等确认；未出跳过本步；放手跑跳过。
 7. **上传**：对每个镜头图**逐个**调 `upload_image` 拿素材句柄（异步任务，逐个等结果）。
 8. **文案策划**：`write_script` 产出结构化文案——对白写入视频提示词 `<d>[语言]原话</d>`，音效 + BGM 描述写入 `overall_soundscape:`；**多镜时 `non_diegetic_music: N/A`**（把配乐权交还 BGM 层）。**有字幕/台词就必须定配音**（动作在第 2d 步声音规划里执行）：逐步确认下 `ask_user_choice` 问「是否需要配音（推荐：需要）」；放手跑按形态默认（对白片必配、纯图文卡不配）；结论写进 `narration` / `sound`。
 9. **逐镜视频（参考组合优先，批量提交）**：读 `shot-format.md`——**条数纪律（C-16，CV-510 口径）：一个镜 = 一条视频起步，同镜拆段用 `segmentIndex`**（shot 是镜内节拍、写进同一条 prompt；术语表同文件）；**用户计划优先（C-9）**。默认 `video_composite` 多参考 Ref2VA（**必须 ≥3 张**），仅同镜首尾转场用两图 FL2VA；prompt 先按 `video-prompt` 槽位规范重写；**逐镜显式传 `generateAudio=true`**；返工传 `replaces`。**非 chain 镜在同一回合内一次性发出**，chain 镜按链序串行。⚠️ **图文路线（入口分流第 6 条）整步跳过**——直接进第 10 步 `render_composition` 出片。
-10. **成片合成**：读 `shot-format.md`「成片合成与自检」—— **纯片段顺序拼接 → `compose_video`；要字幕卡 / 数据卡 / 转场 / 图文幻灯片、或需逐帧精确控制时间轴 → `render_composition`**（时间轴按 `CompositionManifest` 声明，参数见 `toolchain.md`；分屏 / 画中画布局先抄 `layout-recipes.md`）。**代码驱动路线的第一件事不是写 manifest，是先出片**：`scaffold_manifest` 拿骨架后**立刻** `render_composition({quality:"draft"})` 落一条成片（M1 硬线：故事板落地后 20 分钟内），再一轮加一层丰富 —— 等 manifest 写完才渲是 2026-11-05 那次 3h37m 零成片的直接原因（每轮的维度与判据见该片型的分册）。**音轨策略**：装配口径（原生声落位 / BGM 铺底 / 多句旁白 `voiceOverNodeIds`）见第 2d 步与 `audio-first.md`；短 BGM 默认自动补静音并明确告知。**BGM 时长铁律见 `toolchain.md`**；只裁一段用 `cut_audio`。**严禁再从图片重新生成视频。** **改一屏不要重写整份 spec**：用户说「这一屏 / 这段改一句」时用 `patch_spec_section`（`segmentId`，或用画布分镜卡的 `shotNodeId` 靠 `segmentRef` 定位；一次只改一处；传 `writeTo` 一步重编）—— 重写 spec 会让段表与缓存整体失效，把「只改这一段」变成整片重来；而直接改 manifest 会在下次重编时被覆盖。
+10. **成片合成**：读 `shot-format.md`「成片合成与自检」—— **纯片段顺序拼接 → `compose_video`；要字幕卡 / 数据卡 / 转场 / 图文幻灯片、或需逐帧精确控制时间轴 → `render_composition`**（时间轴按 `CompositionManifest` 声明，参数见 `toolchain-assemble.md`；分屏 / 画中画布局先抄 `layout-recipes.md`）。**代码驱动路线的第一件事不是写 manifest，是先出片**：`scaffold_manifest` 拿骨架后**立刻** `render_composition({quality:"draft"})` 落一条成片（M1 硬线：故事板落地后 20 分钟内），再一轮加一层丰富 —— 等 manifest 写完才渲是 2026-11-05 那次 3h37m 零成片的直接原因（每轮的维度与判据见该片型的分册）。**音轨策略**：装配口径（原生声落位 / BGM 铺底 / 多句旁白 `voiceOverNodeIds`）见第 2d 步与 `audio-first.md`；短 BGM 默认自动补静音并明确告知。**BGM 时长铁律见 `toolchain.md`**；只裁一段用 `cut_audio`。**严禁再从图片重新生成视频。** **改一屏不要重写整份 spec**：用户说「这一屏 / 这段改一句」时用 `patch_spec_section`（`segmentId`，或用画布分镜卡的 `shotNodeId` 靠 `segmentRef` 定位；一次只改一处；传 `writeTo` 一步重编）—— 重写 spec 会让段表与缓存整体失效，把「只改这一段」变成整片重来；而直接改 manifest 会在下次重编时被覆盖。
 11. **质检报告（opt-in，仅当用户明确要求）**：成片交付后逐镜调 `qc_shot`，汇总一份《质检报告》随交付输出。⚠️ **仅供参考、不触发返工**；用户没要求就不调（机械审计已由 Host 自动完成，见工程卫生第 4 条）。
 
 ## 交付纪律：每个阶段都要「看得见」

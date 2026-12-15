@@ -40,7 +40,7 @@ import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIM
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
 import { frameCountOf } from './web-native/render-seek.js'
 import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
-import { DEFAULT_CANVAS } from './web-native/preflight.js'
+import { DEFAULT_CANVAS, preflightFixLines } from './web-native/preflight.js'
 import {
   judgeConvergence, judgeRenderBudget, judgeRewriteBudget, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics,
 } from './web-native/metrics.js'
@@ -220,6 +220,18 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             ...(scriptFailed
               ? ['3D 脚本违反 WN-10 接口契约：改 `script` 参数重传（不是改 html）。只暴露 `renderAt(t)`、不碰 `currentTime`/`postMessage`、renderer 固定 `antialias:false`。']
               : []),
+            ...((): string[] => {
+              const fixLines = preflightFixLines(result.preflight, 'error')
+              return fixLines.length === 0
+                ? []
+                : ['**按规则给的最小修法（照改后重写同一 shotId）**：', ...fixLines]
+            })(),
+            ...((): string[] => {
+              const warnLines = preflightFixLines(result.preflight, 'warning')
+              return warnLines.length === 0
+                ? []
+                : ['质量 warning（不挡渲染，但画面会错；顺手一起改）：', ...warnLines]
+            })(),
           ]))
         return { text: lines.join('\n') }
       },
@@ -629,7 +641,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
         + '（与 `narrationPath` 互斥，单文件旁白仍走 `narrationPath`）；不要因为「旁白要拼接」就整条管线手写。'
         + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
-        + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。',
+        + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。'
+        + '**音频路径从哪拿**：`tts_narration` 回执的 `clips[i].nodeId` → 绝对路径 = `<项目目录>/assets/<nodeId>.mp3`（返回里没有 path 字段，按此规则拼）；`music_generation` 的 `nodeId` 同理拼 `bgmPath`。',
       parameters: {
         shotIds: {
           type: 'array' as const,
@@ -644,15 +657,16 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
-        narrationPath: { type: 'string' as const, description: '可选：旁白音频绝对路径（`tts_narration` 产物）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP。多段旁白用 `narrations`，本参数只收单个文件；两者互斥' },
+        narrationPath: { type: 'string' as const, description: '可选：旁白音频**绝对路径**（单个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP。多段旁白用 `narrations`，本参数只收单个文件；两者互斥。路径 = `<项目目录>/assets/<tts_narration 回执的 clips[i].nodeId>.mp3`' },
         narrations: {
           type: 'array' as const,
           items: { type: 'object' as const, additionalProperties: true },
           description: '可选：逐镜旁白数组（CV-502 · N1）—— 每项 `{ path, shotId }`，按 `shotId` 在 `shotIds` 里的镜起点自动落位。'
             + '`tts_narration` 的每段产物直接传进来即可，不必先手工拼成一个文件；与 `narrationPath` 互斥。'
+            + '`path` 是**本地绝对路径**（`<项目目录>/assets/<clips[i].nodeId>.mp3`），不是 url / @ref / 节点 id；`shotId` = 该段 `shotRef`（须在 `shotIds` 里）。'
             + '同一镜只能给一段；旁白长于该镜会提示（不拦截）',
         },
-        bgmPath: { type: 'string' as const, description: '可选：BGM 音频绝对路径（`music_generation` 产物）' },
+        bgmPath: { type: 'string' as const, description: '可选：BGM 音频**绝对路径**（`<项目目录>/assets/<music_generation 回执的 nodeId>.mp3`，或 `cut_audio` 产物节点同理）' },
         bgmVolume: {
           type: 'number' as const,
           description: '可选：BGM 混音音量（缺省 0.35）——这是**人声与 BGM 的创作比例**，不是响度旋钮。'
@@ -694,27 +708,27 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const narrationSpecs: { path: string; shotId: string }[] = []
         if (a.narrations !== undefined && a.narrations !== null) {
           if (!Array.isArray(a.narrations)) {
-            throwError('CS-WEB-004', { detail: 'narrations 必须是数组：[{ path, shotId }, …]' })
+            throwError('CS-WEB-004', { detail: 'narrations 必须是数组，形如 [{ path, shotId }, …]：path = <项目目录>/assets/<tts_narration 回执 clips[i].nodeId>.mp3，shotId = 该段 shotRef' })
           }
           const seen = new Set<string>()
           for (const item of a.narrations) {
             if (item === null || typeof item !== 'object') {
-              throwError('CS-WEB-004', { detail: 'narrations 的每一项都必须是 { path, shotId }' })
+              throwError('CS-WEB-004', { detail: 'narrations 的每一项都必须是对象 { path, shotId }（path 为本地绝对路径，shotId 为该段所属镜 id）' })
             }
             const record = item as Record<string, unknown>
             const path = typeof record.path === 'string' ? record.path.trim() : ''
             const shotId = typeof record.shotId === 'string' ? record.shotId.trim() : ''
             if (path === '' || shotId === '') {
-              throwError('CS-WEB-004', { detail: 'narrations 的每一项都要有非空的 path 与 shotId' })
+              throwError('CS-WEB-004', { detail: 'narrations 的每一项都要有非空的 path 与 shotId —— path = <项目目录>/assets/<tts_narration 回执 clips[i].nodeId>.mp3（绝对路径，不是 url / @ref / 节点 id）' })
             }
             if (!shotIds.includes(shotId)) {
-              throwError('CS-WEB-004', { detail: `narrations 的 shotId \`${shotId}\` 不在 shotIds 里（旁白只能落在本次要拼的镜上）` })
+              throwError('CS-WEB-004', { detail: `narrations 的 shotId \`${shotId}\` 不在 shotIds 里（旁白只能落在本次要拼的镜上）—— 传该段 shotRef 对应的镜 id，且必须出现在 shotIds 数组中` })
             }
             if (seen.has(shotId)) {
               throwError('CS-WEB-004', { detail: `镜 \`${shotId}\` 给了多段旁白 —— 同一镜只能落一段（要合并请先合成一个文件）` })
             }
             if (!existsSync(path)) {
-              throwError('CS-WEB-004', { detail: `旁白文件不存在：${path}` })
+              throwError('CS-WEB-004', { detail: `旁白文件不存在：${path} —— path 必须是本地绝对路径 <项目目录>/assets/<clips[i].nodeId>.mp3；不要传 url / @ref / 节点 id（也没有 path 字段，按 nodeId 拼）` })
             }
             seen.add(shotId)
             narrationSpecs.push({ path, shotId })

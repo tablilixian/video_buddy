@@ -105,7 +105,9 @@ test('工具登记完整：每个注册工具都必须在 skill 分册与工具�
   assert.ok(names.length >= 20, `解析出的工具数异常少（${names.length}）—— 正则或 defineTool 缩进变了？`)
 
   const targets = {
-    'skill 分册 references/toolchain.md': readFileSync(join(SKILL_DIR, 'references', 'toolchain.md'), 'utf8'),
+    // P1-3：工具表按阶段拆为 toolchain.md + toolchain-{storyboard,shots,voice,assemble}.md，注册面是这组文件
+    'skill 分册 references/toolchain*.md': ['toolchain.md', 'toolchain-storyboard.md', 'toolchain-shots.md', 'toolchain-voice.md', 'toolchain-assemble.md']
+      .map((file) => readFileSync(join(SKILL_DIR, 'references', file), 'utf8')).join('\n'),
     'docs/canvas-studio-tools.md': readFileSync(join(ROOT, 'docs', 'canvas-studio-tools.md'), 'utf8'),
   }
   for (const [label, text] of Object.entries(targets)) {

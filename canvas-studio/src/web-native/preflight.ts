@@ -25,6 +25,7 @@ import { WN_09_RULE } from './rules/audio.js'
 import { WN_10_RULE } from './rules/script-purity.js'
 import { WN_11_RULE, WN_12_RULE, WN_13_RULE } from './rules/authoring.js'
 import { WN_14_RULE } from './rules/mechanism.js'
+import { ruleFixHint } from './rules/fixes.js'
 
 export type PreflightSeverity = 'error' | 'warning'
 
@@ -34,6 +35,8 @@ export interface RuleOutcome {
   readonly detail?: string
   /** 覆盖规则声明的 severity（少数情况下同一条规则的分支等级不同）。 */
   readonly severity?: PreflightSeverity
+  /** P1-2：这一分支的最小修法（缺省回退 `RULE_FIX_HINTS[id]`）。 */
+  readonly fix?: string
 }
 
 export interface CanvasBox {
@@ -76,6 +79,8 @@ export interface RuleResult {
   /** 静态跑时该规则被跳过（运行时规则）。 */
   readonly skipped: boolean
   readonly detail?: string
+  /** P1-2：失败时的最小修法（可直接照改；通过/跳过时缺省）。 */
+  readonly fix?: string
 }
 
 export interface PreflightResult {
@@ -167,6 +172,7 @@ export function runPreflight(doc: HtmlDocument, options: PreflightOptions = {}):
       // 规则自身抛错绝不能被当成「通过」——那是把闸变成装饰。
       outcome = { ok: false, detail: `规则执行异常：${cause instanceof Error ? cause.message : String(cause)}` }
     }
+    const fix = outcome.ok ? undefined : (outcome.fix ?? ruleFixHint(rule.id))
     results.push({
       id: rule.id,
       label: rule.label,
@@ -174,17 +180,41 @@ export function runPreflight(doc: HtmlDocument, options: PreflightOptions = {}):
       ok: outcome.ok,
       skipped: false,
       ...(outcome.detail === undefined ? {} : { detail: outcome.detail }),
+      ...(fix === undefined ? {} : { fix }),
     })
   }
 
   const failed = results.filter((result) => !result.skipped && !result.ok)
-  const errors = failed
-    .filter((result) => result.severity === 'error')
-    .map((result) => `${result.id} ${result.label}：${result.detail ?? '未通过'}`)
-  const warnings = failed
-    .filter((result) => result.severity === 'warning')
-    .map((result) => `${result.id} ${result.label}：${result.detail ?? '未通过'}`)
+  const lineOf = (result: RuleResult): string =>
+    `${result.id} ${result.label}：${result.detail ?? '未通过'}`
+    + (result.fix === undefined ? '' : ` → 修法：${result.fix}`)
+  const errors = failed.filter((result) => result.severity === 'error').map(lineOf)
+  const warnings = failed.filter((result) => result.severity === 'warning').map(lineOf)
   return { ok: errors.length === 0, results, errors, warnings }
+}
+
+/**
+ * 回执用的「按规则分组的一行一修法」（P1-2）。
+ *
+ * 与 `errors` 的区别：`errors` 是一行一规则的紧凑串（界面上贴一行），这里给出
+ * 可以逐条照着改的 Markdown 列表（`web_write_shot_html` 回执直接用）。`severity`
+ * 缺省 `error`：仅列阻断渲染的规则；传 `'warning'` 才列质量告警。
+ */
+export function preflightFixLines(
+  result: PreflightResult,
+  severity: PreflightSeverity = 'error',
+): string[] {
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const entry of result.results) {
+    if (entry.ok || entry.skipped || entry.severity !== severity) continue
+    const key = `${entry.id}|${entry.detail ?? ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const fix = entry.fix ?? ruleFixHint(entry.id)
+    lines.push(`- ${entry.id} ${entry.label}：${entry.detail ?? '未通过'}${fix === undefined ? '' : ` → 修法：${fix}`}`)
+  }
+  return lines
 }
 
 /** 便捷入口：读盘 + 预检（工具与探针都走这一条，避免两处装配漂）。 */

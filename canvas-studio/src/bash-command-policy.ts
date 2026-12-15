@@ -29,7 +29,7 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
-import { finishStoryboardStage, judgeStageBudget } from './stage-budget.js'
+import { finishStoryboardStage, judgeStageBudget, recordStageToolResult } from './stage-budget.js'
 import { shrinkToolResult } from './context-budget.js'
 import { appendClockLine } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
@@ -67,7 +67,7 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         now: Date.now(),
       })
       if (budgetVerdict.block) {
-        ctx.logger.warn(`[canvas-studio] 故事板阶段预算耗尽，拒收：${exec.name}`)
+        ctx.logger.warn(`[canvas-studio] 阶段预算耗尽，拒收：${exec.name}`)
         return { kind: 'deny', reason: budgetVerdict.reason }
       }
       const workdirVerdict = judgeWebNativeCd(exec.name, exec.arguments, { creationSession })
@@ -88,10 +88,12 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
     () => ctx.root.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
       const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
       if (!creationSession) return await next()
-      // P1-4 修正：故事板阶段只在**成功**的 write_storyboard 之后结束（失败调用不清预算，
-      // 否则传一份校验失败的 storyboard 就能重置 3 次 / 180s 额度）。
+      // P1-4 修正 + CV-524：交付只认成功。write_storyboard 成功 → 结束 S1（清预算并切
+      // 活跃阶段）；其余交付物成功 / 失败（失败按 1 次非交付调用计）由 recordStageToolResult 处理。
       if (exec.name === 'write_storyboard' && (result as { isError?: boolean }).isError !== true) {
         finishStoryboardStage(sessionIdOf(exec))
+      } else {
+        recordStageToolResult(exec.name, (result as { isError?: boolean }).isError !== true, sessionIdOf(exec))
       }
       const shrunk = shrinkToolResult(exec.name, result.content)
       if (!shrunk.truncated) return await next()

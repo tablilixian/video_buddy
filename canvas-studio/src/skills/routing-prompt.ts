@@ -70,9 +70,9 @@ export const SKILL_ROUTING_SECTION_TEXT = `## Canvas Studio 创作任务路由�
 
 - **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ 故事板（\`write_storyboard\`）→ 落地 → 逐镜 HTML / 配音 / 混音。上一阶段的结果交付之前，不做下一阶段的调研。
 - **意图卡之后，下一个动作必须是 \`write_storyboard\`**：放手跑模式下短稿一笔九节齐传并带 \`awaitingLanding:true\`；逐步确认模式分笔写、收尾笔带 \`awaitingLanding:true\`。**自检**：意图卡之后工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」（真机 session-88feed01：34 分钟、43 步、46 次 bash 全在读插件源码，故事板一次没调）。
-- **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`；参数/返回契约查 \`tool-contracts.md\` §1。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看（\`toolchain.md\` 只留能力槽位绑定表与平台事实清单，可按需查）。
+- **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`（知识型另加 \`structure-patterns.md\` / \`knowledge-sources.md\`，并先加载 \`explainer-format-director\`）；参数/返回契约查 \`tool-contracts.md\` §1。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看（\`toolchain.md\` 只留能力槽位绑定表与平台事实清单，可按需查）。
 - **工具链按阶段读对应分册（P1-3）**：素材生成 → \`toolchain-shots.md\`；配音 / 配乐 / 字幕 → \`toolchain-voice.md\`；manifest / 渲染 / 拼片 / web-native → \`toolchain-assemble.md\`；参考素材登记与拆解参考片 → \`toolchain-storyboard.md\`。不要通读全部。
-- **故事板阶段硬预算（P1-4）**：意图卡之后到首个**成功**的 \`write_storyboard\` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）；**读分册 / 加载 skill 合计最多 8 次**（超限连读分册也会被拒收）。超限后工具层会直接拒收非白名单调用，只放行 \`write_storyboard\` / 控制类工具与读分册；收到拒收就立刻交付故事板，缺的字段留空或标 pending。
+- **阶段预算（P1-4 / CV-524，五阶段都有）**：意图卡之后到首个**成功**的 \`write_storyboard\` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）；**读分册 / 加载 skill 合计最多 12 次**（超限连读分册也会被拒收）。故事板落地后进入下游阶段，**只卡非分册、非交付调用次数**（不再卡墙钟）：S2 素材与逐镜 / S3 声音与文案 / S4 合成交付 / S5 质检，每阶段交付前产出闸 3 次（S5 2 次）、阶段总闸 S2 8 / S3 6 / S4 8 / S5 3，分册读取上限 8（S5 4）。**交付物成功即解锁产出闸**（交付不重置总闸）；超限时工具层直接拒收，并在回执里点名本阶段的交付物与分册；收到拒收立刻交付本阶段成果，不要继续调研。步骤与分册导航见 \`skills/canvas-studio-creation/references/step-cards.md\`。
 - **禁止读插件源码**：\`canvas-studio\` 的 \`src/\` / \`lib/\` / \`scripts/\` / \`tests/\` / \`docs/\` 是插件实现，禁止用 \`bash\` / \`read\` / \`grep\` 读取（运行时会被直接拒绝）。缺什么契约就查 \`tool-contracts.md\` 与 \`quick-reference.md\`；预检失败按 \`web_write_shot_html\` 回执点名的 WN 规则就地改 HTML，不要翻实现。
 
 本段只约束创作任务的执行顺序，不改变你的身份、语气与能力范围。`

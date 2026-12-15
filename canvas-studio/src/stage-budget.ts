@@ -14,9 +14,10 @@
  * - 预算：**非分册工具调用 ≤ 3 次**，墙钟 ≤ 180 秒；**读分册 / 加载 skill 另有 ≤ 8 次上限**
  *   （P1-4 收紧：只限非分册调用会被「连读十几本分册」绕过，时间与上下文照样爆）；
  * - 超限：在 `tools/pre-execute` 层直接 deny 其余工具，只放行 `write_storyboard`、
- *   控制类工具与**读 skill 分册**（`read`/`grep`/`glob`/`ls` 命中 `/skills/`、以及
- *   `skill` 工具本身；`references/` 必须在 `/skills/` 路径内，项目里同名目录不免费）——
+ *   控制类工具与**读 skill 分册**（`read`/`grep`/`glob`/`ls`/`bash`/`shell` 命中 `/skills/`、
+ *   以及 `skill` 工具本身；`references/` 必须在 `/skills/` 路径内，项目里同名目录不免费）——
  *   逼它用当前已有的信息**立即交付**，而不是零产出停死；
+ * - 墙钟对**所有**调用生效（含分册读取）：连读分册也不能把 180 秒无限拉长；
  * - 阶段结束只在**成功的 `write_storyboard`** 之后（接线层 `tools/post-execute` 调
  *   {@link finishStoryboardStage}）——失败的 storyboard 调用不清预算，避免「传一份
  *   校验失败的 storyboard 重置额度」。
@@ -79,7 +80,7 @@ const ALLOW: StageBudgetVerdict = { block: false, reason: '' }
 /** 控制类工具：不算预算，也不受预算拦截（保证交付 / 提问 / 落便签通道永远开着）。 */
 const CONTROL_TOOLS = new Set(['confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note'])
 /** 读知识分册的工具（args 命中 skill 目录路径时计入知识读取预算，不占非分册调用预算）。 */
-const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'shell'])
+const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'bash', 'shell'])
 
 function haystackOf(args: unknown): string {
   if (typeof args === 'string') return args
@@ -136,6 +137,13 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   if (state === undefined) return ALLOW
   if (CONTROL_TOOLS.has(name)) return ALLOW
 
+  // 墙钟先于一切分支：超时后连读分册 / 加载 skill 也拒收（否则 8 次分册阅读
+  // 可以把 180s 上限拉到十几分钟，阶段预算形同虚设）。
+  const elapsed = now - state.startedAt
+  if (elapsed >= STORYBOARD_TIMEOUT_MS) {
+    return { block: true, reason: STAGE_BUDGET_REJECT_TEXT }
+  }
+
   if (isKnowledgeRead(name, args)) {
     if (state.knowledgeReads >= STORYBOARD_KNOWLEDGE_READ_BUDGET) {
       return { block: true, reason: STAGE_KNOWLEDGE_REJECT_TEXT }
@@ -144,10 +152,6 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     return ALLOW
   }
 
-  const elapsed = now - state.startedAt
-  if (elapsed >= STORYBOARD_TIMEOUT_MS) {
-    return { block: true, reason: STAGE_BUDGET_REJECT_TEXT }
-  }
   if (state.counted >= STORYBOARD_CALL_BUDGET) {
     return { block: true, reason: STAGE_BUDGET_REJECT_TEXT }
   }

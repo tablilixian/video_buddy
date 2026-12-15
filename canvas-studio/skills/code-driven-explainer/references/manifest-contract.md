@@ -17,7 +17,7 @@
 >
 > **合法值 / 各结构合法键 / 默认常量看 [`component-contract.generated.md`](./component-contract.generated.md)**：`SHAPES`、`EFFECTS`、`TRACK_FX`、`KNOWN_TRACK_KEYS.<轨型>`、reveal 默认帧、组件默认色都由源码 AST 抽出（`node scripts/gen-component-contract.mjs`，漂移门禁守着）。这些以前只能 bash 读 `src/remotion/**` 才拿得到 —— 现在别读了，读一次就把上一版设计推翻一次的循环就是这么来的。
 
-`render_composition` 的 manifest 入参二选一：字段 `manifest`（一段 JSON 字符串），或字段 `manifestPath`（manifest JSON 文件的**绝对路径**）。本文是该结构的字段手册与硬约束；工具参数见 `skills/canvas-studio-creation/references/toolchain.md`（阶段导览）与其 `toolchain-assemble.md`（`render_composition` 等合成工具）。
+`render_composition` 的 manifest 入参二选一：字段 `manifest`（一段 JSON 字符串），或字段 `manifestPath`（manifest JSON 文件的**绝对路径**）。本文是该结构的字段手册与硬约束；工具参数见 `skills/canvas-studio-creation/references/toolchain.md`（阶段导览）与其 `canvas-studio-creation/references/toolchain-assemble.md`（`render_composition` 等合成工具）。
 
 **长片必须走 `manifestPath`**：先把 manifest 写进项目内文件（如 `build/manifest.json`），再把绝对路径传给 `manifestPath`。原因：内联 JSON 过大时会被工具入参截断——宿主的「尾部完整性校验」会拦下缩水的 manifest（`meta.durationInFrames` 必须 = 全部轨道的最大结束帧，少一帧都报 `CS-USER-ERR`），但那已经浪费了一轮调用；文件通道没有入参体积风险。短 manifest（草稿迭代）内联即可。
 

@@ -37,7 +37,7 @@ description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖
 
 - 前 3 秒（90 帧 @30fps）内必须出现**钩子事件**：冲突台词 / 悬念画面 / 利益点字幕卡 / 反常识对比之一，**不是**空镜、logo 卡或标题卡干等。
 - 钩子必须与卖点同源：钩子提出的问题，全片要给出答案；单条广告只讲**一件事**。
-- 有 BGM 的快剪：切点走 `snap_cuts_to_beats` 吸附拍点（工具用法见 `toolchain-voice.md`，本壳不复述）。
+- 有 BGM 的快剪：切点走 `snap_cuts_to_beats` 吸附拍点（工具用法见 `canvas-studio-creation/references/toolchain-voice.md`，本壳不复述）。
 
 ## 4. executor 指派与交付要求
 
@@ -51,7 +51,7 @@ description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖
 
 ## 5. 不做清单
 
-- **不复述节拍工具用法**：`analyze_beats` / `snap_cuts_to_beats` 参数与判据唯一权威 = `toolchain-voice.md`，本壳只给一句话指针。
+- **不复述节拍工具用法**：`analyze_beats` / `snap_cuts_to_beats` 参数与判据唯一权威 = `canvas-studio-creation/references/toolchain-voice.md`，本壳只给一句话指针。
 - **不复述复刻手法**：拆解表 / 转场近似 / 换装裂变唯一权威 = `viral-remake` 及其分册，本壳只做路由。
 - **不替代总纲的审批语义**：覆盖层「确认落地」等门禁原样归 `canvas-studio-creation`，本壳不设门也不放行。
 

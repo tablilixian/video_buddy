@@ -105,15 +105,28 @@ test('P1-4：项目内裸 `references/` 路径不免费（必须位于 /skills/ 
   assert.equal(fourth.block, true, '裸 references/ 路径按非分册调用计预算')
 })
 
-test('P1-4：墙钟超时同样触发拒收（不需要调用次数用满）', () => {
+test('P1-4：墙钟超时同样触发拒收（不需要调用次数用满），且对读分册同样生效', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
   const late = base({ now: 1_000_000 + STORYBOARD_TIMEOUT_MS })
   const verdict = judgeStageBudget('bash', { command: 'echo slow' }, late)
   assert.equal(verdict.block, true, '墙钟超过 180s 必须拒收')
   assert.equal(verdict.reason, STAGE_BUDGET_REJECT_TEXT)
+  // 读 skill 分册不是超时后继续耗时的后门
+  const lateRead = judgeStageBudget('read', { file_path: '/repo/canvas-studio/skills/x/references/a.md' }, late)
+  assert.equal(lateRead.block, true, '超时后连读分册也必须拒收')
+  assert.equal(lateRead.reason, STAGE_BUDGET_REJECT_TEXT)
   // 超时状态下交付动作仍放行
   assert.equal(judgeStageBudget('write_storyboard', {}, late).block, false)
+})
+
+test('P1-4：bash 读 /skills/ 分册算知识读取（真机工具名是 bash，不是 shell）', () => {
+  resetStageBudgetForTests()
+  judgeStageBudget('confirm_intent_card', {}, base())
+  const verdict = judgeStageBudget('bash', { command: 'sed -n "1,80p" /repo/canvas-studio/skills/canvas-studio-creation/references/tool-contracts.md' }, base())
+  assert.equal(verdict.block, false)
+  assert.equal(stageBudgetSnapshot('s-budget-test').knowledgeReads, 1, 'bash 读分册计入 knowledgeReads')
+  assert.equal(stageBudgetSnapshot('s-budget-test').counted, 0, 'bash 读分册不占 3 次非分册预算')
 })
 
 test('P1-4：会话键隔离（一个会话耗尽不影响另一个会话）', () => {

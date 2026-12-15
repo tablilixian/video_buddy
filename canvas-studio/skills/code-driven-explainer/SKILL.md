@@ -87,7 +87,7 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 > **大文档按节读**：`shotcraft-catalog.md`（约 89k 字符）/ `manifest-contract.md`（约 39k）/ `card-usage.generated.md`（约 35k）这类大册，先 `grep` 标题行拿行号，再用 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行且 ≤12,000 字符）。读文档 / 命令类工具结果超过 12,000 字符会被工具层截断成「头 + 截断说明 + 尾」——被截就按节重读，不要整篇重读，更不要转去读源码（会被拒收）。
 
-- **工具地图**：每个工具干什么、参数与返回见 `../canvas-studio-creation/references/toolchain.md`（阶段→分册导览）：合成 / 渲染 / 模板 / 卡片工具在 `toolchain-assemble.md`，配音 / 配乐在 `toolchain-voice.md`，素材生成在 `toolchain-shots.md`。别靠工具名猜用途。
+- **工具地图**：每个工具干什么、参数与返回见 `../canvas-studio-creation/references/toolchain.md`（阶段→分册导览）：合成 / 渲染 / 模板 / 卡片工具在 `../canvas-studio-creation/references/toolchain-assemble.md`，配音 / 配乐在 `../canvas-studio-creation/references/toolchain-voice.md`，素材生成在 `../canvas-studio-creation/references/toolchain-shots.md`。别靠工具名猜用途。
 - **整片模板（先查，默认路径）**：`list_templates` 五判据（容量 / 素材 / 时长 / 条目数 / 信息充足度）筛出的候选**恰好 1 个才自主选**；`scaffold_manifest({ templateId, slots })` 的 `title` / `durationSeconds` 由模板固定（传了就拒收）；`dryRun: true` 回完整槽位合同。模板带**配乐位**时（`dryRun` 会列提示词与时长）先生成一条 ≥ 模板时长的纯器乐，再 `scaffold_manifest({ …, bgmUrl })` 重编 —— 音量/淡出自动写入，**不要手改 manifest 的 audio 段** → `references/template-usage.md`。
 - **素材轨时长硬口径**：video 轨 `durationInFrames` 必须来自 `list_shots` 真值，禁止目测或估算 → `references/source-duration.md`。
 - **句级字幕时序**：按旁白真值总长 + 字数占比分配，末句吸收舍入误差 → `references/subtitle-timing.md`。

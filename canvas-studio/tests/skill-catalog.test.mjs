@@ -114,6 +114,8 @@ const CREATION_BOOKLETS = [
   'tool-contracts.md',
   // P1-3（2026-12-15）：toolchain.md 按阶段拆为 4 篇分册（各 ≤16KB），公共底座留 toolchain.md
   'toolchain-storyboard.md', 'toolchain-shots.md', 'toolchain-voice.md', 'toolchain-assemble.md',
+  // CV-524（2026-12-15）：11 步知识本章卡（步骤级导航；含 web-native 分支）
+  'step-cards.md',
 ]
 
 /** executor 侧分册清单（code-driven-explainer）。screen-plan.md 为 2026-11-14 版面层（R7-B2）新增：

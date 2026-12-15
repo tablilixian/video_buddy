@@ -5,16 +5,18 @@
 
 ## 先看这里：阶段 → 读哪本（不要一次通读全部）
 
-| 你在做什么 | 读哪本 | 里面有什么 |
-|---|---|---|
-| 写图像 / 视频 / 音频 / 镜头提示词前 | 本页 §能力槽位绑定表 | 6 个能力槽位 → 对应知识 skill |
-| 任何阶段查平台契约 / 能力边界 / 调用节奏 | 本页 §平台事实清单 · §调用节奏 | filename 语义、读图通道、同步/异步纪律 |
-| **故事板阶段**（澄清 / 意图卡 / 故事板 / 参考素材 / 拆解参考片） | `toolchain-storyboard.md` | ask_user_choice / confirm_intent_card / write_storyboard、参考素材登记、download_video 与拆解工具 |
-| **素材生成阶段**（出图 / 出视频 / 一致性 / 画面分析） | `toolchain-shots.md` | 两类 filename、image_generate / video_generate / character / look_card、视频参数现状、供应商差异 |
-| **声音阶段**（配音 / 配乐 / 节拍 / 字幕） | `toolchain-voice.md` | tts_voiceover / tts_narration / music_generation / cut_audio / analyze_beats / snap_cuts_to_beats、BGM 时长铁律、subtitle_burn |
-| **合成交付阶段**（manifest / 渲染 / 拼片 / web-native / 质检） | `toolchain-assemble.md` | validate / scaffold_manifest、render_composition、compose_video、web_* 工具、混排成片 |
+| 你在做什么 | 读哪本 | 里面有什么 | 阶段预算（产出闸 / 总闸 / 分册） | 核心交付物 |
+|---|---|---|---|---|
+| 写图像 / 视频 / 音频 / 镜头提示词前 | 本页 §能力槽位绑定表 | 6 个能力槽位 → 对应知识 skill | — | — |
+| 任何阶段查平台契约 / 能力边界 / 调用节奏 | 本页 §平台事实清单 · §调用节奏 | filename 语义、读图通道、同步/异步纪律 | — | — |
+| **故事板阶段**（S1：澄清 / 意图卡 / 故事板 / 参考素材 / 拆解参考片） | `toolchain-storyboard.md` | ask_user_choice / confirm_intent_card / write_storyboard、参考素材登记、download_video 与拆解工具 | 3 / 3 / 12（墙钟 180s） | `write_storyboard` |
+| **素材与逐镜阶段**（S2：出图 / 出视频 / 一致性 / 画面分析 / 逐镜 HTML） | `toolchain-shots.md`、`web-native-authoring.md` | 两类 filename、image_generate / video_generate / character / look_card、视频参数现状、供应商差异；web-native 逐镜 HTML | 3 / 8 / 8 | `character_sheet` / `character_generate` / `image_generate` / `video_composite` / `upload_image` / `web_write_shot_html` / `web_render_shot` |
+| **声音与文案阶段**（S3：配音 / 配乐 / 节拍 / 字幕 / 文案） | `toolchain-voice.md` | tts_voiceover / tts_narration / music_generation / cut_audio / analyze_beats / snap_cuts_to_beats、BGM 时长铁律、subtitle_burn；写文案见 `toolchain-shots.md` §文案小节 | 3 / 6 / 8 | `tts_narration` / `tts_voiceover` / `music_generation` / `subtitle_burn` / `write_script` |
+| **合成交付阶段**（S4：manifest / 渲染 / 拼片 / web-native 合成） | `toolchain-assemble.md` | validate / scaffold_manifest、render_composition、compose_video、web_* 工具、混排成片 | 3 / 8 / 8 | `render_composition` / `web_render_timeline` / `compose_video` |
+| **质检阶段**（S5：opt-in 质检报告） | `toolchain-assemble.md` §质检 | qc_shot 报告口径（成片交付且用户明确要求时才调） | 2 / 3 / 4 | `qc_shot` |
 
-> 故事板阶段只读 `screenplay.md` / `shot-format.md` / `intent-card.md` 与 `tool-contracts.md` §1（本页 §平台事实清单按需查）；
+> 步骤级导航见 `step-cards.md`（做某一步前只读对应行）；交付物成功即解锁产出闸，阶段总闸不因交付重置，下游不设墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。
+> 故事板阶段只读 `screenplay.md` / `shot-format.md` / `intent-card.md` 与 `tool-contracts.md` §1（知识型另加 `structure-patterns.md` / `knowledge-sources.md`，本页 §平台事实清单按需查）；
 > **故事板写出来之前不要读** `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md` / `web-native-authoring.md`。
 
 ## 能力槽位绑定表（CV-319，写提示词前先查这里）

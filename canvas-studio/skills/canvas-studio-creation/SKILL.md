@@ -9,7 +9,7 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 
 > **加载时机铁律**：本规范必须在任务第一步被加载。若你已在提问或调用工具之后才读到本段，立即停止，向用户说明「已加载创作规范，按规范重走需求澄清」，从「需求澄清」第 ① 步重开始。
 
-> **分册一览**（均在 `references/` 下）：**工具契约卡（字段级：参数→返回→下一步）`tool-contracts.md`** · **契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链公共底座与导览 `toolchain.md`（**按阶段分册**：`toolchain-storyboard.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md`；能力槽位绑定表与平台事实在本页） · **叙事结构与密度 `structure-patterns.md`** · **知识来源 `knowledge-sources.md`** · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look（含**形容词→数字 + 默认审美禁用**）`look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
+> **分册一览**（均在 `references/` 下）：**步骤导航（做某一步前先查对应行）`step-cards.md`** · **工具契约卡（字段级：参数→返回→下一步）`tool-contracts.md`** · **契约速查（开工第一读）`quick-reference.md`** · 澄清（含入口分流）`clarification.md` · **一次性意图卡与轮次预算** `intent-card.md` · 工具链公共底座与导览 `toolchain.md`（**按阶段分册**：`toolchain-storyboard.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md`；能力槽位绑定表与平台事实在本页） · **叙事结构与密度 `structure-patterns.md`** · **知识来源 `knowledge-sources.md`** · **逐镜 HTML 创作（web-native 路线）** `web-native-authoring.md` · 提示词 `prompt-writing.md` · 风格 `style-presets.md` · 风格库（30 条纯知识风格行）`style-library.md` · Look（含**形容词→数字 + 默认审美禁用**）`look.md` · 剧本 `screenplay.md` · 分镜 `shot-format.md` · 一致性 `consistency.md` · 布局配方 `layout-recipes.md` · 声音规划 `audio-first.md`。
 >
 > **开工第一读 `quick-reference.md`**：真机 session-f5535cf0 前 17 分钟全花在 grep 源码确认工具参数（`shotRefs` 形态 / `narrationPath` / `segmentRef` / `voiceOver` / 响度口径……）；2026-12-15 又复测到一次（session-88feed01：34 分钟 / 46 次 bash 读 `src/`，故事板还没写）。**契约类问题只认 `tool-contracts.md`（字段级：参数 / 返回结构 / 音频落盘路径 / 下一步）、速查页与 `toolchain.md`，禁止读插件源码（`src/` / `lib/` / `scripts/` / `tests/` / `docs/`）——创作会话会被工具层直接拒绝**。速查页里还有「症状→修法对照表」，遇错先查它。
 >
@@ -59,7 +59,7 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 - **意图卡之后，下一个动作必须是 `write_storyboard`**：放手跑短稿一笔九节齐传并带 `awaitingLanding:true`；逐步确认分笔写、收尾笔带 `awaitingLanding:true`。**自检**：意图卡之后工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」。
 - **故事板阶段只读**：`intent-card.md`（已读）、`screenplay.md`、`shot-format.md`、知识型加 `structure-patterns.md` / `knowledge-sources.md`；参数 / 返回契约查 `tool-contracts.md` §1。`web-native-authoring.md` / `toolchain-shots.md` / `toolchain-voice.md` / `toolchain-assemble.md` / `audio-first.md` 及渲染 / TTS / 混音细节**等故事板落地后再看**，不要提前加载（`toolchain.md` 只剩能力槽位绑定表与平台事实清单）。
 - **工具链按阶段读对应分册（P1-3）**：素材生成 → `toolchain-shots.md`；配音 / 配乐 / 字幕 → `toolchain-voice.md`；manifest / 渲染 / 拼片 / web-native → `toolchain-assemble.md`；参考素材登记与拆解参考片 → `toolchain-storyboard.md`。不要通读全部。
-- **故事板阶段硬预算（P1-4）**：意图卡之后到首个**成功**的 `write_storyboard` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）；**读分册 / 加载 skill 合计最多 8 次**（超限连读分册也会被拒收）。超限后工具层直接拒收非白名单调用，只放行 `write_storyboard` / 控制类工具与读分册；收到拒收立刻交付故事板，缺的字段留空或标 pending。
+- **阶段导航与预算（P1-4 / CV-524）**：做任何一步前先读 `references/step-cards.md` 对应行（只读对应行，不要通读；web-native 分支在同一册）。**故事板阶段硬预算**：意图卡之后到首个**成功**的 `write_storyboard` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 180 秒）；**读分册 / 加载 skill 合计最多 12 次**（超限连读分册也会被拒收）。故事板落地后进入下游阶段，**只卡非分册、非交付调用次数**：S2 素材与逐镜（产出闸 3 / 总闸 8 / 分册 8）、S3 声音与文案（3 / 6 / 8）、S4 合成交付（3 / 8 / 8）、S5 质检（2 / 3 / 4）；**交付物成功即解锁产出闸**（总闸不因交付重置），下游不设墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。超限后工具层直接拒收非白名单调用，只放行本阶段交付物 / 控制类工具与读分册；收到拒收立刻交付本阶段成果，缺的字段留空或标 pending。
 - **禁止读插件源码**：缺契约查 `tool-contracts.md` / `quick-reference.md`；预检失败按 `web_write_shot_html` 回执点名的 WN 规则就地改。细节见 `tool-contracts.md` §0。
 - **大文档按节读（P2-1）**：读分册 / 参考文档先 `grep` 标题行拿到行号，再用 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行且 ≤12,000 字符）；不要把整篇分册一次读进来。超长工具结果（读文档/命令类 >12,000 字符）会被工具层自动截断成「头 + 截断说明 + 尾」，被截断就按节重读该节，不要重读整篇。
 
@@ -72,6 +72,8 @@ description: Canvas Studio 画布视频创作总纲（最高优先级，第一�
 **硬约束**（不加载 skill 也要遵守）：文生图**禁止传 `negativePrompt`**（后端静默丢弃，约束写进正向提示词）；结构性改图走 `image-edit` 槽位；图内文字出错走 Qwen 文字渲染重出（`image_fix` 已随后端改版下线）。
 
 ## 标准工作流
+
+**每一步先读 `references/step-cards.md` 对应行**（步骤号沿用本表编号；每一步的产出物、该读分册、门禁、阶段归属以本章卡为导航；硬要求仍以本总纲与对应分册为准）。
 
 **入口分流（动手前先判断手里有什么素材）**：单镜精品短片 → 单镜简化流程；带参考图 → 按 `role` 用于定妆锚点与关键帧，**对话贴图就是参考图**；带参考视频 → 需用户右键「拆分视频」；二次修改 → 不重跑澄清与分镜；**知识型图文短片（零视频模型：卡片 + 素材图，不逐镜生成视频）→ 第 9 步整步跳过，成片直接走第 10 步 `render_composition`**。**六条完整判据见 `clarification.md` §"入口分流"。** ⚠️ **结构起点前置（1/CV-463）**：代码动效类创意（UI 动效 / 字卡 / 落版 / 图表 / 数据镜头 / 收尾落版）动手前**必须先调 `list_templates({requirements})` 过五判据**——创意描述与某模板 `summary`/`suitableFor` 相符即点名模板，**不要手写 manifest 重造模板已有的版式与时序**；恰好 1 个 ✅ 自主选，≥2 个列给用户挑，0 个才自由编排。真机实证（session-15e9433a）：创意与 `outro/strip-away` summary 逐字相符，agent 却 0 次 `list_templates` 手搓 31+ 轨重造模板——裁决要在意图卡「结构起点」字段显式记录，不许静默选边。
 **对话附件（REQ-037，2026-11-26 反转拍板）**：用户在项目里发的附件**发送即自动落画布**（标参考、进参考托盘，正文带 `@ref[…]` 令牌），**图片同时随消息直接给你看** —— 不要再要求用户点「落进画布」。仅当落盘失败时条目才留在「待落画布」条：这时**先提醒用户点「落进画布」**，再用 `list_references` 取节点 id，不要假装读得到；链接类参考用 `download_video` 落盘，不受此限。

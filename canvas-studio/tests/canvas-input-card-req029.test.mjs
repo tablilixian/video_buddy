@@ -394,3 +394,23 @@ test('REQ-032 Step 2 面板样式：层色落位 + 无反引号/无新插值/无
     'Step 2 面板块不许新增 ${} 插值（守卫要求纯 hex 字面量）',
   )
 })
+
+test('2026-12-15 手动素材不弹卡：cardNode 统一口径过滤（三条入口全覆盖）', async () => {
+  const surface = await read('src/client/canvas/CanvasSurface.tsx')
+  // 必须引入判据纯函数（不是组件里内联 if —— 单一实现点才有行为断言入口）。
+  assert.match(
+    surface,
+    /import \{ computeNudge, isManualImportAsset \} from '\.\.\/\.\.\/canvas-actions\.js'/,
+    '必须复用 canvas-actions.isManualImportAsset 判据',
+  )
+  // 过滤点在 cardNode 的 useMemo 里（三条开卡入口的唯一汇聚口径），不是某个 set 调用点。
+  const cardBlock = surface.match(/const cardNode = useMemo\([\s\S]*?\n  \)/)?.[0] ?? ''
+  assert.ok(cardBlock.length > 0, '必须定位到 cardNode 的 useMemo 块')
+  assert.match(cardBlock, /isManualImportAsset\(found\)/, 'cardNode 必须过手动素材判据')
+  assert.match(cardBlock, /if \(found === null \|\| isManualImportAsset\(found\)\) return null/, '手动素材必须不渲染输入卡')
+  // 判据在 waterfall 投影之前 —— 素材在历程模式下也不能借投影节点复活出卡。
+  assert.ok(
+    cardBlock.indexOf('isManualImportAsset(found)') < cardBlock.indexOf('waterfallLayout.boxes.get'),
+    '素材判据必须在 waterfall 投影之前',
+  )
+})

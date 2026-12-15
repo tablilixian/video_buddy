@@ -4,7 +4,7 @@ import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, compu
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
 import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
-import { computeNudge } from '../../canvas-actions.js'
+import { computeNudge, isManualImportAsset } from '../../canvas-actions.js'
 import { calculateSnap, clamp, contentBounds, screenToWorld } from './canvas-math.js'
 import { createFrameCoalescer, mergeLatestPoint, type FrameCoalescer } from '../../canvas-gesture-raf.js'
 import { viewportWorldRect } from '../../canvas-cull.js'
@@ -1563,8 +1563,12 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   const cardNode = useMemo(
     () => {
       const found = cardNodeId === null ? null : nodes.find(node => node.id === cardNodeId) ?? null
+      // 2026-12-15：手动上传的媒体素材不弹输入卡（发送键恒灰、只能当素材用）。
+      // 三条开卡入口（单击 / 右键改词 / 卡面改词）都汇到 cardNodeId 这一个口径，
+      // 在这里过滤 ⇒ 一处生效、三条全覆盖；节点仍照常选中，操作条能力不受影响。
+      if (found === null || isManualImportAsset(found)) return null
       // REQ-036：历程模式下输入框卡锚到**投影节点**（存储节点查不到布局坐标）。
-      if (found === null || waterfallLayout === null) return found
+      if (waterfallLayout === null) return found
       const box = waterfallLayout.boxes.get(found.id)
       return box !== undefined ? { ...found, x: box.x, y: box.y, width: box.width, height: box.height } : found
     },

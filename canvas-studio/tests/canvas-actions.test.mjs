@@ -10,7 +10,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assetDownloadName, canDownloadNode, canReplayNode, canRetryNode, computeNudge, isGenerationEdge, isStoryboardReviewCard, retryActionFor, shouldKeepMenuOpen } from '../lib/canvas-actions.js'
+import { assetDownloadName, canDownloadNode, canReplayNode, canRetryNode, computeNudge, isGenerationEdge, isManualImportAsset, isStoryboardReviewCard, retryActionFor, shouldKeepMenuOpen } from '../lib/canvas-actions.js'
 import { RETRY_ACTION_COPY, isRetryAction } from '../lib/failure-action.js'
 import { isReplayable } from '../lib/node-params.js'
 import '../lib/errors/catalog.js'
@@ -278,4 +278,24 @@ test('isGenerationEdge：target 带生成操作类型判真，import/缺省/无 
   assert.equal(isGenerationEdge(node({ operationType: 'import' })), false, '导入边只是引用记录，断开不打扰')
   assert.equal(isGenerationEdge(node()), false, 'operationType 缺省 = import 兜底')
   assert.equal(isGenerationEdge(undefined), false, 'target 已被删（边悬空）——按非生成边直接断')
+})
+
+test('isManualImportAsset：手动上传的图片/视频/音频判真（不弹输入卡）', () => {
+  // 2026-12-15：素材只有 origin+kind 这一个稳定交集 —— 图片/音频没写
+  // operationType，视频写了，判据不能依赖它。
+  assert.equal(isManualImportAsset(node({ origin: 'manual', kind: 'image' })), true)
+  assert.equal(isManualImportAsset(node({ origin: 'manual', kind: 'video', operationType: 'import', toolName: 'upload_video' })), true)
+  assert.equal(isManualImportAsset(node({ origin: 'manual', kind: 'audio' })), true)
+})
+
+test('isManualImportAsset：agent 导入节点 / 手动文本便签不纳入（manual-only 边界）', () => {
+  // agent 用 attach_canvas_asset 登记的产物维持现状（用户拍板 manual-only）。
+  assert.equal(isManualImportAsset(node({
+    origin: 'agent', kind: 'video', operationType: 'import', toolName: 'attach_canvas_asset',
+  })), false, 'agent 导入节点不隐藏输入卡')
+  assert.equal(isManualImportAsset(node({ origin: 'agent', kind: 'image' })), false)
+  // 手动文本便签有自己的编辑语义，不能误伤。
+  assert.equal(isManualImportAsset(node({ origin: 'manual', kind: 'text', operationType: 'import' })), false)
+  assert.equal(isManualImportAsset(node({ kind: 'image' })), false, 'origin 缺省不算手动')
+  assert.equal(isManualImportAsset(node({ origin: 'manual', kind: 'group' })), false)
 })

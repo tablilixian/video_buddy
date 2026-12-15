@@ -63,6 +63,26 @@ export function retryActionFor(node: StudioCanvasNode): FailureAction {
 }
 
 /**
+ * 2026-12-15：用户手动上传的媒体素材**不弹输入卡**。
+ *
+ * 素材是「输入」不是「产物」：没有 `toolName` / `generationPrompt` ⇒ `isReplayable`
+ * 恒 false，输入卡的发送键永远是灰的，整张卡只是个「能编辑但不能提交」的空壳。
+ * 素材真正的能力（引用到对话 / 存资产库 / 预览 / 下载）全在就近操作条
+ * `nodeActionSlots` 上，与输入卡是两套独立入口 —— 隐藏输入卡零损失。
+ *
+ * 口径 **manual-only**：只认用户手动上传（`origin:'manual'`）的 image / video /
+ * audio；agent 用 `attach_canvas_asset` 登记的导入节点（`origin:'agent'`）维持
+ * 现状，手动文本便签（kind:'text'）有自己的编辑语义、不纳入。
+ *
+ * 判据不用 `operationType`：三种手动素材字段不齐（图片/音频没写它，视频写了），
+ * 用 `origin + kind` 才是唯一稳定的交集。
+ */
+export function isManualImportAsset(node: StudioCanvasNode): boolean {
+  if (node.origin !== 'manual') return false
+  return node.kind === 'image' || node.kind === 'video' || node.kind === 'audio'
+}
+
+/**
  * CV-020：该节点是否有可下载的资产。
  *
  * 只有 image / video 且带 `url` 的节点才有实体产物；sticky / text / prompt /

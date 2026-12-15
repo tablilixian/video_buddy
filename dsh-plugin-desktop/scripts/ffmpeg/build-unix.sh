@@ -415,6 +415,7 @@ build_ffmpeg() {
     tar -xf "$DL/ffmpeg.tar.xz" -C "$SRC"
   fi
   log "build ffmpeg $FFMPEG_VERSION"
+  "$(dirname "$0")/apply-patches.sh" "$dir"
   (
     cd "$dir"
     export PKG_CONFIG_LIBDIR="$PKG_DIRS"

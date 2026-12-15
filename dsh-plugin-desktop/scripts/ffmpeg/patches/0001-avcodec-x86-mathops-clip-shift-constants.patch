@@ -1,0 +1,75 @@
+Backport of upstream effadce6c756247ea8bae32dc13bb3e6f464f0eb, James Almer,
+2023-07-16: "avcodec/x86/mathops: clip constants used with shift instructions
+within inline assembly — fixes assembling with binutil as >= 2.41".
+
+binutils 2.41 stopped accepting a shift count wider than the operand and
+started rejecting what the hardware simply masks: ffmpeg 6.0 hands
+`(uint8_t)(-s)` to an "ic" operand, so `NEG_USR32(a, 8)` becomes
+`shrl $248, %eax`, which only works because x86 keeps the low 5 bits of the
+count. The same shape appears in NEG_SSR32 and in MULL with a shift of 32.
+
+Upstream routes constant counts through an "i" operand clipped with `& 0x1F`
+— exactly what the CPU does with them — and keeps the register form for
+everything else, so code generation and behaviour are unchanged. It is
+applied on every leg, not just win32: it is a no-op for clang and for the
+older assemblers on the macOS/Linux images, and it keeps all four artifacts
+built from a single source.
+
+--- a/libavcodec/x86/mathops.h
++++ b/libavcodec/x86/mathops.h
+@@ -35,12 +35,20 @@
+ static av_always_inline av_const int MULL(int a, int b, unsigned shift)
+ {
+     int rt, dummy;
++    if (__builtin_constant_p(shift))
+     __asm__ (
+         "imull %3               \n\t"
+         "shrdl %4, %%edx, %%eax \n\t"
+         :"=a"(rt), "=d"(dummy)
+-        :"a"(a), "rm"(b), "ci"((uint8_t)shift)
++        :"a"(a), "rm"(b), "i"(shift & 0x1F)
+     );
++    else
++        __asm__ (
++            "imull %3               \n\t"
++            "shrdl %4, %%edx, %%eax \n\t"
++            :"=a"(rt), "=d"(dummy)
++            :"a"(a), "rm"(b), "c"((uint8_t)shift)
++        );
+     return rt;
+ }
+ 
+@@ -113,19 +121,31 @@
+ // avoid +32 for shift optimization (gcc should do that ...)
+ #define NEG_SSR32 NEG_SSR32
+ static inline  int32_t NEG_SSR32( int32_t a, int8_t s){
++    if (__builtin_constant_p(s))
+     __asm__ ("sarl %1, %0\n\t"
+          : "+r" (a)
+-         : "ic" ((uint8_t)(-s))
++         : "i" (-s & 0x1F)
+     );
++    else
++        __asm__ ("sarl %1, %0\n\t"
++               : "+r" (a)
++               : "c" ((uint8_t)(-s))
++        );
+     return a;
+ }
+ 
+ #define NEG_USR32 NEG_USR32
+ static inline uint32_t NEG_USR32(uint32_t a, int8_t s){
++    if (__builtin_constant_p(s))
+     __asm__ ("shrl %1, %0\n\t"
+          : "+r" (a)
+-         : "ic" ((uint8_t)(-s))
++         : "i" (-s & 0x1F)
+     );
++    else
++        __asm__ ("shrl %1, %0\n\t"
++               : "+r" (a)
++               : "c" ((uint8_t)(-s))
++        );
+     return a;
+ }
+ 

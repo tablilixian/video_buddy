@@ -41,7 +41,10 @@
 - `dsh-plugin-desktop/scripts/ffmpeg/build-unix.sh`（macOS / Linux）
 - `dsh-plugin-desktop/scripts/ffmpeg/build-windows.sh`（Windows，MSYS2 MINGW64）
 - `dsh-plugin-desktop/scripts/ffmpeg/sources.env`：所有上游源码版本与 SHA-256
+- `dsh-plugin-desktop/scripts/ffmpeg/patches/` + `apply-patches.sh`：解压后应用的源码补丁
 - `dsh-plugin-desktop/scripts/ffmpeg/verify-artifact.mjs`：产物验收 + 生成 pin
+
+补丁是 ffmpeg.org 的 6.0 tarball 与产物实际源码之间**唯一的**差异，四个平台打同一份。每个补丁文件开头写明取自哪个上游 commit、为什么需要它；目前只有一个（`effadce6c756`，binutils 2.41 起不再接受超出操作数宽度的移位立即数，而上游 6.1 才修）。
 
 CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 release 附件发布。
 
@@ -52,6 +55,7 @@ CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 re
 | 组件 | 源码 | 版本 |
 | --- | --- | --- |
 | FFmpeg | https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz | 6.0 |
+| FFmpeg 补丁 | 本仓库 `dsh-plugin-desktop/scripts/ffmpeg/patches/` | 上游 `effadce6c756`（6.1 起包含） |
 | x264 | https://code.videolan.org/videolan/x264 | `sources.env` 中的 `X264_VERSION` |
 | lame | https://downloads.sourceforge.net/project/lame/lame/ | `LAME_VERSION` |
 | freetype | https://download.savannah.gnu.org/releases/freetype/ | `FREETYPE_VERSION` |

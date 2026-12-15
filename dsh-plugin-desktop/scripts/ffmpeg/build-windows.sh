@@ -70,6 +70,8 @@ install_packages() {
 
 # libmp3lame.a calls mpg123_* and libintl.a calls libiconv. Both arrive today
 # only as dependencies of lame / gettext-runtime, but the link names them.
+# `patch` is an MSYS package, not part of the base system, and apply-patches.sh
+# needs it.
 install_packages \
   mingw-w64-x86_64-gcc \
   mingw-w64-x86_64-nasm \
@@ -88,7 +90,8 @@ install_packages \
   mingw-w64-x86_64-graphite2 \
   mingw-w64-x86_64-brotli \
   mingw-w64-x86_64-mpg123 \
-  mingw-w64-x86_64-libiconv
+  mingw-w64-x86_64-libiconv \
+  patch
 
 # Record what actually landed. A failure is a mismatch between the toolchain and
 # the packages, and the versions are the only way to tell that apart from a
@@ -144,6 +147,9 @@ if [ ! -d "$local_ffmpeg" ]; then
   fetch ffmpeg "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$DL/ffmpeg.tar.xz"
   tar -xf "$DL/ffmpeg.tar.xz" -C "$SRC"
 fi
+
+log "apply source backports"
+"$(dirname "$0")/apply-patches.sh" "$local_ffmpeg"
 
 log "check the static pkg-config graph"
 # ffmpeg only says "X not found using pkg-config" when any transitive

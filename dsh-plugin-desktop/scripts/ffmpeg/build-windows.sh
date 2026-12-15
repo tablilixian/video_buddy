@@ -68,6 +68,8 @@ install_packages() {
   return 1
 }
 
+# libmp3lame.a calls mpg123_* and libintl.a calls libiconv. Both arrive today
+# only as dependencies of lame / gettext-runtime, but the link names them.
 install_packages \
   mingw-w64-x86_64-gcc \
   mingw-w64-x86_64-nasm \
@@ -84,7 +86,9 @@ install_packages \
   mingw-w64-x86_64-gettext-runtime \
   mingw-w64-x86_64-pcre2 \
   mingw-w64-x86_64-graphite2 \
-  mingw-w64-x86_64-brotli
+  mingw-w64-x86_64-brotli \
+  mingw-w64-x86_64-mpg123 \
+  mingw-w64-x86_64-libiconv
 
 # Record what actually landed. A failure is a mismatch between the toolchain and
 # the packages, and the versions are the only way to tell that apart from a
@@ -154,17 +158,6 @@ for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264; do
     printf '  MISSING %s\n' "$pkg"
   fi
 done
-
-# MSYS2's x264.pc marks the whole API `__declspec(dllimport)` and cancels that
-# in `Cflags.private`, which pkgconf only emits in `--static` mode. Everything
-# here links libx264.a, so a stray `-DX264_API_IMPORTS` would turn every call
-# into an `__imp_x264_*` reference a static archive cannot satisfy. Drop it from
-# the public cflags rather than depend on that mode.
-X264_PC="$(pkg-config --variable=pcfiledir x264)/x264.pc"
-if [ -f "$X264_PC" ] && grep -q -- '-DX264_API_IMPORTS' "$X264_PC"; then
-  sed -i 's/ -DX264_API_IMPORTS//' "$X264_PC"
-  printf '  x264.pc    dropped -DX264_API_IMPORTS (static link)\n'
-fi
 
 log "resolve header directories"
 # ffmpeg includes <ass/ass.h> and <fontconfig/fontconfig.h>, both reached through
@@ -251,24 +244,42 @@ int main(void) {
   return param.i_width;
 }
 PROBE_SOURCE
-# `--static` is not optional: MSYS2's x264.pc advertises `-DX264_API_IMPORTS`
-# (dllimport) and cancels it in `Cflags.private`, which pkgconf only emits with
-# `--static`. Without it every static link against libx264.a fails on
-# `__imp_x264_*`, which is exactly what `--pkg-config-flags=--static` prevents
-# inside configure.
+# `--static` is not optional: MSYS2's x264.pc marks the whole API
+# `-DX264_API_IMPORTS` (dllimport) and cancels it with `-UX264_API_IMPORTS` in
+# its `Cflags.private`, which pkgconf only emits in `--static` mode. Everything
+# here links libx264.a, so without it every call becomes an `__imp_x264_*`
+# reference a static archive cannot satisfy. The run log confirms it works:
+# the probe's compile line carries `-UX264_API_IMPORTS` and no `-D`.
 PROBE_CFLAGS="$(pkg-config --cflags --static libass fontconfig freetype2 x264)"
 PROBE_LIBS="$(pkg-config --libs --static libass fontconfig freetype2 x264)"
+# Static linking searches an archive only for symbols that are still undefined
+# when ld reaches it, so every library a .pc file names under `Requires.private`
+# has to come *after* the library that calls it. pkg-config output cannot
+# express that for the two below, because ffmpeg does not use pkg-config for
+# them, and `--extra-libs` is the one knob configure appends at the very end
+# (`FFEXTRALIBS := $(LDLIBS…) $(EXTRALIBS-…) $(EXTRALIBS)`):
+#
+#   -lmpg123   MSYS2's libmp3lame.a contains mpglib_interface.o, which calls
+#              mpg123_*; lame.pc declares that in `Requires.private`, but
+#              ffmpeg enables libmp3lame with a bare `-lmp3lame` probe.
+#   -lshlwapi  libmpg123.pc's own `Libs.private`.
+#   -liconv    libintl.a calls libiconv/libiconv_open and intl.pc does not
+#              repeat it; the -liconv that glib2 pulls in sits *earlier* on the
+#              link line and is already consumed by the time libintl.a is read.
+#   -lstdc++   libharfbuzz.a and libgraphite2.a are C++ and harfbuzz.pc does not
+#              carry -lstdc++.
+LINK_EXTRALIBS="-lmpg123 -lshlwapi -liconv -lstdc++"
 # shellcheck disable=SC2086 # both strings are flag lists and must word-split
 probe_static_link() {
   "$MINGW_ROOT/bin/gcc" -c $PROBE_CFLAGS -I"$INC" -o "$PROBE/probe.o" "$PROBE/probe.c" \
     && "$MINGW_ROOT/bin/gcc" -static -o "$PROBE/probe.exe" "$PROBE/probe.o" \
-      $PROBE_LIBS -lmp3lame -lstdc++
+      $PROBE_LIBS -lmp3lame $LINK_EXTRALIBS
 }
 if ! probe_static_link; then
   {
     echo "build-windows: the static link ffmpeg needs does not work"
     echo "  compile: gcc -c $PROBE_CFLAGS -I$INC -o probe.o probe.c"
-    echo "  link:    gcc -static -o probe.exe probe.o $PROBE_LIBS -lmp3lame -lstdc++"
+    echo "  link:    gcc -static -o probe.exe probe.o $PROBE_LIBS -lmp3lame $LINK_EXTRALIBS"
     echo "  pkg-config --libs --static libass: $(pkg-config --libs --static libass || true)"
   } >&2
   exit 1
@@ -287,17 +298,18 @@ log "build ffmpeg $FFMPEG_VERSION"
     *) echo "build-windows: gcc resolves to $(command -v gcc), not $MINGW_ROOT/bin/gcc" >&2
        exit 1 ;;
   esac
-  # libharfbuzz.a and libgraphite2.a are C++ and MSYS2's harfbuzz.pc does not
-  # carry -lstdc++; gcc links the final binary, so add it after the libraries.
-  # `-L$LIBDIR` is redundant with a same-tree toolchain but keeps the link
-  # working if pkgconf ever filters the system libdir again.
+  # `--extra-libs` carries the libraries that pkg-config cannot order for us
+  # (see LINK_EXTRALIBS above); configure appends it after every other library
+  # in both its probes and the final link. `-L$LIBDIR` is redundant with a
+  # same-tree toolchain but keeps the link working if pkgconf ever filters the
+  # system libdir again.
   ./configure \
     --arch=x86_64 \
     --target-os=mingw32 \
     --pkg-config-flags=--static \
     --extra-cflags="$EXTRA_CFLAGS" \
     --extra-ldflags="-L$LIBDIR -static" \
-    --extra-libs=-lstdc++ \
+    --extra-libs="$LINK_EXTRALIBS" \
     --enable-static --disable-shared \
     --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
     --disable-autodetect \

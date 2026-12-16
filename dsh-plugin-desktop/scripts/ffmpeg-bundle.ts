@@ -25,8 +25,10 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -194,6 +196,36 @@ export function ffmpegTargetsForSelection(
 /** Bundle root for one desktop package (`build/ffmpeg`). */
 export function ffmpegBundleDir(desktopRoot: string): string {
   return join(desktopRoot, 'build', 'ffmpeg')
+}
+
+/** Options accepted by {@link pruneFfmpegBundle}. */
+export interface FfmpegPruneOptions {
+  /** Directory holding one subdirectory per cached target. */
+  readonly bundleDir: string
+  /** Bundle keys the current package must carry; every other known target is removed. */
+  readonly keys: readonly string[]
+  /** Report each removed target. */
+  readonly log?: (message: string) => void
+}
+
+/**
+ * Remove cached target directories the current package must not carry.
+ *
+ * `extraResources` copies the whole `build/ffmpeg` tree, so a developer who once
+ * fetched another platform would otherwise ship that platform's binaries in
+ * every later package. Pruning keeps the cache equal to the packaging selection;
+ * unknown directories are left untouched so the cache never deletes user data.
+ * @param options - Bundle root, selected keys, and optional progress logger.
+ */
+export function pruneFfmpegBundle(options: FfmpegPruneOptions): void {
+  if (!existsSync(options.bundleDir)) return
+  const keep = new Set(options.keys)
+  const log = options.log ?? (() => undefined)
+  for (const entry of readdirSync(options.bundleDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || keep.has(entry.name) || TARGET_TABLE[entry.name] === undefined) continue
+    rmSync(join(options.bundleDir, entry.name), { recursive: true, force: true })
+    log(`bundled ffmpeg: pruned ${entry.name} from ${options.bundleDir}`)
+  }
 }
 
 /** SHA-256 of one file, read in bounded chunks so large binaries stay off the heap. */

@@ -21,6 +21,7 @@ import {
   ffmpegTarget,
   ffmpegTargetsForPlatform,
   ffmpegTargetsForSelection,
+  pruneFfmpegBundle,
   sha256Buffer,
   verifyBundledFfmpeg,
   type FfmpegRunOutcome,
@@ -162,6 +163,30 @@ describe('bundled ffmpeg target selection', () => {
       expect(ffmpegTarget(key)).toBe(target)
     }
     expect(ffmpegTarget('darwin-mips')).toBeUndefined()
+  })
+})
+
+describe('bundled ffmpeg cache pruning', () => {
+  it('removes known targets outside the current packaging selection', () => {
+    const bundleDir = useTempDir()
+    for (const key of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-x64', 'notes']) {
+      mkdirSync(join(bundleDir, key), { recursive: true })
+    }
+    const logs: string[] = []
+
+    pruneFfmpegBundle({ bundleDir, keys: ['darwin-arm64'], log: message => logs.push(message) })
+
+    expect(readdirSync(bundleDir).sort()).toEqual(['darwin-arm64', 'notes'])
+    expect(logs.sort()).toEqual([
+      `bundled ffmpeg: pruned darwin-x64 from ${bundleDir}`,
+      `bundled ffmpeg: pruned linux-x64 from ${bundleDir}`,
+      `bundled ffmpeg: pruned win32-x64 from ${bundleDir}`,
+    ])
+  })
+
+  it('leaves a missing cache untouched', () => {
+    expect(() => pruneFfmpegBundle({ bundleDir: join(useTempDir(), 'absent'), keys: ['darwin-arm64'] }))
+      .not.toThrow()
   })
 })
 

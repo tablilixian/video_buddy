@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -692,11 +693,38 @@ describe('published package surface', () => {
       'package.json',
       '!**/*.map',
       '!node_modules/node-pty/build/**',
-      // 2026-12-05：Edge TTS 参考音频是本地研发产物（gitignored，微软授权不允许再分发），
-      // 且单个批次可达 78MB；缓存同理。真人模板 voice-templates/ 仍随包。
-      '!node_modules/canvas-studio/docs/voice-refs/edge-tts/**',
+      // 2026-12-16：canvas-studio 是 workspace 依赖，electron-builder 会整目录复制，
+      // 不读 package.json 的 files。这里显式排除研发资料、脚本、测试产物和中间构建源；
+      // 唯一例外是运行时读取的真人录音模板 docs/voice-templates/，必须随包。
+      // Edge TTS 参考音频（docs/voice-refs/）是本地研发产物，微软授权不允许再分发。
+      '!node_modules/canvas-studio/docs/*.md',
+      '!node_modules/canvas-studio/docs/api-probe/**',
+      '!node_modules/canvas-studio/docs/archive/**',
+      '!node_modules/canvas-studio/docs/assets/**',
+      '!node_modules/canvas-studio/docs/audio-library/**',
+      '!node_modules/canvas-studio/docs/baselines/**',
+      '!node_modules/canvas-studio/docs/bug-analysis/**',
+      '!node_modules/canvas-studio/docs/code-review/**',
+      '!node_modules/canvas-studio/docs/demos/**',
+      '!node_modules/canvas-studio/docs/effect-tests/**',
+      '!node_modules/canvas-studio/docs/plans/**',
+      '!node_modules/canvas-studio/docs/protos/**',
+      '!node_modules/canvas-studio/docs/voice-refs/**',
+      '!node_modules/canvas-studio/build/**',
+      '!node_modules/canvas-studio/scripts/**',
+      '!node_modules/canvas-studio/src/**',
+      '!node_modules/canvas-studio/tests/**',
       '!node_modules/canvas-studio/.cache/**',
     ])
+    // canvas-studio 是 workspace 依赖，electron-builder 不会读它的 files 字段；
+    // 新增 docs 子目录必须同步加排除规则，否则研发资料会悄悄进安装包。
+    // docs/voice-templates/ 是唯一运行时读取的目录，必须留在包内。
+    const packagedFiles = manifest.build?.files as string[]
+    const docsDirs = readdirSync(new URL('canvas-studio/docs/', workspaceRoot), { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && entry.name !== 'voice-templates')
+      .map(entry => `!node_modules/canvas-studio/docs/${entry.name}/**`)
+    for (const pattern of docsDirs) expect(packagedFiles).toContain(pattern)
+    expect(packagedFiles).not.toContain('!node_modules/canvas-studio/docs/voice-templates/**')
     expect(manifest.build?.mac?.icon).toBe('build/app-icon-mac.png')
     expect(manifest.build?.mac?.mergeASARs).toBe(false)
     expect(manifest.build?.mac?.signIgnore).toEqual(['\\.(?:pak|dat|wasm)$'])

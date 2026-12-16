@@ -10,9 +10,11 @@
  *   node scripts/fetch-ffmpeg.ts --dev      # also install into the dev Electron bundle
  *
  * The fetch is idempotent and content-pinned: an intact bundle is reused, so
- * repeated packaging runs stay offline. `--dev` is best-effort by design — a
- * developer without the mirror still falls back to a system ffmpeg — while the
- * packaging scripts run the fetch without `--dev` and fail loud.
+ * repeated packaging runs stay offline. Cached targets outside the current
+ * selection are pruned, because `extraResources` copies the whole bundle tree
+ * and must never carry another platform's binary. `--dev` is best-effort by
+ * design — a developer without the mirror still falls back to a system ffmpeg —
+ * while the packaging scripts run the fetch without `--dev` and fail loud.
  *
  * @module scripts/fetch-ffmpeg
  */
@@ -26,6 +28,7 @@ import {
   ffmpegBundleDir,
   ffmpegTarget,
   ffmpegTargetsForSelection,
+  pruneFfmpegBundle,
   verifyBundledFfmpeg,
   type FfmpegTargetSelection,
 } from './ffmpeg-bundle.ts'
@@ -100,6 +103,7 @@ try {
   console.log(`fetch-ffmpeg: preparing ${keys.join(', ')} in ${bundleDir}`)
   await fetchFfmpegBundle({ bundleDir, keys })
   verifyBundledFfmpeg({ bundleDir, keys, platform: process.platform, arch: process.arch })
+  pruneFfmpegBundle({ bundleDir, keys })
   if (argv.includes('--dev')) {
     installDevBundle(bundleDir)
   }

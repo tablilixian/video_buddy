@@ -32,12 +32,19 @@ test('asset-capture：两处 onToolError 都带码（含 401 无移除能力的�
   )
 })
 
-test('client：占位失败与重试失败两条路径都写码', () => {
+test('client（CV-528）：占位失败直接撤卡不标红，重试失败仍写码', () => {
   const src = sourceOf('client/index.ts')
+  // CV-528（2026-12-16 用户拍板「完全不要红框」）：agent 自动生成的占位节点失败
+  // 直接移除，不再走 markPendingError 标红；红卡只留给用户自己操作的现有节点。
+  assert.doesNotMatch(
+    src,
+    /markPendingError\(/,
+    '占位失败不得再标红（应 removePendingByRunId 直接清理）',
+  )
   assert.match(
     src,
-    /markPendingError\(projectId, runId, message, code\)/,
-    'onToolError 收到的码必须转给 markPendingError',
+    /removePendingByRunId\(projectId, runId\)/,
+    '占位失败（onToolError / 超时兜底）必须移除占位',
   )
   assert.match(
     src,

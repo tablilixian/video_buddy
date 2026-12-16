@@ -7,8 +7,10 @@
  * - `suppressed` —— 撤卡（占位被移除、不留红标），带 `reason` 说明是谁把它撤了：
  *   `auth`（登录态问题，自愈链接管）/ `hidden`（developer 受众、不进用户面）/
  *   `recoverable-ai`（恢复者不是用户）/ `pre-execution`（参数 / 引用预检失败）/
- *   `no-artifact`（余额闸 / 计价硬闸 / 供应商未装配，派发前就拦住）；
- * - `red-shown` —— 真的在画布上留了一张红卡，带 `code` 与 `uiKind`；
+ *   `no-artifact`（余额闸 / 计价硬闸 / 供应商未装配，派发前就拦住）/
+ *   `agent-auto`（CV-528：agent 自动生成的占位失败，直接清理、不在画布留红框）；
+ * - `red-shown` —— 真的在画布上留了一张红卡（CV-528 起只剩用户自己操作的现有节点
+ *   失败，如点「重试」失败），带 `code` 与 `uiKind`；
  * - `retry-outcome` —— 用户点了重试之后的结果（`ok` / `failed` / `skipped`），
  *   带原码与结果码。
  *
@@ -25,8 +27,8 @@ export const FAILURE_EVENT_PREFIX = 'canvas-studio: node-failure'
 /** 四态。 */
 export type FailureEventState = 'cancelled' | 'suppressed' | 'red-shown' | 'retry-outcome'
 
-/** 撤卡的五种理由（谁把占位拿掉的）。 */
-export type SuppressReason = 'auth' | 'hidden' | 'recoverable-ai' | 'pre-execution' | 'no-artifact'
+/** 撤卡的六种理由（谁把占位拿掉的）。 */
+export type SuppressReason = 'auth' | 'hidden' | 'recoverable-ai' | 'pre-execution' | 'no-artifact' | 'agent-auto'
 
 /**
  * `onToolCancelled` 的 `reason`：五类撤卡 + 真正的取消。

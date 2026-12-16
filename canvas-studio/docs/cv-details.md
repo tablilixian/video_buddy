@@ -3421,3 +3421,18 @@
 - **验证**：`tsdown + tsc -p tsconfig.json + tsc -p tsconfig.client.json --noEmit + tsc -p tsconfig.remotion.json --noEmit + verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5265/5265 通过、0 失败**（基线外新增 0）。
 - **涉及文件**：`src/spec-gate.ts`、`src/stage-budget.ts`、`src/tool-error-boundary.ts`、`src/bash-command-policy.ts`、`src/deliverable.ts`、`src/host-tools-web-native.ts`、`src/host-tools.ts`、`src/contracts/storyboard.ts`、`src/reference-resolve.ts`、`src/skills/routing-prompt.ts`、skill 分册（见上）、`tests/cv-527-fixes.test.mjs`（新）与同步的既有测试。
 - **待验收**：复跑两条用户用例 —— ① 生成路线意图卡不再被锁成 web-native、回执出现「⏱ 时长对齐（生成路线…）」；② 首次确认失败后重试回执墙钟不回到 300s；③ 31.9s / 30s 成片自动交付成功（card `deliverable:true`）；④ 被路线锁/参数守卫拒收的调用后余额回显不增、不出现 4/3；⑤ 全 backup 故事板被阻断并提示改主拍；⑥ 画布不再堆积「生成失败 · 点击重试」红卡。
+
+#### CV-528 · 2026-12-16 画布失败节点治理（完全不要红框：占位失败即清、现有节点留红、轮初清）
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **触发**：CV-527 验收复盘发现画布仍出现大量「生成失败 · 点击重试」红卡（用户：「满屏的失败节点，用户自己也不知道怎么操作」）。用户拍板：**完全不要红框**；**下一轮对话开始时清**；「agent 自动生成的节点，生成后马上红了，直接清理掉；在现有节点上、用户自己操作的节点，红了以后需要保留并提示」。
+- **详情与实现**：
+  1. **占位失败直接清理（不再标红）**：`src/client/index.ts` 的 `onToolError` 与占位超时兜底（`armPendingTimer`）由 `markPendingError` 改为 `removePendingByRunId(projectId, runId)` —— agent 工具调用产生的 `pending-<runId>` 占位节点失败即移除，画布不留红框；失败信息仍进事件面（`nodeFailureEvent` 记 `state=suppressed`、`reason=agent-auto`，`src/failure-event.ts` 的 `SuppressReason` 新增 `agent-auto`）与会话转录。
+  2. **用户自己操作的现有节点保留红卡**：`retryNode` 失败仍 `updateNode` 写回真实节点 `error`/`errorCode`（红卡 + 重试提示不变）；该路径同时补记 `nodeFailureEvent({ state: 'red-shown', code, uiKind, projectId })`（CV-528 起 `red-shown` 只对应这类用户可感知的真实节点失败）。
+  3. **下一轮对话开始时清**：`syncSessionActivity` 轮初（`running` false→true）调用 store 新动作 `clearNodeFailures(projectId)` 并清掉上一轮 `turnFailures` 汇总条；新纯函数 `src/node-failure-cleanup.ts`（`isFailedPlaceholder` / `cleanupNodeFailures`，唯一事实源）——移除残留失败占位（`id` 以 `pending-` 开头且 `isLoading !== true`，加载中的不动），真实节点只剥掉 `error` / `errorCode` 保留节点本体；被移除占位的选中态同步清理。
+  4. **既有 store 动作保留**：`markPendingError` 仍在 `project-store.ts`（供测试/兼容），客户端不再调用；`CanvasNode.tsx` 渲染逻辑未改（真实节点 `node.error` 仍画红卡与重试）。
+- **测试**：新增 `tests/cv-528-node-failure-display.test.mjs` 4 条（失败占位移除 / 真实节点只剥错误态 / 无痕迹原样返回 / 接线断言：客户端无 `markPendingError`、`reason: 'agent-auto'`、轮初 `clearNodeFailures` + `setTurnFailures(null)`、重试失败仍写 `error` 与 `red-shown`）；`tests/node-error-code-wiring.test.mjs` 的客户端断言按 CV-528 改写（占位失败走撤卡、重试失败仍写码）。
+- **验证**：`tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.client.json --noEmit` + `tsc -p tsconfig.remotion.json` + `tsdown` + `tsc -p tsconfig.json`（生成 lib）+ `verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5269/5269 通过、0 失败**（基线外新增 0）。
+- **涉及文件**：`src/node-failure-cleanup.ts`（新）、`src/failure-event.ts`、`src/client/index.ts`、`src/client/project-store.ts`、`tests/cv-528-node-failure-display.test.mjs`（新）、`tests/node-error-code-wiring.test.mjs`。
+- **待验收**：真机跑一轮含失败工具调用的会话 —— ① agent 生成失败后画布不出现红框（占位直接消失）；② 画布上已有节点点「重试」失败后仍显示红卡并可再操作；③ 下一轮对话开始时上一轮红卡与失败汇总条消失（节点本体保留）。

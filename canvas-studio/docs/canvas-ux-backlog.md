@@ -212,5 +212,7 @@
 
 | 2026-12-15 | **CV-527** | **CV-526 验收修复 1–5 + 红卡治理 + Remotion 降权（待验收）** —— 路线判定剔否定语境；confirm 失败回滚不重置墙钟；交付时长容忍 `max(±2s, 10%)`；守卫拒收不扣预算且失败交付计次封顶；全 backup 阻断落地；路线锁/分镜卡未找到/守卫 deny 带 `CS-AGENT-FIX` 撤占位（不留「生成失败 · 点击重试」红卡）；默认路线降权 Remotion、优先 web-native 或生成路线。验证：smoke 5265·5265 0 红。明细见 [STATUS.md](./STATUS.md) §4.1 CV-527 与 [cv-details.md](./cv-details.md)。 |
 
+| 2026-12-16 | **CV-528** | **画布失败节点治理：完全不要红框（待验收）** —— ① agent 自动生成的占位节点（`pending-*`）失败直接清理（`onToolError` / 超时兜底改 `removePendingByRunId`，事件面 `suppressed/agent-auto`）；② 用户自己操作的现有节点（点重试失败）保留红卡提示（`retryNode` 失败补记 `red-shown`）；③ 下一轮对话开始时清：轮初 `clearNodeFailures`（移除残留失败占位 + 剥掉真实节点 `error`/`errorCode`，节点保留）+ 清上一轮 `turnFailures`；新纯函数 `src/node-failure-cleanup.ts`。验证：smoke 5269·5269 0 红。明细见 [STATUS.md](./STATUS.md) §4.1 CV-528 与 [cv-details.md](./cv-details.md)。 |
+
 > **更早的逐次变更记录**（2026-08 与 2026-09 全部条目，81 条）已归档到 [`archive/backlog-changelog-2026-08-09.md`](./archive/backlog-changelog-2026-08-09.md)。
 > **纪律（2026-10-13 新立）**：本表只保留最近 30 天，更早的按月份整段搬入 `archive/` 并在此留一行指针；单行红线 ≤2KB（超长行会让 `Read limit` 失效，读 24 行 = 灌 40KB）。

@@ -1379,6 +1379,12 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     if (running && !lastActivityRunning) {
       turnToolEvents = []
       turnEventsProjectId = projectId
+      // CV-528：下一轮对话开始时清 —— 移除残留的失败占位、剥掉真实节点的错误态（节点
+      // 本体保留，只去红框），并清掉上一轮的失败汇总条（不留旧结论挂在新一轮上）。
+      if (projectId !== null) {
+        storeInstance.actions.clearNodeFailures(projectId)
+        storeInstance.actions.setTurnFailures(projectId, null)
+      }
     }
     if (lastActivityRunning && !running) {
       const summaryProjectId = turnEventsProjectId ?? projectId
@@ -1600,11 +1606,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         pendingTimers.delete(runId)
         // 占位兜底超时也要放掉在飞渲染计数（事件丢失时它是最后的收表机会）。
         releaseRenderRun(runId)
-        storeInstance.actions.markPendingError(
-          projectId,
-          runId,
-          '生成超时：等待产物超过上限。请在画布右键该节点选择「重试」，或在对话中让 agent 重新生成。',
-        )
+        // CV-528：占位超时不再标红 —— 直接清理占位（agent 自动生成的节点失败不留红框）。
+        storeInstance.actions.removePendingByRunId(projectId, runId)
+        ctx.logger.info(nodeFailureEvent({ state: 'suppressed', reason: 'agent-auto', runId, projectId }))
       }, PENDING_TIMEOUT_MS),
     })
   }
@@ -2357,20 +2361,19 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           ensureRenderPoll()
         }
       },
-      onToolError: (projectId, runId, message, code) => {
+      onToolError: (projectId, runId, _message, code) => {
         clearPendingTimer(runId)
         // 渲染调用失败（如 manifest 校验不过，工单根本没建）也要放掉在飞计数，
         // 否则轮询会一直空转（releaseRenderRun 内部只在真命中时才收表）。
         releaseRenderRun(runId)
-        // CV-505 P0-1：码随文案落到节点上（`errorCode`），供画布按码给动作。
-        storeInstance.actions.markPendingError(projectId, runId, message, code)
-        // CV-505 P0-8（D8）：`red-shown` 是唯一「用户真会看见」的一态 —— 带码和
-        // 注册表里的处置档（uiKind），用来回答「红卡里哪一类最多」。未登记码没有
-        // 处置档，留空而不猜（猜出来的 uiKind 会污染后续统计）。
+        // CV-528：agent 自动生成的占位节点失败 → **直接清理**，不在画布留红框。
+        // 用户自己操作的现有节点（如点「重试」失败）走 retryNode 的 updateNode 写回，
+        // 那条路径仍保留红卡提示；这里只撤占位，失败信息仍进事件面与会话转录。
+        storeInstance.actions.removePendingByRunId(projectId, runId)
         ctx.logger.info(nodeFailureEvent({
-          state: 'red-shown',
+          state: 'suppressed',
+          reason: 'agent-auto',
           code,
-          uiKind: code === undefined ? undefined : getErrorSpec(code)?.uiKind,
           runId,
           projectId,
         }))
@@ -2602,6 +2605,14 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         // 无码时显式写 undefined —— 顺带清掉上一次的旧码，避免拿旧码误导动作。
         errorCode: failureCode,
       })
+      // CV-528：真实节点（用户自己操作的现有节点）失败保留红卡并提示 —— 这是唯一
+      // 仍会「用户真看见红卡」的一态，继续带码与处置档进事件面。
+      ctx.logger.info(nodeFailureEvent({
+        state: 'red-shown',
+        code: failureCode,
+        uiKind: failureCode === undefined ? undefined : getErrorSpec(failureCode)?.uiKind,
+        projectId,
+      }))
       reportRetry('failed', failureCode)
     }
   }

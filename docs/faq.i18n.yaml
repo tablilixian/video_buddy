@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record: the git blob hash of each side as of the last
+# confirmed-consistent state. Both languages carry equal authority. Update both files
+# and re-record their hashes after editing either side.
+faq.md: 640df9582c75fba2180bd194f52c8c235b99388e
+faq.en.md: 8073439155d7b623d91bb5cc645cfffec600188b

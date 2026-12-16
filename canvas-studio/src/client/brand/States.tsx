@@ -16,7 +16,7 @@ import type { ReactElement } from 'react'
 import { Fragment } from 'react'
 import { errorCardPlan, type ErrorCardAction } from '../../error-card-plan.js'
 import { classifyStudioFailure } from '../../error-kind.js'
-import { useStudioState } from '../studio-locale.js'
+import { studioErrorText, useStudioState } from '../studio-locale.js'
 import type { StudioStateKey } from '../studio-state-dicts.js'
 import { LogoMark } from './LogoMark.js'
 
@@ -70,6 +70,8 @@ export interface StudioErrorStateProps {
    * `uiKind`；`message` 只在无码时可作启发式兜底（见 `classifyStudioFailure`）。
    */
   code?: string | undefined
+  /** 错误模板参数（P2）：英文模板用它回填 `{n}` / `{label}`；缺省则保留原文。 */
+  params?: Record<string, unknown> | undefined
   /** 重试回调。终态错误（`uiKind: 'terminal'`）不会渲染它 —— 重试必然复发。 */
   onRetry: () => void
   /** 打开设置回调（配置缺失时显示；不传则隐藏该按钮）。 */
@@ -90,8 +92,9 @@ const ACTION_LABEL_KEY: Record<'settings' | 'retry' | 'dismiss', StudioStateKey>
 
 /** 错误分级处置卡。C8：kind 映射到视觉分级（左缘色条 + 标题色 + 主按钮切换）。 */
 export function StudioErrorState(props: StudioErrorStateProps): ReactElement {
-  const { message, code, onRetry, onOpenSettings, onDismiss } = props
+  const { message, code, params, onRetry, onOpenSettings, onDismiss } = props
   const { t } = useStudioState()
+  const displayMessage = studioErrorText(code, message, params)
   const plan = errorCardPlan({
     kind: classifyStudioFailure(code, message),
     hasSettings: onOpenSettings !== undefined,
@@ -132,7 +135,7 @@ export function StudioErrorState(props: StudioErrorStateProps): ReactElement {
         </button>
       )}
       <p className="csErrorTitle">{t(plan.titleKey)}</p>
-      <p className="csErrorMessage">{message}</p>
+      <p className="csErrorMessage">{displayMessage}</p>
       {plan.hintKey === null ? null : <p className="csErrorHint">{t(plan.hintKey)}</p>}
       <div className="csErrorActions">
         {/* C8：主按钮随级切换 —— 缺配置的主行动是「去设置」（重试在没配置前必然复发），

@@ -24,6 +24,7 @@ import type {
   BillingSnapshot,
 } from '../contracts/billing.js'
 import { throwError } from '../error-system.js'
+import { studioErrorT } from './studio-locale.js'
 import type { CompositionManifest } from '../remotion/manifest.js'
 import type {
   DeleteSkillResult, EmptyTrashResult, ImportSkillRequest, ImportSkillResult, UserSkillsPayload,
@@ -41,6 +42,11 @@ export class StudioApiError extends Error {
      * 而不是自己猜一个退避值。非 429 时为 `undefined`。
      */
     readonly retryAfterSeconds?: number,
+    /**
+     * 错误模板参数（P2）。服务端 `routeError` 的 `userMessage` 已经渲染好，
+     * 这里再带一份原始 params，客户端才能把同一条错误切成英文而不露出 `{n}`。
+     */
+    readonly params?: Record<string, unknown> | undefined,
   ) {
     super(message)
     this.name = 'StudioApiError'
@@ -69,7 +75,7 @@ export function isAuthRequiredError(cause: unknown): boolean {
  * `request failed: ${status}`，用户会在错误卡上看到一行英文内部串。
  */
 function requestFailedText(status: number): string {
-  return `服务响应异常（HTTP ${status}），请稍后重试。`
+  return studioErrorT()('requestFailedHttp', { status })
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -86,6 +92,7 @@ async function readJson<T>(response: Response): Promise<T> {
     error?: unknown
     code?: unknown
     retryAfterSeconds?: unknown
+    params?: unknown
   }
   if (!response.ok) {
     // Retry-After 优先取响应头（标准位置），其次响应体（本插件路由会带一份）。
@@ -99,6 +106,10 @@ async function readJson<T>(response: Response): Promise<T> {
       response.status,
       typeof record.code === 'string' ? record.code : undefined,
       retryAfter,
+      // 只接受普通对象：数组 / null / 标量不构成模板参数。
+      record.params !== null && typeof record.params === 'object' && !Array.isArray(record.params)
+        ? record.params as Record<string, unknown>
+        : undefined,
     )
   }
   return value as T

@@ -809,6 +809,8 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
     sendJson(res, status, {
       error: action.kind === 'surface' ? err.userMessage : fallback,
       code: err.code,
+      // P2：给客户端一份原始模板参数，让同一条错误能切成英文而不露出 `{n}`。
+      params: err.params,
     })
   }
   /**

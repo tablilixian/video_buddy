@@ -173,3 +173,144 @@ test('三态组件：空态/加载/错误卡/按钮文案全走 studio.state', (
   assert.match(STATES, /GHOST_PIPELINE_STAGES = \['分镜', '定妆', '镜头', '成片'\]/,
     '幽灵流水线四站是 DD-06 品牌意象，保留中文')
 })
+
+// ===== P2：studio.errors（错误码）/ studio.billing（计费）=====
+const ERROR_DICTS = read('../src/client/studio-error-dicts.ts')
+const CATALOG = read('../src/errors/catalog.ts')
+const API = read('../src/client/api.ts')
+const ROUTES = read('../src/routes.ts')
+const STORE = read('../src/client/project-store.ts')
+const TOAST = read('../src/client/error-toast.ts')
+const FRAME = read('../src/client/StudioFrame.tsx')
+const PROJECT_LIST = read('../src/client/ProjectList.tsx')
+const BILLING_DICTS = read('../src/client/studio-billing-dicts.ts')
+const BILLING_COPY = read('../src/client/billing-copy.ts')
+const BILLING_PAGE = read('../src/client/BillingPage.tsx')
+const BILLING_STYLES = read('../src/client/styles-billing.ts')
+
+/** 从 catalog 源提取每个 spec 的 code / audience / userMessage。 */
+function catalogSpecs() {
+  const blocks = [...CATALOG.matchAll(/^  \{\n([\s\S]*?)^  \},$/gm)].map(match => match[1])
+  return blocks.map(block => ({
+    code: (block.match(/code: '([^']+)'/) ?? [])[1],
+    audience: (block.match(/audience: \[([^\]]*)\]/) ?? [])[1] ?? '',
+    userMessage: (block.match(/userMessage: '((?:[^'\\]|\\.)*)'/) ?? [])[1] ?? '',
+  }))
+}
+
+/** 取 `const|export const xxx = { ... }` 的对象体（不要求 export）。 */
+function anyBlockOf(src, name) {
+  const start = src.search(new RegExp(`(?:export )?const ${name}(?::[^=]+)? = \\{`))
+  assert.notEqual(start, -1, `缺少 ${name}`)
+  const open = src.indexOf('{', start)
+  const close = src.indexOf('\n}', open)
+  return src.slice(open, close)
+}
+
+/** 解析 `{ 'key': 'value' }` 对象。 */
+function quotedEntries(src, name) {
+  const block = anyBlockOf(src, name)
+  return [...block.matchAll(/^\s{2}(?:'([^']+)'|(\w+)): '((?:[^'\\]|\\.)*)'/gm)]
+    .map(match => ({ key: match[1] ?? match[2], value: match[3] }))
+}
+
+const ERROR_CODES = [...(ERROR_DICTS.match(
+  /export const STUDIO_ERROR_CODES = \[([\s\S]*?)\] as const/,
+)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(match => match[1])
+
+test('studio.errors：覆盖 catalog 全部 user 受众错误码，不重抄中文', () => {
+  const expected = catalogSpecs()
+    .filter(spec => spec.audience.includes("'user'"))
+    .map(spec => spec.code)
+    .sort()
+  assert.deepEqual([...ERROR_CODES].sort(), expected,
+    '字典必须覆盖每条 user 受众错误码（新增错误码时这里先红）')
+  assert.match(ERROR_DICTS, /getErrorSpec\(code\)\?\.userMessage/,
+    'zh 必须从 catalog 读 userMessage，中文真值不能重写在字典里')
+  assert.match(ERROR_DICTS, /import '\.\.\/errors\/catalog\.js'/,
+    '必须先 import catalog 才能从注册表取中文真值')
+})
+
+test('studio.errors：en 与 zh 同 key，且每个占位符逐一对应', () => {
+  const entries = quotedEntries(ERROR_DICTS, 'en')
+  const enKeys = entries.map(entry => entry.key).sort()
+  assert.deepEqual(enKeys, [...ERROR_CODES, 'requestFailedHttp', 'errorToastInternal'].sort(),
+    'en 必须覆盖全部错误码 + 两条错误链路兜底文案')
+  assert.match(ERROR_DICTS, /export const en: Record<StudioErrorKey, string>/,
+    'en 必须声明 Record 让缺 key 成为编译错误')
+  const byCode = new Map(entries.map(entry => [entry.key, entry.value]))
+  const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()
+  for (const spec of catalogSpecs()) {
+    if (!ERROR_CODES.includes(spec.code)) continue
+    assert.deepEqual(placeholders(byCode.get(spec.code) ?? ''), placeholders(spec.userMessage),
+      `${spec.code} 的中英占位符名必须一致，否则 {n} / {label} 注不进去`)
+  }
+  // 透传码的中英模板必须保持原样，不能把 agent / 后端原文当普通中文翻译。
+  const passthrough = {
+    'CS-H3IR-001': '{rich}', 'CS-H3IR-005': '{rich}',
+    'CS-RENDER-002': '{message}', 'CS-RENDER-PROBE': '{message}',
+    'CS-USER-ERR': '{message}', 'CS-CLIENT-ERR': '{message}', 'CS-SHOT-003': '{message}',
+    'CS-SKILL-001': '{message}', 'CS-SKILL-007': '{message}',
+  }
+  for (const [code, template] of Object.entries(passthrough)) {
+    assert.equal(byCode.get(code), template, `${code} 是透传码，模板不能被改写`)
+  }
+})
+
+test('bridge：注册 studio.errors / studio.billing 并提供 t 与 hook', () => {
+  assert.match(BRIDGE, /STUDIO_ERROR_NAMESPACE = 'studio\.errors'/)
+  assert.match(BRIDGE, /STUDIO_BILLING_NAMESPACE = 'studio\.billing'/)
+  assert.match(BRIDGE, /'studio\.errors': StudioErrorKey/)
+  assert.match(BRIDGE, /'studio\.billing': StudioBillingKey/)
+  assert.match(BRIDGE, /\.register\(STUDIO_ERROR_NAMESPACE, \{ zh: errorZh, en: errorEn \}\)/)
+  assert.match(BRIDGE, /\.register\(STUDIO_BILLING_NAMESPACE, \{ zh: billingZh, en: billingEn \}\)/)
+  assert.match(BRIDGE, /export function useStudioErrors\(\)/)
+  assert.match(BRIDGE, /export function useStudioBilling\(\)/)
+  assert.match(BRIDGE, /export function studioErrorText\(/,
+    '必须有统一的「已渲染文案 → 当前语言」切换入口')
+})
+
+test('错误码链路：params 从 Host 传到 UI，三态卡与 toast 才用字典', () => {
+  assert.match(API, /readonly params\?: Record<string, unknown> \| undefined/,
+    'StudioApiError 必须携带模板参数')
+  assert.match(API, /requestFailedText[\s\S]{0,120}studioErrorT\(\)\('requestFailedHttp'/,
+    'HTTP 兜底文案必须走错误字典')
+  assert.match(ROUTES, /params: err\.params/,
+    'HTTP 错误响应必须回传原始参数，英文模板才不会露出 {n}')
+  assert.match(STORE, /errorParams: Record<string, unknown> \| null/,
+    'store 必须把参数与 error / errorCode 一起保存')
+  assert.match(STORE, /setFailed: \(draft, error, code, params\) =>/, 'setFailed 必须接收 params')
+  assert.match(FRAME, /errorParams=\{errorParams\}/, 'StudioFrame 必须把参数传给列表')
+  assert.match(PROJECT_LIST, /params=\{errorParams \?\? undefined\}/, '列表必须把参数传给错误卡')
+  assert.match(STATES, /studioErrorText\(code, message, params\)/,
+    '错误卡正文必须按当前语言渲染')
+  assert.match(TOAST, /studioErrorText\(err\.code, err\.userMessage, err\.params\)/,
+    'toast 正文必须按当前语言渲染')
+})
+
+test('studio.billing：zh/en key 对齐，且映射函数全部走 studioBillingT', () => {
+  const zhKeys = [
+    ...keysOf(anyBlockOf(BILLING_DICTS, 'STATUS_ZH')),
+    ...keysOf(anyBlockOf(BILLING_DICTS, 'CYCLE_ZH')),
+    ...keysOf(anyBlockOf(BILLING_DICTS, 'REASON_ZH')),
+  ].sort()
+  const enKeys = keysOf(blockOf(BILLING_DICTS, 'en')).sort()
+  assert.deepEqual(enKeys, zhKeys, 'en 必须与 zh 完全同 key')
+  assert.match(BILLING_DICTS, /export const en: Record<StudioBillingKey, string>/)
+
+  const codeOnly = BILLING_COPY
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '')
+  assert.doesNotMatch(codeOnly, /[\u4e00-\u9fa5]/,
+    'billing-copy.ts 不得残留中文硬编码（真值迁到 studio.billing 字典）')
+  for (const name of ['statusLabel', 'periodLabel', 'periodUnit', 'cycleLabel', 'cycleNote', 'reasonLabel']) {
+    assert.match(codeOnly, new RegExp(`function ${name}\\([\\s\\S]*?\\bt\\(`),
+      `${name} 必须通过 t() 取词`)
+  }
+  assert.match(FRAME, /useStudioBilling\(\)/, '用户卡/余额卡区域必须订阅语言')
+  assert.match(BILLING_PAGE, /useStudioBilling\(\)/, '计费页必须订阅语言')
+
+  // 长度评估：英文胶囊最长 19 字符（zh 4），卡片头允许整组换行兜底。
+  assert.match(BILLING_STYLES, /\.csBillCardHead \{[^}]*flex-wrap: wrap/,
+    '英文状态胶囊更长，卡片头必须允许换行，避免 nowrap 胶囊被 overflow:hidden 裁掉')
+})

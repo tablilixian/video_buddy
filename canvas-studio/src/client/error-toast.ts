@@ -11,6 +11,7 @@
 
 import { CanvasStudioError, isDevMode, routeError } from '../error-system.js'
 import '../errors/catalog.js'
+import { studioErrorT, studioErrorText } from './studio-locale.js'
 
 export function errorToastText(err: unknown, prefix: string): string {
   if (!(err instanceof CanvasStudioError)) {
@@ -18,9 +19,16 @@ export function errorToastText(err: unknown, prefix: string): string {
     return `${prefix}：${raw}`
   }
   const action = routeError(err, { devMode: isDevMode() })
-  if (action.kind === 'surface') return action.message
+  if (action.kind === 'surface') {
+    // P2：只换正文，不动 routeError 的受众判定与 [dev] 诊断细节口径。
+    const body = studioErrorText(err.code, err.userMessage, err.params)
+    const devSuffix = isDevMode() && err.devMessage !== undefined
+      ? `\n[dev] ${err.devMessage}`
+      : ''
+    return `${body}${devSuffix}`
+  }
   console.warn(`[canvas-studio][${err.code}] ${action.dev}`)
   return isDevMode()
     ? `${prefix}（dev: ${err.devMessage ?? err.message}）`
-    : `${prefix}（内部错误，详情见日志）`
+    : `${prefix}${studioErrorT()('errorToastInternal')}`
 }

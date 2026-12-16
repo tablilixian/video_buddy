@@ -309,11 +309,11 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
    */
   const failWith = (cause: unknown, fallback: string): void => {
     if (cause instanceof StudioApiError) {
-      storeInstance.actions.setFailed(cause.message, cause.code)
+      storeInstance.actions.setFailed(cause.message, cause.code, cause.params)
       return
     }
     if (cause instanceof CanvasStudioError) {
-      storeInstance.actions.setFailed(cause.userMessage, cause.code)
+      storeInstance.actions.setFailed(cause.userMessage, cause.code, cause.params)
       return
     }
     ctx.logger.warn(`[canvas-studio] ${fallback}: ${cause instanceof Error ? cause.message : String(cause)}`)

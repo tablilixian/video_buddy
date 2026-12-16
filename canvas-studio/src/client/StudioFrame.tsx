@@ -64,6 +64,7 @@ import type { AudioTimeline } from '../audio-timeline.js'
 import { assetDownloadName, canDownloadNode, shouldKeepMenuOpen, isGenerationEdge } from '../canvas-actions.js'
 import { screenToWorld } from './canvas/canvas-math.js'
 import { errorToastText } from './error-toast.js'
+import { useStudioBilling } from './studio-locale.js'
 import { storyboardZoomHref } from '../storyboard-zoom.js'
 // CV-234：错误可见性开关（设置页「诊断」）→ 本进程内的模块级标志。
 // `error-system.ts` 是 Host / Client 两侧共用的模块，客户端这份实例只由下面那条
@@ -446,6 +447,9 @@ export function StudioFrame(props: StudioFrameProps) {
     onChange => subscribeRenderPreview(() => { onChange() }),
     getRenderPreviewSnapshot,
   )
+  // P2：订阅语言 revision —— 订阅状态胶囊在用户卡/余额卡里由 billing-copy 取词，
+  // 不订阅的话语言切换后这张卡要等到下一次无关的 store 更新才会换文案。
+  useStudioBilling()
   const projects = useStudio(store => store.projects)
   // REQ-037/CV-407：暂存清单（项目内复用首页 lobbyStash 机制——附件发送时只暂存
   // 不落卡，「落进画布」按钮消费它；首页态的展示与消费在 LobbyStashBar）。
@@ -580,6 +584,7 @@ export function StudioFrame(props: StudioFrameProps) {
   const phase = useStudio(store => store.phase)
   const error = useStudio(store => store.error)
   const errorCode = useStudio(store => store.errorCode)
+  const errorParams = useStudio(store => store.errorParams)
   const creating = useStudio(store => store.creating)
   const historyIndex = useStudio(store => store.historyIndex)
   const historyLength = useStudio(store => store.history.length)
@@ -2581,6 +2586,7 @@ export function StudioFrame(props: StudioFrameProps) {
                 phase={phase}
                 error={error}
                 errorCode={errorCode}
+                errorParams={errorParams}
                 creating={creating}
                 onRefresh={() => void refreshProjects()}
                 // REQ-005 / D4：两个新建入口都改跳首页（新建入口唯一）。v1.3 变体 A

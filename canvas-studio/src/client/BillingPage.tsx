@@ -62,6 +62,7 @@ import {
   reasonLabel,
   statusLabel,
 } from './billing-copy.js'
+import { useStudioBilling } from './studio-locale.js'
 
 // 样式随模块加载注入（幂等）：本页是全屏浮层，首帧就要有样式，不能等 effect。
 installBillingStyles()
@@ -726,6 +727,9 @@ function PurchaseCheckout({
 
 export function BillingPage(props: BillingPageProps): ReactElement {
   const { state, signedIn, localMode, onClose } = props
+  // P2：状态胶囊/周期按钮由 billing-copy 取当前语言；订阅 revision 才能在语言
+  // 切换时立即换文案（本页其余内联文案仍属 P3 长尾）。
+  useStudioBilling()
   const view: BillingSnapshot | null = state.view
 
   // 购买区选择只活在本页（关页即重置）：它是「这一屏想买什么」，不属于全局账单状态。

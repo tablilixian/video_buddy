@@ -4,9 +4,11 @@
  * 为什么不自建 i18n：`@deepseek-ai/dsh-client-locale` 已提供完整的语言目录、
  * 偏好持久化、浏览器语言探测、fallback 链（终止于 en）与设置页切换入口。
  * 本模块只做两件事：
- *  1. 在 client fiber 里注册本插件的两个字典 namespace（zh/en 一次注册，类型锁对齐）；
- *     - `studio.common`：欢迎屏 / 品牌（P0）
- *     - `studio.state` ：三态 / 账号 / 加载 / 错误卡（P1）
+ *  1. 在 client fiber 里注册本插件的四个字典 namespace（zh/en 一次注册，类型锁对齐）；
+ *     - `studio.common` ：欢迎屏 / 品牌（P0）
+ *     - `studio.state`  ：三态 / 账号 / 加载 / 错误卡（P1）
+ *     - `studio.errors` ：错误码 userMessage / 错误链路兜底（P2）
+ *     - `studio.billing`：订阅状态 / 周期 / 购买按钮（P2）
  *  2. 把 runtime 的 getSnapshot/subscribe 暴露成 `useSyncExternalStore` 三件套，
  *     让任意深度的 React 组件 subscribing 语言变化并重渲染。
  *
@@ -23,6 +25,13 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { LocaleSnapshot, TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { useSyncExternalStore } from 'react'
+import {
+  en as errorEn,
+  isStudioErrorKey,
+  zh as errorZh,
+  type StudioErrorKey,
+} from './studio-error-dicts.js'
+import { en as billingEn, zh as billingZh, type StudioBillingKey } from './studio-billing-dicts.js'
 import { en, zh, type StudioCommonKey } from './studio-locale-dicts.js'
 import { en as stateEn, zh as stateZh, type StudioStateKey } from './studio-state-dicts.js'
 
@@ -30,6 +39,10 @@ import { en as stateEn, zh as stateZh, type StudioStateKey } from './studio-stat
 export const STUDIO_LOCALE_NAMESPACE = 'studio.common' as const
 /** 三态 / 账号 / 加载 / 错误卡文案 namespace（P1）。 */
 export const STUDIO_STATE_NAMESPACE = 'studio.state' as const
+/** 错误码 / 错误链路文案 namespace（P2）。 */
+export const STUDIO_ERROR_NAMESPACE = 'studio.errors' as const
+/** 订阅 / 积分文案 namespace（P2）。 */
+export const STUDIO_BILLING_NAMESPACE = 'studio.billing' as const
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -37,11 +50,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'studio.common': StudioCommonKey
     /** Canvas Studio 三态 / 账号 / 加载 / 错误卡文案。 */
     'studio.state': StudioStateKey
+    /** Canvas Studio 错误码 userMessage 与错误链路文案。 */
+    'studio.errors': StudioErrorKey
+    /** Canvas Studio 订阅与积分文案。 */
+    'studio.billing': StudioBillingKey
   }
 }
 
 export type StudioTranslate = TranslateNS<typeof STUDIO_LOCALE_NAMESPACE>
 export type StudioStateTranslate = TranslateNS<typeof STUDIO_STATE_NAMESPACE>
+export type StudioErrorTranslate = TranslateNS<typeof STUDIO_ERROR_NAMESPACE>
+export type StudioBillingTranslate = TranslateNS<typeof STUDIO_BILLING_NAMESPACE>
 
 type Listener = () => void
 
@@ -51,6 +70,8 @@ let runtime: {
   subscribe(fn: () => void): () => void
   bind(ns: 'studio.common'): StudioTranslate
   bind(ns: 'studio.state'): StudioStateTranslate
+  bind(ns: 'studio.errors'): StudioErrorTranslate
+  bind(ns: 'studio.billing'): StudioBillingTranslate
   setLocale(id: string): void
 } | undefined
 
@@ -73,10 +94,12 @@ function fallbackTOf(dict: Record<string, string>) {
 
 const FALLBACK_T = fallbackTOf(zh as Record<string, string>) as StudioTranslate
 const FALLBACK_STATE_T = fallbackTOf(stateZh as Record<string, string>) as StudioStateTranslate
+const FALLBACK_ERROR_T = fallbackTOf(errorZh as Record<string, string>) as StudioErrorTranslate
+const FALLBACK_BILLING_T = fallbackTOf(billingZh as Record<string, string>) as StudioBillingTranslate
 
 /**
  * 在 client fiber 内安装 locale：注册字典 + 缓存 runtime。
- * 两个 namespace 一次注册完；LocaleRuntime 对同名 (ns, locale) 重复注册会抛错，
+ * 四个 namespace 一次注册完；LocaleRuntime 对同名 (ns, locale) 重复注册会抛错，
  * 故由调用方的 ctx.effect 保证只装一次。返回 disposer 供释放。
  * @param ctx - 已 inject `locale` 的 client context。
  */
@@ -84,6 +107,8 @@ export function installStudioLocale(ctx: ClientContext): () => void {
   const installed = ctx.locale
   installed.register(STUDIO_LOCALE_NAMESPACE, { zh, en })
   installed.register(STUDIO_STATE_NAMESPACE, { zh: stateZh, en: stateEn })
+  installed.register(STUDIO_ERROR_NAMESPACE, { zh: errorZh, en: errorEn })
+  installed.register(STUDIO_BILLING_NAMESPACE, { zh: billingZh, en: billingEn })
   runtime = installed
   return () => {
     if (runtime === installed) runtime = undefined
@@ -108,6 +133,36 @@ export function studioT(): StudioTranslate {
 /** 当前 state t：三态 / 错误卡等文案（stable identity）。 */
 export function studioStateT(): StudioStateTranslate {
   return runtime?.bind(STUDIO_STATE_NAMESPACE) ?? FALLBACK_STATE_T
+}
+
+/** 当前 error t：错误码 userMessage 与错误链路兜底（stable identity）。 */
+export function studioErrorT(): StudioErrorTranslate {
+  return runtime?.bind(STUDIO_ERROR_NAMESPACE) ?? FALLBACK_ERROR_T
+}
+
+/** 当前 billing t：状态 / 周期 / 购买按钮（stable identity）。 */
+export function studioBillingT(): StudioBillingTranslate {
+  return runtime?.bind(STUDIO_BILLING_NAMESPACE) ?? FALLBACK_BILLING_T
+}
+
+/**
+ * 把一条已渲染的错误文案切换成当前语言。
+ *
+ * `code` 是结构化错误码，`fallback` 是服务端/Host 已经渲染好的中文 userMessage。
+ * 只有英文模板存在、且占位符参数齐全时才替换；否则原样返回 fallback —— 宁可
+ * 留中文，也不能让用户看到 `{n}` 这种未注入的模板残片。
+ */
+export function studioErrorText(
+  code: string | null | undefined,
+  fallback: string,
+  params?: Record<string, unknown>,
+): string {
+  if (typeof code !== 'string' || !isStudioErrorKey(code)) return fallback
+  const t = studioErrorT()
+  const template = t(code)
+  const names = [...template.matchAll(/\{(\w+)\}/g)].map(match => match[1] as string)
+  const complete = names.every(name => params?.[name] !== undefined && params?.[name] !== null)
+  return names.length === 0 || complete ? t(code, params) : fallback
 }
 
 /**
@@ -144,4 +199,24 @@ export function useStudioState(): { t: StudioStateTranslate; snapshot: LocaleSna
     getStudioLocaleSnapshot,
   )
   return { t: studioStateT(), snapshot }
+}
+
+/** 组件侧 hook（错误码 / 错误链路）：订阅语言变化并返回 errors 的 t。 */
+export function useStudioErrors(): { t: StudioErrorTranslate; snapshot: LocaleSnapshot } {
+  const snapshot = useSyncExternalStore(
+    subscribeStudioLocale,
+    getStudioLocaleSnapshot,
+    getStudioLocaleSnapshot,
+  )
+  return { t: studioErrorT(), snapshot }
+}
+
+/** 组件侧 hook（订阅 / 积分）：订阅语言变化并返回 billing 的 t。 */
+export function useStudioBilling(): { t: StudioBillingTranslate; snapshot: LocaleSnapshot } {
+  const snapshot = useSyncExternalStore(
+    subscribeStudioLocale,
+    getStudioLocaleSnapshot,
+    getStudioLocaleSnapshot,
+  )
+  return { t: studioBillingT(), snapshot }
 }

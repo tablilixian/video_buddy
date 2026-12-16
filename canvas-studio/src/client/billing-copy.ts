@@ -7,32 +7,38 @@
  *
  * 口径来源：上游文档 §9.1（`provider_status` 优先，本地终态 `canceled/expired`
  * 例外），以及 `unavailable_reason` 的稳定取值表（§4.4）。
+ *
+ * P2 起文案真值迁到 `studio-billing-dicts.ts`：本模块仍是**映射逻辑**的唯一
+ * 实现点，但每个分支通过 `studioBillingT()` 取词，语言切换即时生效。
  */
 import type { BillingSubscription } from '../contracts/billing.js'
 import { BILLING_UNAVAILABLE_REASON } from '../contracts/billing.js'
+import { studioBillingT } from './studio-locale.js'
 
 /** 订阅状态胶囊文案。 */
 export function statusLabel(sub: BillingSubscription): string {
+  const t = studioBillingT()
   // 本地终态优先：canceled / expired 时 Stripe 那边可能还是 active，但对用户来说
   // 「已取消 / 已结束」才是他关心的结论。
-  if (sub.status === 'canceled') return '已取消'
-  if (sub.status === 'expired') return '已结束'
-  if (sub.status === 'past_due') return '自动续费待处理'
+  if (sub.status === 'canceled') return t('statusCanceled')
+  if (sub.status === 'expired') return t('statusExpired')
+  if (sub.status === 'past_due') return t('statusPastDue')
   switch (sub.provider_status) {
-    case 'trialing': return '试用中'
-    case 'active': return '生效中'
-    case 'past_due': return '自动续费待处理'
-    case 'unpaid': return '待支付'
-    case 'incomplete': return '待完成'
-    case 'paused': return '续费已暂停'
-    default: return sub.status === 'active' ? '生效中' : sub.status
+    case 'trialing': return t('statusTrialing')
+    case 'active': return t('statusActive')
+    case 'past_due': return t('statusPastDue')
+    case 'unpaid': return t('statusUnpaid')
+    case 'incomplete': return t('statusIncomplete')
+    case 'paused': return t('statusPaused')
+    default: return sub.status === 'active' ? t('statusActive') : sub.status
   }
 }
 
 /** 周期文案；未知值原样返回（服务端新增 `week` 之类时不会显示空白）。 */
 export function periodLabel(period: string): string {
-  if (period === 'month') return '每月'
-  if (period === 'year') return '每年'
+  const t = studioBillingT()
+  if (period === 'month') return t('periodMonth')
+  if (period === 'year') return t('periodYear')
   return period
 }
 
@@ -43,8 +49,9 @@ export function periodLabel(period: string): string {
  * 强行共用一个返回值会得到「US$10.00/每月」这种别扭写法。
  */
 export function periodUnit(period: string): string {
-  if (period === 'month') return '月'
-  if (period === 'year') return '年'
+  const t = studioBillingT()
+  if (period === 'month') return t('unitMonth')
+  if (period === 'year') return t('unitYear')
   return period
 }
 
@@ -55,8 +62,9 @@ export function periodUnit(period: string): string {
  * 带主语），所以不能直接拼「每月 + 付费」得到「每月付费」。
  */
 export function cycleLabel(period: string): string {
-  if (period === 'month') return '按月付费'
-  if (period === 'year') return '按年付费'
+  const t = studioBillingT()
+  if (period === 'month') return t('cycleMonth')
+  if (period === 'year') return t('cycleYear')
   return period
 }
 
@@ -67,8 +75,9 @@ export function cycleLabel(period: string): string {
  * 写「省 X%」只能靠编。这里只描述扣费节奏，是服务端给得出来的事实。
  */
 export function cycleNote(period: string): string {
-  if (period === 'month') return '按月扣费，随时可以取消'
-  if (period === 'year') return '按年扣费，积分一次性发放'
+  const t = studioBillingT()
+  if (period === 'month') return t('cycleNoteMonth')
+  if (period === 'year') return t('cycleNoteYear')
   return ''
 }
 
@@ -79,11 +88,12 @@ export function cycleNote(period: string): string {
  * 「暂不可购买」：用户既看不懂也不该看到后台配置细节。
  */
 export function reasonLabel(reason: string | undefined): string {
+  const t = studioBillingT()
   switch (reason) {
-    case BILLING_UNAVAILABLE_REASON.currentSubscription: return '当前套餐'
-    case BILLING_UNAVAILABLE_REASON.subscriptionActive: return '已有订阅'
-    case BILLING_UNAVAILABLE_REASON.subscriptionCheckoutPending: return '待支付'
-    default: return '暂不可购买'
+    case BILLING_UNAVAILABLE_REASON.currentSubscription: return t('reasonCurrent')
+    case BILLING_UNAVAILABLE_REASON.subscriptionActive: return t('reasonSubscriptionActive')
+    case BILLING_UNAVAILABLE_REASON.subscriptionCheckoutPending: return t('reasonCheckoutPending')
+    default: return t('reasonUnavailable')
   }
 }
 

@@ -300,6 +300,11 @@ export interface ProjectStoreState {
    * 与 `error` 同生共死：两处一起写、一起清。
    */
   errorCode: string | null
+  /**
+   * P2：错误模板的原始参数。与 `error` / `errorCode` 同生共死 —— UI 切英文时
+   * 用它在字典模板里回填 `{n}` / `{label}`，避免把已渲染的中文常驻在界面上。
+   */
+  errorParams: Record<string, unknown> | null
   creating: boolean
   /** 每个项目的画布节点（按生成时间追加）。 */
   nodes: Readonly<Record<string, readonly StudioCanvasNode[]>>
@@ -368,7 +373,12 @@ export type ProjectStoreActions = {
    * 记一次加载失败。`code` 是可选的结构化错误码（HTTP 层响应体里的 `CS-*`），
    * 有码时三态卡的处置级别按码判定而不是猜文案（CV-233）。
    */
-  setFailed: (draft: ProjectStoreState, error: string, code?: string | null) => void
+  setFailed: (
+    draft: ProjectStoreState,
+    error: string,
+    code?: string | null,
+    params?: Record<string, unknown> | undefined,
+  ) => void
   /**
    * 关掉错误卡：清错误槽并回到 `idle`（同 `setLoaded` 口径，但**不动** `projects`——
    * 关一张卡不该顺手刷新列表）。2026-11-06 §13：终态错误重试必然复发，卡需有关闭出口；
@@ -675,6 +685,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
       phase: 'idle',
       error: null,
       errorCode: null,
+      errorParams: null,
       creating: false,
        nodes: {},
        views: {},
@@ -699,6 +710,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         draft.phase = 'idle'
         draft.error = null
         draft.errorCode = null
+        draft.errorParams = null
         if (draft.selectedProjectId !== null && !projects.some(project => project.id === draft.selectedProjectId)) {
           draft.selectedProjectId = null
           draft.selectedNodeId = null
@@ -713,16 +725,20 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         // Host list 默认按 updatedAt 倒序，这里原样保留（列表展示与 @ 候选同一序）。
         draft.libraryAssets = [...assets]
       },
-      setFailed: (draft, error, code) => {
+      setFailed: (draft, error, code, params) => {
         draft.phase = 'error'
         draft.error = error
         draft.errorCode = code ?? null
+        draft.errorParams = params === undefined || Object.keys(params).length === 0
+          ? null
+          : params
       },
       dismissError: (draft) => {
         // 只清错误槽，不动 projects / selectedProjectId：关闭提示不是一次数据刷新。
         draft.phase = 'idle'
         draft.error = null
         draft.errorCode = null
+        draft.errorParams = null
       },
       resetStorageScoped: (draft) => {
         // 列表与库清单：refreshProjects / listLibraryAssets 会按新根重新填。
@@ -756,6 +772,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         draft.phase = 'idle'
         draft.error = null
         draft.errorCode = null
+        draft.errorParams = null
         draft.creating = false
       },
       select: (draft, projectId) => {

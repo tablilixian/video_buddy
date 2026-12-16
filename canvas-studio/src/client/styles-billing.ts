@@ -698,6 +698,9 @@ const BILLING_STYLES = `
 .csBillCardHead {
   display: flex;
   align-items: center;
+  /* P2：英文状态胶囊最长「Subscription active」约 4.5× 中文，允许整组换行，
+     否则 nowrap 的 .csBillTag 会挤掉套餐名（卡片 overflow:hidden 会直接裁掉）。 */
+  flex-wrap: wrap;
   gap: 8px;
   min-height: 18px;
 }
@@ -710,6 +713,8 @@ const BILLING_STYLES = `
   margin-left: auto;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 .csBillTag {

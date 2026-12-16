@@ -85,6 +85,8 @@ export interface ProjectListProps {
   error: string | null
   /** 失败的结构化错误码（可空）—— 有码时三态错误卡的处置级别按码判定（CV-233）。 */
   errorCode: string | null
+  /** 错误模板参数（P2）—— 英文下用它在字典模板里回填 `{n}` / `{label}`。 */
+  errorParams: Record<string, unknown> | null
   creating: boolean
   /**
    * REQ-005 / D4：分组头「+」的「组内新建」（跳首页）。左栏顶的新建项目入口已随
@@ -147,7 +149,7 @@ export interface ProjectListProps {
  */
 function ProjectListInner(props: ProjectListProps) {
   const {
-    projects: rawProjects, groups: rawGroups, selectedProjectId, phase, error, errorCode, creating,
+    projects: rawProjects, groups: rawGroups, selectedProjectId, phase, error, errorCode, errorParams, creating,
     onRefresh, onNewInGroup, onOpen, onDelete, onMoveToGroup, onCreateGroup, onRenameGroup, onDeleteGroup, onOpenSettings,
     onDismissError,
     effectTest, onRunEffectTests,
@@ -517,6 +519,7 @@ function ProjectListInner(props: ProjectListProps) {
         <StudioErrorState
           message={error}
           code={errorCode ?? undefined}
+          params={errorParams ?? undefined}
           onRetry={onRefresh}
           onOpenSettings={onOpenSettings === undefined ? undefined : () => { onOpenSettings(errorCode ?? undefined) }}
           onDismiss={onDismissError}

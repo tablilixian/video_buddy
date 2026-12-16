@@ -43,6 +43,8 @@ import { clearRenderProgress, setRenderProgress } from './render-progress.js'
 // REQ-041：渲染结算后刷新分镜卡的段清单（段产物属于渲染态，不进项目文档）。
 import { notifySegmentMediaRefresh } from '../segment-media-signal.js'
 import { installBrandStyles } from './brand-inject.js'
+// P0 国际化：把 canvas-studio 业务文案注册进 upstream LocaleRuntime（zh/en）。
+import { installStudioLocale } from './studio-locale.js'
 // REQ-021：回合空闲判据等编排等待原语（与自动测试场景执行器共用的唯一实现；
 // BUG-014 起落 src/ 根供单测直连，见 test-driver.ts 头注）。
 import { createTestDriver, EFFECT_TEST_CASE_TIMEOUT_MS, EFFECT_TEST_START_TIMEOUT_MS } from '../test-driver.js'
@@ -137,7 +139,7 @@ export const inject = ['slots']
  * connection 会抛 "service not found"。`conversation` 仍**不能**加进来（见上）。
  */
 export const STUDIO_CLIENT_INJECT = [
-  'slots', 'workspaces', 'uiWorkspace', 'uiConversation', 'sessions', 'connection', 'configForms', 'theme',
+  'slots', 'workspaces', 'uiWorkspace', 'uiConversation', 'sessions', 'connection', 'configForms', 'theme', 'locale',
   // 0.2.1 wire 面：模型设置 / 凭据走 `remote.<namespace>` 命名空间服务（与官方
   // ui-settings-models 的 inject 同款）。等三个命名空间座位就绪后再装配，保证
   // getModelApi 取到的对象方法齐全（只等 `remote` 根服务会在 mount 完成前拿到空面）。
@@ -278,6 +280,9 @@ export function apply(ctx: ClientContext): void {
  */
 function studioClient(ctx: ClientContext, layout: StudioLayoutController): void {
   ctx.logger.info('canvas-studio client v2 loaded')
+  // P0 国际化：注册 studio.common 双语字典；ctx.effect 保证 fiber 释放时卸载，
+  // 字典注册幂等（重复注册被 LocaleRuntime 拒绝，此处只装一次）。
+  ctx.effect(() => installStudioLocale(ctx), 'canvas-studio: studio locale dictionaries')
   // 开发模式显式声明一次（设计文档 §8）：客户端与 Host 各设一次。默认关闭 ——
   // 渲染进程若没有 process（打包后），resolveDevModeFromProcess() 返回 false，
   // 于是错误文案不会带上 `[dev]` 内部细节。

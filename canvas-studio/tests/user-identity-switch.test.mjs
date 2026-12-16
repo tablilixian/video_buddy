@@ -115,10 +115,10 @@ test('首屏问候：称呼只有两个来源（会话真名 / 中性称呼）',
   const HERO = codeOnly(readSource('../src/client/LobbyHero.tsx'))
   assert.match(HERO, /userName\?: string \| undefined/,
     '必须收 userName 入参（此前该组件根本没有 auth 入参 ⇒ 问候无从切换）')
-  assert.match(HERO, /const greet = userName !== undefined && userName !== '' \? userName : ACCOUNT_COPY\.greet/,
-    '缺省必须退到 ACCOUNT_COPY.greet（不许用任何名字兜底）')
-  assert.match(HERO, /<p className="csLobbyGreet">你好，\{greet\}，\{EMPTY_COPY\.welcomeTitle\}。<\/p>/,
-    '问候行必须用 greet 变量（不写第二处称呼来源）')
+  assert.match(HERO, /const greet = userName !== undefined && userName !== '' \? userName : t\('greet'\)/,
+    '缺省必须退到中性称呼文案（i18n 后为 t(\'greet\')；不许用任何名字兜底）')
+  assert.match(HERO, /<p className="csLobbyGreet">\{t\('greeting', \{ name: greet, welcome: t\('welcome'\) \}\)\}<\/p>/,
+    '问候行必须用 greet 变量经字典渲染（不写第二处称呼来源）')
 })
 
 test('收起态左栏：无身份时用人形剪影，不借名字', () => {

@@ -104,7 +104,7 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
     'workflowMode',
     'maxParallel',
   ],
-  look: ['theme', 'brandPreset'],
+  look: ['theme', 'language', 'brandPreset'],
   store: ['assetDir', 'storageInfo'],
   adv: ['errorVisibility', 'testMode', 'hitlStoryboard', 'plannedItems'],
 }
@@ -128,6 +128,7 @@ export const SETTINGS_FIELD_LABELS: Readonly<Record<string, string>> = {
   workflowMode: '默认执行模式',
   maxParallel: '最大并行生成数（1–8）',
   theme: '外观主题',
+  language: '界面语言',
   brandPreset: '品牌配色',
   assetDir: '资产库位置',
   storageInfo: '存储目录',

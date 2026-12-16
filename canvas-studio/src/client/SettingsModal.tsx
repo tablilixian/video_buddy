@@ -46,6 +46,8 @@ import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '..
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
+// P0 国际化：外观分区的语言切换控件（数据驱动读 LocaleSnapshot.locales）。
+import { setStudioLocale, useStudioLocale } from './studio-locale.js'
 import {
   SETTINGS_FIELD_DEFAULTS,
   SETTINGS_FIELD_HINTS,
@@ -670,6 +672,12 @@ function AppearanceSection(props: {
     void scope.set('brandPreset', id)
   }
 
+  // P0 国际化：语言选项数据驱动 —— 从 LocaleSnapshot.locales 读，label 是各语言
+  // 自述名（中文 / English）。新增语言只要注册进 LocaleRuntime 就自动出现，无需改这里。
+  const { snapshot: localeSnapshot } = useStudioLocale()
+  const localeOptions = localeSnapshot.locales.map(def => ({ id: def.id, label: def.label }))
+  const activeLocale = localeSnapshot.active
+
   if (value === undefined) return <div className="csField">加载中…</div>
 
   return (
@@ -689,6 +697,26 @@ function AppearanceSection(props: {
             ))}
           </div>
           <p className="csFieldHint">当前：{themeLabel(activeId)}（{snap.active.colorScheme === 'dark' ? '深色' : '浅色'}）</p>
+        </FieldShell>
+      )}
+
+      {/* P0 国际化：界面语言切换。选项数据驱动（localeSnapshot.locales），
+          切换走统一 setStudioLocale(id)；新增语言注册进 catalog 后此处自动多一项。 */}
+      {show('language') && localeOptions.length > 0 && (
+        <FieldShell fieldKey="language" focused={focusFieldId === 'language'}>
+          <div className="csThemeOptions">
+            {localeOptions.map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                className={activeLocale === opt.id ? 'csThemeOption csThemeOptionActive' : 'csThemeOption'}
+                onClick={() => { setStudioLocale(opt.id) }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <p className="csFieldHint">界面语言即时生效，无需重启。</p>
         </FieldShell>
       )}
 

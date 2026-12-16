@@ -14,7 +14,8 @@
  * 选择器；右侧保留「资产库」全库页入口。
  */
 import type { ReactElement } from 'react'
-import { ACCOUNT_COPY, BRAND, EMPTY_COPY } from '../brand-copy.js'
+import { BRAND } from '../brand-copy.js'
+import { useStudioLocale } from './studio-locale.js'
 import { LogoMark } from './brand/LogoMark.js'
 
 export interface LobbyHeroProps {
@@ -40,8 +41,11 @@ export interface LobbyHeroProps {
  */
 export function LobbyHero(props: LobbyHeroProps): ReactElement {
   const { onOpenLibrary, userName } = props
-  // 问候的称呼：已登录用真名，否则用中性称呼（未登录 / 未配置账号体系同款）。
-  const greet = userName !== undefined && userName !== '' ? userName : ACCOUNT_COPY.greet
+  // P0 国际化：订阅语言切换，t 读取调用时的 active locale。
+  const { t, snapshot } = useStudioLocale()
+  const isEnglish = snapshot.active === 'en'
+  // 问候的称呼：已登录用真名，否则用本地化中性称呼（未登录 / 未配置账号体系同款）。
+  const greet = userName !== undefined && userName !== '' ? userName : t('greet')
   return (
     <div className="csLobbyHero">
       <div className="csLobbyBrand">
@@ -49,15 +53,17 @@ export function LobbyHero(props: LobbyHeroProps): ReactElement {
         <div className="csLobbyBrandMeta">
           <h1 className="csLobbyTitle">
             {BRAND.name}
-            <span className="csLobbyNameZh">{BRAND.nameZh}</span>
+            {/* 英文界面不显示中文运营名标签（字典里 en 为空串，自然消失）。 */}
+            <span className="csLobbyNameZh">{t('brandNameZh')}</span>
           </h1>
           {/* CV-088：个性化问候。称呼只有两个来源 —— 会话里的真名，或中性称呼
               （见 LobbyHeroProps.userName 的说明：不拿假身份兜底）。 */}
-          <p className="csLobbyGreet">你好，{greet}，{EMPTY_COPY.welcomeTitle}。</p>
-          {/* C7（DD-06）：tagline 落「未开拍的现场」意象 —— 破折号连接
-              意象（此刻是没开拍的片场）与承诺（从创意到成片）。英文句
-              From idea to final cut. 与 taglineZh 同义，不再重复占行。 */}
-          <p className="csLobbyTagline">未开拍的现场 —— {BRAND.taglineZh}</p>
+          {/* P0 国际化：问候整句 / welcome / tagline 走 studio.common 字典；
+              tagline 的品牌承诺部分按当前语言取 BRAND.tagline / BRAND.taglineZh。 */}
+          <p className="csLobbyGreet">{t('greeting', { name: greet, welcome: t('welcome') })}</p>
+          <p className="csLobbyTagline">
+            {t('tagline', { tagline: isEnglish ? BRAND.tagline : BRAND.taglineZh })}
+          </p>
           {/* REQ-005 / CV-256：引导句已随「描述创意回车即开工」的入口下移到
               输入卡底行（它得挨着输入框才有意义，放在这里离输入框隔了一整块
               品牌区）。这里**不再**放「+ 新建项目」按钮 —— 首页本身就是
@@ -69,7 +75,7 @@ export function LobbyHero(props: LobbyHeroProps): ReactElement {
           {/* REQ-001：资产库入口（lobby 态；与 work 态 toolbar 图标共用同一 overlay）。
               CV-261 的「📎 添加素材」已随 REQ-028 迁往参考内容方框（LobbyStashBar），
               此处不再有第二枚素材入口。 */}
-          <button type="button" className="csWelcomeSample" onClick={onOpenLibrary}>🗂 资产库</button>
+          <button type="button" className="csWelcomeSample" onClick={onOpenLibrary}>🗂 {t('library')}</button>
         </div>
       </div>
     </div>

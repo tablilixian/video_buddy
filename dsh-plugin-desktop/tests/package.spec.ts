@@ -862,11 +862,16 @@ describe('published package surface', () => {
     expect(ciWorkflow).toContain('Documentation-only change; product build and tests are not required.')
   })
 
-  it('keeps one fixed brand-blue tray source for generated native assets', () => {
+  it('derives the tray source from the canonical brand mark', () => {
+    const canonical = readFileSync(new URL('canvas-studio/assets/brand/icon-mono.svg', workspaceRoot), 'utf8')
     const source = readFileSync(new URL('build/tray-icon.svg', packageRoot), 'utf8')
 
-    expect(source.match(/#4D6BFE/gu)).toHaveLength(1)
+    // 托盘源必须逐字等于品牌标记的派生结果 —— 既锁住品牌色，也挡住拷贝漂移。
+    expect(source).toBe(canonical.replaceAll('#FFFFFF', '#7C6CFF'))
+    expect(source.match(/#7C6CFF/gu)).toHaveLength(1)
     expect(source).not.toMatch(/<style\b|prefers-color-scheme/iu)
+    // 上游 DeepSeek 鲸鱼 path 的特征坐标：不得再出现在品牌位图源里。
+    expect(source).not.toContain('48.8354')
     for (const filename of [
       'tray-iconTemplate.png',
       'tray-iconTemplate@2x.png',

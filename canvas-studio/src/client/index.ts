@@ -1379,10 +1379,11 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     if (running && !lastActivityRunning) {
       turnToolEvents = []
       turnEventsProjectId = projectId
-      // CV-528：下一轮对话开始时清 —— 移除残留的失败占位、剥掉真实节点的错误态（节点
-      // 本体保留，只去红框），并清掉上一轮的失败汇总条（不留旧结论挂在新一轮上）。
+      // CV-528：下一轮对话开始时清 —— 只兜底移除可能残留的 agent 失败占位（`pending-*`）；
+      // 用户自己操作的现有节点红卡**保留**（有心理预期，报红后才知道后续怎么操作），
+      // 只清掉上一轮的失败汇总条（不留旧结论挂在新一轮上）。
       if (projectId !== null) {
-        storeInstance.actions.clearNodeFailures(projectId)
+        storeInstance.actions.clearFailedPlaceholders(projectId)
         storeInstance.actions.setTurnFailures(projectId, null)
       }
     }

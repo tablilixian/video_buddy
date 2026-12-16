@@ -1,13 +1,13 @@
 /**
  * CV-528：画布失败痕迹的清理判据（纯函数，唯一事实源）。
  *
- * 用户拍板（2026-12-16）：
+ * 用户拍板（2026-12-16，含同日修订）：
  * - **完全不要红框**：agent 自动生成的占位节点（`pending-<runId>`）失败后**直接清理**，
  *   不在画布留「生成失败」的坑；
- * - 用户自己操作的现有节点（如点「重试」失败的节点）保留红卡提示 —— 那条路径走
- *   `retryNode` 的 `updateNode` 写回真实节点，不经过这里；
- * - **下一轮对话开始时清**：移除残留的失败占位，并剥掉真实节点上的 `error` /
- *   `errorCode`（节点本体保留，只去掉红框）。
+ * - **用户自己操作的现有节点**（如点「重试」失败的节点）保留红卡提示 —— 用户有心理预期，
+ *   报红以后才知道后续怎么操作；**轮初也不清**，直到用户自己重试 / 处理；
+ * - 「下一轮对话开始时清」只是兜底：移除可能残留的 agent 失败占位（`pending-*` 且已不在
+ *   加载中），**绝不触碰真实节点的 error / errorCode**。
  */
 import type { StudioCanvasNode } from './contracts/canvas.js'
 
@@ -23,27 +23,18 @@ export interface NodeFailureCleanup {
   readonly changed: boolean
 }
 
-/** 清理一次：移除失败占位节点；真实节点只剥掉 error / errorCode（保留节点本体）。 */
-export function cleanupNodeFailures(nodes: readonly StudioCanvasNode[]): NodeFailureCleanup {
+/**
+ * 清理一次：只移除 agent 自动生成的失败占位节点；真实节点原样保留（含 error / errorCode）。
+ */
+export function removeFailedPlaceholders(nodes: readonly StudioCanvasNode[]): NodeFailureCleanup {
   const kept: StudioCanvasNode[] = []
   const removedIds: string[] = []
-  let changed = false
   for (const node of nodes) {
     if (isFailedPlaceholder(node)) {
       removedIds.push(node.id)
-      changed = true
-      continue
-    }
-    if (node.error !== undefined || node.errorCode !== undefined) {
-      // exactOptionalPropertyTypes 下用解构删键而不是赋 undefined。
-      const { error: _error, errorCode: _errorCode, ...rest } = node
-      void _error
-      void _errorCode
-      kept.push(rest)
-      changed = true
       continue
     }
     kept.push(node)
   }
-  return { nodes: kept, removedIds, changed }
+  return { nodes: kept, removedIds, changed: removedIds.length > 0 }
 }

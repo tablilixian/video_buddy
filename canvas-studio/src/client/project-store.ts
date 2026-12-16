@@ -42,8 +42,8 @@ import type { MediaKind } from '../media-extension.js'
 import type { GenerationQueueState } from '../queue-view.js'
 // F3：轮末工具失败总结（纯函数模块，只取类型）。
 import type { TurnFailureSummary } from '../turn-failure-summary.js'
-// CV-528：失败痕迹清理判据（失败占位移除 + 真实节点错误态剥离）。
-import { cleanupNodeFailures } from '../node-failure-cleanup.js'
+// CV-528：失败占位清理判据（只清 agent 自动生成的失败占位，真实节点红卡保留）。
+import { removeFailedPlaceholders } from '../node-failure-cleanup.js'
 
 /** Snapshot-history cap (reference: MAX_HISTORY = 20). */
 const MAX_HISTORY = 20
@@ -566,10 +566,10 @@ export type ProjectStoreActions = {
   /** 占位节点标记失败（tool/result 的 data.error）。`code` 为原始错误码，缺省即无码。 */
   markPendingError: (draft: ProjectStoreState, projectId: string, runId: string, error: string, code?: string | undefined) => void
   /**
-   * CV-528：清理失败痕迹（轮初调用）—— 移除残留的失败占位节点（agent 自动生成的红框
-   * 不再留在画布），并剥掉真实节点上的 error / errorCode（节点保留，只去红框）。
+   * CV-528：清理残留的 agent 失败占位（轮初兜底）—— 只移除 `pending-*` 且不在加载中的
+   * 占位节点；**用户自己操作的现有节点红卡保留**（有心理预期，报红后才知道怎么操作）。
    */
-  clearNodeFailures: (draft: ProjectStoreState, projectId: string) => void
+  clearFailedPlaceholders: (draft: ProjectStoreState, projectId: string) => void
   /** 清空某项目的画布（清掉内存态；持久化由调用方负责）。 */
   clearProject: (draft: ProjectStoreState, projectId: string) => void
 }
@@ -1690,18 +1690,16 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           }),
         }
       },
-      clearNodeFailures: (draft, projectId) => {
+      clearFailedPlaceholders: (draft, projectId) => {
         const existing = draft.nodes[projectId]
         if (existing === undefined) return
-        const result = cleanupNodeFailures(existing)
+        const result = removeFailedPlaceholders(existing)
         if (!result.changed) return
         draft.nodes = { ...draft.nodes, [projectId]: result.nodes }
-        if (result.removedIds.length > 0) {
-          const removed = new Set(result.removedIds)
-          draft.selectedNodeIds = draft.selectedNodeIds.filter(id => !removed.has(id))
-          if (draft.selectedNodeId !== null && removed.has(draft.selectedNodeId)) {
-            draft.selectedNodeId = draft.selectedNodeIds.length === 1 ? draft.selectedNodeIds[0]! : null
-          }
+        const removed = new Set(result.removedIds)
+        draft.selectedNodeIds = draft.selectedNodeIds.filter(id => !removed.has(id))
+        if (draft.selectedNodeId !== null && removed.has(draft.selectedNodeId)) {
+          draft.selectedNodeId = draft.selectedNodeIds.length === 1 ? draft.selectedNodeIds[0]! : null
         }
       },
       clearProject: (draft, projectId) => {

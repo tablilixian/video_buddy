@@ -20,6 +20,7 @@ import {
   type AudioLaneSegmentInput,
 } from '../../timeline-layout.js'
 import { KIND_LABEL, kindAccentOf } from './labels.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** Props for the bottom review/timeline strip. */
 export interface CanvasTimelineProps {
@@ -73,6 +74,7 @@ function durationOrTime(node: StudioCanvasNode): string {
  * （CV-160：产物 ≠ 素材）；工具栏能力（BGM 下拉、显示全部、导出）原样保留。
  */
 export function CanvasTimeline(props: CanvasTimelineProps) {
+  const { t } = useStudioUi()
   const {
     ordered, selectedNodeId, onSelect, onReorder, onCompose, composeBusy,
     composeClipCount, composeEstSeconds, composeWarnings,
@@ -197,9 +199,9 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
     })
     if (precheck.level === 'confirm' && precheck.message !== undefined) {
       void askConfirm({
-        title: '音频预检提示',
+        title: t('tlAudioPrecheckTitle'),
         body: precheck.message,
-        confirmLabel: '继续合成',
+        confirmLabel: t('tlContinueCompose'),
       }).then((confirmed) => { if (confirmed) void onCompose() })
       return
     }
@@ -248,7 +250,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
   }
 
   if (ordered.length === 0) {
-    return <div className="csTimeline csTimelineEmpty">尚无产物 —— 在右侧对话让 agent 生成后，按时间线回看</div>
+    return <div className="csTimeline csTimelineEmpty">{t('tlEmpty')}</div>
   }
 
   return (
@@ -259,24 +261,24 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
           type="button"
           className="csTimelinePlay"
           disabled={clips.length === 0}
-          title={playing ? '暂停（播放头自动推进，不改动画布选区）' : '播放：播放头自动推进，当前片段高亮（不改动画布选区）'}
+          title={playing ? t('tlPlayPauseTitlePause') : t('tlPlayPauseTitlePlay')}
           onClick={togglePlay}
         >
-          {playing ? '⏸ 暂停' : '▶ 播放'}
+          {playing ? `⏸ ${t('tlPause')}` : `▶ ${t('tlPlay')}`}
         </button>
         <span
           className="csTimelineCount"
-          title="参与合成的逐镜片段数：成片产物与失效版本（已作废 / 被新版取代）都不计入"
+          title={t('tlClipCountTitle')}
         >
-          视频片段 {composeClipCount}
+          {t('tlClipCount', { count: composeClipCount })}
         </span>
         {composeEstSeconds > 0
           ? (
             <span
               className="csTimelineEst"
-              title="Σ 参与合成的逐镜片段真值时长：排除勾选、已作废/被取代版本与成片产物——与「合成导出成片」实际提交的 clipIds 完全一致"
+              title={t('tlEstTitle')}
             >
-              预计成片 ≈ {composeEstSeconds.toFixed(2)}s
+              {t('tlEst', { seconds: composeEstSeconds.toFixed(2) })}
             </span>
           )
           : null}
@@ -284,9 +286,9 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
           ? (
             <span
               className="csTimelineHint"
-              title={`时间轴上有 ${filmNodes.length} 个成片产物：成片由片段拼成，属于结果而非素材，因此不计入「视频片段」与「预计成片」（也不会被再次拼进新成片，避免递归叠加）`}
+              title={t('tlFilmTitle', { count: filmNodes.length })}
             >
-              成片 {filmNodes.length} 个不计入
+              {t('tlFilmHint', { count: filmNodes.length })}
             </span>
           )
           : null}
@@ -295,49 +297,49 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
           <select
             value={composeBgmNodeId ?? ''}
             onChange={event => { onComposeBgmChange(event.target.value === '' ? undefined : event.target.value) }}
-            title="选用画布上的音频节点作为成片 BGM；多镜将只保留 BGM，单镜保留环境声并叠混"
+            title={t('tlBgmTitle')}
           >
-            <option value="">不使用</option>
+            <option value="">{t('tlNoBgmOption')}</option>
             {bgmCandidates.map(node => (
               <option key={node.id} value={node.id}>
-                {node.title ?? '音频'}{typeof node.duration === 'number' ? ` · ${node.duration.toFixed(2)}s` : ''}
+                {node.title ?? t('tlAudioFallback')}{typeof node.duration === 'number' ? ` · ${node.duration.toFixed(2)}s` : ''}
               </option>
             ))}
           </select>
         </label>
         {composeWarnings.map(warning => (
-          <span key={warning} className="csTimelineWarn" title="服务端守卫会在合成时给出精确差额">{warning}</span>
+          <span key={warning} className="csTimelineWarn" title={t('tlWarnTitle')}>{warning}</span>
         ))}
-        <label className="csTimelineToggleAll" title="非媒体节点（便签/文案/提示词等）默认不进时间轴">
+        <label className="csTimelineToggleAll" title={t('tlShowAllTitle')}>
           <input type="checkbox" checked={showAll} onChange={event => { setShowAll(event.target.checked) }} />
-          显示全部
+          {t('tlShowAll')}
         </label>
         <button
           type="button"
           className={mixOpen ? 'csTlCheck csTlCheckOff' : ''}
-          title="混音面板：BGM/旁白音量、淡入淡出、duck（写回音频节点，装配时生效）"
+          title={t('tlMixTitle')}
           onClick={() => { setMixOpen(prev => !prev); setDrawerOpen(false) }}
         >
-          混音
+          {t('tlMix')}
         </button>
         <button
           type="button"
           className={drawerOpen ? 'csTlCheck csTlCheckOff' : ''}
-          title="音频抽屉：全项目音频列表、试听、多版对比"
+          title={t('tlAudioDrawerTitle')}
           onClick={() => { setDrawerOpen(prev => !prev); setMixOpen(false) }}
         >
-          音频
+          {t('tlAudioDrawer')}
         </button>
         <button
           type="button"
           className="csPrimary"
           disabled={composeClipCount < 1 || composeBusy}
           title={composeClipCount < 1
-            ? '至少 1 个有效片段才能导出成片（排除勾选与作废片段不计入）'
-            : '有效片段将按顺序拼接成片；单片段 = 一镜整出（保留环境声），多镜 = 只保留 BGM / 无声'}
+            ? t('tlComposeDisabledTitle')
+            : t('tlComposeTitle')}
           onClick={handleComposeClick}
         >
-          {composeBusy ? '合成中…' : '合成导出成片'}
+          {composeBusy ? t('tlComposing') : t('tlCompose')}
         </button>
       </div>
       <div className="csTlBody">
@@ -365,10 +367,10 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
             ))}
           </div>
           <div className="csTlTrack">
-            <span className="csTlTrkLabel">视频轨</span>
+            <span className="csTlTrkLabel">{t('tlTrackVideo')}</span>
             <div className="csTlLane csTlLaneTall">
               {clips.length === 0
-                ? <span className="csTlLaneEmpty">暂无视频片段 —— 生成视频后按真实时长排入轨道</span>
+                ? <span className="csTlLaneEmpty">{t('tlVideoEmpty')}</span>
                 : spans.map((span, index) => {
                   const node = clips[index]
                   if (node === undefined) return null
@@ -407,7 +409,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                           // 点片段：播放头跳到片段起点（回看语义）。
                           setPlayT(span.start)
                         }}
-                        title={`${node.title ?? KIND_LABEL[node.kind]} · ${durationOrTime(node)}（宽度 = 真实时长比例）· 拖拽排序${excluded ? ' · 已排除出合成' : ''}`}
+                        title={`${t('tlClipTitle', { title: node.title ?? KIND_LABEL[node.kind], duration: durationOrTime(node) })}${excluded ? t('tlClipTitleExcludedSuffix') : ''}`}
                       >
                         <span className="csTlClipArt">
                           {node.url
@@ -428,7 +430,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                         // 勾选区是片段的兄弟绝对定位元素（button 嵌 div 合法但兄弟
                         // 互不穿透——点勾选不会触发选中/拖拽）。
                         className={`csTlCheck${excluded ? ' csTlCheckOff' : ''}`}
-                        title={excluded ? '已排除出合成 —— 点按重新纳入' : '将参与合成 —— 点按排除'}
+                        title={excluded ? t('tlClipExcludedTitle') : t('tlClipIncludedTitle')}
                         onClick={() => { onToggleComposeExcluded(node.id) }}
                       >
                         {excluded ? '' : '✓'}
@@ -442,7 +444,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
             <span className="csTlTrkLabel">BGM</span>
             <div className="csTlLane">
               {bgmCandidates.length === 0
-                ? <span className="csTlLaneEmpty">未选择 BGM —— 生成音频后在此点选</span>
+                ? <span className="csTlLaneEmpty">{t('tlBgmEmpty')}</span>
                 : (() => {
                   const bgmSpans = planClipLayout(bgmCandidates)
                   return bgmSpans.map((span, index) => {
@@ -455,12 +457,14 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                         className={`csTlClip csTlClipBgm${active ? ' csTlClipSel' : ''}`}
                         style={{ left: `${span.leftPct}%`, width: `calc(${span.widthPct}% - 3px)` }}
                         onClick={() => { onComposeBgmChange(active ? undefined : node.id) }}
-                        title={`${node.title ?? '音频'} · ${durationOrTime(node)}${active ? ' · 已选用，点按取消' : ' · 点按选用'}`}
+                        title={active
+                          ? t('tlBgmActiveTitle', { title: node.title ?? t('tlAudioFallback'), duration: durationOrTime(node) })
+                          : t('tlBgmInactiveTitle', { title: node.title ?? t('tlAudioFallback'), duration: durationOrTime(node) })}
                       >
                         {/* C3：BGM 轨真波形 —— 素材 chip 时代只有歌名，波形让
                             「这段 BGM 什么脾气」一眼可读（比设计稿的伪随机真）。 */}
                         <WaveBars url={node.url} bars={32} />
-                        <span className="csTlClipLbl">♪ {node.title ?? '音频'}{typeof node.duration === 'number' ? ` · ${node.duration.toFixed(1)}s` : ''}</span>
+                        <span className="csTlClipLbl">♪ {node.title ?? t('tlAudioFallback')}{typeof node.duration === 'number' ? ` · ${node.duration.toFixed(1)}s` : ''}</span>
                       </div>
                     )
                   })
@@ -468,10 +472,10 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
             </div>
           </div>
           <div className="csTlTrack">
-            <span className="csTlTrkLabel">音频轨</span>
+            <span className="csTlTrkLabel">{t('tlTrackAudio')}</span>
             <div className="csTlLane">
               {audioBlocks.length === 0
-                ? <span className="csTlLaneEmpty">选中 BGM 或生成旁白后，这里按成片时间坐标显示装配预览（BGM 长短差一眼可读）</span>
+                ? <span className="csTlLaneEmpty">{t('tlAudioLaneEmpty')}</span>
                 : audioBlocks.map((block) => {
                   const sourceNode = audioNodes.find(node => block.id.startsWith(node.id))
                   return (
@@ -480,21 +484,24 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                       className={`csTlLaneAudioBlock${block.overflow ? ' csTlAudioOverflow' : ''}`}
                       style={{ left: `${block.leftPct}%`, width: `calc(${Math.max(0.5, block.widthPct)}% - 2px)` }}
                       onClick={() => { if (sourceNode !== undefined) onSelect(sourceNode.id) }}
-                      title={`${sourceNode?.title ?? '音频'} · ${block.measured ? `0s–${block.spanSec.toFixed(1)}s` : '时长未探测（占位显示）'}${block.overflow ? ' · 越过成片末尾（多余部分会被裁掉）' : ''} · 点按在画布定位`}
+                      title={t('tlAudioBlockTitle', {
+                        title: sourceNode?.title ?? t('tlAudioFallback'),
+                        range: `${block.measured ? `0s–${block.spanSec.toFixed(1)}s` : t('tlAudioUnmeasured')}${block.overflow ? t('tlAudioOverflowTitle') : ''}`,
+                      })}
                     >
                       <WaveBars url={sourceNode?.url} bars={16} />
-                      <span className="csTlLaneAudioLabel">{sourceNode?.title ?? '音频'}{block.measured ? ` · ${block.spanSec.toFixed(1)}s` : ''}</span>
-                      {block.overflow ? <span className="csTlAudioOverflowMark">⇥ 越界</span> : null}
+                      <span className="csTlLaneAudioLabel">{sourceNode?.title ?? t('tlAudioFallback')}{block.measured ? ` · ${block.spanSec.toFixed(1)}s` : ''}</span>
+                      {block.overflow ? <span className="csTlAudioOverflowMark">⇥ {t('tlAudioOverrun')}</span> : null}
                     </div>
                   )
                 })}
             </div>
           </div>
           <div className="csTlTrack">
-            <span className="csTlTrkLabel">参考·产物</span>
+            <span className="csTlTrkLabel">{t('tlTrackRef')}</span>
             <div className="csTlLane">
               {refNodes.length === 0
-                ? <span className="csTlLaneEmpty">参考图 / 成片产物会出现在这条轨道</span>
+                ? <span className="csTlLaneEmpty">{t('tlRefEmpty')}</span>
                 : (
                   <div className="csTlRefRow">
                     {refNodes.map(node => {
@@ -513,9 +520,9 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                             kindAccentOf(node.kind),
                           ].filter(Boolean).join(' ')}
                           onClick={() => { onSelect(node.id) }}
-                          title={`${node.title ?? KIND_LABEL[node.kind]}${film ? ' · 成片产物，不计入片段与预计时长' : ''}${retired ? ' · 已作废 / 被新版取代' : ''} · 点按在画布定位`}
+                          title={`${node.title ?? KIND_LABEL[node.kind]}${film ? t('tlRefFilmTitleSuffix') : ''}${retired ? t('tlRefRetiredTitleSuffix') : ''}${t('tlRefLocateSuffix')}`}
                         >
-                          {film ? '成片 · ' : ''}{node.title ?? KIND_LABEL[node.kind]}
+                          {film ? t('tlRefFilmPrefix') : ''}{node.title ?? KIND_LABEL[node.kind]}
                         </span>
                       )
                     })}
@@ -528,7 +535,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
               <div
                 className="csTlPlayhead"
                 style={{ left: `calc(64px + (100% - 64px) * ${playheadLeftPct(playT, rulerMax) / 100})` }}
-                title={`播放头 ${playT.toFixed(1)}s · 拖动标尺擦洗`}
+                title={t('tlPlayheadTitle', { seconds: playT.toFixed(1) })}
               >
                 <span className="csTlPhGrip" />
               </div>

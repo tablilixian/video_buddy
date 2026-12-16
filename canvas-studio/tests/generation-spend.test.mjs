@@ -352,7 +352,9 @@ test('接线：卡面角标与详情行都读 same 一份 spend-store（不各�
   const drawer = await read('src/client/canvas/NodeDetailDrawer.tsx')
   assert.match(card, /useGenerationSpend\(node\.generationId\)/, '卡面角标要按 generationId 读实扣')
   assert.match(drawer, /useGenerationSpend\(node\.generationId\)/, '详情面板同一份读法')
-  assert.match(drawer, /结算中…/, 'pending 必须说出来（不能显示成 0 或 —）')
+  assert.match(drawer, /detailSpendSettling/, 'pending 必须说出来（不能显示成 0 或 —）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /detailSpendSettling: '结算中…'/,
+    'pending 文案真值为「结算中…」')
   const store = await read('src/client/spend-store.ts')
   assert.match(store, /MERGE_WINDOW_MS/, '必须合并批量请求（一屏几十个节点各发一次就是几十次往返）')
 })

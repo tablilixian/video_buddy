@@ -345,6 +345,8 @@ const UI_COMPONENTS = [
   '../src/client/BillingPage.tsx',
   '../src/client/SettingsModal.tsx',
   '../src/client/ModelSettingsPanel.tsx',
+  '../src/client/canvas/NodeDetailDrawer.tsx',
+  '../src/client/canvas/CanvasTimeline.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {
@@ -389,6 +391,8 @@ test('P3a：8 个低风险组件消费 useStudioUi / t', () => {
       .replace(/\/\/.*$/gm, '')
       // 测试项目命名约定的正则（数据模式，非展示文案）：效果验证-R<n>-T<n>
       .replace('^效果验证-R\\d+', '')
+      // 旁白标题匹配正则（数据模式，非展示文案）：旁白 / 配音 / 口播 / 念白
+      .replace('/旁白|配音|口播|念白|', '')
     assert.match(code, /useStudioUi\(\)/, `${rel} 必须订阅 studio.ui 语言变化`)
     assert.match(code, /\bt\(/, `${rel} 必须经 t() 渲染文案`)
     // 防回潮：code-only 后不得残留中文（文案真值只在字典里）。

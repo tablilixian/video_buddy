@@ -279,7 +279,8 @@ test('接线：StudioFrame 出 toast，抽屉按钮三态反馈（失败不再�
   const drawer = readSource('../src/client/canvas/NodeDetailDrawer.tsx')
   assert.match(drawer, /copyTextToClipboard\(first, clipboardEnv\(\)\)/)
   assert.match(drawer, /COPY_STATE_LABELS\[copyState\]/)
-  assert.match(drawer, /fail: '复制失败'/)
+  assert.match(drawer, /fail: 'detailCopyFail'/)
+  assert.match(readSource('../src/client/studio-ui-dicts.ts'), /detailCopyFail: '复制失败'/)
 })
 
 test('守卫自身有效性：反向探针能红（把实现改回直连 cut 一次，接线断言必须失配）', () => {

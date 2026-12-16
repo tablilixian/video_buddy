@@ -15,6 +15,7 @@ import { PromptEditor } from './PromptEditor.js'
 import { ReferenceSlotEditor } from './ReferenceSlotEditor.js'
 import { useGenerationSpend } from '../spend-store.js'
 import { formatCredits } from '../../account-format.js'
+import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /** 抽屉高度的下限：再矮就连表头都放不下。 */
 const MIN_DRAWER_HEIGHT = 148
@@ -22,10 +23,10 @@ const MIN_DRAWER_HEIGHT = 148
 const MIN_CANVAS_VISIBLE = 180
 
 /** CV-198：复制按钮的三态文案（失败必须说出来，不能停在「复制」上装作没事）。 */
-const COPY_STATE_LABELS: Readonly<Record<'idle' | 'ok' | 'fail', string>> = {
-  idle: '复制',
-  ok: '已复制',
-  fail: '复制失败',
+const COPY_STATE_LABELS: Readonly<Record<'idle' | 'ok' | 'fail', StudioUiKey>> = {
+  idle: 'detailCopy',
+  ok: 'setCopied',
+  fail: 'detailCopyFail',
 }
 
 /**
@@ -33,18 +34,18 @@ const COPY_STATE_LABELS: Readonly<Record<'idle' | 'ok' | 'fail', string>> = {
  * 每个键都摊开是「原始 JSON」那一栏的活（它就在下面，可折叠）。
  * 新增工具带新参数时在这里补一行，不另写一个 if。
  */
-const PARAM_READOUTS: ReadonlyArray<{ key: string; label: string; suffix?: string }> = [
-  { key: 'aspectRatio', label: '画幅' },
+const PARAM_READOUTS: ReadonlyArray<{ key: string; labelKey: StudioUiKey; suffix?: string }> = [
+  { key: 'aspectRatio', labelKey: 'detailParamAspect' },
   // 「声明档位」而不是「档位」：它与下栏的「真实产物」（mediaWidth×mediaHeight）
   // 是两件事 —— 视频侧 1080P 是上采样，声明 1920×1088 但细节止于 1376×768。
   // 叫同一个名字会让人以为其中一个是错的（2026-10-27 命名收口）。
-  { key: 'resolution', label: '声明档位' },
-  { key: 'duration', label: '时长', suffix: 's' },
-  { key: 'style', label: '风格' },
-  { key: 'model', label: '模型' },
-  { key: 'keyscale', label: '调式' },
-  { key: 'language', label: '语言' },
-  { key: 'negativePrompt', label: '负向' },
+  { key: 'resolution', labelKey: 'detailParamResolution' },
+  { key: 'duration', labelKey: 'detailParamDuration', suffix: 's' },
+  { key: 'style', labelKey: 'detailParamStyle' },
+  { key: 'model', labelKey: 'detailParamModel' },
+  { key: 'keyscale', labelKey: 'detailParamKeyscale' },
+  { key: 'language', labelKey: 'detailParamLanguage' },
+  { key: 'negativePrompt', labelKey: 'detailParamNegative' },
 ]
 
 /** Props for the node detail drawer. */
@@ -96,6 +97,7 @@ export interface NodeDetailDrawerProps {
  * （正文 / 提示词 / 参考图 / 参数），底栏是操作（危险项靠右）。
  */
 export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
+  const { t } = useStudioUi()
   const {
     node, allNodes, height, onHeightChange, onClose, onRename, onSetOpacity, onToggleFlip,
     onToggleLock, onToggleVisibility, onReorder, onDelete, onRetry, onCancel, onUpdateNode,
@@ -175,10 +177,10 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
           const label = resolutionDisplay(value).label
           const scope = node.kind === 'image' ? 'image' : 'video'
           return isResolutionIdFor(value, scope)
-            ? `${readout.label} ${label}`
-            : `${readout.label} ${label}（该用途已停用）`
+            ? `${t(readout.labelKey)} ${label}`
+            : `${t(readout.labelKey)} ${label}${t('detailResDeprecated')}`
         }
-        return `${readout.label} ${String(value)}${readout.suffix ?? ''}`
+        return `${t(readout.labelKey)} ${String(value)}${readout.suffix ?? ''}`
       })
       .filter((text): text is string => text !== null)
 
@@ -217,7 +219,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
   const resolutionText = (): string => {
     const w = node.mediaWidth
     const h = node.mediaHeight
-    return w !== undefined && h !== undefined ? `${w}×${h}` : '未知'
+    return w !== undefined && h !== undefined ? `${w}×${h}` : t('detailUnknown')
   }
 
   /** 提示词字段提交：只写回本地字段，**不发生成请求**（要重跑由「重试」负责）。 */
@@ -248,14 +250,14 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
       className={['csDetailDrawer', kindAccentOf(node.kind)].filter(Boolean).join(' ')}
       ref={rootRef}
       style={{ height: rendered }}
-      aria-label="节点详情"
+      aria-label={t('detailAria')}
     >
       <div
         className="csDetailDrawerGrip"
         role="separator"
         aria-orientation="horizontal"
-        aria-label="拖动调整详情高度"
-        title="拖动调整高度"
+        aria-label={t('detailGripAria')}
+        title={t('detailGripTitle')}
         onPointerDown={onGripPointerDown}
         onPointerMove={onGripPointerMove}
         onPointerUp={onGripPointerUp}
@@ -281,38 +283,38 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
             <button
               type="button"
               className="csDetailDrawerTitle"
-              title="点击重命名"
+              title={t('detailRenameTitle')}
               onClick={() => { setTitleInput(node.title ?? ''); setEditingTitle(true) }}
             >
               {node.title ?? KIND_LABELS[node.kind]}
             </button>
           )}
-        <button type="button" className="csDetailDrawerClose" onClick={onClose} aria-label="关闭详情">×</button>
+        <button type="button" className="csDetailDrawerClose" onClick={onClose} aria-label={t('libCloseDetail')}>×</button>
       </header>
 
       <div className="csDetailDrawerBody">
         {/* ---- 左栏：只读身份与变换 ---- */}
         <section className="csDetailDrawerCol">
-          <h3 className="csDetailDrawerColTitle">身份</h3>
+          <h3 className="csDetailDrawerColTitle">{t('detailColIdentity')}</h3>
           {node.toolName !== undefined && (
             <div className="csDetailRow">
-              <span className="csDetailLabel">工具</span>
+              <span className="csDetailLabel">{t('detailRowTool')}</span>
               <span className="csDetailValue" title={node.toolName}>{node.toolName}</span>
             </div>
           )}
           <div className="csDetailRow">
-            <span className="csDetailLabel">创建</span>
+            <span className="csDetailLabel">{t('detailRowCreated')}</span>
             <span className="csDetailValue">{formatDateTime(node.createdAt)}</span>
           </div>
           {(node.kind === 'image' || node.kind === 'video') && (
             <div className="csDetailRow">
-              <span className="csDetailLabel">真实产物</span>
+              <span className="csDetailLabel">{t('detailRowResolution')}</span>
               <span className="csDetailValue">{resolutionText()}</span>
             </div>
           )}
           {node.duration !== undefined && (
             <div className="csDetailRow">
-              <span className="csDetailLabel">时长</span>
+              <span className="csDetailLabel">{t('detailParamDuration')}</span>
               <span className="csDetailValue">{node.duration}s</span>
             </div>
           )}
@@ -321,31 +323,31 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
               只会让人以为账丢了。 */}
           {node.generationId !== undefined && (
             <div className="csDetailRow">
-              <span className="csDetailLabel">消耗积分</span>
+              <span className="csDetailLabel">{t('detailRowSpend')}</span>
               <span
                 className="csDetailValue"
                 title={spend.phase === 'settled'
-                  ? '服务端流水里的结算金额（整数截断展示，与预估同尺；精确值见积分流水页）'
+                  ? t('detailSpendSettledTitle')
                   : spend.phase === 'pending'
-                    ? '已提交，服务端还在结算，稍后自动更新'
-                    : '服务端最近 200 笔流水里没有这一笔（更早的账不再随画布展示）'}
+                    ? t('detailSpendPendingTitle')
+                    : t('detailSpendMissingTitle')}
               >
                 {spend.phase === 'settled' && spend.credits !== null
                   ? formatCredits(spend.credits)
-                  : spend.phase === 'pending' ? '结算中…' : '—'}
+                  : spend.phase === 'pending' ? t('detailSpendSettling') : '—'}
               </span>
             </div>
           )}
           {node.error !== undefined && (
             <div className="csDetailRow csDetailRowTop">
-              <span className="csDetailLabel">错误</span>
+              <span className="csDetailLabel">{t('detailRowError')}</span>
               <span className="csDetailError">{node.error}</span>
             </div>
           )}
 
-          <h3 className="csDetailDrawerColTitle">变换</h3>
+          <h3 className="csDetailDrawerColTitle">{t('detailColTransform')}</h3>
           <div className="csDetailRow">
-            <span className="csDetailLabel">透明度</span>
+            <span className="csDetailLabel">{t('detailRowOpacity')}</span>
             <input
               className="csDetailRange"
               type="range"
@@ -357,78 +359,78 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
             <span className="csDetailValue">{Math.round((node.opacity ?? 1) * 100)}%</span>
           </div>
           <div className="csDetailRow">
-            <span className="csDetailLabel">镜像</span>
+            <span className="csDetailLabel">{t('detailRowFlip')}</span>
             <button
               type="button"
               className={node.flipX ? 'csDetailButton csDetailButtonActive' : 'csDetailButton'}
               onClick={() => { onToggleFlip(node.id, 'flipX') }}
             >
-              水平
+              {t('detailFlipHorizontal')}
             </button>
             <button
               type="button"
               className={node.flipY ? 'csDetailButton csDetailButtonActive' : 'csDetailButton'}
               onClick={() => { onToggleFlip(node.id, 'flipY') }}
             >
-              垂直
+              {t('detailFlipVertical')}
             </button>
           </div>
           <div className="csDetailRow">
-            <span className="csDetailLabel">层级</span>
-            <button type="button" className="csDetailButton" onClick={() => { onReorder(node.id, 'front') }}>置顶</button>
-            <button type="button" className="csDetailButton" onClick={() => { onReorder(node.id, 'back') }}>置底</button>
+            <span className="csDetailLabel">{t('detailRowLayer')}</span>
+            <button type="button" className="csDetailButton" onClick={() => { onReorder(node.id, 'front') }}>{t('layerFront')}</button>
+            <button type="button" className="csDetailButton" onClick={() => { onReorder(node.id, 'back') }}>{t('layerBack')}</button>
           </div>
           <div className="csDetailRow">
-            <span className="csDetailLabel">锁定 / 可见</span>
+            <span className="csDetailLabel">{t('detailRowLockVisibility')}</span>
             <button
               type="button"
               className={node.locked ? 'csDetailButton csDetailButtonActive' : 'csDetailButton'}
               onClick={() => { onToggleLock(node.id) }}
             >
-              {node.locked ? '已锁定' : '锁定'}
+              {node.locked ? t('detailLocked') : t('layerLock')}
             </button>
             <button
               type="button"
               className={node.visible === false ? 'csDetailButton' : 'csDetailButton csDetailButtonActive'}
               onClick={() => { onToggleVisibility(node.id) }}
             >
-              {node.visible === false ? '已隐藏' : '可见'}
+              {node.visible === false ? t('detailHidden') : t('detailVisible')}
             </button>
           </div>
 
           {node.kind === 'image' && (
             <>
-              <h3 className="csDetailDrawerColTitle">参考图</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColReference')}</h3>
               <div className="csDetailRow">
-                <span className="csDetailLabel">标记</span>
+                <span className="csDetailLabel">{t('detailRowMark')}</span>
                 <button
                   type="button"
                   className={node.isReference ? 'csDetailButton csDetailButtonActive' : 'csDetailButton'}
                   onClick={() => { onUpdateNode(node.id, { isReference: !node.isReference }) }}
                 >
-                  {node.isReference ? '已标记' : '标记为参考'}
+                  {node.isReference ? t('detailMarked') : t('detailMarkAsReference')}
                 </button>
                 <button type="button" className="csDetailButton" onClick={() => { onReferenceToChat(node) }}>
-                  引用到对话
+                  {t('libReference')}
                 </button>
               </div>
               {node.isReference && (
                 <>
                   <div className="csDetailRow">
-                    <span className="csDetailLabel">角色</span>
+                    <span className="csDetailLabel">{t('detailRowRole')}</span>
                     <select
                       className="csDetailSelect"
                       value={node.referenceRole ?? 'image'}
                       onChange={event => { onUpdateNode(node.id, { referenceRole: event.target.value as 'image' | 'character' | 'style' | 'frame' }) }}
                     >
-                      <option value="image">构图/通用</option>
-                      <option value="character">角色</option>
-                      <option value="style">风格</option>
-                      <option value="frame">首末帧</option>
+                      <option value="image">{t('detailRoleImage')}</option>
+                      <option value="character">{t('detailRoleCharacter')}</option>
+                      <option value="style">{t('detailRoleStyle')}</option>
+                      <option value="frame">{t('detailRoleFrame')}</option>
                     </select>
                   </div>
                   <div className="csDetailRow">
-                    <span className="csDetailLabel">强度</span>
+                    <span className="csDetailLabel">{t('detailRowStrength')}</span>
                     <input
                       className="csDetailRange"
                       type="range"
@@ -449,7 +451,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
         <section className="csDetailDrawerCol csDetailDrawerColMain">
           {(node.kind === 'sticky' || node.kind === 'text' || node.kind === 'prompt') && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">正文</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColText')}</h3>
               {/* CV-001：正文编辑区（key=node.id 保证切换节点时重置草稿）。失焦提交，仅内容变化时写回。
                   CV-241 Q3：带 url 的文字素材 chip 只读预览 —— 正文来自上传文件，改了也不会写回。 */}
               {node.kind === 'text' && node.url !== undefined ? (
@@ -488,9 +490,9 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
                 />
               ))}
               <div className="csDetailRow">
-                <span className="csDetailLabel">提示词</span>
+                <span className="csDetailLabel">{t('detailRowPrompt')}</span>
                 <div className="csDetailActions">
-                  <button type="button" className="csDetailButton" onClick={copyPrompt}>{COPY_STATE_LABELS[copyState]}</button>
+                  <button type="button" className="csDetailButton" onClick={copyPrompt}>{t(COPY_STATE_LABELS[copyState])}</button>
                 </div>
               </div>
             </div>
@@ -508,7 +510,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
             />
           ) : referenceSummaries.length > 0 && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">生成时用的参考图</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailRefSummaryTitle')}</h3>
               <span className="csDetailRefThumbs">
                 {referenceSummaries.map(ref => ref.node !== null && ref.node.kind === 'image' ? (
                   <img
@@ -527,7 +529,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
                     className="csDetailRefThumb"
                     src={libraryMediaUrl(ref.lib.id, (ref.lib.media.find(entry => entry.kind === 'image') as { file: string }).file)}
                     alt={ref.lib.name}
-                    title={`${ref.lib.name}（资产库）`}
+                    title={t('detailRefLibTitle', { name: ref.lib.name })}
                   />
                 ) : ref.node !== null ? (
                   // A-1 复核 hotfix ①：非图片节点（历史数据里视频/文本曾被解析进参考）
@@ -535,9 +537,9 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
                   <span
                     key={ref.name}
                     className="csDetailRefBroken"
-                    title={`${ref.name}（${ref.node.kind === 'video' ? '视频' : ref.node.kind === 'audio' ? '音频' : '文本'}节点——不作图片参考展示）`}
+                    title={t('detailRefNonImageTitle', { name: ref.name, kind: t(ref.node.kind === 'video' ? 'detailRefKindVideo' : ref.node.kind === 'audio' ? 'detailRefKindAudio' : 'detailRefKindText') })}
                   >
-                    非图片参考
+                    {t('detailRefNonImage')}
                   </span>
                 ) : (
                   // CV-242：句柄在画布上已无持有者（节点被删 / Host 回写被旧副本覆盖）。
@@ -545,9 +547,9 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
                   <span
                     key={ref.name}
                     className="csDetailRefBroken"
-                    title={`${ref.name}（参考图已删除或引用丢失）`}
+                    title={t('detailRefBrokenTitle', { name: ref.name })}
                   >
-                    参考已断链
+                    {t('detailRefBroken')}
                   </span>
                 ))}
               </span>
@@ -556,7 +558,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
 
           {node.kind === 'audio' && node.url !== undefined && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">试听</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColPreview')}</h3>
               <audio className="csDetailAudio" src={node.url} controls preload="metadata" />
             </div>
           )}
@@ -565,23 +567,23 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
               [Instrumental] 是占位串不是歌词，翻译成人类说法再展示。 */}
           {node.kind === 'audio' && node.lyrics !== undefined && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">歌词</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColLyrics')}</h3>
               {node.lyrics === INSTRUMENTAL_LYRICS
-                ? <span className="csDetailValue">纯器乐（无歌词）</span>
+                ? <span className="csDetailValue">{t('detailInstrumental')}</span>
                 : <pre className="csDetailPrompt csDetailLyrics">{node.lyrics}</pre>}
             </div>
           )}
 
           {node.script !== undefined && node.script.length > 0 && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">文案</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColScript')}</h3>
               <pre className="csDetailPrompt">{node.script}</pre>
             </div>
           )}
 
           {readouts.length > 0 && (
             <div className="csDetailBlock">
-              <h3 className="csDetailDrawerColTitle">参数</h3>
+              <h3 className="csDetailDrawerColTitle">{t('detailColParams')}</h3>
               <p className="csDetailReadouts">{readouts.join('　·　')}</p>
             </div>
           )}
@@ -589,7 +591,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
           {generationPrompt !== null && (
             <div className="csDetailBlock">
               <details className="csDetailRaw">
-                <summary>原始生成参数（JSON）</summary>
+                <summary>{t('detailColRaw')}</summary>
                 <pre className="csDetailPrompt">{generationPrompt}</pre>
               </details>
             </div>
@@ -600,18 +602,18 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
       {/* ---- 底栏：操作（危险项靠右） ---- */}
       <footer className="csDetailDrawerFoot">
         {canRetry && (
-          <button type="button" className="csDetailButton" title="用当前保存的参数重新生成一版" onClick={() => { onRetry(node.id) }}>
-            重试
+          <button type="button" className="csDetailButton" title={t('detailRetryTitle')} onClick={() => { onRetry(node.id) }}>
+            {t('detailRetry')}
           </button>
         )}
         {canDownloadNode(node) && (
-          <button type="button" className="csDetailButton" onClick={() => { onDownload(node) }}>下载资产</button>
+          <button type="button" className="csDetailButton" onClick={() => { onDownload(node) }}>{t('detailDownload')}</button>
         )}
         <span className="csDetailFootSpacer" />
         {node.isLoading && (
-          <button type="button" className="csDetailButton" onClick={() => { onCancel(node.id) }}>打断</button>
+          <button type="button" className="csDetailButton" onClick={() => { onCancel(node.id) }}>{t('detailInterrupt')}</button>
         )}
-        <button type="button" className="csDetailButton csDetailButtonDanger" onClick={() => { onDelete(node.id) }}>删除</button>
+        <button type="button" className="csDetailButton csDetailButtonDanger" onClick={() => { onDelete(node.id) }}>{t('delete')}</button>
       </footer>
     </aside>
   )

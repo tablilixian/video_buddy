@@ -61,11 +61,12 @@ export function planSectionText(plan: StudioProjectPlan | undefined): string {
   }
   if (plan.targetDuration !== undefined) {
     const total = plan.targetDuration
-    // 镜头数：下限按单段上限 15s 切分，上限按单镜 8–10s 的保守值推。
+    // 镜头/生成单元数（CV-526）：下限按单段上限 15s 切分，上限按生成路线常规 6–8s 的保守值 6s 推；
+    // 代码路线由知识点/叙事节拍决定镜数，不受此式限制。
     const minShots = Math.max(1, Math.ceil(total / 15))
-    const maxShots = Math.max(minShots, Math.ceil(total / 10))
+    const maxShots = Math.max(minShots, Math.ceil(total / 6))
     const hint = minShots === maxShots ? `${minShots} 镜` : `${minShots}–${maxShots} 镜`
-    lines.push(`- 目标总时长：${total} 秒 → 建议镜头数 ≈ ${hint}（按单镜 8–10 秒估算；单段视频上限 15 秒）。`)
+    lines.push(`- 目标总时长：${total} 秒 → 建议镜头/生成单元数 ≈ ${hint}（生成路线按单段 5–15 秒、常规 6–8 秒估，短拍并入相邻同场景单元；代码路线按知识点一镜、不受此式限制；单段硬上限 15 秒）。`)
   }
   return `## Canvas Studio 项目预置（本会话绑定的项目）
 

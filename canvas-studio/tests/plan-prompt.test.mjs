@@ -19,19 +19,19 @@ test('CV-099 planSectionText：仅画幅时不含时长 bullet 与镜头数推�
   assert.ok(!text.includes('建议镜头数'))
 })
 
-test('CV-099 planSectionText：30s 预置给出 2–3 镜推导与跳过规则', () => {
+test('CV-099/CV-526 planSectionText：30s 预置给出 2–5 镜/生成单元推导与跳过规则', () => {
   const text = planSectionText({ aspectRatio: '16:9', targetDuration: 30 })
   assert.ok(text.includes('16:9'))
   assert.ok(text.includes('30 秒'))
-  assert.ok(text.includes('2–3 镜'))
+  assert.ok(text.includes('2–5 镜'))
   assert.ok(text.includes('跳过'))
   // renderPrompt 严格解析变量引用，小节文本禁用 {{ }}
   assert.ok(!text.includes('{{'))
 })
 
-test('CV-099 planSectionText：15s 下限为 1 镜（ceil(15/15)），上界不低于下界', () => {
+test('CV-099/CV-526 planSectionText：15s 下限为 1 镜（ceil(15/15)），上界按 6s 常规推为 1–3 镜', () => {
   const text = planSectionText({ targetDuration: 15 })
-  assert.ok(text.includes('1–2 镜'))
+  assert.ok(text.includes('1–3 镜'))
 })
 
 test('CV-099 小节命名与顺序：命名空间化 + 落在工具指引带', () => {

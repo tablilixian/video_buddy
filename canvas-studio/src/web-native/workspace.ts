@@ -204,6 +204,44 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
   }
 }
 
+/**
+ * CV-526：把页面 `data-shot-seconds` 改写成新的镜时长（代码路线 TTS 实测回写用）。
+ *
+ * 只改声明值、不动其他字节；页面没有该声明时返回 `updated:false`（不强行注入，避免改坏结构）。
+ * 改动 mtime 后，`web_render_shot` / `web_render_timeline` 的源指纹会判定旧片失效并重渲。
+ */
+export async function updateShotSecondsDeclaration(options: {
+  readonly projectDir: string
+  readonly projectId: string
+  readonly shotId: string
+  readonly shotSeconds: number
+}): Promise<{ readonly updated: boolean; readonly reason?: string }> {
+  if (!Number.isFinite(options.shotSeconds) || options.shotSeconds <= 0) {
+    return { updated: false, reason: `镜时长非法：${String(options.shotSeconds)}` }
+  }
+  const paths = shotPaths(options.projectDir, options.projectId, options.shotId)
+  let html: string
+  try {
+    html = await readFile(paths.htmlPath, 'utf8')
+  } catch {
+    return { updated: false, reason: `镜页不存在：${paths.htmlPath}` }
+  }
+  const value = String(Math.round(options.shotSeconds * 100) / 100)
+  const quoted = /(data-shot-seconds\s*=\s*)(["'])([^"']*)(\2)/u
+  if (quoted.test(html)) {
+    const next = html.replace(quoted, (_m, prefix: string, quote: string) => `${prefix}${quote}${value}${quote}`)
+    await writeFile(paths.htmlPath, next, 'utf8')
+    return { updated: true }
+  }
+  const bare = /(data-shot-seconds\s*=\s*)([0-9]+(?:\.[0-9]+)?)/u
+  if (bare.test(html)) {
+    const next = html.replace(bare, (_m, prefix: string) => `${prefix}${value}`)
+    await writeFile(paths.htmlPath, next, 'utf8')
+    return { updated: true }
+  }
+  return { updated: false, reason: `镜页没有 data-shot-seconds 声明：${options.shotId}` }
+}
+
 /** 读现有镜页（改稿前先看现在的版本）。 */
 export async function readShot(options: {
   /** 项目磁盘目录（`registry.dirOf(projectId)`），见 `WriteShotOptions.projectDir`。 */

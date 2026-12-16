@@ -61,7 +61,10 @@ import { saveLocalAssetBytes } from './generate.js'
 import { composeVideoPrompt, parseVideoPromptSpec, promptRevOf, shotBeatNotice, shotBeatsOf, upgradeGuardSpec } from './prompt-spec.js'
 import { sessionKeyOf } from './tool-error-boundary.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
-import { intentRouteOfArgs, routeExitOf } from './spec-gate.js'
+import { intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
+import { resolveDurationPolicy, storyboardNarrationAlignment, judgeNarrationWindows } from './duration-policy.js'
+import { applyNarrationDurationWriteback } from './narration-duration-writeback.js'
+import { shotIdOfSbRef } from './web-native/card-pointer.js'
 // P1-3（2026-11-05）：scaffold_manifest 的落盘实现（包含校验 / 前 N 行回显）。
 import { MANIFEST_PREVIEW_LINES, writeManifestFile } from './manifest-file.js'
 import { droppedTracksNote } from './manifest-overwrite.js'
@@ -2940,7 +2943,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 尾帧位从 video_composite 的「2 张图」语义里拆出来，归位到本工具。
         filenameTail: { type: 'string' as const, description: '可选：尾帧图的**句柄**（同 filename 的来源纪律）。与 filename 联用 = 首尾帧插值（filename 定开场、filenameTail 定收尾，中间由模型演绎）；只传 filename 不传它 = 单首帧图生视频。**只传 filenameTail 不传 filename 不合法**（会按纯文生处理，尾帧被忽略）' },
         aspectRatio: { type: 'string' as const, enum: ['16:9', '9:16', '1:1'], description: '宽高比，默认 16:9。16:9 横屏 / 9:16 竖屏 / 1:1 方幅（1:1 已放行提交；后台联调就绪前可能被静默降级，成片画幅以实际产物为准）' },
-        duration: { type: 'number' as const, description: '视频时长（秒），默认 5；上限 15，建议 8–10（更长请拆多段）' },
+        duration: { type: 'number' as const, description: '视频时长（秒），默认 5；生成单元硬边界 5–15（fal 下限 5s，更短会被钳到 5；<5s 的叙事拍请并入相邻同场景镜作为节拍）。常规展示 5–8 / 信息密集 8–10 / 长镜头 10–15（长镜头 prompt 写单一连续运镜、不切镜，故事板写 longShotReason）；>15 用 segments 拆段' },
         model: { type: 'string' as const, enum: ['h3', 'seedance2'], description: '【占坑·待接入】视频模型选择：默认 h3（当前后端统一走 FL2VA，即 H3 技术路线）；seedance2 尚未接入，传了会收到提示并按 h3 生成' },
         resolution: { type: 'string' as const, enum: RESOLUTION_ENUM, description: RESOLUTION_PARAM_DESC },
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传 = 保留后端默认行为（实测 H3 默认就产出随画同步的原生音轨，含台词/音效/环境声，不是后期配音）；传 false = 静音。注意后端**没有**该字段（业务 API 会 400 拒收 generate_audio），所以静音是在产物落盘后用 ffmpeg 去掉音轨实现的，速度为流拷贝、画质无损；ffmpeg 不可用时会保留原音轨并明确回 warning' },
@@ -3038,7 +3041,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-155：同 video_generate —— 收句柄，不收产物名。
         filenames: { type: 'array' as const, required: true, description: '参考图的**句柄**数组，1~9 张（upload_image 返回，或 @ref[显示名]——Host 会把画布节点上的产物名自动换成句柄）。⚠️ 生成工具结果里的产物名不能直接传。**顺序即 `<Picture N>` 的位次**（第 N 张 = `<Picture N>`，锁定角色/场景/风格锚点）。**两张图不再解释为首尾帧插值**（CV-269 拆分后本工具恒为多参考通道；要首尾帧书挡请用 video_generate 传 filename + filenameTail）。**写 IR 简报时每一张参考图都应在简报里出现一次**：要么单独立 `<Picture N>` 条目（充当某镜关键帧/构图锚点时），要么在对应 `<Subject N>` 里 inline 注明出处（如「…in <Picture 3>」）——跳号意味着有一张素材压根没被引用；漏引只出一句提示、**不阻断生成**，但那张参考图对本次生成也就没起作用了' },
         aspectRatio: { type: 'string' as const, enum: ['16:9', '9:16', '1:1'], description: '宽高比，默认 16:9。16:9 横屏 / 9:16 竖屏 / 1:1 方幅（1:1 已放行提交；后台联调就绪前可能被静默降级，成片画幅以实际产物为准）' },
-        duration: { type: 'number' as const, description: '视频时长（秒），默认 10；上限 15。两张图走首尾帧插值，三张及以上走多参考图合成。fal 供应商的时长下限是 5 秒，更短会被钳到 5 并提示' },
+        duration: { type: 'number' as const, description: '视频时长（秒），默认 10；生成单元硬边界 5–15（fal 下限 5s，更短会被钳到 5 并提示）；常规展示 5–8 / 信息密集 8–10 / 长镜头 10–15（故事板写 longShotReason、prompt 单一连续运镜不切镜）；>15 用 segments 拆段。两张图走首尾帧插值，三张及以上走多参考图合成' },
         model: { type: 'string' as const, enum: ['h3', 'seedance2'], description: '【占坑·待接入】视频模型选择：默认 h3（当前后端统一走 FL2VA/REF2VA，即 H3 技术路线）；seedance2 尚未接入，传了会收到提示并按 h3 生成' },
         resolution: { type: 'string' as const, enum: RESOLUTION_ENUM, description: RESOLUTION_PARAM_DESC },
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传 = 保留后端默认行为（实测 H3 默认就产出随画同步的原生音轨，含台词/音效/环境声，不是后期配音）；传 false = 静音。注意后端**没有**该字段（业务 API 会 400 拒收 generate_audio），所以静音是在产物落盘后用 ffmpeg 去掉音轨实现的，速度为流拷贝、画质无损；ffmpeg 不可用时会保留原音轨并明确回 warning' },
@@ -3782,6 +3785,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
+        + '**逐镜窗口预检（CV-526）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线不拦截，合成后实测在 ±15% 且 ≤20s 内会自动回写故事板镜长与镜页 `data-shot-seconds`（超出只告警）。'
         + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '**返回结构（契约，免查源码）**：`{ clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }], voiceOver: [{ src, startFrame }], totalFrames, anchorNodeId, warnings, … }` —— **没有 `path` 字段**。'
@@ -3799,7 +3803,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               text: { type: 'string' as const, required: true, description: '这一段的台词（要念的话）。不能为空串' },
               gapSeconds: { type: 'number' as const, description: `可选：这一段**之前**的间隔（秒），覆盖全局 gapSeconds。负数 = 与上一段重叠。缺省 ${DEFAULT_VOICE_GAP_SECONDS}` },
               instructPrompt: { type: 'string' as const, description: '可选：这一段单独的声音设计（**一般不要写**——逐段改写会让音色漂移；只在「这一句是耳语」这类真需要时用）' },
-              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须逐段写**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后）；只有整片通铺、不属于任何一镜的旁白才不写' },
+              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须逐段写**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后），也才会做逐镜窗口时长预检（生成路线超窗 15% 合成前拒收；代码路线实测 ±15% 且 ≤20s 内自动回写镜长）；只有整片通铺、不属于任何一镜的旁白才不写' },
             },
           },
           description: `按顺序要念的段（1–${MAX_NARRATION_LINES} 段）。每段一个对象；顺序即时间顺序。拆段按语义断句（一句一口气），不要把一段话切成词组`,
@@ -3868,6 +3872,51 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-502 · E：缓存只存「文本 + 音色 + 镜位」对应的真值句柄，产物仍是画布节点。
         // 命中时先查画布：节点被删/退休/被取代 ⇒ 当 miss 重合成，绝不把幽灵节点交给配音轨。
         const projectDir = registry.projectDir(projectId)
+        // CV-526：逐镜窗口预检（合成前 0 额度）与代码路线实测回写都按意图卡路线取策略。
+        const durationRoute = specGateSnapshot(sessionKeyOf(exec)).route ?? 'canvas'
+        const durationPolicy = resolveDurationPolicy(durationRoute)
+        let sbShots: readonly { id: string; duration: number; narrationRef?: string }[] = []
+        try {
+          const loaded = await loadStoryboard(registry, projectId)
+          if (loaded.status === 'ok') sbShots = loaded.document.sections['04_storyboard'].scenes.flatMap((scene) => scene.shots)
+        } catch { /* 无故事板时跳过逐镜窗口预检（总时长预算仍生效） */ }
+        const sbShotById = new Map(sbShots.map((shot) => [shot.id, shot]))
+        const cardToShot = new Map<string, string>()
+        if (shotRefMap.size > 0) {
+          try {
+            const canvas = await registry.readCanvas(projectId)
+            for (const node of canvas.nodes ?? []) {
+              const shotId = shotIdOfSbRef(node.sbRef)
+              if (shotId !== undefined) cardToShot.set(node.id, shotId)
+            }
+          } catch { /* 画布读不到时退回 shotRef 直接写镜 id 的匹配 */ }
+        }
+        const lineShotIds = lineShotRefs.map((ref) => {
+          if (ref === '') return undefined
+          const cardId = shotRefMap.get(ref)
+          if (cardId !== undefined) {
+            const viaCard = cardToShot.get(cardId)
+            if (viaCard !== undefined && sbShotById.has(viaCard)) return viaCard
+          }
+          if (sbShotById.has(ref)) return ref
+          const lower = ref.toLowerCase()
+          return sbShots.find((shot) => shot.id.toLowerCase() === lower)?.id
+        })
+        const windowCheck = judgeNarrationWindows({
+          lines: a.lines.map((line, index) => {
+            const shotId = lineShotIds[index]
+            const shot = shotId === undefined ? undefined : sbShotById.get(shotId)
+            return {
+              text: line.text,
+              ...(shot === undefined ? {} : { windowSec: shot.duration, shotId: shot.id }),
+            }
+          }),
+          policy: durationPolicy,
+          ...(a.speed === undefined ? {} : { speed: a.speed }),
+        })
+        if (windowCheck.rejectMessage !== null) {
+          throwError('CS-AGENT-FIX', { message: windowCheck.rejectMessage })
+        }
         let liveNarrationNodeIds: Set<string> | undefined
         const liveNarrationNodeIdsOf = async (): Promise<Set<string>> => {
           if (liveNarrationNodeIds === undefined) {
@@ -3879,7 +3928,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           }
           return liveNarrationNodeIds
         }
-        return generateNarration({
+        const narration = await generateNarration({
           synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
           resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
           // CV-502 · S5：估算语速优先用本项目已合成配音的实测值（画布节点反推），没有样本回落默认值。
@@ -3917,6 +3966,20 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(a.pitchSemitones !== undefined ? { pitchSemitones: a.pitchSemitones } : {}),
           ...(maxSeconds === undefined ? {} : { maxSeconds, budgetKey: projectId }),
         })
+        if (windowCheck.warnings.length > 0) narration.warnings.push(...windowCheck.warnings)
+        // CV-526：代码路线按 TTS ffprobe 实测回写镜长（±15% 且 ≤20s 内；故事板 + web-native 镜页声明）。
+        if (durationPolicy.route === 'code' && lineShotIds.some((shotId) => shotId !== undefined)) {
+          const writeback = await applyNarrationDurationWriteback({
+            registry,
+            projectId,
+            lineRefs: lineShotRefs,
+            lineCardIds: lineShotRefs.map((ref) => shotRefMap.get(ref)),
+            clips: narration.clips,
+            policy: durationPolicy,
+          })
+          narration.warnings.push(...writeback.notes, ...writeback.warnings)
+        }
+        return narration
       },
     }),
     defineTool({
@@ -4748,7 +4811,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
-        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；非备份 shot 建议同镜出 2 条互为备份；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）'
+        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；非备份 shot 建议同镜出 2 条互为备份；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s），旁白按「镜长 × 5 字/秒 × 0.9」写、合成后实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
         + '\n- characters：[{"id":"C1","label":"ROLE A","name":"苏婉","tags":["女","26岁"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"英文冻结主体段","negativePrompt":"…"}}]（profile 人读；gen 机读、要落画布，**lockedPrompt 必填**）'
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
@@ -4771,7 +4834,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         awaitingLanding: { type: 'boolean' as const, description: '**收尾笔必传 true**：本次写完后，本次规划已没有更多要写的节（该空的节已显式传过空内容）。**confirm 模式**：阻断项清零后 Host 自动结束你的回合、把裁决权交给覆盖层；**auto 模式：阻断项清零后 Host 立即自动落地**（画布出现分镜卡、直接进产出阶段，此后不能再整体重写故事板）。有阻断项时本参数无效（会照常报阻断清单）。中间笔不要传，否则会把自己还没写的节砍在半路' },
         baseRevision: { type: 'number' as const, description: 'CV-516：乐观写回基准 —— 填**上一笔 write_storyboard 回执里的 revision**。磁盘 revision 与它不一致时整笔拒绝（不合并、不落盘），防止旧版本提示词/分镜写回覆盖新稿；不传 = 沿用旧行为（存量调用零改动）' },
         mode: { type: 'string' as const, enum: ['draft', 'patch'], description: 'CV-510：**落地后要改分镜就用 `patch`**（draft 是默认的整体写）。patch 模式只接受 `patch` 入参，走白名单局部修订：不重新落地、不增删镜头、不改语义 ID。draft 模式在已落地项目上仍被拒（会指路 patch）。存量调用不传 = draft，行为逐字段不变' },
-        patch: { type: 'string' as const, description: 'CV-510：仅 mode=patch 时必填，JSON 字符串：`{"shotId":"S1-Sh1","shot":{"duration":18,"segments":[{"index":0,"duration":9},{"index":1,"duration":9}]}}`。`shot` 白名单：duration/frames/visual/promptEn/audio/narrationRef/facesVisible/acceptance/segments；`assets` 可选：`[{"name":"素材名","status":"ready|pending|waived"}]`。目标 shot 必须已存在（不做模糊匹配、不新增）；改 segments 时 duration 自动取各段之和' },
+        patch: { type: 'string' as const, description: 'CV-510：仅 mode=patch 时必填，JSON 字符串：`{"shotId":"S1-Sh1","shot":{"duration":18,"segments":[{"index":0,"duration":9},{"index":1,"duration":9}]}}`。`shot` 白名单：duration/frames/visual/promptEn/audio/narrationRef/facesVisible/acceptance/segments/longShotReason；`assets` 可选：`[{"name":"素材名","status":"ready|pending|waived"}]`。目标 shot 必须已存在（不做模糊匹配、不新增）；改 segments 时 duration 自动取各段之和' },
       },
       output: {
         schema: {
@@ -4877,7 +4940,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
 
         // 落地完成度只报不拦：blocker 是「能不能落地」的判据，不是「能不能存」的判据。
         const preview = { ...normalized, sections: normalized.sections }
-        const { blockers, warnings } = validateForSeed(preview, { enforceAssetReadiness: enforceAssetReadinessEnabled() })
+        // CV-526：按意图卡路线（web-native/remotion/mixed=代码路线；未声明/canvas=生成路线）做时长/旁白窗口校验。
+        const durationRoute = specGateSnapshot(sessionKeyOf(exec)).route ?? 'canvas'
+        const { blockers, warnings } = validateForSeed(preview, {
+          enforceAssetReadiness: enforceAssetReadinessEnabled(),
+          route: durationRoute,
+        })
 
         // REQ-022（方案 §3.2）：重复调用**不打点**。打点只发生在 首稿 / 用户手动存档 /
         // 回退前 / 落地固化 四个时刻 —— 否则「分次写」的每一笔都会刷出一条机械命名的
@@ -4961,7 +5029,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const summary = summarizeStoryboard(normalized.sections)
         // 内容密度体检（知识型）：确定性 warning，不进 blockers。回执单独点名 + 明确「最多补一轮」，防止模型自评循环。
         const densityNotes = warnings.filter((line) => line.startsWith('[内容密度]'))
-        const otherWarnings = warnings.filter((line) => !line.startsWith('[内容密度]'))
+        const durationNotes = warnings.filter((line) => line.startsWith('[时长]'))
+        const otherWarnings = warnings.filter((line) => !line.startsWith('[内容密度]') && !line.startsWith('[时长]'))
+        const durationPolicy = resolveDurationPolicy(durationRoute)
+        const alignmentLines = storyboardNarrationAlignment(normalized.sections, durationRoute)
 
         // ── 故事板强约束 L3：auto 模式自动落地 ─────────────────────────────────
         //
@@ -5035,6 +5106,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               ? '落地完成度：无阻断项。'
               : `落地阻断项 ${String(blockers.length)} 条（不影响落盘，但落地前必须补）：${blockers.join('；')}`,
             ...(autoLandText === undefined ? [] : [autoLandText]),
+            ...(alignmentLines.length === 0 ? [] : [
+              `⏱ 时长对齐（${durationPolicy.label}；旁白 vs 镜窗口）\n${alignmentLines.join('\n')}`,
+            ]),
+            ...(durationNotes.length === 0 ? [] : [
+              `⏱ 时长校验 ${String(durationNotes.length)} 条（只提示、不阻断；按「删到 N 字 / 改 speed / 加长镜长」一次改对，**不要反复自评改写**）：${durationNotes.join('；')}`,
+            ]),
             ...(densityNotes.length === 0 ? [] : [
               `内容密度体检 ${String(densityNotes.length)} 条（只提示、不阻断；缺项顺手在下一笔补上即可，**最多补一轮**，不要为提示读回全文反复自评改写）\n${densityNotes.map((line) => `· ${line}`).join('\n')}`,
             ]),

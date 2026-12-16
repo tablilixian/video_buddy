@@ -256,6 +256,7 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 
 - 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰目标 −2 dBTP（交付闸 −1.5 dBTP），并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
 - **旁白先定稿再合成、成片只拼一次、成片只 probe 一次**：`tts_narration` 会真合成花额度 —— 按每镜窗口和预算预检语速（实测字/秒，无样本约 5 字/秒；超时预检拒收是 0 额度）一次定稿，别先合短稿再扩写重配（session-3db418cc 多花 95 秒 + 一轮）；旁白、BGM、镜头定稿后再调一次 `web_render_timeline`，成片落 `deliver/final.mp4` 后只用 `media_probe` 探这一个文件一次（不要逐个探中间 mp3 / 混音中间件）。
+- **代码路线镜时长与 TTS 回写（CV-526）**：web-native 一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s、常规 4–8s、机制/图表 8–15s）；旁白按 `镜长 × 5 字/秒 × 0.9` 控字数。`tts_narration` 带 `shotRef` 时按各镜窗口预检；代码路线不拦截超窗，但**合成后实测在 ±15% 且 ≤20s 内会自动回写**故事板 `shot.duration`、旁白句 `duration` 与镜页 `data-shot-seconds`（源文件 mtime 变化 ⇒ `web_render_shot` / `web_render_timeline` 会自动重渲该镜），超出范围会在回执里告警并给出删稿/提速/改镜长建议。
 - 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
 
 ## 7 落盘与改稿循环

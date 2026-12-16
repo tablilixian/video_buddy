@@ -702,7 +702,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           description: '可选：逐镜旁白数组（CV-502 · N1）—— 每项 `{ path, shotId }`，按 `shotId` 在 `shotIds` 里的镜起点自动落位。'
             + '`tts_narration` 的每段产物直接传进来即可，不必先手工拼成一个文件；与 `narrationPath` 互斥。'
             + '`path` 是**本地绝对路径**（`<项目目录>/assets/<clips[i].nodeId>.mp3`），不是 url / @ref / 节点 id；`shotId` = 该段 `shotRef`（须在 `shotIds` 里）。'
-            + '同一镜只能给一段；旁白长于该镜会提示（不拦截）',
+            + '同一镜只能给一段；旁白长于该镜会提示（不拦截、给出超窗百分比；代码路线 TTS 实测 ±15% 且 ≤20s 内会自动回写镜长）',
         },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频**绝对路径**（`<项目目录>/assets/<music_generation 回执的 nodeId>.mp3`，或 `cut_audio` 产物节点同理）' },
         bgmVolume: {
@@ -871,9 +871,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           })
           const window = shotWindows.find((entry) => entry.shotId === spec.shotId)
           if (window !== undefined && durationSec !== undefined && durationSec > window.endSec - window.startSec + 0.5) {
+            const windowSec = window.endSec - window.startSec
+            const overPct = windowSec > 0 ? Math.round((durationSec / windowSec - 1) * 100) : 0
             lines.push(
-              `⚠ 镜 \`${spec.shotId}\` 旁白 ${durationSec.toFixed(1)}s 长于该镜 ${(window.endSec - window.startSec).toFixed(1)}s，`
-              + '会压到下一镜开头（不拦截；要严格对齐请裁短旁白或加长这一镜）',
+              `⚠ 镜 \`${spec.shotId}\` 旁白 ${durationSec.toFixed(1)}s 长于该镜 ${windowSec.toFixed(1)}s（超 ${String(overPct)}%），`
+              + '会压到下一镜开头（不拦截；CV-526 代码路线 TTS 实测在 ±15% 且 ≤20s 内已自动回写镜长，此镜仍未对齐：'
+              + '裁短旁白 / 传 speed 重配 / 用 write_storyboard patch 加长该镜后重渲）',
             )
           }
         }

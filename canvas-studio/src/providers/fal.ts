@@ -70,7 +70,7 @@ const FAL_MAX_AUDIOS = 3
  */
 const IMAGE_ORDER_TOKEN = /\bimage\s*\d+/iu
 
-/** fal 时长硬边界（秒）。越界时钳制并回 warning，不直接报错（方案 §5.2）。 */
+/** fal 时长硬边界（秒）。越界时钳制并回 warning，不直接报错（方案 §5.2）；CV-526 起下限 5s 即生成路线统一硬下限。 */
 const FAL_DURATION_MIN = 5
 const FAL_DURATION_MAX = 15
 
@@ -190,7 +190,7 @@ export function createFalProvider(): VideoProvider {
       // —— 时长钳制：fal 硬边界 [5,15]，越界钳制并回 warning（Drama 侧不受影响）。
       let duration = Math.round(req.duration)
       if (duration < FAL_DURATION_MIN) {
-        warnings.push(`duration=${req.duration} 低于 fal 下限，已钳制为 ${FAL_DURATION_MIN} 秒`)
+        warnings.push(`duration=${req.duration} 低于生成单元下限 ${FAL_DURATION_MIN} 秒（fal 通道），已钳制为 ${FAL_DURATION_MIN} 秒`)
         duration = FAL_DURATION_MIN
       } else if (duration > FAL_DURATION_MAX) {
         warnings.push(`duration=${req.duration} 超过 fal 上限，已钳制为 ${FAL_DURATION_MAX} 秒`)

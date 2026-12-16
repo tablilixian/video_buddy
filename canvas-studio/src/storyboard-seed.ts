@@ -103,6 +103,9 @@ export function shotCardText(mirror: number, shot: StoryboardSections['04_storyb
   if (shot.facesVisible === false) {
     lines.push(`【${SHOT_TEXT_LABELS.face}】${SHOT_NO_FACE_MARKER}`)
   }
+  if (shot.longShotReason !== undefined && shot.longShotReason.trim() !== '') {
+    lines.push(`【长镜头】${shot.longShotReason.trim()}`)
+  }
   if (shot.promptEn !== undefined && shot.promptEn.trim() !== '') {
     lines.push(`【${SHOT_TEXT_LABELS.prompt}】${shot.promptEn}`)
   }

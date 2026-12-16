@@ -4,6 +4,7 @@
 - 读分册**必须用绝对路径**（路径里要带 `/skills/` 段，如 `…/skills/canvas-studio-creation/references/toolchain-shots.md`）；裸 `references/` 或项目内同名目录会被算成非分册调用，吃掉阶段预算。
 - 唯一权威链：本册（步骤级）→ `references/toolchain.md`（阶段级）→ `references/toolchain-*.md`（工具参数）→ `references/tool-contracts.md`（字段级）→ `references/quick-reference.md`（症状）。
 - 阶段预算（代码硬闸）：S1 故事板期（交付前 3 次 / 分册 12 次 / 墙钟 300s，从会话首个工具调用起算）→ S2 素材与逐镜期（产出闸 3 / 总闸 12 / 分册 8）→ S3 声音与文案期（3 / 8 / 8）→ S4 合成交付期（3 / 10 / 8）→ S5 质检期（2 / 3 / 4）。交付物成功即解锁产出闸；下游不卡墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。预算耗尽可调 `ask_user_choice` 申请加额（每阶段一次 +4 次），回执末行回显余额。
+- 时长口径（CV-526）：代码路线（web-native/remotion/mixed）一知识点一镜 2–20s，旁白按 `镜长 × 5 字/秒 × 0.9` 写、TTS 实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。
 
 ## 主链：11 步（编号沿用总纲）
 

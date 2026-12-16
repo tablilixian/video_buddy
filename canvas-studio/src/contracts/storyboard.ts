@@ -25,6 +25,7 @@
 
 /** 当前 schema 版本（写入时固定，读取时只做容忍性检查）。 */
 import { knowledgeDensityWarnings } from './storyboard-density.js'
+import { durationWarningsForStoryboard } from '../duration-policy.js'
 
 export const STORYBOARD_SCHEMA_VERSION = 2
 
@@ -115,6 +116,11 @@ export interface StoryboardShot {
    * 去重后截断，避免脏数据把故事板撑坏。意图卡 12 字段上限不为它让路。
    */
   readonly acceptance?: readonly string[]
+  /**
+   * CV-526：生成路线长镜头（>10s）的**理由**（单一连续运镜、不切镜等）。
+   * 只在 duration > 10s 且生成路线时校验提示；代码路线不要求。
+   */
+  readonly longShotReason?: string
 }
 
 /** §04 一个分镜（叙事单元，含 ≥1 shot）。 */
@@ -709,6 +715,7 @@ function normalizeShot(value: unknown): StoryboardShot {
   const record = isRecord(value) ? value : {}
   const narrationRef = str(record.narrationRef)
   const promptEn = str(record.promptEn)
+  const longShotReason = str(record.longShotReason).trim()
   const refImage = normalizeAssetRef(record.refImage)
   const acceptance = normalizeAcceptance(record.acceptance)
   const segments = normalizeSegments(record.segments)
@@ -727,6 +734,7 @@ function normalizeShot(value: unknown): StoryboardShot {
     ...(refImage === undefined ? {} : { refImage }),
     backup: record.backup === true,
     ...(acceptance === undefined ? {} : { acceptance }),
+    ...(longShotReason === '' ? {} : { longShotReason: longShotReason.slice(0, 200) }),
   }
 }
 
@@ -999,6 +1007,11 @@ export interface ValidateForSeedOptions {
    * env 由调用方读，保证"两处同一个值"这件事可被测试直接验。
    */
   readonly enforceAssetReadiness?: boolean
+  /**
+   * CV-526：本片时长路线（`web-native` / `remotion` / `mixed` = 代码路线；未传 / `canvas` = 生成路线）。
+   * 不传时跳过路线专属的时长/旁白校验（存量直接调用保持不变）；`write_storyboard` 总是传。
+   */
+  readonly route?: string
 }
 
 export function validateForSeed(
@@ -1117,6 +1130,10 @@ export function validateForSeed(
         `Σ shot 时长 ${totalDuration.toFixed(1)}s 与目标 ${meta.targetDuration.toFixed(1)}s 偏差 ${(deviation * 100).toFixed(0)}%`,
       )
     }
+  }
+  // ── CV-526：双路线时长 / 旁白窗口对齐（只 warning，不阻断落地）──
+  if (options.route !== undefined) {
+    warnings.push(...durationWarningsForStoryboard(sections, { route: options.route }))
   }
 
   // ── §01 待核实 / §07 素材就绪 ──

@@ -347,9 +347,15 @@ export interface GenerateResult {
   audit?: ShotAuditRecord
 }
 
-/** 钳制视频时长：1–maxVideoSeconds() 取整；未提供时用各工具的默认值。maxVideoSeconds 来自设置。 */
+/**
+ * 生成路线视频时长硬下限（秒）：CV-526 统一按 5s（fal 通道下限；H3 4s 能力先不暴露，
+ * 避免「请求 4s 实得 5s」的静默漂移）。更短的叙事拍应并入相邻同场景镜作为节拍。
+ */
+export const MIN_VIDEO_DURATION_SECONDS = 5
+
+/** 钳制视频时长：5–maxVideoSeconds() 取整；未提供时用各工具的默认值。maxVideoSeconds 来自设置。 */
 export function clampDuration(value: number | undefined, fallback: number): number {
-  return Math.min(runtime().maxVideoSeconds(), Math.max(1, Math.round(value ?? fallback)))
+  return Math.min(runtime().maxVideoSeconds(), Math.max(MIN_VIDEO_DURATION_SECONDS, Math.round(value ?? fallback)))
 }
 
 /**

@@ -42,6 +42,8 @@ export interface StoryboardShotPatch {
   readonly acceptance?: readonly string[]
   /** 一镜多段；改了它时 duration 自动取各段之和（除非调用方显式给了 duration）。 */
   readonly segments?: readonly StoryboardSegment[]
+  /** CV-526：生成路线长镜头（>10s）理由。 */
+  readonly longShotReason?: string
 }
 
 /** §07 素材条目的局部修订（只认 name 定位，只改 status）。 */
@@ -111,6 +113,11 @@ function applyShotPatch(shot: StoryboardShot, patch: StoryboardShotPatch): Story
   if (patch.facesVisible !== undefined) {
     if (typeof patch.facesVisible !== 'boolean') throwError('CS-USER-ERR', { message: `shot ${shot.id} 的 facesVisible 必须是 boolean`})
     next = { ...next, facesVisible: patch.facesVisible }
+  }
+  if (patch.longShotReason !== undefined) {
+    const reason = typeof patch.longShotReason === 'string' ? patch.longShotReason.trim() : ''
+    if (reason === '') throwError('CS-USER-ERR', { message: `shot ${shot.id} 的 longShotReason 必须是非空字符串（单一连续运镜 / 不切镜等理由）`})
+    next = { ...next, longShotReason: reason.slice(0, 200) }
   }
   if (patch.acceptance !== undefined) {
     if (!Array.isArray(patch.acceptance)) throwError('CS-USER-ERR', { message: `shot ${shot.id} 的 acceptance 必须是数组`})
@@ -197,7 +204,7 @@ export function applyStoryboardPatch(
 function updatedLines(before: StoryboardShot, after: StoryboardShot): string[] {
   const out: string[] = []
   const fields: readonly (keyof StoryboardShot)[] = [
-    'duration', 'frames', 'visual', 'promptEn', 'audio', 'narrationRef', 'facesVisible', 'acceptance', 'segments',
+    'duration', 'frames', 'visual', 'promptEn', 'audio', 'narrationRef', 'facesVisible', 'acceptance', 'segments', 'longShotReason',
   ]
   for (const key of fields) {
     if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue

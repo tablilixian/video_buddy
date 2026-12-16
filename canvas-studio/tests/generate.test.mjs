@@ -535,12 +535,12 @@ test('普通生成：追加新节点并带 generationPrompt', async () => {
     await rm(dir, { recursive: true, force: true })
   }
 })
-test('clampDuration：钳制到 [1,15]，默认值生效', () => {
+test('clampDuration：钳制到 [5,15]（CV-526 生成路线统一 5s 下限），默认值生效', () => {
   assert.equal(clampDuration(undefined, 5), 5)
   assert.equal(clampDuration(undefined, 10), 10)
   assert.equal(clampDuration(8, 10), 8)
   assert.equal(clampDuration(30, 10), 15)
-  assert.equal(clampDuration(0.4, 10), 1)
+  assert.equal(clampDuration(0.4, 10), 5)
 })
 
 test('video_composite 双图走首尾帧插值（fl2va）端点，时长被钳制', async () => {

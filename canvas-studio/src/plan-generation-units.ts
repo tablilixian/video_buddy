@@ -12,7 +12,7 @@
  *     硬切处切开 —— README 案例口径：8 镜 → 3 次调用；
  *   - 中间插入的代码/录屏/静图镜头**不打断 run**（生成连着出、剪辑时插回，「口播+UI」
  *     类片子的常规做法）；
- *   - 动态规划求**最少单元数**：代价 = 1 + 0.4×(超 prefer 8s) + 0.2×(低于最短 4s)；
+ *   - 动态规划求**最少单元数**：代价 = 1 + 0.4×(超 prefer 8s) + 0.2×(低于最短 5s)；
  *   - 单镜超上限 → 在动作停顿处切段，后段用前段尾帧作首帧（S02 → `shotTransition:'chain'`
  *     + `extract_last_frame`）；相邻单元同场景且硬切相连 → S05 尾帧衔接。
  *
@@ -58,7 +58,7 @@ export interface PlanReferenceAsset {
 export interface PlanLimits {
   /** 单次生成时长上限（秒）：`clampDuration` 的 maxVideoSeconds，出厂 15。 */
   maxUnitSec: number
-  /** 单元最短生成时长（秒）：太短的单镜单独生成不稳定，补到这个长度再剪。 */
+  /** 单元最短生成时长（秒）：太短的单镜单独生成不稳定，补到这个长度再剪（CV-526 起对齐 fal 下限 5s）。 */
   minUnitSec: number
   /** 单元内连续硬切的偏好上限（秒），超出加代价（S06）。 */
   preferSec: number
@@ -72,7 +72,7 @@ export interface PlanLimits {
 
 export const DEFAULT_PLAN_LIMITS: PlanLimits = {
   maxUnitSec: 15,
-  minUnitSec: 4,
+  minUnitSec: 5,
   preferSec: 8,
   maxPictures: 9,
   maxVideos: 3,

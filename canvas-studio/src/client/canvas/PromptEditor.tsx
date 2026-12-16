@@ -7,6 +7,7 @@ import {
   promptLineCount,
   promptShapeOf,
 } from '../../prompt-shape.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** 编辑档位（按改动规模升级，而不是给长文本一个更大的框了事）。 */
 type PromptStage = 'read' | 'inline' | 'expand'
@@ -93,6 +94,7 @@ export interface PromptEditorHandle {
  * | ir | **段名常显、段体折叠**，点段名只展开要改的那段（段内编辑按行号 splice 回原文，其余逐字节不动） | 聚焦档 |
  */
 export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(function PromptEditor(props, ref) {
+  const { t } = useStudioUi()
   const { nodeId, label, value, onCommit, disabled = false, autoEdit = false, seedDraft, onDraftChange, onCmdEnter, bare = false, onEnterSend } = props
   const [stage, setStage] = useState<PromptStage>(autoEdit || bare ? 'inline' : 'read')
   const [focusOpen, setFocusOpen] = useState(false)
@@ -241,16 +243,16 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
   const header = (
     <div className="csPromptHead">
       <span className="csPromptLabel">{label}</span>
-      <span className="csPromptCount">{value.length} 字</span>
+      <span className="csPromptCount">{t('promptCharCount', { count: value.length })}</span>
       {!disabled && (
         <span className="csPromptTools">
           {stage === 'read' && (
             <>
-              <button type="button" className="csDetailButton" title="就地编辑（失焦即保存）" onClick={() => { setDraft(value); setStage('inline') }}>编辑</button>
-              <button type="button" className="csDetailButton" title="展开占满右栏编辑" onClick={() => { setDraft(value); setStage('expand') }}>展开</button>
+              <button type="button" className="csDetailButton" title={t('promptEditTitle')} onClick={() => { setDraft(value); setStage('inline') }}>{t('libEdit')}</button>
+              <button type="button" className="csDetailButton" title={t('promptExpandTitle')} onClick={() => { setDraft(value); setStage('expand') }}>{t('promptExpand')}</button>
             </>
           )}
-          <button type="button" className="csDetailButton" title="在居中大窗里整篇重写" onClick={() => { setDraft(value); setFocusOpen(true) }}>聚焦</button>
+          <button type="button" className="csDetailButton" title={t('promptFocusTitle')} onClick={() => { setDraft(value); setFocusOpen(true) }}>{t('promptFocus')}</button>
         </span>
       )}
     </div>
@@ -264,7 +266,7 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
           <button
             type="button"
             className="csPromptSegHead"
-            title={segEditing === index ? undefined : '展开这一段编辑'}
+            title={segEditing === index ? undefined : t('promptExpandSegTitle')}
             onClick={() => {
               if (disabled) return
               if (segEditing === index) { setSegEditing(null); return }
@@ -273,8 +275,8 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
             }}
           >
             <span className="csPromptSegMark">{segEditing === index ? '▾' : '▸'}</span>
-            <span className="csPromptSegName">{segment.name ?? '（正文）'}</span>
-            <span className="csPromptSegCount">{Math.max(segment.bodyEnd - segment.bodyStart, 0)} 行</span>
+            <span className="csPromptSegName">{segment.name ?? t('promptSegBodyName')}</span>
+            <span className="csPromptSegCount">{t('promptSegLines', { count: Math.max(segment.bodyEnd - segment.bodyStart, 0) })}</span>
           </button>
           {segEditing === index && (
             <div className="csPromptSegBody">
@@ -298,17 +300,17 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
     ? (
       // 就地档不硬撑全文：读数 + 前 3 行预览 + 展开入口。点击预览 = 展开。
       <div className="csPromptLongRead">
-        <span className="csPromptLongMeta">长提示词 · {valueLines} 行 / {value.length} 字</span>
+        <span className="csPromptLongMeta">{t('promptLongMeta', { lines: valueLines, chars: value.length })}</span>
         <pre
           className="csPromptText csPromptLongPreview"
           role="button"
           tabIndex={disabled ? -1 : 0}
-          title={disabled ? undefined : '点击展开编辑'}
+          title={disabled ? undefined : t('promptClickExpandTitle')}
           onClick={() => { if (!disabled) { setDraft(value); setStage('expand') } }}
         >{preview}{valueLines > PROMPT_PREVIEW_LINES ? '\n…' : ''}</pre>
         {!disabled && (
           <span className="csPromptLongTools">
-            <button type="button" className="csDetailButton" onClick={() => { setDraft(value); setStage('expand') }}>展开编辑</button>
+            <button type="button" className="csDetailButton" onClick={() => { setDraft(value); setStage('expand') }}>{t('promptExpandEdit')}</button>
           </span>
         )}
       </div>
@@ -320,11 +322,11 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
           className="csPromptText"
           role="button"
           tabIndex={disabled ? -1 : 0}
-          title={disabled ? undefined : '点击就地编辑'}
+          title={disabled ? undefined : t('promptClickInlineTitle')}
           onClick={() => { if (!disabled) { setDraft(value); setStage('inline') } }}
           onKeyDown={event => { if (!disabled && event.key === 'Enter') { setDraft(value); setStage('inline') } }}
         >
-          {value.length > 0 ? value : '（空 — 点击填写）'}
+          {value.length > 0 ? value : t('promptEmptyClick')}
         </pre>
       )
 
@@ -337,8 +339,8 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
       {bare && shape === 'ir' && bareSeg && (
         <div className="csPromptSegsBare">
           <div className="csPromptSegsBar">
-            <span className="csPromptSegsMeta">{segments.length} 段 · 点段名只改那一段</span>
-            <button type="button" className="csDetailButton" title="切回整篇编辑（裸 Enter 发送）" onClick={() => { setBareSeg(false) }}>整篇</button>
+            <span className="csPromptSegsMeta">{t('promptBareSegMeta', { count: segments.length })}</span>
+            <button type="button" className="csDetailButton" title={t('promptWholeTitle')} onClick={() => { setBareSeg(false) }}>{t('promptWhole')}</button>
           </div>
           {segView}
         </div>
@@ -346,7 +348,7 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
       {(stage === 'inline' || bare) && !(bare && shape === 'ir' && bareSeg) && (
         bare && shape === 'ir' ? (
           <div className="csPromptSegsBar">
-            <button type="button" className="csDetailButton" title="按六段/三段分段编辑" onClick={() => { setBareSeg(true) }}>分段</button>
+            <button type="button" className="csDetailButton" title={t('promptSplitTitle')} onClick={() => { setBareSeg(true) }}>{t('promptSplit')}</button>
           </div>
         ) : null
       )}
@@ -371,18 +373,18 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
             onKeyDown={event => { onKeyDown(event, commit) }}
           />
           <div className="csPromptFoot">
-            <span className="csPromptHint">保存后不会立刻重新生成 —— 可先看一遍再点「重试」</span>
+            <span className="csPromptHint">{t('promptExpandHint')}</span>
             {/* D4：整篇重写引导到既有聚焦档（1040×640 双栏），不新造第四档。 */}
             {!disabled && (
-              <button type="button" className="csDetailButton" title="在居中大窗里整篇重写" onClick={() => { setFocusOpen(true) }}>聚焦编辑</button>
+              <button type="button" className="csDetailButton" title={t('promptFocusTitle')} onClick={() => { setFocusOpen(true) }}>{t('promptFocusEdit')}</button>
             )}
-            <button type="button" className="csDetailButton csDetailButtonActive" onClick={commit}>保存</button>
-            <button type="button" className="csDetailButton" onClick={cancel}>取消</button>
+            <button type="button" className="csDetailButton csDetailButtonActive" onClick={commit}>{t('promptSave')}</button>
+            <button type="button" className="csDetailButton" onClick={cancel}>{t('promptCancel')}</button>
           </div>
         </>
       )}
       {!bare && stage === 'read' && (
-        <p className="csPromptHint">改动先落成参数；点「重试」才真的重新生成一版</p>
+        <p className="csPromptHint">{t('promptReadHint')}</p>
       )}
       {focusOpen && (
         <div
@@ -390,21 +392,21 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
           // 点遮罩 = 取消（草稿丢弃），与 Esc 同一语义。
           onPointerDown={event => { if (event.target === event.currentTarget) cancel() }}
         >
-          <div className="csPromptFocus" role="dialog" aria-label={`聚焦编辑：${label}`}>
+          <div className="csPromptFocus" role="dialog" aria-label={t('promptFocusAria', { label })}>
             <header className="csPromptFocusHead">
               <span className="csPromptFocusTitle">{label}</span>
-              <span className="csPromptCount">{draft.length} 字 · 已保存 {value.length} 字</span>
-              <button type="button" className="csDetailDrawerClose" onClick={cancel} aria-label="关闭">×</button>
+              <span className="csPromptCount">{t('promptFocusCount', { draft: draft.length, saved: value.length })}</span>
+              <button type="button" className="csDetailDrawerClose" onClick={cancel} aria-label={t('promptClose')}>×</button>
             </header>
             <div className="csPromptFocusBody">
               {/* 左窗是**只读基准**（当前已保存的那一版），右窗才是编辑区 ——
                   大改时最需要的是「原来写的是什么」，而不是更大的空白。 */}
               <section className="csPromptFocusPane">
-                <h4 className="csPromptFocusPaneTitle">已保存</h4>
-                <pre className="csPromptText csPromptTextBench">{value.length > 0 ? value : '（空）'}</pre>
+                <h4 className="csPromptFocusPaneTitle">{t('promptSaved')}</h4>
+                <pre className="csPromptText csPromptTextBench">{value.length > 0 ? value : t('promptSavedEmpty')}</pre>
               </section>
               <section className="csPromptFocusPane">
-                <h4 className="csPromptFocusPaneTitle">编辑</h4>
+                <h4 className="csPromptFocusPaneTitle">{t('libEdit')}</h4>
                 <textarea
                   ref={focusRef}
                   className="csPromptArea csPromptAreaBench"
@@ -415,9 +417,9 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
               </section>
             </div>
             <footer className="csPromptFocusFoot">
-              <span className="csPromptHint">保存后不会立刻重新生成 —— 关掉大窗再点「重试」</span>
-              <button type="button" className="csDetailButton csDetailButtonActive" onClick={commit}>保存</button>
-              <button type="button" className="csDetailButton" onClick={cancel}>取消</button>
+              <span className="csPromptHint">{t('promptFocusHint')}</span>
+              <button type="button" className="csDetailButton csDetailButtonActive" onClick={commit}>{t('promptSave')}</button>
+              <button type="button" className="csDetailButton" onClick={cancel}>{t('promptCancel')}</button>
             </footer>
           </div>
         </div>

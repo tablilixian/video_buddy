@@ -76,14 +76,18 @@ test('REQ-003 Step 3 接线：F1 选中参考出参数行（role/强度读写节
   assert.match(source, /selectedNode\.referenceStrength/, '强度必须读写节点既有字段 referenceStrength')
   assert.match(source, /onUpdateNode\(selectedNode\.id, \{ referenceStrength: Number\(event\.target\.value\) \/ 100 \}\)/, '强度写回源节点（0–1 归一）')
   // 断链 / 资产库句柄没有源节点 ⇒ 不出参数行（说清楚，不静默）。
-  assert.match(source, /这张参考没有对应的画布节点/, '无源节点时必须给出说明')
+  assert.match(source, /refNoSourceNote/, '无源节点时必须给出说明（走 studio.ui 字典）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /refNoSourceNote: '这张参考没有对应的画布节点/,
+    '无源节点说明真值必须保留')
 })
 
 test('REQ-003 Step 3 接线：F4 参考区不撑高 —— 超过 6 张换单行横滚 + 共 N 张读数', async () => {
   const source = await read('src/client/canvas/ReferenceSlotEditor.tsx')
   assert.match(source, /names\.length > 6/, '横滚阈值是 6 张（方案 §4.8 表）')
   assert.match(source, /csRefListScroll/, '必须切到横滚容器类')
-  assert.match(source, /共 \{names\.length\} 张/, '必须给出「共 N 张」读数')
+  assert.match(source, /t\('refCountPill', \{ count: names\.length \}\)/, '必须给出「共 N 张」读数（走 studio.ui 字典）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /refCountPill: '共 \{count\} 张'/,
+    '「共 N 张」真值必须保留')
   const styles = await read('src/client/styles.ts')
   assert.match(styles, /\.csRefListScroll \{[^}]*flex-wrap: nowrap/, '横滚类必须禁换行并开横向滚动')
 })

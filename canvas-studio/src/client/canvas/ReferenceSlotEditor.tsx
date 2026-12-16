@@ -4,6 +4,7 @@ import { libraryMediaUrl } from '../../contracts/asset-library.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
 import type { ResolveRefItem } from '../../contracts/reference.js'
 import { referenceModeLabel, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withRefSources, withReferenceNames, audioVideoRefCountOf, type TypedRefSource } from '../../node-params.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * 「生成时用的参考图」编辑区（REQ-003 / A 组）。
@@ -53,6 +54,7 @@ interface Candidate {
 }
 
 export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
+  const { t } = useStudioUi()
   const { node, allNodes, libraryAssets, onUpdateNode, onResolveRefs } = props
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -82,7 +84,7 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
         && !(candidate.filename !== undefined && taken.has(candidate.filename)))
       .map(candidate => ({
         ref: candidate.id,
-        label: candidate.title ?? candidate.filename ?? '未命名',
+        label: candidate.title ?? candidate.filename ?? t('refUndefinedName'),
         url: candidate.url as string,
         source: 'canvas' as const,
       }))
@@ -95,7 +97,7 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
       return [{ ref: handle, label: asset.name, url: libraryMediaUrl(asset.id, media.file), source: 'library' as const }]
     })
     return [...fromCanvas, ...fromLibrary]
-  }, [allNodes, libraryAssets, node.id, names])
+  }, [allNodes, libraryAssets, node.id, names, t])
 
   if (slot === null) return null
 
@@ -136,10 +138,10 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
     let raw = withReferenceNames(node.generationPrompt, slot, next)
     if (raw === null) {
       setError(names.length >= slot.max && next.length > slot.max
-        ? `最多 ${slot.max} 张参考，这次没有改动。`
+        ? t('refErrorMax', { max: slot.max })
         : slot.required && next.length === 0
-          ? '这个工具的参考图是必填的（删成空会重试失败），所以只能替换。'
-          : '这个节点的生成参数无法解析（老数据或被手改过），为避免写坏，本次改动已放弃。')
+          ? t('refErrorRequired')
+          : t('refErrorUnparseable'))
       return false
     }
     const kept = typedRefSourcesOf(node.generationPrompt).filter(entry => next.includes(entry.handle))
@@ -165,7 +167,10 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
           handles.push(item.handle)
           learned.push({ handle: item.handle, sourceRef: item.ref })
         } else {
-          failures.push(`${candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref}：${item.error?.message ?? '解析失败'}`)
+          failures.push(t('refFailureItem', {
+            label: candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref,
+            error: item.error?.message ?? t('refResolveFailed'),
+          }))
         }
       }
       if (handles.length > 0) {
@@ -174,10 +179,10 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
           : [...names, ...handles]
         commit(next, learned)
       }
-      setError(failures.length > 0 ? failures.join('；') : null)
+      setError(failures.length > 0 ? failures.join(t('refFailureSep')) : null)
       setPicking(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '取参考图句柄失败，请重试。')
+      setError(cause instanceof Error ? cause.message : t('refResolveError'))
     } finally {
       setBusy(false)
     }
@@ -200,11 +205,11 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
   return (
     <div className="csDetailBlock">
       <div className="csRefHead">
-        <h3 className="csDetailDrawerColTitle">生成时用的参考图</h3>
+        <h3 className="csDetailDrawerColTitle">{t('detailRefSummaryTitle')}</h3>
         <span className="csRefMeta">
           {mode !== null && <span className="csRefPill csRefPillMode">{mode}</span>}
           <span className="csRefPill">{names.length} / {slot.max}</span>
-          {scrolling && <span className="csRefPill">共 {names.length} 张</span>}
+          {scrolling && <span className="csRefPill">{t('refCountPill', { count: names.length })}</span>}
         </span>
       </div>
 
@@ -221,21 +226,21 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
                 onClick={() => { setSelected(previous => (previous === index ? null : index)) }}
               >
                 {thumb === null
-                  ? <span className="csDetailRefBroken">参考<br />已断链</span>
+                  ? <span className="csDetailRefBroken">{t('refBrokenTop')}<br />{t('refBrokenBottom')}</span>
                   : <img className="csRefThumb" src={thumb.url} alt={thumb.label} />}
                 {withIndex && <span className="csRefIdx">Picture {index + 1}</span>}
                 <div className="csRefTools">
                   <button
                     type="button"
                     className="csRefTool"
-                    title="替换这张（从画布 / 资产库选）"
+                    title={t('refReplaceTitle')}
                     disabled={!canEdit || busy}
                     onClick={event => { event.stopPropagation(); setPicking(index) }}
                   >⇄</button>
                   <button
                     type="button"
                     className="csRefTool csRefToolDanger"
-                    title={canDelete ? '删除这张' : '必填单槽：不能删成空，只能替换'}
+                    title={canDelete ? t('refDeleteTitle') : t('refDeleteRequiredTitle')}
                     disabled={!canDelete || busy}
                     onClick={event => { event.stopPropagation(); removeAt(index) }}
                   >✕</button>
@@ -243,11 +248,11 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
               </div>
               {names.length > 1 && (
                 <div className="csRefMove">
-                  <button type="button" aria-label="前移" disabled={index === 0} onClick={() => { move(index, -1) }}>‹</button>
-                  <button type="button" aria-label="后移" disabled={index === names.length - 1} onClick={() => { move(index, 1) }}>›</button>
+                  <button type="button" aria-label={t('refMovePrevAria')} disabled={index === 0} onClick={() => { move(index, -1) }}>‹</button>
+                  <button type="button" aria-label={t('refMoveNextAria')} disabled={index === names.length - 1} onClick={() => { move(index, 1) }}>›</button>
                 </div>
               )}
-              <span className="csRefName">{thumb?.label ?? '已断链'}</span>
+              <span className="csRefName">{thumb?.label ?? t('refBrokenName')}</span>
             </div>
           )
         })}
@@ -256,34 +261,34 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
           type="button"
           className="csRefAdd"
           disabled={!canEdit || busy || atMax}
-          title={!canEdit ? '当前环境不支持解析句柄（只能查看）' : atMax ? `已达上限 ${slot.max} 张` : '添加参考图'}
+          title={!canEdit ? t('refAddTitleNoEdit') : atMax ? t('refAtMaxTitle', { count: slot.max }) : t('refAddTitle')}
           onClick={() => { setPicking(-1) }}
         >
           <span className="csRefAddPlus">+</span>
-          <span>{atMax ? `已达上限 ${slot.max}` : '添加参考'}</span>
+          <span>{atMax ? t('refAtMaxText', { count: slot.max }) : t('refAdd')}</span>
         </button>
       </div>
 
-      {busy && <div className="csRefNote">解析句柄…（生成产物需要先换成可用句柄才能作参考）</div>}
+      {busy && <div className="csRefNote">{t('refResolving')}</div>}
       {error !== null && <div className="csRefError">{error}</div>}
 
       {/* F1：选中参考的参数行 —— role / 强度复用节点既有字段（referenceRole /
           referenceStrength），不新增键；断链或来自资产库的句柄没有源节点可改。 */}
       {selectedIndex !== null && selectedNode !== null && (
         <div className="csRefParams">
-          <span className="csRefParamsName" title={selectedNode.title ?? selectedNode.filename}>{thumbOf(names[selectedIndex] ?? '')?.label ?? '参考'}</span>
+          <span className="csRefParamsName" title={selectedNode.title ?? selectedNode.filename}>{thumbOf(names[selectedIndex] ?? '')?.label ?? t('refFallback')}</span>
           <select
             className="csDetailSelect"
             value={selectedNode.referenceRole ?? 'image'}
-            title="这张参考图的角色（与详情抽屉「标记为参考」同一份字段）"
+            title={t('refRoleTitle')}
             onChange={event => {
               onUpdateNode(selectedNode.id, { referenceRole: event.target.value as 'image' | 'character' | 'style' | 'frame' })
             }}
           >
-            <option value="image">构图 / 通用</option>
-            <option value="character">角色</option>
-            <option value="style">风格</option>
-            <option value="frame">首末帧</option>
+            <option value="image">{t('detailRoleImage')}</option>
+            <option value="character">{t('detailRoleCharacter')}</option>
+            <option value="style">{t('detailRoleStyle')}</option>
+            <option value="frame">{t('detailRoleFrame')}</option>
           </select>
           <input
             className="csDetailRange"
@@ -291,24 +296,24 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
             min={0}
             max={100}
             value={Math.round((selectedNode.referenceStrength ?? 1) * 100)}
-            title="这张参考图的影响强度（与详情抽屉同一份字段）"
+            title={t('refStrengthTitle')}
             onChange={event => { onUpdateNode(selectedNode.id, { referenceStrength: Number(event.target.value) / 100 }) }}
           />
           <span className="csRefParamsValue">{Math.round((selectedNode.referenceStrength ?? 1) * 100)}%</span>
         </div>
       )}
       {selectedIndex !== null && selectedNode === null && (
-        <div className="csRefNote">这张参考没有对应的画布节点（断链或来自资产库），角色与强度跟随源节点，无法在此调整。</div>
+        <div className="csRefNote">{t('refNoSourceNote')}</div>
       )}
 
       {picking !== null && (
         <div className="csRefPicker">
           <div className="csRefPickerHead">
-            <b>{picking >= 0 ? `替换第 ${picking + 1} 张` : '添加参考图'}</b>
-            <button type="button" className="csDetailButton csRefPickerCancel" onClick={() => { setPicking(null) }}>取消</button>
+            <b>{picking >= 0 ? t('refReplaceNth', { index: picking + 1 }) : t('refAddTitle')}</b>
+            <button type="button" className="csDetailButton csRefPickerCancel" onClick={() => { setPicking(null) }}>{t('libCancel')}</button>
           </div>
           {candidates.length === 0
-            ? <div className="csRefNote">画布上没有可用图片素材（参考位只收图片；视频/音频参考走生成参数的 videoRefs / audioRefs），或先在资产库入库。</div>
+            ? <div className="csRefNote">{t('refNoCandidates')}</div>
             : (
               <div className="csRefPickerList">
                 {candidates.map(candidate => (
@@ -321,7 +326,7 @@ export function ReferenceSlotEditor(props: ReferenceSlotEditorProps) {
                   >
                     <img className="csRefCandidateThumb" src={candidate.url} alt="" />
                     <span className="csRefCandidateName">{candidate.label}</span>
-                    <span className="csRefCandidateSrc">{candidate.source === 'library' ? '资产库' : '画布'}</span>
+                    <span className="csRefCandidateSrc">{candidate.source === 'library' ? t('refSourceLibrary') : t('refSourceCanvas')}</span>
                   </button>
                 ))}
               </div>

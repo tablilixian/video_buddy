@@ -347,6 +347,8 @@ const UI_COMPONENTS = [
   '../src/client/ModelSettingsPanel.tsx',
   '../src/client/canvas/NodeDetailDrawer.tsx',
   '../src/client/canvas/CanvasTimeline.tsx',
+  '../src/client/canvas/PromptEditor.tsx',
+  '../src/client/canvas/ReferenceSlotEditor.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {

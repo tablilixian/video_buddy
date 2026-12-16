@@ -71,7 +71,7 @@ Ordinary users can start with the [user guide](docs/user-guide.en.md); the devel
 | Install and use the application | [User guide](docs/user-guide.en.md) |
 | Check platforms, prerequisites, and product boundaries | [FAQ](docs/faq.en.md) |
 | Understand data processing and privacy choices | [Privacy Policy](PRIVACY.md) |
-| Understand why the project exists | [Why DSH Desktop](docs/why-desktop.en.md) |
+| Understand why the project exists | [Why VideoBuddy](docs/why-video-buddy.en.md) |
 | See the full documentation and README map | [Documentation index](docs/README.en.md) |
 
 ### Developer and maintainer documentation
@@ -132,7 +132,7 @@ We want the plugin ecosystem to work like a phone app store: every plugin is bui
 
 ### For developers
 
-Unlike many other projects, this project itself is a DSH [plugin](docs/plugin-development.en.md): the desktop shell uses the same plugin composition mechanism as third-party plugins. Desktop plugin capabilities are now available. We provide Desktop services so plugin developers can integrate their plugins with desktop capabilities: for example, viewing and switching work profiles, or installing, updating, and removing plugins in the active profile. See the [Desktop plugin API](dsh-plugin-desktop/docs/plugin-services.md) for complete usage details. See [Why DSH Desktop](docs/why-desktop.en.md) and [Plugin development](docs/plugin-development.en.md) for the reasoning and the third-party boundary.
+Unlike many other projects, this project itself is a DSH [plugin](docs/plugin-development.en.md): the desktop shell uses the same plugin composition mechanism as third-party plugins. Desktop plugin capabilities are now available. We provide Desktop services so plugin developers can integrate their plugins with desktop capabilities: for example, viewing and switching work profiles, or installing, updating, and removing plugins in the active profile. See the [Desktop plugin API](dsh-plugin-desktop/docs/plugin-services.md) for complete usage details. See [Why VideoBuddy](docs/why-video-buddy.en.md) and [Plugin development](docs/plugin-development.en.md) for the reasoning and the third-party boundary.
 
 ## Relationship to DeepSeek Harness
 

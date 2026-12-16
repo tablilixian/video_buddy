@@ -120,7 +120,7 @@ test('定稿判定（D1）：standard/high 且非 probe/spot 才落；draft/prob
   assert.equal(isDeliverableRender('draft', false, false), false, 'draft 不落（画布角标已区分）')
   assert.equal(isDeliverableRender('standard', true, false), false, '探针不落')
   assert.equal(isDeliverableRender('high', false, true), false, 'spot-check 不落')
-  assert.equal(DELIVER_DURATION_TOLERANCE_SEC, 1, 'D4 拍板 ±1s')
+  assert.equal(DELIVER_DURATION_TOLERANCE_SEC, 2, 'CV-527：绝对下限放宽到 ±2s（另加目标 10% 相对容忍）')
 })
 
 test('回执行：正常交付给一句权威交付说明（模型看得见 deliver 路径）', () => {

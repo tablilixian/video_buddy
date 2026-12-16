@@ -77,6 +77,22 @@ test('D1 ②b：容忍带内（60.5 vs 60）照常交付 —— 闸不能把正�
   assert.equal(existsSync(join(dir, 'deliver', 'final.mp4')), true)
 })
 
+test('CV-527：时长容忍放宽为 max(±2s, 目标 10%)：30s 目标 ±3s（31.9s 照常交付），34s 仍拒', () => {
+  const passDir = fixture()
+  const pass = writeDeliverable(baseInput(passDir, { durationSec: 31.9, targetDurationSec: 30 }))
+  assert.equal(pass.durationMismatch, false, '31.9 vs 30 偏差 1.9s ≤ 3s，应照常交付')
+  assert.equal(pass.rejected, false)
+  assert.equal(existsSync(join(passDir, 'deliver', 'final.mp4')), true)
+  const card = JSON.parse(readFileSync(pass.cardPath, 'utf8'))
+  assert.equal(card.durationCheck.toleranceSec, 3, '卡上落的是实际生效容忍值')
+
+  const failDir = fixture()
+  const fail = writeDeliverable(baseInput(failDir, { durationSec: 34, targetDurationSec: 30 }))
+  assert.equal(fail.durationMismatch, true, '34 vs 30 偏差 4s > 3s，仍要拦')
+  assert.equal(fail.rejected, true)
+  assert.equal(existsSync(join(failDir, 'deliver', 'final.mp4')), false)
+})
+
 test('D1 ③：未决项为空**不**进 blockers（软提醒 + 卡上 flag 保留）', () => {
   // 偏离方案文档的理由：`openIssues` 来自 PROGRESS 的「已知未决」，占位符
   // 「- （无记录）」在 render-anchor 被归一成 null ⇒ 每个干净项目首次交付都会被拒。

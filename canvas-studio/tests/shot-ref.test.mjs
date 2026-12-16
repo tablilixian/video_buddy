@@ -127,7 +127,7 @@ test('CV-376：非分镜卡节点不进匹配池（同标题的普通文本卡�
   )
   await assert.rejects(
     () => resolveShotRefs(registry, 'p1', ['plain']),
-    (error) => error.code === 'CS-USER-ERR',
+    (error) => error.code === 'CS-AGENT-FIX',
     '普通文本卡不是分镜卡，用 id 也不得命中',
   )
 })

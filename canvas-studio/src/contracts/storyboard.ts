@@ -1037,6 +1037,7 @@ export function validateForSeed(
   const scenes = sections['04_storyboard'].scenes
   if (scenes.length === 0) blockers.push('§04 分镜至少要 1 个分镜（scene）')
   let shotCount = 0
+  let backupCount = 0
   let totalDuration = 0
   let missingPrompt = 0
   let missingAcceptance = 0
@@ -1046,6 +1047,7 @@ export function validateForSeed(
     if (scene.shots.length === 0) blockers.push(`分镜 ${scene.id || '(未命名)'} 至少要 1 个 shot`)
     for (const shot of scene.shots) {
       shotCount += 1
+      if (shot.backup) backupCount += 1
       totalDuration += shot.duration
       const label = shot.id || '(未编号)'
       if (shot.id.trim() === '') blockers.push(`分镜 ${scene.id || '(未命名)'} 存在未编号的 shot`)
@@ -1058,6 +1060,16 @@ export function validateForSeed(
         if (MECHANISM_VISUAL_HINTS.some((hint) => shot.visual.includes(hint))) mechanismMissing.push(label)
       }
     }
+  }
+  // CV-527：全片 shot 都标 `backup:true` ⇒ 落地时一张分镜卡都不会铸（备份拍不占银幕时间、
+  // 不落卡），后续 video_generate / tts_narration 按 shotRef 找卡必然全部失败。真机用例 2
+  // 的首稿 8 条 shot 全 backup，0 分镜卡 + 连败 3 次耗尽 S2 窗口。至少保留一条主拍。
+  if (shotCount > 0 && backupCount === shotCount) {
+    blockers.push(
+      `§04 全部 ${String(shotCount)} 条 shot 都标了 backup:true —— 备份拍不占银幕时间、不落分镜卡，落地会得到 0 张卡`
+      + '（后续按镜出片 / 配音全部找不到卡）。至少保留一条主拍：把主拍的 `backup` 改成 `false`（或删掉该字段），'
+      + '只有同一镜的备选拍法才标 `backup:true`',
+    )
   }
   if (shotCount > STORYBOARD_MAX_SHOTS) {
     warnings.push(`shot 数 ${shotCount} 超过建议上限 ${STORYBOARD_MAX_SHOTS}`)

@@ -135,16 +135,42 @@ export function routeExitOf(route: RenderRoute): string {
 }
 
 /**
+ * 路线文本里的否定语境（CV-527）。
+ *
+ * 真机意图卡原文：「AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画」。
+ * 旧实现直接 `includes('web-native')` ⇒ 把「**不走** web-native」误判成 web-native 路线，
+ * 路线锁随即拒绝 `render_composition`，模型只好二次 `confirm_intent_card(route:"remotion")`
+ * 把整支片逼去 Remotion（CV-526 验收用例 2 的实证）。
+ */
+const ROUTE_NEGATION = /(?:不走|不用|不要|不做|不采用|不使用|不选|不是|并非|而非|而不是|排除|非(?=\s*(?:remotion|web-native|web_native|mixed|混排|网页|逐镜))|instead of|rather than|without|do not|don't|\bnot\b|\bno\b)/u
+
+/** 按标点切句；每句里出现否定词时只保留否定词之前的部分。 */
+function stripNegatedRouteText(text: string): string {
+  return text
+    .split(/[，,。;；\n]/u)
+    .map((clause) => {
+      const hit = ROUTE_NEGATION.exec(clause)
+      return hit === null ? clause : clause.slice(0, hit.index)
+    })
+    .join(' ')
+}
+
+/**
  * 从意图卡字段里猜路线（`fields` 是自由文本，模型会写「web-native 逐镜 HTML」这种带后缀的值）。
  *
- * 只在**能明确认出**时返回；认不出返回 undefined（fail-open，不硬拒）。
- * 顺序有意义：先认 `mixed` —— 混排片最容易被写成「web-native + Remotion 混排」，
- * 若先命中 `web-native` 就会把混排片误锁成纯 web（正是本闸要避免的误杀）。
+ * 只在**能明确认出**时返回；认不出返回 undefined（fail-open，不硬拒；未声明时下游按
+ * 生成路线 `canvas` 默认处理）。顺序有意义：先认 `mixed` —— 混排片最容易被写成
+ * 「web-native + Remotion 混排」，若先命中 `web-native` 就会把混排片误锁成纯 web
+ * （正是本闸要避免的误杀）。
+ *
+ * CV-527：先剔除否定语境再匹配（「不走 web-native / remotion」必须认成**未声明**，
+ * 而不是 web-native）。剔除后若没有正向命中（例如明确写了 canvas / H3 生成路线），
+ * 返回 undefined，时长策略走生成路线。
  */
 export function parseRenderRoute(raw: unknown): RenderRoute | undefined {
   if (typeof raw !== 'string') return undefined
-  const text = raw.trim().toLowerCase()
-  if (text === '') return undefined
+  const text = stripNegatedRouteText(raw.trim().toLowerCase())
+  if (text.trim() === '') return undefined
   if (text.includes('mixed') || text.includes('混排') || text.includes('混合')) return 'mixed'
   if (text.includes('web-native') || text.includes('web_native') || text.includes('webnative')
     || text.includes('web 原生') || text.includes('逐镜 html') || text.includes('逐镜html')) {

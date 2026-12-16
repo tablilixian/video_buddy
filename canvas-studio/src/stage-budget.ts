@@ -153,29 +153,37 @@ const STAGE_INFO: Record<StageId, { name: string; book: string; deliverables: st
 }
 
 /** 某阶段的预算拒收回执（S1 沿用旧常量，语义与旧测试保持兼容）。 */
-export function stageBudgetRejectText(stage: StageId, trigger: 'pre' | 'total' = 'pre'): string {
+export function stageBudgetRejectText(
+  stage: StageId,
+  trigger: 'pre' | 'total' = 'pre',
+  limits?: { readonly preDelivery: number; readonly nonKnowledge: number; readonly knowledgeReads: number },
+): string {
   if (stage === 'S1') return STAGE_BUDGET_REJECT_TEXT
   const info = STAGE_INFO[stage]
-  const limits = STAGE_BUDGET_LIMITS[stage]
+  const base = STAGE_BUDGET_LIMITS[stage]
+  const effective = limits ?? { preDelivery: base.preDelivery, nonKnowledge: base.nonKnowledge, knowledgeReads: base.knowledgeReads }
   const condition = trigger === 'pre'
-    ? `交付前已用完 ${String(limits.preDelivery)} 次非分册、非交付调用`
-    : `已用完 ${String(limits.nonKnowledge)} 次非分册、非交付调用（阶段累计，交付不重置）`
+    ? `交付前已用完 ${String(effective.preDelivery)} 次非分册、非交付调用`
+    : `已用完 ${String(effective.nonKnowledge)} 次非分册、非交付调用（阶段累计，交付不重置）`
   return [
     `⛔ ${info.name}阶段（${stage}）预算耗尽（${condition}）。`,
     '按步骤门：**现在立刻调用本阶段交付物交付成果**（任一成功即交付），不要再调研、读源码、试参数：',
     `· 交付物：${info.deliverables}`,
     `· 参数 / 返回字段：读 \`skills/canvas-studio-creation/references/${info.book}\` 与 \`references/step-cards.md\`；`,
-    `· 本阶段只放行：上述交付物 / 控制类工具 / 读 skill 分册（本阶段读取上限 ${String(limits.knowledgeReads)} 次）。`,
+    `· 本阶段只放行：上述交付物 / 控制类工具 / 读 skill 分册（本阶段读取上限 ${String(effective.knowledgeReads)} 次）。`,
   ].join('\n')
 }
 
 /** 某阶段读分册 / 加载 skill 达上限的拒收回执。 */
-export function stageKnowledgeRejectText(stage: StageId): string {
+export function stageKnowledgeRejectText(
+  stage: StageId,
+  limits?: { readonly knowledgeReads: number },
+): string {
   if (stage === 'S1') return STAGE_KNOWLEDGE_REJECT_TEXT
   const info = STAGE_INFO[stage]
-  const limits = STAGE_BUDGET_LIMITS[stage]
+  const effective = limits ?? STAGE_BUDGET_LIMITS[stage]
   return [
-    `⛔ ${info.name}阶段（${stage}）读分册 / 加载 skill 已达上限（${String(limits.knowledgeReads)} 次）。信息已经够了，**现在立刻调用本阶段交付物交付成果**：`,
+    `⛔ ${info.name}阶段（${stage}）读分册 / 加载 skill 已达上限（${String(effective.knowledgeReads)} 次）。信息已经够了，**现在立刻调用本阶段交付物交付成果**：`,
     `· 交付物：${info.deliverables}`,
     `· 参数 / 返回字段：读 \`skills/canvas-studio-creation/references/${info.book}\`；`,
     '· 不要再读分册 / 加载新 skill / 调任何其他工具。',
@@ -200,9 +208,21 @@ interface StageState {
   confirmed: boolean
   activeStage: StageId
   stages: Record<StageId, StageCounter>
+  /**
+   * 最近一次在 pre-execute 计入的调用（CV-527）。
+   * 参数/路线/计费等执行前守卫在 `tools/execute` 里拒收时，由 post-execute 按它退回额度
+   * （被拒的调用不该扣阶段预算）。
+   */
+  lastCharge?: { name: string; stage: StageId; pre: boolean; knowledge: boolean } | undefined
 }
 
 const states = new Map<string, StageState>()
+/**
+ * `confirm_intent_card` 执行前对状态的快照（CV-527）。
+ * pre-execute 先推进状态、随后 execute 才做参数校验；校验失败时按快照回滚，
+ * 让「首次确认失败后的重试」仍被当作首次确认（不重置墙钟、不清 S1 计数）。
+ */
+const pendingConfirmRollbacks = new Map<string, StageState | undefined>()
 const FALLBACK_KEY = '_current'
 
 /** 每阶段一次：用户经 `ask_user_choice` 同意继续后追加的额度。 */
@@ -284,6 +304,24 @@ function stateKey(options: StageBudgetOptions): string {
   return key !== undefined && key !== '' ? key : FALLBACK_KEY
 }
 
+function keyOfSession(sessionKey?: string): string {
+  return sessionKey !== undefined && sessionKey !== '' ? sessionKey : FALLBACK_KEY
+}
+
+/** 深拷贝阶段状态（confirm 失败回滚快照用）。 */
+function cloneState(state: StageState): StageState {
+  const stages = emptyStages()
+  for (const stage of STAGE_ORDER) stages[stage] = { ...state.stages[stage] }
+  return {
+    startedAt: state.startedAt,
+    wallClockStartAt: state.wallClockStartAt,
+    confirmed: state.confirmed,
+    activeStage: state.activeStage,
+    stages,
+    ...(state.lastCharge === undefined ? {} : { lastCharge: { ...state.lastCharge } }),
+  }
+}
+
 function isRecording(options: StageBudgetOptions): boolean {
   return options.creationSession
 }
@@ -339,11 +377,12 @@ function blockVerdict(
   state: StageState,
   now: number,
 ): StageBudgetVerdict {
+  const limits = effectiveLimits(stage, state.stages[stage])
   const base = kind === 'knowledge'
-    ? stageKnowledgeRejectText(stage)
+    ? stageKnowledgeRejectText(stage, limits)
     : kind === 'wall'
       ? STAGE_BUDGET_REJECT_TEXT
-      : stageBudgetRejectText(stage, kind)
+      : stageBudgetRejectText(stage, kind, limits)
   const wall = kind === 'wall' ? { openedAt: state.wallClockStartAt, ms: STORYBOARD_TIMEOUT_MS } : undefined
   return { block: true, reason: `${base}\n${exhaustedHint(state, stage, now, wall)}` }
 }
@@ -369,6 +408,9 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   let state = states.get(key)
 
   if (name === 'confirm_intent_card') {
+    // CV-527：先留快照 —— 参数校验在 execute 里，失败时由 post-execute 回滚，
+    // 避免「首次确认失败后的重试」被当成重调确认而重置 S1 墙钟与计数。
+    pendingConfirmRollbacks.set(key, state === undefined ? undefined : cloneState(state))
     if (state === undefined) {
       state = newState(now)
       state.confirmed = true
@@ -381,6 +423,7 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     state.activeStage = 'S1'
     state.stages.S1 = emptyCounter()
     state.startedAt = now
+    state.lastCharge = undefined
     // CV-525：首次确认不重置墙钟起点（会话首个工具调用起算）；重调确认才重置墙钟。
     if (!firstConfirm) state.wallClockStartAt = now
     return ALLOW
@@ -392,6 +435,7 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     states.set(key, state)
     return ALLOW
   }
+  state.lastCharge = undefined
   if (!state.confirmed) return ALLOW
   if (CONTROL_TOOLS.has(name)) return ALLOW
 
@@ -410,6 +454,7 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
       return blockVerdict(knowledgeStage, 'knowledge', state, now)
     }
     counter.knowledgeReads += 1
+    state.lastCharge = { name, stage: knowledgeStage, pre: false, knowledge: true }
     return ALLOW
   }
 
@@ -439,7 +484,53 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   }
   counter.nonKnowledge += 1
   if (pre) counter.preDelivery += 1
+  state.lastCharge = { name, stage, pre, knowledge: false }
   return ALLOW
+}
+
+/**
+ * 退回最近一次 pre-execute 计入的额度（CV-527）。
+ *
+ * 调用时机：`tools/post-execute` 发现本次失败是「执行前守卫拒收」（未知参数 / 路线锁 /
+ * 占位参数 / 必填参数 / 余额闸 / 探针闸等，见 `tool-error-boundary.ts` 的
+ * `wasPreGuardRejected`）—— 这些调用没有产生任何副作用，不该扣阶段预算。
+ * 只退「同名」的那一笔，避免误退上一次正常调用的额度。
+ */
+export function refundStageCharge(name: string, sessionKey?: string): boolean {
+  const state = states.get(keyOfSession(sessionKey))
+  const charge = state?.lastCharge
+  if (state === undefined || charge === undefined || charge.name !== name) return false
+  state.lastCharge = undefined
+  const counter = state.stages[charge.stage]
+  if (charge.knowledge) {
+    if (counter.knowledgeReads > 0) counter.knowledgeReads -= 1
+    return true
+  }
+  if (counter.nonKnowledge > 0) counter.nonKnowledge -= 1
+  if (charge.pre && counter.preDelivery > 0) counter.preDelivery -= 1
+  return true
+}
+
+/** `confirm_intent_card` 成功返回：丢弃失败回滚快照（正常路径）。 */
+export function settleConfirmIntentCard(sessionKey?: string): void {
+  pendingConfirmRollbacks.delete(keyOfSession(sessionKey))
+}
+
+/**
+ * `confirm_intent_card` 执行失败 ⇒ 回滚 pre-execute 对 S1 做的状态改动（CV-527）。
+ *
+ * 真机用例 1：首次确认因 `fields` 项数超限失败（回执墙钟余 233s），紧接着重试成功
+ * 却显示「墙钟余 300s」—— 失败的确认把 `confirmed` 置了 true，重试被当成「重调确认」
+ * 重置了墙钟。回滚后重试仍是首次确认，墙钟继续从会话首个工具调用起算。
+ */
+export function rollbackFailedConfirmIntentCard(sessionKey?: string): boolean {
+  const key = keyOfSession(sessionKey)
+  if (!pendingConfirmRollbacks.has(key)) return false
+  const snapshot = pendingConfirmRollbacks.get(key)
+  pendingConfirmRollbacks.delete(key)
+  if (snapshot === undefined) states.delete(key)
+  else states.set(key, snapshot)
+  return true
 }
 
 /**
@@ -468,8 +559,10 @@ export function recordStageToolResult(name: string, ok: boolean, sessionKey?: st
     }
     return
   }
-  counter.nonKnowledge += 1
-  if (!counter.delivered) counter.preDelivery += 1
+  // CV-527：失败交付按 1 次计入，但封顶到当前有效上限（不再出现「交付前窗口 4/3」的越界显示）。
+  const limits = effectiveLimits(stage, counter)
+  if (counter.nonKnowledge < limits.nonKnowledge) counter.nonKnowledge += 1
+  if (!counter.delivered && counter.preDelivery < limits.preDelivery) counter.preDelivery += 1
 }
 
 /**
@@ -578,4 +671,5 @@ export function stageBudgetStagesSnapshot(sessionKey?: string): {
 /** 测试用：清空全部会话的阶段状态。 */
 export function resetStageBudgetForTests(): void {
   states.clear()
+  pendingConfirmRollbacks.clear()
 }

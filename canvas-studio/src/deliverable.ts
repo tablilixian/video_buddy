@@ -14,8 +14,9 @@
  *   card.json 与 build/versions/），加 `deliver/card.json` 交付卡；
  * - **复制不改节点**：画布节点 url 仍指向 assets/<uuid>.mp4，deliver/ 是复制副本
  *   （落节点逻辑零改动，卡点 K1）；card.json 记 assetFile 与节点 id 建立对应；
- * - **时长断言**（#15 的落地口）：|actual − plan.targetDuration| > 1s ⇒ card.json 标
- *   `durationMismatch`（混规格显性化，不拒收——已渲好的片子不陪葬，D4）；
+ * - **时长断言**（#15 的落地口）：|actual − plan.targetDuration| 超出容忍（绝对下限 2s 与
+ *   目标 10% 取大，CV-527 放宽）⇒ card.json 标 `durationMismatch` 并进 blockers（不覆盖
+ *   final.mp4——已渲好的片子不陪葬，D4）；
  * - **handoff 倒逼**（#2，D3）：未决项读 PROGRESS「已知未决」段（宿主锚点已保留模型
  *   手写段），为空 ⇒ card.json 标 `deliveredWithGaps` + 回执硬提醒——不加新审批门。
  *
@@ -27,8 +28,24 @@ import { join } from 'node:path'
 import type { SegmentPointer } from './segment-artifacts.js'
 import { currentAnchorVersion } from './render-anchor.js'
 
-/** 交付时长断言容忍（秒）：|actual − target| 超过即标 durationMismatch。D4 拍板 ±1s。 */
-export const DELIVER_DURATION_TOLERANCE_SEC = 1
+/**
+ * 交付时长断言容忍（秒）· CV-527 放宽。
+ *
+ * 原 D4 拍板 ±1s 在真机上过严：CV-526 验收用例 1 的 31.9s 成片（目标 30s，偏差 1.9s /
+ * 6.3%）与用例 2 的 31.31s 成片（偏差 1.31s / 4.4%）都被判「这不是目标片长的成片」拒收，
+ * 但两者都是正常完成的成片。改为「绝对下限 2s 与目标时长 10% 取大」：
+ * 30s 目标容忍 ±3s，60s 目标容忍 ±6s；16s vs 60s（差 44s）、60s vs 80.02s（差 20s）
+ * 这类真正的错配仍被拦截。
+ */
+export const DELIVER_DURATION_TOLERANCE_SEC = 2
+/** 相对容忍比例（按目标时长算；与绝对下限取大）。 */
+export const DELIVER_DURATION_TOLERANCE_RATIO = 0.1
+
+/** 目标时长 → 实际生效的容忍秒数（一位小数）。 */
+export function deliverDurationToleranceSec(targetSec: number): number {
+  const target = Number.isFinite(targetSec) && targetSec > 0 ? targetSec : 0
+  return Math.max(DELIVER_DURATION_TOLERANCE_SEC, Math.round(target * DELIVER_DURATION_TOLERANCE_RATIO * 10) / 10)
+}
 
 /**
  * A1 响度交付闸（2026-11-24）· 阈值。
@@ -270,7 +287,10 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   const deltaSec = input.targetDurationSec === null
     ? null
     : Math.round((input.durationSec - input.targetDurationSec) * 10) / 10
-  const durationMismatch = deltaSec !== null && Math.abs(deltaSec) > DELIVER_DURATION_TOLERANCE_SEC
+  const toleranceSec = input.targetDurationSec === null
+    ? DELIVER_DURATION_TOLERANCE_SEC
+    : deliverDurationToleranceSec(input.targetDurationSec)
+  const durationMismatch = deltaSec !== null && Math.abs(deltaSec) > toleranceSec
   // REQ-041 F5：版本号以**磁盘上的最新快照**为准，不信调用方手里那份（它可能是写锚点
   // 之前读的，真机就写出「卡 v7 / 快照 v8」）。目录为空时才回落到入参。
   const anchorVersion = currentAnchorVersion(input.projectDir) ?? input.anchorVersion
@@ -291,7 +311,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   if (durationMismatch) {
     blockers.push(
       `时长断言：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
-      + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）—— 这不是目标片长的成片，deliver/final.mp4 **未覆盖**。`
+      + `（容忍 ±${String(toleranceSec)}s）—— 这不是目标片长的成片，deliver/final.mp4 **未覆盖**。`
       + '两条修法：① 缺的段补进**同一份** manifest 再渲（多镜混编请走 compose_video 统一拼装）；'
       + '② 目标时长本来就变了 ⇒ 更新项目目标时长后再交付',
     )
@@ -325,7 +345,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
         ...(input.baselineTargetDurationSec !== undefined ? { baselineTargetDurationSec: input.baselineTargetDurationSec } : {}),
         actualDurationSec: input.durationSec,
         deltaSec,
-        toleranceSec: DELIVER_DURATION_TOLERANCE_SEC,
+        toleranceSec,
         durationMismatch,
       },
       verdict: {

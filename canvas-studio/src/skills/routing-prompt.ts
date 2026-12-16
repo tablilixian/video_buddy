@@ -63,7 +63,7 @@ export const SKILL_ROUTING_SECTION_TEXT = `## Canvas Studio 创作任务路由�
 
 - 调 \`confirm_intent_card\` 之前**只允许**加载 ${CREATION_SKILL_NAME} 这一个 skill。**不要**提前加载路线专用知识 skill —— 典型是 \`code-driven-explainer\` 与 \`explainer-format-director\`：它们讲的是 Remotion manifest 分支，一旦意图卡把路线判成 web-native 逐镜 HTML，这些知识会把你拽去读 62KB 的 manifest 契约、手写 \`build/manifest.json\`，被工具拒收后再改回来（真机实测：一步没产出、净返工 14 分钟）。
 - 「科普 / 讲解 / 知识短片」这类**体裁触发词不足以决定路线**。体裁回答「给谁看、怎么讲」，路线回答「用什么工具出片」，后者由意图卡定。
-- 意图卡请**显式填 \`route\`**：\`web-native\`（逐镜 HTML）/ \`remotion\`（manifest）/ \`mixed\`（同片逐镜混排）。填了工具层就会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不做判断。
+- 意图卡请**显式填 \`route\`**：**优先 \`web-native\`**（逐镜 HTML，代码路线）；**生成路线**（canvas / H3 AI 生成视频）留空或写 \`canvas\`（默认即生成路线，工具层不锁路线，时长按生成口径算）；\`mixed\`（同片逐镜混排）仅确有需要时用；**\`remotion\`（manifest）默认不选**——它在实测中返工多、收效差，只在 manifest 模板 / 数据图表精确排版确有必要、且 web-native 与生成路线都不满足时才用。填了 \`web-native\` / \`remotion\` / \`mixed\` 工具层就会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不做判断（时长口径按生成路线）。
 - 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
 
 ## 步骤门：每个阶段只交付当前步骤的结果（P0-2 · 2026-12-15 真机复盘）

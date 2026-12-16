@@ -3403,3 +3403,21 @@
 - **验证**：`clean + tsdown + tsc ×2 + verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5257/5257 通过、0 失败**（基线外新增 0）。
 - **涉及文件**：`src/duration-policy.ts`（新）、`src/narration-duration-writeback.ts`（新）、`src/contracts/storyboard.ts`、`src/storyboard-patch.ts`、`src/storyboard-seed.ts`、`src/web-native/workspace.ts`、`src/host-tools.ts`、`src/host-tools-web-native.ts`、`src/generate.ts`、`src/plan-generation-units.ts`、`src/plan-prompt.ts`、`src/providers/fal.ts`、skill 分册（见上）、`tests/cv-526-duration-policy.test.mjs`、`tests/generate.test.mjs`、`tests/plan-prompt.test.mjs`。
 - **待验收**：跑一条 web-native 会话 —— ① `write_storyboard` 回执出现「⏱ 时长对齐」逐镜表；② 代码路线 TTS 实测偏差 ≤15% 时故事板镜长与镜页 `data-shot-seconds` 自动同步、超出只告警；③ 生成路线写 12s 镜无 `longShotReason` 时被提示、旁白超窗时 `tts_narration` 合成前拒收且额度未扣；④ `video_generate` 传 4s 被钳制到 5s 并给出提示。
+
+#### CV-527 · 2026-12-15 CV-526 真机验收复盘：修复 1–5 + 红卡治理 + Remotion 降权
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **触发**：CV-525 / CV-526 两条用户测试用例真机验收（2026-12-15）暴露 5 条 P1 问题 + 画布大量「生成失败 · 点击重试」红卡；用户拍板「先修 1–5；全项目 Remotion 线路要少走；成片交付时长审核放宽」。
+- **详情与实现**：
+  1. **路线判定剔除否定语境**：`src/spec-gate.ts` 的 `parseRenderRoute` 先按标点切句并剔除否定词之后的部分（不走/不用/不要/非/not/without/instead of…）再匹配；真机意图卡「AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画」不再被误判成 `web-native`，返回 `undefined`（时长口径走生成路线 `canvas`，路线锁不误拒）。
+  2. **confirm 失败回滚**：`src/stage-budget.ts` 在 `confirm_intent_card` pre-execute 推进状态前保存快照；`src/bash-command-policy.ts` post-execute 收到失败时 `rollbackFailedConfirmIntentCard` 回滚（成功则 `settleConfirmIntentCard` 丢弃快照）。首次确认因参数校验失败后的重试仍按首次确认处理，不再重置 S1 墙钟/计数。
+  3. **交付时长容忍放宽**：`src/deliverable.ts` 新增 `DELIVER_DURATION_TOLERANCE_RATIO = 0.1` 与 `deliverDurationToleranceSec(target)` = `max(2s, 目标 × 10%)`（`DELIVER_DURATION_TOLERANCE_SEC` 2s）；`writeDeliverable` 判据 / blocker 文案 / 卡上 `toleranceSec` 与 `host-tools-web-native.ts` 的 PROGRESS 未决项写入共用该函数。30s 目标 ±3s（31.9s 成片照常交付），16s vs 60s、34s vs 30s 仍拦。
+  4. **守卫拒收不扣预算**：`src/tool-error-boundary.ts` 在 `wrapStudioToolDefinition` 标记执行前守卫拒收（`wasPreGuardRejected`）；`src/stage-budget.ts` 新增 `refundStageCharge` 与每会话 `lastCharge` 记账，`bash-command-policy.ts` post-execute 对守卫拒收的调用退款 / 不记失败交付次；`recordStageToolResult` 失败计次封顶到有效上限（不再出现「交付前窗口 4/3」）；`stageBudgetRejectText` / `stageKnowledgeRejectText` 改按有效上限（含解锁 +4）出文案，拒收文案与余额回显一致。
+  5. **全 backup 故事板阻断**：`src/contracts/storyboard.ts` `validateForSeed` 新增 blocker —— 全部 shot 都是 `backup:true` 时阻断落地并给出修法（至少保留一条主拍）；`write_storyboard` 描述改写 backup 语义（主拍缺省 `backup:false`，只有备选拍法才标 backup，禁止全片 backup）。
+  6. **红卡治理（「生成失败 · 点击重试」）**：`guardSpecGate` 路线锁 / 意图卡 / scaffold 拒收与 `reference-resolve.ts` 分镜卡未找到 / 分镜卡当媒体引用改抛 `CS-AGENT-FIX`（agent-only ⇒ 画布撤占位）；`bash-command-policy.ts` 四个 pre-execute deny 返回补 `info: { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' }`（源码禁读 / cd 守卫 / CLI 策略 / 阶段预算耗尽），预算拒收与守卫拒收不再留红卡。
+  7. **Remotion 降权（全项目少走）**：`src/skills/routing-prompt.ts`、`confirm_intent_card` 描述与 route 回执（声明 remotion 时追加提示）、`skills/canvas-studio-creation/SKILL.md` / `references/{intent-card,tool-contracts}.md` 统一改为「默认优先 web-native 或生成路线（route 留空 / canvas）；remotion 默认不选，仅 manifest 模板 / 数据图表精确排版确有必要时用」。
+- **测试**：新增 `tests/cv-527-fixes.test.mjs` 8 条（否定语境 / 首次与重调 confirm 回滚 / 守卫拒收退款 / 路线锁拒收不记失败交付次 / deny 带 CS-AGENT-FIX / 全 backup 阻断）；`tests/deliver-verdict-blockers.test.mjs` 增放宽容忍用例；`tests/{spec-gate,spec-gate-route,shot-ref,attach-shot-binding,req038-r9-deliver}.test.mjs` 同步断言。
+- **验证**：`tsdown + tsc -p tsconfig.json + tsc -p tsconfig.client.json --noEmit + tsc -p tsconfig.remotion.json --noEmit + verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5265/5265 通过、0 失败**（基线外新增 0）。
+- **涉及文件**：`src/spec-gate.ts`、`src/stage-budget.ts`、`src/tool-error-boundary.ts`、`src/bash-command-policy.ts`、`src/deliverable.ts`、`src/host-tools-web-native.ts`、`src/host-tools.ts`、`src/contracts/storyboard.ts`、`src/reference-resolve.ts`、`src/skills/routing-prompt.ts`、skill 分册（见上）、`tests/cv-527-fixes.test.mjs`（新）与同步的既有测试。
+- **待验收**：复跑两条用户用例 —— ① 生成路线意图卡不再被锁成 web-native、回执出现「⏱ 时长对齐（生成路线…）」；② 首次确认失败后重试回执墙钟不回到 300s；③ 31.9s / 30s 成片自动交付成功（card `deliverable:true`）；④ 被路线锁/参数守卫拒收的调用后余额回显不增、不出现 4/3；⑤ 全 backup 故事板被阻断并提示改主拍；⑥ 画布不再堆积「生成失败 · 点击重试」红卡。

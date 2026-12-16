@@ -3480,10 +3480,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         question: { type: 'string' as const, description: '卡片标题，缺省「请核对本次制作的意图与假设」' },
         route: {
           type: 'string' as const,
-          description: '可选：本片产出路线 —— `web-native`（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）'
-            + ' | `remotion`（manifest：scaffold_manifest → render_composition）'
-            + ' | `mixed`（同片逐镜混排）。**强烈建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
-            + '不填则路线只活在对话里，工具层不做任何判断。也可以把它作为 fields 里 key=route 的一项。',
+          description: '可选：本片产出路线 —— **优先 `web-native`**（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）；**生成路线**（canvas / H3 AI 生成视频）**留空或写 `canvas`**（默认即生成路线，工具层不锁路线）；`mixed`（同片逐镜混排）；`remotion`（manifest：scaffold_manifest → render_composition）**不推荐**，只在 manifest 模板 / 数据图表精确排版确有必要时使用。**建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
+            + '不填则路线只活在对话里，工具层不做任何判断（时长按生成路线口径）。也可以把它作为 fields 里 key=route 的一项。',
         },
       },
       output: {
@@ -3534,10 +3532,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 工具（见 tool-error-boundary 的 guardRouteLock）。不写出来的约束等于没有约束。
         const declaredRoute = intentRouteOfArgs(a)
         const routeLine = declaredRoute === undefined
-          ? '\n**路线**：本次没有声明 `route`（工具层不做路线判断）。若已想清楚走哪条路，重调本工具并传 `route`。'
+          ? '\n**路线**：本次没有声明 `route`（按生成路线 `canvas` 默认处理，工具层不做路线判断）。若已想清楚走 `web-native`（逐镜 HTML）/ `remotion` / `mixed`，重调本工具并传 `route`。'
           : `\n**路线已锁定：${declaredRoute}** —— 出口是 ${routeExitOf(declaredRoute)}。`
             + '工具层会按这条路线拒收另一条路的工具（例如 web-native 片调 `render_composition` 会被拦）；'
             + '要改路线就重调本工具并换成新的 `route`。'
+            + (declaredRoute === 'remotion'
+              ? '\n⚠ Remotion（manifest）线路默认不推荐（实测返工多、收效差）：若逐镜 HTML（`web-native`）或 AI 生成视频（生成路线）就能满足，建议重调本工具改路线。'
+              : '')
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
             + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，然后直接写故事板，不要重新规划。'
@@ -4811,7 +4812,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
-        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；非备份 shot 建议同镜出 2 条互为备份；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s），旁白按「镜长 × 5 字/秒 × 0.9」写、合成后实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
+        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；**主拍不写 `backup` 或写 `backup:false`**——主拍占银幕时间并落分镜卡；只有同一镜的备选拍法才标 `backup:true`（不占银幕时间、不落分镜卡）；**不要把主拍标成 backup，更不要全片都是 backup**（全 backup 落地会得到 0 张分镜卡，后续按镜出片/配音全部找不到卡，且会被校验阻断）；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s），旁白按「镜长 × 5 字/秒 × 0.9」写、合成后实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
         + '\n- characters：[{"id":"C1","label":"ROLE A","name":"苏婉","tags":["女","26岁"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"英文冻结主体段","negativePrompt":"…"}}]（profile 人读；gen 机读、要落画布，**lockedPrompt 必填**）'
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'

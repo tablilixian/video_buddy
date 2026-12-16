@@ -219,7 +219,7 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
   // —— `routing.ts` 的 `MIX_RULE` 明确同片允许逐镜混排，混排片必须放行。
   const routeNote = guardRouteLock(toolName, sessionKey, gate.route)
   if (routeNote.reject !== undefined) {
-    throwError('CS-USER-ERR', { message: routeNote.reject })
+    throwError('CS-AGENT-FIX', { message: routeNote.reject })
   }
   if (routeNote.note !== undefined) return routeNote.note
   // CV-500 B1-3：按镜台账只做定向提醒（fail-open），绝不因为台账缺失去拒渲染。
@@ -231,7 +231,7 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
       noteIntentCard(sessionKey)
       return '放手跑：意图卡按默认值自动确认（流程门自动放行，未打断用户）。'
     }
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: '先调 `confirm_intent_card` 核对本次制作的意图与假设（放手跑下不弹卡、不等待，直接返回按默认值组装的卡），再 `write_storyboard`。',
     })
   }
@@ -241,7 +241,7 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
       gate = specGateSnapshot(sessionKey)
       if (gate.renderAllowed) return '放手跑：意图卡按默认值自动确认（流程门自动放行）。'
     }
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: gate.missing === 'intent'
         ? '先调 `confirm_intent_card` 核对意图（放手跑下不弹卡不等待），再 `write_storyboard` → `scaffold_manifest` → 渲染。'
         : '先 `scaffold_manifest` 出骨架（M1：落地后 20 分钟内首片），把内容表填进 `build/manifest-spec.json` 跑 builder 生成 `build/manifest.json`，再渲染。**不要手写 manifest**——会绕过 builder 字段契约（四季片复盘 P-06）。若你只是想把**已经存在的现成产物**（上一轮合成好的 mp4 / 手写脚本产出的文件）挂到画布上给用户看，**不要**再走 manifest 这条路：用 `attach_canvas_asset`（本地路径 → 画布节点），它经画布唯一写口落盘；更不要手改 `canvas.json` 绕过合并保护。',
@@ -356,6 +356,16 @@ function guardShotRouteLedger(toolName: string, sessionKey: string | undefined, 
  * `description` / `parameters` / `output` / `timeoutMs` … 其余字段原样保留，
  * 只可能给 `description` 追加那段纪律（浅拷贝安全，`defineTool` 返回的是普通对象字面量）。
  */
+/**
+ * CV-527：本次调用是否在执行前守卫阶段被拒收（未进入工具体 ⇒ 无副作用、不该扣阶段预算、
+ * 也不该在画布上留「生成失败 · 点击重试」占位）。
+ */
+const PRE_GUARD_REJECTED = new WeakSet<object>()
+
+export function wasPreGuardRejected(exec: unknown): boolean {
+  return typeof exec === 'object' && exec !== null && PRE_GUARD_REJECTED.has(exec)
+}
+
 export function wrapStudioToolDefinition<T>(definition: T): T {
   const source = definition as unknown as {
     name?: unknown
@@ -365,6 +375,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
   if (typeof source.name === 'string') STUDIO_TOOL_NAMES.add(source.name)
   const wrapped: Record<string, unknown> = withPlaceholderParamRule({ ...source }) as Record<string, unknown>
   wrapped.execute = async (args: unknown, exec: unknown): Promise<unknown> => {
+    let enteredExecute = false
     try {
       // 复刻提效批二：**未知参数先报**（字段名错了，后面的占位/必填检查只会给出
       // 更误导的结论 ——「缺 manifestPath」其实是因为它写成了 manifestPATH）。
@@ -391,6 +402,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       // 记账在**成功返回之后**：校验失败 / 宿主失联 / 用户打断都是抛错路径，
       // 一律不消耗探针额度（真机实测：3 次额度里 2 次被这两种失败吃掉，零张图）。
       // 放在这里而不是各工具内部，同样因为这是唯一实现点。
+      enteredExecute = true
       const result = await original.call(source, args, exec)
       commitProbeBudget(typeof source.name === 'string' ? source.name : '', args, sessionKeyOf(exec))
       commitSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), args)
@@ -401,6 +413,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       const noteLine = gateNote.startsWith('⚠') ? gateNote : `ℹ️ ${gateNote}`
       return appendClockLine(result as ToolExecutionSuccess, noteLine)
     } catch (cause) {
+      if (!enteredExecute && typeof exec === 'object' && exec !== null) PRE_GUARD_REJECTED.add(exec)
       throw recordStudioToolFailure(cause, exec)
     }
   }

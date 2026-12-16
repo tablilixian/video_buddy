@@ -52,7 +52,7 @@ import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
 // CV-525：交付闸唯一判据（未决项只收交付 blocker）。
-import { DELIVER_DURATION_TOLERANCE_SEC, evaluateLoudnessGate } from './deliverable.js'
+import { deliverDurationToleranceSec, evaluateLoudnessGate } from './deliverable.js'
 import { resolveDeliveryTargetDuration } from './delivery-target.js'
 import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues } from './render-anchor.js'
 import {
@@ -1004,10 +1004,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const deliveryBlockers: string[] = []
         if (deliveryTargetSec !== null) {
           const delta = Math.round((result.probedSeconds - deliveryTargetSec) * 10) / 10
-          if (Math.abs(delta) > DELIVER_DURATION_TOLERANCE_SEC) {
+          const durationToleranceSec = deliverDurationToleranceSec(deliveryTargetSec)
+          if (Math.abs(delta) > durationToleranceSec) {
             deliveryBlockers.push(
               `时长断言：成片 ${result.probedSeconds.toFixed(1)}s 与目标 ${String(deliveryTargetSec)}s 相差 ${String(delta)}s`
-              + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）`,
+              + `（容忍 ±${String(durationToleranceSec)}s）`,
             )
           }
         }

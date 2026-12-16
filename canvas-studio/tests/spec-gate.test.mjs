@@ -61,7 +61,7 @@ test('接线：write_storyboard 未见过意图卡 ⇒ 拒收且 execute 未进�
   })
   await assert.rejects(
     () => wrapped.execute({ title: 't' }, {}),
-    (error) => error.code === 'CS-USER-ERR' && /confirm_intent_card/.test(error.message),
+    (error) => error.code === 'CS-AGENT-FIX' && /confirm_intent_card/.test(error.message),
     '意图卡闸必须挂在唯一入口',
   )
   assert.equal(entered, 0, '被拒的那次绝不能进 execute')
@@ -81,7 +81,7 @@ test('接线：intent 见过 ⇒ write_storyboard 放行并置位；render 缺 s
   assert.equal(entered, 2)
   await assert.rejects(
     () => tools[2].execute({}, {}),
-    (error) => error.code === 'CS-USER-ERR' && /scaffold_manifest/.test(error.message),
+    (error) => error.code === 'CS-AGENT-FIX' && /scaffold_manifest/.test(error.message),
     '故事板落地后缺 scaffold 必须拒',
   )
   assert.equal(entered, 2, '被拒的 render 不进 execute')

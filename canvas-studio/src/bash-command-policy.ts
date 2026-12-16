@@ -29,9 +29,9 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
-import { finishStoryboardStage, judgeStageBudget, recordStageToolResult, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
+import { finishStoryboardStage, judgeStageBudget, recordStageToolResult, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
 import { shrinkToolResult } from './context-budget.js'
-import { appendClockLine } from './tool-error-boundary.js'
+import { STUDIO_ERROR_INFO_NAME, appendClockLine, wasPreGuardRejected } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
 import { detectShotIdsInPath, detectTouchedShots, recheckTouchedShots } from './web-native/script-recheck.js'
 
@@ -46,6 +46,12 @@ export interface BashPolicyDeps {
 /** 插件包根目录（lib/bash-command-policy.js → 包根）；用于拦住创作会话对实现源码的读取。 */
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
+/**
+ * CV-527：守卫拒收的结构化错误身份。带 `CS-AGENT-FIX`（agent-only）⇒ 画布失败占位
+ * 直接撤掉，不再留「生成失败 · 点击重试」红卡（守卫拒绝没有可重试的产物，重试也不会变）。
+ */
+const AGENT_DENY_INFO = { name: STUDIO_ERROR_INFO_NAME, code: 'CS-AGENT-FIX' } as const
+
 /** 注册 CLI 拒收策略 + 源码禁读守卫 + 绕过提示（幂等：多个插件实例各注一份，判定本身无状态）。 */
 export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {}): void {
   ctx.effect(
@@ -58,17 +64,17 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       })
       if (sourceVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 拒绝创作会话读取插件源码：${exec.name}`)
-        return { kind: 'deny', reason: sourceVerdict.reason }
+        return { kind: 'deny', reason: sourceVerdict.reason, info: AGENT_DENY_INFO }
       }
       const workdirVerdict = judgeWebNativeCd(exec.name, exec.arguments, { creationSession })
       if (workdirVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 拒绝 cd 进 web-native 子目录：${exec.name}`)
-        return { kind: 'deny', reason: workdirVerdict.reason }
+        return { kind: 'deny', reason: workdirVerdict.reason, info: AGENT_DENY_INFO }
       }
       const verdict = judgeBashCommand(exec.name, exec.arguments)
       if (verdict.block) {
         ctx.logger.warn(`[canvas-studio] 拒绝执行上游 CLI：${exec.name}`)
-        return { kind: 'deny', reason: verdict.reason }
+        return { kind: 'deny', reason: verdict.reason, info: AGENT_DENY_INFO }
       }
       // P1-4 / CV-524：阶段预算（五阶段）判定放在**最后** —— 被前面守卫拒掉的调用（源码禁读 /
       // cd 守卫 / 上游 CLI 策略）不能扣预算额度：CV-525 真机会话里一次被 cd 守卫拒掉的 bash
@@ -80,7 +86,7 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       })
       if (budgetVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 阶段预算耗尽，拒收：${exec.name}`)
-        return { kind: 'deny', reason: budgetVerdict.reason }
+        return { kind: 'deny', reason: budgetVerdict.reason, info: AGENT_DENY_INFO }
       }
       return await next()
     }),
@@ -95,11 +101,22 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       // P1-4 修正 + CV-524：交付只认成功。write_storyboard 成功 → 结束 S1（清预算并切
       // 活跃阶段）；其余交付物成功 / 失败（失败按 1 次非交付调用计）由 recordStageToolResult 处理。
       const sessionKey = sessionIdOf(exec)
+      const isError = (result as { isError?: boolean }).isError === true
       let unlockNote: string | null = null
-      if (exec.name === 'write_storyboard' && (result as { isError?: boolean }).isError !== true) {
+      // CV-527：confirm_intent_card 失败 ⇒ 回滚 pre-execute 对 S1 的改动（首次确认失败后
+      // 重试不得被当成「重调确认」重置墙钟与计数）；成功则丢弃回滚快照。
+      if (exec.name === 'confirm_intent_card') {
+        if (isError) rollbackFailedConfirmIntentCard(sessionKey)
+        else settleConfirmIntentCard(sessionKey)
+      }
+      if (exec.name === 'write_storyboard' && isError !== true) {
         finishStoryboardStage(sessionIdOf(exec))
+      } else if (isError && wasPreGuardRejected(exec)) {
+        // CV-527：被参数 / 路线锁 / 计费等执行前守卫拒收的调用没有副作用，不扣阶段预算
+        // （交付物失败也不记次；普通调用退回 pre-execute 已计入的那一笔）。
+        refundStageCharge(exec.name, sessionKey)
       } else {
-        const ok = (result as { isError?: boolean }).isError !== true
+        const ok = !isError
         recordStageToolResult(exec.name, ok, sessionKey)
         // CV-525：用户通过 ask_user_choice 答复 = 同意加额（每阶段一次，只在真的打满时生效）。
         if (exec.name === 'ask_user_choice' && ok) {

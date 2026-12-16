@@ -142,7 +142,7 @@ test('S3 ③：无效 shotRef ⇒ 拒收 + 给出候选文案（不静默吞、�
     await writeFile(mp4, fakeMp4Bytes())
     await assert.rejects(
       () => fixture.attach.execute({ path: mp4, shotRefs: ['分镜 九十九'] }, EXEC(fixture.cwd)),
-      (error) => error.code === 'CS-USER-ERR' && /分镜/.test(error.message),
+      (error) => error.code === 'CS-AGENT-FIX' && /分镜/.test(error.message),
     )
     const doc = JSON.parse(await readFile(join(fixture.project.dir, 'canvas.json'), 'utf8'))
     assert.equal(doc.nodes.filter((n) => n.toolName === ATTACH_CANVAS_ASSET_TOOL).length, 0, '拒收的登记不许落半个节点')

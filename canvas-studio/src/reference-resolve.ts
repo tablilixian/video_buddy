@@ -188,7 +188,7 @@ export async function resolveRefEntries(
       // 「引用这一镜」的 chip 就是它 —— 落成笼统的「找不到」会让模型改标题空转。
       // 2026-11-25：给出唯一正确的两条出路（引用片段 / 走 shotRefs）。
       if (stray !== undefined && isShotCard(stray)) {
-        throwError('CS-USER-ERR', {
+        throwError('CS-AGENT-FIX', {
           message: `「${token}」是分镜卡（文本），不能当参考文件引用 —— 要这一镜的画面请引用它的片段视频；要让工具作用于这一镜，请把镜号写进 shotRefs 参数。`,
           detail: `shot card referenced as media: ${stray.id}`,
         })
@@ -395,7 +395,7 @@ export async function resolveShotRefMap(
       const strictHint = strict
         ? '本工具只认镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」/ 节点 id）；运镜名与标题前缀不算引用。'
         : ''
-      throwError('CS-USER-ERR', {
+      throwError('CS-AGENT-FIX', {
         message: `分镜卡「${raw}」未找到：先核对写法（卡片标题如「分镜 1 · 特写」、镜号「分镜 1」或裸数字「1」、sbRef 里的镜号「S1-Sh1」，或节点 id）。${strictHint}${hint}若项目尚未落地（用户还没在覆盖层点「确认落地」），分镜卡还不存在 —— 请停止逐镜出图，等待用户落地后再试；不要换别的参数绕道重试。`,
         detail: `shot card ref not found: ${raw}; cards=${String(cards.length)}`,
       })

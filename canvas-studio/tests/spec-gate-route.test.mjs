@@ -76,6 +76,12 @@ test('B1-1 route 归一：自由文本也能认出路线，mixed 优先（防混
   assert.equal(parseRenderRoute('web-native + Remotion 混排'), 'mixed', '混排最容易被写成「web-native + …」，必须先认 mixed')
   assert.equal(parseRenderRoute('自定义路线'), undefined, '认不出就不要猜（fail-open）')
   assert.equal(parseRenderRoute('h3 逐镜视频'), undefined, '旧写法（H3 图生视频）不是这三条路之一，不许硬塞')
+  // CV-527：否定语境不得被误判成正向路线（真机意图卡原文）
+  assert.equal(parseRenderRoute('AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画'), undefined, '「不走 web-native / remotion」必须认成未声明（按生成路线），不能误判成 web-native')
+  assert.equal(parseRenderRoute('不走 remotion，走 web-native'), 'web-native', '否定句剔除后仍认正向那半句')
+  assert.equal(parseRenderRoute('web-native（非 remotion）'), 'web-native', '括号里的否定不影响正向路线')
+  assert.equal(parseRenderRoute('不用 web-native，用 remotion'), 'remotion')
+  assert.equal(parseRenderRoute('not remotion'), undefined, '英文否定同样剔除')
   assert.equal(parseRenderRoute(''), undefined)
   assert.equal(parseRenderRoute(42), undefined)
   // 回执里的出口映射必须与闸说同一件事（模型照回执走，护栏照同一条路拦）。
@@ -105,7 +111,7 @@ test('B1-1 web-native 拒 scaffold_manifest（返工是从「先 scaffold 看看
   const scaffold = tool('scaffold_manifest')
   await assert.rejects(
     () => scaffold.wrapped.execute({}, {}),
-    (error) => error.code === 'CS-USER-ERR'
+    (error) => error.code === 'CS-AGENT-FIX'
       && /web-native/u.test(error.message)
       && /web_write_shot_html/u.test(error.message)
       && /mixed/u.test(error.message), // 给混排的逃生口，否则混排片被锁死
@@ -155,7 +161,7 @@ test('B1-1 route 未声明 ⇒ 完全旧行为（fail-open；auto 仍能自动�
   const storyboard = tool('write_storyboard')
   await assert.rejects(
     () => storyboard.wrapped.execute({}, {}),
-    (error) => error.code === 'CS-USER-ERR' && /confirm_intent_card/u.test(error.message),
+    (error) => error.code === 'CS-AGENT-FIX' && /confirm_intent_card/u.test(error.message),
   )
   // 不声明 route 的意图卡：闸放行、路线仍为 undefined（不猜）。
   await tool('confirm_intent_card').wrapped.execute({ fields: '[]' }, {})

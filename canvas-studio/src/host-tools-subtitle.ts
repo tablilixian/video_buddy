@@ -22,6 +22,7 @@ import { DEFAULT_NODE_SIZE } from './canvas-aspect.js'
 import { assetKeyFromUrl } from './generate.js'
 import { findNodeByRef, parseRefTokens } from './reference-token.js'
 import { isAssetFileName } from './asset-path.js'
+import { classifyFile } from './media-extension.js'
 import {
   AssetLibrary, libraryIdOfHandle, materializeLibraryMedia,
 } from './asset-library.js'
@@ -96,13 +97,18 @@ async function resolveVideoSource(
     const { file } = await materializeLibraryMedia(library, registry, projectId, asset.id, media)
     return { file, source: undefined }
   }
-  if (refTokens.length === 0 && isAssetFileName(token)) return { file: token, source: undefined }
+  // CV-529：**带媒体扩展名的裸文件名优先当文件**（与 cut_audio 的 CV-376 同一分工）。
+  // 旧实现只判 `isAssetFileName` 就跳过节点查找 —— 裸节点 id（uuid）形状也过 `isAssetFileName`，
+  // 会被当文件名送进 `resolveSourcePath`，`classifyFile` 判 null 后报「字幕只能烧进视频
+  // （未知类型：… 不在可烧范围）」（2026-12-16 真机用例 1 连撞两次，模型只好改传资产文件名）。
+  const bareFileName = refTokens.length === 0 && isAssetFileName(token) && classifyFile(token) !== null
+  if (bareFileName) return { file: token, source: undefined }
   const node = findNodeByRef(nodes, token)
   if (node === undefined) {
-    if (!isAssetFileName(token)) {
+    if (!isAssetFileName(token) || classifyFile(token) !== 'video') {
       throwError('CS-USER-ERR', {
-        message: `画布上没有可引用的节点「${token}」，它也不是项目资产文件名；请传节点 id、@ref[节点标题]，或 assets/ 下的纯文件名`,
-        detail: `no node for ref and not a plain asset name: ${token}`,
+        message: `画布上没有可引用的节点「${token}」，它也不是项目本地视频文件名；请传节点 id 本身（不要加 .mp4 / local: / assets/ 前缀）、@ref[节点标题]，或 assets/ 下的纯文件名（如 <nodeId>.mp4）`,
+        detail: `no node for ref and not a burnable plain video name: ${token}`,
       })
     }
     return { file: token, source: undefined }

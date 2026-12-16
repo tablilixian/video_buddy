@@ -129,6 +129,15 @@ export function planMux(input: MuxPlanInput): MuxPlan {
       + '要么重生成更长的 BGM，要么接受尾巴留白',
     )
   }
+  // CV-529：BGM 长于成片 —— 旧实现不截断（`amix duration=longest` 取最长轨 + `-c:v copy`），
+  // 成片被拖长、画面末帧冻结，而回执仍按画面时长报「通过」（用例 1：39s BGM 把 30s 片拖成 39.008s）。
+  // 现在在 `muxArgs` 里把 BGM 截到成片长度（淡出按成片末尾算），这里只告警、不拒。
+  if (hasBgm && input.bgmSeconds !== undefined && input.bgmSeconds - input.filmSeconds > 0.5) {
+    warnings.push(
+      `BGM 长于成片（${input.bgmSeconds.toFixed(1)}s > ${input.filmSeconds.toFixed(1)}s）：`
+      + '混音已自动截到成片长度（尾部淡出按成片末尾算）；要保留原曲尾部衰减请先用 cut_audio 裁到成片时长',
+    )
+  }
   // 旁白比成片长：不是「留白」而是「把片子拖长」。`-c:v copy` 不会截断音轨，
   // mp4 时长取最长流 ⇒ 成片变长、画面停在最后一帧，而回执会写「混音成功」。
   if (hasNarration && input.narrationSeconds !== undefined && input.narrationSeconds > 0
@@ -203,23 +212,30 @@ export function muxArgs(input: MuxArgsInput): string[] {
     args.push('-i', input.bgmPath)
     const volume = input.bgmVolume ?? BGM_MIX_VOLUME
     const fade = Math.max(0, input.fadeOutSec ?? 1)
-    // 淡出起点必须落在 BGM 的**尾部**：`st=0` 会让整条 BGM 从 0 秒就开始淡出（等于没有 BGM）。
-    // BGM 时长未知时不加淡出，比加错好。
-    const fadeChain = input.bgmSeconds === undefined || fade <= 0
+    // CV-529：BGM 先截到成片长度再进 `amix` —— `amix duration=longest` 会取最长轨，
+    // 超长 BGM 会把成片拖长（画面末帧冻结）；而且 loudnorm 也会把多余那段算进响度统计。
+    const film = input.filmSeconds.toFixed(3)
+    // 淡出起点必须落在 BGM 的**尾部**（超长时按成片末尾算）：`st=0` 会让整条 BGM 从 0 秒
+    // 就开始淡出（等于没有 BGM）。BGM 时长未知时不加淡出，比加错好。
+    const bgmEnd = input.bgmSeconds === undefined ? undefined : Math.min(input.bgmSeconds, input.filmSeconds)
+    const fadeChain = bgmEnd === undefined || fade <= 0
       ? ''
-      : `,afade=t=out:st=${String(Math.max(0, input.bgmSeconds - fade).toFixed(3))}:d=${String(fade)}:curve=tri`
-    chains.push(`[${String(index)}:a]volume=${String(volume)}${fadeChain}[bg]`)
+      : `,afade=t=out:st=${String(Math.max(0, bgmEnd - fade).toFixed(3))}:d=${String(fade)}:curve=tri`
+    chains.push(`[${String(index)}:a]atrim=duration=${film},asetpts=PTS-STARTPTS,volume=${String(volume)}${fadeChain}[bg]`)
     labels.push('[bg]')
   }
   const loud = `loudnorm=I=${String(DELIVER_LUFS_TARGET)}:TP=${String(TRUE_PEAK_LIMIT_DBTP)}:LRA=11`
   // `apad` 补到成片长度：不补的话 BGM 比画面短 ⇒ `-shortest` 会把成片砍到音频长度
   // （曾是最容易漏的一处：片子莫名变短且没人报错）。
   const pad = `apad=whole_dur=${input.filmSeconds.toFixed(3)}`
+  // CV-529：`apad` 之后再过一道 `atrim` —— 双保险，保证音轨恰好等于成片长度（容器时长
+  // 取最长流，音轨哪怕只多 0.2s 也会把成片拖长）。
+  const clamp = `atrim=duration=${input.filmSeconds.toFixed(3)}`
   if (labels.length === 1) {
-    chains.push(`${labels[0] ?? ''}${loud},${pad}[a]`)
+    chains.push(`${labels[0] ?? ''}${loud},${pad},${clamp}[a]`)
   } else {
     chains.push(`${labels.join('')}amix=inputs=${String(labels.length)}:duration=longest:normalize=0[premix]`)
-    chains.push(`[premix]${loud},${pad}[a]`)
+    chains.push(`[premix]${loud},${pad},${clamp}[a]`)
   }
   args.push(
     '-filter_complex', chains.join(';'),
@@ -406,6 +422,10 @@ export interface MuxResult {
   readonly correction?: LoudnessCorrection | undefined
   /** 逐镜旁白占用率（N2；没给窗口 / 没给旁白 / 检测失败时为 undefined）。 */
   readonly narrationCoverage?: { readonly windows: readonly WindowCoverage[] } | undefined
+  /** 混音产物实测时长（秒，CV-529）；探测失败为 undefined。 */
+  readonly durationSeconds?: number | undefined
+  /** 混音产物时长 − 画面时长（秒，CV-529）；不一致超 0.25s 时写入 warnings 与交付 blocker。 */
+  readonly durationMismatchSeconds?: number | undefined
   /** 回执三行（首混 / 校正量 / 复测），由 mux 自己拼 —— 免得调用方再算一遍。 */
   readonly receipt: readonly string[]
 }
@@ -436,19 +456,21 @@ async function mediaSecondsOf(path: string | undefined, ffmpegPath: string): Pro
 export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> {
   // 旁白时长要先探：比成片长的旁白会把成片拖长（见 planMux 的注释）。探不到就不判。
   const narrationSeconds = await mediaSecondsOf(options.narrationPath, options.ffmpegPath)
+  // CV-529：BGM 时长也探（调用方常不传 bgmSeconds）—— 不探就不知道 BGM 超长，淡出起点也算不出。
+  const bgmSeconds = options.bgmSeconds ?? await mediaSecondsOf(options.bgmPath, options.ffmpegPath)
   const plan = planMux({
     filmSeconds: options.filmSeconds,
     ...(options.narrationPath === undefined ? {} : { narrationPath: options.narrationPath }),
     ...(options.narrations === undefined ? {} : { narrations: options.narrations }),
     ...(options.bgmPath === undefined ? {} : { bgmPath: options.bgmPath }),
-    ...(options.bgmSeconds === undefined ? {} : { bgmSeconds: options.bgmSeconds }),
+    ...(bgmSeconds === undefined ? {} : { bgmSeconds }),
     ...(narrationSeconds === undefined ? {} : { narrationSeconds }),
     ...(options.bgmVolume === undefined ? {} : { bgmVolume: options.bgmVolume }),
   })
   if (!plan.ok) throwError('CS-WEB-004', { detail: `混音入参不合法：${plan.issues.join('；')}` })
   const run = await runFfmpeg(
     options.ffmpegPath,
-    muxArgs(options),
+    muxArgs({ ...options, ...(bgmSeconds === undefined ? {} : { bgmSeconds }) }),
     options.timeoutMs ?? 180_000,
     options.signal,
   )
@@ -495,8 +517,18 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
   receipt.push(`复测：${probe.lufs === undefined ? '响度未测得' : `${probe.lufs.toFixed(1)} LUFS`}`
     + ` / 真峰 ${probe.truePeakDbtp === undefined ? '未测' : `${probe.truePeakDbtp.toFixed(2)} dBTP`}`
     + ` → ${verdict.ok ? '达标' : '未达标'}`)
-  // CV-502 · N2：旁白覆盖度（按镜窗口统计非静音占比，<60% 只 warning）。
+  // CV-529：混完复测**成片真实时长**（旧实现只信混音前画面时长：音轨把成片拖长 9s 仍报 30s 通过）。
+  const durationSeconds = await mediaSecondsOf(options.outputPath, options.ffmpegPath)
+  const durationMismatchSeconds = durationSeconds === undefined ? undefined : durationSeconds - options.filmSeconds
   const warnings = [...plan.warnings]
+  if (durationMismatchSeconds !== undefined && Math.abs(durationMismatchSeconds) > 0.25) {
+    warnings.push(
+      `混音后成片时长 ${durationSeconds?.toFixed(2)}s 与画面 ${options.filmSeconds.toFixed(2)}s 不一致`
+      + `（差 ${durationMismatchSeconds > 0 ? '+' : ''}${durationMismatchSeconds.toFixed(2)}s）：`
+      + '音轨没被截到成片长度，成片末尾会停帧或截尾 —— 检查旁白 / BGM 时长后重混',
+    )
+    receipt.push(`时长：⚠ 成片 ${durationSeconds?.toFixed(2)}s vs 画面 ${options.filmSeconds.toFixed(2)}s（不一致）`)
+  }
   let narrationCoverage: MuxResult['narrationCoverage']
   const windows = options.shotWindows
   if (windows !== undefined && windows.length > 0
@@ -558,6 +590,8 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
     verdict,
     warnings,
     firstProbe,
+    ...(durationSeconds === undefined ? {} : { durationSeconds }),
+    ...(durationMismatchSeconds === undefined ? {} : { durationMismatchSeconds }),
     ...(correction === null ? {} : { correction }),
     ...(narrationCoverage === undefined ? {} : { narrationCoverage }),
     receipt,

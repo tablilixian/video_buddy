@@ -3,7 +3,7 @@
 > **这是唯一事实来源。** 需求 / 缺陷 / 优化点的当前状态一律以本文件为准。
 > 其它文档（backlog、分析报告、设计稿）只保留**技术细节与决策过程**，状态一律引用本文件。
 >
-> **最近更新：2026-12-16（CV-529：web-native 标准链路整理并同步 skill —— 逐镜 `web_render_shot`（必做：出该镜 mp4 + 落画布节点绑分镜卡进托盘 + 版本链 + 封面/评审图）→ 声音定稿 → `web_render_timeline` 一次拼片混音交付（不落逐镜节点、不绑托盘）；BGM 不短于也不长于成片（超长先 `cut_audio` 裁到成片时长）；改动分册：step-cards / toolchain-assemble / tool-contracts / web-native-authoring / quick-reference / toolchain-voice / intent-card / SKILL.md，待验收）**
+> **最近更新：2026-12-16（CV-529：web-native 标准链路整理并同步 skill —— 逐镜 `web_render_shot`（必做：出该镜 mp4 + 落画布节点绑分镜卡进托盘 + 版本链 + 封面/评审图）→ 声音定稿 → `web_render_timeline` 一次拼片混音交付（不落逐镜节点、不绑托盘）；BGM 不短于也不长于成片（超长先 `cut_audio` 裁到成片时长）；改动分册：step-cards / toolchain-assemble / tool-contracts / web-native-authoring / quick-reference / toolchain-voice / intent-card / SKILL.md。续修验收复盘 4 个 P1：mux 超长 BGM 自动截断 + 混后复测时长（修复 39s BGM 把 30s 片拖成 39.008s 却报通过）、`subtitle_burn` 裸节点 id 按节点解析、S2 交付物补 `video_generate`、`cd .../skills` 末段守卫放行；smoke 5275/5275。待验收）**
 > **上一条：2026-12-16（CV-528：画布失败节点治理 —— 用户拍板「完全不要红框」：① agent 自动生成的占位节点（`pending-*`）失败直接清理（`onToolError` / 超时兜底改 `removePendingByRunId`，事件面记 `suppressed/agent-auto`），不在画布留红框；② 用户自己操作的现有节点（点重试失败）保留红卡提示（`red-shown` 事件改记于此）；③ 下一轮对话开始时清（store 新增 `clearFailedPlaceholders`：只移除残留的 agent 失败占位，用户自己操作的红卡保留不清；并清上一轮失败汇总条）；新增纯函数 `src/node-failure-cleanup.ts`，待验收）**
 > **上一条：2026-12-15（CV-527：CV-526 真机验收复盘修复 1–5 —— ① `parseRenderRoute` 剔除否定语境（「不走 web-native / remotion」不再误判成代码路线）；② `confirm_intent_card` 失败回滚（首次确认失败后的重试不重置 S1 墙钟/计数）；③ 交付时长容忍放宽为 max(±2s, 目标 10%)（30s 目标 ±3s，31.9s 成片照常交付）；④ 被参数/路线锁/计费等执行前守卫拒收的调用不扣阶段预算（退款 + 不记失败交付次，拒收封顶不再 4/3）；⑤ 全 backup 故事板阻断落地（至少保留一条主拍）；⑥ 守卫拒收与分镜卡未找到改 `CS-AGENT-FIX`（画布撤占位，不留「生成失败 · 点击重试」红卡）；⑦ 全项目降权 Remotion 路线（默认 web-native / 生成路线），待验收）**
 > **上一条：2026-12-15（CV-526：双路线时长策略落码 —— 代码路线 2–20s / 生成路线 5–15s（常规 5–8、密集 8–10、长镜头 10–15 须写 `longShotReason`、>15s 拆 `segments`、<5s 并入同场景镜）；旁白窗口逐镜预检（生成路线超窗 >15% `tts_narration` 合成前整批拒收 0 额度；代码路线告警）；代码路线 TTS 实测 ±15% 且 ≤20s 自动回写镜长与镜页 `data-shot-seconds`；`write_storyboard` 回执新增「⏱ 时长对齐」逐镜表；`clampDuration` 下限 5s / `minUnitSec` 5 / 镜头数提示按 6–8s 估；skill 分册同步，待验收）**
@@ -487,7 +487,7 @@
 | CV-526 | **已实现·待验收** | **P1** | 双路线时长：生成 5–15s / 代码 2–20s + TTS 回写 |
 | CV-527 | **已修复·待验收** | **P1** | 验收修复 1–5：路线/墙钟/时长/预算/备份拍 + 红卡与路线降权 |
 | CV-528 | **已修复·待验收** | **P1** | 失败节点治理：占位失败即清、现有节点留红不清 |
-| CV-529 | **已实现·待验收** | **P1** | web-native 标准链路：逐镜必渲再整片交付（skill 同步） |
+| CV-529 | **已实现·待验收** | **P1** | web-native 标准链路 + 4 项 P1 修复（skill 同步） |
 
 | CV-338 | **已修复·待验收** | **P1** | orbit/draw 语义原语契约与校验 |
 | CV-339 | **已修复·待验收** | **P2** | 语义原语组件接线与 skill 同步 |

@@ -84,7 +84,10 @@ export function judgeSourceProbe(name: string, args: unknown, options: SourcePro
   const haystack = haystackOf(args)
   if (haystack === '') return ALLOW
 
-  const refsSkills = /\/skills\//u.test(haystack)
+  // CV-529：`cd ".../canvas-studio/skills" && …`（cd 到 skills 目录本身、命令里没有 `skills/`）
+  // 曾因正则要求尾斜杠被误判成读插件根而拒收（用例 2 连撞 4 次）。`skills` 作为路径末段
+  // 也要认（后接 `/`、引号、空白或行尾；JSON 序列化后引号前带反斜杠）。
+  const refsSkills = /\/skills(?:\/|\\?["'\s]|$)/u.test(haystack)
   const hitsSourceDir = SOURCE_PATH_RE.test(haystack)
   const root = options.pluginRoot ?? ''
   const hitsPluginRoot = root !== '' && haystack.includes(root) && !refsSkills

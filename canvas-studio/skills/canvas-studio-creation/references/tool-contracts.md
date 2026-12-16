@@ -197,7 +197,7 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
   `bgmVolume` 是创作比例、响度由工具自动校正，不要为试响度反复混（session-3db418cc 调 4 次 timeline）。
 - **成片只 probe 一次**：交付后只对 `deliver/final.mp4` 调 `media_probe` 一次；不要逐个探中间 mp3 / 未混音 timeline / 旧混音件。
 - **不落逐镜节点 / 不绑托盘**：timeline 内部渲染或复用的逐镜 mp4 只落 `build/web-native/<shotId>.mp4`，画布上只有最终成片节点（无 shotRefs）；逐镜片段要进分镜托盘须先逐镜 `web_render_shot`。
-- **BGM 不短于也不长于成片**：按成片目标 / 真值生成；偏长先用 `cut_audio` 裁到成片时长再传 `bgmPath`（当前混音不截断超长 BGM，会按最长音轨把成片拖长，而时长断言仍可能报按画面算的值）。
+- **BGM 尽量与成片等长**（按成片目标 / 真值生成）：CV-529 起超长 BGM 会在 mux 里自动截到成片长度并告警（淡出按成片末尾算），混后实测成片时长、偏差 >0.25s 进交付 blocker；要保留原曲尾部衰减就先用 `cut_audio` 裁到成片时长再传 `bgmPath`。
 - **复用**：逐镜 `web_render_shot` 渲过的镜会被 timeline 复用（不重渲）；`index.html` / `data.json` / `tokens.css` 任一改过才重渲。
 
 ### 3.4 `cut_audio`（BGM 超长时裁短）

@@ -302,6 +302,31 @@ test('工具层 execute：落 video 节点，toolName=subtitle_burn，血缘指�
 })
 
 
+test('CV-529：video 传裸节点 id（无扩展名）按节点解析并产生血缘，不再被当文件名报「未知类型」', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
+  const ctx = await makeWorkspace('cs-sub-nodeid-')
+  try {
+    process.env.FFMPEG_PATH = ctx.ffmpegPath
+    await writeFile(join(ctx.assetsDir, 'src.mp4'), 'FAKESOURCE')
+    const srcNode = {
+      id: '2b97416c-8f5a-4c1e-9d2a-7f0e1b3c4d5e', kind: 'video', title: '源视频',
+      url: `/canvas-studio/assets/${ctx.project.id}/src.mp4`,
+      x: 0, y: 0, width: 480, height: 864, createdAt: Date.now(), origin: 'agent', sourceIds: [],
+    }
+    await ctx.registry.writeCanvas(ctx.project.id, [srcNode])
+    const tool = createStudioTools(ctx.registry, 0).find((t) => t.name === 'subtitle_burn')
+    assert.ok(tool, '工具应存在')
+    const result = await tool.execute({ video: srcNode.id, cues: CUES }, EXEC(ctx.project.dir))
+    assert.ok(result.nodeId, '应落成片节点')
+    const canvas = await ctx.registry.readCanvas(ctx.project.id)
+    const node = canvas.nodes.find((n) => n.id === result.nodeId)
+    assert.ok(node, '应落一张新节点')
+    assert.deepEqual(node.sourceIds, [srcNode.id], '传节点 id 必须按节点解析（不再走文件名分支）并产生血缘')
+  } finally {
+    delete process.env.FFMPEG_PATH
+    await rm(ctx.dir, { recursive: true, force: true })
+  }
+})
+
 test('RV-1211 ★变异锚：cueCount 报实际 Dialogue 行数而非 cue 条数（删真实计数必红）', () => {
   assert.equal(subtitleLineCount(CUES), 4)
   assert.equal(subtitleLineCount([{ start: 0, end: 1, zh: '只有中文' }]), 1)

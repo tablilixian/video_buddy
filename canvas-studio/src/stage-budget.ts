@@ -77,7 +77,7 @@ export const STAGE_BUDGET_LIMITS: Record<StageId, StageBudgetLimits> = {
 export const STAGE_DELIVERABLES: Record<StageId, readonly string[]> = {
   S1: ['write_storyboard'],
   S2: [
-    'character_sheet', 'character_generate', 'image_generate', 'video_composite', 'upload_image',
+    'character_sheet', 'character_generate', 'image_generate', 'video_generate', 'video_composite', 'upload_image',
     'web_write_shot_html', 'web_render_shot',
   ],
   S3: ['tts_narration', 'tts_voiceover', 'music_generation', 'subtitle_burn', 'write_script'],
@@ -137,7 +137,7 @@ const STAGE_INFO: Record<StageId, { name: string; book: string; deliverables: st
   S2: {
     name: '素材与逐镜',
     book: 'toolchain-shots.md（web-native 另读 web-native-authoring.md）',
-    deliverables: '`character_sheet` / `character_generate` / `image_generate` / `video_composite` / `upload_image`（remotion）或 `web_write_shot_html` / `web_render_shot`（web-native）',
+    deliverables: '`character_sheet` / `character_generate` / `image_generate` / `video_generate` / `video_composite` / `upload_image`（remotion / 生成路线）或 `web_write_shot_html` / `web_render_shot`（web-native）',
   },
   S3: {
     name: '声音与文案',

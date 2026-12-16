@@ -940,6 +940,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           || typeof a.bgmPath === 'string'
         // 交付的源：混音成功用混音版（带音轨），混音失败或没给音源就用纯拼接版。
         let filmPath = outputPath
+        // CV-529：成片真值时长（混音后以混音产物实测为准，混音前 = 拼接结果实测）。
+        let filmDurationSec = result.probedSeconds
         // CV-525：交付 blocker 只认交付闸（evaluateLoudnessGate，与 deliverable.ts 同一判据），
         // 不再把 mux 内部 ⚠ 当「已知未决」来源（真机会话里假「响度未达标」写进卡）。
         let muxDeliveryBlockers: string[] = []
@@ -982,6 +984,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               )
             }
             lines.push(...mixed.warnings.map((warning) => `⚠ ${warning}`))
+            // CV-529：混音后成片真实时长（旧实现只信混音前画面时长，BGM 拖长 9s 仍报 30s 通过）。
+            if (mixed.durationSeconds !== undefined) filmDurationSec = mixed.durationSeconds
+            if (mixed.durationMismatchSeconds !== undefined && Math.abs(mixed.durationMismatchSeconds) > 0.25) {
+              muxDeliveryBlockers.push(
+                `混音后成片时长 ${mixed.durationSeconds?.toFixed(2)}s 与画面 ${result.probedSeconds.toFixed(2)}s 不一致`
+                + `（差 ${mixed.durationMismatchSeconds > 0 ? '+' : ''}${mixed.durationMismatchSeconds.toFixed(2)}s）`,
+              )
+            }
             filmPath = mixedPath
           } catch (cause) {
             muxFailed = true
@@ -1003,11 +1013,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // mux / 切点自检 / 旁白覆盖等回执告警不进未决项——它们由回执告知模型，由模型决定是否写。
         const deliveryBlockers: string[] = []
         if (deliveryTargetSec !== null) {
-          const delta = Math.round((result.probedSeconds - deliveryTargetSec) * 10) / 10
+          const delta = Math.round((filmDurationSec - deliveryTargetSec) * 10) / 10
           const durationToleranceSec = deliverDurationToleranceSec(deliveryTargetSec)
           if (Math.abs(delta) > durationToleranceSec) {
             deliveryBlockers.push(
-              `时长断言：成片 ${result.probedSeconds.toFixed(1)}s 与目标 ${String(deliveryTargetSec)}s 相差 ${String(delta)}s`
+              `时长断言：成片 ${filmDurationSec.toFixed(1)}s 与目标 ${String(deliveryTargetSec)}s 相差 ${String(delta)}s`
               + `（容忍 ±${String(durationToleranceSec)}s）`,
             )
           }
@@ -1042,7 +1052,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           registry: deps.registry,
           projectId,
           filmPath,
-          durationSec: result.probedSeconds,
+          durationSec: filmDurationSec,
           ...(typeof result.width === 'number' ? { width: result.width } : {}),
           ...(typeof result.height === 'number' ? { height: result.height } : {}),
           fps: typeof result.fps === 'number' ? result.fps : fps,

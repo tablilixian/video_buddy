@@ -96,6 +96,12 @@ test('D-1 工具栏：开关按钮在位且与废弃素材开关可区分（aria
   const toolbar = read('src/client/canvas/CanvasToolbar.tsx')
   assert.match(toolbar, /showAuxiliary: boolean/, 'CanvasToolbar 必须声明 showAuxiliary prop')
   assert.match(toolbar, /onToggleShowAuxiliary\(\): void/)
-  assert.match(toolbar, /显示辅助卡（末帧等机器衔接用卡）/, '开关文案必须写清「机器衔接用卡」——收起后用户找不到末帧时靠它')
+  assert.match(toolbar, /t\('auxiliaryHideTitle'\)/,
+    '开关文案必须走 studio.ui 字典（隐藏/显示辅助卡）')
+  assert.match(toolbar, /t\('auxiliaryShowTitle'\)/,
+    '开关文案必须走 studio.ui 字典（隐藏/显示辅助卡）')
+  const uiDicts = read('src/client/studio-ui-dicts.ts')
+  assert.match(uiDicts, /机器衔接用卡/,
+    '字典文案必须写清「机器衔接用卡」——收起后用户找不到末帧时靠它')
   assert.match(toolbar, /aria-pressed=\{showAuxiliary\}/)
 })

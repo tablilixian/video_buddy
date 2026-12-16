@@ -14,6 +14,7 @@ import type { ReactElement } from 'react'
 import { LogoMark } from '../brand/LogoMark.js'
 import { AUTH_INTRO_VIDEO_URL } from '../api.js'
 import { beginGoogleSignIn, getAuthState, subscribeAuth, type AuthState } from './auth-store.js'
+import { useStudioUi } from '../studio-locale.js'
 
 export interface LoginModalProps {
   /** 关闭弹窗（点背景 / 关闭按钮 / Esc）。signing-in 期间仍可关：流程继续，不因此中断。 */
@@ -33,6 +34,7 @@ function GoogleIcon(): ReactElement {
 }
 
 export function LoginModal(props: LoginModalProps): ReactElement {
+  const { t } = useStudioUi()
   const { onClose } = props
   // 登录流程是异步状态机：订阅 store（signing-in / error / notice 都从这里来）。
   const [auth, setAuth] = useState<AuthState>(getAuthState)
@@ -69,13 +71,13 @@ export function LoginModal(props: LoginModalProps): ReactElement {
       >
         {/* 左栏：渠道与协议 */}
         <div className="csLoginLeft">
-          <button type="button" className="csClose csLoginClose" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="csClose csLoginClose" aria-label={t('loginClose')} onClick={onClose}>
             <span className="csCloseIcon">×</span>
           </button>
           <div className="csLoginBrand">
             <LogoMark size={44} />
             <span className="csLoginBrandName" id="cs-login-title">Canvas Studio</span>
-            <span className="csLoginBrandSub">创意工厂 —— 从一句创意到成片</span>
+            <span className="csLoginBrandSub">{t('loginBrandSub')}</span>
           </div>
           <div className="csLoginTabs" role="tablist">
             <button
@@ -84,14 +86,14 @@ export function LoginModal(props: LoginModalProps): ReactElement {
               aria-selected={tab === 'signin'}
               className={tab === 'signin' ? 'csLoginTab csLoginTabActive' : 'csLoginTab'}
               onClick={() => { setTab('signin') }}
-            >登录</button>
+            >{t('loginTabSignIn')}</button>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'signup'}
               className={tab === 'signup' ? 'csLoginTab csLoginTabActive' : 'csLoginTab'}
               onClick={() => { setTab('signup') }}
-            >注册</button>
+            >{t('loginTabSignUp')}</button>
           </div>
           <button
             type="button"
@@ -100,18 +102,18 @@ export function LoginModal(props: LoginModalProps): ReactElement {
             onClick={() => { void beginGoogleSignIn() }}
           >
             <GoogleIcon />
-            {tab === 'signin' ? '使用 Google 登录' : '使用 Google 注册'}
+            {tab === 'signin' ? t('loginGoogleSignIn') : t('loginGoogleSignUp')}
           </button>
           {busy && auth.notice !== null && <p className="csLoginNotice" role="status">{auth.notice}</p>}
           {auth.error !== null && <p className="csLoginError" role="alert">{auth.error}</p>}
           <label className="csLoginAgreement">
             <input type="checkbox" checked={agreed} onChange={(event) => { setAgreed(event.target.checked) }} />
             <span>
-              我已阅读并同意
-              <a href="#" onClick={(event) => { event.preventDefault() }}>《用户协议》</a>
-              和
-              <a href="#" onClick={(event) => { event.preventDefault() }}>《隐私政策》</a>
-              ，并了解登录后将按生成用量计费。
+              {t('loginAgreementPrefix')}
+              <a href="#" onClick={(event) => { event.preventDefault() }}>{t('loginTerms')}</a>
+              {t('loginAgreementAnd')}
+              <a href="#" onClick={(event) => { event.preventDefault() }}>{t('loginPrivacy')}</a>
+              {t('loginAgreementSuffix')}
             </span>
           </label>
         </div>

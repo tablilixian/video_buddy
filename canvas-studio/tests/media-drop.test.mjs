@@ -175,7 +175,7 @@ test('CV-241 D3：工具栏一个「上传文件」按钮 + mediaAcceptAttribute
   const toolbar = codeOnly(readSource('../src/client/canvas/CanvasToolbar.tsx'))
   assert.match(toolbar, /onUploadFile/, '必须有统一 onUploadFile 入口')
   assert.match(toolbar, /mediaAcceptAttribute\(\)/, 'accept 必须取白名单并集（不另写死 MIME）')
-  assert.match(toolbar, /上传文件/, '按钮文案是「上传文件」')
+  assert.match(toolbar, /t\('uploadFiles'\)|t\('uploadTitle'\)/, '按钮文案是「上传文件」（走 studio.ui 字典）')
   for (const gone of ['onUploadImage', 'onUploadVideo', 'onUploadAudio']) {
     assert.doesNotMatch(toolbar, new RegExp(gone), `${gone} 三旧入口必须删净`)
   }

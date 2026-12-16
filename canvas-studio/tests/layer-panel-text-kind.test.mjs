@@ -27,7 +27,7 @@ test('① isTextKindNode：text / sticky / prompt 三类全认（删 text 分支
 
 test('② 防回潮：LayerPanel 的 text 筛选必须走共享判据（源码接线守卫）', () => {
   const panel = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client', 'canvas', 'LayerPanel.tsx'), 'utf8')
-  assert.match(panel, /value: 'text', label: '文本 \/ 便签', match: isTextKindNode/u,
+  assert.match(panel, /value: 'text', labelKey: 'layerFilterText', match: isTextKindNode/u,
     'LayerPanel 的 text 筛选不许再内联手写 kind 清单（口径漂移的根源）')
   assert.doesNotMatch(panel, /node\.kind === 'sticky'/u, '旧的内联清单必须移除')
 })

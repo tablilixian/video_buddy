@@ -125,7 +125,7 @@ test('批D：C-9 标签区分 / C-14 描述反例 / B-3 视频禁入 / E-3 目�
   const library = read('src/asset-library.ts')
   assert.match(library, /视频不支持加入资产库/)
   const menu = read('src/client/canvas/CanvasContextMenu.tsx')
-  assert.match(menu, /node\.kind !== 'video' && item\('加入资产库'/)
+  assert.match(menu, /node\.kind !== 'video' && item\(t\('contextAddLibrary'\)/)
   // E-3：落点目录按秒铸造（保留月份基名，实例内幂等）
   const projects = read('src/projects.ts')
   assert.ok(projects.includes('draftDirName()}-${stamp}'), '落点名必须 = 月份基名 + 秒级时间戳')

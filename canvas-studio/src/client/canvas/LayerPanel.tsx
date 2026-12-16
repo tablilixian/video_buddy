@@ -2,21 +2,22 @@ import { isTextKindNode } from '../../contracts/canvas.js'
 import { useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { KIND_LABEL as KIND_LABELS, kindAccentOf } from './labels.js'
+import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /** 按类型选择的档位定义（框选退役后的替代品，2026-09-12 拍板）。 */
 interface TypeFilter {
   value: string
-  label: string
+  labelKey: StudioUiKey
   match(node: StudioCanvasNode): boolean
 }
 
 const TYPE_FILTERS: readonly TypeFilter[] = [
   // 参考图优先于图片档：isReference 的图片归「参考图」，不重复计入「图片」。
-  { value: 'reference', label: '参考图', match: node => node.isReference === true },
-  { value: 'image', label: '图片', match: node => node.kind === 'image' && node.isReference !== true },
-  { value: 'video', label: '视频', match: node => node.kind === 'video' },
-  { value: 'text', label: '文本 / 便签', match: isTextKindNode },
-  { value: 'audio', label: '音频', match: node => node.kind === 'audio' },
+  { value: 'reference', labelKey: 'layerFilterReference', match: node => node.isReference === true },
+  { value: 'image', labelKey: 'layerFilterImage', match: node => node.kind === 'image' && node.isReference !== true },
+  { value: 'video', labelKey: 'layerFilterVideo', match: node => node.kind === 'video' },
+  { value: 'text', labelKey: 'layerFilterText', match: isTextKindNode },
+  { value: 'audio', labelKey: 'layerFilterAudio', match: node => node.kind === 'audio' },
 ]
 
 /** Props for the layer list panel. */
@@ -40,6 +41,7 @@ export interface LayerPanelProps {
  * the DSH theme tokens.
  */
 export function LayerPanel(props: LayerPanelProps) {
+  const { t } = useStudioUi()
   const { nodes, selectedNodeIds, onSelect, onSelectIds, onDelete, onToggleLock, onToggleVisibility, onReorder } = props
   const [query, setQuery] = useState('')
   const [typeValue, setTypeValue] = useState('')
@@ -102,7 +104,7 @@ export function LayerPanel(props: LayerPanelProps) {
             <button
               type="button"
               className={node.locked ? 'csLayerAction csLayerActionActive' : 'csLayerAction'}
-              title={node.locked ? '解锁' : '锁定'}
+              title={node.locked ? t('layerUnlock') : t('layerLock')}
               onClick={event => { event.stopPropagation(); onToggleLock(node.id) }}
             >
               {node.locked ? '🔒' : '🔓'}
@@ -110,17 +112,17 @@ export function LayerPanel(props: LayerPanelProps) {
             <button
               type="button"
               className={node.visible === false ? 'csLayerAction' : 'csLayerAction csLayerActionActive'}
-              title={node.visible === false ? '显示' : '隐藏'}
+              title={node.visible === false ? t('layerShow') : t('layerHide')}
               onClick={event => { event.stopPropagation(); onToggleVisibility(node.id) }}
             >
               {node.visible === false ? '👁️‍🗨️' : '👁️'}
             </button>
-            <button type="button" className="csLayerAction" title="置顶" onClick={event => { event.stopPropagation(); onReorder(node.id, 'front') }}>↑↑</button>
-            <button type="button" className="csLayerAction" title="置底" onClick={event => { event.stopPropagation(); onReorder(node.id, 'back') }}>↓↓</button>
+            <button type="button" className="csLayerAction" title={t('layerFront')} onClick={event => { event.stopPropagation(); onReorder(node.id, 'front') }}>↑↑</button>
+            <button type="button" className="csLayerAction" title={t('layerBack')} onClick={event => { event.stopPropagation(); onReorder(node.id, 'back') }}>↓↓</button>
             <button
               type="button"
               className="csLayerAction csLayerActionDanger"
-              title="删除"
+              title={t('delete')}
               onClick={event => { event.stopPropagation(); onDelete([node.id]) }}
             >
               ×
@@ -135,10 +137,10 @@ export function LayerPanel(props: LayerPanelProps) {
   return (
     <aside className="csLayerPanel">
       <header className="csLayerPanelHeader">
-        <span>图层</span>
+        <span>{t('layerTitle')}</span>
         <input
           className="csLayerSearch"
-          placeholder="搜索图层…"
+          placeholder={t('layerSearch')}
           value={query}
           onChange={event => { setQuery(event.target.value) }}
         />
@@ -148,19 +150,19 @@ export function LayerPanel(props: LayerPanelProps) {
           className="csLayerTypeSelect"
           value={typeValue}
           onChange={event => { selectType(event.target.value) }}
-          title="按类型批量选中画布节点"
+          title={t('layerTypeTitle')}
         >
-          <option value="" disabled>按类型选择…</option>
-          <option value="all">全部节点</option>
+          <option value="" disabled>{t('layerTypePlaceholder')}</option>
+          <option value="all">{t('layerAllNodes')}</option>
           {TYPE_FILTERS.map(filter => (
-            <option key={filter.value} value={filter.value}>{filter.label}</option>
+            <option key={filter.value} value={filter.value}>{t(filter.labelKey)}</option>
           ))}
         </select>
-        <button type="button" className="csLayerAction" title="反选（可见图层内）" onClick={invertSelection}>反选</button>
-        <button type="button" className="csLayerAction" title="清除选择" onClick={() => { onSelectIds([]) }}>清除</button>
+        <button type="button" className="csLayerAction" title={t('layerInvertTitle')} onClick={invertSelection}>{t('layerInvert')}</button>
+        <button type="button" className="csLayerAction" title={t('layerClearTitle')} onClick={() => { onSelectIds([]) }}>{t('layerClear')}</button>
       </div>
       <div className="csLayerList">
-        {grouped.length === 0 ? <div className="csLayerEmpty">暂无图层</div> : grouped.map(node => renderRow(node, 0))}
+        {grouped.length === 0 ? <div className="csLayerEmpty">{t('layerEmpty')}</div> : grouped.map(node => renderRow(node, 0))}
       </div>
     </aside>
   )

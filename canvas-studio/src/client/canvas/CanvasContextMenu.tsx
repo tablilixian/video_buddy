@@ -4,6 +4,7 @@ import { canDownloadNode, isStoryboardReviewCard, retryActionFor } from '../../c
 import { clipboardPlanOf } from '../../clipboard-copy.js'
 import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
 import { promptFieldsOf } from '../../node-params.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** 右键菜单入口开关：只隐藏入口，处理函数与 props 接线全部保留（同 CanvasToolbar.TOOLBAR_VISIBILITY 模式）。 */
 const MENU_VISIBILITY = {
@@ -74,6 +75,7 @@ export interface CanvasContextMenuProps {
  */
 export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuProps>(function CanvasContextMenu(props, ref) {
   const { node, x, y, onClose, onRename, onCopy, onCopyToClipboard, onDelete, onReorder, onToggleLock, onToggleVisibility, onRetry, onEditPrompt, onCancel, onUngroup, onTidyGroup, onReferenceToChat, onAddToLibrary, onDownload, onOpenDetail, onToggleRetire, onSplitVideo, selectedIdsForMenu, onReferenceSelectedToChat } = props
+  const { t } = useStudioUi()
   // CV-108：失效 = 被新版取代 或 手动作废。
   const retired = node.supersededBy !== undefined || node.retired === true
   const isShot = node.kind === 'video' && node.toolName !== 'compose'
@@ -106,12 +108,12 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
 
   return (
     <div ref={ref} className="csContextMenu" style={{ left: x, top: y }} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}>
-      {item('重命名', () => { onRename(node.id) })}
-      {item('复制', () => { onCopy(node.id) })}
+      {item(t('contextRename'), () => { onRename(node.id) })}
+      {item(t('contextCopy'), () => { onCopy(node.id) })}
       {/* CV-198：紧挨着就地克隆的「复制」——标签自带「到剪贴板」说清区别。
           视频 / 音频走「下载资产」（剪贴板塞 mp4 不可预测），所以这里没有它们。 */}
       {clipboardPlan !== null && item(clipboardPlan.label, () => { onCopyToClipboard(node.id) })}
-      {item('查看详情', () => { onOpenDetail(node.id) })}
+      {item(t('contextDetails'), () => { onOpenDetail(node.id) })}
       {(() => {
         // REQ-004 / R-P2-01：右键目标在多选集合里且选中 >1 → 批量引用全部选中。
         const multi = selectedIdsForMenu !== undefined
@@ -119,42 +121,42 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
           && selectedIdsForMenu.length > 1
           && selectedIdsForMenu.includes(node.id)
         return multi
-          ? item(`引用到对话（${selectedIdsForMenu.length} 个）`, () => { onReferenceSelectedToChat(selectedIdsForMenu) })
-          : item('引用到对话', () => { onReferenceToChat(node.id) })
+          ? item(t('contextReferenceSelected', { count: selectedIdsForMenu.length }), () => { onReferenceSelectedToChat(selectedIdsForMenu) })
+          : item(t('contextReference'), () => { onReferenceToChat(node.id) })
       })()}
       {/* REQ-001 F1：加入全局资产库（文本/便签等无 url 节点也可入——Host 允许纯元数据条目）。 */}
       {/* B-3：视频不入库——入口直接不出现（服务端 collectNodeMediaSources 同口径兜底）。 */}
-      {node.kind !== 'video' && item('加入资产库', () => { onAddToLibrary(node.id) })}
-      {canDownloadNode(node) && item('下载资产', () => { onDownload(node.id) })}
-      {MENU_VISIBILITY.lock && item(node.locked ? '解锁' : '锁定', () => { onToggleLock(node.id) })}
-      {MENU_VISIBILITY.visibility && item(node.visible === false ? '显示' : '隐藏', () => { onToggleVisibility(node.id) })}
-      {MENU_VISIBILITY.zOrder && item('置顶', () => { onReorder(node.id, 'front') })}
-      {MENU_VISIBILITY.zOrder && item('置底', () => { onReorder(node.id, 'back') })}
-      {MENU_VISIBILITY.zOrder && item('上移一层', () => { onReorder(node.id, 'forward') })}
-      {MENU_VISIBILITY.zOrder && item('下移一层', () => { onReorder(node.id, 'backward') })}
+      {node.kind !== 'video' && item(t('contextAddLibrary'), () => { onAddToLibrary(node.id) })}
+      {canDownloadNode(node) && item(t('contextDownload'), () => { onDownload(node.id) })}
+      {MENU_VISIBILITY.lock && item(node.locked ? t('contextUnlock') : t('contextLock'), () => { onToggleLock(node.id) })}
+      {MENU_VISIBILITY.visibility && item(node.visible === false ? t('contextShow') : t('contextHide'), () => { onToggleVisibility(node.id) })}
+      {MENU_VISIBILITY.zOrder && item(t('contextBringFront'), () => { onReorder(node.id, 'front') })}
+      {MENU_VISIBILITY.zOrder && item(t('contextSendBack'), () => { onReorder(node.id, 'back') })}
+      {MENU_VISIBILITY.zOrder && item(t('contextForward'), () => { onReorder(node.id, 'forward') })}
+      {MENU_VISIBILITY.zOrder && item(t('contextBackward'), () => { onReorder(node.id, 'backward') })}
       {/* CV-177：托盘的专属命令。「整理」放在「解组」前面 —— 前者是常用动作
           （抹平手工摆放），后者是拆容器，破坏性更强的一律靠后。 */}
-      {node.kind === 'group' && item('整理托盘', () => { onTidyGroup(node.id) })}
-      {node.kind === 'group' && item('解组', () => { onUngroup(node.id) })}
-      {node.isLoading && item('打断', () => { onCancel(node.id) })}
+      {node.kind === 'group' && item(t('contextTidyGroup'), () => { onTidyGroup(node.id) })}
+      {node.kind === 'group' && item(t('ungroup'), () => { onUngroup(node.id) })}
+      {node.isLoading && item(t('contextCancel'), () => { onCancel(node.id) })}
       {/* 2026-09-22：拆分参考视频（抽帧 + 风格归纳）。**只对上传的视频开放** ——
           抽帧的产物是 `role=style` 参考图 + 风格归纳便签，服务的是 Look 采集；
           生成产物的用途不是「参考」，列出来只会误导。判据用 toolName（而不是
           origin）与布局的「上传素材按来源分栏」同源，两处不会漂移。 */}
       {node.kind === 'video' && node.toolName === 'upload_video' && !node.isLoading
-        && item('拆分视频（抽帧 + 风格归纳）', () => { onSplitVideo(node.id) })}
+        && item(t('contextSplitVideo'), () => { onSplitVideo(node.id) })}
       {(isShot || isRefImage) && item(
         retired
-          ? (isRefImage ? '恢复为参考（新版自动作废）' : '恢复使用（作废取代它的版本）')
-          : (isRefImage ? '作废（不再作为参考）' : '作废（不参与成片合成）'),
+          ? (isRefImage ? t('contextRestoreReference') : t('contextRestoreUsage'))
+          : (isRefImage ? t('contextRetireReference') : t('contextRetireUsage')),
         () => { onToggleRetire(node.id) },
       )}
       {/* 判据与就近工具条同源（CV-505 起是 `retryActionFor`）：既问**能不能重放**
           （音频 / 四视图 / 抽帧那 8 个节点从前都显示这个入口，点下去落进图片分支），
           也问**该不该让用户点**（余额不足 / 缺配置 / 终态不给重试）。 */}
       {!storyboardCard && isRetryAction(retryAction) && item(RETRY_ACTION_COPY[retryAction].menu, () => { onRetry(node.id) })}
-      {!storyboardCard && promptFieldsOf(node).length > 0 && !node.isLoading && item('修改提示词', () => { onEditPrompt(node.id) })}
-      {item('删除', () => { onDelete(node.id) }, true)}
+      {!storyboardCard && promptFieldsOf(node).length > 0 && !node.isLoading && item(t('contextEditPrompt'), () => { onEditPrompt(node.id) })}
+      {item(t('delete'), () => { onDelete(node.id) }, true)}
     </div>
   )
 })

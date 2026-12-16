@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { StudioCanvasNodeKind } from '../../contracts/canvas.js'
 import { mediaAcceptAttribute } from '../../media-extension.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** Manually addable node kinds (media comes from agent generation). */
 type ManualNodeKind = Extract<StudioCanvasNodeKind, 'sticky' | 'text' | 'prompt'>
@@ -109,36 +110,37 @@ const TOOLBAR_VISIBILITY = {
 export function CanvasToolbar(props: CanvasToolbarProps) {
   const { canUndo, canRedo, selectedCount, hasSelection, onUndo, onRedo, onDelete, onGroup, onUngroup, onAutoArrange, waterfall, onToggleWaterfall, onAddNode, onUploadFile, layersOpen, onToggleLayers, scale, onZoomOut, onZoomIn, onFitContent, onResetZoom, minimapVisible, onToggleMinimap, onOpenSkills, onOpenLibrary, showDeprecated, onToggleShowDeprecated, showAuxiliary, onToggleShowAuxiliary, historyOpen, onToggleHistory } = props
   const uploadInputRef = useRef<HTMLInputElement>(null)
+  const { t } = useStudioUi()
   return (
     <div className="csToolbar">
       {TOOLBAR_VISIBILITY.undoRedo && (
       <div className="csToolbarGroup">
-        <button type="button" className="csToolbarButton" disabled={!canUndo} title="撤销 (Ctrl+Z)" onClick={onUndo}>↩ 撤销</button>
-        <button type="button" className="csToolbarButton" disabled={!canRedo} title="重做 (Ctrl+Shift+Z)" onClick={onRedo}>↪ 重做</button>
+        <button type="button" className="csToolbarButton" disabled={!canUndo} title={t('undoTitle')} onClick={onUndo}>↩ {t('undo')}</button>
+        <button type="button" className="csToolbarButton" disabled={!canRedo} title={t('redoTitle')} onClick={onRedo}>↪ {t('redo')}</button>
       </div>
       )}
       {TOOLBAR_VISIBILITY.editing && (
       <div className="csToolbarGroup">
-        <button type="button" className="csToolbarButton" disabled={!hasSelection} onClick={onDelete}>删除</button>
-        <button type="button" className="csToolbarButton" disabled={selectedCount < 2} onClick={onGroup}>编组</button>
-        <button type="button" className="csToolbarButton" disabled={selectedCount !== 1} onClick={onUngroup}>解组</button>
+        <button type="button" className="csToolbarButton" disabled={!hasSelection} title={t('delete')} onClick={onDelete}>{t('delete')}</button>
+        <button type="button" className="csToolbarButton" disabled={selectedCount < 2} title={t('group')} onClick={onGroup}>{t('group')}</button>
+        <button type="button" className="csToolbarButton" disabled={selectedCount !== 1} title={t('ungroup')} onClick={onUngroup}>{t('ungroup')}</button>
       </div>
       )}
       {TOOLBAR_VISIBILITY.create && (
       <div className="csToolbarGroup">
-        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('sticky') }}>+ 便签</button>
-        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('text') }}>+ 文本</button>
-        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('prompt') }}>+ 提示</button>
+        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('sticky') }}>{t('addSticky')}</button>
+        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('text') }}>{t('addText')}</button>
+        <button type="button" className="csToolbarButton" onClick={() => { onAddNode('prompt') }}>{t('addPrompt')}</button>
       </div>
       )}      {TOOLBAR_VISIBILITY.upload && (
       <div className="csToolbarGroup">
         <button
           type="button"
           className="csToolbarButton"
-          title="上传文件：图片 / 视频 / 音频 / 文字（自动分类落卡）"
+          title={t('uploadTitle')}
           onClick={() => { uploadInputRef.current?.click() }}
         >
-          上传文件
+          {t('uploadFiles')}
         </button>
         <input
           ref={uploadInputRef}
@@ -156,10 +158,10 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       {TOOLBAR_VISIBILITY.zoom && (
       <div className="csToolbarGroup">
         <span className="csToolbarZoomValue">{Math.round(scale * 100)}%</span>
-        <button type="button" className="csToolbarButton" title="缩小" onClick={onZoomOut}>−</button>
-        <button type="button" className="csToolbarButton" title="放大" onClick={onZoomIn}>+</button>
-        <button type="button" className="csToolbarButton" title="适配内容" onClick={onFitContent}>⤢</button>
-        <button type="button" className="csToolbarButton" title="重置缩放" onClick={onResetZoom}>1:1</button>
+        <button type="button" className="csToolbarButton" title={t('zoomOutTitle')} aria-label={t('zoomOutTitle')} onClick={onZoomOut}>−</button>
+        <button type="button" className="csToolbarButton" title={t('zoomInTitle')} aria-label={t('zoomInTitle')} onClick={onZoomIn}>+</button>
+        <button type="button" className="csToolbarButton" title={t('fitContentTitle')} aria-label={t('fitContentTitle')} onClick={onFitContent}>⤢</button>
+        <button type="button" className="csToolbarButton" title={t('resetZoomTitle')} aria-label={t('resetZoomTitle')} onClick={onResetZoom}>1:1</button>
       </div>
       )}
       {/* CV-059：最右侧图标组 —— 整理布局 / 图层 / 小地图（原文字按钮图标化，
@@ -171,8 +173,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className={waterfall ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-          title={waterfall ? '切换到自由画布（自由摆放 / 手动整理布局）' : '切回历程视图（默认 · 按阶段浏览创作产出）'}
-          aria-label={waterfall ? '切换到自由画布' : '切回历程视图'}
+          title={waterfall ? t('waterfallFreeTitle') : t('waterfallTimelineTitle')}
+          aria-label={waterfall ? t('waterfallFreeLabel') : t('waterfallTimelineLabel')}
           aria-pressed={waterfall}
           onClick={onToggleWaterfall}
         >
@@ -183,7 +185,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
           </svg>
         </button>
         {TOOLBAR_VISIBILITY.arrange && (
-          <button type="button" className="csToolbarButton csToolbarIconButton" title="整理布局：消除重叠并适配视野" aria-label="整理布局" onClick={onAutoArrange}>
+          <button type="button" className="csToolbarButton csToolbarIconButton" title={t('arrangeTitle')} aria-label={t('arrangeLabel')} onClick={onAutoArrange}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="7" height="7" rx="1" />
               <rect x="14" y="3" width="7" height="7" rx="1" />
@@ -195,8 +197,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className={showDeprecated ? 'csToolbarButton csToolbarIconButton' : 'csToolbarButton csToolbarIconButton csToolbarIconActive'}
-          title={showDeprecated ? '隐藏废弃素材' : '显示废弃素材'}
-          aria-label={showDeprecated ? '隐藏废弃素材' : '显示废弃素材'}
+          title={showDeprecated ? t('deprecatedHide') : t('deprecatedShow')}
+          aria-label={showDeprecated ? t('deprecatedHide') : t('deprecatedShow')}
           aria-pressed={showDeprecated}
           onClick={onToggleShowDeprecated}
         >
@@ -221,8 +223,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className={showAuxiliary ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-          title={showAuxiliary ? '隐藏辅助卡（末帧等机器衔接用卡）' : '显示辅助卡（末帧等机器衔接用卡）'}
-          aria-label={showAuxiliary ? '隐藏辅助卡' : '显示辅助卡'}
+          title={showAuxiliary ? t('auxiliaryHideTitle') : t('auxiliaryShowTitle')}
+          aria-label={showAuxiliary ? t('auxiliaryHideLabel') : t('auxiliaryShowLabel')}
           aria-pressed={showAuxiliary}
           onClick={onToggleShowAuxiliary}
         >
@@ -239,8 +241,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className="csToolbarButton csToolbarIconButton"
-          title="技能广场：浏览并装载视频生成技能"
-          aria-label="技能广场"
+          title={t('skillsTitle')}
+          aria-label={t('skillsLabel')}
           onClick={onOpenSkills}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -256,8 +258,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className="csToolbarButton csToolbarIconButton"
-          title="资产库：跨项目的角色 / 场景 / 物件 / 群像"
-          aria-label="资产库"
+          title={t('libraryTitle')}
+          aria-label={t('libraryLabel')}
           onClick={onOpenLibrary}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -271,8 +273,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
           <button
             type="button"
             className={layersOpen ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-            title={layersOpen ? '隐藏图层' : '显示图层'}
-            aria-label={layersOpen ? '隐藏图层' : '显示图层'}
+            title={layersOpen ? t('layersHide') : t('layersShow')}
+            aria-label={layersOpen ? t('layersHide') : t('layersShow')}
             aria-pressed={layersOpen}
             onClick={onToggleLayers}
           >
@@ -287,8 +289,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <button
           type="button"
           className={historyOpen ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-          title={historyOpen ? '隐藏生成历史' : '生成历史：回溯本项目全部生成产物'}
-          aria-label={historyOpen ? '隐藏生成历史' : '生成历史'}
+          title={historyOpen ? t('historyHide') : t('historyShowTitle')}
+          aria-label={historyOpen ? t('historyHide') : t('historyShowLabel')}
           aria-pressed={historyOpen}
           onClick={onToggleHistory}
         >
@@ -302,8 +304,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
           <button
             type="button"
             className={minimapVisible ? 'csToolbarButton csToolbarIconButton csToolbarIconActive' : 'csToolbarButton csToolbarIconButton'}
-            title={minimapVisible ? '隐藏小地图' : '显示小地图'}
-            aria-label={minimapVisible ? '隐藏小地图' : '显示小地图'}
+            title={minimapVisible ? t('minimapHide') : t('minimapShow')}
+            aria-label={minimapVisible ? t('minimapHide') : t('minimapShow')}
             aria-pressed={minimapVisible}
             onClick={onToggleMinimap}
           >

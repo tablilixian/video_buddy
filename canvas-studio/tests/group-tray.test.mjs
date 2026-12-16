@@ -129,7 +129,7 @@ test('CV-177：「整理托盘」从菜单到 store 的接线完整（三段都�
   // 菜单项：托盘的专属命令，且不放开到别的节点类型。
   assert.match(MENU_CODE, /onTidyGroup\(id: string\): void/, '右键菜单必须声明 onTidyGroup')
   assert.match(
-    MENU_CODE, /node\.kind === 'group' && item\('整理托盘'/,
+    MENU_CODE, /node\.kind === 'group' && item\(t\('contextTidyGroup'\)/,
     '「整理托盘」必须只对托盘开放（别的节点没有成员可整理）',
   )
   // Frame 接线到 store action。

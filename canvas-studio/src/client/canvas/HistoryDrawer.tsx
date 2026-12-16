@@ -27,6 +27,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { deleteStudioAssetHistory, getStudioAssetHistory, pruneRetiredStudioAssets } from '../api.js'
 import type { AssetHistoryEntry } from '../api.js'
+import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 export interface HistoryDrawerProps {
   projectId: string
@@ -50,10 +51,11 @@ type HistFilter = 'all' | 'image' | 'video'
 
 type HistState = 'canvas' | 'retired' | 'orphan'
 
-const STATE_TEXT: Record<HistState, string> = {
-  canvas: '已挂画布',
-  retired: '已被取代',
-  orphan: '未挂画布',
+/** 状态徽章只存 key，文案在渲染时由 studio.ui 决定（切语言即时刷新）。 */
+const STATE_KEY: Record<HistState, StudioUiKey> = {
+  canvas: 'stateCanvas',
+  retired: 'stateRetired',
+  orphan: 'stateOrphan',
 }
 
 function formatWhen(ms: number): string {
@@ -75,6 +77,7 @@ function extBadge(file: string): string {
 }
 
 export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasReloaded }: HistoryDrawerProps) {
+  const { t } = useStudioUi()
   const [entries, setEntries] = useState<AssetHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -97,7 +100,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
       .then((result) => { setEntries(result.entries); setError(null) })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
-        setError(cause instanceof Error ? cause.message : '历史读取失败')
+        setError(cause instanceof Error ? cause.message : t('histLoadFailed'))
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -163,7 +166,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
     try {
       const result = await pruneRetiredStudioAssets(projectId)
       if (result.ok !== true) {
-        setError(result.error ?? '清理失败')
+        setError(result.error ?? t('histPruneFailed'))
         return
       }
       const removed = new Set(result.removedFiles ?? [])
@@ -173,10 +176,14 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
       await onCanvasReloaded?.()
       const busy = result.busyNodes ?? []
       if (busy.length > 0) {
-        setError(`已清理 ${removed.size} 项；${busy.length} 个节点正在生成中已跳过（${busy.map((node) => node.title || node.id).join('、')}）。`)
+        setError(t('histPruneSkipped', {
+          removed: removed.size,
+          busy: busy.length,
+          names: busy.map((node) => node.title || node.id).join('、'),
+        }))
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '清理失败')
+      setError(cause instanceof Error ? cause.message : t('histPruneFailed'))
     } finally {
       setPruning(false)
       setConfirmPrune(false)
@@ -198,19 +205,19 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
       if (force !== true && Array.isArray(result.direct) && result.direct.length > 0) {
         const names = result.direct.map((entry) => entry.title || entry.id).join('、')
         if (await askConfirm({
-          title: '彻底删除被引用产物？',
-          body: `该产物仍被 ${result.direct.length} 个画布节点引用（${names}）。彻底删除将一并移除这些节点并断开引用，不可撤销。`,
-          confirmLabel: '彻底删除',
+          title: t('histForceDeleteTitle'),
+          body: t('histForceDeleteBody', { count: result.direct.length, names }),
+          confirmLabel: t('histForceDelete'),
         })) {
           await handleDelete(file, true)
           return
         }
-        setError('已取消删除。')
+        setError(t('histDeleteCanceled'))
         return
       }
-      setError(result.error ?? '删除失败')
+      setError(result.error ?? t('histDeleteFailed'))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '删除失败')
+      setError(cause instanceof Error ? cause.message : t('histDeleteFailed'))
     } finally {
       setConfirmFile(null)
     }
@@ -222,11 +229,11 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
     <>
       <div className="csHistoryDrawer">
         <div className="csHistHead">
-          <span className="csHistTitle">生成历史</span>
-          <span className="csHistCount">{shown.length} 项</span>
-          <button type="button" className="csHistClose" onClick={onClose} aria-label="关闭生成历史">✕</button>
+          <span className="csHistTitle">{t('histTitle')}</span>
+          <span className="csHistCount">{t('histCount', { count: shown.length })}</span>
+          <button type="button" className="csHistClose" onClick={onClose} aria-label={t('histClose')}>✕</button>
         </div>
-        <p className="csHistHint">本项目全部生成产物 · 含已从画布移除的</p>
+        <p className="csHistHint">{t('histHint')}</p>
         {/* CV-277：批量清理出口。CV-246 的「未删条目 = GC 保护名单」让失效产物
             永不自动清理（设计如此，为了可回溯），但没给「不想要了」的批量出口 ——
             逐条点删除在一次误判产生十几条废弃视频时没人会做。 */}
@@ -234,16 +241,19 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
           confirmPrune ? (
             <div className="csHistConfirm csHistConfirmBar">
               <span className="csHistConfirmText">
-                清理 {prunable.length} 项失效产物（{formatSize(prunableBytes) || '体积未知'}）？画布上的对应节点会一并移除，**不可撤销**。
+                {t('histPruneConfirm', {
+                  count: prunable.length,
+                  size: formatSize(prunableBytes) || t('histUnknownSize'),
+                })}
               </span>
               <button type="button" className="csHistDelete" disabled={pruning} onClick={() => { void handlePruneRetired() }}>
-                {pruning ? '清理中…' : '确认清理'}
+                {pruning ? t('histPruning') : t('histPruneConfirmButton')}
               </button>
-              <button type="button" className="csHistCancel" onClick={() => { setConfirmPrune(false) }}>取消</button>
+              <button type="button" className="csHistCancel" onClick={() => { setConfirmPrune(false) }}>{t('histCancel')}</button>
             </div>
           ) : (
             <button type="button" className="csHistPrune" onClick={() => { setConfirmPrune(true) }}>
-              清理失效产物（{prunable.length}）
+              {t('histPruneButton', { count: prunable.length })}
             </button>
           )
         )}
@@ -255,26 +265,26 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
               className={filter === value ? 'csHistTabActive' : 'csHistTab'}
               onClick={() => { setFilter(value); setConfirmFile(null) }}
             >
-              {value === 'all' ? '全部' : value === 'image' ? '图片' : '视频'}
+              {value === 'all' ? t('histFilterAll') : value === 'image' ? t('histFilterImage') : t('histFilterVideo')}
             </button>
           ))}
         </div>
         {error !== null && <p className="csHistError">{error}</p>}
         <div className="csHistGrid">
-          {loading && <p className="csHistEmpty">加载中…</p>}
-          {!loading && shown.length === 0 && <p className="csHistEmpty">该分类暂无产物</p>}
+          {loading && <p className="csHistEmpty">{t('histLoading')}</p>}
+          {!loading && shown.length === 0 && <p className="csHistEmpty">{t('histEmpty')}</p>}
           {shown.map((entry) => {
             const state = stateOf(entry)
             const nodeId = locateOf(entry)
             const url = `/canvas-studio/assets/${projectId}/${entry.file}`
             const confirming = confirmFile === entry.file
-            const mainAction = nodeId !== null ? '定位' : '预览'
+            const mainAction = nodeId !== null ? t('histLocate') : t('histPreview')
             return (
               <div key={entry.file} className="csHistCard">
                 <button
                   type="button"
                   className="csHistThumb"
-                  title={nodeId !== null ? '定位到画布节点并打开详情' : '预览（app 内弹层）'}
+                  title={nodeId !== null ? t('histLocateThumbTitle') : t('histPreviewThumbTitle')}
                   onClick={() => {
                     if (nodeId !== null) onLocate(nodeId)
                     else setPreviewFile(entry)
@@ -303,21 +313,21 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
                   <span className="csHistExt">{extBadge(entry.file)}</span>
                 </button>
                 <div className="csHistMeta">
-                  <span className={`csHistBadge csHistBadge-${state}`}>{STATE_TEXT[state]}</span>
+                  <span className={`csHistBadge csHistBadge-${state}`}>{t(STATE_KEY[state])}</span>
                   <p className="csHistLabel">{entry.label}</p>
                   <p className="csHistWhen">{formatWhen(entry.createdAt)}{formatSize(entry.size) !== '' ? ` · ${formatSize(entry.size)}` : ''}</p>
                 </div>
                 {confirming ? (
                   <div className="csHistConfirm">
-                    <button type="button" className="csHistDelete" onClick={() => { void handleDelete(entry.file) }}>彻底删除</button>
-                    <button type="button" className="csHistCancel" onClick={() => { setConfirmFile(null) }}>取消</button>
+                    <button type="button" className="csHistDelete" onClick={() => { void handleDelete(entry.file) }}>{t('histForceDelete')}</button>
+                    <button type="button" className="csHistCancel" onClick={() => { setConfirmFile(null) }}>{t('histCancel')}</button>
                   </div>
                 ) : (
                   <div className="csHistActions">
                     <button
                       type="button"
                       className="csHistCancel"
-                      title={nodeId !== null ? '定位到画布节点并打开详情（与双击素材一致）' : '预览（app 内弹层）'}
+                      title={nodeId !== null ? t('histLocateActionTitle') : t('histPreviewThumbTitle')}
                       onClick={() => {
                         if (nodeId !== null) onLocate(nodeId)
                         else setPreviewFile(entry)
@@ -325,14 +335,14 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
                     >
                       {mainAction}
                     </button>
-                    <button type="button" className="csHistAsk" onClick={() => { setConfirmFile(entry.file) }}>删除</button>
+                    <button type="button" className="csHistAsk" onClick={() => { setConfirmFile(entry.file) }}>{t('histDelete')}</button>
                   </div>
                 )}
               </div>
             )
           })}
         </div>
-        <div className="csHistFoot">删除 = 移入资产回收站，可彻底清除</div>
+        <div className="csHistFoot">{t('histFoot')}</div>
       </div>
       {/* CV-246a：app 内 lightbox——挂在 .csCanvasBody（与抽屉同级），遮罩盖画布；
           不开新窗口（资产路由 loopback authority 会 403）。 */}
@@ -340,7 +350,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
         <div className="csHistLightbox" onClick={() => { setPreviewFile(null) }}>
           <div className="csHistLightboxBar">
             <span>{previewFile.label} · {formatWhen(previewFile.createdAt)}</span>
-            <button type="button" className="csHistClose" onClick={() => { setPreviewFile(null) }} aria-label="关闭预览">✕</button>
+            <button type="button" className="csHistClose" onClick={() => { setPreviewFile(null) }} aria-label={t('histClosePreview')}>✕</button>
           </div>
           {previewFile.kind === 'video'
             ? <video src={previewUrl} controls autoPlay muted onClick={(event) => { event.stopPropagation() }} />
@@ -348,7 +358,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
               ? <img src={previewUrl} alt={previewFile.label} onClick={(event) => { event.stopPropagation() }} />
               : previewFile.kind === 'audio'
                 ? <audio src={previewUrl} controls autoPlay onClick={(event) => { event.stopPropagation() }} />
-                : <p className="csHistEmpty" onClick={(event) => { event.stopPropagation() }}>该文件类型暂不支持预览</p>}
+                : <p className="csHistEmpty" onClick={(event) => { event.stopPropagation() }}>{t('histUnsupportedPreview')}</p>}
         </div>
       )}
     </>

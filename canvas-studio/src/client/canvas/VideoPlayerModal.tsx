@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createMediaClock, formatMediaTime, quantizeTime } from '../../canvas-time.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * CV-044：视频固定尺寸播放浮层（双击视频节点打开）。
@@ -19,6 +20,7 @@ export interface VideoPlayerModalProps {
 }
 
 export function VideoPlayerModal(props: VideoPlayerModalProps) {
+  const { t } = useStudioUi()
   const { title, url, onClose } = props
   const [paused, setPaused] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -122,7 +124,7 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
         className="csModal csVideoModalCard"
         role="dialog"
         aria-modal="true"
-        aria-label={`播放 ${title}`}
+        aria-label={t('playerAriaLabel', { title })}
         onClick={event => { event.stopPropagation() }}
       >
         <header className="csModalHeader">
@@ -132,12 +134,12 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
   「— × —」/「加载中…」占位，保证该行始终可见（用户不需疑惑「是否有这
   一行」）。视频源 metadata 不可用时也不会出现「原本就没显示」的观感。 */}
             <p className="csModalHeaderMeta">
-              <span>{videoDims !== null ? `${videoDims.width} × ${videoDims.height}` : '— × —'}</span>
+              <span>{videoDims !== null ? `${videoDims.width} × ${videoDims.height}` : t('videoDimsUnknown')}</span>
               <span className="csModalHeaderMetaSep">·</span>
-              <span>{duration > 0 ? `时长 ${formatMediaTime(duration)}` : '加载中…'}</span>
+              <span>{duration > 0 ? t('playerDuration', { time: formatMediaTime(duration) }) : t('playerLoading')}</span>
             </p>
           </div>
-          <button type="button" className="csModalClose" aria-label="关闭" onClick={onClose}>×</button>
+          <button type="button" className="csModalClose" aria-label={t('playerClose')} onClick={onClose}>×</button>
         </header>
         <div className="csVideoStage" onClick={handleTogglePlay}>
           {/* 尺寸规则：视频按真实分辨率渲染，相对 stage 用 max-width/max-height
@@ -177,8 +179,8 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
           <button
             type="button"
             className="csVideoControlButton"
-            aria-label={paused ? '播放' : '暂停'}
-            title={paused ? '播放' : '暂停'}
+            aria-label={paused ? t('playerPlay') : t('playerPause')}
+            title={paused ? t('playerPlay') : t('playerPause')}
             onClick={handleTogglePlay}
           >
             {paused
@@ -199,7 +201,7 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
             ref={progressRef}
             className="csVideoProgress"
             role="slider"
-            aria-label="播放进度"
+            aria-label={t('playerProgress')}
             aria-valuemin={0}
             aria-valuemax={Number(duration.toFixed(2))}
             aria-valuenow={Number(current.toFixed(2))}
@@ -222,8 +224,8 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
           <button
             type="button"
             className="csVideoControlButton"
-            aria-label={muted ? '取消静音' : '静音'}
-            title={muted ? '取消静音' : '静音'}
+            aria-label={muted ? t('playerUnmute') : t('playerMute')}
+            title={muted ? t('playerUnmute') : t('playerMute')}
             onClick={handleToggleMute}
           >
             {muted || volume === 0
@@ -249,7 +251,7 @@ export function VideoPlayerModal(props: VideoPlayerModalProps) {
             max={1}
             step={0.05}
             value={muted ? 0 : volume}
-            aria-label="音量"
+            aria-label={t('playerVolume')}
             onChange={event => { handleVolumeChange(Number(event.target.value)) }}
           />
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { INSTRUMENTAL_LYRICS } from '../../contracts/canvas.js'
 import { createMediaClock, formatMediaTime, quantizeTime } from '../../canvas-time.js'
 import { useWaveBars } from '../use-waveform.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * CV-130：音频固定尺寸播放器浮层（双击音频节点打开）。
@@ -28,7 +29,9 @@ export interface AudioPlayerModalProps {
  * 大弹窗幅面更宽，48 根在弹窗里比 480 卡还稀；同档观感一致。 */
 const WAVE_BARS = 96
 
-export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title, url, lyrics, duration: nodeDuration, onClose } = props
+export function AudioPlayerModal(props: AudioPlayerModalProps) {
+  const { t } = useStudioUi()
+  const { title, url, lyrics, duration: nodeDuration, onClose } = props
   const [paused, setPaused] = useState(false)
   const [duration, setDuration] = useState(nodeDuration ?? 0)
   const [current, setCurrent] = useState(0)
@@ -139,7 +142,7 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
         className="csModal csAudioModalCard"
         role="dialog"
         aria-modal="true"
-        aria-label={`播放 ${title}`}
+        aria-label={t('playerAriaLabel', { title })}
         onClick={event => { event.stopPropagation() }}
       >
         <header className="csModalHeader">
@@ -148,12 +151,12 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
             {/* 元信息条始终渲染（时长未就绪用节点记录值兜底，再没有才显示「加载中…」），
                 避免用户疑惑「是不是少了一行」。 */}
             <p className="csModalHeaderMeta">
-              <span>{instrumental ? '纯器乐' : `歌词 ${lyricLines.filter(line => line.length > 0 && !line.startsWith('[')).length} 行`}</span>
+              <span>{instrumental ? t('audioInstrumental') : t('audioLyrics', { count: lyricLines.filter(line => line.length > 0 && !line.startsWith('[')).length })}</span>
               <span className="csModalHeaderMetaSep">·</span>
-              <span>{duration > 0 ? `时长 ${formatMediaTime(duration)}` : '加载中…'}</span>
+              <span>{duration > 0 ? t('playerDuration', { time: formatMediaTime(duration) }) : t('playerLoading')}</span>
             </p>
           </div>
-          <button type="button" className="csModalClose" aria-label="关闭" onClick={onClose}>×</button>
+          <button type="button" className="csModalClose" aria-label={t('playerClose')} onClick={onClose}>×</button>
         </header>
         <div className="csAudioStage" onClick={handleTogglePlay}>
           {instrumental
@@ -195,8 +198,8 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
           <button
             type="button"
             className="csVideoControlButton"
-            aria-label={paused ? '播放' : '暂停'}
-            title={paused ? '播放' : '暂停'}
+            aria-label={paused ? t('playerPlay') : t('playerPause')}
+            title={paused ? t('playerPlay') : t('playerPause')}
             onClick={handleTogglePlay}
           >
             {paused
@@ -217,7 +220,7 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
             ref={progressRef}
             className="csVideoProgress"
             role="slider"
-            aria-label="播放进度"
+            aria-label={t('playerProgress')}
             aria-valuemin={0}
             aria-valuemax={Number(duration.toFixed(2))}
             aria-valuenow={Number(current.toFixed(2))}
@@ -240,8 +243,8 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
           <button
             type="button"
             className="csVideoControlButton"
-            aria-label={muted ? '取消静音' : '静音'}
-            title={muted ? '取消静音' : '静音'}
+            aria-label={muted ? t('playerUnmute') : t('playerMute')}
+            title={muted ? t('playerUnmute') : t('playerMute')}
             onClick={handleToggleMute}
           >
             {muted || volume === 0
@@ -267,7 +270,7 @@ export function AudioPlayerModal(props: AudioPlayerModalProps) {  const { title,
             max={1}
             step={0.05}
             value={muted ? 0 : volume}
-            aria-label="音量"
+            aria-label={t('playerVolume')}
             onChange={event => { handleVolumeChange(Number(event.target.value)) }}
           />
         </div>

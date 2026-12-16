@@ -14,6 +14,7 @@
 import type { ReactElement } from 'react'
 import { formatCredits } from '../account-format.js'
 import type { AccountCreditsView } from '../contracts/account.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface CreditsCardProps {
   /** Host 视图；null = 还没问过（首帧，**不能当成 0**）。 */
@@ -47,9 +48,10 @@ function CreditGlyph(): ReactElement {
  * 计费链路已通，按钮变成真实入口 —— 与用户菜单里的「订阅」指向同一个页面。
  */
 function UpgradeButton({ onOpenBilling }: { onOpenBilling(): void }): ReactElement {
+  const { t } = useStudioUi()
   return (
-    <button type="button" className="csCreditsUpgrade" onClick={onOpenBilling} title="查看订阅套餐与积分包">
-      升级套餐
+    <button type="button" className="csCreditsUpgrade" onClick={onOpenBilling} title={t('creditsUpgradeTitle')}>
+      {t('creditsUpgrade')}
     </button>
   )
 }
@@ -65,6 +67,8 @@ function clockOf(iso: string | null): string | null {
 export function CreditsCard({
   view, signedIn, localMode, loading, failure, onRefresh, onSignIn, onOpenBilling,
 }: CreditsCardProps): ReactElement | null {
+  // hooks 必须在所有 early return 之前调用（React hooks 规则）。
+  const { t } = useStudioUi()
   // 未配置账号体系 = 本地模式：没有登录、也就没有余额，整卡隐藏。
   if (localMode) return null
 
@@ -74,12 +78,12 @@ export function CreditsCard({
         <button
           type="button"
           className="csCreditsRow csCreditsRowBtn"
-          title="登录后查看积分余额"
+          title={t('creditsSignedOutTitle')}
           onClick={onSignIn}
         >
           <CreditGlyph />
           <span>Credits</span>
-          <span className="csCreditsVal">登录后查看</span>
+          <span className="csCreditsVal">{t('creditsSignedOutValue')}</span>
         </button>
         <UpgradeButton onOpenBilling={onOpenBilling} />
       </div>
@@ -93,22 +97,25 @@ export function CreditsCard({
   const restricted = view?.disabled === true
   // Host 侧错误优先于 client 侧（前者带服务端错误码，信息更具体）。
   const problem = restricted
-    ? '账号受限，暂不可用'
+    ? t('creditsRestrictedUnavailable')
     : (view?.error?.message ?? failure ?? null)
   const clock = clockOf(view?.fetchedAt ?? null)
 
   const value = restricted ? '—' : (balance === null ? '—' : formatCredits(balance.available_balance))
   const frozenLine = balance !== null && balance.frozen_balance > 0
-    ? `冻结 ${formatCredits(balance.frozen_balance)}`
+    ? t('creditsFrozen', { amount: formatCredits(balance.frozen_balance) })
     : null
   // 提示行只放一条：受限 > 失败 > 冻结。三条都塞会变成一堵小字墙。
   const hint = restricted || problem !== null || frozenLine !== null
 
   const title = restricted
-    ? '账号受限，余额不可用'
+    ? t('creditsRestrictedTitle')
     : (balance === null
-      ? '点击读取积分余额'
-      : `可用余额${clock === null ? '' : `，更新于 ${clock}`}${loading ? '（刷新中…）' : '，点击刷新'}`)
+      ? t('creditsReadTitle')
+      : t('creditsAvailableTitle', {
+        updated: clock === null ? '' : t('creditsUpdated', { clock }),
+        action: loading ? t('creditsRefreshing') : t('creditsRefreshHint'),
+      }))
 
   return (
     <div className={problem === null ? 'csCredits' : 'csCredits csCreditsStale'}>
@@ -127,9 +134,9 @@ export function CreditsCard({
       {hint && (
         <p className={problem === null ? 'csCreditsHint' : 'csCreditsHint csCreditsHintWarn'}>
           {restricted
-            ? '账号受限，暂不可用'
+            ? t('creditsRestrictedUnavailable')
             : (problem !== null
-              ? (balance === null ? '读取失败' : '刷新失败，显示上次数据')
+              ? (balance === null ? t('creditsReadFailed') : t('creditsRefreshFailed'))
               : frozenLine)}
         </p>
       )}

@@ -256,7 +256,7 @@ test('上传音频接线：入口 + 落卡 + 托管 Content-Type 三处齐备', 
   // StudioFrame.handleDroppedFiles 按扩展名分发 —— 音频仍走这条入口，不再有独立按钮。
   assert.match(TOOLBAR_CODE, /onUploadFile/, '工具栏必须有统一上传入口 onUploadFile')
   assert.match(TOOLBAR_CODE, /mediaAcceptAttribute\(\)/, 'accept 必须取自 mediaAcceptAttribute（四类白名单同源）')
-  assert.match(TOOLBAR_CODE, /上传文件/, '统一入口文案是「上传文件」')
+  assert.match(TOOLBAR_CODE, /t\('uploadFiles'\)|t\('uploadTitle'\)/, '统一入口文案是「上传文件」（走 studio.ui 字典）')
   assert.doesNotMatch(TOOLBAR_CODE, /onUploadAudio|onUploadImage|onUploadVideo/,
     '三旧按钮（图片/视频/音频）必须删净（typecheck 之外再钉一道）')
   assert.match(STORE_CODE, /addAudioNode: \(draft, projectId, url, title, filename, at\) => \{[\s\S]{0,900}?kind: 'audio'/,

@@ -264,7 +264,7 @@ test('接线：右键菜单按计划渲染复制项，文案取自计划（不�
   assert.match(source, /clipboardPlan !== null && item\(clipboardPlan\.label/)
   assert.match(source, /onCopyToClipboard\(id: string\): void/)
   // 就地克隆的「复制」必须留在原地 —— 两者是不同动作，不能合并（注释里写清了）。
-  assert.match(source, /item\('复制', \(\) => \{ onCopy\(node\.id\) \}\)/)
+  assert.match(source, /item\(t\('contextCopy'\), \(\) => \{ onCopy\(node\.id\) \}\)/)
 })
 
 test('接线：StudioFrame 出 toast，抽屉按钮三态反馈（失败不再静默）', () => {

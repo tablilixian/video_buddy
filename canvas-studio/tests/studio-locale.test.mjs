@@ -314,3 +314,71 @@ test('studio.billing：zh/en key 对齐，且映射函数全部走 studioBilling
   assert.match(BILLING_STYLES, /\.csBillCardHead \{[^}]*flex-wrap: wrap/,
     '英文状态胶囊更长，卡片头必须允许换行，避免 nowrap 胶囊被 overflow:hidden 裁掉')
 })
+
+// ===== P3a：studio.ui（低风险静态 UI 文案）=====
+const UI_DICTS = read('../src/client/studio-ui-dicts.ts')
+
+/** 解析 `key: 'value'` 一行（key 全是驼峰标识符）。 */
+function dictEntries(block) {
+  return [...block.matchAll(/^\s{2}(\w+): '((?:[^'\\]|\\.)*)'/gm)]
+    .map(match => ({ key: match[1], value: match[2] }))
+}
+
+const UI_COMPONENTS = [
+  '../src/client/canvas/CanvasToolbar.tsx',
+  '../src/client/canvas/CanvasContextMenu.tsx',
+  '../src/client/canvas/HistoryDrawer.tsx',
+  '../src/client/canvas/LayerPanel.tsx',
+  '../src/client/canvas/AudioPlayerModal.tsx',
+  '../src/client/canvas/VideoPlayerModal.tsx',
+  '../src/client/auth/LoginModal.tsx',
+  '../src/client/CreditsCard.tsx',
+]
+
+test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {
+  const zhKeys = keysOf(blockOf(UI_DICTS, 'zh'))
+  const enKeys = keysOf(blockOf(UI_DICTS, 'en'))
+  assert.deepEqual(enKeys, zhKeys, 'en 必须与 zh 完全同 key')
+  assert.match(UI_DICTS, /export type StudioUiKey = keyof typeof zh/,
+    'key 联合必须由 zh 派生（单一真值）')
+  assert.match(UI_DICTS, /export const en: Record<StudioUiKey, string>/,
+    'en 必须声明 Record<StudioUiKey, string> 让缺 key 成为编译错误')
+})
+
+test('studio.ui：带占位符的模板两语言占位符名一致', () => {
+  const zhEntries = new Map(dictEntries(blockOf(UI_DICTS, 'zh')).map(e => [e.key, e.value]))
+  const enEntries = new Map(dictEntries(blockOf(UI_DICTS, 'en')).map(e => [e.key, e.value]))
+  const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()
+  let checked = 0
+  for (const [key, zhValue] of zhEntries) {
+    const names = placeholders(zhValue)
+    if (names.length === 0) continue
+    checked += 1
+    assert.deepEqual(placeholders(enEntries.get(key) ?? ''), names,
+      `${key} 的中英占位符名必须一致，否则 t(key, params) 注不进去`)
+  }
+  assert.ok(checked >= 8, `至少应覆盖 8 条带占位符的模板，实际 ${checked}`)
+})
+
+test('bridge：注册 studio.ui 并并入 LocaleNamespaceMap，暴露 useStudioUi', () => {
+  assert.match(BRIDGE, /STUDIO_UI_NAMESPACE = 'studio\.ui'/, 'namespace 必须是 studio.ui')
+  assert.match(BRIDGE, /'studio\.ui': StudioUiKey/, 'studio.ui 必须并入 LocaleNamespaceMap')
+  assert.match(BRIDGE, /\.register\(STUDIO_UI_NAMESPACE, \{ zh: uiZh, en: uiEn \}\)/,
+    '必须一次注册 zh/en 双语字典')
+  assert.match(BRIDGE, /export function useStudioUi\(\)/, '必须提供 ui hook')
+  assert.match(BRIDGE, /bind\(STUDIO_UI_NAMESPACE\)/, 'ui t 必须绑定到 studio.ui namespace')
+  assert.match(BRIDGE, /export type \{ StudioUiKey \}/, 'StudioUiKey 必须从 bridge 转出')
+})
+
+test('P3a：8 个低风险组件消费 useStudioUi / t', () => {
+  for (const rel of UI_COMPONENTS) {
+    const code = read(rel)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+    assert.match(code, /useStudioUi\(\)/, `${rel} 必须订阅 studio.ui 语言变化`)
+    assert.match(code, /\bt\(/, `${rel} 必须经 t() 渲染文案`)
+    // 防回潮：code-only 后不得残留中文（文案真值只在字典里）。
+    assert.doesNotMatch(code, /[\u4e00-\u9fa5]/,
+      `${rel} 不得残留中文硬编码（真值迁到 studio.ui 字典）`)
+  }
+})

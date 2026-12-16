@@ -156,13 +156,20 @@ test('REQ-032 Step 3 接线：ref-slot 仅 voice 渲染 + 三来源 + 单选 0/1
   // 单选 0/1：再点已选 = 取消（pickAudioRef 里 audio.ref === next ? null : next）。
   assert.match(card, /audio\.ref === next \? null : next/, '参考音色必须单选 0/1（再点取消）')
   // 清除 toast（演示 refX :2177）。
-  assert.match(card, /已清除参考音色/, '清除必须 toast')
+  assert.match(card, /t\('vinToastRefCleared'\)/, '清除必须 toast（走 studio.ui 字典）')
+  const uiDicts = await read('src/client/studio-ui-dicts.ts')
+  assert.match(uiDicts, /vinToastRefCleared: '已清除参考音色'/, '清除 toast 文案真值必须保留')
   // 三来源内联菜单（本地上传 / 选择资产 / 画布导入）+ 空态文案。
-  assert.match(card, /本地上传/, '必须有本地上传入口')
-  assert.match(card, /选择资产/, '必须有选择资产入口')
-  assert.match(card, /画布导入/, '必须有画布导入入口')
-  assert.match(card, /该分类下暂无可用音频/, '候选池空态必须落演示文案')
-  assert.match(card, /支持 MP3 \/ WAV，单个 ≤ 50MB/, '菜单 hint 必须落演示文案')
+  assert.match(card, /t\('vinLocalPending'\)/, '必须有本地上传入口')
+  assert.match(card, /t\('vinChooseAsset'\)/, '必须有选择资产入口')
+  assert.match(card, /t\('vinCanvasImport'\)/, '必须有画布导入入口')
+  assert.match(card, /t\('vinRefAudioEmpty'\)/, '候选池空态必须落演示文案')
+  assert.match(card, /t\('vinAudioHint'\)/, '菜单 hint 必须落演示文案')
+  assert.match(uiDicts, /vinLocalPending: '本地上传通道待接线'/, '本地上传文案真值必须保留')
+  assert.match(uiDicts, /vinChooseAsset: '选择资产'/, '选择资产文案真值必须保留')
+  assert.match(uiDicts, /vinCanvasImport: '画布导入'/, '画布导入文案真值必须保留')
+  assert.match(uiDicts, /vinRefAudioEmpty: '该分类下暂无可用音频'/, '音频空态文案真值必须保留')
+  assert.match(uiDicts, /vinAudioHint: '支持 MP3 \/ WAV，单个 ≤ 50MB'/, '音频 hint 文案真值必须保留')
   // 本地上传走 host 通道（B1：accept audio/*，不建节点）。
   assert.match(card, /input\.accept = 'audio\/\*'/, '本地上传必须 accept audio/*')
   assert.match(card, /onUploadMedia\?\(file: File\): Promise<\{ url: string; assetFile: string \} \| null>/, '卡片必须暴露 onUploadMedia（无项目返 null，不裸抛）')

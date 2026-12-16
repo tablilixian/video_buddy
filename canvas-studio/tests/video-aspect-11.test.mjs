@@ -53,5 +53,6 @@ test('2.1：两个视频工具 schema 与 UI chips 同步三档', () => {
   assert.equal(warnCount, 2, `视频工具 1:1 降级描述应恰 2 处（video_generate / video_composite），实测 ${warnCount}`)
   assert.ok(!tools.includes('视频只有横屏 16:9 与竖屏 9:16 两档'), '旧两档描述文案必须清零')
   const card = srcOf('src/client/canvas/NodeInputCard.tsx')
-  assert.match(card, /const VIDEO_RATIOS = \[\s*\{ value: '16:9'[\s\S]*\{ value: '9:16'[\s\S]*\{ value: '1:1', label: '1:1 方幅' \}/, 'VIDEO_RATIOS 必须含 1:1 方幅')
+  assert.match(card, /const VIDEO_RATIOS = \[\s*\{ value: '16:9'[\s\S]*\{ value: '9:16'[\s\S]*\{ value: '1:1', labelKey: 'vinRatioSquare' \}/, 'VIDEO_RATIOS 必须含 1:1 方幅')
+  assert.match(srcOf('src/client/studio-ui-dicts.ts'), /vinRatioSquare: '1:1 方幅'/, '1:1 方幅文案真值必须保留')
 })

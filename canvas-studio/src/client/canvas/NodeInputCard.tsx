@@ -39,6 +39,7 @@ import { BriefEditor } from './BriefEditor.js'
 import { RigPicker } from './RigPicker.js'
 import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
+import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /** 输入框卡形态（REQ-031 拍板「同组件两形态」；REQ-032 加 audio 第三形态）：image = CV-281 既有；video = REQ-031；audio = 本需求。 */
 export type InputCardForm = 'image' | 'video' | 'audio'
@@ -167,9 +168,6 @@ const TRASH_ICON = (
   </svg>
 )
 
-/** `generationPrompt` 不可解析/为空时的兜底字段（形状同 node-params 的 PROMPT_ONLY）。 */
-const FALLBACK_PROMPT_FIELD: readonly PromptField[] = [{ key: 'prompt', label: '提示词' }]
-
 /** 「添加参考图」菜单的三个来源（演示顺序）；local 置灰见偏差登记。 */
 type RefSource = 'local' | 'library' | 'canvas'
 
@@ -285,7 +283,7 @@ function buildAudioPrompt(state: AudioCardState): string {
 interface TrayCategory {
   /** 参数键：omni = filenames(图)/videoRefs(视频)/audioRefs(音频)；fl = filename(首帧)/filenameTail(尾帧)。 */
   readonly key: string
-  readonly label: string
+  readonly labelKey: StudioUiKey
   readonly kind: 'image' | 'video' | 'audio'
   /** 数组键（多参考）vs 单字符串键（首帧/尾帧）。 */
   readonly multi: boolean
@@ -293,17 +291,17 @@ interface TrayCategory {
 }
 
 /** 模型「高级」三选（拍板④：后端真实能力名；图生图/修复车道由链路自动决定）。 */
-const MODEL_OPTIONS: readonly { value: string; label: string; hint: string }[] = [
-  { value: '', label: '自动（推荐）', hint: '按提示词内容现算路由（含可显示文字 → Qwen）' },
-  { value: 'textRender', label: '文字渲染 · Qwen', hint: '中文逐字正确（约 20s）' },
-  { value: 'krea2', label: 'Krea 2', hint: '纯文生更快' },
+const MODEL_OPTIONS: readonly { value: string; labelKey: StudioUiKey; hintKey: StudioUiKey }[] = [
+  { value: '', labelKey: 'vinModelAuto', hintKey: 'vinModelAutoHint' },
+  { value: 'textRender', labelKey: 'vinModelTextRender', hintKey: 'vinModelTextRenderHint' },
+  { value: 'krea2', labelKey: 'vinModelKrea', hintKey: 'vinModelKreaHint' },
 ]
 
 /** 画幅三选（拍板⑤：后端 enum 只有这三种；清单数据驱动，扩 enum 时加行）。 */
-const ASPECT_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: '16:9', label: '16:9 横幅' },
-  { value: '9:16', label: '9:16 竖幅' },
-  { value: '1:1', label: '1:1 方幅' },
+const ASPECT_OPTIONS: readonly { value: string; labelKey: StudioUiKey }[] = [
+  { value: '16:9', labelKey: 'vinAspectWide' },
+  { value: '9:16', labelKey: 'vinAspectPortrait' },
+  { value: '1:1', labelKey: 'vinAspectSquare' },
 ]
 
 /**
@@ -340,17 +338,17 @@ const VIDEO_CAPS = { images: 9, videos: 3, audios: 3, total: 12 } as const
 /** 生视频模型三选（逐字取自演示；拍板：三选保留、未上线置灰——H3 是唯一可选模型）。
  *  id 沿用 CV-280 首页先例（`h3`）；`minimax-h3` 小写连字符形是上游 submodule 名，全仓禁用。 */
 const VIDEO_MODELS = [
-  { id: 'h3', name: 'MiniMax H3', cost: 20, cap: '首尾帧 / 全能参考 · 支持音频 · 最长 15s', maxDur: 15, enabled: true },
-  { id: 'seedance-20', name: 'SeedDance 2.0', cost: 16, cap: '稳定叙事 · 支持音频 · 最长 10s', maxDur: 10, enabled: false },
-  { id: 'seedance-25', name: 'SeedDance 2.5', cost: 24, cap: '旗舰画质 · 支持音频 · 最长 15s', maxDur: 15, enabled: false },
-] as const
+  { id: 'h3', name: 'MiniMax H3', cost: 20, capKey: 'vinCapH3', maxDur: 15, enabled: true },
+  { id: 'seedance-20', name: 'SeedDance 2.0', cost: 16, capKey: 'vinCapSeedance20', maxDur: 10, enabled: false },
+  { id: 'seedance-25', name: 'SeedDance 2.5', cost: 24, capKey: 'vinCapSeedance25', maxDur: 15, enabled: false },
+] as const satisfies readonly { id: string; name: string; cost: number; capKey: StudioUiKey; maxDur: number; enabled: boolean }[]
 
 /** video 画幅三选（阶段 2.1 起与 Host 枚举一致；1:1 联调就绪前成片可能降级，以实际产物为准）。 */
 const VIDEO_RATIOS = [
-  { value: '16:9', label: '16:9 横屏' },
-  { value: '9:16', label: '9:16 竖屏' },
-  { value: '1:1', label: '1:1 方幅' },
-] as const
+  { value: '16:9', labelKey: 'vinRatioWide' },
+  { value: '9:16', labelKey: 'vinRatioPortrait' },
+  { value: '1:1', labelKey: 'vinRatioSquare' },
+] as const satisfies readonly { value: string; labelKey: StudioUiKey }[]
 
 /** 时长预设六档（拍板④；全部 ≤ H3 maxDur 15s；写 duration 参数走 Host clampDuration）。 */
 const VIDEO_DURATIONS = [4, 6, 8, 10, 12, 15] as const
@@ -368,6 +366,7 @@ const IMAGE_RESOLUTION_DISPLAY = resolutionDisplaysFor('image')
 type VideoMode = 'fl' | 'omni'
 
 export function NodeInputCard(props: NodeInputCardProps) {
+  const { t } = useStudioUi()
   const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onToast, onUploadMedia, onClose } = props
   const form: InputCardForm = props.form ?? 'image'
   const isVideo = form === 'video'
@@ -386,7 +385,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // 槽位表里没有的工具（generationPrompt 不可解析等）退到单一 prompt 字段；
   // 写回由 withPromptField 兜底（不可解析返回 null ⇒ 放弃写入，不留半截状态）。
   const parsedFields = promptFieldsOf(node)
-  const promptFields: readonly PromptField[] = parsedFields.length > 0 ? parsedFields : FALLBACK_PROMPT_FIELD
+  const promptFields: readonly PromptField[] = parsedFields.length > 0 ? parsedFields : [{ key: 'prompt', label: t('vinPromptFallback') }]
 
   // ---- 草稿（与浮层同一份内存表：重开回填；显式取消才丢弃）----
   // 演示没有「未保存」读数胶囊 —— 草稿机制保留，只撤展示（CV-283 拍板）。
@@ -515,13 +514,13 @@ export function NodeInputCard(props: NodeInputCardProps) {
   /** video 托盘分类（按当前模式）：fl = 首帧/尾帧双单值槽；omni = 图/视频/音频三分类。 */
   const videoCategories: readonly TrayCategory[] = mode === 'fl'
     ? [
-        { key: 'filename', label: '首帧', kind: 'image', multi: false, cap: 1 },
-        { key: 'filenameTail', label: '尾帧', kind: 'image', multi: false, cap: 1 },
+        { key: 'filename', labelKey: 'vinCatFirst', kind: 'image', multi: false, cap: 1 },
+        { key: 'filenameTail', labelKey: 'vinCatLast', kind: 'image', multi: false, cap: 1 },
       ]
     : [
-        { key: 'filenames', label: '图片', kind: 'image', multi: true, cap: VIDEO_CAPS.images },
-        { key: 'videoRefs', label: '视频', kind: 'video', multi: true, cap: VIDEO_CAPS.videos },
-        { key: 'audioRefs', label: '音频', kind: 'audio', multi: true, cap: VIDEO_CAPS.audios },
+        { key: 'filenames', labelKey: 'vinCatImage', kind: 'image', multi: true, cap: VIDEO_CAPS.images },
+        { key: 'videoRefs', labelKey: 'vinCatVideo', kind: 'video', multi: true, cap: VIDEO_CAPS.videos },
+        { key: 'audioRefs', labelKey: 'vinCatAudio', kind: 'audio', multi: true, cap: VIDEO_CAPS.audios },
       ]
 
   /** 分类当前句柄列表（单值键 = 空串视同未设置）。 */
@@ -578,7 +577,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
           && !(candidate.filename !== undefined && videoTaken.has(candidate.filename)))
         .map(candidate => ({
           ref: candidate.id,
-          label: candidate.title ?? candidate.filename ?? '未命名',
+          label: candidate.title ?? candidate.filename ?? t('refUndefinedName'),
           url: candidate.url as string,
         }))
       const fromLibrary = (libraryAssets ?? []).flatMap(asset => {
@@ -591,7 +590,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       return [...fromCanvas, ...fromLibrary]
     }
     return { image: build('image'), video: build('video'), audio: build('audio') }
-  }, [allNodes, libraryAssets, node.id, videoTaken])
+  }, [allNodes, libraryAssets, node.id, videoTaken, t])
 
   /** 分类解析落位：句柄换好 → 上限/合计复核 → 写回（超限显式报错，不写半截）。 */
   const resolveIntoCategory = async (cat: TrayCategory, refs: readonly string[]): Promise<void> => {
@@ -607,25 +606,25 @@ export function NodeInputCard(props: NodeInputCardProps) {
         if (item.handle !== undefined) {
           handles.push(item.handle)
           learned.push({ handle: item.handle, sourceRef: item.ref })
-        } else failures.push(`${item.ref}：${item.error?.message ?? '解析失败'}`)
+        } else failures.push(t('refFailureItem', { label: item.ref, error: item.error?.message ?? t('refResolveFailed') }))
       }
       const current = categoryNames(cat)
       const room = cat.cap - current.length
       if (handles.length > room) {
-        setError(`「${cat.label}」最多 ${cat.cap} 个，本次已拦截。`)
+        setError(t('vinCatLimitError', { label: t(cat.labelKey), cap: cat.cap }))
         setBusy(false)
         return
       }
       if (videoTotal + handles.length > VIDEO_CAPS.total) {
-        setError(`本次共 ${videoTotal + handles.length} 个参考文件，超过官方合计上限 ${VIDEO_CAPS.total} 个`)
+        setError(t('vinTotalLimitError', { count: videoTotal + handles.length, max: VIDEO_CAPS.total }))
         setBusy(false)
         return
       }
       if (handles.length > 0) commitCategory(cat, [...current, ...handles], learned)
-      setError(failures.length > 0 ? failures.join('；') : null)
+      setError(failures.length > 0 ? failures.join(t('refFailureSep')) : null)
       setVideoMenuFor(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '取参考句柄失败，请重试。')
+      setError(cause instanceof Error ? cause.message : t('vinResolveRefsFailed'))
     } finally {
       setBusy(false)
     }
@@ -643,7 +642,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
     playingAudioRef.current?.pause()
     const el = new Audio(url)
     el.addEventListener('ended', () => { setPlayingKey(previous => (previous === key ? null : previous)) })
-    void el.play().catch(() => { setError('音频试听失败：素材无法播放。') })
+    void el.play().catch(() => { setError(t('vinPlayFailed')) })
     playingAudioRef.current = el
     setPlayingKey(key)
   }
@@ -690,7 +689,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       next = cur.filter(item => item !== word)
     } else if (dim.mode === 'many') {
       if (cur.length >= max) {
-        onToast?.(`「${dim.n}」最多选 ${max} 个 —— 再多关键词之间会互相干扰`)
+        onToast?.(t('vinToastLimitWords', { name: dim.n, max }))
         return
       }
       next = [...cur, word]
@@ -741,7 +740,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
         && candidate.url !== undefined)
       .map(candidate => ({
         ref: candidate.id,
-        label: candidate.title ?? candidate.filename ?? '未命名',
+        label: candidate.title ?? candidate.filename ?? t('refUndefinedName'),
         url: candidate.url as string,
         source: 'canvas' as const,
       }))
@@ -757,7 +756,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       }]
     })
     return [...fromCanvas, ...fromLibrary]
-  }, [allNodes, libraryAssets, node.id])
+  }, [allNodes, libraryAssets, node.id, t])
 
   /** 已选参考音色的显示名（local: 查不到时退回 basename）。 */
   const audioRefLabel = audio.ref === null
@@ -778,7 +777,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   /** 清除参考音色（演示 refX :2177）。 */
   const clearAudioRef = (): void => {
     if (audio.ref === null) return
-    commitAudio({ ...audio, ref: null }, '已清除参考音色')
+    commitAudio({ ...audio, ref: null }, t('vinToastRefCleared'))
   }
   /** 本地上传（B1：**真通道**——accept audio/* → uploadStudioMedia 落盘返 assetFile，不建节点）。 */
   const uploadAudioRef = async (file: File): Promise<void> => {
@@ -788,7 +787,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       if (uploaded === null) return
       commitAudio({ ...audio, ref: toLocalRef(uploaded.assetFile) })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '上传参考音色失败，请重试。')
+      setError(cause instanceof Error ? cause.message : t('vinUploadRefFailed'))
     }
   }
   /** 参考音色选择器开关（本地上传 / 选择资产 / 画布导入 —— 三来源内联菜单）。 */
@@ -798,14 +797,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const switchAudioFn = (next: AudioFn): void => {
     if (next === audio.fn) return
     setOpenPop(null)
-    commitAudio({ ...audio, fn: next }, `节点功能 → ${audioFnName(next)}`)
+    commitAudio({ ...audio, fn: next }, t('vinToastFn', { name: audioFnName(next) }))
   }
   /** 清空（演示 btnClear）：music 清描述+歌词；其余清词条+描述+正文。 */
   const clearAudio = (): void => {
     if (audio.fn === 'music') {
-      commitAudio({ ...audio, free: '', lyrics: '', lyricsOn: false }, '已清空描述与歌词')
+      commitAudio({ ...audio, free: '', lyrics: '', lyricsOn: false }, t('vinToastClearedMusic'))
     } else {
-      commitAudio({ ...audio, sel: {}, free: '', body: '' }, '已清空描述与正文')
+      commitAudio({ ...audio, sel: {}, free: '', body: '' }, t('vinToastClearedSpeech'))
     }
   }
   /** 歌词弹层「确定」（演示 lyrOk）：只剥尾空白；有词且开关关着则自动打开开关。 */
@@ -815,8 +814,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
     commitAudio(
       { ...audio, lyrics, lyricsOn: lyrics !== '' ? true : audio.lyricsOn },
       lyrics !== ''
-        ? `歌词已保存（${stripWs(lyrics).length} 字）`
-        : '未填写歌词，将生成纯音乐',
+        ? t('vinToastLyricsSaved', { count: stripWs(lyrics).length })
+        : t('vinToastLyricsEmpty'),
     )
   }
   /** 歌词开关（演示 lyrSw）：关 = 只写开关（歌词文本保留在卡态）；开 = 顺带弹编辑层。 */
@@ -852,8 +851,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // 正文必填；music 描述必填与演示 generate 同文案）。
   const audioIssue: string | null = !isAudio ? null
     : audio.fn === 'music'
-      ? (audio.free.trim() === '' ? '先描述一下这首歌的风格与情绪' : null)
-      : (audio.body.trim() === '' ? '先写要合成的正文' : null)
+      ? (audio.free.trim() === '' ? t('vinIssueMusicDesc') : null)
+      : (audio.body.trim() === '' ? t('vinIssueSpeechBody') : null)
   // 描述区条目 + 分隔符（演示 renderCaption :1247-1254）：层内「，」、跨层「；」，
   // 自由段前导自带标点则不补；自由段永远垫底。
   const audioCaptionRows: readonly { sep: string | null; item: AudioCapItem }[] = (() => {
@@ -869,7 +868,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   })()
   // 自由段前补「，」的前提是前面真有词条（只写自由段时不补前导逗号）
   const audioFreeSep = audioItems.some(item => item.t === 'tok') && audio.free !== '' && !/^[，,；;。、]/.test(audio.free)
-  const audioBodyPlaceholder = audio.fn === 'design' ? '音色文案，3秒以上' : '要合成的正文。'
+  const audioBodyPlaceholder = audio.fn === 'design' ? t('vinPlaceholderDesign') : t('vinPlaceholderVoice')
 
   // ==================== image 形态托盘（CV-281 既有路径，零改动） ====================
   const slot = referenceSlotOf(node)
@@ -915,7 +914,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
         && !(candidate.filename !== undefined && taken.has(candidate.filename)))
       .map(candidate => ({
         ref: candidate.id,
-        label: candidate.title ?? candidate.filename ?? '未命名',
+        label: candidate.title ?? candidate.filename ?? t('refUndefinedName'),
         url: candidate.url as string,
         source: 'canvas' as const,
       }))
@@ -927,7 +926,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       return [{ ref: handle, label: asset.name, url: libraryMediaUrl(asset.id, media.file), source: 'library' as const }]
     })
     return [...fromCanvas, ...fromLibrary]
-  }, [allNodes, libraryAssets, node.id, names])
+  }, [allNodes, libraryAssets, node.id, names, t])
   const menuCandidates = refMenu === 'canvas'
     ? candidates.filter(candidate => candidate.source === 'canvas')
     : refMenu === 'library'
@@ -942,10 +941,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
     let raw = withReferenceNames(node.generationPrompt, slot, next)
     if (raw === null) {
       setError(refCount >= slot.max && next.length > slot.max
-        ? `最多 ${slot.max} 张参考，这次没有改动。`
+        ? t('refErrorMax', { max: slot.max })
         : slot.required && next.length === 0
-          ? '这个工具的参考图是必填的（删成空会重试失败），所以只能替换。'
-          : '这个节点的生成参数无法解析（老数据或被手改过），为避免写坏，本次改动已放弃。')
+          ? t('refErrorRequired')
+          : t('refErrorUnparseable'))
       return false
     }
     const kept = typedRefSourcesOf(node.generationPrompt).filter(entry => next.includes(entry.handle))
@@ -970,14 +969,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
           handles.push(item.handle)
           learned.push({ handle: item.handle, sourceRef: item.ref })
         } else {
-          failures.push(`${candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref}：${item.error?.message ?? '解析失败'}`)
+          failures.push(t('refFailureItem', { label: candidates.find(candidate => candidate.ref === item.ref)?.label ?? item.ref, error: item.error?.message ?? t('refResolveFailed') }))
         }
       }
       if (handles.length > 0) commitRefs([...names, ...handles], learned)
-      setError(failures.length > 0 ? failures.join('；') : null)
+      setError(failures.length > 0 ? failures.join(t('refFailureSep')) : null)
       setRefMenu(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '取参考图句柄失败，请重试。')
+      setError(cause instanceof Error ? cause.message : t('refResolveError'))
     } finally {
       setBusy(false)
     }
@@ -993,7 +992,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
     setOpenPop(previous => (previous === pop ? null : pop))
   }
   const modelOverride = promptValueOf(node, 'modelOverride')
-  const modelLabel = MODEL_OPTIONS.find(option => option.value === modelOverride)?.label ?? '自动（推荐）'
+  const modelLabel = t(MODEL_OPTIONS.find(option => option.value === modelOverride)?.labelKey ?? 'vinModelAuto')
   const aspectRatio = promptValueOf(node, 'aspectRatio') || '16:9'
   /**
    * 生效档位（2026-10-27）：走唯一 resolver —— 节点显式 > 项目预置 > 设置页 > 出厂。
@@ -1012,8 +1011,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const resolution = resolutionResolved.id
   /** 节点未点时显示「跟随 X」；点了就只显示档位本身（这一格已是硬指定）。 */
   const resolutionFollow = resolutionResolved.source === 'plan'
-    ? '跟随项目'
-    : resolutionResolved.source === 'settings' ? '跟随默认' : null
+    ? t('vinFollowPlan')
+    : resolutionResolved.source === 'settings' ? t('vinFollowDefault') : null
   const specLabel = `${aspectRatio} · ${resolutionFollow === null ? '' : `${resolutionFollow} `}${resolutionDisplay(resolution).label}`
   /**
    * 视频节点的「升档重出」候选（严格更高档）。
@@ -1032,7 +1031,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
    * **但注入照旧**（`stylePrefix` 字段原样保留，老节点继续用旧文本出图，不清理）。
    */
   const styleId = promptValueOf(node, 'styleId') || styleIdOfPrefix(stylePrefix) || ''
-  const styleLabel = (styleId === '' ? undefined : visualStyleOf(styleId))?.name ?? '风格'
+  const styleLabel = (styleId === '' ? undefined : visualStyleOf(styleId))?.name ?? t('detailParamStyle')
   /** 选风格：写 id（身份）+ 文本快照（注入），无风格则两个键都清掉。 */
   const selectStyle = (style: { id: string; prefix: string } | undefined): void => {
     if (style === undefined) {
@@ -1114,26 +1113,26 @@ export function NodeInputCard(props: NodeInputCardProps) {
    */
   const videoCreditRows: ReadonlyArray<readonly [string, string]> = (() => {
     const rows: Array<readonly [string, string]> = [
-      ['模型', 'MiniMax H3'],
-      ['时长', `${duration}s`],
-      ['画幅', aspectRatio],
-      ['清晰度', `${resolutionDisplay(resolution).label}（不影响计价）`],
+      [t('vinRowModel'), 'MiniMax H3'],
+      [t('detailParamDuration'), `${duration}s`],
+      [t('detailParamAspect'), aspectRatio],
+      [t('vinRowResolution'), t('vinNoPriceTag', { label: resolutionDisplay(resolution).label })],
     ]
     if (mode === 'fl') {
-      const frames = [generationParamHas('filename') ? '首帧' : null, generationParamHas('filenameTail') ? '尾帧' : null]
+      const frames = [generationParamHas('filename') ? t('vinCatFirst') : null, generationParamHas('filenameTail') ? t('vinCatLast') : null]
         .filter((item): item is string => item !== null)
-      if (frames.length > 0) rows.push(['参考帧', frames.join(' + ')])
+      if (frames.length > 0) rows.push([t('vinRowRefFrames'), frames.join(' + ')])
     } else {
       const images = generationParamCount('filenames')
       const videos = generationParamCount('videoRefs')
       const audios = generationParamCount('audioRefs')
-      const refs = [images > 0 ? `图 ${images}` : null, videos > 0 ? `视频 ${videos}` : null, audios > 0 ? `音频 ${audios}` : null]
+      const refs = [images > 0 ? t('vinRefImageCount', { count: images }) : null, videos > 0 ? t('vinRefVideoCount', { count: videos }) : null, audios > 0 ? t('vinRefAudioCount', { count: audios }) : null]
         .filter((item): item is string => item !== null)
-      if (refs.length > 0) rows.push(['参考素材', refs.join(' · ')])
+      if (refs.length > 0) rows.push([t('vinRowRefAssets'), refs.join(' · ')])
     }
     // 原生音轨：默认就开（后端默认行为），所以开/关都要显示 —— 只写「开」时
     // 用户看到的是常驻行，会以为这条在报错。
-    rows.push(['原生音频', audioOn ? '开' : '关'])
+    rows.push([t('vinRowNativeAudio'), audioOn ? t('vinOn') : t('vinOff')])
     return rows
   })()
   /**
@@ -1151,7 +1150,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       subtitle={subtitle}
       onReset={() => { commitPrompt('cameraPrefix', rigToPrefix({ ...DEFAULT_RIG })) }}
       onClear={() => { commitPrompt('cameraPrefix', '') }}
-      clearLabel="清空前缀"
+      clearLabel={t('vinClearPrefix')}
       onDone={() => { setOpenPop(null) }}
       disabled={!canEdit || busy || node.isLoading === true}
     />
@@ -1195,12 +1194,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
       const videos = mode === 'omni' ? omniNames('videoRefs').length : 0
       const audios = mode === 'omni' ? omniNames('audioRefs').length : 0
       if (audios > 0 && images + videos === 0) {
-        setError('音频不能作为唯一参考：H3 要求同时提供至少一张图或一段视频（官方硬规则）')
+        setError(t('vinAudioOnlyRefError'))
         return
       }
       const total = images + videos + audios
       if (total > VIDEO_CAPS.total) {
-        setError(`本次共 ${total} 个参考文件（图 ${images} + 视频 ${videos} + 音频 ${audios}），超过官方合计上限 ${VIDEO_CAPS.total} 个`)
+        setError(t('vinTotalBreakdownError', { total, images, videos, audios, max: VIDEO_CAPS.total }))
         return
       }
     }
@@ -1237,7 +1236,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const upgradeResolution = (target: ResolutionId): void => {
     const next = withGenerationParam(node.generationPrompt, 'resolution', target)
     if (next === null) {
-      setError('该节点的生成参数不可解析，无法升档重出（可改完清晰度后手动点重试）')
+      setError(t('vinUpgradeParseError'))
       return
     }
     onUpdateNode(node.id, { generationPrompt: next })
@@ -1291,7 +1290,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
       // 不进 transform 列表，入场动画（transform translateY）与缩放互不覆盖，
       // 缩放变化也不吃 transition。width 内联反推值（见 layoutWidth 注释）。
       style={{ left: clampedLeft, top: clampedTop, width: `${Math.round(layoutWidth)}px`, scale: `${effScale}` }}
-      aria-label={`节点输入框：${node.title ?? node.kind}`}
+      aria-label={t('vinAriaCard', { name: node.title ?? node.kind })}
       // 与浮层同一套手势守卫：卡上的按下/双击/右键不能落进画布空白语义
       // （CV-286 起单击空白在 pointerup 清选、卸载本卡），也不能触发画布平移。
       onPointerDown={event => { event.stopPropagation() }}
@@ -1315,12 +1314,12 @@ export function NodeInputCard(props: NodeInputCardProps) {
           <button
             type="button"
             className="csInputCardIb"
-            title={audio.fn === 'music' ? '清空描述与歌词' : '清空描述与正文'}
-            aria-label="清空"
+            title={audio.fn === 'music' ? t('vinClearMusic') : t('vinClearSpeech')}
+            aria-label={t('vinClear')}
             onClick={clearAudio}
           >{TRASH_ICON}</button>
         )}
-        <button type="button" className="csInputCardIb" aria-label="关闭" onClick={closeKeepingDraft}>×</button>
+        <button type="button" className="csInputCardIb" aria-label={t('setClose')} onClick={closeKeepingDraft}>×</button>
       </div>
 
       {/* video 形态头部（演示主态）：模式 Tab + 原生音频开关 + 模式说明行。 */}
@@ -1331,24 +1330,22 @@ export function NodeInputCard(props: NodeInputCardProps) {
               type="button"
               className={mode === 'fl' ? 'csModeTab on' : 'csModeTab'}
               onClick={() => { switchMode('fl') }}
-            >首尾帧</button>
+            >{t('vinModeFrames')}</button>
             <button
               type="button"
               className={mode === 'omni' ? 'csModeTab on' : 'csModeTab'}
               onClick={() => { switchMode('omni') }}
-            >全能参考</button>
+            >{t('vinModeOmni')}</button>
           </div>
           <button
             type="button"
             className={audioOn ? 'csAudioChip on' : 'csAudioChip'}
-            title={audioOn
-              ? '原生音轨：开 · 生成结果自带 H3 随画同步产出的音轨（后端默认行为）'
-              : '原生音轨：关 · 生成后把产物音轨摘掉（后端没有该开关，字段会被拒收，改在落盘后去音轨）'}
+            title={audioOn ? t('vinAudioOnTitle') : t('vinAudioOffTitle')}
             aria-pressed={audioOn}
             onClick={() => { toggleAudio() }}
-          >音频 <span className="csAudioDot" /></button>
+          >{t('vinAudioOnText')} <span className="csAudioDot" /></button>
           <span className="csTrayHint">
-            {mode === 'omni' ? '最多 9 图 + 3 视频 + 3 音频，自由组合参考' : '给首帧与尾帧，AI 补齐中间过程'}
+            {mode === 'omni' ? t('vinTrayHintOmni') : t('vinTrayHintFrames')}
           </span>
         </div>
       )}
@@ -1362,7 +1359,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             const catFull = items.length >= cat.cap
             return (
               <div className="csTrayGroup" key={cat.key}>
-                <span className="csTrayGroupLabel">{cat.label} <b>{items.length}/{cat.cap}</b></span>
+                <span className="csTrayGroupLabel">{t(cat.labelKey)} <b>{items.length}/{cat.cap}</b></span>
                 <div className="csRefStrip">
                   {items.map((name, index) => {
                     const thumb = thumbOf(name)
@@ -1374,14 +1371,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
                             <button
                               type="button"
                               className="csRefItemFill csAudioTile"
-                              aria-label={playingKey === key ? '暂停试听' : '试听'}
+                              aria-label={playingKey === key ? t('vinAriaPausePreview') : t('detailColPreview')}
                               onClick={() => { if (thumb !== null) togglePlay(key, thumb.url) }}
                             >
                               <span className="csAudioIcon">{playingKey === key ? PAUSE_ICON : PLAY_ICON}</span>
                             </button>
                           )
                           : thumb === null
-                            ? <span className="csRefItemFill csRefItemBroken">参考<br />已断链</span>
+                            ? <span className="csRefItemFill csRefItemBroken">{t('refBrokenTop')}<br />{t('refBrokenBottom')}</span>
                             : cat.kind === 'video'
                               ? <video className="csRefItemFill" src={thumb.url} muted preload="metadata" />
                               : <img className="csRefItemFill" src={thumb.url} alt={thumb.label} />}
@@ -1389,9 +1386,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
                           <button
                             type="button"
                             className="csRefItemPv"
-                            aria-label={`放大预览 ${thumb?.label ?? name}`}
+                            aria-label={t('vinAriaZoomPreview', { label: thumb?.label ?? name })}
                             disabled={thumb === null || onOpenPreview === undefined}
-                            title={thumb?.label ?? '参考已断链'}
+                            title={thumb?.label ?? t('detailRefBroken')}
                             onClick={() => {
                               const source = summaries.find(summary => summary.name === name)?.node ?? null
                               if (source !== null && source.url !== undefined) onOpenPreview?.(source)
@@ -1403,9 +1400,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
                         <button
                           type="button"
                           className="csRefItemRm"
-                          aria-label={`移除 ${cat.label} ${index + 1}`}
+                          aria-label={t('vinAriaRemoveCategory', { label: t(cat.labelKey), index: index + 1 })}
                           disabled={!canEdit || busy}
-                          title="移除这一个"
+                          title={t('vinRemoveOne')}
                           onClick={() => { removeCategoryAt(cat, index) }}
                         >×</button>
                       </div>
@@ -1416,7 +1413,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       type="button"
                       className="csRefAdd"
                       disabled={!canEdit || busy}
-                      title={!canEdit ? '当前环境不支持解析句柄（只能查看）' : `添加${cat.label}参考`}
+                      title={!canEdit ? t('refAddTitleNoEdit') : t('vinAddCategoryRef', { label: t(cat.labelKey) })}
                       onClick={() => { setVideoMenuFor(previous => (previous === null ? cat : null)) }}
                     >
                       <span className="csRefAddPlus">+</span>
@@ -1435,11 +1432,11 @@ export function NodeInputCard(props: NodeInputCardProps) {
                           return (
                             <>
                               <div className="csRefMenuHead">
-                                <span>{refMenu === 'canvas' ? '从画布导入' : '从资产库选择'}</span>
-                                <button type="button" className="csInputCardIb" aria-label="返回" onClick={() => { setRefMenu(null) }}>‹</button>
+                                <span>{refMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}</span>
+                                <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setRefMenu(null) }}>‹</button>
                               </div>
                               {list.length === 0
-                                ? <div className="csRefMenuHint">暂无可用{cat.label}素材。</div>
+                                ? <div className="csRefMenuHint">{t('vinNoCategoryAssets', { label: t(cat.labelKey) })}</div>
                                 : list.map(candidate => (
                                   <button
                                     type="button"
@@ -1457,20 +1454,20 @@ export function NodeInputCard(props: NodeInputCardProps) {
                         }
                         return (
                           <>
-                            <button type="button" className="csRefMenuItem" disabled title="本地上传通道待接线（偏差登记 §九）">本地上传</button>
+                            <button type="button" className="csRefMenuItem" disabled title={t('vinLocalPendingTitle')}>{t('vinLocalPending')}</button>
                             <button
                               type="button"
                               className="csRefMenuItem"
                               disabled={!canEdit || busy || (libraryAssets ?? []).length === 0}
                               onClick={() => { setRefMenu('library') }}
-                            >选择资产</button>
+                            >{t('vinChooseAsset')}</button>
                             <button
                               type="button"
                               className="csRefMenuItem"
                               disabled={!canEdit || busy}
                               onClick={() => { setRefMenu('canvas') }}
-                            >画布导入</button>
-                            <div className="csRefMenuHint">上限 {cat.cap} 个，合计 {VIDEO_CAPS.total} 个</div>
+                            >{t('vinCanvasImport')}</button>
+                            <div className="csRefMenuHint">{t('vinLimitTotal', { cap: cat.cap, total: VIDEO_CAPS.total })}</div>
                           </>
                         )
                       })()}
@@ -1489,15 +1486,15 @@ export function NodeInputCard(props: NodeInputCardProps) {
               return (
                 <div className="csRefItem" key={`${name}-${index}`} title={name}>
                   {thumb === null
-                    ? <span className="csRefItemFill csRefItemBroken">参考<br />已断链</span>
+                    ? <span className="csRefItemFill csRefItemBroken">{t('refBrokenTop')}<br />{t('refBrokenBottom')}</span>
                     : <img className="csRefItemFill" src={thumb.url} alt={thumb.label} />}
-                  <span className="csRefItemIx">参考图 {index + 1}</span>
+                  <span className="csRefItemIx">{t('vinRefImageIndex', { index: index + 1 })}</span>
                   <button
                     type="button"
                     className="csRefItemPv"
-                    aria-label={`放大预览 ${thumb?.label ?? name}`}
+                    aria-label={t('vinAriaZoomPreview', { label: thumb?.label ?? name })}
                     disabled={thumb === null || onOpenPreview === undefined}
-                    title={thumb?.label ?? '参考已断链'}
+                    title={thumb?.label ?? t('detailRefBroken')}
                     onClick={() => {
                       const source = summaries.find(summary => summary.name === name)?.node ?? null
                       if (source !== null && source.url !== undefined) onOpenPreview?.(source)
@@ -1508,9 +1505,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
                   <button
                     type="button"
                     className="csRefItemRm"
-                    aria-label={`移除 参考图 ${index + 1}`}
+                    aria-label={t('vinAriaRemoveRefIndex', { index: index + 1 })}
                     disabled={!canEdit || !canDelete || busy}
-                    title={!canDelete ? '必填单槽：不能删成空，只能替换' : '移除这张'}
+                    title={!canDelete ? t('refDeleteRequiredTitle') : t('vinRemoveThis')}
                     onClick={() => { removeRefAt(index) }}
                   >×</button>
                 </div>
@@ -1522,8 +1519,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
             className={atMax ? 'csRefAdd full' : 'csRefAdd'}
             disabled={!canEdit || busy}
             title={!canEdit
-              ? '当前环境不支持解析句柄（只能查看）'
-              : atMax ? `已达上限 ${refCap} 张，超出会被拦截` : '添加参考图'}
+              ? t('refAddTitleNoEdit')
+              : atMax ? t('vinAtMaxBlocked', { count: refCap }) : t('refAddTitle')}
             onClick={() => { setRefMenu(previous => (previous === null ? 'canvas' : null)) }}
           >
             <span className="csRefAddPlus">+</span>
@@ -1534,18 +1531,18 @@ export function NodeInputCard(props: NodeInputCardProps) {
               {refMenu === 'canvas' || refMenu === 'library' ? (
                 <>
                   <div className="csRefMenuHead">
-                    <span>{refMenu === 'canvas' ? '从画布导入' : '从资产库选择'}</span>
-                    <button type="button" className="csInputCardIb" aria-label="返回" onClick={() => { setRefMenu(null) }}>‹</button>
+                    <span>{refMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}</span>
+                    <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setRefMenu(null) }}>‹</button>
                   </div>
                   {menuCandidates.length === 0
-                    ? <div className="csRefMenuHint">暂无可用图片素材（参考位只收图片；视频/音频参考走生成参数）。</div>
+                    ? <div className="csRefMenuHint">{t('vinNoCandidates')}</div>
                     : menuCandidates.map(candidate => (
                       <button
                         type="button"
                         className="csRefMenuItem"
                         key={candidate.ref}
                         disabled={busy || atMax}
-                        title={atMax ? `已达上限 ${refCap} 张` : candidate.label}
+                        title={atMax ? t('refAtMaxTitle', { count: refCap }) : candidate.label}
                         onClick={() => { void resolveAndCommit([candidate.ref]) }}
                       >
                         <img className="csRefMenuItemThumb" src={candidate.url} alt="" />
@@ -1555,40 +1552,40 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 </>
               ) : (
                 <>
-                  <button type="button" className="csRefMenuItem" disabled title="本地上传通道待接线（偏差登记 §九）">本地上传</button>
+                  <button type="button" className="csRefMenuItem" disabled title={t('vinLocalPendingTitle')}>{t('vinLocalPending')}</button>
                   <button
                     type="button"
                     className="csRefMenuItem"
                     disabled={!canEdit || busy || (libraryAssets ?? []).length === 0}
                     onClick={() => { setRefMenu('library') }}
-                  >选择资产</button>
+                  >{t('vinChooseAsset')}</button>
                   <button
                     type="button"
                     className="csRefMenuItem"
                     disabled={!canEdit || busy}
                     onClick={() => { setRefMenu('canvas') }}
-                  >画布导入</button>
-                  <div className="csRefMenuHint">上限 {refCap} 张，超出会被拦截</div>
+                  >{t('vinCanvasImport')}</button>
+                  <div className="csRefMenuHint">{t('vinLimitRefBlocked', { cap: refCap })}</div>
                 </>
               )}
             </div>
           )}
         </div>
       )}
-      {busy && <div className="csRefMenuHint">解析句柄…（生成产物需要先换成可用句柄才能作参考）</div>}
+      {busy && <div className="csRefMenuHint">{t('refResolving')}</div>}
       {error !== null && <div className="csRefMenuError">{error}</div>}
 
       {/* video 形态：摄像机标记 chip（演示 cam-chip——开启后挂在输入框上方，悬停出 × 移除）。 */}
       {isVideo && cameraOn && (
         <div className="csCamMarkerRow">
           <span className="csCamMarker">
-            <span className="csCamMarkerLbl">摄像机</span>
+            <span className="csCamMarkerLbl">{t('vinCamera')}</span>
             <span className="csCamMarkerSliders">⚙</span>
             <button
               type="button"
               className="csCamMarkerX"
-              aria-label="移除摄像机标记"
-              title="移除摄像机标记"
+              aria-label={t('vinRemoveCamera')}
+              title={t('vinRemoveCamera')}
               onClick={() => { commitPrompt('cameraPrefix', '') }}
             >×</button>
           </span>
@@ -1607,21 +1604,21 @@ export function NodeInputCard(props: NodeInputCardProps) {
                   <button
                     type="button"
                     className={audio.ref !== null ? 'csAudioRefSlot has' : 'csAudioRefSlot'}
-                    title={audio.ref !== null ? `参考音色：${audioRefLabel ?? ''}` : '添加参考音色（可选）'}
+                    title={audio.ref !== null ? t('vinRefAudioTitle', { label: audioRefLabel ?? '' }) : t('vinRefAudioAdd')}
                     aria-expanded={audioRefMenu !== null}
                     onClick={() => { setAudioRefMenu(previous => (previous === null ? 'src' : null)) }}
                   >
                     {audio.ref === null
                       ? <span className="csAudioRefPlus">+</span>
                       : <span className="csAudioRefWave"><i /><i /><i /><i /><i /><i /><i /><i /></span>}
-                    <span className="csAudioRefLb">参考音色</span>
+                    <span className="csAudioRefLb">{t('vinRefAudioLabel')}</span>
                     {audio.ref !== null && (
                       <i
                         className="csAudioRefX"
                         role="button"
                         tabIndex={0}
-                        title="清除参考音色"
-                        aria-label="清除参考音色"
+                        title={t('vinRefAudioClear')}
+                        aria-label={t('vinRefAudioClear')}
                         onClick={event => { event.stopPropagation(); clearAudioRef() }}
                         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); clearAudioRef() } }}
                       >×</i>
@@ -1629,14 +1626,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
                   </button>
                   {audioRefMenu !== null && (
                     <span className="csAudioRefPop">
-                      <span className="csAudioRefPopHead">参考音色 · 可选 · 不选则自由生成</span>
+                      <span className="csAudioRefPopHead">{t('vinRefAudioHead')}</span>
                       {audioRefMenu === 'src' ? (
                         <>
                           <button
                             type="button"
                             className="csAudioRefPopItem"
                             disabled={onUploadMedia === undefined}
-                            title={onUploadMedia === undefined ? '本地上传通道待接线' : '支持 MP3 / WAV，单个 ≤ 50MB'}
+                            title={onUploadMedia === undefined ? t('vinLocalPending') : t('vinAudioHint')}
                             onClick={() => {
                               setAudioRefMenu(null)
                               const input = document.createElement('input')
@@ -1645,30 +1642,30 @@ export function NodeInputCard(props: NodeInputCardProps) {
                               input.onchange = () => { const file = input.files?.[0]; if (file !== undefined) void uploadAudioRef(file) }
                               input.click()
                             }}
-                          >本地上传</button>
+                          >{t('vinLocalPending')}</button>
                           <button
                             type="button"
                             className="csAudioRefPopItem"
                             disabled={(libraryAssets ?? []).length === 0}
                             onClick={() => { setAudioRefMenu('library') }}
-                          >选择资产</button>
+                          >{t('vinChooseAsset')}</button>
                           <button
                             type="button"
                             className="csAudioRefPopItem"
                             onClick={() => { setAudioRefMenu('canvas') }}
-                          >画布导入</button>
-                          <span className="csAudioRefPopHint">支持 MP3 / WAV，单个 ≤ 50MB</span>
+                          >{t('vinCanvasImport')}</button>
+                          <span className="csAudioRefPopHint">{t('vinAudioHint')}</span>
                         </>
                       ) : (
                         <>
                           <span className="csAudioRefPopHead">
-                            {audioRefMenu === 'canvas' ? '从画布导入' : '从资产库选择'}
-                            <button type="button" className="csInputCardIb" aria-label="返回" onClick={() => { setAudioRefMenu('src') }}>‹</button>
+                            {audioRefMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}
+                            <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setAudioRefMenu('src') }}>‹</button>
                           </span>
                           {(() => {
                             const pool = audioRefCandidates.filter(candidate => candidate.source === audioRefMenu)
                             return pool.length === 0
-                              ? <span className="csAudioRefPopEmpty">该分类下暂无可用音频</span>
+                              ? <span className="csAudioRefPopEmpty">{t('vinRefAudioEmpty')}</span>
                               : pool.map(candidate => (
                                 <button
                                   type="button"
@@ -1696,7 +1693,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       <button
                         type="button"
                         className="csAudioTokX"
-                        aria-label={`删除词条 ${item.w ?? ''}`}
+                        aria-label={t('vinAriaRemoveToken', { word: item.w ?? '' })}
                         onClick={() => { removeAudioTok(item.dim ?? '', item.w ?? '') }}
                       >×</button>
                     </span>
@@ -1707,7 +1704,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <textarea
                 className="csAudioCapFree"
                 value={audio.free}
-                placeholder={audioItems.length === 0 ? '点下方「身份 / 声学 / 情境 / 语言」按钮挑词，或直接手写描述…' : ''}
+                placeholder={audioItems.length === 0 ? t('vinPlaceholderCap') : ''}
                 onChange={event => { setAudio(previous => ({ ...previous, free: event.target.value })) }}
                 onBlur={() => { commitAudio(audio) }}
               />
@@ -1717,7 +1714,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <textarea
                 className="csAudioMusicDesc"
                 value={audio.free}
-                placeholder="描述歌曲风格、情绪、演唱音色、节奏和使用场景…"
+                placeholder={t('vinPlaceholderMusic')}
                 onChange={event => { setAudio(previous => ({ ...previous, free: event.target.value })) }}
                 onBlur={() => { commitAudio(audio) }}
               />
@@ -1761,9 +1758,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
           「无母语原文就别给空槽」的读法是「不凭空造」，不是「永远锁死」。 */}
       {isVideo && brief === null && shotCard !== null && (
         <div className="csBriefSeed">
-          <span className="csBriefSeedText">本镜有分镜卡，可载入母语描述后编辑</span>
+          <span className="csBriefSeedText">{t('vinBriefSeedText')}</span>
           <button type="button" className="csBriefSeedBtn" onClick={() => { loadBriefFromShot() }}>
-            从分镜载入
+            {t('vinBriefSeedButton')}
           </button>
         </div>
       )}
@@ -1832,7 +1829,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <button
               type="button"
               className={openPop === 'model' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-              title="生图模型：默认自动路由（拍板②），高级展开可手动指定（仅纯文生车道生效）"
+              title={t('vinModelTitleImage')}
               onClick={() => { togglePop('model') }}
             >
               {modelLabel} <span className="csInputPillCaret">▾</span>
@@ -1846,8 +1843,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
                     key={option.value || 'auto'}
                     onClick={() => { commitPrompt('modelOverride', option.value); setOpenPop(null) }}
                   >
-                    <span className="csChipMenuItemLabel">{option.label}</span>
-                    <span className="csChipMenuItemHint">{option.hint}</span>
+                    <span className="csChipMenuItemLabel">{t(option.labelKey)}</span>
+                    <span className="csChipMenuItemHint">{t(option.hintKey)}</span>
                   </button>
                 ))}
               </span>
@@ -1857,14 +1854,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <button
               type="button"
               className={openPop === 'spec' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-              title="画幅与清晰度：比例 3 种；清晰度两档（720P/1080P，图片下限 720P），未指定时跟随项目预置或设置页默认"
+              title={t('vinSpecTitleImage')}
               onClick={() => { togglePop('spec') }}
             >
               {specLabel} <span className="csInputPillCaret">▾</span>
             </button>
             {openPop === 'spec' && (
               <span className="csChipPop">
-                <span className="csChipPopSection">画幅</span>
+                <span className="csChipPopSection">{t('vinSectionAspect')}</span>
                 {ASPECT_OPTIONS.map(option => (
                   <button
                     type="button"
@@ -1872,10 +1869,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
                     key={option.value}
                     onClick={() => { commitPrompt('aspectRatio', option.value) }}
                   >
-                    <span className="csChipMenuItemLabel">{option.label}</span>
+                    <span className="csChipMenuItemLabel">{t(option.labelKey)}</span>
                   </button>
                 ))}
-                <span className="csChipPopSection">清晰度</span>
+                <span className="csChipPopSection">{t('vinSectionResolution')}</span>
                 {IMAGE_RESOLUTION_DISPLAY.map(display => (
                   <button
                     type="button"
@@ -1892,7 +1889,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                     480P、在菜单里找不到对应项，只会以为界面坏了。 */}
                 {resolutionExplicit !== '' && !IMAGE_RESOLUTION_DISPLAY.some(display => display.value === resolutionExplicit) && (
                   <div className="csChipMenuItemHint" style={{ padding: '4px 10px 6px' }}>
-                    当前 {resolutionExplicit} 已停用（图片下限 720P），选任一档即生效
+                    {t('vinDeprecatedRes', { resolution: resolutionExplicit })}
                   </div>
                 )}
                 {/* 继承项：只有节点被硬指定过才出现 —— 点了就是把键删掉、回到项目/设置。
@@ -1903,8 +1900,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
                     className="csChipMenuItem"
                     onClick={() => { commitRaw('resolution', undefined) }}
                   >
-                    <span className="csChipMenuItemLabel">跟随项目 / 默认</span>
-                    <span className="csChipMenuItemHint">{`现为 ${resolutionDisplay(resolution).label}`}</span>
+                    <span className="csChipMenuItemLabel">{t('vinFollowProjectDefault')}</span>
+                    <span className="csChipMenuItemHint">{t('vinCurrentIs', { label: resolutionDisplay(resolution).label })}</span>
                   </button>
                 )}
               </span>
@@ -1914,7 +1911,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <button
               type="button"
               className={openPop === 'style' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-              title="视觉风格：作为提示词前缀注入（不计费，与摄像机可叠加）；会影响构图与画面处理方式。"
+              title={t('vinStyleTitleImage')}
               onClick={() => { togglePop('style') }}
             >
               {styleLabel} <span className="csInputPillCaret">▾</span>
@@ -1927,7 +1924,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <button
               type="button"
               className={openPop === 'camera' ? 'csInputPill csInputPillOn' : cameraOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-              title="摄像机：四轴（机身 / 镜头 / 焦距 / 光圈）作为提示词前缀注入，与风格叠加、不计费"
+              title={t('vinCameraTitle')}
               aria-haspopup="dialog"
               aria-expanded={openPop === 'camera'}
               disabled={!canEdit || busy || node.isLoading === true}
@@ -1935,23 +1932,23 @@ export function NodeInputCard(props: NodeInputCardProps) {
             >
               {cameraLabel} <span className="csInputPillCaret">▾</span>
             </button>
-            {openPop === 'camera' && cameraPopNode('参数作为标记挂在输入框，与预设风格叠加生效 · 四轴齐全才拼串')}
+            {openPop === 'camera' && cameraPopNode(t('vinCameraSubImage'))}
           </span>
         </div>
         <div className="csInputCardFootRight">
-          <span className="csInputPill csInputPillIcon" title="提示词增强：功能挂 REQ-003 Step 4 拍板，当前置灰（偏差登记 §九）">✦</span>
+          <span className="csInputPill csInputPillIcon" title={t('vinEnhanceTitle')}>✦</span>
           {/* 预估：服务端报价（图片按像素面积计价；值精确，展示与视频同尺取整）。 */}
-          <CreditChip params={imageQuoteParams} hint="按服务端报价；生成结束后以实际结算为准" />
+          <CreditChip params={imageQuoteParams} hint={t('vinQuoteImageHint')} />
           <button
             type="button"
             className="csInputSend"
             disabled={!canSend}
             title={!canSend
               ? onRetry === undefined
-                ? '当前环境不支持重试链路'
-                : node.isLoading === true ? '生成中…' : '该节点不可重放（缺参数或工具不支持）'
-              : '发送：先落字段再走生成链路（判据唯一 isReplayable）'}
-            aria-label="发送"
+                ? t('vinSendNoRetry')
+                : node.isLoading === true ? t('vinSendBusy') : t('vinSendNotReplayable')
+              : t('vinSendTitle')}
+            aria-label={t('vinSend')}
             onClick={send}
           >↑</button>
         </div>
@@ -1966,7 +1963,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 className="csAudioFnBtn"
                 aria-haspopup="true"
                 aria-expanded={openPop === 'fn'}
-                title="节点功能：切换本节点产出（语音 / 音色设计 / 音乐），参数按新功能整体重写"
+                title={t('vinFnTitle')}
                 onClick={() => { togglePop('fn') }}
               >
                 <span className="csAudioFnIcon">{CUBE_ICON}</span>
@@ -1974,7 +1971,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 <svg className="csAudioFnCaret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
               </button>
               {openPop === 'fn' && (
-                <div className="csAudioFnPop" role="group" aria-label="音频功能选择">
+                <div className="csAudioFnPop" role="group" aria-label={t('vinFnAria')}>
                   {AUDIO_FNS.map(item => (
                     <button
                       key={item.k}
@@ -2000,28 +1997,28 @@ export function NodeInputCard(props: NodeInputCardProps) {
                     setOpenPop('lyr')
                   }}
                 >
-                  人声歌词 <span className="csInputPillCaret">▾</span>
+                  {t('vinLyrics')} <span className="csInputPillCaret">▾</span>
                 </button>
                 <button
                   type="button"
                   className={audio.lyricsOn ? 'csAudioLyricSwitch on' : 'csAudioLyricSwitch'}
                   role="switch"
                   aria-checked={audio.lyricsOn}
-                  title="需要人声歌词时打开"
+                  title={t('vinLyricsToggleTitle')}
                   onClick={toggleLyrics}
                 ><i /></button>
                 {openPop === 'lyr' && (
                   <span className="csAudioLyrPop">
-                    <span className="csAudioLyrHead">人声歌词</span>
+                    <span className="csAudioLyrHead">{t('vinLyrics')}</span>
                     <textarea
                       className="csAudioLyrText"
                       value={lyricsDraft}
-                      placeholder={'请输入完整歌词，建议换行区分歌词句、空行区分段落。\n未填写时将生成纯音乐。'}
+                      placeholder={t('vinLyricsPlaceholder')}
                       onChange={event => { setLyricsDraft(event.target.value) }}
                     />
                     <span className="csAudioLyrFoot">
-                      <span className="csAudioLyrHint">{lyricsDraft !== '' ? `已填 ${stripWs(lyricsDraft).length} 字 · 未填写时将生成纯音乐` : '未填写时将生成纯音乐'}</span>
-                      <button type="button" className="csAudioLyrOk" onClick={confirmLyrics}>确定</button>
+                      <span className="csAudioLyrHint">{lyricsDraft !== '' ? t('vinLyricsHintFilled', { count: stripWs(lyricsDraft).length }) : t('vinLyricsHintEmpty')}</span>
+                      <button type="button" className="csAudioLyrOk" onClick={confirmLyrics}>{t('vinOk')}</button>
                     </span>
                   </span>
                 )}
@@ -2044,7 +2041,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                           + (has ? ' csAudioLayerPillHas' : '')
                         }
                         aria-expanded={open}
-                        title={`「${LAYERS[layer as AudioLayer].name}」词库`}
+                        title={t('vinLayerLibTitle', { name: LAYERS[layer as AudioLayer].name })}
                         onClick={() => { setOpenPop(open ? null : `layer:${layer}`) }}
                       >
                         {LAYERS[layer as AudioLayer].name} <span className="csInputPillCaret">▾</span>
@@ -2070,8 +2067,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
             <CreditChip
               params={audioQuoteParams}
               hint={audioEst === 0
-                ? '填写文本后才有报价'
-                : `预计约 ${audioEst} 秒（音乐按时长计价；语音合成 / 音色设计为固定价）`}
+                ? t('vinQuoteEmpty')
+                : t('vinQuoteAudio', { seconds: audioEst })}
             />
             <button
               type="button"
@@ -2079,10 +2076,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
               disabled={!canSend || audioIssue !== null}
               title={!canSend
                 ? onRetry === undefined
-                  ? '当前环境不支持重试链路'
-                  : node.isLoading === true ? '生成中…' : '该节点不可重放（缺参数或工具不支持）'
-                : audioIssue ?? '发送：参数整体重写后走生成链路（判据唯一 isReplayable）'}
-              aria-label="发送"
+                  ? t('vinSendNoRetry')
+                  : node.isLoading === true ? t('vinSendBusy') : t('vinSendNotReplayable')
+                : audioIssue ?? t('vinSendTitleAudio')}
+              aria-label={t('vinSend')}
               onClick={send}
             >↑</button>
           </div>
@@ -2094,32 +2091,32 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <button
                 type="button"
                 className={openPop === 'model' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-                title="生视频模型：MiniMax H3（首尾帧/全能参考 · 支持音频 · 最长 15s）；SeedDance 系列后端未接入端点，置灰（拍板：三选保留、未上线置灰）"
+                title={t('vinVideoModelTitle')}
                 onClick={() => { togglePop('model') }}
               >
                 MiniMax H3 <span className="csInputPillCaret">▾</span>
               </button>
               {openPop === 'model' && (
                 <span className="csChipPop csModelPop">
-                  <span className="csChipPopSection">生视频模型</span>
+                  <span className="csChipPopSection">{t('vinSectionVideoModel')}</span>
                   {VIDEO_MODELS.map(m => (
                     m.enabled ? (
-                      <button type="button" className="csChipMenuItem csChipMenuItemOn" key={m.id} title={`基准 ${m.cost} 积分 · 最长 ${m.maxDur}s`}>
+                      <button type="button" className="csChipMenuItem csChipMenuItemOn" key={m.id} title={t('vinVideoModelBenchmark', { cost: m.cost, maxDur: m.maxDur })}>
                         <span className="csModelCheck">✓</span>
                         <span className="csModelRow">
                           <span className="csChipMenuItemLabel">{m.name}</span>
-                          <span className="csModelCap">{m.cap}</span>
+                          <span className="csModelCap">{t(m.capKey)}</span>
                         </span>
                         <span className="csChipMenuItemHint">{m.cost}</span>
                       </button>
                     ) : (
-                      <button type="button" className="csChipMenuItem csChipMenuItemOff" key={m.id} disabled title="后端未接入该模型端点（拍板：未上线置灰）">
+                      <button type="button" className="csChipMenuItem csChipMenuItemOff" key={m.id} disabled title={t('vinVideoModelUnavailableTitle')}>
                         <span className="csModelCheck" />
                         <span className="csModelRow">
                           <span className="csChipMenuItemLabel">{m.name}</span>
-                          <span className="csModelCap">{m.cap}</span>
+                          <span className="csModelCap">{t(m.capKey)}</span>
                         </span>
-                        <span className="csChipMenuItemHint">即将上线</span>
+                        <span className="csChipMenuItemHint">{t('vinComingSoon')}</span>
                       </button>
                     )
                   ))}
@@ -2130,14 +2127,14 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <button
                 type="button"
                 className={openPop === 'spec' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-                title="画幅（16:9/9:16）/ 时长六档（写 duration 走 clampDuration）/ 清晰度三档（480P/720P/1080P，未指定时跟随项目预置或设置页默认）"
+                title={t('vinSpecTitleVideo')}
                 onClick={() => { togglePop('spec') }}
               >
                 {aspectRatio} · {duration}s · {resolutionFollow === null ? '' : `${resolutionFollow} `}{resolutionDisplay(resolution).label} <span className="csInputPillCaret">▾</span>
               </button>
               {openPop === 'spec' && (
                 <span className="csChipPop">
-                  <span className="csChipPopSection">画幅</span>
+                  <span className="csChipPopSection">{t('vinSectionAspect')}</span>
                   {VIDEO_RATIOS.map(option => (
                     <button
                       type="button"
@@ -2145,10 +2142,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       key={option.value}
                       onClick={() => { commitRaw('aspectRatio', option.value) }}
                     >
-                      <span className="csChipMenuItemLabel">{option.label}</span>
+                      <span className="csChipMenuItemLabel">{t(option.labelKey)}</span>
                     </button>
                   ))}
-                  <span className="csChipPopSection">时长</span>
+                  <span className="csChipPopSection">{t('vinSectionDuration')}</span>
                   {VIDEO_DURATIONS.map(d => (
                     <button
                       type="button"
@@ -2159,7 +2156,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       <span className="csChipMenuItemLabel">{d}s</span>
                     </button>
                   ))}
-                  <span className="csChipPopSection">清晰度</span>
+                  <span className="csChipPopSection">{t('vinSectionResolution')}</span>
                   {RESOLUTION_DISPLAY.map(display => (
                     <button
                       type="button"
@@ -2177,8 +2174,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       className="csChipMenuItem"
                       onClick={() => { commitRaw('resolution', undefined) }}
                     >
-                      <span className="csChipMenuItemLabel">跟随项目 / 默认</span>
-                      <span className="csChipMenuItemHint">{`现为 ${resolutionDisplay(resolution).label}`}</span>
+                      <span className="csChipMenuItemLabel">{t('vinFollowProjectDefault')}</span>
+                      <span className="csChipMenuItemHint">{t('vinCurrentIs', { label: resolutionDisplay(resolution).label })}</span>
                     </button>
                   )}
                   {/* 升档重出（2026-10-27 拍板）：480P 试片看内容 → 确认后同一份参数再出高清。
@@ -2186,7 +2183,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       是这类入口最容易犯的错。像素按当前画幅算，竖屏显示 768×1376。 */}
                   {canUpgrade && upgradeTargets.length > 0 && (
                     <>
-                      <span className="csChipPopSection">升档重出</span>
+                      <span className="csChipPopSection">{t('vinSectionUpgrade')}</span>
                       {upgradeTargets.map(target => (
                         <button
                           type="button"
@@ -2211,7 +2208,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <button
                 type="button"
                 className={openPop === 'style' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-                title="视觉风格：作为提示词前缀注入，可与摄像机设置叠加；不额外计费；会影响构图与画面处理方式。"
+                title={t('vinStyleTitleVideo')}
                 onClick={() => { togglePop('style') }}
               >
                 {styleLabel} <span className="csInputPillCaret">▾</span>
@@ -2224,7 +2221,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               <button
                 type="button"
                 className={openPop === 'camera' ? 'csInputPill csInputPillOn' : cameraOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-                title="摄像机：四轴（机身 / 镜头 / 焦距 / 光圈）作为提示词前缀注入，与风格叠加、不计费"
+                title={t('vinCameraTitle')}
                 aria-haspopup="dialog"
                 aria-expanded={openPop === 'camera'}
                 disabled={!canEdit || busy || node.isLoading === true}
@@ -2232,16 +2229,16 @@ export function NodeInputCard(props: NodeInputCardProps) {
               >
                 {cameraLabel} <span className="csInputPillCaret">▾</span>
               </button>
-              {openPop === 'camera' && cameraPopNode('改完立即拼进前缀（不计费，与风格叠加）· 四轴齐全才拼串')}
+              {openPop === 'camera' && cameraPopNode(t('vinCameraSubVideo'))}
             </span>
             <span className="csInputSel">
               <button
                 type="button"
                 className={openPop === 'film' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-                title="影片设置：运镜（33 词条，点击插入提示词，建议一 Shot 一运镜）/ 节奏（5 档轮播，单选即时生效）"
+                title={t('vinFilmTitle')}
                 onClick={() => { togglePop('film') }}
               >
-                运镜 <span className="csInputPillCaret">▾</span>
+                {t('vinFilmChip')} <span className="csInputPillCaret">▾</span>
               </button>
               {openPop === 'film' && (
                 <span className="csChipPop csFilmPop">
@@ -2260,7 +2257,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             )}
           </div>
           <div className="csInputCardFootRight">
-            <span className="csInputPill csInputPillIcon" title="提示词增强：功能挂 REQ-003 Step 4 拍板，当前置灰（偏差登记 §九）">✦</span>
+            <span className="csInputPill csInputPillIcon" title={t('vinEnhanceTitle')}>✦</span>
             {/* 预估：服务端报价（视频 = 时长 × 6，清晰度不影响计价）。
                 弹层 = chip 内部的金额拆解行（价目表）+ 这里的参数行。 */}
             <CreditChipButton
@@ -2268,7 +2265,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
               open={openPop === 'credit'}
               onToggle={() => { togglePop('credit') }}
               rows={videoCreditRows}
-              foot="数字来自服务端报价（积分按整数展示，与视频同尺）；报价不可用时显示本地价目表估算并标「约」。视频按时长计价，清晰度不影响。"
+              foot={t('vinQuoteVideoFoot')}
             />
             <button
               type="button"
@@ -2276,10 +2273,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
               disabled={!canSend}
               title={!canSend
                 ? onRetry === undefined
-                  ? '当前环境不支持重试链路'
-                  : node.isLoading === true ? '生成中…' : '该节点不可重放（缺参数或工具不支持）'
-                : '发送：先落字段再走生成链路（判据唯一 isReplayable）'}
-              aria-label="发送"
+                  ? t('vinSendNoRetry')
+                  : node.isLoading === true ? t('vinSendBusy') : t('vinSendNotReplayable')
+                : t('vinSendTitle')}
+              aria-label={t('vinSend')}
               onClick={send}
             >↑</button>
           </div>
@@ -2309,6 +2306,7 @@ function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
   raw: string | undefined
   onUpdateNode(id: string, updates: Partial<StudioCanvasNode>): void
 }) {
+  const { t } = useStudioUi()
   const specRaw = generationParamOf(raw, 'promptSpec')
   const spec = specRaw !== null && typeof specRaw === 'object' && !Array.isArray(specRaw)
     ? specRaw as Record<string, unknown>
@@ -2338,12 +2336,12 @@ function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
       <button
         type="button"
         className="csSceneZhHead"
-        title={open ? '收起中文场景描述' : '用中文描述这段画面拍的是什么'}
+        title={open ? t('vinSceneCollapse') : t('vinSceneExpand')}
         onClick={() => { setOpen(previous => !previous) }}
       >
         <span className="csPromptSegMark">{open ? '▾' : '▸'}</span>
-        <span className="csSceneZhLabel">场景描述（中文）</span>
-        {savedZh.length > 0 && !open && <span className="csPromptSegCount">{savedZh.length} 字</span>}
+        <span className="csSceneZhLabel">{t('vinSceneTitle')}</span>
+        {savedZh.length > 0 && !open && <span className="csPromptSegCount">{t('promptCharCount', { count: savedZh.length })}</span>}
       </button>
       {open && (
         <textarea
@@ -2351,7 +2349,7 @@ function SceneZhSlot({ nodeId, raw, onUpdateNode }: {
           value={draft}
           disabled={!writable}
           rows={2}
-          placeholder={writable ? '用中文描述这段拍的是什么（只给自己看，不进英文提示词）…' : '（旧数据参数不可解析，中文场景槽不可写）'}
+          placeholder={writable ? t('vinScenePlaceholder') : t('vinSceneLocked')}
           onChange={event => { setDraft(event.target.value); setDirty(true) }}
           onBlur={commit}
         />

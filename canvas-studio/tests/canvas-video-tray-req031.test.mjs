@@ -41,11 +41,13 @@ test('REQ-031 模式 Tab：写 channel 参数（fl2va/ref2va），两模式参�
   const card = await read('src/client/canvas/NodeInputCard.tsx')
   assert.match(card, /commitRaw\('channel', next === 'fl' \? 'fl2va' : 'ref2va'\)/, '模式切换必须写 channel 参数')
   // 不互删：fl 键（filename/filenameTail）与 omni 键（filenames/videoRefs/audioRefs）各自独立定义。
-  assert.match(card, /\{ key: 'filename', label: '首帧', kind: 'image', multi: false, cap: 1 \}/, '首帧单值槽')
-  assert.match(card, /\{ key: 'filenameTail', label: '尾帧', kind: 'image', multi: false, cap: 1 \}/, '尾帧单值槽')
-  assert.match(card, /\{ key: 'filenames', label: '图片', kind: 'image', multi: true, cap: VIDEO_CAPS\.images \}/, '图片分类 ≤9')
-  assert.match(card, /\{ key: 'videoRefs', label: '视频', kind: 'video', multi: true, cap: VIDEO_CAPS\.videos \}/, '视频分类 ≤3')
-  assert.match(card, /\{ key: 'audioRefs', label: '音频', kind: 'audio', multi: true, cap: VIDEO_CAPS\.audios \}/, '音频分类 ≤3')
+  assert.match(card, /\{ key: 'filename', labelKey: 'vinCatFirst', kind: 'image', multi: false, cap: 1 \}/, '首帧单值槽')
+  assert.match(card, /\{ key: 'filenameTail', labelKey: 'vinCatLast', kind: 'image', multi: false, cap: 1 \}/, '尾帧单值槽')
+  assert.match(card, /\{ key: 'filenames', labelKey: 'vinCatImage', kind: 'image', multi: true, cap: VIDEO_CAPS\.images \}/, '图片分类 ≤9')
+  assert.match(card, /\{ key: 'videoRefs', labelKey: 'vinCatVideo', kind: 'video', multi: true, cap: VIDEO_CAPS\.videos \}/, '视频分类 ≤3')
+  assert.match(card, /\{ key: 'audioRefs', labelKey: 'vinCatAudio', kind: 'audio', multi: true, cap: VIDEO_CAPS\.audios \}/, '音频分类 ≤3')
+  const uiDicts = await read('src/client/studio-ui-dicts.ts')
+  assert.match(uiDicts, /vinCatFirst: '首帧'[\s\S]*?vinCatLast: '尾帧'[\s\S]*?vinCatImage: '图片'[\s\S]*?vinCatVideo: '视频'[\s\S]*?vinCatAudio: '音频'/, '分类标签真值必须保留')
 })
 
 test('REQ-031 音频开关：generateAudio 布尔参数（开=删键，关=显式 false），不是槽位显隐', async () => {
@@ -59,7 +61,7 @@ test('REQ-031 音频开关：generateAudio 布尔参数（开=删键，关=显�
   assert.match(card, /generationParamOf\(node\.generationPrompt, 'generateAudio'\) !== false/,
     '初值必须按 !== false 判：缺省是「有声」，不是「关」')
   // 原生音频（头部 chip）与音频参考槽（audioRefs 分类）是两回事：两者并存。
-  assert.match(card, /\{ key: 'audioRefs', label: '音频'/, '音频参考槽仍独立存在')
+  assert.match(card, /\{ key: 'audioRefs', labelKey: 'vinCatAudio'/, '音频参考槽仍独立存在')
 })
 
 test('REQ-031 写回助手：withGenerationParam 支持删键（空值不许「已定义」透传）', async () => {
@@ -71,8 +73,11 @@ test('REQ-031 写回助手：withGenerationParam 支持删键（空值不许「�
 
 test('REQ-031 发送校验：音频不能唯一 + 合计 12（官方硬规则，UI 层拦截）', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
-  assert.match(card, /音频不能作为唯一参考：H3 要求同时提供至少一张图或一段视频（官方硬规则）/, '音频唯一必须拦截（与 audio-reference.ts 同文案）')
-  assert.match(card, /超过官方合计上限 \$\{VIDEO_CAPS\.total\} 个/, '合计超 12 必须拦截')
+  assert.match(card, /t\('vinAudioOnlyRefError'\)/, '音频唯一必须拦截（与 audio-reference.ts 同文案）')
+  assert.match(card, /t\('vinTotalBreakdownError', \{ total, images, videos, audios, max: VIDEO_CAPS\.total \}\)/, '合计超 12 必须拦截')
+  const uiDicts = await read('src/client/studio-ui-dicts.ts')
+  assert.match(uiDicts, /vinAudioOnlyRefError: '音频不能作为唯一参考：H3 要求同时提供至少一张图或一段视频（官方硬规则）'/, '音频唯一提示真值必须保留')
+  assert.match(uiDicts, /vinTotalBreakdownError: '本次共 \{total\} 个参考文件（图 \{images\} \+ 视频 \{videos\} \+ 音频 \{audios\}），超过官方合计上限 \{max\} 个'/, '合计超限提示真值必须保留')
   assert.match(card, /const VIDEO_CAPS = \{ images: 9, videos: 3, audios: 3, total: 12 \}/, '分路上限必须与 H3 官方口径同源')
 })
 

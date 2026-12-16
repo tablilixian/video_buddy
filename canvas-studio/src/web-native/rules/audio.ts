@@ -45,6 +45,20 @@ export const WN_09_RULE: PreflightRule = {
     }
 
     const videos = doc.elements.filter((element) => element.tag === 'video')
+    if (videos.length > 0) {
+      // 2026-12-16（R4）：`<video>` 必带 muted —— 逐帧渲染不采集页面音频（音轨只来自后置 mux），
+      // 未静音的视频在真机里可能按真实墙钟播放；去音轨由 `web_attach_shot_asset` copy 负责，
+      // muted 是页面侧第二道保险。
+      const unmuted = videos.filter((element) => attributeOf(element, 'muted') === undefined)
+      if (unmuted.length > 0) {
+        return {
+          ok: false,
+          detail: `页面 <video> 缺 muted 属性（${String(unmuted.length)}/${String(videos.length)} 个）：`
+            + '逐帧渲染不采集页面音频、成片音轨只来自后置 mux；未静音视频可能按真实墙钟播放导致帧位漂移。'
+            + '给每个 <video> 补 `muted playsinline preload="auto"`；素材用 `web_attach_shot_asset`（copy 模式已 -an 去音轨）。',
+        }
+      }
+    }
     const videosWithSource = videos.filter((element) => {
       const src = attributeOf(element, 'src')
       return src !== undefined && src !== ''

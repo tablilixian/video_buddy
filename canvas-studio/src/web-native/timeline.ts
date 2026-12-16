@@ -117,6 +117,8 @@ export interface SegmentReuseFacts {
    */
   readonly dataMtimeMs?: number | undefined
   readonly tokensMtimeMs?: number | undefined
+  /** 镜目录 `assets/**` 的最新 mtime（2026-12-16 · R4：换素材也要重渲）。 */
+  readonly assetMtimeMs?: number | undefined
 }
 
 export interface SegmentReuseVerdict {
@@ -144,6 +146,7 @@ export function judgeSegmentReuse(facts: SegmentReuseFacts): SegmentReuseVerdict
     ['index.html', facts.htmlMtimeMs],
     ['data.json', facts.dataMtimeMs],
     ['tokens.css', facts.tokensMtimeMs],
+    ['assets/**', facts.assetMtimeMs],
   ]
   const comparable = mp4MtimeMs === undefined
     ? []

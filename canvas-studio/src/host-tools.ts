@@ -79,6 +79,7 @@ import { defineTemplateTools, defineRecipeTools } from './host-tools-template.js
 // CV-493 批 2 · 卡检索：`list_cards` 五判据（判据在 host-tools-cards.ts，映射表在 remotion/card-intent-map.ts）。
 import { defineCardTools } from './host-tools-cards.js'
 import { defineWebNativeTools } from './host-tools-web-native.js'
+import { defineWebMediaTools } from './host-tools-web-media.js'
 // subtitle_burn 转正（原占位）：硬字幕烧录工具外置，主文件只留一行接线。
 import { defineSubtitleTools } from './host-tools-subtitle.js'
 import { scaffoldFromTemplate } from './template-scaffold.js'
@@ -2815,7 +2816,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n\n⚠️ 若图已经在画布上（生成产物、对话附件、参考托盘），**优先用 `@ref[画布节点 id]`**，Host 会自动换成 asset_id，不必重复上传。'
         + '\n\n⚠️ **仅图片**（png / jpg / webp / gif / bmp）。mp4 / mov / mp3 等非图片一律拒收 —— 本工具**只上传、不创建画布节点**：'
         + '要把现成的视频 / 音频挂到画布，用 `attach_canvas_asset`（本地路径 → 画布节点）；视频页链接用 `download_video`。'
-        + '\n\nREQ-037/CV-408：传外部图片链接（http/https）时会自动落一个参考图片节点（进素材托盘、可登记故事板 §07）；产物 URL 与重复导入会按 URL 去重，不建新节点。'
+        + '\n\nREQ-037/CV-408：传外部图片链接（http/https）时会自动落一个参考图片节点（进素材托盘、可登记故事板 §07）；产物 URL 与重复导入会按 URL 去重，不建新节点。要**落成本地资产**（嵌 web-native 镜页 / 不依赖后端）用 `download_image`（返回本地路径与节点 id，再 `web_attach_shot_asset` 搬进镜目录）。'
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
         imageUrl: { type: 'string' as const, required: true, description: '**仅图片** URL（通常是 image_generate 的产物 URL）。视频 / 音频会被硬拒，改走 attach_canvas_asset' },
@@ -3480,8 +3481,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         question: { type: 'string' as const, description: '卡片标题，缺省「请核对本次制作的意图与假设」' },
         route: {
           type: 'string' as const,
-          description: '可选：本片产出路线 —— **优先 `web-native`**（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）；**生成路线**（canvas / H3 AI 生成视频）**留空或写 `canvas`**（默认即生成路线，工具层不锁路线）；`mixed`（同片逐镜混排）；`remotion`（manifest：scaffold_manifest → render_composition）**不推荐**，只在 manifest 模板 / 数据图表精确排版确有必要时使用。**建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
-            + '不填则路线只活在对话里，工具层不做任何判断（时长按生成路线口径）。也可以把它作为 fields 里 key=route 的一项。',
+          description: '可选：本片产出路线 —— **优先 `web-native`**（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）；**生成路线**（`canvas` / H3 AI 生成视频：image_generate / video_generate / video_composite → compose_video）**留空或写 `canvas`**（默认即生成路线；写了 `canvas` 后工具层同样会锁路线）；`mixed`（同片逐镜混排）；`remotion`（manifest：scaffold_manifest → render_composition）**不推荐**，只在 manifest 模板 / 数据图表精确排版确有必要时使用。**建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
+            + '不填则路线只活在对话里，工具层不做任何判断（时长按生成路线口径）。也可以把它作为 fields 里 key=route 的一项。'
+            + '**硬规则（原话判据）**：用户原话出现「用代码（做/制作）」「HTML / 网页动画」「逐镜代码动画」「不要 / 不用大模型（生成）视频」「直接从网上找图贴进网页」等任一信号 ⇒ `route` **必须**填 `web-native`，不得填 `canvas`；只有用户明确要 AI 生成视频 / 写实镜头成片、且没有“用代码”信号时才填 `canvas`。拿不准就填 `web-native`（工具层只按 web-native 放行，不拦你改道）。',
         },
       },
       output: {
@@ -3538,6 +3540,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + '要改路线就重调本工具并换成新的 `route`。'
             + (declaredRoute === 'remotion'
               ? '\n⚠ Remotion（manifest）线路默认不推荐（实测返工多、收效差）：若逐镜 HTML（`web-native`）或 AI 生成视频（生成路线）就能满足，建议重调本工具改路线。'
+              : '')
+            + (declaredRoute === 'canvas'
+              ? '\n⚠ 生成路线（canvas）已锁定：`web_write_shot_html` / `web_render_shot` / `web_render_timeline` 会被拒。若用户原话其实要「用代码做 / 网页动画 / 逐镜 HTML」，立刻重调本工具并传 `route: "web-native"`（单字段卡），不要先跑生成。'
               : '')
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
@@ -5703,6 +5708,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     ...defineTemplateTools(), ...defineRecipeTools(),
     // CV-493 批 2：卡检索清单（只读；单镜头选卡的机器入口，治「翻目录猜卡」老病）。
     ...defineCardTools(), ...defineWebNativeTools({ registry, resolveProjectId, port }),
+    // 2026-12-16（R3/R4）：外链图片下载 + 镜页素材搬运（web-native 素材嵌入）。
+    ...defineWebMediaTools({ registry, resolveProjectId }),
     // subtitle_burn 转正：Host 侧 ffmpeg 硬字幕烧录（原 skills/placeholder-tools.ts 占位）。
     ...defineSubtitleTools({ registry, resolveProjectId, library }),
     // 2026-11-02：素材加工与便签类工具外置到 host-tools-artifact.ts（行数 / 函数跨度双棘轮）。

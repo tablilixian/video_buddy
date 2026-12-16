@@ -157,6 +157,10 @@ export const WORKFLOW_TOOLS: ReadonlySet<string> = new Set([
   // CV-525：`web_render_timeline` 交付成功后 Host 自动 attach 成片节点（deliverWebNativeFilm），
   // 工具本身不在媒体白名单，必须登记在这里才会触发 reloadCanvas 让成片节点即时出现。
   'web_render_timeline',
+  // 2026-12-16（R3）：`download_image` 下载外链图片后会 appendCanvasNode 建参考节点。
+  // 与 attach_canvas_asset 同因：不登记则 tool/call 不建 start、tool/result 无挂载点，
+  // 节点已写进 canvas.json 但画布要切窗口才出现（CV-130 同款症状）。
+  'download_image',
 ])
 
 /**

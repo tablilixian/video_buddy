@@ -282,6 +282,74 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
 }
 
 /**
+ * CS-GEN-210 重试护栏（2026-12-16 正定隆兴寺会话复盘）。
+ *
+ * 真机：DramaServer 归档失败（`result_status=failed`）后，模型无视错误文案里的
+ * 「请勿重复生成以免二次扣费」，20:24–20:37 连续重试 6 次（tts_narration / tts_voiceover ×2 /
+ * music_generation ×2），每次都「生成成功但结果文件准备失败」—— 生成成功即结算，重试
+ * 就是可能再扣一次积分。文案劝不住，所以改成**机械拒收**：同会话同类生成工具失败后
+ * 冷却 {@link GEN210_COOLDOWN_MS}，期间同类调用直接在 execute 之前拒掉（零副作用、
+ * 不扣阶段预算），回执明确写「后端归档故障 + 不要重复生成 + 给用户选择」。
+ *
+ * 冷却按「族」算而不是按工具名：`tts_narration` 失败后模型紧接着改调 `tts_voiceover`
+ * 仍是同一个后端归档链路（真机 20:24:27 → 20:24:56 就是这么干的）。
+ */
+export const GEN210_COOLDOWN_MS = 10 * 60_000
+
+const GEN210_COOLDOWN = new Map<string, { until: number; tool: string }>()
+
+/** 生成工具族：同类共享冷却（同一个后端链路）。 */
+export function generationFamilyOf(toolName: string): string | undefined {
+  if (toolName === 'tts_narration' || toolName === 'tts_voiceover') return 'tts'
+  if (toolName === 'music_generation') return 'music'
+  if (toolName === 'image_generate' || toolName === 'image_generate_withtxt') return 'image'
+  if (toolName === 'character_sheet' || toolName === 'character_generate') return 'character'
+  if (toolName === 'video_generate' || toolName === 'video_composite' || toolName === 'video_rerender') return 'video'
+  return undefined
+}
+
+function gen210Key(sessionKey: string | undefined, family: string): string {
+  return `${sessionKey === undefined || sessionKey === '' ? '_current' : sessionKey}::${family}`
+}
+
+/** 记一次 CS-GEN-210（由 wrapStudioToolDefinition 的 catch 调用）。 */
+export function noteGen210Failure(toolName: string, sessionKey: string | undefined, error: unknown): void {
+  const code = (error as { code?: unknown } | null | undefined)?.code
+  if (code !== 'CS-GEN-210') return
+  const family = generationFamilyOf(toolName)
+  if (family === undefined) return
+  if (GEN210_COOLDOWN.size > 500) {
+    const now = Date.now()
+    for (const [key, entry] of GEN210_COOLDOWN) if (entry.until <= now) GEN210_COOLDOWN.delete(key)
+  }
+  GEN210_COOLDOWN.set(gen210Key(sessionKey, family), { until: Date.now() + GEN210_COOLDOWN_MS, tool: toolName })
+}
+
+/** 测试辅助：清空冷却表。 */
+export function resetGen210CooldownForTests(): void {
+  GEN210_COOLDOWN.clear()
+}
+
+/** 冷却期内同类生成工具在 execute 之前拒收（返回回执文案；不在冷却期返回 null）。 */
+export function guardGenerationRetry(toolName: string, sessionKey: string | undefined): string | null {
+  const family = generationFamilyOf(toolName)
+  if (family === undefined) return null
+  const key = gen210Key(sessionKey, family)
+  const entry = GEN210_COOLDOWN.get(key)
+  if (entry === undefined) return null
+  const remainMs = entry.until - Date.now()
+  if (remainMs <= 0) {
+    GEN210_COOLDOWN.delete(key)
+    return null
+  }
+  const remainSec = Math.ceil(remainMs / 1000)
+  return `⛔ 同类生成工具（${entry.tool}）刚刚遇到后端归档失败（CS-GEN-210：生成成功但结果文件准备失败）。`
+    + `**本次调用已拒收（零副作用、未发起生成），不要重复生成以免二次扣费**；冷却还剩 ${String(remainSec)}s。`
+    + '已成功的生成不会因重试变可用；如确需继续，先调 `ask_user_choice` 向用户说明后端故障并让用户选'
+    + '（稍后再试 / 用本地替代方案 / 按现有素材交付），不要自行换参数或换同类工具反复试。'
+}
+
+/**
  * 路线锁的判据（纯函数形态，便于单测与复用）。
  *
  * 返回 `reject`（要抛的文案）或 `note`（要追加到回执的一行，不阻断），两者互斥；
@@ -294,7 +362,7 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
 function guardRouteLock(
   toolName: string,
   sessionKey: string | undefined,
-  route: 'web-native' | 'remotion' | 'mixed' | undefined,
+  route: 'web-native' | 'remotion' | 'mixed' | 'canvas' | undefined,
 ): { reject?: string; note?: string } {
   if (route === undefined) return {}
   if (route === 'web-native') {
@@ -323,6 +391,20 @@ function guardRouteLock(
       note: '⚠ 意图卡路线是 **Remotion**，但本步用了 `web_render_timeline`（只接纯 web-native 镜）。'
         + '整片收口请用 `render_composition`；`web_render_timeline` 只在「这几镜确实都是 HTML 镜」时才合适。',
     }
+  }
+  // canvas（生成路线 / H3 逐镜视频）：web-native 工具拒收并给出改道路径。
+  // 正定隆兴寺会话（2026-12-16）就是意图卡填了「canvas（生成路线：H3…）」，
+  // 旧解析器认不出 ⇒ fail-open ⇒ 整片按生成路线跑、用户要的逐镜 HTML 一镜没做。
+  if (route === 'canvas') {
+    if (toolName === 'web_write_shot_html' || toolName === 'web_render_shot' || toolName === 'web_render_timeline') {
+      return {
+        reject: '这一片意图卡已锁定 **生成路线（canvas / H3）**，不走逐镜 HTML（web-native）。'
+          + '正路：逐镜 `image_generate` / `video_generate` / `video_composite` 生成 → `compose_video` 拼片交付；'
+          + '若你确实要逐镜 HTML（或 HTML + 生成混排），只重调 `confirm_intent_card` 提交**一个** `route` 字段'
+          + '并传 `route: "web-native"`（或 `"mixed"`），不要把原卡全字段再发一遍。',
+      }
+    }
+    return {}
   }
   // mixed：两侧都放行（保留原 intent/scaffold 闸）。
   void sessionKey
@@ -430,6 +512,14 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       // video 车道抄漏了 G1（审查 P1-6），且两份 quote 闸可独立漂移。
       // 删掉本行即失去守卫（反向变异靶见 tests/billing-gate.test.mjs）。
       if (typeof source.name === 'string' && isBillingTool(source.name)) assertBillableBalance()
+      // CS-GEN-210 重试护栏（2026-12-16）：后端归档失败的同类生成工具在冷却期内先拒收，
+      // 不发起生成（零扣费风险）。删掉本行即失去守卫（反向变异靶见 tests/cs-gen-210-retry-guard.test.mjs）。
+      if (typeof source.name === 'string') {
+        const retryBlocked = guardGenerationRetry(source.name, sessionKeyOf(exec))
+        if (retryBlocked !== null) {
+          throwError('CS-AGENT-FIX', { message: retryBlocked })
+        }
+      }
       // 记账在**成功返回之后**：校验失败 / 宿主失联 / 用户打断都是抛错路径，
       // 一律不消耗探针额度（真机实测：3 次额度里 2 次被这两种失败吃掉，零张图）。
       // 放在这里而不是各工具内部，同样因为这是唯一实现点。
@@ -445,7 +535,9 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       return appendClockLine(result as ToolExecutionSuccess, noteLine)
     } catch (cause) {
       if (!enteredExecute && typeof exec === 'object' && exec !== null) PRE_GUARD_REJECTED.add(exec)
-      throw recordStudioToolFailure(cause, exec)
+      const recorded = recordStudioToolFailure(cause, exec)
+      if (typeof source.name === 'string') noteGen210Failure(source.name, sessionKeyOf(exec), recorded)
+      throw recorded
     }
   }
   return wrapped as T

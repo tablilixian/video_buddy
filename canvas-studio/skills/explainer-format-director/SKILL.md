@@ -29,11 +29,17 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 | 需求特征 | 链路 | 判据 |
 |---|---|---|
-| 概念 / 数据 / 流程讲解（零素材或图表为主） | `code-driven-explainer`（Remotion 精排，`render_composition`） | 文字量大、字幕要可读；**数据必须精确 → 必须 code-driven**（生成模型画图表会编假数，数字只能由代码渲染） |
-| 手工质感 / 童趣 / 纸艺定格 | `papercraft-stop-motion-explainer`（H3 图生视频逐镜） | 素材预算充足、要写实质感 |
-| 编辑感拼贴 / 快节奏视觉梗 | `paper-collage-explainer-generator`（H3，默认无字幕无 BGM） | 素材预算充足、可读文字要求低 |
+| 用户原话出现「用代码 / 代码制作 / HTML / 网页动画 / 逐镜代码 / 不要大模型视频 / 不要 AI 生成视频」等**任一信号**；或画面是渐变 / 光效粒子 / 大字标题动效 / 复杂排版等代码可表达的视觉风格 | **`web-native`**（逐镜 HTML：`web_write_shot_html` → `web_render_shot` → `web_render_timeline`） | **原话判据硬优先**：用户说用代码就不得改判生成路线；零视频模型调用/积分（详 `canvas-studio-creation/references/web-native-authoring.md`） |
+| 概念 / 数据 / 流程讲解（零素材或图表为主）且**无代码信号** | `code-driven-explainer`（Remotion 精排，`render_composition`） | 文字量大、字幕要可读；**数据必须精确 → 必须 code-driven**（生成模型画图表会编假数，数字只能由代码渲染） |
+| 手工质感 / 童趣 / 纸艺定格（用户未要求用代码） | `papercraft-stop-motion-explainer`（H3 图生视频逐镜） | 素材预算充足、要写实质感 |
+| 编辑感拼贴 / 快节奏视觉梗（用户未要求用代码） | `paper-collage-explainer-generator`（H3，默认无字幕无 BGM） | 素材预算充足、可读文字要求低 |
 
 **降级路径**：Remotion 链素材拿不到 → 退 explainer-cards 零素材配方（见 code-driven-explainer 的 recipe）。
+
+**原话判据（2026-12-16 正定隆兴寺会话复盘，硬规则）**：用户说完需求后，先抽「代码 / HTML / 网页 / 动画 / 不用大模型视频」信号——
+- 命中 ⇒ 意图卡 `route` **必须填 `web-native`**（或混排 `mixed`），**禁止**填 `canvas`；
+- 不得拿「逐镜 HTML 工作量大 / 渲染预算紧 / H3 一镜一次调用省事」当理由改判生成路线（真机就是这样从 web-native 滑到 H3，10 镜只出 3 镜）；
+- 只有用户**明确要 AI 生成的写实视频镜头**、且没有任何代码信号时才填 `canvas`（`route: "canvas"` 现已锁路线：`web_*` HTML 工具会被拒，见工具层路线锁）。
 
 ## 3. 结构预算（开工前对齐）
 

@@ -14,8 +14,9 @@
  *    调用又会多一张活动成片，正是 T1 修的那个毛病。
  */
 import { createHash } from 'node:crypto'
-import { readFile, rm, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
 export const SOURCE_FINGERPRINT_VERSION = 1
 const MISSING_SENTINEL = '<missing>'
@@ -38,11 +39,85 @@ export function sourceFingerprintOf(parts: readonly { readonly name: string; rea
   return hash.digest('hex')
 }
 
+/** 镜目录里的素材子目录名（`web_attach_shot_asset` 落点）。 */
+export const SHOT_ASSETS_DIR = 'assets'
+
+async function sha256OfFile(path: string): Promise<string> {
+  return await new Promise<string>((resolve, reject) => {
+    const hash = createHash('sha256')
+    const stream = createReadStream(path)
+    stream.on('error', reject)
+    stream.on('data', (chunk) => { hash.update(chunk) })
+    stream.on('end', () => { resolve(hash.digest('hex')) })
+  })
+}
+
+async function walkFiles(root: string, prefix: string): Promise<string[]> {
+  let entries: { name: string; isDirectory(): boolean; isFile(): boolean }[]
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const out: string[] = []
+  for (const entry of entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))) {
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    if (entry.isDirectory()) {
+      out.push(...await walkFiles(join(root, entry.name), rel))
+    } else if (entry.isFile()) {
+      out.push(rel)
+    }
+  }
+  return out
+}
+
+/**
+ * 2026-12-16（R4）：镜目录 `assets/**` 的内容摘要。素材变更（换图 / 重切帧序列 / 重导出 video）
+ * 必须换指纹 —— 否则 `web_render_shot` 会把「素材变了但三份源文件没动」当成源码未变复用旧片。
+ */
+export async function shotAssetsDigest(shotDir: string): Promise<{ name: string; content: string }[]> {
+  const root = join(shotDir, SHOT_ASSETS_DIR)
+  const files = await walkFiles(root, '')
+  const parts: { name: string; content: string }[] = []
+  for (const rel of files) {
+    const full = join(root, rel)
+    try {
+      const info = await stat(full)
+      const digest = await sha256OfFile(full)
+      parts.push({ name: `asset:${rel}`, content: `${String(info.size)}:${digest}` })
+    } catch {
+      parts.push({ name: `asset:${rel}`, content: '<unreadable>' })
+    }
+  }
+  return parts.length === 0 ? [{ name: 'assets', content: '<none>' }] : parts
+}
+
+/** 镜目录 `assets/**` 的最新 mtime（ms）；无素材返回 undefined（供 timeline 复用判据）。 */
+export async function newestAssetMtimeMs(shotDir: string): Promise<number | undefined> {
+  const root = join(shotDir, SHOT_ASSETS_DIR)
+  if (!existsSync(root)) return undefined
+  const files = await walkFiles(root, '')
+  let newest: number | undefined
+  for (const rel of files) {
+    try {
+      const info = await stat(join(root, rel))
+      if (newest === undefined || info.mtimeMs > newest) newest = info.mtimeMs
+    } catch { /* 读不到就不参与比较 */ }
+  }
+  return newest
+}
+
 /**
  * 读盘算指纹。任一必读文件读失败（非 ENOENT）返回 null —— 交给调用方 fail open 重渲。
  */
 export async function computeRenderFingerprint(
-  paths: { readonly htmlPath: string; readonly dataPath: string; readonly tokensPath: string },
+  paths: {
+    readonly htmlPath: string
+    readonly dataPath: string
+    readonly tokensPath: string
+    /** 镜目录（`shotPaths(...).dir`）；缺省取 htmlPath 所在目录。 */
+    readonly dir?: string
+  },
   params: RenderFingerprintParams,
   read: (path: string, encoding: 'utf8') => Promise<string> = readFile,
 ): Promise<string | null> {
@@ -58,10 +133,13 @@ export async function computeRenderFingerprint(
   const data = await contentOf(paths.dataPath)
   const tokens = await contentOf(paths.tokensPath)
   if (html === null || data === null || tokens === null) return null
+  // 2026-12-16（R4）：镜目录 assets/** 一并入账（素材增删改换指纹）。读目录失败不挡渲染（fail open：空摘要）。
+  const assets = await shotAssetsDigest(paths.dir ?? dirname(paths.htmlPath)).catch(() => [])
   return sourceFingerprintOf([
     { name: 'index.html', content: html },
     { name: 'data.json', content: data },
     { name: 'tokens.css', content: tokens },
+    ...assets,
     {
       name: 'render-params',
       content: JSON.stringify({

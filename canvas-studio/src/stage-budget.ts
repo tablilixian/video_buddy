@@ -50,6 +50,8 @@ export interface StageBudgetLimits {
   readonly nonKnowledge: number
   /** 分册读取 / 加载 skill 上限。 */
   readonly knowledgeReads: number
+  /** 联网调研（web_search / web_fetch / web_image_search）独立上限：不占产出闸，也不和 bash 共用池。 */
+  readonly webResearch: number
   /** 墙钟上限（毫秒）；仅 S1 设。 */
   readonly wallClockMs?: number
 }
@@ -66,18 +68,29 @@ export interface StageBudgetLimits {
  * S1 非分册调用维持 3 次（其风险由 300s 墙钟 + 交付通道永远放行兜底）。
  */
 export const STAGE_BUDGET_LIMITS: Record<StageId, StageBudgetLimits> = {
-  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, wallClockMs: 300_000 },
-  S2: { preDelivery: 3, nonKnowledge: 12, knowledgeReads: 8 },
-  S3: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8 },
-  S4: { preDelivery: 3, nonKnowledge: 10, knowledgeReads: 8 },
-  S5: { preDelivery: 2, nonKnowledge: 3, knowledgeReads: 4 },
+  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 300_000 },
+  S2: { preDelivery: 3, nonKnowledge: 12, knowledgeReads: 8, webResearch: 16 },
+  S3: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8, webResearch: 8 },
+  S4: { preDelivery: 3, nonKnowledge: 10, knowledgeReads: 8, webResearch: 8 },
+  S5: { preDelivery: 2, nonKnowledge: 3, knowledgeReads: 4, webResearch: 4 },
 }
+
+/**
+ * 联网调研工具：单独计量（`webResearch`），**不占**产出闸 `nonKnowledge`。
+ *
+ * 2026-12-16 正定隆兴寺会话复盘：canvas 会话没有 web_search / web_fetch，模型靠 bash curl
+ * 抓图，11 次 bash + 1 次 write 把 S2 的 12 次产出额度全花在失败的抓图探测上，从此连必要
+ * 的 `cp`/`ffmpeg` 都被拒。联网调研和「写文件/跑命令/调参数」是两种事，不能共用一个池。
+ * 接入 web_search/web_fetch 后仍沿用「调研」语义：上限独立、用完即停，不会把产出额度烧掉。
+ */
+export const WEB_RESEARCH_TOOLS: readonly string[] = ['web_search', 'web_fetch', 'web_image_search']
 
 /** 各阶段「交付物」：任一成功即算本阶段交付（交付动作不计次）。 */
 export const STAGE_DELIVERABLES: Record<StageId, readonly string[]> = {
   S1: ['write_storyboard'],
   S2: [
     'character_sheet', 'character_generate', 'image_generate', 'video_generate', 'video_composite', 'upload_image',
+    'download_video', 'download_image', 'web_attach_shot_asset',
     'web_write_shot_html', 'web_render_shot',
   ],
   S3: ['tts_narration', 'tts_voiceover', 'music_generation', 'subtitle_burn', 'write_script'],
@@ -174,6 +187,21 @@ export function stageBudgetRejectText(
   ].join('\n')
 }
 
+/** 某阶段联网调研额度（web_search / web_fetch / …）用完的回执：独立于产出闸。 */
+export function stageWebResearchRejectText(
+  stage: StageId,
+  limits?: { readonly webResearch: number },
+): string {
+  const info = STAGE_INFO[stage]
+  const effective = limits ?? STAGE_BUDGET_LIMITS[stage]
+  return [
+    `⛔ ${info.name}阶段（${stage}）联网调研额度已用完（${String(effective.webResearch)} 次）。`,
+    '已有检索结果直接用，**不要再换关键词反复 web_search / web_fetch**：',
+    `· 交付物：${info.deliverables}`,
+    '· 如确有必要继续（如关键资料仍缺），调用 `ask_user_choice` 向用户说明并申请（每阶段一次，追加额度）。',
+  ].join('\n')
+}
+
 /** 某阶段读分册 / 加载 skill 达上限的拒收回执。 */
 export function stageKnowledgeRejectText(
   stage: StageId,
@@ -195,7 +223,9 @@ export interface StageCounter {
   nonKnowledge: number
   preDelivery: number
   knowledgeReads: number
-  /** 用户经 `ask_user_choice` 同意后追加的额度（非分册 / 交付前窗口 / 分册读取同加；0 = 未解锁）。 */
+  /** 本阶段联网调研调用数（web_search / web_fetch 等；独立于产出闸）。 */
+  webResearch: number
+  /** 用户经 `ask_user_choice` 同意后追加的额度（非分册 / 交付前窗口 / 分册读取 / 联网调研同加；0 = 未解锁）。 */
   bonus: number
 }
 
@@ -213,7 +243,7 @@ interface StageState {
    * 参数/路线/计费等执行前守卫在 `tools/execute` 里拒收时，由 post-execute 按它退回额度
    * （被拒的调用不该扣阶段预算）。
    */
-  lastCharge?: { name: string; stage: StageId; pre: boolean; knowledge: boolean } | undefined
+  lastCharge?: { name: string; stage: StageId; pre: boolean; knowledge: boolean; web?: boolean } | undefined
 }
 
 const states = new Map<string, StageState>()
@@ -229,7 +259,7 @@ const FALLBACK_KEY = '_current'
 export const STAGE_UNLOCK_BONUS = 4
 
 function emptyCounter(): StageCounter {
-  return { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0, bonus: 0 }
+  return { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0, webResearch: 0, bonus: 0 }
 }
 
 function emptyStages(): Record<StageId, StageCounter> {
@@ -327,12 +357,13 @@ function isRecording(options: StageBudgetOptions): boolean {
 }
 
 /** 某阶段的有效上限（基础值 + 用户解锁额度）。 */
-function effectiveLimits(stage: StageId, counter: StageCounter): { preDelivery: number; nonKnowledge: number; knowledgeReads: number } {
+function effectiveLimits(stage: StageId, counter: StageCounter): { preDelivery: number; nonKnowledge: number; knowledgeReads: number; webResearch: number } {
   const base = STAGE_BUDGET_LIMITS[stage]
   return {
     preDelivery: base.preDelivery + counter.bonus,
     nonKnowledge: base.nonKnowledge + counter.bonus,
     knowledgeReads: base.knowledgeReads + counter.bonus,
+    webResearch: base.webResearch + counter.bonus,
   }
 }
 
@@ -342,6 +373,7 @@ function stageBalanceLine(state: StageState, stage: StageId): string {
   const parts = [
     `${STAGE_INFO[stage].name}（${stage}）非分册调用 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
     `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
+    `联网 ${String(counter.webResearch)}/${String(limits.webResearch)}`,
   ]
   if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
   return parts.join('，')
@@ -363,7 +395,7 @@ function exhaustedHint(
   if (counter.bonus === 0) {
     lines.push(
       `· 合法出路：如确有必要继续（如修复 / 验证被门禁卡住），先调用 \`ask_user_choice\` 向用户说明原因并申请；`
-      + `用户答复后本阶段自动追加 ${String(STAGE_UNLOCK_BONUS)} 次额度（非分册 / 分册 / 交付前窗口同加，每阶段一次）。`,
+      + `用户答复后本阶段自动追加 ${String(STAGE_UNLOCK_BONUS)} 次额度（非分册 / 分册 / 联网调研 / 交付前窗口同加，每阶段一次）。`,
     )
   } else {
     lines.push('· 本阶段加额机会已用完：请立刻调用本阶段交付物交付，或按回执说明修完 blocker 后交付。')
@@ -373,16 +405,18 @@ function exhaustedHint(
 
 function blockVerdict(
   stage: StageId,
-  kind: 'pre' | 'total' | 'wall' | 'knowledge',
+  kind: 'pre' | 'total' | 'wall' | 'knowledge' | 'web',
   state: StageState,
   now: number,
 ): StageBudgetVerdict {
   const limits = effectiveLimits(stage, state.stages[stage])
   const base = kind === 'knowledge'
     ? stageKnowledgeRejectText(stage, limits)
-    : kind === 'wall'
-      ? STAGE_BUDGET_REJECT_TEXT
-      : stageBudgetRejectText(stage, kind, limits)
+    : kind === 'web'
+      ? stageWebResearchRejectText(stage, limits)
+      : kind === 'wall'
+        ? STAGE_BUDGET_REJECT_TEXT
+        : stageBudgetRejectText(stage, kind, limits)
   const wall = kind === 'wall' ? { openedAt: state.wallClockStartAt, ms: STORYBOARD_TIMEOUT_MS } : undefined
   return { block: true, reason: `${base}\n${exhaustedHint(state, stage, now, wall)}` }
 }
@@ -458,6 +492,19 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     return ALLOW
   }
 
+  // 联网调研独立计量：不占产出闸（也不受 preDelivery 限制），只受自己的上限约束。
+  if (WEB_RESEARCH_TOOLS.includes(name)) {
+    const researchStage: StageId = s1.delivered ? state.activeStage : 'S1'
+    const counter = state.stages[researchStage]
+    const limits = effectiveLimits(researchStage, counter)
+    if (counter.webResearch >= limits.webResearch) {
+      return blockVerdict(researchStage, 'web', state, now)
+    }
+    counter.webResearch += 1
+    state.lastCharge = { name, stage: researchStage, pre: false, knowledge: false, web: true }
+    return ALLOW
+  }
+
   let stage: StageId
   if (!s1.delivered) {
     stage = 'S1'
@@ -504,6 +551,10 @@ export function refundStageCharge(name: string, sessionKey?: string): boolean {
   const counter = state.stages[charge.stage]
   if (charge.knowledge) {
     if (counter.knowledgeReads > 0) counter.knowledgeReads -= 1
+    return true
+  }
+  if (charge.web === true) {
+    if (counter.webResearch > 0) counter.webResearch -= 1
     return true
   }
   if (counter.nonKnowledge > 0) counter.nonKnowledge -= 1
@@ -596,9 +647,10 @@ export function unlockStageBudget(sessionKey?: string, now: number = Date.now())
   const base = STAGE_BUDGET_LIMITS[stage]
   const callsExhausted = counter.nonKnowledge >= base.nonKnowledge
   const readsExhausted = counter.knowledgeReads >= base.knowledgeReads
+  const webExhausted = counter.webResearch >= base.webResearch
   const preExhausted = !counter.delivered && counter.preDelivery >= base.preDelivery
   const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
-  if (counter.bonus !== 0 || !(callsExhausted || readsExhausted || preExhausted || wallExpired)) return null
+  if (counter.bonus !== 0 || !(callsExhausted || readsExhausted || webExhausted || preExhausted || wallExpired)) return null
   counter.bonus = STAGE_UNLOCK_BONUS
   if (wallExpired) state.wallClockStartAt = now
   return { stage, bonus: STAGE_UNLOCK_BONUS, limit: base.nonKnowledge + counter.bonus }
@@ -619,6 +671,7 @@ export function stageBudgetEcho(sessionKey?: string, now: number = Date.now()): 
   const parts = [
     `${STAGE_INFO[stage].name}（${stage}）非分册 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
     `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
+    `联网 ${String(counter.webResearch)}/${String(limits.webResearch)}`,
   ]
   if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
   if (stage === 'S1' && !s1.delivered) {

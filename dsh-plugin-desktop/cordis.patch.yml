@@ -145,6 +145,14 @@
             name: '@deepseek-ai/dsh-skill-filesystem'
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+          # 2026-12-16（正定隆兴寺会话复盘）：Canvas 会话此前没有 web_search / web_fetch，
+          # 模型只能靠 bash curl 抓资料，遇百度 403 / 维基超时把 S2 预算烧光还没拿到图。
+          # 搜索 provider 由桌面 profile 的 dsh-free-search（免 key，注册 id=ddg）接管。
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
           - id: compaction
             name: cordis:group
             group: true

@@ -35,11 +35,11 @@ beforeEach(() => {
 
 // ── #1 路线判定：否定语境 ──
 
-test('CV-527 #1：否定语境不误判成 web-native（真机意图卡原文按未声明处理）', () => {
+test('CV-527 #1：否定语境不误判成 web-native（真机意图卡原文按生成路线 canvas 处理）', () => {
   assert.equal(
     parseRenderRoute('AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画'),
-    undefined,
-    '生成路线意图卡不得被判成 web-native 代码路线',
+    'canvas',
+    '生成路线意图卡不得被判成 web-native 代码路线；2026-12-16 起识别为 canvas 并锁路线',
   )
   assert.equal(parseRenderRoute('web-native + Remotion 混排'), 'mixed')
   assert.equal(parseRenderRoute('不走 remotion，走 web-native'), 'web-native')

@@ -136,6 +136,8 @@ const HANDLE_PARAMS: readonly string[] = [
   'shotIds',
   'narrationPath',
   'bgmPath',
+  // 2026-12-16（R3/R4）：web_attach_shot_asset 的同源资产 URL（合法值只能来自项目托管资产）。
+  'assetUrl',
 ]
 
 /**
@@ -196,6 +198,10 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   withCover: '布尔（是否落首帧封面），schema 校验',
   withSnapshot: '布尔（是否出抽帧评审拼版图），schema 校验',
   force: '布尔（源码未变时强制重渲），schema 校验',
+  videoMode: '枚举（copy / poster / frames，2026-12-16 R4 镜页素材搬运），execute 白名单校验',
+  atSec: '数值（视频抽帧时刻秒，R4），execute 钳到 [0, duration)',
+  frameFps: '数值（帧序列采样帧率，R4），execute 取正数缺省 12',
+  maxFrames: '数值（帧序列最多帧数，R4），execute 缺省 300、超限拒收',
   atFrame: '数值（预览起始帧），execute 钳到非负整数',
   bgmVolume: '数值（BGM 混音音量 0-1），越界由 mux 侧钳制',
   // —— S5（2026-10-28）：节拍分析 / 抽卡 ——
@@ -435,7 +441,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // `route` 是三条路线之一的**枚举**（web-native / remotion / mixed，中文同义词由
   // parseRenderRoute 归一）。非枚举值不猜、按「未声明」处理（路线的缺席是合法状态：
   // 意图卡可以不声明路线），所以不存在「占位串伪装成合法路线」这条脏数据路径。
-  route: '枚举（web-native / remotion / mixed 及中文同义词），非法值按未声明处理（parseRenderRoute 不猜），路线缺席是合法状态',
+  route: '枚举（web-native / remotion / mixed / canvas 及中文同义词），非法值按未声明处理（parseRenderRoute 不猜），路线缺席是合法状态',
   // —— CV-500 · B2-2（2026-12-04）旁白合成前时长上限 ——
   // `maxSeconds` 是数值（秒），越界由 resolveDeliveryTargetDuration + 合成前预检拒收；
   // 它的作用是「超了就不合成、不花额度」，本身就是一道更严的数值闸。

@@ -66,6 +66,9 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   web_render_shot: { tier: 'A', title: '网页渲染单镜', icon: '网' },
   web_render_timeline: { tier: 'A', title: '网页串接成片', icon: '合' },
   web_preview_open: { tier: 'A', title: '打开网页预览', icon: '预' },
+  // 2026-12-16（R3/R4）：外链图片下载与镜页素材搬运。
+  download_image: { tier: 'A', title: '下载外部图片', icon: '图' },
+  web_attach_shot_asset: { tier: 'A', title: '镜页素材入库', icon: '材' },
   // REQ-041 第 2 批（2026-11-25）：单段重渲 —— 「只换这一屏」，与「代码合成成片」同档 A
   // （两者都真的动了盘上的媒体产物，用户需要看到它发生了）。
   rerender_segment: { tier: 'A', title: '重渲这一屏', icon: '段' },

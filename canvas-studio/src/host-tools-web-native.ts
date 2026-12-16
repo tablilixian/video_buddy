@@ -64,7 +64,7 @@ import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
 import { loadStoryboard } from './storyboard-store.js'
 import { judgeShotIdAgainstStoryboard } from './web-native/shot-id.js'
 import {
-  clearRenderFingerprint, computeRenderFingerprint, judgeRenderReuse, readRenderFingerprint, writeRenderFingerprint,
+  clearRenderFingerprint, computeRenderFingerprint, judgeRenderReuse, newestAssetMtimeMs, readRenderFingerprint, writeRenderFingerprint,
 } from './web-native/source-fingerprint.js'
 
 export interface WebNativeToolDeps {
@@ -121,7 +121,10 @@ function baseUrlOf(port: number | (() => number | undefined)): string {
 }
 
 /** 读已落地故事板的镜号表（没有 / 读不到 / registry 没这个方法 ⇒ 空数组 = 不在这一层校验）。 */
-async function storyboardShotIdsOf(deps: WebNativeToolDeps, projectId: string): Promise<string[]> {
+async function storyboardShotIdsOf(
+  deps: { readonly registry: WebNativeToolDeps['registry'] },
+  projectId: string,
+): Promise<string[]> {
   try {
     const registry = deps.registry as unknown as { storyboardFile?: unknown }
     if (typeof registry.storyboardFile !== 'function') return []
@@ -141,7 +144,11 @@ async function storyboardShotIdsOf(deps: WebNativeToolDeps, projectId: string): 
 }
 
 /** 镜号必须与已落地故事板逐字一致（大小写不符直接拒收并给出正确镜号，避免先落错目录再改名）。 */
-async function assertShotIdInStoryboard(deps: WebNativeToolDeps, projectId: string, shotId: string): Promise<void> {
+export async function assertShotIdInStoryboard(
+  deps: { readonly registry: WebNativeToolDeps['registry'] },
+  projectId: string,
+  shotId: string,
+): Promise<void> {
   const verdict = judgeShotIdAgainstStoryboard(shotId, await storyboardShotIdsOf(deps, projectId))
   if (!verdict.ok) throwError('CS-WEB-004', { detail: verdict.note })
 }
@@ -803,6 +810,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           const [mp4Mtime, htmlMtime, dataMtime, tokensMtime] = [
             mtimeOf(outputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
           ]
+          const assetMtime = await newestAssetMtimeMs(shotFiles.dir).catch(() => undefined)
           // 画幅提前读：复用判定还要用它判「现成片是 1x 草稿还是 2x 正式」。
           // 竖屏镜塞进 1920×1080 的 shell 会只渲出上半截，所以渲染与档位推断同源。
           const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
@@ -812,6 +820,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             ...(htmlMtime === undefined ? {} : { htmlMtimeMs: htmlMtime }),
             ...(dataMtime === undefined ? {} : { dataMtimeMs: dataMtime }),
             ...(tokensMtime === undefined ? {} : { tokensMtimeMs: tokensMtime }),
+            ...(assetMtime === undefined ? {} : { assetMtimeMs: assetMtime }),
           })
           if (reuse.reuse) {
             const existing = await probeSegment(shotId, outputPath, renderDeps.ffmpegPath)

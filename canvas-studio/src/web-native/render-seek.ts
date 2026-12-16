@@ -86,7 +86,7 @@ export function seekRequestOf(shotId: string, frame: number, fps: number, warmup
  * 生成的是一段**自求值**代码（`new Function` 可直接跑），不是模块：沙箱下不能外链，
  * 也不该依赖任何全局变量。`shotId` 用来拒收别的镜页发来的消息（预览同时开多个镜）。
  */
-export function seekRuntimeScript(shotId: string, hasThree = false): string {
+export function seekRuntimeScript(shotId: string, hasThree = false, hasVideo = false): string {
   // 注意：模板串里不能出现反引号/`${`（本仓铁律），下面的拼接全部用 + 。
   // hasThree=false 时三个条件片段全是空串 ⇒ 输出与历史一字不变（既有镜回归承诺）。
   // 3D 分支照 S0 探针已验 9/9 的同构接线：applyTime 后调 renderAt(t 秒)，ready 等 buildReady，
@@ -102,6 +102,42 @@ export function seekRuntimeScript(shotId: string, hasThree = false): string {
       + '      window.__wn3d.renderAt(data.timeMs / 1000);\n'
     : ''
   const threeAck = hasThree ? '        webgl: true,\n' : ''
+  // 2026-12-16（R4）：页面含 `<video>` 时逐帧 seek。只改 `currentTime` 不够——视频帧要等
+  // `seeked` 事件 + 可选 rVFC，否则截到的是上一帧；没 muted 的视频还可能真实播放（墙钟漂移）。
+  // hasVideo=false 时下面所有片段都是空串 ⇒ 输出与历史一字不变（既有镜零回归）。
+  const videoFns = hasVideo
+    ? '  function videoList() { try { return document.querySelectorAll("video") } catch (e) { return [] } }\n'
+      + '  function waitVideoEvent(target, name, ms) { return new Promise(function (resolve) { var done = false; function finish(ok) { if (done) return; done = true; target.removeEventListener(name, on); clearTimeout(timer); resolve(ok) } function on() { finish(true) } var timer = setTimeout(function () { finish(false) }, ms); target.addEventListener(name, on, { once: true }) }) }\n'
+      + '  async function seekVideos(timeSec) {\n'
+      + '    var list = videoList();\n'
+      + '    var maxDrift = 0;\n'
+      + '    for (var i = 0; i < list.length; i += 1) {\n'
+      + '      var v = list[i];\n'
+      + '      try { v.pause() } catch (e) {}\n'
+      + '      if (v.readyState < 1) { await waitVideoEvent(v, "loadedmetadata", 10000) }\n'
+      + '      if (v.readyState < 1) throw { message: "video#" + i + " 元数据未就绪（需 preload=auto 且素材须落镜目录）" };\n'
+      + '      var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : undefined;\n'
+      + '      var target = dur === undefined ? timeSec : Math.min(timeSec, Math.max(0, dur - 0.001));\n'
+      + '      if (v.readyState < 2) { await waitVideoEvent(v, "loadeddata", 5000) }\n'
+      + '      if (Math.abs(v.currentTime - target) > 0.04) {\n'
+      + '        var seeked = waitVideoEvent(v, "seeked", 3000);\n'
+      + '        try { v.currentTime = target } catch (e) {}\n'
+      + '        var ok = await seeked;\n'
+      + '        if (!ok && Math.abs(v.currentTime - target) > 0.1) throw { message: "video#" + i + " seek 超时（target=" + target.toFixed(3) + "s）" };\n'
+      + '        if (typeof v.requestVideoFrameCallback === "function") {\n'
+      + '          await new Promise(function (resolve) { var done = false; var timer = setTimeout(function () { if (!done) { done = true; resolve(null) } }, 500); try { v.requestVideoFrameCallback(function () { if (!done) { done = true; clearTimeout(timer); resolve(null) } }) } catch (e) { if (!done) { done = true; clearTimeout(timer); resolve(null) } } });\n'
+      + '        }\n'
+      + '      }\n'
+      + '      var drift = Math.abs(v.currentTime - target);\n'
+      + '      if (drift > maxDrift) maxDrift = drift;\n'
+      + '    }\n'
+      + '    return { count: list.length, driftMs: maxDrift * 1000 };\n'
+      + '  }\n'
+    : ''
+  const videoSeekCall = hasVideo ? '      var videoSeek = await seekVideos(data.timeMs / 1000);\n' : ''
+  const videoAck = hasVideo
+    ? '        videoSeeked: videoSeek.count,\n        videoDriftMs: videoSeek.driftMs,\n'
+    : ''
   // ready 时序不能被契约门破坏：`waitReady()` 只认 wn:ready（ack 不置 READY），
   // 缺 renderAt 时若改发 ack，渲染侧会等满 15s 超时。所以这里照常发 ready，
   // 让首帧 seek 的 threeRender 抛错 → ack.ok=false 明确报错（渲染侧立刻拒收）。
@@ -137,6 +173,7 @@ export function seekRuntimeScript(shotId: string, hasThree = false): string {
     + '    }\n'
     + '    return { seeked: dived, driftMs: drift };\n'
     + '  }\n'
+    + videoFns
     + '  async function handle(data) {\n'
     + '    if (!data || data.type !== "' + SEEK_MESSAGE.seek + '" || data.shotId !== SHOT_ID) return;\n'
     + '    if (busy) { parent.postMessage({ type: "' + SEEK_MESSAGE.ack + '", shotId: SHOT_ID, frame: data.frame, ok: false, reason: "busy" }, "*"); return; }\n'
@@ -145,6 +182,7 @@ export function seekRuntimeScript(shotId: string, hasThree = false): string {
     + '      var total = pauseAll();\n'
     + '      var applied = applyTime(data.timeMs);\n'
     + threeRender
+    + videoSeekCall
     // 门 ①（仅首帧，由调用方显式声明）：固定次数预热 tick，次数锁死、跨机一致。
     // 逐帧做它是 1.1s/帧（实测），900 帧会从 3.5 分钟变成 16 分钟 —— 见 WARMUP_TICKS 注释。
     + '      if (data.warmup === true) { for (var t = 0; t < WARMUP; t += 1) await nextFrame(); }\n'
@@ -154,6 +192,7 @@ export function seekRuntimeScript(shotId: string, hasThree = false): string {
     + '        type: "' + SEEK_MESSAGE.ack + '", shotId: SHOT_ID, frame: data.frame, ok: true,\n'
     + '        animations: total, seeked: applied.seeked, driftMs: applied.driftMs,\n'
     + threeAck
+    + videoAck
     + '        warmupTicks: data.warmup === true ? WARMUP : 0\n'
     + '      }, "*");\n'
     + '    } catch (err) {\n'

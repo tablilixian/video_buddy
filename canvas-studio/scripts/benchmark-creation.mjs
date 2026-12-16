@@ -62,6 +62,7 @@ export const STAGE_DELIVERABLES = {
   S1: ['write_storyboard'],
   S2: [
     'character_sheet', 'character_generate', 'image_generate', 'video_generate', 'video_composite', 'upload_image',
+    'download_video', 'download_image', 'web_attach_shot_asset',
     'web_write_shot_html', 'web_render_shot',
   ],
   S3: ['tts_narration', 'tts_voiceover', 'music_generation', 'subtitle_burn', 'write_script'],

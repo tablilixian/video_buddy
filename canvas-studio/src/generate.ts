@@ -815,6 +815,22 @@ async function uploadImage(sourceUrl: string, signal?: AbortSignal, port?: numbe
 }
 
 /**
+ * 外链图片下载（2026-12-16 · R3 `download_image` 的唯一字节入口）。
+ *
+ * 复用 `assertSafeDownloadUrl`（CR-011 SSRF：拒环回/私网/链路本地/云元数据）与
+ * `downloadBytes`（CR-010：32MB 上限 / 4min 超时 / 流式计数）。魔数校验与落盘由调用方做
+ * —— 本函数只负责「安全地拿到外部字节」。
+ */
+export async function downloadExternalImageBytes(url: string, signal?: AbortSignal): Promise<Buffer> {
+  await assertSafeDownloadUrl(url)
+  return downloadBytes(url, signal, {
+    maxBytes: IMAGE_DOWNLOAD_MAX_BYTES,
+    timeoutMs: IMAGE_DOWNLOAD_TIMEOUT_MS,
+    label: '图片下载',
+  })
+}
+
+/**
  * 把文件字节上传到素材通道，返回 **asset_id**（迁移方案 B2：api(12).md §6.6 三段式
  * presign → PUT → complete 取代旧 multipart `POST /api/v1/generate/upload`——
  * 旧端点随生成后端 8082 一并退役）。

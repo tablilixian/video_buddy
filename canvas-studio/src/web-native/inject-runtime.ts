@@ -37,6 +37,11 @@ export function hasThreeScene(html: string): boolean {
   return new RegExp(`\\b${THREE_SCENE_ATTR}\\b(?:\\s*=|\s*>|\\s/)`, 'u').test(html)
 }
 
+/** 镜页是否含 `<video>`（逐帧渲染需对 video 做 currentTime seek；见 render-seek.ts `hasVideo`）。 */
+export function hasVideoScene(html: string): boolean {
+  return /<video\b/iu.test(html)
+}
+
 /** three IIFE 是否已注入过（幂等：重复注入会重复挂 THREE 全局、白付 1.25MB）。 */
 export function hasThreeLib(html: string): boolean {
   return html.includes(THREE_LIB_ATTR)
@@ -73,7 +78,8 @@ export function injectSeekRuntime(html: string, shotId: string, threeIife?: stri
   }
 
   if (hasSeekRuntime(out)) return out
-  const tag = `<script ${SEEK_RUNTIME_ATTR}="1">${seekRuntimeScript(shotId, hasThree)}</script>`
+  const hasVideo = hasVideoScene(out)
+  const tag = `<script ${SEEK_RUNTIME_ATTR}="1">${seekRuntimeScript(shotId, hasThree, hasVideo)}</script>`
   const at = out.toLowerCase().lastIndexOf('</body>')
   if (at === -1) return `${out}\n${tag}\n`
   return `${out.slice(0, at)}${tag}\n${out.slice(at)}`

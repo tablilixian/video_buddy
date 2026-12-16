@@ -14,6 +14,7 @@ import {
   isStudioTool,
   extractAssetUrl,
   createAssetCaptureDefinition,
+  WORKFLOW_TOOLS,
   CANCELLED_ERROR_CODES,
   NO_ARTIFACT_ERROR_CODES,
   PRE_EXECUTION_ERROR_CODES,
@@ -98,6 +99,12 @@ test('CV-130：music_generation 在媒体白名单（漏登记 = 产物落盘但
   assert.equal(isStudioTool('music_generation'), true)
   const def = createAssetCaptureDefinition({ reloadCanvas: () => {}, getSelectedProjectId: () => null })
   assert.deepEqual(def.match(toolCallEvent('music_generation', 'mg1')), { id: 'mg1', role: 'start' })
+})
+
+test('R3：download_image 在 WORKFLOW_TOOLS（落画布节点后触发 reloadCanvas，同 attach_canvas_asset）', () => {
+  assert.equal(WORKFLOW_TOOLS.has('download_image'), true)
+  const def = createAssetCaptureDefinition({ reloadCanvas: () => {}, getSelectedProjectId: () => 'p1' })
+  assert.deepEqual(def.match(toolCallEvent('download_image', 'di1')), { id: 'di1', role: 'start' })
 })
 
 test('CV-130：music_generation 结算触发 reloadCanvas（kind=audio 走媒体分支而非 workflow）', () => {

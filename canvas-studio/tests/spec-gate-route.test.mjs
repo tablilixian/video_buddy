@@ -75,9 +75,11 @@ test('B1-1 route 归一：自由文本也能认出路线，mixed 优先（防混
   assert.equal(parseRenderRoute('mixed'), 'mixed')
   assert.equal(parseRenderRoute('web-native + Remotion 混排'), 'mixed', '混排最容易被写成「web-native + …」，必须先认 mixed')
   assert.equal(parseRenderRoute('自定义路线'), undefined, '认不出就不要猜（fail-open）')
-  assert.equal(parseRenderRoute('h3 逐镜视频'), undefined, '旧写法（H3 图生视频）不是这三条路之一，不许硬塞')
+  assert.equal(parseRenderRoute('h3 逐镜视频'), 'canvas', 'H3 图生视频是生成路线（canvas），不再按未声明 fail-open')
+  assert.equal(parseRenderRoute('canvas（生成路线：H3 逐镜视频动画 → 纪录片旁白 → 合成）'), 'canvas', '正定隆兴寺会话意图卡原文：必须认成 canvas，不能 fail-open')
+  assert.equal(parseRenderRoute('canvas'), 'canvas')
   // CV-527：否定语境不得被误判成正向路线（真机意图卡原文）
-  assert.equal(parseRenderRoute('AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画'), undefined, '「不走 web-native / remotion」必须认成未声明（按生成路线），不能误判成 web-native')
+  assert.equal(parseRenderRoute('AI 视频生成路线（canvas / H3），不走 web-native / remotion 网页动画'), 'canvas', '「不走 web-native / remotion」不得误判成 web-native，而是生成路线 canvas')
   assert.equal(parseRenderRoute('不走 remotion，走 web-native'), 'web-native', '否定句剔除后仍认正向那半句')
   assert.equal(parseRenderRoute('web-native（非 remotion）'), 'web-native', '括号里的否定不影响正向路线')
   assert.equal(parseRenderRoute('不用 web-native，用 remotion'), 'remotion')
@@ -88,6 +90,37 @@ test('B1-1 route 归一：自由文本也能认出路线，mixed 优先（防混
   assert.match(routeExitOf('web-native'), /web_write_shot_html.*web_render_shot.*web_render_timeline/u)
   assert.match(routeExitOf('remotion'), /scaffold_manifest.*render_composition/u)
   assert.match(routeExitOf('mixed'), /混排/u)
+  assert.match(routeExitOf('canvas'), /video_generate.*compose_video/u)
+})
+
+test('B1-1 canvas 路线锁：生成路线片拒收 web-native 工具，给改道 confirm 出口', async () => {
+  await confirmRoute('canvas')
+  for (const name of ['web_write_shot_html', 'web_render_shot', 'web_render_timeline']) {
+    const t = tool(name)
+    await assert.rejects(
+      () => t.wrapped.execute({ shotId: 'S1-Sh1' }, {}),
+      (error) => error.code === 'CS-AGENT-FIX'
+        && /canvas/u.test(error.message)
+        && /confirm_intent_card/u.test(error.message)
+        && /web-native/u.test(error.message),
+      `canvas 路线下 ${name} 必须被拒，并告诉模型改道路径`,
+    )
+    assert.equal(t.state.calls, 0, '被拒的调用绝不能进 execute（零副作用）')
+  }
+  // 生成路线自己的工具照常放行
+  const gen = tool('video_generate')
+  await gen.wrapped.execute({}, {})
+  assert.equal(gen.state.calls, 1)
+})
+
+test('B1-1 意图卡原话判据：有代码信号的字段不得落到 canvas（skill 文案硬规则）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const skill = readFileSync(new URL('../skills/explainer-format-director/SKILL.md', import.meta.url), 'utf8')
+  assert.match(skill, /用代码 \/ 代码制作 \/ HTML \/ 网页动画/u)
+  assert.match(skill, /禁止\*\*填 `canvas`/u)
+  const intent = readFileSync(new URL('../skills/canvas-studio-creation/references/intent-card.md', import.meta.url), 'utf8')
+  assert.match(intent, /原话硬判据/u)
+  assert.match(intent, /禁止填 `canvas`/u)
 })
 
 test('B1-1 route 来源兼容：显式参数优先，其次 fields 里 key=route 的项', () => {

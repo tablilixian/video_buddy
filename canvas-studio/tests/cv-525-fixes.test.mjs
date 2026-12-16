@@ -256,7 +256,7 @@ test('CV-525 #6：回执末尾回显阶段预算余额（含墙钟余秒 / 已�
 
   judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_000 }))
   const echo = stageBudgetEcho('s-cv525', 1_010_000)
-  assert.match(echo, /^· 阶段预算：故事板（S1）非分册 0\/3 · 分册 0\/12 · 交付前窗口 0\/3 · 墙钟余 290s$/u)
+  assert.match(echo, /^· 阶段预算：故事板（S1）非分册 0\/3 · 分册 0\/12 · 联网 0\/10 · 交付前窗口 0\/3 · 墙钟余 290s$/u)
 
   for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
     judgeStageBudget('bash', { command: 'echo x' }, base())

@@ -57,7 +57,8 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // CV-500/T-25（2026-12-01）：+web_write_shot_html / web_render_shot / web_render_timeline /
 // web_preview_open（web-native 四工具）—— 57 → 61 / 关模板 56 → 60。
 // 2026-12-05：+list_voice_templates（真人音色模板发现）—— 61 → 62 / 关模板 60 → 61。
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 62 : 61
+// 2026-12-16（R3/R4）：+download_image / +web_attach_shot_asset —— 62 → 64 / 关模板 61 → 63。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 64 : 63
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -122,6 +123,9 @@ const EXPECTED_TOOL_NAMES = [
   'snap_cuts_to_beats',
   'qc_shot',
   'render_composition',
+  // 2026-12-16（R3/R4）：外链图片下载 + 镜页素材搬运。
+  'download_image',
+  'web_attach_shot_asset',
   // CV-500/T-25：web-native 四工具。
   'web_write_shot_html',
   'web_render_shot',

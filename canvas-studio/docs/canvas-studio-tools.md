@@ -66,6 +66,7 @@
 | `asr2txt` | text + 落盘 JSON | `asr2txt` | **语音转写**（CV-448）：音频 / 视频 → 文字，词级转写 JSON 落盘供 `evidence_grid.transcriptPath` 直食；99 语种、中文一般、**不支持方言** |
 | `qc_shot` | text | `image2vl` | 逐镜一致性质检，结论写回画布节点 |
 | `upload_image` | filename | `upload` | **唯一上传端点**。**仅图片**（CV-2026-11-10 香水样本 P2-3）：mp4 / mp3 等非图片**硬拒**并回执指路 `attach_canvas_asset`；本工具**只上传、不创建画布节点** |
+| `download_image` | **外部图片链接 → 项目资产 + 画布参考节点**（2026-12-16 · R3）：SSRF 护栏（拒环回/私网/链路本地/云元数据）、32MB / 4min、魔数校验（png/jpg/webp/gif/bmp；svg/未知拒收）、`saveLocalAssetBytes` 落盘；返回 `nodeId` / `localPath` / `url` / 尺寸，不花钱不依赖后端 |
 | `video_generate` | video | `image2videofl2va`（**恒定**，CV-269 拆分） | H3 路线；`provider=fal` 走 fal MiniMax H3 |
 | `video_composite` | video | `image2videoref2va`（**恒定**，CV-269 拆分） | H3 路线；多参考 + 参考视频 / 参考音频 |
 | `video_rerender` | video | 同该节点原工具（`fl2va` / `ref2va`） | **同参数升档重出**：只换 `resolution`、提示词零改动、原址覆盖（见 §A9.1） |
@@ -151,6 +152,7 @@
 | `web_render_shot` | **渲染单镜 HTML → mp4**（web-native 路线；Remotion 路线用 `render_composition`，不要混用）：预检有 error 不启动；隐藏窗口逐帧 seek + 随包 ffmpeg 编码；`quality` high / standard / draft；回执七字段（预检 / 帧数 / 时长真值 / 产物 / 分辨率 / 码率 / 路线） |
 | `web_render_timeline` | **多镜 HTML 串成一条成片**（web-native 路线；不走 `compose_video`，避免 25fps 重采样）：已有 mp4 复用（源文件改过则重渲），`-f concat -c copy` 零重编码；总时长须 = 各镜之和 ±1 帧；可传 `narrationPath` / `narrations` / `bgmPath` 就地混音并校正 −16 LUFS；产物 `deliver/final.mp4` + `card.json` |
 | `web_preview_open` | **打开单镜弹层预览**（web-native）：返回预览地址（宿主 shell 页 + 沙箱 iframe），`atFrame` 可停在第几帧；预览与成片吃同一份下发内容，不产生 mp4 |
+| `web_attach_shot_asset` | **把项目素材搬进 web-native 镜目录**（2026-12-16 · R4）：来源 `nodeId` / `assetUrl` / `path` 三选一（外链先 `download_image`），落 `web-native/<shotId>/assets/` 并返回相对引用；图片原样复制，视频 `videoMode` = `copy`（缺省，`-c copy -an` 去音轨）/ `poster`（抽一帧）/ `frames`（帧序列）；音频不入镜页（走 `web_render_timeline` 混音） |
 
 ### D. 占位工具（`src/skills/placeholder-tools.ts`，另注册 1 个）
 

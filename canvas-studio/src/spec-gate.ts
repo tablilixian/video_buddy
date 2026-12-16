@@ -39,8 +39,15 @@
  *   （auto 下零成本、confirm 下本就是设计中的 HITL）；拒收文案自带出口，模型可自愈。
  */
 
-/** 本片的产出路线（由意图卡显式声明）。`undefined` = 没声明 ⇒ 一切旧行为。 */
-export type RenderRoute = 'web-native' | 'remotion' | 'mixed'
+/**
+ * 本片的产出路线（由意图卡显式声明）。`undefined` = 没声明 ⇒ 一切旧行为。
+ *
+ * `canvas` = AI 生成路线（H3 视频 / 图片生成 + 拼片）。2026-12-16 真机（正定隆兴寺会话）：
+ * 模型把 route 填成「canvas（生成路线：H3 逐镜视频动画…）」，旧解析器认不出 ⇒ 返回
+ * undefined fail-open，整片按生成路线跑偏、用户要的逐镜 HTML 一镜没做。现在 `canvas`
+ * 也进类型并参与路线锁：生成路线片调 web-native 工具会被拒，要改道只能重调意图卡。
+ */
+export type RenderRoute = 'web-native' | 'remotion' | 'mixed' | 'canvas'
 
 export interface SpecGateVerdict {
   readonly intentCardSeen: boolean
@@ -131,6 +138,9 @@ export function routeExitOf(route: RenderRoute): string {
     return '`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片并交付'
   }
   if (route === 'remotion') return '`scaffold_manifest` 出骨架 → `render_composition` 出片'
+  if (route === 'canvas') {
+    return 'AI 生成路线：逐镜 `image_generate` / `video_generate` / `video_composite` 生成 → `compose_video` 拼片并交付（不用逐镜 HTML）'
+  }
   return '逐镜混排：HTML 镜走 `web_write_shot_html` / `web_render_shot`，manifest 镜走 Remotion 侧；整片由拼装层统一收口'
 }
 
@@ -177,6 +187,14 @@ export function parseRenderRoute(raw: unknown): RenderRoute | undefined {
     return 'web-native'
   }
   if (text.includes('remotion')) return 'remotion'
+  // 生成路线（H3 / AI 视频 / canvas）。必须排在上面三条之后：混排/代码路线里
+  // 常同时出现「不用 H3」「非生成」等词，先认代码路线才不会被误锁成生成路线。
+  if (text.includes('canvas') || text.includes('h3')
+    || text.includes('生成路线') || text.includes('图生视频') || text.includes('文生视频')
+    || text.includes('ai 视频') || text.includes('ai视频') || text.includes('视频生成')
+    || text.includes('生成视频')) {
+    return 'canvas'
+  }
   return undefined
 }
 

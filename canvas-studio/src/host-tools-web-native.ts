@@ -733,12 +733,6 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
         const base = baseUrlOf(deps.port)
-        const renderDeps = {
-          createWindow: createRenderWindowFactory(),
-          displayDpr: displayScaleFactor(),
-          ffmpegPath: resolveFfmpegPath(),
-          log: (message: string) => { console.info(message) },
-        }
         const lines: string[] = []
         if (dup) lines.push('⚠ shotIds 里有重复镜：会按原样重复拼接（有意重复请忽略本行）')
 
@@ -780,6 +774,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
 
         for (const shotId of shotIds) await assertShotIdInStoryboard(deps, projectId, shotId)
+
+        // 镜号先校验、渲染依赖后解析：坏镜号必须在 Electron/ffmpeg 之前拒掉，
+        // 否则纯 Node 宿主会把「镜号写错」误报成「渲染组件不可用」（CI 无 electron 时尤其明显）。
+        const renderDeps = {
+          createWindow: createRenderWindowFactory(),
+          displayDpr: displayScaleFactor(),
+          ffmpegPath: resolveFfmpegPath(),
+          log: (message: string) => { console.info(message) },
+        }
 
         const segments = []
         // 成片缺省 high：盘上的 1x 草稿镜一律按请求档位重渲升级；只有显式 quality:'draft'

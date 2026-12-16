@@ -2,7 +2,7 @@
 
 [中文说明](market-shell.zh.md)
 
-Status: delivered and built into DSH Desktop.
+Status: runtime implemented and covered by this package's gate. **It is not enabled by default** — the desktop's default market provider is `disabled`, and the market is composed into a running generation only after the user selects the `community-market` provider.
 
 ## Ownership
 

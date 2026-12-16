@@ -2,7 +2,7 @@
 
 [English](market-shell.md)
 
-状态：已交付并内置于 DSH Desktop。
+状态：运行时已实现并由本包自己的门禁覆盖。**默认不启用**——桌面端的默认 market provider 是 `disabled`，只有用户切到 `community-market` 之后，市场才会被组合进运行中的 generation。
 
 ## 归属边界
 

@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { LibCategory, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
 import { LIB_CATEGORIES, LIB_CATEGORY_LABELS, libraryMediaUrl } from '../contracts/asset-library.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 分类色点（方案 §5.2：低饱和辅助识别色，取自 styles.ts 现有强调色系）。 */
 const CATEGORY_COLORS: Readonly<Record<LibCategory, string>> = {
@@ -76,6 +77,7 @@ export interface AssetLibraryPageProps {
 
 /** 全局资产库全屏页：左分类侧栏 + 卡片网格 + 右详情抽屉。 */
 export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
+  const { t } = useStudioUi()
   const { assets, onClose, createLibraryAsset, updateLibraryAsset, deleteLibraryAsset, uploadLibraryMedia, insertLibChip, onStashAsset } = props
   const [category, setCategory] = useState<LibCategory | typeof ALL>(ALL)
   const [query, setQuery] = useState('')
@@ -132,16 +134,16 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
       setDetailId(null)
       setConfirmDelete(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '删除失败')
+      setError(cause instanceof Error ? cause.message : t('libDeleteFailed'))
     }
   }
 
   const handleReference = (asset: LibraryAsset): void => {
     setNotice(null)
     if (insertLibChip(asset.id)) {
-      setNotice(`已把「${asset.name}」作为引用 chip 插入对话输入框。`)
+      setNotice(t('libReferenced', { name: asset.name }))
     } else {
-      setNotice('当前没有可写入的对话输入框（先打开一个项目会话再引用）。')
+      setNotice(t('libNoComposer'))
     }
   }
 
@@ -160,31 +162,31 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
   }
 
   return (
-    <div className="csLibOverlay" role="dialog" aria-modal="true" aria-label="资产库">
+    <div className="csLibOverlay" role="dialog" aria-modal="true" aria-label={t('libTitle')}>
       <header className="csLibBar">
-        <button type="button" className="csSkillMarketBack" onClick={onClose}>← 返回</button>
-        <h2 className="csSkillMarketTitle">资产库</h2>
-        <span className="csSkillMarketCount">{assets.length} 个资产 · 跨项目共用</span>
+        <button type="button" className="csSkillMarketBack" onClick={onClose}>← {t('libBack')}</button>
+        <h2 className="csSkillMarketTitle">{t('libTitle')}</h2>
+        <span className="csSkillMarketCount">{t('libCount', { count: assets.length })}</span>
         <span className="csSkillMarketSpacer" />
         <input
           type="search"
           className="csSkillSearch"
-          placeholder="搜索名称 / 别名 / 标签…"
+          placeholder={t('libSearch')}
           value={query}
           onChange={event => { setQuery(event.target.value) }}
         />
         <button type="button" className="csLibPrimary" onClick={() => { setError(null); setUploadOpen(true) }}>
-          + 上传图片
+          + {t('libUpload')}
         </button>
       </header>
       <div className="csSkillMarketBody">
-        <nav className="csSkillRail" aria-label="资产分类">
+        <nav className="csSkillRail" aria-label={t('libCategoryAria')}>
           <button
             type="button"
             className={category === ALL ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
             onClick={() => { setCategory(ALL) }}
           >
-            <span>全部资产</span>
+            <span>{t('libAll')}</span>
             <span className="csSkillRailCount">{assets.length}</span>
           </button>
           {LIB_CATEGORIES.map(id => (
@@ -199,7 +201,7 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
               <span className="csSkillRailCount">{counts.get(id) ?? 0}</span>
             </button>
           ))}
-          <p className="csLibRailHint">在画布节点右键「加入资产库」，或点右上角上传图片。</p>
+          <p className="csLibRailHint">{t('libRailHint')}</p>
         </nav>
         <div className="csLibContent">
           <div className="csLibFilterRow">
@@ -208,22 +210,22 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
               className={sort === 'recent' ? 'csLibSortChip csLibSortActive' : 'csLibSortChip'}
               onClick={() => { setSort('recent') }}
             >
-              最近更新
+              {t('libSortRecent')}
             </button>
             <button
               type="button"
               className={sort === 'usage' ? 'csLibSortChip csLibSortActive' : 'csLibSortChip'}
               onClick={() => { setSort('usage') }}
             >
-              被引用最多
+              {t('libSortUsage')}
             </button>
-            <span className="csSkillMarketCount">{shown.length} 条结果</span>
+            <span className="csSkillMarketCount">{t('libResultCount', { count: shown.length })}</span>
           </div>
           {shown.length === 0 ? (
             <div className="csLibEmpty">
               <span className="csLibEmptyIcon">🗂</span>
-              <p>{query.trim().length > 0 ? '无匹配资产，试试别名或标签' : category === ALL ? '还没有资产' : '该分类暂无资产'}</p>
-              <span className="csLibEmptySub">在画布节点右键「加入资产库」，或点右上角「+ 上传图片」</span>
+              <p>{query.trim().length > 0 ? t('libEmptySearch') : category === ALL ? t('libEmptyAll') : t('libEmptyCategory')}</p>
+              <span className="csLibEmptySub">{t('libEmptyHint')}</span>
             </div>
           ) : (
             <div className="csLibGrid">
@@ -248,7 +250,7 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
                 await updateLibraryAsset(detail.id, request)
                 setEditing(false)
               } catch (cause) {
-                setError(cause instanceof Error ? cause.message : '保存失败')
+                setError(cause instanceof Error ? cause.message : t('libSaveFailed'))
               }
             }}
             onAskDelete={() => { setConfirmDelete(true) }}
@@ -262,7 +264,7 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
       </div>
       {uploadOpen && (
         <LibImportDialog
-          title="上传图片到资产库"
+          title={t('libUploadDialogTitle')}
           requireFile
           onCancel={() => { setUploadOpen(false) }}
           onSubmit={async (request, file) => {
@@ -279,6 +281,7 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
 
 /** 卡片：封面 + 名称 + 分类 pill + 引用数。 */
 function AssetCard(props: { asset: LibraryAsset; onOpen(): void }): ReactElement {
+  const { t } = useStudioUi()
   const { asset, onOpen } = props
   const cover = coverOf(asset)
   const url = cover !== null ? libraryMediaUrl(asset.id, cover.file) : ''
@@ -294,14 +297,14 @@ function AssetCard(props: { asset: LibraryAsset; onOpen(): void }): ReactElement
         ) : (
           <img src={url} alt={asset.name} loading="lazy" />
         )}
-        <span className="csLibCoverBadge">{asset.media.length} 图{asset.anchors.length > 0 ? ` · ${asset.anchors.length} 锚点` : ''}</span>
+        <span className="csLibCoverBadge">{t('libMediaCount', { count: asset.media.length })}{asset.anchors.length > 0 ? ` · ${t('libAnchorCount', { count: asset.anchors.length })}` : ''}</span>
       </span>
       <span className="csLibCardMeta">
         <span className="csLibCardName">
           <span className="csLibCatDot" style={{ background: CATEGORY_COLORS[asset.category] }} />
           {asset.name}
         </span>
-        <span className="csLibCardSub">{LIB_CATEGORY_LABELS[asset.category]} · 被引用 {asset.usage.length} 次{asset.description.length > 0 ? ` · ${asset.description}` : ''}</span>
+        <span className="csLibCardSub">{LIB_CATEGORY_LABELS[asset.category]} · {t('libUsageCount', { count: asset.usage.length })}{asset.description.length > 0 ? ` · ${asset.description}` : ''}</span>
       </span>
     </button>
   )
@@ -327,6 +330,7 @@ interface DetailDrawerProps {
 }
 
 function DetailDrawer(props: DetailDrawerProps): ReactElement {
+  const { t } = useStudioUi()
   const { asset, editing, confirmDelete, error, notice, onStartEdit, onCancelEdit, onSaveEdit, onAskDelete, onCancelDelete, onConfirmDelete, onReference, onStashAsset, onClose } = props
   const [viewIndex, setViewIndex] = useState(0)
   // 切换详情对象时回到第一张图（受控索引不能跨资产残留）。
@@ -346,12 +350,12 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
     return (
       <aside className="csLibDrawer">
         <div className="csLibDrawerHead">
-          <span>编辑资产</span>
-          <button type="button" className="csHistClose" onClick={onClose} aria-label="关闭详情">✕</button>
+          <span>{t('libEditTitle')}</span>
+          <button type="button" className="csHistClose" onClick={onClose} aria-label={t('libCloseDetail')}>✕</button>
         </div>
         <div className="csLibDrawerBody">
           <label className="csLibField">
-            <span className="csLibFieldLabel">分类</span>
+            <span className="csLibFieldLabel">{t('libFieldCategory')}</span>
             <span className="csLibCategoryRow">
               {LIB_CATEGORIES.map(id => (
                 <button
@@ -366,30 +370,30 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
             </span>
           </label>
           <label className="csLibField">
-            <span className="csLibFieldLabel">名称</span>
+            <span className="csLibFieldLabel">{t('libFieldName')}</span>
             <input className="csLibInput" value={form.name} maxLength={80} onChange={event => { setForm({ ...form, name: event.target.value }) }} />
           </label>
           <label className="csLibField">
-            <span className="csLibFieldLabel">别名（逗号分隔）</span>
+            <span className="csLibFieldLabel">{t('libFieldAliases')}</span>
             <input className="csLibInput" value={form.aliases} onChange={event => { setForm({ ...form, aliases: event.target.value }) }} />
           </label>
           <label className="csLibField">
-            <span className="csLibFieldLabel">描述</span>
+            <span className="csLibFieldLabel">{t('libFieldDescription')}</span>
             <textarea className="csLibInput csLibTextarea" rows={3} value={form.description} onChange={event => { setForm({ ...form, description: event.target.value }) }} />
           </label>
           <label className="csLibField">
-            <span className="csLibFieldLabel">标签（逗号分隔）</span>
+            <span className="csLibFieldLabel">{t('libFieldTags')}</span>
             <input className="csLibInput" value={form.tags} onChange={event => { setForm({ ...form, tags: event.target.value }) }} />
           </label>
           <label className="csLibField">
-            <span className="csLibFieldLabel">锁定提示词（SAME 块，可空）</span>
+            <span className="csLibFieldLabel">{t('libFieldLockedPrompt')}</span>
             <textarea className="csLibInput csLibTextarea" rows={3} value={form.lockedPrompt} onChange={event => { setForm({ ...form, lockedPrompt: event.target.value }) }} />
           </label>
           {error !== null && <p className="csHistError">{error}</p>}
         </div>
         <div className="csLibDrawerActs">
-          <button type="button" className="csLibPrimary" onClick={() => { void onSaveEdit(requestOf(form)) }}>保存</button>
-          <button type="button" className="csSkillMarketBack" onClick={onCancelEdit}>取消</button>
+          <button type="button" className="csLibPrimary" onClick={() => { void onSaveEdit(requestOf(form)) }}>{t('libSave')}</button>
+          <button type="button" className="csSkillMarketBack" onClick={onCancelEdit}>{t('libCancel')}</button>
         </div>
       </aside>
     )
@@ -401,8 +405,8 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
   return (
     <aside className="csLibDrawer">
       <div className="csLibDrawerHead">
-        <span>资产详情</span>
-        <button type="button" className="csHistClose" onClick={onClose} aria-label="关闭详情">✕</button>
+        <span>{t('libDetailTitle')}</span>
+        <button type="button" className="csHistClose" onClick={onClose} aria-label={t('libCloseDetail')}>✕</button>
       </div>
       <div className="csLibDrawerBody">
         {media === undefined ? (
@@ -433,12 +437,12 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
           {asset.name}
           <span className="csLibPill" style={{ color: CATEGORY_COLORS[asset.category], borderColor: CATEGORY_COLORS[asset.category] }}>{LIB_CATEGORY_LABELS[asset.category]}</span>
         </h3>
-        <div className="csLibRow"><b>别名</b><span>{asset.aliases.length > 0 ? asset.aliases.join('、') : '—'}</span></div>
-        <div className="csLibRow"><b>描述</b><span>{asset.description.length > 0 ? asset.description : '—'}</span></div>
-        <div className="csLibRow"><b>标签</b><span>{asset.tags.length > 0 ? asset.tags.map(tag => `#${tag}`).join(' ') : '—'}</span></div>
-        <div className="csLibRow"><b>来源</b><span>{asset.anchors.length > 0 ? `${asset.anchors.length} 个画布锚点` : '上传导入'} · {formatDate(asset.createdAt)}</span></div>
-        <div className="csLibRow"><b>引用</b><span>{asset.usage.length > 0 ? `被 ${asset.usage.length} 处使用` : '暂无引用'}</span></div>
-        <div className="csLibRow"><b>句柄</b><code className="csLibHandle">@ref[lib:{asset.id}]</code></div>
+        <div className="csLibRow"><b>{t('libRowAliases')}</b><span>{asset.aliases.length > 0 ? asset.aliases.join('、') : '—'}</span></div>
+        <div className="csLibRow"><b>{t('libRowDescription')}</b><span>{asset.description.length > 0 ? asset.description : '—'}</span></div>
+        <div className="csLibRow"><b>{t('libRowTags')}</b><span>{asset.tags.length > 0 ? asset.tags.map(tag => `#${tag}`).join(' ') : '—'}</span></div>
+        <div className="csLibRow"><b>{t('libRowOrigin')}</b><span>{asset.anchors.length > 0 ? t('libOriginAnchors', { count: asset.anchors.length }) : t('libOriginUpload')} · {formatDate(asset.createdAt)}</span></div>
+        <div className="csLibRow"><b>{t('libRowUsage')}</b><span>{asset.usage.length > 0 ? t('libUsagePlaces', { count: asset.usage.length }) : t('libUsageNone')}</span></div>
+        <div className="csLibRow"><b>{t('libRowHandle')}</b><code className="csLibHandle">@ref[lib:{asset.id}]</code></div>
         {asset.lockedPrompt.length > 0 && <p className="csLibLocked">{asset.lockedPrompt}</p>}
         {notice !== null && <p className="csLibNotice">{notice}</p>}
         {error !== null && <p className="csHistError">{error}</p>}
@@ -446,9 +450,9 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
       <div className="csLibDrawerActs">
         {confirmDelete ? (
           <>
-            <span className="csLibConfirmText">删除后{asset.usage.length > 0 ? ` ${asset.usage.length} 处引用` : ''}将失效，确认？</span>
-            <button type="button" className="csLibDanger" onClick={onConfirmDelete}>确认删除</button>
-            <button type="button" className="csSkillMarketBack" onClick={onCancelDelete}>取消</button>
+            <span className="csLibConfirmText">{asset.usage.length > 0 ? t('libConfirmDeleteUsage', { count: asset.usage.length }) : t('libConfirmDeletePlain')}</span>
+            <button type="button" className="csLibDanger" onClick={onConfirmDelete}>{t('libConfirmDelete')}</button>
+            <button type="button" className="csSkillMarketBack" onClick={onCancelDelete}>{t('libCancel')}</button>
           </>
         ) : (
           <>
@@ -459,12 +463,12 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
                 文件同一通道；「引用到对话」退回项目态专属（真引用 chip 的
                 正路）。 */}
             {onStashAsset !== undefined ? (
-              <button type="button" className="csLibPrimary" onClick={() => { onStashAsset(asset) }}>暂存为参考内容</button>
+              <button type="button" className="csLibPrimary" onClick={() => { onStashAsset(asset) }}>{t('libStash')}</button>
             ) : (
-              <button type="button" className="csLibPrimary" onClick={onReference}>引用到对话</button>
+              <button type="button" className="csLibPrimary" onClick={onReference}>{t('libReference')}</button>
             )}
-            <button type="button" className="csSkillMarketBack" onClick={startEdit}>编辑</button>
-            <button type="button" className="csLibDangerGhost" onClick={onAskDelete}>删除</button>
+            <button type="button" className="csSkillMarketBack" onClick={startEdit}>{t('libEdit')}</button>
+            <button type="button" className="csLibDangerGhost" onClick={onAskDelete}>{t('delete')}</button>
           </>
         )}
       </div>
@@ -526,6 +530,7 @@ export interface LibImportDialogProps {
  * 校验在前端做齐（名称非空、上传模式必选文件），Host 侧仍全量复核。
  */
 export function LibImportDialog(props: LibImportDialogProps): ReactElement {
+  const { t } = useStudioUi()
   const { title, requireFile, onCancel, onSubmit } = props
   const [category, setCategory] = useState<LibCategory>('character')
   const [name, setName] = useState('')
@@ -548,8 +553,8 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
   const submit = (): void => {
     if (busy) return
     const trimmed = name.trim()
-    if (trimmed.length === 0) { setError('请填写资产名称'); return }
-    if (requireFile && file === null) { setError('请选择要上传的图片'); return }
+    if (trimmed.length === 0) { setError(t('libNameRequired')); return }
+    if (requireFile && file === null) { setError(t('libImageRequired')); return }
     setBusy(true)
     setError(null)
     onSubmit({
@@ -560,7 +565,7 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
     }, file)
       .then(() => { onCancel() })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : '入库失败')
+        setError(cause instanceof Error ? cause.message : t('libCreateFailed'))
       })
       .finally(() => { setBusy(false) })
   }
@@ -570,7 +575,7 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
       <div className="csLibDialog" role="dialog" aria-modal="true" aria-label={title} onClick={event => { event.stopPropagation() }}>
         <h3 className="csLibDialogTitle">{title}</h3>
         <label className="csLibField">
-          <span className="csLibFieldLabel">分类</span>
+          <span className="csLibFieldLabel">{t('libFieldCategory')}</span>
           <span className="csLibCategoryRow">
             {LIB_CATEGORIES.map(id => (
               <button
@@ -586,23 +591,23 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
           </span>
         </label>
         <label className="csLibField">
-          <span className="csLibFieldLabel">名称</span>
-          <input className="csLibInput" value={name} maxLength={80} placeholder="如：女主 Luna" onChange={event => { setName(event.target.value) }} />
+          <span className="csLibFieldLabel">{t('libFieldName')}</span>
+          <input className="csLibInput" value={name} maxLength={80} placeholder={t('libNamePlaceholder')} onChange={event => { setName(event.target.value) }} />
         </label>
         <label className="csLibField">
-          <span className="csLibFieldLabel">别名（逗号分隔，可空）</span>
-          <input className="csLibInput" value={aliases} placeholder="女主、Luna" onChange={event => { setAliases(event.target.value) }} />
+          <span className="csLibFieldLabel">{t('libFieldAliasesOptional')}</span>
+          <input className="csLibInput" value={aliases} placeholder={t('libAliasesPlaceholder')} onChange={event => { setAliases(event.target.value) }} />
         </label>
         <label className="csLibField">
-          <span className="csLibFieldLabel">描述（自然语言引用靠它匹配，可空）</span>
+          <span className="csLibFieldLabel">{t('libFieldDescriptionOptional')}</span>
           <textarea className="csLibInput csLibTextarea" rows={2} value={description} onChange={event => { setDescription(event.target.value) }} />
         </label>
         {requireFile && (
           <div className="csLibField">
-            <span className="csLibFieldLabel">图片</span>
-            {previewUrl !== null && <img className="csLibUploadPreview" src={previewUrl} alt="待上传预览" />}
+            <span className="csLibFieldLabel">{t('libFieldImage')}</span>
+            {previewUrl !== null && <img className="csLibUploadPreview" src={previewUrl} alt={t('libUploadPreviewAlt')} />}
             <button type="button" className="csSkillMarketBack" onClick={() => { fileInputRef.current?.click() }}>
-              {file === null ? '选择图片…' : file.name}
+              {file === null ? t('libPickImage') : file.name}
             </button>
             <input
               ref={fileInputRef}
@@ -619,8 +624,8 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
         )}
         {error !== null && <p className="csHistError">{error}</p>}
         <div className="csLibDrawerActs">
-          <button type="button" className="csLibPrimary" disabled={busy} onClick={submit}>{busy ? '提交中…' : '入库'}</button>
-          <button type="button" className="csSkillMarketBack" disabled={busy} onClick={onCancel}>取消</button>
+          <button type="button" className="csLibPrimary" disabled={busy} onClick={submit}>{busy ? t('libSubmitting') : t('libSubmit')}</button>
+          <button type="button" className="csSkillMarketBack" disabled={busy} onClick={onCancel}>{t('libCancel')}</button>
         </div>
       </div>
     </div>

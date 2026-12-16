@@ -338,6 +338,10 @@ const UI_COMPONENTS = [
   '../src/client/canvas/SegmentCell.tsx',
   '../src/client/canvas/WaterfallStatusBar.tsx',
   '../src/client/AutoTestPanel.tsx',
+  '../src/client/FirstRunSettings.tsx',
+  '../src/client/SkillImportWizard.tsx',
+  '../src/client/SkillMarket.tsx',
+  '../src/client/AssetLibrary.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {

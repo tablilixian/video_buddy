@@ -40,6 +40,7 @@ import { advisoryText, IMPORT_FILE_COUNT_LIMIT } from '../skill-upload-contract.
 import { RichText } from './rich-text.js'
 import { importUserSkill } from './api.js'
 import { copyTextQuietly } from './copy-text.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 只上传文本内容（D6）；其余按名登记、不上传内容。 */
 const TEXT_EXTENSIONS: readonly string[] = ['.md', '.txt', '.json', '.yaml', '.yml']
@@ -85,10 +86,11 @@ function AdvisoryList(props: { readonly advisories: readonly UploadAdvisory[] })
 
 /** 导入向导三步（选择来源 → 预览与校验 → 完成）。 */
 export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
+  const { t } = useStudioUi()
   const { onClose, onImported, skillsRoot } = props
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [pending, setPending] = useState<readonly PendingFile[]>([])
-  const [source, setSource] = useState('')
+  const [source, setSource] = useState<'folder' | 'file'>('folder')
   const [busy, setBusy] = useState(false)
   const [verdict, setVerdict] = useState<ImportSkillResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -97,7 +99,7 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
   const dirInput = useRef<HTMLInputElement | null>(null)
   const fileInput = useRef<HTMLInputElement | null>(null)
 
-  const readFiles = async (list: FileList | null, label: string): Promise<void> => {
+  const readFiles = async (list: FileList | null, kind: 'folder' | 'file'): Promise<void> => {
     if (list === null || list.length === 0) return
     const collected: PendingFile[] = []
     for (const file of Array.from(list)) {
@@ -116,7 +118,7 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
       }
     }
     setPending(collected)
-    setSource(label)
+    setSource(kind)
     setOverwrite(false)
     setError(null)
     setVerdict(null)
@@ -138,12 +140,12 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
       } else if (result.code === 'CS-SKILL-007') {
         // 落点已存在：不是「格式错」，而是「要不要覆盖」的问题 —— 给按钮而不是红字。
         setOverwrite(true)
-        setError(result.reason ?? '同名技能已存在。')
+        setError(result.reason ?? t('skillImpExistsError'))
       } else {
-        setError(result.reason ?? '导入失败。')
+        setError(result.reason ?? t('skillImpFailed'))
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '导入失败，请稍后重试。')
+      setError(cause instanceof Error ? cause.message : t('skillImpFailedRetry'))
     } finally {
       setBusy(false)
     }
@@ -161,47 +163,53 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
         className="csSkillImport"
         role="dialog"
         aria-modal="true"
-        aria-label="导入技能"
+        aria-label={t('skillImpTitle')}
         onClick={(event) => { event.stopPropagation() }}
       >
         <header className="csSkillImportBar">
-          <h3 className="csSkillImportTitle">导入技能</h3>
-          <span className="csSkillImportStep">第 {step} / 3 步</span>
+          <h3 className="csSkillImportTitle">{t('skillImpTitle')}</h3>
+          <span className="csSkillImportStep">{t('skillImpStep', { step })}</span>
           <span className="csSkillMarketSpacer" />
-          <button type="button" className="csSkillDetailClose" disabled={busy} onClick={onClose}>关闭</button>
+          <button type="button" className="csSkillDetailClose" disabled={busy} onClick={onClose}>{t('skillImpClose')}</button>
         </header>
 
         <div className="csSkillImportBody">
           {step === 1 && (
             <div className="csSkillImportChoices">
               <p className="csSkillImportLead">
-                选择一个<strong>包含 <code>SKILL.md</code> 的文件夹</strong>（推荐），
-                或直接选一个 <code>.md</code> 文件。你的技能会放进本机技能目录，
-                <strong>对你所有项目可用</strong>。
+                {t('skillImpLeadPrefix')}
+                <strong>
+                  {t('skillImpLeadFolderBefore')}<code>SKILL.md</code>{t('skillImpLeadFolderAfter')}
+                </strong>
+                {t('skillImpLeadMid')}
+                <code>.md</code>
+                {t('skillImpLeadDotMd')}
+                <strong>{t('skillImpLeadAllProjects')}</strong>
+                {t('skillImpLeadEnd')}
               </p>
               <button
                 type="button"
                 className="csSkillImportChoice"
                 onClick={() => { dirInput.current?.click() }}
               >
-                <span className="csSkillImportChoiceTitle">选择文件夹</span>
-                <span className="csSkillImportChoiceHint">目录包：<code>SKILL.md</code> + 可选 <code>references/</code></span>
+                <span className="csSkillImportChoiceTitle">{t('skillImpPickFolder')}</span>
+                <span className="csSkillImportChoiceHint">{t('skillImpFolderHintPrefix')}<code>SKILL.md</code>{t('skillImpFolderHintOptional')}<code>references/</code></span>
               </button>
               <button
                 type="button"
                 className="csSkillImportChoice"
                 onClick={() => { fileInput.current?.click() }}
               >
-                <span className="csSkillImportChoiceTitle">选择 SKILL.md 文件</span>
-                <span className="csSkillImportChoiceHint">单个 .md（内容会落成同名目录包）</span>
+                <span className="csSkillImportChoiceTitle">{t('skillImpPickFile')}</span>
+                <span className="csSkillImportChoiceHint">{t('skillImpFileHint')}</span>
               </button>
               <button
                 type="button"
                 className="csSkillImportChoice csSkillImportChoiceGhost"
                 onClick={() => { setDirNotice(skillsRoot) }}
               >
-                <span className="csSkillImportChoiceTitle">查看技能目录路径</span>
-                <span className="csSkillImportChoiceHint">自己拖文件进去也行（会自动被发现）</span>
+                <span className="csSkillImportChoiceTitle">{t('skillImpShowDir')}</span>
+                <span className="csSkillImportChoiceHint">{t('skillImpShowDirHint')}</span>
               </button>
               {dirNotice !== null && (
                 <div className="csSkillImportDirNotice">
@@ -211,7 +219,7 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
                     className="csSkillImportCopy"
                     onClick={() => { copyTextQuietly(dirNotice) }}
                   >
-                    复制路径
+                    {t('skillCopyPath')}
                   </button>
                 </div>
               )}
@@ -221,14 +229,14 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
                 multiple
                 className="csSkillImportHiddenInput"
                 {...{ webkitdirectory: '', directory: '' }}
-                onChange={(event) => { void readFiles(event.target.files, '文件夹') }}
+                onChange={(event) => { void readFiles(event.target.files, 'folder') }}
               />
               <input
                 ref={fileInput}
                 type="file"
                 accept=".md,text/markdown"
                 className="csSkillImportHiddenInput"
-                onChange={(event) => { void readFiles(event.target.files, '单个文件') }}
+                onChange={(event) => { void readFiles(event.target.files, 'file') }}
               />
             </div>
           )}
@@ -236,11 +244,11 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
           {step === 2 && (
             <div className="csSkillImportReview">
               <div className="csSkillImportPane">
-                <h4 className="csSkillImportPaneTitle">校验清单</h4>
+                <h4 className="csSkillImportPaneTitle">{t('skillImpReviewTitle')}</h4>
                 <dl className="csSkillImportFacts">
-                  <dt>来源</dt><dd>{source}</dd>
-                  <dt>文件数</dt><dd>{pending.length} 个（文本 {textCount}）</dd>
-                  <dt>落点</dt><dd><code>{skillsRoot}</code></dd>
+                  <dt>{t('skillImpSource')}</dt><dd>{source === 'folder' ? t('skillImpSourceFolder') : t('skillImpSourceFile')}</dd>
+                  <dt>{t('skillImpFileCount')}</dt><dd>{t('skillImpFileCountValue', { count: pending.length, text: textCount })}</dd>
+                  <dt>{t('skillImpTarget')}</dt><dd><code>{skillsRoot}</code></dd>
                 </dl>
                 <ul className="csSkillImportFiles">
                   {pending.slice(0, IMPORT_FILE_COUNT_LIMIT).map(file => (
@@ -252,19 +260,19 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
                 </ul>
                 {pending.length > IMPORT_FILE_COUNT_LIMIT && (
                   <p className="csSkillImportSkip">
-                    还有 {pending.length - IMPORT_FILE_COUNT_LIMIT} 个未列出；文件数超过上限 {IMPORT_FILE_COUNT_LIMIT} 个，请先精简来源再导入。
+                    {t('skillImpOverLimit', { remaining: pending.length - IMPORT_FILE_COUNT_LIMIT, limit: IMPORT_FILE_COUNT_LIMIT })}
                   </p>
                 )}
                 {skipped.length > 0 && (
                   <p className="csSkillImportSkip">
-                    非文本文件已跳过（{skipped.length} 个）：{skipped.map(file => file.path).join('、')}
+                    {t('skillImpSkipped', { count: skipped.length, names: skipped.map(file => file.path).join('、') })}
                   </p>
                 )}
               </div>
               <div className="csSkillImportPane">
-                <h4 className="csSkillImportPaneTitle">结构校验</h4>
+                <h4 className="csSkillImportPaneTitle">{t('skillImpStructureTitle')}</h4>
                 <p className="csSkillImportNote">
-                  判定由宿主的校验器给出（与导入用的是同一份规则），前端不重算。
+                  {t('skillImpStructureNote')}
                 </p>
                 {error !== null && <p className="csSkillImportError"><RichText text={error} /></p>}
                 {verdict?.advisories !== undefined && <AdvisoryList advisories={verdict.advisories} />}
@@ -275,7 +283,7 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
                       checked={overwrite}
                       onChange={(event) => { setOverwrite(event.target.checked) }}
                     />
-                    覆盖同名技能（旧版本先移入回收站，可恢复）
+                    {t('skillImpOverwrite')}
                   </label>
                 )}
               </div>
@@ -285,29 +293,28 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
           {step === 3 && verdict?.ok === true && (
             <div className="csSkillImportDone">
               <p className="csSkillImportDoneLead">
-                已落盘到 <code>{skillsRoot}/{verdict.slug}</code>
+                {t('skillImpDonePrefix')}<code>{skillsRoot}/{verdict.slug}</code>
               </p>
               <ul className="csSkillImportFiles">
                 {(verdict.files ?? []).map(path => <li key={path}><code>{path}</code></li>)}
               </ul>
               {verdict.trashedTo !== undefined && (
-                <p className="csSkillImportNote">旧版本已移入回收站：<code>{verdict.trashedTo}</code></p>
+                <p className="csSkillImportNote">{t('skillImpTrashedPrefix')}<code>{verdict.trashedTo}</code></p>
               )}
               <AdvisoryList advisories={verdict.advisories ?? []} />
               <p className="csSkillImportNote">
-                技能目录刷新通常不到一秒。回到广场即可看到它的<strong>生效状态</strong> ——
-                「未装载」表示模型能看到但还没用上，点「装载」后本项目的任务才会按它写。
+                {t('skillImpDoneNotePrefix')}<strong>{t('skillImpDoneNoteStrong')}</strong>{t('skillImpDoneNoteSuffix')}
               </p>
             </div>
           )}
         </div>
 
         <footer className="csSkillImportFoot">
-          {step === 1 && <span className="csSkillImportFootHint">选好来源后进入校验</span>}
+          {step === 1 && <span className="csSkillImportFootHint">{t('skillImpFootHint')}</span>}
           {step === 2 && (
             <>
               <button type="button" className="csSkillImportBack" onClick={() => { setStep(1); setError(null); setOverwrite(false) }}>
-                上一步
+                {t('skillImpBack')}
               </button>
               <button
                 type="button"
@@ -315,12 +322,12 @@ export function SkillImportWizard(props: SkillImportWizardProps): ReactElement {
                 disabled={busy || pending.length === 0 || pending.length > IMPORT_FILE_COUNT_LIMIT}
                 onClick={() => { void runImport() }}
               >
-                {busy ? '导入中…' : overwrite ? '覆盖并导入' : '开始导入'}
+                {busy ? t('skillImpImporting') : overwrite ? t('skillImpOverwriteImport') : t('skillImpStartImport')}
               </button>
             </>
           )}
           {step === 3 && (
-            <button type="button" className="csSkillImportGo" onClick={onClose}>完成</button>
+            <button type="button" className="csSkillImportGo" onClick={onClose}>{t('skillImpDone')}</button>
           )}
         </footer>
       </div>

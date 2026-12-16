@@ -17,6 +17,8 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { CanvasStudioConfig } from '../host-config.js'
 import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '../resolution-display.js'
 import type { CanvasStudioSettingsScope } from './contracts.js'
+import { RichText } from './rich-text.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 首启标记：存 localStorage（设备级，清缓存会重新弹）。后续若要按 Profile 持久化，
  *  可改为写进 CanvasStudioConfig 的 onboarded 字段，判定处一并切换即可。 */
@@ -47,6 +49,7 @@ function useScope<T>(scope: ConfigForm<T>) {
 }
 
 export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, getDirectoryPicker, onComplete } = props
   const scope = useMemo(() => settingsScope.get<CanvasStudioConfig>('canvas-studio'), [settingsScope])
   const snapshot = useScope(scope)
@@ -58,7 +61,7 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
     return (
       <div className="csModalBackdrop" role="presentation">
         <div className="csModal" role="dialog" aria-modal="true" aria-labelledby="cs-firstrun-title">
-          <div className="csModalBody">加载中…</div>
+          <div className="csModalBody">{t('firstRunLoading')}</div>
           {/* UI-13：settings 迟迟不 ready 时也要有退出路径，不能把用户锁在「加载中」。 */}
           <footer className="csModalFooter">
             <button
@@ -66,7 +69,7 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
               className="csModalBtnSecondary"
               onClick={() => { markCanvasStudioOnboarded(); onComplete() }}
             >
-              稍后再说
+              {t('firstRunLater')}
             </button>
           </footer>
         </div>
@@ -79,7 +82,7 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
   const onPickDirectory = async (): Promise<void> => {
     const picker = getDirectoryPicker()
     if (picker === undefined) {
-      setPickError('当前桌面环境未提供目录选择器，请手动输入路径')
+      setPickError(t('firstRunNoPicker'))
       return
     }
     setPickError(null)
@@ -89,7 +92,7 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
       if (path === null) return // 用户取消：保持现状，不报错。
       void scope.set('assetDir', path)
     } catch (cause) {
-      setPickError(cause instanceof Error ? cause.message : '选择目录失败')
+      setPickError(cause instanceof Error ? cause.message : t('firstRunPickFailed'))
     } finally {
       setPicking(false)
     }
@@ -118,17 +121,17 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
       >
         <header className="csModalHeader">
           <div className="csModalHeaderText">
-            <h2 id="cs-firstrun-title">欢迎使用 Canvas Studio</h2>
-            <p className="csModalHeaderMeta">首次进入，先设置几项默认偏好（之后可在「设置 → 存储 / 输出」里修改）。</p>
+            <h2 id="cs-firstrun-title">{t('firstRunTitle')}</h2>
+            <p className="csModalHeaderMeta">{t('firstRunMeta')}</p>
           </div>
         </header>
         <div className="csModalBody">
           <label className="csField">
-            <span className="csFieldLabel">项目保存路径（资产库位置）</span>
+            <span className="csFieldLabel">{t('firstRunAssetDir')}</span>
             <div className="csFieldRow">
               <DraftField
                 value={value.assetDir}
-                placeholder="留空=默认 ($DSH_HOME/canvas-studio)"
+                placeholder={t('firstRunAssetDirPlaceholder')}
                 onCommit={(next) => { void scope.set('assetDir', next) }}
               />
               <button
@@ -136,20 +139,18 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
                 className="csFieldButton"
                 disabled={picking}
                 onClick={() => { void onPickDirectory() }}
-                title="弹系统文件夹选择器"
+                title={t('firstRunPickTitle')}
               >
-                {picking ? '选择中…' : '浏览…'}
+                {picking ? t('firstRunPicking') : t('firstRunBrowse')}
               </button>
             </div>
             {pickError !== null && <p className="csFieldError" role="alert">{pickError}</p>}
             <p className="csFieldHint">
-              项目与全局资产库都以该路径为根。改完<strong>立即生效</strong>（不需重启），但旧位置的项目在新库中
-              <strong>不可见</strong>（文件仍在原处，不迁移、不删除），改回原路径即可重新看到。
-              留空 = 使用桌面默认 `$DSH_HOME/canvas-studio`。
+              <RichText text={t('firstRunDirHint')} />
             </p>
           </label>
           <label className="csField">
-            <span className="csFieldLabel">图片默认分辨率</span>
+            <span className="csFieldLabel">{t('firstRunImageRes')}</span>
             <select
               className="csFieldSelect"
               value={resolutionDisplay(value.defaultImageResolution).value}
@@ -160,12 +161,11 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
               ))}
             </select>
             <p className="csFieldHint">
-              agent 未指定分辨率档位时，图片生成按此兜底（宽高均为 32 的倍数）。
-              图片下限 720P；首页的清晰度与项目预置不影响图片。
+              {t('firstRunImageResHint')}
             </p>
           </label>
           <label className="csField">
-            <span className="csFieldLabel">视频默认分辨率</span>
+            <span className="csFieldLabel">{t('firstRunVideoRes')}</span>
             <select
               className="csFieldSelect"
               value={resolutionDisplay(value.defaultVideoResolution).value}
@@ -176,14 +176,13 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
               ))}
             </select>
             <p className="csFieldHint">
-              agent 未指定分辨率档位时，视频生成按此兜底（宽高均为 32 的倍数）。
-              首页没选「视频清晰度」时用这里的值，选了按项目走。
+              {t('firstRunVideoResHint')}
             </p>
           </label>
         </div>
         <footer className="csModalFooter">
-          <button type="button" className="csModalBtnSecondary" onClick={skip}>稍后再说</button>
-          <button type="button" className="csModalBtnPrimary" onClick={finish}>开始使用</button>
+          <button type="button" className="csModalBtnSecondary" onClick={skip}>{t('firstRunLater')}</button>
+          <button type="button" className="csModalBtnPrimary" onClick={finish}>{t('firstRunStart')}</button>
         </footer>
       </div>
     </div>

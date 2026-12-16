@@ -38,6 +38,7 @@ import { SkillCard } from './SkillCard.js'
 import { SkillIcon } from './SkillIcon.js'
 import { SkillImportWizard } from './SkillImportWizard.js'
 import { SkillStatusBadge } from './SkillStatusBadge.js'
+import { useStudioUi, type StudioUiTranslate } from './studio-locale.js'
 
 /** 侧栏「全部」的伪分类 id。 */
 const ALL = 'all'
@@ -93,6 +94,7 @@ export interface SkillMarketProps {
 
 /** 技能广场。 */
 export function SkillMarket(props: SkillMarketProps): ReactElement {
+  const { t } = useStudioUi()
   const { onClose, onActivate, activeSkills = [], onDeactivate, projectId = null } = props
   const [active, setActive] = useState<SkillCategoryId | typeof ALL>(ALL)
   const [view, setView] = useState<MarketView>('discover')
@@ -181,9 +183,9 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
   /** 删除一条用户技能（移入回收站；如实告知有多少项目装载过它）。 */
   const removeUserSkill = useCallback(async (slug: string, name: string): Promise<void> => {
     const confirmed = await askConfirm({
-      title: '移入技能回收站？',
-      body: `「${name}」不会再出现在模型可用列表里。装载过它的项目不会被自动清理，skill 清单里可能留下一条已失效的项。回收站里的内容可以手工恢复。`,
-      confirmLabel: '移入回收站',
+      title: t('skillMarketTrashTitle'),
+      body: t('skillMarketTrashBody', { name }),
+      confirmLabel: t('skillMarketTrashConfirm'),
     })
     if (!confirmed) return
     try {
@@ -195,15 +197,14 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
       const count = result.loadedByProjects
       setNotice(
         count === undefined || count === 0
-          ? `已把「${name}」移入技能回收站。`
-          : `已把「${name}」移入技能回收站。有 ${String(count)} 个项目仍装载着它 ——`
-            + '那些项目的技能清单里会留下一条已失效的项，可在各自项目里手动卸载。',
+          ? t('skillMarketDeleted', { name })
+          : t('skillMarketDeletedInUse', { name, count }),
       )
     } catch (cause) {
       setNotice(null)
-      window.alert(cause instanceof Error ? cause.message : '删除失败，请稍后重试。')
+      window.alert(cause instanceof Error ? cause.message : t('skillMarketDeleteFailed'))
     }
-  }, [])
+  }, [t])
 
   const renderGrid = (items: readonly { entry: SkillCatalogEntry; item: UserSkillsPayload['items'][number] | null }[], withSource: boolean): ReactElement => (
     <div className="csSkillGrid">
@@ -226,20 +227,20 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
   const detailEntry = detail?.entry ?? null
 
   return (
-    <div className="csSkillMarket" role="dialog" aria-modal="true" aria-label="技能广场">
+    <div className="csSkillMarket" role="dialog" aria-modal="true" aria-label={t('skillMarketTitle')}>
       <header className="csSkillMarketBar">
-        <button type="button" className="csSkillMarketBack" onClick={onClose}>← 返回</button>
-        <h2 className="csSkillMarketTitle">技能广场</h2>
+        <button type="button" className="csSkillMarketBack" onClick={onClose}>← {t('skillMarketBack')}</button>
+        <h2 className="csSkillMarketTitle">{t('skillMarketTitle')}</h2>
         <span className="csSkillMarketCount">
-          {VISIBLE_CATALOG.length} 个官方技能
-          {userItems.length > 0 && ` · 我的 ${String(userItems.length)}`}
+          {t('skillMarketOfficialCount', { count: VISIBLE_CATALOG.length })}
+          {userItems.length > 0 && t('skillMarketMineCount', { count: userItems.length })}
         </span>
         <span className="csSkillMarketSpacer" />
         {view === 'discover' && (
           <input
             type="search"
             className="csSkillSearch"
-            placeholder="搜索 Skill..."
+            placeholder={t('skillMarketSearch')}
             value={query}
             onChange={event => { setQuery(event.target.value) }}
           />
@@ -250,38 +251,38 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
           className="csSkillMarketCreate"
           onClick={() => { setWizardOpen(true) }}
         >
-          + 导入技能…
+          + {t('skillMarketImport')}
         </button>
         <button
           type="button"
           className="csSkillMarketOpenDir"
           onClick={() => { setDirNotice(userState?.skillsRoot ?? '') }}
         >
-          打开技能目录
+          {t('skillMarketOpenDir')}
         </button>
       </header>
       {dirNotice !== null && dirNotice !== '' && (
         <div className="csSkillImportDirNotice csSkillMarketDirNotice">
-          <span>把文件夹拖进这里也行（改完会被自动发现）：</span>
+          <span>{t('skillMarketDropHint')}</span>
           <code>{dirNotice}</code>
           <button
             type="button"
             className="csSkillImportCopy"
             onClick={() => { copyTextQuietly(dirNotice) }}
           >
-            复制路径
+            {t('skillCopyPath')}
           </button>
-          <button type="button" className="csSkillImportCopy" onClick={() => { setDirNotice(null) }}>收起</button>
+          <button type="button" className="csSkillImportCopy" onClick={() => { setDirNotice(null) }}>{t('skillMarketCollapse')}</button>
         </div>
       )}
       {notice !== null && (
         <div className="csSkillImportDirNotice csSkillMarketDirNotice">
           <span>{notice}</span>
-          <button type="button" className="csSkillImportCopy" onClick={() => { setNotice(null) }}>知道了</button>
+          <button type="button" className="csSkillImportCopy" onClick={() => { setNotice(null) }}>{t('skillMarketAck')}</button>
         </div>
       )}
       <div className="csSkillMarketBody">
-        <nav className="csSkillRail" aria-label="技能分类">
+        <nav className="csSkillRail" aria-label={t('skillMarketCategoryAria')}>
           {/* CV-073 / CV-332：已装载（项目事实）与我的技能（本机导入）是两个语义。 */}
           {onDeactivate !== undefined && (
             <button
@@ -289,7 +290,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               className={mineLoaded ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
               onClick={() => { setView('loaded') }}
             >
-              <span>已装载</span>
+              <span>{t('skillMarketLoaded')}</span>
               <span className="csSkillRailCount">{activeSkills.length}</span>
             </button>
           )}
@@ -298,7 +299,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
             className={mineUploaded ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
             onClick={() => { setView('uploaded') }}
           >
-            <span>我的技能</span>
+            <span>{t('skillMarketUploaded')}</span>
             <span className="csSkillRailCount">{userItems.length}</span>
           </button>
           {view === 'discover' && (
@@ -307,7 +308,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               className={active === ALL ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
               onClick={() => { setActive(ALL) }}
             >
-              <span>全部</span>
+              <span>{t('skillMarketAll')}</span>
               <span className="csSkillRailCount">{merged.length}</span>
             </button>
           )}
@@ -327,7 +328,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
           {mineLoaded ? (
             /* CV-073：已装载 —— 项目 skills.json 清单 + 卸载。 */
             activeSkills.length === 0
-              ? <div className="csSkillEmpty">本项目还没有装载任何技能。在「发现」或「我的技能」里点「使用」，work 态会同步装载。</div>
+              ? <div className="csSkillEmpty">{t('skillMarketLoadedEmpty')}</div>
               : (
                 <div className="csSkillMine">
                   {activeSkills.map((name) => {
@@ -343,7 +344,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
                         <button
                           type="button"
                           className="csSkillMineRemove"
-                          title="卸载该技能"
+                          title={t('skillMarketUninstallTitle')}
                           onClick={() => { onDeactivate?.(name) }}
                         >
                           ×
@@ -356,7 +357,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
           ) : (
             <>
               {mineUploaded && userState?.complete === false && (
-                <p className="csSkillImportNote">技能目录正在刷新（通常不到一秒）…</p>
+                <p className="csSkillImportNote">{t('skillMarketRefreshing')}</p>
               )}
               {view === 'discover' && (
                 <label className="csSkillOnlyInactive">
@@ -365,39 +366,38 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
                     checked={onlyInactive}
                     onChange={event => { setOnlyInactive(event.target.checked) }}
                   />
-                  仅显示未装载
+                  {t('skillMarketOnlyInactive')}
                 </label>
               )}
               {entries.length === 0 ? (
                 mineUploaded
                   ? (
                     <div className="csSkillEmpty">
-                      还没有导入任何技能。点右上角「导入技能…」选一个含 <code>SKILL.md</code> 的文件夹，
-                      或选一个 .md 文件即可。
+                      {t('skillMarketUploadedEmptyPrefix')}<code>SKILL.md</code>{t('skillMarketUploadedEmptySuffix')}
                     </div>
                   )
-                  : <div className="csSkillEmpty">没有匹配的技能，换个关键词试试。</div>
+                  : <div className="csSkillEmpty">{t('skillMarketNoMatch')}</div>
               ) : splitFeatured ? (
                 <>
                   {featured.length > 0 && (
                     <>
-                      <h3 className="csSkillSectionTitle">官方精选</h3>
+                      <h3 className="csSkillSectionTitle">{t('skillMarketFeatured')}</h3>
                       {renderGrid(featured, true)}
                     </>
                   )}
                   {rest.length > 0 && (
                     <>
-                      <h3 className="csSkillSectionTitle">其他技能 · {rest.length}</h3>
+                      <h3 className="csSkillSectionTitle">{t('skillMarketRest', { count: rest.length })}</h3>
                       {renderGrid(rest, true)}
                     </>
                   )}
-                  {renderCommunityCta(() => { setWizardOpen(true) })}
+                  {renderCommunityCta(() => { setWizardOpen(true) }, t)}
                 </>
               ) : (
                 <>
                   {/* 混排视图才打来源角标；「我的技能」分组内不打（分组已表明来源）。 */}
                   {renderGrid(entries, view === 'discover')}
-                  {renderCommunityCta(() => { setWizardOpen(true) })}
+                  {renderCommunityCta(() => { setWizardOpen(true) }, t)}
                 </>
               )}
             </>
@@ -440,8 +440,8 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               <h3 className="csSkillDetailTitle">
                 {detailEntry.title}
                 {detailEntry.h3 === true && <span className="csSkillH3">H3</span>}
-                {detailEntry.stage === 'preview' && <span className="csSkillPreviewBadge" title="试跑期技能：功能可用，尚未转正">试跑</span>}
-                {detailItem !== null && <span className="csSkillSource csSkillSourceMine">我的</span>}
+                {detailEntry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillMarketPreviewTitle')}>{t('skillMarketPreview')}</span>}
+                {detailItem !== null && <span className="csSkillSource csSkillSourceMine">{t('skillMarketMineBadge')}</span>}
               </h3>
               <span className="csSkillDetailCategory">{SKILL_CATEGORY_LABELS[detailEntry.category]}</span>
               <p className="csSkillDetailSummary">{detailEntry.summary}</p>
@@ -450,7 +450,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               {detailItem !== null && <SkillStatusBadge item={detailItem} />}
               <div className="csSkillDetailActions">
                 <button type="button" className="csSkillDetailUse" onClick={() => { onActivate(detailEntry) }}>
-                  使用该技能
+                  {t('skillMarketUse')}
                 </button>
                 {detailItem !== null && detailItem.slug !== null && (
                   <button
@@ -458,10 +458,10 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
                     className="csSkillDetailDelete"
                     onClick={() => { void removeUserSkill(detailItem.slug ?? '', detailItem.name) }}
                   >
-                    删除
+                    {t('delete')}
                   </button>
                 )}
-                <button type="button" className="csSkillDetailClose" onClick={() => { setDetail(null) }}>关闭</button>
+                <button type="button" className="csSkillDetailClose" onClick={() => { setDetail(null) }}>{t('skillMarketClose')}</button>
               </div>
             </div>
           </div>
@@ -477,13 +477,13 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
  * CV-332：文案从「按目录规范投放你的技能（规划中）· 待接入」改成**真入口** ——
  * 原来那个「待接入」角标已经不成立了（导入功能已落地）。
  */
-function renderCommunityCta(onImport: () => void): ReactElement {
+function renderCommunityCta(onImport: () => void, t: StudioUiTranslate): ReactElement {
   return (
     <div className="csSkillCommunity">
       <span className="csSkillCommunityIcon">✦</span>
-      <h3>把你自己的规范带进来</h3>
-      <p>写一份 <code>SKILL.md</code>，导入后它会进入模型可用列表；装载进项目即可参与创作。</p>
-      <button type="button" className="csSkillCommunityAction" onClick={onImport}>导入技能…</button>
+      <h3>{t('skillMarketCtaTitle')}</h3>
+      <p>{t('skillMarketCtaPrefix')}<code>SKILL.md</code>{t('skillMarketCtaSuffix')}</p>
+      <button type="button" className="csSkillCommunityAction" onClick={onImport}>{t('skillMarketImport')}</button>
     </div>
   )
 }

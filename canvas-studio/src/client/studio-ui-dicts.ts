@@ -1040,6 +1040,14 @@ export const zh = {
   vinScenePlaceholder: '用中文描述这段拍的是什么（只给自己看，不进英文提示词）…',
   vinSceneLocked: '（旧数据参数不可解析，中文场景槽不可写）',
   vinPlayFailed: '音频试听失败：素材无法播放。',
+
+  // ── StylePicker ──
+  styleAllCategory: '全部',
+  stylePickerAria: '视觉风格',
+  styleNone: '无风格',
+  styleFoot: '风格作为提示词前缀注入，可与摄像机设置叠加；不额外计费。',
+  styleFootDim: '风格会影响构图与画面处理方式；项目级一致性由 Look 卡控制。',
+  styleCloseAria: '关闭风格面板',
 } as const
 
 export type StudioUiKey = keyof typeof zh
@@ -2072,4 +2080,12 @@ export const en: Record<StudioUiKey, string> = {
   vinScenePlaceholder: 'Describe what this shot shows in Chinese (for your eyes only; not sent in the English prompt)…',
   vinSceneLocked: '(Old params cannot be parsed; the Chinese scene slot is read-only)',
   vinPlayFailed: 'Audio preview failed: asset cannot be played.',
+
+  // ── StylePicker ──
+  styleAllCategory: 'All',
+  stylePickerAria: 'Visual style',
+  styleNone: 'No style',
+  styleFoot: 'Style is injected as a prompt prefix, stackable with camera; no extra charge.',
+  styleFootDim: 'Style affects composition and image treatment; project-level consistency is controlled by the Look card.',
+  styleCloseAria: 'Close style panel',
 }

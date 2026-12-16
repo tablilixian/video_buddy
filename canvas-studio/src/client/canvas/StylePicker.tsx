@@ -5,9 +5,10 @@ import {
   stylesInCategory,
   type VisualStyle,
 } from '../../visual-styles.js'
+import { useStudioUi } from '../studio-locale.js'
 
-/** 「全部」tab 的显示名（demo `STY_CATS` 把 '全部' 置首）。 */
-const ALL_CATEGORY = '全部'
+/** 「全部」tab 的哨兵值（空串 = 全量，stylesInCategory 同口径；显示名走 studio.ui 字典）。 */
+const ALL_CATEGORY = ''
 
 /** Props for the style picker popover (CV-288 · REQ-029 §十一). */
 export interface StylePickerProps {
@@ -30,6 +31,7 @@ export interface StylePickerProps {
  * 「四处必须同改」漂移的形状，真图版另起一轮。
  */
 export function StylePicker(props: StylePickerProps) {
+  const { t } = useStudioUi()
   const { selectedId, onSelect, onClose } = props
   const [category, setCategory] = useState<string>(ALL_CATEGORY)
   const tabsRef = useRef<HTMLSpanElement>(null)
@@ -53,7 +55,7 @@ export function StylePicker(props: StylePickerProps) {
   }, [tabs])
 
   return (
-    <span className="csChipPop csStylePop" role="group" aria-label="视觉风格">
+    <span className="csChipPop csStylePop" role="group" aria-label={t('stylePickerAria')}>
       <span className="csStyleTabs" role="tablist" ref={tabsRef}>
         {tabs.map(tab => (
           <button
@@ -64,7 +66,7 @@ export function StylePicker(props: StylePickerProps) {
             className={tab === category ? 'csStyleTab csStyleTabOn' : 'csStyleTab'}
             onClick={() => { setCategory(tab) }}
           >
-            {tab}
+            {tab === ALL_CATEGORY ? t('styleAllCategory') : tab}
           </button>
         ))}
       </span>
@@ -73,7 +75,7 @@ export function StylePicker(props: StylePickerProps) {
         <span className="csStyleGrid">
           {/* 无风格卡常驻首位（demo：NONESTY 拼在任何分类列表前）。 */}
           <StyleCard
-            name="无风格"
+            name={t('styleNone')}
             swatch="linear-gradient(140deg,#2b3340,#1a2028)"
             selected={selectedId === '' || selectedId === NO_STYLE_ID}
             onClick={() => { onSelect(undefined) }}
@@ -91,11 +93,11 @@ export function StylePicker(props: StylePickerProps) {
       </span>
 
       <span className="csStyleFoot">
-        风格作为提示词前缀注入，可与摄像机设置叠加；不额外计费。
-        <span className="csStyleFootDim">风格会影响构图与画面处理方式；项目级一致性由 Look 卡控制。</span>
+        {t('styleFoot')}
+        <span className="csStyleFootDim">{t('styleFootDim')}</span>
       </span>
       {onClose !== undefined && (
-        <button type="button" className="csStyleClose" aria-label="关闭风格面板" onClick={onClose}>×</button>
+        <button type="button" className="csStyleClose" aria-label={t('styleCloseAria')} onClick={onClose}>×</button>
       )}
     </span>
   )

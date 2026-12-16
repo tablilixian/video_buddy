@@ -284,7 +284,7 @@ export function timelineFromComposeClips(input: ComposeTimelineInput): ComposeTi
  * 9 步 ffmpeg 预降 3.2dB 才过（PROGRESS.md 已记「改旁白必须重走这条补偿」）。
  *
  * 口径与 `deliverable.ts` 的交付闸**逐字对齐**（−16 LUFS / −1.5 dBTP），不再像
- * `web-native/mux.ts` 那样各自用 −2 dBTP（那套更严判据是 mux 自己的，别混进装配层）。
+ * `web-native/mux.ts` 的 −2 dBTP 质量余量目标（CV-525 起 mux 判据也与交付闸统一为 −1.5 dBTP，−2 只作混音余量）。
  * 单遍 `loudnorm` 在短片上会偏（mux.ts:230 已注明），所以**装配后仍必须复测**——
  * 这里只把「完全没归一化」的 −11.8 拉到 −16 附近，不假装一步到位。
  */

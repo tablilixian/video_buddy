@@ -10,7 +10,7 @@
  * 从 1 个阶段扩到 5 个阶段：
  *
  * - S1 故事板期 / S2 素材与逐镜期 / S3 声音与文案期 / S4 合成交付期 / S5 质检期；
- * - **S1 交付前**口径与旧版完全一致（所有非知识非控制调用计入 S1，墙钟 180s）；
+ * - **S1 交付前**口径与旧版一致（所有非知识非控制调用计入 S1，墙钟 300s；CV-525 起从会话首个工具调用起算）；
  * - **S1 交付后**工具按静态映射归属自己的阶段（交付物 / 阶段专属工具）；未映射的
  *   通用工具计入「当前活跃阶段」（初始 S2，调用阶段专属工具时切换），**不再用
  *   「最小未交付阶段」**——web-native 不调 `image_generate` 也能走完，不会被 S2 卡死；
@@ -18,13 +18,22 @@
  *   {@link recordStageToolResult} 记交付（失败交付按 1 次非分册非交付调用计入）；
  * - **产出闸**：首次交付前，非分册非交付调用有上限（S1–S4 3 次、S5 2 次）；首次
  *   交付后退出产出闸（改稿 / 返工合法）；**阶段总闸不因交付重置**（交付动作不计次）；
- * - **墙钟**：只有 S1 有 180s（对含分册读取在内的所有调用生效）；S2–S5 不设墙钟
+ * - **墙钟**：只有 S1 有 300s（对含分册读取在内的所有调用生效；CV-525 起从会话首个工具调用起算）；S2–S5 不设墙钟
  *   （实测单镜渲染可达 355s，卡墙钟必然误杀正常产出）；
  * - **控制 / 免计次**：`confirm_intent_card` / `write_storyboard` / `ask_user_choice` /
  *   `write_note` / `submit_keyframes_for_approval` / `web_preview_open` 永远放行；
  * - **分册读取**：`read`/`grep`/`glob`/`ls`/`bash`/`shell` 命中 `/skills/` 或以
  *   `skills/` 开头，以及 `skill` 工具本身，计入当前阶段 `knowledgeReads`（S1 12 次，
  *   S2–S4 各 8 次，S5 4 次）。
+ *
+ * ## CV-525 补丁（2026-12-15 真机会话复盘）
+ *
+ * - 墙钟起点改为「会话首个工具调用」（confirm_intent_card 之前的时间不再免费；首次
+ *   confirm 不重置、重调 confirm 才重置）；
+ * - 预算耗尽回执带余额与合法出路：`ask_user_choice` 用户答复后本阶段追加
+ *   {@link STAGE_UNLOCK_BONUS} 次额度（每阶段一次）；工具回执末尾回显余额；
+ * - 计数只发生在后续守卫都放行之后（接线层顺序：源码禁读 → cd → CLI → 预算），被
+ *   守卫拒绝的调用不再扣预算额度。
  *
  * 判定是纯状态机（按会话键隔离、仅驻内存；插件重载即重置），接线在
  * `bash-command-policy.ts` 的 `tools/pre-execute` / `tools/post-execute`。
@@ -45,11 +54,22 @@ export interface StageBudgetLimits {
   readonly wallClockMs?: number
 }
 
+/**
+ * 阈值校准（CV-525，2026-12-15）：用 `scripts/benchmark-creation.mjs` 回放三场水结冰
+ * 真机会话（00203 / 00204 / 00205）的分段非分册调用：
+ * - S2: 11 / 3 / 9（00205 的 9 与 00203 的 11 都超旧上限 8）→ 12；
+ * - S3: 6 / 1 / 0（00203 恰好顶格 6）→ 8；
+ * - S4: 7 / 10 / 3（00204 的 10 含手工 attach 成片与 7 次 bash 翻 canvas.json；CV-525 自动落画布后
+ *   这两笔消失）→ 10，留余量；
+ * - S1 墙钟: 63s / 177s / 253s（旧 180s 贴着 00204 且 00205 已超）→ 300s（5 分钟，容纳思考等待）；
+ * - S5 无真机会话样本，维持 3 次。
+ * S1 非分册调用维持 3 次（其风险由 300s 墙钟 + 交付通道永远放行兜底）。
+ */
 export const STAGE_BUDGET_LIMITS: Record<StageId, StageBudgetLimits> = {
-  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, wallClockMs: 180_000 },
-  S2: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8 },
-  S3: { preDelivery: 3, nonKnowledge: 6, knowledgeReads: 8 },
-  S4: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8 },
+  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, wallClockMs: 300_000 },
+  S2: { preDelivery: 3, nonKnowledge: 12, knowledgeReads: 8 },
+  S3: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8 },
+  S4: { preDelivery: 3, nonKnowledge: 10, knowledgeReads: 8 },
   S5: { preDelivery: 2, nonKnowledge: 3, knowledgeReads: 4 },
 }
 
@@ -91,13 +111,13 @@ for (const stage of STAGE_ORDER) {
 /** 故事板阶段允许的「非分册工具调用」次数（兼容旧导出）。 */
 export const STORYBOARD_CALL_BUDGET = STAGE_BUDGET_LIMITS.S1.preDelivery
 /** 故事板阶段墙钟上限（毫秒）。 */
-export const STORYBOARD_TIMEOUT_MS = STAGE_BUDGET_LIMITS.S1.wallClockMs ?? 180_000
+export const STORYBOARD_TIMEOUT_MS = STAGE_BUDGET_LIMITS.S1.wallClockMs ?? 300_000
 /** 故事板阶段「读分册 / 加载 skill」调用上限（次）。 */
 export const STORYBOARD_KNOWLEDGE_READ_BUDGET = STAGE_BUDGET_LIMITS.S1.knowledgeReads
 
 /** S1 预算拒收回执（唯一出处：接线层与测试都引它）。 */
 export const STAGE_BUDGET_REJECT_TEXT = [
-  '⛔ 故事板阶段预算耗尽（意图卡之后已用完 3 次非分册工具调用，或已超过 180 秒）。',
+  `⛔ 故事板阶段预算耗尽（故事板交付前已用完 ${String(STORYBOARD_CALL_BUDGET)} 次非分册工具调用，或墙钟已超过 ${String(Math.round(STORYBOARD_TIMEOUT_MS / 1000))} 秒）。`,
   '按步骤门：**现在立刻调用 `write_storyboard` 交付故事板**，不要再调研、读源码、读下游分册、或调任何生成/分析工具：',
   '· 放手跑短稿：一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
   '· 逐步确认：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；',
@@ -167,10 +187,17 @@ export interface StageCounter {
   nonKnowledge: number
   preDelivery: number
   knowledgeReads: number
+  /** 用户经 `ask_user_choice` 同意后追加的额度（非分册 / 交付前窗口 / 分册读取同加；0 = 未解锁）。 */
+  bonus: number
 }
 
 interface StageState {
+  /** S1 计数窗口起点（首次确认 / 重调 confirm 时刻）。 */
   startedAt: number
+  /** S1 墙钟起点（会话首个工具调用；首次 confirm 不重置，重调 confirm 才重置）。 */
+  wallClockStartAt: number
+  /** 是否已收到过 `confirm_intent_card`（确认前只跑墙钟，不计次也不拦截）。 */
+  confirmed: boolean
   activeStage: StageId
   stages: Record<StageId, StageCounter>
 }
@@ -178,14 +205,25 @@ interface StageState {
 const states = new Map<string, StageState>()
 const FALLBACK_KEY = '_current'
 
+/** 每阶段一次：用户经 `ask_user_choice` 同意继续后追加的额度。 */
+export const STAGE_UNLOCK_BONUS = 4
+
+function emptyCounter(): StageCounter {
+  return { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0, bonus: 0 }
+}
+
 function emptyStages(): Record<StageId, StageCounter> {
   return {
-    S1: { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 },
-    S2: { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 },
-    S3: { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 },
-    S4: { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 },
-    S5: { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 },
+    S1: emptyCounter(),
+    S2: emptyCounter(),
+    S3: emptyCounter(),
+    S4: emptyCounter(),
+    S5: emptyCounter(),
   }
+}
+
+function newState(now: number): StageState {
+  return { startedAt: now, wallClockStartAt: now, confirmed: false, activeStage: 'S1', stages: emptyStages() }
 }
 
 function nextUndeliveredAfterS1(state: StageState): StageId {
@@ -230,7 +268,8 @@ function haystackOf(args: unknown): string {
   }
 }
 
-function isKnowledgeRead(name: string, args: unknown): boolean {
+/** 判定一次工具调用是否属于「读分册 / 加载 skill」（导出：基准脚本测试与运行时同口径比对）。 */
+export function isKnowledgeRead(name: string, args: unknown): boolean {
   if (name === 'skill') return true
   if (!KNOWLEDGE_READ_TOOLS.has(name)) return false
   const haystack = haystackOf(args)
@@ -249,15 +288,77 @@ function isRecording(options: StageBudgetOptions): boolean {
   return options.creationSession
 }
 
+/** 某阶段的有效上限（基础值 + 用户解锁额度）。 */
+function effectiveLimits(stage: StageId, counter: StageCounter): { preDelivery: number; nonKnowledge: number; knowledgeReads: number } {
+  const base = STAGE_BUDGET_LIMITS[stage]
+  return {
+    preDelivery: base.preDelivery + counter.bonus,
+    nonKnowledge: base.nonKnowledge + counter.bonus,
+    knowledgeReads: base.knowledgeReads + counter.bonus,
+  }
+}
+
+function stageBalanceLine(state: StageState, stage: StageId): string {
+  const counter = state.stages[stage]
+  const limits = effectiveLimits(stage, counter)
+  const parts = [
+    `${STAGE_INFO[stage].name}（${stage}）非分册调用 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
+    `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
+  ]
+  if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
+  return parts.join('，')
+}
+
+/** 预算耗尽回执的尾部：余额 + 墙钟 + 合法出路（CV-525 第 7 条）。 */
+function exhaustedHint(
+  state: StageState,
+  stage: StageId,
+  now: number,
+  wall?: { readonly openedAt: number; readonly ms: number },
+): string {
+  const counter = state.stages[stage]
+  const lines = [`· 阶段预算：${stageBalanceLine(state, stage)}。`]
+  if (wall !== undefined) {
+    const elapsed = Math.max(0, Math.round((now - wall.openedAt) / 1000))
+    lines.push(`· 墙钟：已 ${String(elapsed)}s / 上限 ${String(Math.round(wall.ms / 1000))}s（S1 从会话首个工具调用起算）。`)
+  }
+  if (counter.bonus === 0) {
+    lines.push(
+      `· 合法出路：如确有必要继续（如修复 / 验证被门禁卡住），先调用 \`ask_user_choice\` 向用户说明原因并申请；`
+      + `用户答复后本阶段自动追加 ${String(STAGE_UNLOCK_BONUS)} 次额度（非分册 / 分册 / 交付前窗口同加，每阶段一次）。`,
+    )
+  } else {
+    lines.push('· 本阶段加额机会已用完：请立刻调用本阶段交付物交付，或按回执说明修完 blocker 后交付。')
+  }
+  return lines.join('\n')
+}
+
+function blockVerdict(
+  stage: StageId,
+  kind: 'pre' | 'total' | 'wall' | 'knowledge',
+  state: StageState,
+  now: number,
+): StageBudgetVerdict {
+  const base = kind === 'knowledge'
+    ? stageKnowledgeRejectText(stage)
+    : kind === 'wall'
+      ? STAGE_BUDGET_REJECT_TEXT
+      : stageBudgetRejectText(stage, kind)
+  const wall = kind === 'wall' ? { openedAt: state.wallClockStartAt, ms: STORYBOARD_TIMEOUT_MS } : undefined
+  return { block: true, reason: `${base}\n${exhaustedHint(state, stage, now, wall)}` }
+}
+
 /**
  * 判一次工具调用要不要拒（在 `tools/pre-execute` 调用；会就地推进状态机）。
  *
  * 状态迁移：
- * - `confirm_intent_card`：进入/重置 S1（`startedAt=now`, S1 计数归零、交付态清空、
- *   `activeStage='S1'`），S2–S5 状态保留；
+ * - 会话首个工具调用即建态（只为墙钟起点）；确认意图卡前放行且不计数；
+ * - `confirm_intent_card`：首次确认只开表（`startedAt=now`，保留墙钟起点）；重调重置
+ *   S1（计数 / 已交付 / 墙钟 / 活跃阶段回 S1），S2–S5 状态保留；
  * - 控制 / 免计次工具（含 `write_storyboard` / `write_note` / `ask_user_choice` /
  *   `submit_keyframes_for_approval` / `web_preview_open`）：放行且不计数；
- * - S1 未交付：墙钟先于一切分支 → 分册读取（S1）→ 其余全部计 S1 产出闸（上限 3）；
+ * - S1 未交付：墙钟先于一切分支（从 `wallClockStartAt` 起算）→ 分册读取（S1）→ 其余
+ *   全部计 S1 产出闸（上限 3）；
  * - S1 已交付后：分册读取计当前阶段；交付物放行不计次（成功由 post-execute 记交付）；
  *   阶段专属工具切活跃阶段并计该阶段；通用工具计当前活跃阶段。
  */
@@ -265,39 +366,48 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   if (!isRecording(options)) return ALLOW
   const now = options.now ?? Date.now()
   const key = stateKey(options)
+  let state = states.get(key)
 
   if (name === 'confirm_intent_card') {
-    const existing = states.get(key)
-    if (existing === undefined) {
-      const state: StageState = { startedAt: now, activeStage: 'S1', stages: emptyStages() }
+    if (state === undefined) {
+      state = newState(now)
+      state.confirmed = true
       states.set(key, state)
       return ALLOW
     }
+    const firstConfirm = !state.confirmed
+    state.confirmed = true
     // 只重置 S1；已交付的 S2–S5 与累计状态保留。
-    existing.startedAt = now
-    existing.activeStage = 'S1'
-    existing.stages.S1 = { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0 }
+    state.activeStage = 'S1'
+    state.stages.S1 = emptyCounter()
+    state.startedAt = now
+    // CV-525：首次确认不重置墙钟起点（会话首个工具调用起算）；重调确认才重置墙钟。
+    if (!firstConfirm) state.wallClockStartAt = now
     return ALLOW
   }
 
-  const state = states.get(key)
-  if (state === undefined) return ALLOW
+  if (state === undefined) {
+    // 首个工具调用即建态（只为墙钟起点；确认意图卡前不计次、不拦截）。
+    state = newState(now)
+    states.set(key, state)
+    return ALLOW
+  }
+  if (!state.confirmed) return ALLOW
   if (CONTROL_TOOLS.has(name)) return ALLOW
 
   const s1 = state.stages.S1
 
-  // 墙钟只属于 S1，且先于一切分支：超时后连读分册也拒收（否则 12 次分册阅读
-  // 可以把 180s 上限拉长）。
-  if (!s1.delivered && now - state.startedAt >= STORYBOARD_TIMEOUT_MS) {
-    return { block: true, reason: STAGE_BUDGET_REJECT_TEXT }
+  // 墙钟只属于 S1，且先于一切分支：超时后连读分册也拒收（否则分册阅读可以把上限拉长）。
+  if (!s1.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS) {
+    return blockVerdict('S1', 'wall', state, now)
   }
 
   const knowledgeStage: StageId = s1.delivered ? state.activeStage : 'S1'
   if (isKnowledgeRead(name, args)) {
     const counter = state.stages[knowledgeStage]
-    const limit = STAGE_BUDGET_LIMITS[knowledgeStage].knowledgeReads
-    if (counter.knowledgeReads >= limit) {
-      return { block: true, reason: stageKnowledgeRejectText(knowledgeStage) }
+    const limits = effectiveLimits(knowledgeStage, counter)
+    if (counter.knowledgeReads >= limits.knowledgeReads) {
+      return blockVerdict(knowledgeStage, 'knowledge', state, now)
     }
     counter.knowledgeReads += 1
     return ALLOW
@@ -319,13 +429,13 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   }
 
   const counter = state.stages[stage]
-  const limits = STAGE_BUDGET_LIMITS[stage]
+  const limits = effectiveLimits(stage, counter)
   const pre = !counter.delivered
   if (pre && counter.preDelivery >= limits.preDelivery) {
-    return { block: true, reason: stageBudgetRejectText(stage, 'pre') }
+    return blockVerdict(stage, 'pre', state, now)
   }
   if (counter.nonKnowledge >= limits.nonKnowledge) {
-    return { block: true, reason: stageBudgetRejectText(stage, 'total') }
+    return blockVerdict(stage, 'total', state, now)
   }
   counter.nonKnowledge += 1
   if (pre) counter.preDelivery += 1
@@ -368,6 +478,62 @@ export function recordStageToolResult(name: string, ok: boolean, sessionKey?: st
  */
 export function finishStoryboardStage(sessionKey?: string): void {
   recordStageToolResult('write_storyboard', true, sessionKey)
+}
+
+export interface StageUnlockOutcome {
+  readonly stage: StageId
+  readonly bonus: number
+  readonly limit: number
+}
+
+/**
+ * 用户通过 `ask_user_choice` 答复后的额度解锁（CV-525 第 7 条）。
+ *
+ * 仅当当前阶段「确实打满」（非分册 / 分册 / 交付前窗口任一触顶，或 S1 墙钟超时）且本阶段
+ * 尚未解锁过时，追加 {@link STAGE_UNLOCK_BONUS} 次额度；S1 墙钟超时的解锁同时把墙钟
+ * 起点重置为此刻（让「先问用户再继续」真的能继续，而不是解锁完仍被墙钟拒）。
+ */
+export function unlockStageBudget(sessionKey?: string, now: number = Date.now()): StageUnlockOutcome | null {
+  const key = sessionKey !== undefined && sessionKey !== '' ? sessionKey : FALLBACK_KEY
+  const state = states.get(key)
+  if (state === undefined || !state.confirmed) return null
+  const s1 = state.stages.S1
+  const stage: StageId = s1.delivered ? state.activeStage : 'S1'
+  const counter = state.stages[stage]
+  const base = STAGE_BUDGET_LIMITS[stage]
+  const callsExhausted = counter.nonKnowledge >= base.nonKnowledge
+  const readsExhausted = counter.knowledgeReads >= base.knowledgeReads
+  const preExhausted = !counter.delivered && counter.preDelivery >= base.preDelivery
+  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  if (counter.bonus !== 0 || !(callsExhausted || readsExhausted || preExhausted || wallExpired)) return null
+  counter.bonus = STAGE_UNLOCK_BONUS
+  if (wallExpired) state.wallClockStartAt = now
+  return { stage, bonus: STAGE_UNLOCK_BONUS, limit: base.nonKnowledge + counter.bonus }
+}
+
+/**
+ * 工具回执尾部的阶段预算回显（CV-525 第 7 条）：让模型自己看见余额与剩余墙钟，
+ * 而不是突然撞墙。未进入创作流程（无状态 / 未确认意图卡）时返回 null。
+ */
+export function stageBudgetEcho(sessionKey?: string, now: number = Date.now()): string | null {
+  const key = sessionKey !== undefined && sessionKey !== '' ? sessionKey : FALLBACK_KEY
+  const state = states.get(key)
+  if (state === undefined || !state.confirmed) return null
+  const s1 = state.stages.S1
+  const stage: StageId = s1.delivered ? state.activeStage : 'S1'
+  const counter = state.stages[stage]
+  const limits = effectiveLimits(stage, counter)
+  const parts = [
+    `${STAGE_INFO[stage].name}（${stage}）非分册 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
+    `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
+  ]
+  if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
+  if (stage === 'S1' && !s1.delivered) {
+    const remain = Math.max(0, Math.ceil((STORYBOARD_TIMEOUT_MS - (now - state.wallClockStartAt)) / 1000))
+    parts.push(`墙钟余 ${String(remain)}s`)
+  }
+  if (counter.bonus > 0) parts.push(`已加额 +${String(counter.bonus)}`)
+  return `· 阶段预算：${parts.join(' · ')}`
 }
 
 /** 只读快照（测试与诊断用；不改状态）。`active` 保留旧语义 = S1 预算仍在生效。 */

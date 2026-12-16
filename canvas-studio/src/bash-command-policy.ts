@@ -29,7 +29,7 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
-import { finishStoryboardStage, judgeStageBudget, recordStageToolResult } from './stage-budget.js'
+import { finishStoryboardStage, judgeStageBudget, recordStageToolResult, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
 import { shrinkToolResult } from './context-budget.js'
 import { appendClockLine } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
@@ -50,17 +50,29 @@ const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {}): void {
   ctx.effect(
     () => ctx.root.on('tools/pre-execute', async (exec, next) => {
+      const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
       // P0-1：创作会话禁止读插件源码 / 把 cwd 切进插件包根（真机 34 分钟全花在读 src）。
       const sourceVerdict = judgeSourceProbe(exec.name, exec.arguments, {
-        creationSession: exec.agent?.session?.header?.agentPreset === 'canvas',
+        creationSession,
         pluginRoot: PLUGIN_ROOT,
       })
       if (sourceVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 拒绝创作会话读取插件源码：${exec.name}`)
         return { kind: 'deny', reason: sourceVerdict.reason }
       }
-      // P1-4：故事板阶段硬预算（意图卡后到首个 write_storyboard 之间：非分册工具 ≤3 次 / ≤180s）。
-      const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
+      const workdirVerdict = judgeWebNativeCd(exec.name, exec.arguments, { creationSession })
+      if (workdirVerdict.block) {
+        ctx.logger.warn(`[canvas-studio] 拒绝 cd 进 web-native 子目录：${exec.name}`)
+        return { kind: 'deny', reason: workdirVerdict.reason }
+      }
+      const verdict = judgeBashCommand(exec.name, exec.arguments)
+      if (verdict.block) {
+        ctx.logger.warn(`[canvas-studio] 拒绝执行上游 CLI：${exec.name}`)
+        return { kind: 'deny', reason: verdict.reason }
+      }
+      // P1-4 / CV-524：阶段预算（五阶段）判定放在**最后** —— 被前面守卫拒掉的调用（源码禁读 /
+      // cd 守卫 / 上游 CLI 策略）不能扣预算额度：CV-525 真机会话里一次被 cd 守卫拒掉的 bash
+      // 扣掉了 S2 最后一次额度，紧接着真正需要的 ffmpeg 抽帧验证被拒。
       const budgetVerdict = judgeStageBudget(exec.name, exec.arguments, {
         creationSession,
         sessionKey: sessionIdOf(exec),
@@ -70,15 +82,7 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         ctx.logger.warn(`[canvas-studio] 阶段预算耗尽，拒收：${exec.name}`)
         return { kind: 'deny', reason: budgetVerdict.reason }
       }
-      const workdirVerdict = judgeWebNativeCd(exec.name, exec.arguments, { creationSession })
-      if (workdirVerdict.block) {
-        ctx.logger.warn(`[canvas-studio] 拒绝 cd 进 web-native 子目录：${exec.name}`)
-        return { kind: 'deny', reason: workdirVerdict.reason }
-      }
-      const verdict = judgeBashCommand(exec.name, exec.arguments)
-      if (!verdict.block) return await next()
-      ctx.logger.warn(`[canvas-studio] 拒绝执行上游 CLI：${exec.name}`)
-      return { kind: 'deny', reason: verdict.reason }
+      return await next()
     }),
     'canvas-studio: bash command policy',
   )
@@ -90,17 +94,35 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       if (!creationSession) return await next()
       // P1-4 修正 + CV-524：交付只认成功。write_storyboard 成功 → 结束 S1（清预算并切
       // 活跃阶段）；其余交付物成功 / 失败（失败按 1 次非交付调用计）由 recordStageToolResult 处理。
+      const sessionKey = sessionIdOf(exec)
+      let unlockNote: string | null = null
       if (exec.name === 'write_storyboard' && (result as { isError?: boolean }).isError !== true) {
         finishStoryboardStage(sessionIdOf(exec))
       } else {
-        recordStageToolResult(exec.name, (result as { isError?: boolean }).isError !== true, sessionIdOf(exec))
+        const ok = (result as { isError?: boolean }).isError !== true
+        recordStageToolResult(exec.name, ok, sessionKey)
+        // CV-525：用户通过 ask_user_choice 答复 = 同意加额（每阶段一次，只在真的打满时生效）。
+        if (exec.name === 'ask_user_choice' && ok) {
+          const unlocked = unlockStageBudget(sessionKey)
+          if (unlocked !== null) {
+            unlockNote = `· 已为 ${unlocked.stage} 阶段追加 ${String(unlocked.bonus)} 次额度（当前上限 ${String(unlocked.limit)} 次，每阶段一次）。`
+          }
+        }
       }
-      const shrunk = shrinkToolResult(exec.name, result.content)
-      if (!shrunk.truncated) return await next()
+      // CV-525：回执尾部回显当前阶段余额（模型自己控节奏，而不是突然撞墙）。
+      const echo = stageBudgetEcho(sessionKey)
+      const extraLines = [unlockNote, echo].filter((line): line is string => line !== null && line !== '')
+      const baseContent = extraLines.length === 0
+        ? result.content
+        : [...result.content, ...extraLines.map((text) => ({ type: 'text' as const, text }))]
+      const shrunk = shrinkToolResult(exec.name, baseContent)
       const decision = await next()
       // 别的后置策略已经改写过内容 / 值时就尊重它，避免把更权威的改写覆盖掉。
       if (decision.kind !== 'accept' || decision.content !== undefined || decision.value !== undefined) return decision
-      ctx.logger.info(`[canvas-studio] 截断超长工具结果：${exec.name} ${shrunk.originalChars}→${shrunk.keptChars} 字符`)
+      if (!shrunk.truncated && extraLines.length === 0) return decision
+      if (shrunk.truncated) {
+        ctx.logger.info(`[canvas-studio] 截断超长工具结果：${exec.name} ${shrunk.originalChars}→${shrunk.keptChars} 字符`)
+      }
       return { kind: 'accept', content: shrunk.content }
     }),
     'canvas-studio: context budget (tool result shrink)',

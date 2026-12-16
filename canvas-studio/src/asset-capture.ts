@@ -154,6 +154,9 @@ export const WORKFLOW_TOOLS: ReadonlySet<string> = new Set([
   // 它不是生成（没有「生成中」占位可言），但**必须**触发 reloadCanvas ——
   // 漏登记的后果与 CV-130 同款：节点已写进 canvas.json，画布要切窗口才出现。
   'attach_canvas_asset',
+  // CV-525：`web_render_timeline` 交付成功后 Host 自动 attach 成片节点（deliverWebNativeFilm），
+  // 工具本身不在媒体白名单，必须登记在这里才会触发 reloadCanvas 让成片节点即时出现。
+  'web_render_timeline',
 ])
 
 /**

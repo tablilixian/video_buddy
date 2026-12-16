@@ -3364,3 +3364,23 @@
 - **验证**：`clean + tsdown + tsc -p tsconfig.json + tsc -p tsconfig.client.json --emitDeclarationOnly + verify-client-loader` 全绿；`test:smoke` **5232·5232 0 失败、名单外新增 0**；相关定向测试（stage-budget / stage-budget-downstream / routing-prompt / skill-routing-prompt / step-cards / skill-doc-anchors / skill-progressive-disclosure / skill-catalog / skill-discipline / contract-sync / creation-benchmark / creation-benchmark-stages）全绿。
 - **涉及文件**：`src/stage-budget.ts`、`src/bash-command-policy.ts`、`src/skills/routing-prompt.ts`、`skills/canvas-studio-creation/SKILL.md`、`skills/canvas-studio-creation/references/{step-cards.md（新）,intent-card.md,toolchain.md,toolchain-storyboard.md,toolchain-shots.md}`、`scripts/benchmark-creation.mjs`、`tests/{skill-catalog.test.mjs,stage-budget-downstream.test.mjs（新）,step-cards.test.mjs（新）,creation-benchmark-stages.test.mjs（新）}`、方案 `plans/2026-12-15-阶段预算泛化与11步知识本章卡-方案.md`（定稿回写）。
 - **待验收**：真机跑一条会话 —— ① S1 成功交付后活跃阶段切到 S2、S2 交付物不计次；② 任一阶段超过产出闸/总闸/分册时收到阶段专属拒收回执（含阶段名与 `references/step-cards.md`）；③ web-native 路线不被阶段预算误拦；④ `node scripts/benchmark-creation.mjs <session.jsonl> --gate` 输出 S2–S5 分段指标。
+
+#### CV-525 · 2026-12-15 真机会话复盘：修复 1–8（真峰口径 / 自动落画布 / 预算误扣 / 阈值 / 解锁回显 / S1 计时 / outputName）
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **触发**：2026-12-15 两场真机会话（`00204`=session-ed060db2 / `00205`=session-7cc6332a）复盘 + 用户问询「真峰两套口径 / 成片不落画布 / 预算耗尽」后整理的问题清单 1–8，用户拍板「1–8 全量修复」。
+- **详情与实现**：
+  1. **真峰口径统一**：`web-native/mux.ts` 的 −2 dBTP 只作 loudnorm/alimiter 质量余量目标；`TRUE_PEAK_JUDGE_CEILING_DBTP = DELIVER_TRUE_PEAK_CEILING_DBTP`（−1.5 dBTP）作判据，三态：≤−2 余量内 / −2~−1.5 交付闸内（`verdict.warnings` 提示，不判 ❌）/ >−1.5 真 ❌；混音复测行同时判 LUFS+真峰；`host-tools-web-native.ts` 的 `planDeliveryGaps` 只收交付 blocker（mux warnings 不进 PROGRESS/card 的 `pending.openIssues`）。
+  2. **成片自动落画布**：`web-native-delivery.ts` 的 `deliverWebNativeFilm` 先 `attachCanvasAsset`（title=`<项目名> · 成片`），成功则交付卡 `pointers.nodeId` 指向真实节点 + 回执提示「无需再调 attach_canvas_asset」；失败回退 `saveLocalAssetBytes` 只发布资产并给告警，交付不受影响；`asset-capture.ts` 的 `WORKFLOW_TOOLS` 加 `web_render_timeline`（刷新画布）。
+  3. **预算计数顺序**：`bash-command-policy.ts` pre-execute 改为「源码禁读 → cd 守卫 → CLI 策略 → `judgeStageBudget`」，被守卫拒掉的调用不再扣阶段额度。
+  4. **基准脚本知识读取口径**：`scripts/benchmark-creation.mjs` 的 `KNOWLEDGE_READ_TOOLS` 加 `bash`；`isKnowledgeCall` 与运行时 `isKnowledgeRead`（`src/stage-budget.ts` 导出）同口径（只认 `/skills/` 或 `skills/` 路径，裸 `references/` 不算），并加逐项比对测试。
+  5. **阈值校准**（三场水结冰真机会话回放：00203/00204/00205）：S1 墙钟 180→300s；S2 总闸 8→12；S3 6→8；S4 8→10；S5 维持 3。同步 `benchmark-creation.mjs` 默认阈值。
+  6. **预算解锁通道 + 余额回显**：`unlockStageBudget` 在 `ask_user_choice` 成功且当前阶段确实打满且未解锁过时追加 `STAGE_UNLOCK_BONUS=4`（每阶段一次；S1 墙钟超时同时重置墙钟）；拒收回执尾部给出余额 / 墙钟 / 合法出路；`stageBudgetEcho` 在每个 post-execute 回执末尾回显阶段预算余额。
+  7. **S1 墙钟起点**：`StageState.wallClockStartAt` 改为会话首个工具调用起算（确认意图卡前只跑墙钟、不计次不拦截；首次 `confirm_intent_card` 不重置起点，重调才重置 S1 计数与墙钟）。
+  8. **outputName 规范化**：`web-native/timeline.ts` 新增 `normalizeTimelineOutputName`（缺 `.mp4` 自动补、非 mp4 视频扩展名改 `.mp4`、空值走 `timeline-<N>shots.mp4`），`web_render_timeline` 使用并在回执说明。
+- **文案同步**：`src/skills/routing-prompt.ts`、`skills/canvas-studio-creation/SKILL.md`、`references/{step-cards,toolchain,toolchain-assemble,web-native-authoring,tool-contracts,quick-reference}.md`、`src/web-native/bypass-notes.ts`、`src/audio-compose.ts` 注释均改为新阈值与「目标 −2 / 判据 −1.5」口径。
+- **测试**：新增 `tests/cv-525-fixes.test.mjs` 13 条（真峰三态 / 自动落画布成功与失败回退 / `WORKFLOW_TOOLS` / outputName / 墙钟起点与重调 confirm / 解锁通道与墙钟重置 / 下游解锁 / 余额回显 / pre-execute 被拒不扣额度 / post-execute 解锁与回显接线）；既有 `stage-budget*.test.mjs`、`creation-benchmark*.test.mjs` 同步适配。
+- **验证**：`clean + tsdown + tsc ×2 + verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5243/5243 通过、0 失败**（基线外新增 0）。
+- **涉及文件**：`src/web-native/mux.ts`、`src/web-native/timeline.ts`、`src/web-native-delivery.ts`、`src/asset-capture.ts`、`src/host-tools-web-native.ts`、`src/stage-budget.ts`、`src/bash-command-policy.ts`、`scripts/benchmark-creation.mjs`、文案面（见上）、`tests/cv-525-fixes.test.mjs`、`tests/stage-budget*.test.mjs`、`tests/creation-benchmark-stages.test.mjs`、`tests/web-native-mux.test.mjs`。
+- **待验收**：真机跑一条 web-native 会话 —— ① 成片自动出现在画布且 `card.json.pointers.nodeId` 非空；② 真峰 −2~−1.5 之间只出现余量提示、不被判 ❌；③ 打满阶段预算后调 `ask_user_choice` 可获 +4 额度，回执能看到余额回显；④ S1 墙钟按首个工具调用起算（首次确认不重置）；⑤ 被 cd / 源码禁读拒掉的调用不消耗阶段额度。

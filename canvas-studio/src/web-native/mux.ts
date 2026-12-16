@@ -3,8 +3,8 @@
  *
  * ## 为什么响度必须在这里做，而不是交给上游
  *
- * §6.4 拍板：目标 **−16 LUFS、真峰 ≤ −2 dBTP**，与 `deliverable.ts` 的
- * `DELIVER_LUFS_TARGET` 同一口径。旁白来自 `tts_narration`、BGM 来自 `music_generation`，
+ * §6.4 拍板：目标 **−16 LUFS、真峰 ≤ −2 dBTP**（质量余量目标），与 `deliverable.ts` 的
+ * `DELIVER_LUFS_TARGET` / `DELIVER_TRUE_PEAK_CEILING_DBTP` 同一口径（判据用交付闸 −1.5）。
  * 两者电平天生差 10–20 LU —— 不在这里对齐，用户听到的就是「旁白被 BGM 埋掉」。
  *
  * ## 为什么 `-c:v copy`
@@ -21,7 +21,7 @@
 
 import { throwError } from '../error-system.js'
 import { probeLoudness, parseFfmpegDuration, runFfmpeg, type LoudnessProbeResult } from '../ffmpeg-run.js'
-import { DELIVER_LUFS_TARGET } from '../deliverable.js'
+import { DELIVER_LUFS_TARGET, DELIVER_TRUE_PEAK_CEILING_DBTP } from '../deliverable.js'
 import { BGM_MIX_VOLUME, VOICE_VOLUME } from '../audio-compose.js'
 import { rename } from 'node:fs/promises'
 import {
@@ -29,15 +29,19 @@ import {
 } from './narration-coverage.js'
 
 /**
- * 交付判据（与 §6.4 一致）：响度 ±1 LU、真峰上限 −2 dBTP。
+ * 响度判据（CV-525 统一口径）：
+ * - 综合响度 ±1 LU（比交付闸 ±2 严，mux 自己留余量）；
+ * - 真峰上限与交付闸**同口径**（{@link TRUE_PEAK_JUDGE_CEILING_DBTP} = −1.5 dBTP）。
  *
- * 注意：`−2` 是 **mux 自己的质量余量**（给有损编码留 0.5 dB 头寸），**不是**交付闸
- * 口径 —— 交付闸在 `deliverable.ts` 用 −1.5 dBTP。mux 达标（≤−2）必然过闸（≤−1.5），
- * 单向包含，别把两者改成同一个数：mux 收严是故意的。真机 2026-12-03 的混编路径不走
- * mux（走 `audio-compose`），那里才用 −1.5 对齐闸（`DELIVERY_LOUDNORM_FILTER`）。
+ * {@link TRUE_PEAK_LIMIT_DBTP}（−2 dBTP）只是 **loudnorm / alimiter 的质量余量目标**，
+ * 不是判据。2026-12-15 真机会话：limiter 目标 −2 实测 −1.70 dBTP，按旧判据报
+ * 「❌ 会削波」、按交付闸却过 —— 同一张回执两个结论，模型重渲 3 次还删掉了 BGM。
+ * 现在三态：≤ −2 余量内；−2~−1.5 交付闸内（`verdict.warnings` 提示，不判 ❌）；> −1.5 才真 ❌。
  */
 export const LUFS_TOLERANCE_LU = 1
 export const TRUE_PEAK_LIMIT_DBTP = -2
+/** 真峰判据上限（与交付闸同一常量，避免两套口径）。 */
+export const TRUE_PEAK_JUDGE_CEILING_DBTP = DELIVER_TRUE_PEAK_CEILING_DBTP
 
 /**
  * 一段按镜排布的旁白（CV-502 · N1）：`startSec` 是该镜在成片里的起点。
@@ -236,26 +240,37 @@ export function muxArgs(input: MuxArgsInput): string[] {
 export interface LoudnessVerdict {
   readonly ok: boolean
   readonly issues: readonly string[]
+  /** 不构成失败、但应提示的项（如真峰落在 −2 ~ −1.5 余量区间）。 */
+  readonly warnings: readonly string[]
   readonly detail: string
 }
 
 /** 交付响度判据（纯函数；`lufs` 未测得时明确「未测得」而不是当达标）。 */
 export function judgeLoudness(probe: LoudnessProbeResult): LoudnessVerdict {
   if (!probe.hasAudio) {
-    return { ok: false, issues: ['成片没有音轨'], detail: '成片无音轨 —— 混音没生效' }
+    return { ok: false, issues: ['成片没有音轨'], warnings: [], detail: '成片无音轨 —— 混音没生效' }
   }
   const issues: string[] = []
+  const warnings: string[] = []
   if (probe.lufs === undefined) {
     issues.push('响度未测得（ffmpeg 不可用或解码失败）')
   } else if (Math.abs(probe.lufs - DELIVER_LUFS_TARGET) > LUFS_TOLERANCE_LU) {
     issues.push(`综合响度 ${probe.lufs.toFixed(1)} LUFS 超出 ${String(DELIVER_LUFS_TARGET)}±${String(LUFS_TOLERANCE_LU)} LU`)
   }
-  if (probe.truePeakDbtp !== undefined && probe.truePeakDbtp > TRUE_PEAK_LIMIT_DBTP) {
-    issues.push(`真峰 ${probe.truePeakDbtp.toFixed(2)} dBTP 超过 ${String(TRUE_PEAK_LIMIT_DBTP)} dBTP（会削波）`)
+  if (probe.truePeakDbtp !== undefined) {
+    if (probe.truePeakDbtp > TRUE_PEAK_JUDGE_CEILING_DBTP) {
+      issues.push(`真峰 ${probe.truePeakDbtp.toFixed(2)} dBTP 超过交付闸 ${String(TRUE_PEAK_JUDGE_CEILING_DBTP)} dBTP（会削波）`)
+    } else if (probe.truePeakDbtp > TRUE_PEAK_LIMIT_DBTP) {
+      warnings.push(
+        `真峰 ${probe.truePeakDbtp.toFixed(2)} dBTP 高于 −2 dBTP 质量余量目标，`
+        + `但在交付闸 ${String(TRUE_PEAK_JUDGE_CEILING_DBTP)} dBTP 内（无需重混）`,
+      )
+    }
   }
   return {
     ok: issues.length === 0,
     issues,
+    warnings,
     detail: probe.lufs === undefined
       ? '响度未测得'
       : `${probe.lufs.toFixed(1)} LUFS / 真峰 ${probe.truePeakDbtp === undefined ? '未测' : `${probe.truePeakDbtp.toFixed(2)} dBTP`}`,
@@ -474,10 +489,12 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
         + `${correction.limiter ? ' + alimiter(−2 dBTP)' : ''}（只重编音轨，画面未重编码）`)
     }
   }
-  // ③ 复测（校正后）
+  // ③ 复测（校正后）—— 「达标」同时看 LUFS 与真峰（交付闸同口径 −1.5 dBTP），
+  //    不能只看 LUFS（真机会话里 −1.70 dBTP 曾被写成「达标」）。
+  const verdict = judgeLoudness(probe)
   receipt.push(`复测：${probe.lufs === undefined ? '响度未测得' : `${probe.lufs.toFixed(1)} LUFS`}`
     + ` / 真峰 ${probe.truePeakDbtp === undefined ? '未测' : `${probe.truePeakDbtp.toFixed(2)} dBTP`}`
-    + ` → ${Math.abs((probe.lufs ?? Number.NaN) - DELIVER_LUFS_TARGET) <= LUFS_TOLERANCE_LU ? '达标' : '未达标'}`)
+    + ` → ${verdict.ok ? '达标' : '未达标'}`)
   // CV-502 · N2：旁白覆盖度（按镜窗口统计非静音占比，<60% 只 warning）。
   const warnings = [...plan.warnings]
   let narrationCoverage: MuxResult['narrationCoverage']
@@ -538,7 +555,7 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
   return {
     outputPath: options.outputPath,
     probe,
-    verdict: judgeLoudness(probe),
+    verdict,
     warnings,
     firstProbe,
     ...(correction === null ? {} : { correction }),

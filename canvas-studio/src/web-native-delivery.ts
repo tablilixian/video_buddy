@@ -27,6 +27,7 @@ import { basename } from 'node:path'
 import type { ProjectRegistry } from './projects.js'
 import { resolveAssetPathIn } from './asset-path.js'
 import { saveLocalAssetBytes } from './generate.js'
+import { attachCanvasAsset } from './canvas-asset-attach.js'
 import { probeLoudness } from './ffmpeg-run.js'
 import { deliveryReceiptLines, writeDeliverable, type DeliverableResult } from './deliverable.js'
 
@@ -47,6 +48,8 @@ export interface WebNativeDeliveryInput {
   readonly targetDurationSec: number | null
   readonly baselineTargetDurationSec?: number
   readonly openIssues: string | null
+  /** CV-525：自动落画布节点时的标题（缺省 `成片`）。 */
+  readonly canvasTitle?: string
   readonly signal?: AbortSignal
 }
 
@@ -59,8 +62,38 @@ export interface WebNativeDeliveryOutcome {
 
 export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promise<WebNativeDeliveryOutcome> {
   try {
-    const bytes = await readFile(input.filmPath)
-    const saved = await saveLocalAssetBytes(input.registry, input.projectId, basename(input.filmPath), bytes)
+    // CV-525：成片先**自动落画布**（失败不阻塞交付，回退到旧的「只发布资产」路径）。
+    // 此前 nodeId 恒 null ⇒ 纯 web-native 片永远不在画布上，模型只能翻 canvas.json /
+    // 手工 attach_canvas_asset（还烧 S4 预算）。现在 attach 同时完成资产落盘与节点登记，
+    // 节点刷新由 `asset-capture.ts` 的 WORKFLOW_TOOLS（含 web_render_timeline）触达客户端。
+    let saved: { url: string; assetFile: string }
+    let nodeId: string | null = null
+    const notes: string[] = []
+    const canvasTitle = typeof input.canvasTitle === 'string' && input.canvasTitle.trim() !== ''
+      ? input.canvasTitle.trim()
+      : '成片'
+    try {
+      const attached = await attachCanvasAsset(
+        input.registry,
+        input.projectId,
+        {
+          path: input.filmPath,
+          kind: 'video',
+          title: canvasTitle,
+          duration: input.durationSec,
+          ...(input.width === undefined ? {} : { width: input.width }),
+          ...(input.height === undefined ? {} : { height: input.height }),
+        },
+        { ...(input.signal === undefined ? {} : { signal: input.signal }) },
+      )
+      saved = { url: attached.url, assetFile: attached.assetFile }
+      nodeId = attached.nodeId
+    } catch (cause) {
+      // 落画布失败不能毁掉已拼好的成片：回退到旧的「只发布资产、不建节点」路径。
+      notes.push(`⚠ 成片自动落画布失败（成片交付不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
+      const bytes = await readFile(input.filmPath)
+      saved = await saveLocalAssetBytes(input.registry, input.projectId, basename(input.filmPath), bytes)
+    }
     const sourceFile = resolveAssetPathIn(input.registry.assetsDir(input.projectId), saved.assetFile)
     // 响度闸与 render_composition / compose_video 同一判据（probe 绝不抛，测不到按未测得记）。
     const loudness = await probeLoudness(sourceFile, undefined, input.signal)
@@ -69,8 +102,8 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
       sourceFile,
       url: saved.url,
       assetFile: saved.assetFile,
-      // 拼片没有单一来源节点：成片由 N 支镜拼成，指到任何一支都是错的。
-      nodeId: null,
+      // CV-525：nodeId 指向自动落画布的成片节点（落画布失败时为 null —— 回执会说明）。
+      nodeId,
       routeLabel: 'web-native',
       durationSec: input.durationSec,
       ...(input.width === undefined ? {} : { width: input.width }),
@@ -96,7 +129,15 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
       },
       now: Date.now(),
     })
-    return { result, url: saved.url, lines: deliveryReceiptLines(result) }
+    return {
+      result,
+      url: saved.url,
+      lines: [
+        ...deliveryReceiptLines(result),
+        ...(nodeId === null ? [] : [`📌 成片已落画布节点：\`${nodeId}\`（自动；无需再调 attach_canvas_asset）`]),
+        ...notes,
+      ],
+    }
   } catch (cause) {
     // 交付面是辅助设施：拼片已经成功，不能因为写卡失败把成片判死（同 compose 的 D4）。
     return {

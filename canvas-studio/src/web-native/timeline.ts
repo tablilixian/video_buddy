@@ -337,6 +337,22 @@ export async function fileBytes(path: string): Promise<number> {
   }
 }
 
+/**
+ * 成片输出文件名归一（CV-525）：`outputName` 缺视频扩展名时补 `.mp4`。
+ *
+ * 2026-12-15 真机：传 `outputName: "ice-bubbles-15s"`（没写 `.mp4`），一路拼到
+ * `concatTimeline` 才被 ffmpeg 以「Unable to find a suitable output format」拒掉，
+ * 白跑一次 S4 调用。这里在参数解析阶段就地规范化：已有 `.mp4` 原样；其他情况
+ * （无扩展名 / 其他视频扩展名）一律补 / 改为 `.mp4`。空值回落缺省名。
+ */
+export function normalizeTimelineOutputName(raw: string, shotCount: number): string {
+  const fallback = `timeline-${String(shotCount)}shots.mp4`
+  const trimmed = raw.trim()
+  if (trimmed === '') return fallback
+  if (/\.mp4$/iu.test(trimmed)) return trimmed
+  return `${trimmed.replace(/\.(?:mov|m4v|mkv|webm|avi)$/iu, '')}.mp4`
+}
+
 /** 读文本（测试与排障用）。 */
 export async function readText(path: string): Promise<string> {
   return await readFile(path, 'utf8')

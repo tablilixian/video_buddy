@@ -254,7 +254,7 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 `<audio>`、`new AudioContext()`、`new OfflineAudioContext()`、带音轨的 `<video>` 全部禁止（WN-09 判红）。
 原因不是洁癖：页面内的音频**按墙钟播放**，逐帧渲染时既不进成片也不同步。
 
-- 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰 ≤ −2 dBTP，并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
+- 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰目标 −2 dBTP（交付闸 −1.5 dBTP），并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
 - **旁白先定稿再合成、成片只拼一次、成片只 probe 一次**：`tts_narration` 会真合成花额度 —— 按每镜窗口和预算预检语速（实测字/秒，无样本约 5 字/秒；超时预检拒收是 0 额度）一次定稿，别先合短稿再扩写重配（session-3db418cc 多花 95 秒 + 一轮）；旁白、BGM、镜头定稿后再调一次 `web_render_timeline`，成片落 `deliver/final.mp4` 后只用 `media_probe` 探这一个文件一次（不要逐个探中间 mp3 / 混音中间件）。
 - 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
 

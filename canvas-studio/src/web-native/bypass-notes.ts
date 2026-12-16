@@ -39,7 +39,7 @@ export interface PipelineFacts {
   readonly hasWebNativeDelivery: boolean
 }
 
-const PIPELINE_EXIT = '零重编码拼接 + 自动响度校正（−16 LUFS / 真峰 ≤ −2 dBTP，复测的是编码后成片）'
+const PIPELINE_EXIT = '零重编码拼接 + 自动响度校正（−16 LUFS / 真峰目标 −2 dBTP，交付闸 −1.5 dBTP，复测的是编码后成片）'
   + ' + 交付卡（deliver/final.mp4 + card.json）+ 未决项登记'
 const PIPELINE_COST = '手工拼的成片这些闸一道都不经过（真机 2026-12-04：交付真峰 −1.5 dBTP 超标、未决项无处记录）'
 

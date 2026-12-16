@@ -189,7 +189,7 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 | `outputName` | 否 | 缺省 `timeline-<镜数>shots.mp4`（落 `<项目目录>/build/web-native/`） |
 
 返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。
-混音后自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP；**不要手写 ffmpeg 拼片或混音**。
+混音后自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP）；**不要手写 ffmpeg 拼片或混音**。
 
 - **定稿后只调一次**：旁白定稿（3.1）、BGM 定长（3.2/3.4）、镜头 HTML 与渲染定稿后再拼一次；
   `bgmVolume` 是创作比例、响度由工具自动校正，不要为试响度反复混（session-3db418cc 调 4 次 timeline）。

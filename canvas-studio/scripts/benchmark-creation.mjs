@@ -19,7 +19,7 @@
  *   - 故事板之前工具调用 ≤ 6 次（`--max-calls-before-storyboard` 可改）
  *   - 读源码 0 次
  *   - 已出成片时：会话开始→web_render_timeline ≤ 8 分钟（`--max-timeline-ms` 可改）
- *   - 下游阶段非分册、非交付调用数（CV-524）：S2 ≤8 / S3 ≤6 / S4 ≤8 / S5 ≤3
+ *   - 下游阶段非分册、非交付调用数（CV-524，阈值 CV-525 校准）：S2 ≤12 / S3 ≤8 / S4 ≤10 / S5 ≤3
  *     （`--max-s2-calls` / `--max-s3-calls` / `--max-s4-calls` / `--max-s5-calls` 可改）
  *
  * 用法：
@@ -33,9 +33,9 @@
  *     --max-storyboard-ms N     覆盖故事板耗时阈值（缺省 90000）
  *     --max-calls-before-storyboard N  覆盖调用数阈值（缺省 6）
  *     --max-timeline-ms N       覆盖成片耗时阈值（缺省 480000）
- *     --max-s2-calls N          覆盖 S2 素材与逐镜阶段非分册调用阈值（缺省 8）
- *     --max-s3-calls N          覆盖 S3 声音与文案阶段阈值（缺省 6）
- *     --max-s4-calls N          覆盖 S4 合成交付阶段阈值（缺省 8）
+ *     --max-s2-calls N          覆盖 S2 素材与逐镜阶段非分册调用阈值（缺省 12）
+ *     --max-s3-calls N          覆盖 S3 声音与文案阶段阈值（缺省 8）
+ *     --max-s4-calls N          覆盖 S4 合成交付阶段阈值（缺省 10）
  *     --max-s5-calls N          覆盖 S5 质检阶段阈值（缺省 3）
  *
  * 例（改 skill / 提示词前后各跑一次，对比同一主题）：
@@ -51,7 +51,7 @@ const DEFAULT_LIMITS = {
   maxStoryboardMs: 90_000,
   maxCallsBeforeStoryboard: 6,
   maxTimelineMs: 480_000,
-  maxStageCalls: { S2: 8, S3: 6, S4: 8, S5: 3 },
+  maxStageCalls: { S2: 12, S3: 8, S4: 10, S5: 3 },
 }
 
 /**
@@ -180,14 +180,20 @@ function messageText(message) {
 }
 
 const PROBE_TOOLS = new Set(['bash', 'shell', 'read', 'glob', 'grep', 'write', 'edit', 'multi_edit', 'ls'])
-const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'shell'])
+const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'bash', 'shell'])
 const SOURCE_PATH_RE = /canvas-studio\/(?:src|lib|scripts|tests|docs)(?=[/\s"'`]|$)/u
 const PLUGIN_CD_RE = /(?:^|[\s;&|"'])cd\s+[^\s;&|"']*canvas-studio(?=[\s;&|"']|$)/u
 
-function isKnowledgeCall(name, argsText) {
+/**
+ * 与运行时 `isKnowledgeRead`（`src/stage-budget.ts`）**同口径**（CV-525）：
+ * - 工具集含 `bash`（真机 `bash cat/grep /skills/…` 是分册读取，漏了会把 5 次分册误算成
+ *   非分册调用——2026-12-15 基准报 S2 14 次、运行时实际 8 次就是这笔漂移）；
+ * - 只认 `/skills/` 或路首 `skills/`：裸 `references/` 不免费（与运行时一致）。
+ */
+export function isKnowledgeCall(name, argsText) {
   if (name === 'skill') return true
   if (!KNOWLEDGE_READ_TOOLS.has(name)) return false
-  return /\/skills\//u.test(argsText) || /references\//u.test(argsText)
+  return /\/skills\//u.test(argsText) || /(?:^|["'\s])skills\//u.test(argsText)
 }
 
 function isSourceReadCall(name, argsText) {

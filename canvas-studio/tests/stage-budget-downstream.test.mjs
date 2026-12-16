@@ -61,7 +61,7 @@ test('CV-524：S1 成功交付后活跃阶段切到 S2，交付物不计次', ()
   assert.equal(stages().stages.S2.preDelivery, 0)
 })
 
-test('CV-524：S2 交付后总闸不因交付重置，第 9 次非交付调用被拒且回执点名本阶段交付物', () => {
+test('CV-524：S2 交付后总闸不因交付重置，超总闸的第 N+1 次非交付调用被拒且回执点名本阶段交付物', () => {
   passS1()
   // 每次交付都不计次，但也不重置总闸
   for (let i = 0; i < 3; i += 1) {
@@ -75,7 +75,8 @@ test('CV-524：S2 交付后总闸不因交付重置，第 9 次非交付调用�
   }
   const over = judgeStageBudget('read_image', { image_path: '/tmp/b.png' }, base())
   assert.equal(over.block, true, '超过 S2 总闸必须拒收')
-  assert.equal(over.reason, stageBudgetRejectText('S2', 'total'))
+  assert.ok(over.reason.startsWith(stageBudgetRejectText('S2', 'total')), '回执沿用阶段拒收原文案 + CV-525 余额/解锁尾部')
+  assert.match(over.reason, /阶段预算：/u)
   for (const tool of ['image_generate', 'web_write_shot_html', 'web_render_shot', 'step-cards.md']) {
     assert.ok(over.reason.includes(tool), `S2 回执缺 ${tool}`)
   }
@@ -194,7 +195,8 @@ test('CV-524：分册读取按阶段计上限（S2 第 9 次被拒，回执点�
   }
   const over = judgeStageBudget('read', { file_path: '/repo/skills/canvas-studio-creation/references/web-native-authoring.md' }, base())
   assert.equal(over.block, true)
-  assert.equal(over.reason, stageKnowledgeRejectText('S2'))
+  assert.ok(over.reason.startsWith(stageKnowledgeRejectText('S2')))
+  assert.match(over.reason, /阶段预算：/u)
   assert.match(over.reason, /image_generate/u)
   assert.equal(judgeStageBudget('skill', { name: 'x' }, base()).block, true)
 })
@@ -212,7 +214,7 @@ test('CV-524：重调 confirm_intent_card 只重置 S1，S2–S5 状态保留', 
   assert.equal(stages().stages.S2.nonKnowledge, 1, 'S2 计数保留')
 })
 
-test('CV-524：下游不设墙钟（S1 交付后超过 180s 仍按调用数判定）', () => {
+test('CV-524：下游不设墙钟（S1 交付后超过墙钟上限仍按调用数判定）', () => {
   passS1()
   const late = base({ now: 1_000_000 + 999_999 })
   assert.equal(judgeStageBudget('image_generate', {}, late).block, false, 'S2 不卡墙钟')

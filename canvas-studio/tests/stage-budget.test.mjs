@@ -3,7 +3,7 @@
  *
  * 状态机口径：`confirm_intent_card` 起点 → **成功**的 `write_storyboard` 终点（由
  * `tools/post-execute` 调 `finishStoryboardStage` 清状态；失败的交付调用不清预算）；
- * 期间非分册工具 ≤3 次、墙钟 ≤180s、读分册 / 加载 skill ≤8 次，超限 deny。
+ * 期间非分册工具 ≤3 次、墙钟 ≤300s（CV-525 起从会话首个工具调用起算）、读分册 / 加载 skill ≤12 次，超限 deny。
  *
  * 运行：corepack yarn workspace canvas-studio test:smoke
  */
@@ -46,7 +46,9 @@ test('P1-4：意图卡之后最多 3 次非分册工具调用，第 4 次被 den
 
   const fourth = judgeStageBudget('grep', { pattern: 'abc' }, base())
   assert.equal(fourth.block, true, '第 4 次非分册工具必须被拒')
-  assert.equal(fourth.reason, STAGE_BUDGET_REJECT_TEXT)
+  assert.ok(fourth.reason.startsWith(STAGE_BUDGET_REJECT_TEXT), '拒收回执沿用 S1 原文案（CV-525 追加余额/解锁尾部）')
+  assert.match(fourth.reason, /阶段预算：/u, 'CV-525：拒收回执带当前余额')
+  assert.match(fourth.reason, /ask_user_choice/u, 'CV-525：拒收回执给出合法出路（向用户申请加额）')
   assert.match(fourth.reason, /write_storyboard/u, '拒收回执必须点名交付动作')
 })
 
@@ -88,7 +90,8 @@ test('P1-4：读分册 / 加载 skill 有 8 次上限（连读分册不能绕过
   assert.equal(stageBudgetSnapshot('s-budget-test').knowledgeReads, STORYBOARD_KNOWLEDGE_READ_BUDGET)
   const over = judgeStageBudget('skill', { name: 'code-driven-explainer' }, base())
   assert.equal(over.block, true, '第 9 次知识读取必须被拒')
-  assert.equal(over.reason, STAGE_KNOWLEDGE_REJECT_TEXT)
+  assert.ok(over.reason.startsWith(STAGE_KNOWLEDGE_REJECT_TEXT), '知识读取拒收沿用原文案 + 余额/解锁尾部')
+  assert.match(over.reason, /阶段预算：/u)
   assert.match(over.reason, /write_storyboard/u, '拒收回执必须点名交付动作')
   // 交付通道仍开
   assert.equal(judgeStageBudget('write_storyboard', {}, base()).block, false)
@@ -110,12 +113,13 @@ test('P1-4：墙钟超时同样触发拒收（不需要调用次数用满），�
   judgeStageBudget('confirm_intent_card', {}, base())
   const late = base({ now: 1_000_000 + STORYBOARD_TIMEOUT_MS })
   const verdict = judgeStageBudget('bash', { command: 'echo slow' }, late)
-  assert.equal(verdict.block, true, '墙钟超过 180s 必须拒收')
-  assert.equal(verdict.reason, STAGE_BUDGET_REJECT_TEXT)
+  assert.equal(verdict.block, true, '墙钟超过 300s 必须拒收')
+  assert.ok(verdict.reason.startsWith(STAGE_BUDGET_REJECT_TEXT), '墙钟拒收沿用 S1 原文案 + 余额/解锁尾部')
+  assert.match(verdict.reason, /墙钟：已/u)
   // 读 skill 分册不是超时后继续耗时的后门
   const lateRead = judgeStageBudget('read', { file_path: '/repo/canvas-studio/skills/x/references/a.md' }, late)
   assert.equal(lateRead.block, true, '超时后连读分册也必须拒收')
-  assert.equal(lateRead.reason, STAGE_BUDGET_REJECT_TEXT)
+  assert.ok(lateRead.reason.startsWith(STAGE_BUDGET_REJECT_TEXT), '超时拒读分册沿用原文案 + 尾部')
   // 超时状态下交付动作仍放行
   assert.equal(judgeStageBudget('write_storyboard', {}, late).block, false)
 })

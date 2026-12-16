@@ -35,7 +35,7 @@ import { loadHtmlDocument } from './web-native/document.js'
 import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
 import { recheckShot } from './web-native/script-recheck.js'
 import { applyRenderVersion, planRenderVersion, renderVersionNote } from './web-native/render-version.js'
-import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, normalizeTimelineOutputName, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
 import { frameCountOf } from './web-native/render-seek.js'
@@ -51,6 +51,8 @@ import {
 import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
+// CV-525：交付闸唯一判据（未决项只收交付 blocker）。
+import { DELIVER_DURATION_TOLERANCE_SEC, evaluateLoudnessGate } from './deliverable.js'
 import { resolveDeliveryTargetDuration } from './delivery-target.js'
 import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues } from './render-anchor.js'
 import {
@@ -668,9 +670,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // CV-502 · S3：原描述把画面与音频写成两步（旁白/BGM 留给「后续混音」），与下面的参数和实现
         // （给了音源就地混音 + 自动校正响度）自相矛盾；真机 2026-12-04 模型推理里计划调用本工具，
         // 下一步却改走手写 ffmpeg。描述必须与实现说同一件事（一致性闸见 tests/web-native-contract-sync）。
-        + '**音频就在本工具里加**：给了 `narrationPath` / `bgmPath`，拼接后就地混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP'
+        + '**音频就在本工具里加**：给了 `narrationPath` / `bgmPath`，拼接后就地混音，并把成片响度自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP）'
         + '（复测的是编码后的成片）；没给音源就是无声纯拼接。'
-        + '拼完自动交付：`deliver/final.mp4` + `card.json`（时长断言、未决项登记都在这里）。'
+        + '拼完自动交付：`deliver/final.mp4` + `card.json`（时长断言、未决项登记都在这里），并自动把成片落成画布节点（`card.json` 的 `pointers.nodeId` 指向它，刷新画布即出现）。'
         + '⛔ **成片的拼片、混音、响度都交给本工具，不要自己用 ffmpeg 做** —— 手工管线会跳过响度判据、真峰复测与交付卡'
         + '（真机 2026-12-04：手工拼的成片真峰 −1.5 dBTP 超标）。'
         + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
@@ -692,8 +694,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + '（已正式档的复用），不必逐镜再调 web_render_shot high；只有显式传 draft 才允许成片保留草稿镜',
         },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
-        outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，落在项目 build/web-native/）' },
-        narrationPath: { type: 'string' as const, description: '可选：旁白音频**绝对路径**（单个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰 ≤ −2 dBTP。多段旁白用 `narrations`，本参数只收单个文件；两者互斥。路径 = `<项目目录>/assets/<tts_narration 回执的 clips[i].nodeId>.mp3`' },
+        outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，缺 `.mp4` 扩展名会自动补，落在项目 build/web-native/）' },
+        narrationPath: { type: 'string' as const, description: '可选：旁白音频**绝对路径**（单个文件）。给了就在拼接后混音，并把成片响度自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP）。多段旁白用 `narrations`，本参数只收单个文件；两者互斥。路径 = `<项目目录>/assets/<tts_narration 回执的 clips[i].nodeId>.mp3`' },
         narrations: {
           type: 'array' as const,
           items: { type: 'object' as const, additionalProperties: true },
@@ -706,7 +708,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         bgmVolume: {
           type: 'number' as const,
           description: '可选：BGM 混音音量（缺省 0.35）——这是**人声与 BGM 的创作比例**，不是响度旋钮。'
-            + '响度对齐（−16 LUFS / 真峰 ≤ −2 dBTP）由 mux 在混完后自动校正，不需要你手调这个值；'
+            + '响度对齐（−16 LUFS / 真峰目标 −2 dBTP，交付闸 −1.5 dBTP）由 mux 在混完后自动校正，不需要你手调这个值；'
             + '调它只会改变旁白与 BGM 的相对大小',
         },
       },
@@ -895,9 +897,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           }
         }
 
-        const outputPath = join(outDir, typeof a.outputName === 'string' && a.outputName.trim() !== ''
-          ? a.outputName.trim()
-          : `timeline-${String(shotIds.length)}shots.mp4`)
+        const requestedOutput = typeof a.outputName === 'string' ? a.outputName.trim() : ''
+        const normalizedOutput = normalizeTimelineOutputName(requestedOutput, shotIds.length)
+        if (requestedOutput !== '' && requestedOutput !== normalizedOutput) {
+          lines.push(`· outputName 缺少视频扩展名，已规范化为 \`${normalizedOutput}\`（原值 \`${requestedOutput}\`）`)
+        }
+        const outputPath = join(outDir, normalizedOutput)
         const result = await concatTimeline({
           segments,
           outputPath,
@@ -932,6 +937,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           || typeof a.bgmPath === 'string'
         // 交付的源：混音成功用混音版（带音轨），混音失败或没给音源就用纯拼接版。
         let filmPath = outputPath
+        // CV-525：交付 blocker 只认交付闸（evaluateLoudnessGate，与 deliverable.ts 同一判据），
+        // 不再把 mux 内部 ⚠ 当「已知未决」来源（真机会话里假「响度未达标」写进卡）。
+        let muxDeliveryBlockers: string[] = []
+        let muxFailed = false
         if (hasAudioSource) {
           const mixedPath = outputPath.replace(/\.mp4$/u, '-mix.mp4')
           try {
@@ -948,14 +957,23 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               ffmpegPath: renderDeps.ffmpegPath,
               ...(exec.signal === undefined ? {} : { signal: exec.signal }),
             })
+            const mixedVerdict = mixed.verdict
             lines.push(
               `**混音**：${mixedPath}`,
               ...mixed.receipt.map((line) => `· ${line}`),
-              `**响度判据**：${mixed.verdict.ok ? '✅' : '❌'} ${mixed.verdict.detail}`,
+              `**响度判据**：${mixedVerdict.ok ? '✅' : '❌'} ${mixedVerdict.detail}`,
             )
-            if (!mixed.verdict.ok) {
+            // 真峰落在 −2 ~ −1.5 余量区间：只提示，不判 ❌（CV-525 三态口径）。
+            for (const warning of mixedVerdict.warnings) lines.push(`· 余量提示：${warning}`)
+            muxDeliveryBlockers = evaluateLoudnessGate({
+              lufs: mixed.probe.lufs ?? null,
+              truePeakDbtp: mixed.probe.truePeakDbtp ?? null,
+              hasAudio: mixed.probe.hasAudio,
+              expectsAudio: true,
+            }).blockers
+            if (!mixedVerdict.ok) {
               lines.push(
-                `⚠ 响度未达标：${mixed.verdict.issues.join('；')} —— 首混偏差已由 mux 自动校正过一轮；`
+                `⚠ 响度未达标：${mixedVerdict.issues.join('；')} —— 首混偏差已由 mux 自动校正过一轮；`
                 + '仍不达标说明是**音源本身**的问题（电平过轻 / 只有 BGM / 音源被削波），换音源或重配 TTS 后重混。'
                 + '不要手写 ffmpeg 试 `bgmVolume` —— 它改的是人声与 BGM 的比例，不是响度校正旋钮。',
               )
@@ -963,6 +981,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             lines.push(...mixed.warnings.map((warning) => `⚠ ${warning}`))
             filmPath = mixedPath
           } catch (cause) {
+            muxFailed = true
             lines.push(`⚠ 混音失败（画面成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
           }
         }
@@ -976,7 +995,22 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 然后模型没写、照样交付 ⇒ `deliveredWithGaps` 成了永远 true 的装饰字段。
         // 读入口早就有（B2-3 的缺口是**写**），所以这里补写；写不进去就阻断并点名。
         const openIssuesBefore = readDeliveryOpenIssues(projectDir)
-        const gapPlan = planDeliveryGaps(openIssuesBefore, lines.filter((line) => line.startsWith('⚠')))
+        const deliveryTargetSec = await resolveDeliveryTargetDuration(deps.registry, projectId)
+        // CV-525：自动写入「已知未决」的只收**交付 blocker**（时长断言 / 音轨 / 真峰 / 响度闸）。
+        // mux / 切点自检 / 旁白覆盖等回执告警不进未决项——它们由回执告知模型，由模型决定是否写。
+        const deliveryBlockers: string[] = []
+        if (deliveryTargetSec !== null) {
+          const delta = Math.round((result.probedSeconds - deliveryTargetSec) * 10) / 10
+          if (Math.abs(delta) > DELIVER_DURATION_TOLERANCE_SEC) {
+            deliveryBlockers.push(
+              `时长断言：成片 ${result.probedSeconds.toFixed(1)}s 与目标 ${String(deliveryTargetSec)}s 相差 ${String(delta)}s`
+              + `（容忍 ±${String(DELIVER_DURATION_TOLERANCE_SEC)}s）`,
+            )
+          }
+        }
+        if (muxFailed) deliveryBlockers.push('渲染声明有音轨，但混音失败 —— 成片无音轨')
+        deliveryBlockers.push(...muxDeliveryBlockers)
+        const gapPlan = planDeliveryGaps(openIssuesBefore, deliveryBlockers)
         let openIssues = openIssuesBefore
         if (gapPlan.kind === 'already-filled') {
           const count = gapPlan.openIssues.split('\n').filter((line) => line.trim() !== '').length
@@ -997,7 +1031,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push(`**未决项**：自动写入 ${String(written.appended.length)} 条到 \`${written.path}\` 的「已知未决」`
             + '（只追加，不覆盖你写的）')
         }
-        const baselineTarget = (await deps.registry.getProject(projectId))?.plan?.baselineTargetDuration
+        const projectRecord = await deps.registry.getProject(projectId)
+        const baselineTarget = projectRecord?.plan?.baselineTargetDuration
+        const projectName = typeof projectRecord?.name === 'string' ? projectRecord.name.trim() : ''
         const delivery = await deliverWebNativeFilm({
           registry: deps.registry,
           projectId,
@@ -1007,7 +1043,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ...(typeof result.height === 'number' ? { height: result.height } : {}),
           fps: typeof result.fps === 'number' ? result.fps : fps,
           hasAudio: hasAudioSource,
-          targetDurationSec: await resolveDeliveryTargetDuration(deps.registry, projectId),
+          targetDurationSec: deliveryTargetSec,
+          // CV-525：自动落画布时的节点标题（成片归属清楚，不让用户看到一坨 build 文件名）。
+          canvasTitle: projectName === '' ? '成片' : `${projectName} · 成片`,
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
           // CV-500 P1-3：直接读 PROGRESS.md 的「已知未决」——拼片不写锚点，只读 anchor-state 恒 null。
           // B2-3：读回的是**刚写进去的那几行**（写在上面的分支里），所以卡里不会再是「（未填）」。

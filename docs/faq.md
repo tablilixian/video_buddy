@@ -1,49 +1,135 @@
-# DSH Desktop 常见问题
+# VideoBuddy 常见问题
 
 [English](faq.en.md)
 
-本页回答当前正式版本最常见的安装、平台、运行环境和插件问题。功能范围以[最新 GitHub Release](https://github.com/tablilixian/video_buddy/releases/latest)和[用户指南](user-guide.md)为准。
+本页按新用户真实会问的顺序编排。功能范围以[最新 GitHub Release](https://github.com/tablilixian/video_buddy/releases/latest)和[用户指南](user-guide.md)为准；出问题先看[故障排查](troubleshooting.md)。
 
-## DSH Desktop 是什么？
+## VideoBuddy 是什么？
 
-DSH Desktop 是面向 Windows 和 macOS 的开源 DeepSeek Harness 桌面客户端。它把官方 Harness 的本地 Web UI、Host 服务和插件系统装进原生桌面应用，并提供窗口、系统托盘、终端、更新和 profile 管理。
+一个**本地优先的 AI 视频生产工作台**。你在对话里说清楚要什么，Agent 拆成故事板，生成素材、配音、字幕，最后合成一条成片——**中间产物全部摊在一张画布上**，每一格都能单独改、单独重跑。
+
+项目文件、素材和成片默认留在你这台机器上（数据目录 `~/.videobuddy`）。
 
 ## 这是 DeepSeek 官方产品吗？
 
-不是。DSH Desktop 是社区维护的独立开源项目，不隶属于 DeepSeek，也未获得 DeepSeek 官方背书。项目名称仅用于说明它与官方 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的技术关系。
+不是。VideoBuddy 是社区维护的独立开源项目，**不隶属于 DeepSeek，也没有官方背书**。它的底座用的是上游 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，名称只用于说明这层技术关系。
+
+## 和 ChatGPT、剪映、Premiere 有什么区别？
+
+| | VideoBuddy | 聊天模型 | 剪辑软件 |
+| --- | --- | --- | --- |
+| 交付什么 | **成片** | 文字 | 素材与时间线 |
+| 中间产物 | 摊在一张画布上，可单独重跑 | 藏在对话里 | 在你自己的素材库和工程文件里 |
+| 谁在编排 | Agent 按创作规范推进，你逐步确认 | 你 | 你 |
+| 本地优先 | 项目与成片留本机 | 云端 | 本地 |
+
+它**不是**「AI 版的剪辑软件」——它的强项是从需求到成片这一段，中间产物可改是它的核心设计。
+
+## 需要联网吗？
+
+分两件事：
+
+- **创作要联网**：调用模型、做生成、把参考图发给素材服务，都需要网络。
+- **剪辑与合成本地跑**：渲染在本机进行；本地有素材时，断网也能剪辑和合成。
+
+**哪些数据会离开本机、发给谁**，写在[隐私政策](../PRIVACY.zh.md)里。
+
+## 需要装 Node.js、pnpm 或命令行吗？
+
+不需要。安装包已包含 Electron、Node.js、pnpm 和固定版本的运行依赖。VideoBuddy 也不会修改系统全局 PATH 或你的 shell 配置。
 
 ## 支持哪些操作系统？
 
-当前正式安装包支持 Windows x64 和 universal macOS（Intel 与 Apple Silicon）。当前没有 Linux 安装包；不要根据源码中存在跨平台兼容代码推断已经发布了对应安装包。
+当前正式安装包支持 **Windows x64** 和 **universal macOS**（Intel 与 Apple Silicon 通用）。**目前没有 Linux 安装包**——不要因为源码里有跨平台兼容代码就以为已经发布了 Linux 包。
 
-## 需要安装 Node.js、pnpm 或 DSH 吗？
+## 第一次启动需要下载运行环境吗？
 
-不需要。安装包已经包含 Electron、Node.js、pnpm 和固定版本的 DSH 依赖。普通用户下载安装后即可启动，Desktop 也不会修改系统全局 PATH 或用户的 shell 配置。
+不需要另外下载 Node.js 或运行时。安装包较大是因为运行时和依赖已经打进去了，换来更确定的首次启动和版本组合。
 
-## 首次启动需要下载运行环境吗？
+首次启动会在本机准备默认 profile 并启动本地服务。使用云端模型、检查更新或下载新版本时仍然需要网络。
 
-不需要另行下载 Node.js 或 Harness 核心。安装包较大，是因为运行时和固定版本依赖已经包含在内，以换取更确定的首次启动和版本组合。使用云端模型、检查更新或下载新版本时仍然需要网络。
+## 数据保存在本地吗？会传到哪些第三方？
 
-## DSH Desktop 会修改官方 Harness 吗？
+**项目、素材、成片都在本机**（`~/.videobuddy`）。
 
-不会。仓库固定一个未修改的官方 Harness 上游版本。兼容模式在独立 overlay frame 下运行上游默认 Web client；扩展窗口与增强模式分别通过插件/profile composition 边界安装各自的 Desktop root registration，并继续承载官方 slot occupant。所有模式都不会直接修改上游源码。
+**会离开本机的**：你发给模型服务商的提示词与参考素材、发给生成后端的请求、素材图床的上传、版本检查与更新下载、你自己配置的模型或工具提供商。**用云端模型时，相应请求就会发给那个提供商。**
 
-## 数据是否保存在本地？
+逐项说明见[隐私政策](../PRIVACY.zh.md)。
 
-Desktop Host、profile 和 DSH home 位于本机。是否向外部服务发送内容取决于用户配置的模型或工具提供商；使用云端模型时，相应请求仍会发送给该提供商。
+## 它会修改官方 DeepSeek Harness 吗？
 
-## 可以安装 DSH 插件吗？
+不会。仓库固定一个**未修改的**上游版本，**不打补丁到上游包、不覆盖上游槽位、不动依赖版本**。上游升级是独立的一批、独立的提交。
 
-可以。DSH Desktop 使用官方 Harness 插件体系。可以从托盘打开 DSH Terminal，然后运行 `dsh plugin add`、`dsh plugin remove` 和 `dsh plugin update`；命令默认作用于当前激活的 profile，插件变更后需要重启 Desktop。
+呈现上的调整一律走自有插件替换文档化的槽位，不改上游源码。
 
-## Desktop profile 和已有 web profile 会自动同步吗？
+## 为什么素材没齐就出不了片？
 
-不会自动复制插件。每个 profile 都有自己的 bundle 和依赖组合；切换 profile 后，终端中的默认插件命令会作用于当前 profile，也可以使用 `--profile <name>` 显式指定目标。
+画布有一份**素材清单**，里面有 `pending`（待补）的条目时**会阻断出片**，并点名是哪几条。这是设计上的门禁，不是故障。
 
-## 应用如何更新？
+处理办法：在清单里**补齐真正要用的**，**确实不要的标成放弃**。别一律放弃——那等于把功能关掉。详见[用户指南 §5](user-guide.md#5-素材就绪门禁)。
 
-打包后的应用会在后台检查稳定版本，但不会静默安装。发现新版本后先征得用户确认；下载前可以在原生保存对话框中选择安装包的目录和文件名，取消保存不会开始下载。macOS 下载并打开 DMG，Windows 下载并启动 NSIS 安装程序。升级完成并重新启动后，应用会询问是否删除或保留安装包。网络或下载失败不会破坏当前安装。
+## 成片能导出什么规格？
+
+- **容器与编码**：MP4 / H.264。
+- **画幅**：1080 档——16:9 是 1920×1080，9:16 是 1080×1920；实际渲染尺寸 = 画幅像素 × 质量档倍率。
+- **字幕**：内置字幕烧录与命令行双语模板已统一为短视频风（英文小字白在上、中文大字白在下、粗黑描边、底部居中）。外部模板基准分辨率不同，版式换算会有差异。
+
+具体一条片子最终出成什么样，取决于它选了哪条合成路径和哪些轨道。
+
+## 配音怎么来的？能换成自己的声音吗？
+
+- 默认配音由 Agent 用**音色锚**先定一个声音，再逐段克隆同一个音色（后端音色不可复现，跨段换音色很明显）。
+- **可以换成自己的声音**：把录音加进资产库，之后引用它。
+- 音色可以跨会话复用，同样走资产库。
+
+## 音乐和音效能商用吗？
+
+分清楚两套来源，**授权不同，不要混用**：
+
+| 来源 | 授权 | 能不能进商业成片 |
+| --- | --- | --- |
+| **真人音色模板**（89 条，Common Voice 22.0 CC0-1.0 + AISHELL-3 Apache-2.0） | CC0 / Apache-2.0 | ✅ 可以 |
+| **音效库**（Mixkit 31 条 + 构建期合成 5 条） | Mixkit 免署名商用 / 自产 | ✅ 可以 |
+| **Edge TTS 合成音色**（303 条） | Microsoft / Azure 条款，**不可再分发** | ❌ 仅供本地试听 |
+
+每条音频的许可都可以在[音频清单页](../canvas-studio/docs/audio-library/index.html)里逐条查（能搜文件名、标签、语言、许可）。**用之前自己确认一遍**：混进成片的每一段音频，授权都要能说清。
+
+## 模型要自己配 API Key 吗？额度怎么算？
+
+- 要自己配。模型目录在「设置 → 模型与 AI」，与桌面共用同一份存储。
+- **没有可用模型**时会出现「没有可用的文本模型」——通常是凭证没解析成功，去设置里确认 API Key 已保存。
+- **花钱之前会先报价**：生成类工具执行前做额度校验，余额不足会被拒收。**拒收不扣额度**，但会记一次失败交付。
+- 登录后左栏有余额卡，只有**可用**与**冻结**两档，没有总额度。
+
+## 渲染很慢或者一直没出帧？
+
+先看[故障排查 §2.3](troubleshooting.md#23-渲染长时间不出一帧)。
+
+最常见的一条：**一扇渲染窗口只渲一单**。复用渲染窗口会让渲染器卡住（实测第二单 139 秒零帧）。等这一单彻底结束再发下一单，**不要并发**。
+
+## 怎么升级？会不会覆盖我的项目？
+
+应用会在后台检查新版本（不阻塞启动），也可以从托盘手动检查。确认后会打开原生保存对话框让你选安装包位置——取消就不会开始下载。macOS 是 DMG，Windows 是 NSIS 安装器。
+
+**升级不会覆盖你的项目**——项目在数据目录里，不在安装目录里。下载或安装失败也不会破坏当前版本，托盘里可以重试。
+
+## 我的项目和会话能导入导出吗？
+
+- **项目**：整个项目就是数据目录下的一个文件夹，复制走即可。迁移可以整体拷贝 `~/.videobuddy`，或用 `$VIDEOBUDDY_HOME` 指到新位置。
+- **会话**：会话记录由上游底座管理，目前没有面向用户的导出入口。
+
+## 能装插件吗？插件市场呢？
+
+**能装插件**：沿用上游 DeepSeek Harness 的插件体系。在内置终端里用 `dsh plugin add` / `remove` / `update`，默认作用于当前 profile，**改完要重启应用**。
+
+**插件市场**：能力在仓库里，但**默认关闭，我们也不把它作为对外卖点**。当前安装包没有可用的市场页面或安装器。
 
 ## 在哪里下载和报告问题？
 
-从[项目下载页](https://www.dshdesktop.cn/)或[最新 GitHub Release](https://github.com/tablilixian/video_buddy/releases/latest)下载安装包。遇到问题时先查看[用户指南的排查部分](user-guide.md#排查)，仍无法解决再提交 [GitHub Issue](https://github.com/tablilixian/video_buddy/issues/new/choose)，并附上操作系统、应用版本、复现步骤和错误信息。
+从[项目下载页](https://www.dshdesktop.cn/)或[最新 GitHub Release](https://github.com/tablilixian/video_buddy/releases/latest)下载安装包。
+
+遇到问题先看[故障排查指南](troubleshooting.md)（含反馈模板），仍无法解决再提 [GitHub Issue](https://github.com/tablilixian/video_buddy/issues/new/choose)，附上操作系统、应用版本、复现步骤和**报错原文（含错误码）**。
+
+---
+
+延伸：[用户指南](user-guide.md) · [故障排查](troubleshooting.md) · [为什么做 VideoBuddy](why-video-buddy.md) · [隐私政策](../PRIVACY.zh.md)

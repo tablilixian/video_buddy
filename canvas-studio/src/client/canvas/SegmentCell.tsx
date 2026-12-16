@@ -26,6 +26,7 @@ import type { CSSProperties } from 'react'
 import type { WaterfallBox } from '../../canvas-waterfall.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
 import { HOVER_PREVIEW_DELAY, claimHoverVideo, releaseHoverVideo, prefersReducedMotion } from './hover-video.js'
+import { useStudioUi } from '../studio-locale.js'
 
 export interface SegmentCellProps {
   /** 画布空间的格位（布局函数给出，与同行其它格同宽同高口径）。 */
@@ -53,6 +54,7 @@ export interface SegmentCellProps {
 }
 
 function SegmentCellInner({ box, shot, url, onOpen, selected = false, onSelect, overrideCount = 0 }: SegmentCellProps): React.ReactElement {
+  const { t } = useStudioUi()
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const hoverTimer = useRef<number | null>(null)
   const [durationLabel, setDurationLabel] = useState<string | null>(null)
@@ -109,9 +111,9 @@ function SegmentCellInner({ box, shot, url, onOpen, selected = false, onSelect, 
   }
   // 角标顺序：段身份 → 时长 → 手工轨层。手工轨放最后，因为它才是「这一屏跟别的不一样」的原因。
   const badge = [
-    '分镜段',
+    t('segmentBadge'),
     ...(durationLabel === null ? [] : [durationLabel]),
-    ...(overrideCount > 0 ? [`手工轨 ×${String(overrideCount)}`] : []),
+    ...(overrideCount > 0 ? [t('segmentManualTracks', { count: overrideCount })] : []),
   ].join(' · ')
 
   return (
@@ -125,8 +127,8 @@ function SegmentCellInner({ box, shot, url, onOpen, selected = false, onSelect, 
       onPointerLeave={stop}
       onDoubleClick={onOpen}
       title={[
-        selected ? '已选中这一镜：预览 / 下载 / 引用到对话在卡上方' : '这一屏渲出来的样子（单击选中，双击播放带旁白）',
-        ...(overrideCount > 0 ? [`本屏额外叠了 ${String(overrideCount)} 条手工轨（build/overrides/，不在 spec 里）`] : []),
+        selected ? t('segmentTitleSelected') : t('segmentTitleDefault'),
+        ...(overrideCount > 0 ? [t('segmentTitleOverrides', { count: overrideCount })] : []),
       ].join('｜')}
       data-segment-shot={shot}
       data-segment-url={url}
@@ -134,13 +136,13 @@ function SegmentCellInner({ box, shot, url, onOpen, selected = false, onSelect, 
       <div className="csNodeHead">
         <span className="csNodeHeadKind">
           <span className="csNodeHeadKindMark" aria-hidden>▶</span>
-          片段
+          {t('segmentKind')}
         </span>
-        <span className="csNodeHeadTitle">镜 {shot} · 这一屏</span>
+        <span className="csNodeHeadTitle">{t('segmentHeadTitle', { shot })}</span>
       </div>
       <div className="csNodeMediaBox">
         {failed
-          ? <span className="csNodeVideoEmptyText">片段不可播（产物缺失或被清理）</span>
+          ? <span className="csNodeVideoEmptyText">{t('segmentUnplayable')}</span>
           : (
             <video
               ref={videoRef}

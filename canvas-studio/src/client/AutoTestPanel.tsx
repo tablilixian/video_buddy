@@ -24,6 +24,7 @@ import { AUTO_TEST_SCENARIOS, type AutoTestScenario } from '../auto-test-scenari
 import type { StudioProject } from '../contracts/project.js'
 import type { CanvasStudioSettingsScope } from './contracts.js'
 import type { ProjectStoreState } from './project-store.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** StudioFrame 的 store selector hook（宿主 hooks 舱自动生成的 useStudio）。 */
 export type StudioSelectorHook = <T>(selector: (store: ProjectStoreState) => T) => T
@@ -48,6 +49,7 @@ export interface AutoTestPanelProps {
 }
 
 export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
+  const { t } = useStudioUi()
   const { useStudio, settingsScope, projects, onRunScenario, onRunExperiment, onStop, onCleanup, onOpenProject } = props
   // 客户端设置作用域只有 subscribe 无推送（client/index.ts 设置订阅同款口径），
   // 用 useSyncExternalStore 订阅快照 —— 与 SettingsModal.useScope 同构。
@@ -72,35 +74,35 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
     setCleanupBusy(true)
     try {
       const removed = await onCleanup()
-      setCleanupNote(removed > 0 ? `已删除 ${removed} 个测试项目。` : '没有可删除的测试项目。')
+      setCleanupNote(removed > 0 ? t('autoTestCleanupDone', { count: removed }) : t('autoTestCleanupNone'))
       setCleanupAsk(false)
     } finally {
       setCleanupBusy(false)
     }
   }
   return (
-    <div className="csAutoTestPanel" role="complementary" aria-label="自动测试">
+    <div className="csAutoTestPanel" role="complementary" aria-label={t('autoTestTitle')}>
       <div className="csAutoTestHead">
-        <span className="csAutoTestTitle">▶ 自动测试</span>
+        <span className="csAutoTestTitle">▶ {t('autoTestTitle')}</span>
         <span className={`csAutoTestBadge${running ? ' csAutoTestBadgeRunning' : ''}`}>
-          {running ? '运行中' : '待机'}
+          {running ? t('autoTestRunning') : t('autoTestIdle')}
         </span>
       </div>
       {running && (
-        <p className="csAutoTestWarning">测试运行中，请勿操作当前项目。</p>
+        <p className="csAutoTestWarning">{t('autoTestRunningWarning')}</p>
       )}
       {/* 场景列表（一期 1 个；场景本体是版本化静态数据，见 auto-test-scenarios.ts）。 */}
       <div className="csAutoTestScenarios">
         {/* 借鉴+翻拍 3v3：6 个独立项目、6 段冻结首句，串行自动跑完（实验专用）。 */}
         <div className="csAutoTestScenarioRow">
-          <span className="csAutoTestScenarioName" title="experiment-6run">借鉴翻拍 3v3（6 项目）</span>
+          <span className="csAutoTestScenarioName" title="experiment-6run">{t('autoTestExperiment')}</span>
           <button
             type="button"
             className="csAutoTestRunBtn"
             disabled={running}
             onClick={() => onRunExperiment()}
           >
-            ▶ 开始
+            ▶ {t('autoTestStart')}
           </button>
         </div>
         {AUTO_TEST_SCENARIOS.map(scenario => (
@@ -112,13 +114,13 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
               disabled={running}
               onClick={() => onRunScenario(scenario)}
             >
-              ▶ 开始
+              ▶ {t('autoTestStart')}
             </button>
           </div>
         ))}
       </div>
       {running && (
-        <button type="button" className="csAutoTestStopBtn" onClick={onStop}>■ 停止</button>
+        <button type="button" className="csAutoTestStopBtn" onClick={onStop}>■ {t('autoTestStop')}</button>
       )}
       {autoTest !== null && (
         <>
@@ -149,7 +151,7 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
                   className="csAutoTestActionBtn"
                   onClick={() => { if (autoTest.reportProjectId !== null) onOpenProject(autoTest.reportProjectId) }}
                 >
-                  打开测试项目
+                  {t('autoTestOpenProject')}
                 </button>
               )}
               {autoTest.originProjectId !== null && autoTest.originProjectId !== selectedProjectId && (
@@ -158,7 +160,7 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
                   className="csAutoTestActionBtn"
                   onClick={() => { if (autoTest.originProjectId !== null) onOpenProject(autoTest.originProjectId) }}
                 >
-                  返回原项目
+                  {t('autoTestBackProject')}
                 </button>
               )}
             </div>
@@ -174,14 +176,14 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
             disabled={cleanupBusy}
             onClick={() => { setCleanupNote(null); setCleanupAsk(true) }}
           >
-            清理历史测试项目
+            {t('autoTestCleanup')}
           </button>
         </div>
       )}
       {cleanupAsk && (
         <div className="csAutoTestConfirm">
           <span>
-            将删除 {testProjects.length} 个「效果验证-」项目（含画布、产物与报告，彻底删除不可恢复）。
+            {t('autoTestCleanupConfirm', { count: testProjects.length })}
           </span>
           <div className="csAutoTestActions">
             <button
@@ -190,7 +192,7 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
               disabled={cleanupBusy || testProjects.length === 0}
               onClick={() => { void confirmCleanup() }}
             >
-              {cleanupBusy ? '删除中…' : '确认删除'}
+              {cleanupBusy ? t('autoTestDeleting') : t('autoTestConfirmDelete')}
             </button>
             <button
               type="button"
@@ -198,7 +200,7 @@ export function AutoTestPanel(props: AutoTestPanelProps): ReactElement | null {
               disabled={cleanupBusy}
               onClick={() => { setCleanupAsk(false) }}
             >
-              取消
+              {t('autoTestCancel')}
             </button>
           </div>
         </div>

@@ -12,6 +12,7 @@ import { createElement } from 'react'
 import type { StudioCanvasNode } from '../contracts/canvas.js'
 import type { AudioTimeline } from '../audio-timeline.js'
 import { nodeAudioOverride, buildNodeAudioTimeline, audioMixRows } from '../compose-selection.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 面板要的一行（调用方从画布节点派生）。 */
 export interface AudioMixRowData {
@@ -31,36 +32,37 @@ export interface AudioMixPanelProps {
 }
 
 export function AudioMixPanel(props: AudioMixPanelProps): React.JSX.Element {
+  const { t } = useStudioUi()
   const { bgmNode, voiceOverNodes, onUpdateNode } = props
   const bgmOverride = bgmNode !== undefined ? nodeAudioOverride(bgmNode, 'bgm') : undefined
   return createElement(
     'div',
     { className: 'csMixPanel' },
     createElement('div', { className: 'csMixHint' },
-      '混音设置随音频节点保存，成片装配时生效（BGM 铺底缺省 0.35，旁白满音量 1.0）'),
+      t('mixHint')),
     // ── BGM 行 ──
     bgmNode === undefined
       ? createElement('div', { className: 'csMixRow', key: 'bgm-none' },
         createElement('span', { className: 'csMixRowLabel' }, 'BGM'),
-        createElement('span', { className: 'csMixHint' }, '未选择 BGM —— 在上方下拉选用'))
+        createElement('span', { className: 'csMixHint' }, t('mixBgmNone')))
       : createElement('div', { key: 'bgm' },
         createElement('div', { className: 'csMixRow' },
-          createElement('span', { className: 'csMixRowLabel' }, 'BGM 音量'),
+          createElement('span', { className: 'csMixRowLabel' }, t('mixBgmVolume')),
           createElement('input', {
             type: 'range', min: 0, max: 1, step: 0.05,
             value: bgmOverride?.gain ?? 0.35,
-            title: 'BGM 线性增益（0–1）。缺省 0.35 = 铺底；成片无原生声时装配自动改用单轨 0.8',
+            title: t('mixBgmGainTitle'),
             onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
               onUpdateNode(bgmNode.id, { audioTimeline: buildNodeAudioTimeline(bgmNode, 'bgm', { gain: Number(event.target.value) }) })
             },
           }),
           createElement('span', { className: 'csMixRowVal' }, `${(bgmOverride?.gain ?? 0.35).toFixed(2)}`)),
         createElement('div', { className: 'csMixRow' },
-          createElement('span', { className: 'csMixRowLabel' }, '淡入/出'),
+          createElement('span', { className: 'csMixRowLabel' }, t('mixFade')),
           createElement('input', {
             type: 'range', min: 0, max: 5, step: 0.5, style: { flex: 1 },
             value: bgmOverride?.fadeInSec ?? 1,
-            title: '淡入秒数（0 = 不淡入）',
+            title: t('mixFadeInTitle'),
             onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
               onUpdateNode(bgmNode.id, { audioTimeline: buildNodeAudioTimeline(bgmNode, 'bgm', { fadeInSec: Number(event.target.value) }) })
             },
@@ -69,7 +71,7 @@ export function AudioMixPanel(props: AudioMixPanelProps): React.JSX.Element {
           createElement('input', {
             type: 'range', min: 0, max: 5, step: 0.5, style: { flex: 1 },
             value: bgmOverride?.fadeOutSec ?? 1,
-            title: '淡出秒数（0 = 不淡出）',
+            title: t('mixFadeOutTitle'),
             onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
               onUpdateNode(bgmNode.id, { audioTimeline: buildNodeAudioTimeline(bgmNode, 'bgm', { fadeOutSec: Number(event.target.value) }) })
             },
@@ -78,25 +80,25 @@ export function AudioMixPanel(props: AudioMixPanelProps): React.JSX.Element {
     // ── 旁白行 ──
     voiceOverNodes.length === 0
       ? createElement('div', { className: 'csMixRow', key: 'vo-none' },
-        createElement('span', { className: 'csMixRowLabel' }, '旁白'),
-        createElement('span', { className: 'csMixHint' }, '画布上暂无旁白节点 —— 用 tts_voiceover 生成'))
+        createElement('span', { className: 'csMixRowLabel' }, t('mixVoiceOver')),
+        createElement('span', { className: 'csMixHint' }, t('mixVoiceOverNone')))
       : voiceOverNodes.map((node) => {
         const override = nodeAudioOverride(node, 'voiceOver')
         const gain = override?.gain ?? 1
         const duck = override?.duckAmount ?? 0
         return createElement('div', { key: node.id },
           createElement('div', { className: 'csMixRow' },
-            createElement('span', { className: 'csMixRowLabel' }, '旁白音量'),
+            createElement('span', { className: 'csMixRowLabel' }, t('mixVoiceVolume')),
             createElement('input', {
               type: 'range', min: 0, max: 1, step: 0.05,
               value: gain,
-              title: `${node.title ?? '旁白'} 的线性增益（0–1）`,
+              title: t('mixVoiceGainTitle', { title: node.title ?? t('mixVoiceOver') }),
               onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
                 onUpdateNode(node.id, { audioTimeline: buildNodeAudioTimeline(node, 'voiceOver', { gain: Number(event.target.value) }) })
               },
             }),
             createElement('span', { className: 'csMixRowVal' }, `${gain.toFixed(2)}`),
-            createElement('label', { className: 'csMixRowCheck', title: '压 BGM 深度 0.5（旁白出声时 BGM 自动闪避）' },
+            createElement('label', { className: 'csMixRowCheck', title: t('mixDuckTitle') },
               createElement('input', {
                 type: 'checkbox',
                 checked: duck > 0,
@@ -105,12 +107,12 @@ export function AudioMixPanel(props: AudioMixPanelProps): React.JSX.Element {
                 },
               }),
               'duck')),
-          createElement('div', { className: 'csMixHint' }, node.title ?? '旁白'))
+          createElement('div', { className: 'csMixHint' }, node.title ?? t('mixVoiceOver')))
       }),
     // ── 环境声行（信息位：环境声由各镜素材决定，无节点可写）──
     createElement('div', { className: 'csMixRow', key: 'native' },
-      createElement('span', { className: 'csMixRowLabel' }, '环境声'),
-      createElement('span', { className: 'csMixHint' }, '由各镜素材的原生音轨决定（生成视频时开启 generateAudio）')),
+      createElement('span', { className: 'csMixRowLabel' }, t('mixNative')),
+      createElement('span', { className: 'csMixHint' }, t('mixNativeHint'))),
   )
 }
 

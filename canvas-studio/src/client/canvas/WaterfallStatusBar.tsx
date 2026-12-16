@@ -17,6 +17,7 @@
  */
 import type { ReactElement } from 'react'
 import type { WaterfallSection, WaterfallStage, WaterfallStats } from '../../canvas-waterfall.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** Props for the waterfall status bar (REQ-040 A). */
 export interface WaterfallStatusBarProps {
@@ -51,6 +52,7 @@ function chipStateClass(section: WaterfallSection): string {
 }
 
 export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement {
+  const { t } = useStudioUi()
   const { stats, sections, shotCount, activity, showText, showAuxiliary, followNew, onToggleShowText, onToggleShowAuxiliary, onToggleFollow, onRevealSection } = props
   const pct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0
   return (
@@ -61,7 +63,7 @@ export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement
         </div>
         <span className="csWfBarNum">
           {stats.done}/{stats.total}
-          {stats.failed > 0 ? ` · ${stats.failed} 失败` : ''}
+          {stats.failed > 0 ? t('wfFailed', { count: stats.failed }) : ''}
         </span>
         {activity !== null && <span className="csWfBarActivity">{activity}</span>}
         <div className="csWfBarSwitches">
@@ -69,28 +71,28 @@ export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement
             type="button"
             className="csWfBarSwitch"
             aria-pressed={showText}
-            title="显示/隐藏纯文本类节点（创意需求 / 剧本 / 口播文案 / 便签）"
+            title={t('wfTextTitle')}
             onClick={onToggleShowText}
           >
-            文本类
+            {t('wfText')}
           </button>
           <button
             type="button"
             className="csWfBarSwitch"
             aria-pressed={showAuxiliary}
-            title="显示/隐藏辅助卡（末帧等机器衔接用卡）"
+            title={t('wfAuxTitle')}
             onClick={onToggleShowAuxiliary}
           >
-            辅助卡
+            {t('wfAux')}
           </button>
           <button
             type="button"
             className="csWfBarSwitch"
             aria-pressed={followNew}
-            title="新节点开始生成时自动滚动定位（当前会话内生效）"
+            title={t('wfFollowTitle')}
             onClick={onToggleFollow}
           >
-            跟随新产出
+            {t('wfFollow')}
           </button>
         </div>
       </div>
@@ -101,13 +103,13 @@ export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement
               key={section.stage}
               type="button"
               className={`csWfBarChip${chipStateClass(section)}`}
-              title={`跳到「${section.title}」节`}
+              title={t('wfJumpTitle', { title: section.title })}
               onClick={() => { onRevealSection(section.stage) }}
             >
               <span className="csWfBarDot" aria-hidden="true" />
               {/* 分镜 chip 说「镜」，其余节仍说 done/total（REQ-036 §4.8：同一个词
                   「分镜」在故事板里指场数，这里若继续打节点数会被读成镜数）。 */}
-              {section.stage === 'shots' ? `${section.title} ${shotCount} 镜` : `${section.title} ${section.stats.done}/${section.stats.total}`}
+              {section.stage === 'shots' ? t('wfShotCount', { title: section.title, count: shotCount }) : `${section.title} ${section.stats.done}/${section.stats.total}`}
             </button>
           ))}
         </div>

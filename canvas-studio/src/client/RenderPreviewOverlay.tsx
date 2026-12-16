@@ -22,11 +22,13 @@ import { Player } from '@remotion/player'
 import { StudioComposition } from '../remotion/components/Root.js'
 import type { CompositionManifest } from '../remotion/manifest.js'
 import { getRenderPreviewSnapshot, resolveRenderPreview, subscribeRenderPreview } from './render-preview.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 长按方向键时的步长（Shift 按下）。 */
 const COARSE_STEP = 10
 
 export function RenderPreviewOverlay() {
+  const { t } = useStudioUi()
   const request = useSyncExternalStore(
     (onChange) => subscribeRenderPreview(() => { onChange() }),
     getRenderPreviewSnapshot,
@@ -155,38 +157,38 @@ export function RenderPreviewOverlay() {
         className="csModal csRenderPreviewCard"
         role="dialog"
         aria-modal="true"
-        aria-label="渲染前预览"
+        aria-label={t('previewAriaLabel')}
       >
         <header className="csModalHeader">
           <div className="csModalHeaderText">
-            <h2>渲染前先看一眼</h2>
+            <h2>{t('previewTitle')}</h2>
             <p className="csModalHeaderMeta">
               <span>{meta?.width} × {meta?.height}</span>
               <span className="csModalHeaderMetaSep">·</span>
               <span>{fps}fps · {seconds}s</span>
               <span className="csModalHeaderMetaSep">·</span>
-              <span>{request.manifest.tracks.length} 条轨道</span>
+              <span>{t('previewTracks', { count: request.manifest.tracks.length })}</span>
             </p>
           </div>
         </header>
         <div className="csModalBody csRenderPreviewStage">
           {/* 步进工具条：帧号 + 单帧/十帧 + 安全区开关。 */}
           <div className="csPreviewToolbar">
-            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(-COARSE_STEP) }} title="后退 10 帧（Shift+←）">«10</button>
-            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(-1) }} title="后退 1 帧（←）">‹1</button>
-            <span className="csPreviewFrameChip" title="当前帧 / 末帧（←/→ 单帧，Shift 加速到 10 帧）">
-              帧 {frame} <span className="csPreviewFrameTotal">/ {lastFrame}</span>
+            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(-COARSE_STEP) }} title={t('previewBack10')}>«10</button>
+            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(-1) }} title={t('previewBack1')}>‹1</button>
+            <span className="csPreviewFrameChip" title={t('previewFrameTitle')}>
+              {t('previewFrame')} {frame} <span className="csPreviewFrameTotal">/ {lastFrame}</span>
             </span>
-            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(1) }} title="前进 1 帧（→）">1›</button>
-            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(COARSE_STEP) }} title="前进 10 帧（Shift+→）">10»</button>
+            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(1) }} title={t('previewForward1')}>1›</button>
+            <button type="button" className="csPreviewStepBtn" onClick={() => { seek(COARSE_STEP) }} title={t('previewForward10')}>10»</button>
             <button
               type="button"
               className={guides ? 'csPreviewToggleBtn csPreviewToggleBtnOn' : 'csPreviewToggleBtn'}
               onClick={() => { setGuides((value) => !value) }}
               aria-pressed={guides}
-              title="字幕安全区（左右 8% / 下 12%）与中心十字"
+              title={t('previewSafeAreaTitle')}
             >
-              安全区
+              {t('previewSafeArea')}
             </button>
           </div>
           <div className="csPreviewVideoArea">
@@ -223,8 +225,7 @@ export function RenderPreviewOverlay() {
         <div className="csModalFooter csRenderPreviewFooter">
           <div className="csRenderPreviewHintBlock">
             <p className="csRenderPreviewHint">
-              这里是成片的真实画面（同一份 manifest、同一套组件）。
-              渲染是一道十分钟量级的工单 —— 确认无误再开始，取消则不会占用它。
+              {t('previewHint')}
             </p>
             <div className="csRenderPreviewDraftRow">
               <button
@@ -232,9 +233,9 @@ export function RenderPreviewOverlay() {
                 className="csPreviewStepBtn csPreviewDraftBtn"
                 onClick={() => { void runDraft() }}
                 disabled={draftProgress !== null}
-                title="用草稿档（半分辨率 / 低码率）就地渲一版：不占工单、不落画布"
+                title={t('previewDraftTitle')}
               >
-                {draftProgress === null ? '草稿快渲一版' : `草稿渲中 ${Math.round(draftProgress * 100)}%`}
+                {draftProgress === null ? t('previewDraftRun') : t('previewDraftProgress', { pct: Math.round(draftProgress * 100) })}
               </button>
               {draftUrl !== null && (
                 <button
@@ -242,11 +243,11 @@ export function RenderPreviewOverlay() {
                   className="csPreviewStepBtn"
                   onClick={() => { swapDraftUrl(null) }}
                 >
-                  回到实时预览
+                  {t('previewBackToLive')}
                 </button>
               )}
               {draftError !== null && (
-                <span className="csRenderPreviewDraftError" title={draftError}>草稿渲染失败：{draftError}</span>
+                <span className="csRenderPreviewDraftError" title={draftError}>{t('previewDraftFailed', { error: draftError })}</span>
               )}
             </div>
           </div>
@@ -256,14 +257,14 @@ export function RenderPreviewOverlay() {
               className="csModalBtnSecondary"
               onClick={() => { resolveRenderPreview(request.jobId, false) }}
             >
-              取消渲染
+              {t('previewCancel')}
             </button>
             <button
               type="button"
               className="csModalBtnPrimary"
               onClick={() => { resolveRenderPreview(request.jobId, true) }}
             >
-              开始渲染
+              {t('previewConfirm')}
             </button>
           </div>
         </div>

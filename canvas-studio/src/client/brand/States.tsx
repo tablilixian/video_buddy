@@ -14,9 +14,10 @@
  */
 import type { ReactElement } from 'react'
 import { Fragment } from 'react'
-import { EMPTY_COPY, ERROR_COPY, LOADING_COPY } from '../../brand-copy.js'
 import { errorCardPlan, type ErrorCardAction } from '../../error-card-plan.js'
 import { classifyStudioFailure } from '../../error-kind.js'
+import { useStudioState } from '../studio-locale.js'
+import type { StudioStateKey } from '../studio-state-dicts.js'
 import { LogoMark } from './LogoMark.js'
 
 /** 幽灵流水线站点（DD-06：分镜 → 定妆 → 镜头 → 成片，静态极淡预演）。 */
@@ -24,10 +25,11 @@ const GHOST_PIPELINE_STAGES = ['分镜', '定妆', '镜头', '成片'] as const
 
 /** 有项目但画布无节点：画布中心引导卡（pointer-events none，不挡画布交互）。 */
 export function CanvasEmptyHint(): ReactElement {
+  const { t } = useStudioState()
   return (
     <div className="csCanvasEmptyHint">
-      <p className="csCanvasEmptyHintTitle">{EMPTY_COPY.canvasEmptyTitle}</p>
-      <p className="csCanvasEmptyHintText">{EMPTY_COPY.canvasEmptyHint}</p>
+      <p className="csCanvasEmptyHintTitle">{t('canvasEmptyTitle')}</p>
+      <p className="csCanvasEmptyHintText">{t('canvasEmptyHint')}</p>
       {/* C8（DD-06）：空态「预演」—— 一条极淡的幽灵流水线，一眼看懂工具干什么。 */}
       <div className="csGhostPipeline" aria-hidden="true">
         {GHOST_PIPELINE_STAGES.map((stage, i) => (
@@ -44,17 +46,18 @@ export function CanvasEmptyHint(): ReactElement {
 }
 
 export interface StudioLoadingStateProps {
-  /** 加载文案（默认「正在加载项目…」）。 */
-  label?: string
+  /** 加载文案的字典 key（studio.state），默认 `loadingProjects`。 */
+  labelKey?: StudioStateKey
 }
 
 /** 通用品牌加载卡（骨架感：logo 微光 + 文案）。 */
 export function StudioLoadingState(props: StudioLoadingStateProps): ReactElement {
-  const { label = LOADING_COPY.projects } = props
+  const { labelKey = 'loadingProjects' } = props
+  const { t } = useStudioState()
   return (
     <div className="csLoadingCard" role="status" aria-live="polite">
       <LogoMark size={26} className="csLogoMark csLogoMarkPulse" />
-      <span className="csLoadingText">{label}</span>
+      <span className="csLoadingText">{t(labelKey)}</span>
     </div>
   )
 }
@@ -78,16 +81,17 @@ export interface StudioErrorStateProps {
   onDismiss?: () => void
 }
 
-/** 计划里的 action → 按钮文案。`none` 不参与渲染，故不在此表。 */
-const ACTION_LABEL: Record<'settings' | 'retry' | 'dismiss', string> = {
-  settings: ERROR_COPY.openSettings,
-  retry: ERROR_COPY.retry,
-  dismiss: ERROR_COPY.dismiss,
+/** 计划里的 action → 按钮文案 key（studio.state）。`none` 不参与渲染，故不在此表。 */
+const ACTION_LABEL_KEY: Record<'settings' | 'retry' | 'dismiss', StudioStateKey> = {
+  settings: 'errorOpenSettings',
+  retry: 'errorRetry',
+  dismiss: 'errorDismiss',
 }
 
 /** 错误分级处置卡。C8：kind 映射到视觉分级（左缘色条 + 标题色 + 主按钮切换）。 */
 export function StudioErrorState(props: StudioErrorStateProps): ReactElement {
   const { message, code, onRetry, onOpenSettings, onDismiss } = props
+  const { t } = useStudioState()
   const plan = errorCardPlan({
     kind: classifyStudioFailure(code, message),
     hasSettings: onOpenSettings !== undefined,
@@ -110,7 +114,7 @@ export function StudioErrorState(props: StudioErrorStateProps): ReactElement {
         className={isPrimary ? 'csErrorAction csErrorActionPrimary' : 'csErrorAction'}
         onClick={handlers[action]}
       >
-        {ACTION_LABEL[action]}
+        {t(ACTION_LABEL_KEY[action])}
       </button>
     )
   }
@@ -120,16 +124,16 @@ export function StudioErrorState(props: StudioErrorStateProps): ReactElement {
         <button
           type="button"
           className="csErrorDismiss"
-          aria-label={ERROR_COPY.closeLabel}
-          title={ERROR_COPY.closeLabel}
+          aria-label={t('errorCloseLabel')}
+          title={t('errorCloseLabel')}
           onClick={onDismiss}
         >
           ×
         </button>
       )}
-      <p className="csErrorTitle">{plan.title}</p>
+      <p className="csErrorTitle">{t(plan.titleKey)}</p>
       <p className="csErrorMessage">{message}</p>
-      {plan.hint === '' ? null : <p className="csErrorHint">{plan.hint}</p>}
+      {plan.hintKey === null ? null : <p className="csErrorHint">{t(plan.hintKey)}</p>}
       <div className="csErrorActions">
         {/* C8：主按钮随级切换 —— 缺配置的主行动是「去设置」（重试在没配置前必然复发），
             可重试 / 不可达的主行动是「重试」，终态是「知道了」（重试必然复发）。

@@ -26,10 +26,14 @@ export interface ErrorCardPlanInput {
 }
 
 export interface ErrorCardPlan {
-  /** 卡片标题。 */
+  /** 卡片标题（中文真值，供 Host / 测试消费；UI 用 titleKey 走字典）。 */
   title: string
-  /** 标题下的一行提示（空串 = 不渲染该行）。 */
+  /** 标题下的一行提示（空串 = 不渲染该行；中文真值，供 Host / 测试）。 */
   hint: string
+  /** 标题的字典 key（`studio.state` namespace），供 React 用 t(key) 渲染。 */
+  titleKey: 'errorTerminalTitle' | 'errorConfigTitle' | 'errorUnreachableTitle' | 'errorRetryable'
+  /** 提示的字典 key；空串提示对应 null（不渲染该行）。 */
+  hintKey: 'errorTerminalHint' | 'errorConfigHint' | 'errorUnreachableHint' | null
   /** 主按钮（accent 实底）。 */
   primary: ErrorCardAction
   /** 次按钮（描边）。 */
@@ -66,6 +70,8 @@ export function errorCardPlan(input: ErrorCardPlanInput): ErrorCardPlan {
     return {
       title: ERROR_COPY.terminalTitle,
       hint: ERROR_COPY.terminalHint,
+      titleKey: 'errorTerminalTitle',
+      hintKey: 'errorTerminalHint',
       primary: closes ? 'dismiss' : 'none',
       secondary: [],
       className,
@@ -79,6 +85,8 @@ export function errorCardPlan(input: ErrorCardPlanInput): ErrorCardPlan {
     return {
       title: ERROR_COPY.configTitle,
       hint: ERROR_COPY.configHint,
+      titleKey: 'errorConfigTitle',
+      hintKey: 'errorConfigHint',
       primary: hasSettings ? 'settings' : 'retry',
       secondary: hasSettings ? ['retry'] : [],
       className,
@@ -86,9 +94,12 @@ export function errorCardPlan(input: ErrorCardPlanInput): ErrorCardPlan {
     }
   }
 
+  const unreachable = kind === 'unreachable'
   return {
-    title: kind === 'unreachable' ? ERROR_COPY.unreachableTitle : ERROR_COPY.retryable,
-    hint: kind === 'unreachable' ? ERROR_COPY.unreachableHint : '',
+    title: unreachable ? ERROR_COPY.unreachableTitle : ERROR_COPY.retryable,
+    hint: unreachable ? ERROR_COPY.unreachableHint : '',
+    titleKey: unreachable ? 'errorUnreachableTitle' : 'errorRetryable',
+    hintKey: unreachable ? 'errorUnreachableHint' : null,
     primary: 'retry',
     secondary: [],
     className,

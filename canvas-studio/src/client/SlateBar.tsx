@@ -31,8 +31,8 @@
  */
 
 import { Fragment, type ReactElement } from 'react'
-import { SLATE_COPY } from '../brand-copy.js'
 import { type ProjectContextView, contextTitleOf, specPartsOf } from '../project-context.js'
+import { useStudioState } from './studio-locale.js'
 import { StageChip } from './StageChip.js'
 
 /** props：只有模型，没有 hooks —— 展示组件不从 store 取数。 */
@@ -43,9 +43,10 @@ export interface SlateBarProps {
 
 export function SlateBar({ view }: SlateBarProps): ReactElement {
   const specParts = specPartsOf(view)
+  const { t } = useStudioState()
   return (
-    <section className="csSlateBar" title={contextTitleOf(view, '待开拍项目')}>
-      <span className="csSlateTag">{SLATE_COPY.tag}</span>
+    <section className="csSlateBar" title={contextTitleOf(view, t('slateTitle'))}>
+      <span className="csSlateTag">{t('slateTag')}</span>
       <span className="csSlateName">{view.name}</span>
       {/* 规格整段为空时给替身文案，而不是留白：空着会读成「这里坏了」或
           「已经锁了但没显示」，明确说「待定」才是真信息。 */}
@@ -53,7 +54,7 @@ export function SlateBar({ view }: SlateBarProps): ReactElement {
         ? (
             <Fragment>
               <span className="csSlateSep" aria-hidden>·</span>
-              <span className="csSlateSpec">{SLATE_COPY.planUnset}</span>
+              <span className="csSlateSpec">{t('slatePlanUnset')}</span>
             </Fragment>
           )
         : specParts.map(part => (

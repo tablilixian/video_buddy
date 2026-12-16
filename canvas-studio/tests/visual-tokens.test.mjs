@@ -1687,13 +1687,16 @@ test('DD-10 守卫：开拍前条真的接在 lobby-pending 的中栏首行（�
   //    —— 不剥注释的话，一条完全正确的注释会让「不得自己判阶段」当场红。
   const slate = readFileSync(new URL('../src/client/SlateBar.tsx', import.meta.url), 'utf8')
   const slateCode = codeOnly(slate)
-  assert.doesNotMatch(slateCode, /useStudio|useStore|store\./,
-    '开拍前条是纯展示组件，不得自己订阅 store（判定在 project-context.ts）')
+  // 不得订阅项目 store（判定在 project-context.ts）；locale hook 是语言订阅，
+  // 不读取任何项目状态，故用带边界的正则排除 useStudioState 误命中。
+  assert.doesNotMatch(slateCode, /useStudio\(|useStore\(|store\./,
+    '开拍前条是纯展示组件，不得自己订阅项目 store（判定在 project-context.ts）')
   assert.doesNotMatch(slateCode, /workflow\.state|toolName|isShotClip/,
     '开拍前条不得自己判阶段 —— 阶段由 view.stage 给（内部走 stage-chip.ts）')
   assert.match(slateCode, /specPartsOf/, '规格段必须复用 specPartsOf（两处各拼一份必然漂移）')
   assert.match(slateCode, /contextTitleOf/, '悬浮文案必须复用 contextTitleOf')
-  assert.match(slateCode, /SLATE_COPY/, '文案（待开拍 / 规格待定）必须走 brand-copy.ts，不得在 JSX 里写死')
+  assert.match(slateCode, /t\('slateTag'\)/, '「待开拍」必须走 studio.state 字典')
+  assert.match(slateCode, /t\('slatePlanUnset'\)/, '「规格待定」必须走 studio.state 字典')
   assert.match(slateCode, /import \{ StageChip \} from '\.\/StageChip\.js'/,
     '开拍前条必须渲染 StageChip —— 它是胶囊在首屏的唯一出口')
   assert.match(slateCode, /view\.stage === null \? null :/, '工作流未载入时不渲染胶囊（不塞空壳）')

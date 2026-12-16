@@ -103,3 +103,73 @@ test('LobbyHero：订阅 locale hook，问候/按钮/tagline 走字典', () => {
   assert.doesNotMatch(HERO, /你好，\{greet\}/,
     '不得残留写死的中文问候（切换语言时不会变）')
 })
+
+// ===== P1：studio.state（三态 / 账号 / 加载 / 错误卡）=====
+const STATE_DICTS = read('../src/client/studio-state-dicts.ts')
+const STATE_BRIDGE = BRIDGE
+const PLAN = read('../src/error-card-plan.ts')
+const STATES = read('../src/client/brand/States.tsx')
+
+function blockOf(src, name) {
+  const start = src.search(new RegExp(`export const ${name}(?::[^=]+)? = \\{`))
+  assert.notEqual(start, -1, `缺少 ${name}`)
+  const open = src.indexOf('{', start)
+  const close = src.indexOf('\n}', open)
+  return src.slice(open, close)
+}
+
+test('studio.state：zh 与 en 的 key 集合逐一对应', () => {
+  const zhKeys = keysOf(blockOf(STATE_DICTS, 'zh'))
+  const enKeys = keysOf(blockOf(STATE_DICTS, 'en'))
+  assert.deepEqual(enKeys, zhKeys, 'en 必须与 zh 完全同 key')
+  assert.match(STATE_DICTS, /export type StudioStateKey = keyof typeof zh/,
+    'key 联合必须由 zh 派生')
+  assert.match(STATE_DICTS, /export const en: Record<StudioStateKey, string>/,
+    'en 必须声明 Record 让缺 key 成为编译错误')
+})
+
+test('studio.state：zh 值引用 brand-copy 常量（中文单一真值）', () => {
+  const zhBlock = blockOf(STATE_DICTS, 'zh')
+  for (const c of ['EMPTY_COPY', 'LOBBY_COPY', 'SLATE_COPY', 'ACCOUNT_COPY', 'LOADING_COPY', 'ERROR_COPY']) {
+    assert.match(zhBlock, new RegExp(`${c}\\.\\w+`),
+      `${c} 的文案必须由 zh 引用常量，不在字典里重写中文（单一真值）`)
+  }
+  assert.match(STATE_DICTS, /from '\.\.\/brand-copy\.js'/,
+    '字典必须 import brand-copy 才能引用常量')
+})
+
+test('bridge：注册 studio.state 并提供 useStudioState', () => {
+  assert.match(STATE_BRIDGE, /STUDIO_STATE_NAMESPACE = 'studio\.state'/)
+  assert.match(STATE_BRIDGE, /'studio\.state': StudioStateKey/,
+    'studio.state 必须并入 LocaleNamespaceMap 才有类型安全的 t')
+  assert.match(STATE_BRIDGE, /\.register\(STUDIO_STATE_NAMESPACE, \{ zh: stateZh, en: stateEn \}\)/,
+    '必须注册 studio.state 双语字典')
+  assert.match(STATE_BRIDGE, /export function useStudioState\(\)/, '必须提供 state hook')
+  assert.match(STATE_BRIDGE, /bind\(STUDIO_STATE_NAMESPACE\)/, 'state t 必须绑定到 state namespace')
+})
+
+test('error-card-plan：返回文案 key 供 UI 走字典，中文真值仍保留给测试', () => {
+  assert.match(PLAN, /titleKey: 'errorTerminalTitle'/, '终态标题 key')
+  assert.match(PLAN, /hintKey: 'errorConfigHint'/, '缺配置提示 key')
+  assert.match(PLAN, /titleKey: unreachable \? 'errorUnreachableTitle' : 'errorRetryable'/,
+    '可重试/不可达按级切 key')
+  assert.match(PLAN, /hintKey: unreachable \? 'errorUnreachableHint' : null/,
+    '无提示时 key 为 null（不渲染该行）')
+  assert.match(PLAN, /title: ERROR_COPY\.terminalTitle/,
+    '中文真值字段必须保留（Host / 既有测试消费）')
+})
+
+test('三态组件：空态/加载/错误卡/按钮文案全走 studio.state', () => {
+  assert.match(STATES, /useStudioState\(\)/, '必须订阅 state 语言')
+  assert.match(STATES, /t\('canvasEmptyTitle'\)/, '空态标题走字典')
+  assert.match(STATES, /t\('canvasEmptyHint'\)/, '空态引导走字典')
+  assert.match(STATES, /t\(labelKey\)/, '加载文案走字典（labelKey 默认 loadingProjects）')
+  assert.match(STATES, /t\(plan\.titleKey\)/, '错误标题走 key')
+  assert.match(STATES, /t\(plan\.hintKey\)/, '错误提示走 key')
+  assert.match(STATES, /t\(ACTION_LABEL_KEY\[action\]\)/, '错误卡按钮走字典')
+  assert.match(STATES, /t\('errorCloseLabel'\)/, '关闭键 aria-label 走字典')
+  assert.doesNotMatch(STATES, /ERROR_COPY\./, '不得残留 ERROR_COPY 硬编码文案')
+  // 幽灵流水线是品牌意象 + aria-hidden 装饰，钉死保留中文（不翻译）
+  assert.match(STATES, /GHOST_PIPELINE_STAGES = \['分镜', '定妆', '镜头', '成片'\]/,
+    '幽灵流水线四站是 DD-06 品牌意象，保留中文')
+})

@@ -25,7 +25,7 @@ import type { StudioProject } from '../contracts/project.js'
 import { coverInitial, coverToneClass } from '../project-cover.js'
 import { LogoMark } from './brand/LogoMark.js'
 import { GuestAvatar, LetterAvatar } from './UserCard.js'
-import { ACCOUNT_COPY } from '../brand-copy.js'
+import { useStudioState } from './studio-locale.js'
 
 export interface RailStripProps {
   projects: readonly StudioProject[]
@@ -45,8 +45,9 @@ export interface RailStripProps {
 
 export function RailStrip(props: RailStripProps): ReactElement {
   const { projects, selectedProjectId, onExpand, onOpen, userName } = props
+  const { t } = useStudioState()
   const hasUser = userName !== undefined && userName !== ''
-  const displayName = hasUser ? userName : ACCOUNT_COPY.signedOut
+  const displayName = hasUser ? userName : t('signedOut')
   return (
     <div className="csRailStrip">
       <button

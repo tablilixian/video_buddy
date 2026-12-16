@@ -2,7 +2,7 @@ import { askConfirm } from './confirm.js'
 import { Component, Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { StudioProject, StudioProjectGroup, StudioWorkflow } from '../contracts/project.js'
-import { EMPTY_COPY, LOADING_COPY } from '../brand-copy.js'
+import { useStudioState } from './studio-locale.js'
 import { coverInitial, coverToneClass } from '../project-cover.js'
 import { planSummaryOf, projectRowMeta } from '../project-row.js'
 import { resolveVisibleSections } from '../project-sections.js'
@@ -153,6 +153,7 @@ function ProjectListInner(props: ProjectListProps) {
     effectTest, onRunEffectTests,
     workflows, sessionActivity,
   } = props
+  const { t } = useStudioState()
   const projects = Array.isArray(rawProjects) ? rawProjects : []
   const groups = [...(Array.isArray(rawGroups) ? rawGroups : [])].sort((a, b) => a.order - b.order)
   // CV-091：新建分组名称输入开合。
@@ -511,7 +512,7 @@ function ProjectListInner(props: ProjectListProps) {
           )}
         </div>
       )}
-      {phase === 'loading' && <StudioLoadingState label={LOADING_COPY.projects} />}
+      {phase === 'loading' && <StudioLoadingState labelKey="loadingProjects" />}
       {phase === 'error' && error !== null && (
         <StudioErrorState
           message={error}
@@ -523,7 +524,7 @@ function ProjectListInner(props: ProjectListProps) {
       )}
       {phase === 'idle' && projects.length === 0 && groups.length === 0 && (
         <div className="csProjectsEmpty">
-          {EMPTY_COPY.projectEmpty}
+          {t('projectEmpty')}
         </div>
       )}
 

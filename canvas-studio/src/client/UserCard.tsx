@@ -24,7 +24,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { ACCOUNT_COPY } from '../brand-copy.js'
+import { useStudioState } from './studio-locale.js'
 // 积分展示与左栏余额卡共用同一个格式化函数（整数 + 截断，2026-11-02 统一口径）。
 import { formatCredits } from '../account-format.js'
 import { signOutAuth, type AuthState } from './auth/auth-store.js'
@@ -121,6 +121,7 @@ export function GuestAvatar(props: { size?: number }): ReactElement {
 
 export function UserCard(props: UserCardProps): ReactElement {
   const { onOpenSettings, auth, onOpenLogin } = props
+  const { t } = useStudioState()
   const signedIn = auth?.status === 'signed-in' && auth.user !== null
   // 计费两行（2026-11-02 接真数据）：
   //   creditsText —— 已登录且读到余额才显示数字；读到失败显示破折号（**不是 0**，
@@ -140,7 +141,7 @@ export function UserCard(props: UserCardProps): ReactElement {
   //   signedIn  → 真用户：昵称 / 邮箱 / UID 全部来自会话；
   //   signedOut → 用户条整体换成「登录 / 注册」按钮，不渲染面板；
   //   其余（auth === undefined，自托管未配置账号体系）→ 只说事实，不冒充某个人。
-  const displayName = signedIn ? auth!.user!.name : ACCOUNT_COPY.local
+  const displayName = signedIn ? auth!.user!.name : t('accountLocal')
   const [open, setOpen] = useState(false)
   // CV-069 修复：面板 position:fixed（.csProjects overflow-y:auto 会裁剪
   // absolute 子元素——此前面板被裁 + 点击失效），坐标按用户条实测位置计算。
@@ -234,7 +235,7 @@ export function UserCard(props: UserCardProps): ReactElement {
             <div className="csUserHeadMeta">
               <span className="csUserName">{displayName}</span>
               <span className="csUserUid">
-                {signedIn ? `UID：${auth!.user!.userId}` : ACCOUNT_COPY.localHint}
+                {signedIn ? `UID：${auth!.user!.userId}` : t('localHint')}
               </span>
             </div>
           </div>
@@ -324,7 +325,7 @@ export function UserCard(props: UserCardProps): ReactElement {
               <span className="csUserBarName">{displayName}</span>
               {/* DD-08 / R6：副行取**真实存在**的账号信息（已登录 = 邮箱；本地模式 = 未配置说明）。
                   积分 / 订阅 / 记忆仍是 reserved，按 CV-069 的诚实边界留在面板内部。 */}
-              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : ACCOUNT_COPY.localHint}</span>
+              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : t('localHint')}</span>
             </span>
           </button>
           <SettingsGear onOpen={() => { setOpen(false); onOpenSettings() }} />

@@ -879,6 +879,17 @@ export const zh = {
   refFailureSep: '；',
   refResolveError: '取参考图句柄失败，请重试。',
   refUndefinedName: '未命名',
+
+  // ── AudioDrawer ──
+  audioDrawerTitle: '音频 {count} 个',
+  audioEmpty: '画布上还没有音频节点 —— 用 music_generation 生成 BGM、tts_voiceover 生成旁白',
+  audioRoleVoiceOver: '旁白',
+  audioRoleBgm: '配乐',
+  audioRetiredSuffix: ' · 已作废/被取代',
+  audioDuration: '时长 {seconds}s',
+  audioDurationUnmeasured: '时长未探测',
+  audioRetiredNote: '（仅作对比参考，不进新成片）',
+  audioLocate: '在画布定位',
 } as const
 
 export type StudioUiKey = keyof typeof zh
@@ -1750,4 +1761,15 @@ export const en: Record<StudioUiKey, string> = {
   refFailureSep: '; ',
   refResolveError: 'Failed to resolve reference handles — please try again.',
   refUndefinedName: 'Untitled',
+
+  // ── AudioDrawer ──
+  audioDrawerTitle: 'Audio ({count})',
+  audioEmpty: 'No audio nodes on the canvas yet — use music_generation for BGM or tts_voiceover for voice-over',
+  audioRoleVoiceOver: 'Voice-over',
+  audioRoleBgm: 'Music',
+  audioRetiredSuffix: ' · retired/superseded',
+  audioDuration: 'Duration {seconds}s',
+  audioDurationUnmeasured: 'Duration not probed',
+  audioRetiredNote: ' (for comparison only; excluded from new films)',
+  audioLocate: 'Locate on canvas',
 }

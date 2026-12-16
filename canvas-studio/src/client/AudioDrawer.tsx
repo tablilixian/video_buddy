@@ -9,6 +9,7 @@
 import { createElement } from 'react'
 import type { StudioCanvasNode } from '../contracts/canvas.js'
 import { audioDrawerRows } from '../compose-selection.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface AudioDrawerProps {
   /** 画布上全部音频节点（含失效版本，标注供对比）。 */
@@ -19,33 +20,34 @@ export interface AudioDrawerProps {
 }
 
 export function AudioDrawer(props: AudioDrawerProps): React.JSX.Element {
+  const { t } = useStudioUi()
   const { nodes, onClose, onSelect } = props
   const rows = audioDrawerRows(nodes)
   return createElement(
     'div',
     { className: 'csAudioDrawer' },
     createElement('div', { className: 'csAudioDrawerHead' },
-      createElement('span', null, `音频 ${rows.length} 个`),
-      createElement('button', { type: 'button', onClick: onClose, title: '关闭' }, '✕')),
+      createElement('span', null, t('audioDrawerTitle', { count: rows.length })),
+      createElement('button', { type: 'button', onClick: onClose, title: t('setClose') }, '✕')),
     rows.length === 0
-      ? createElement('div', { className: 'csAudioDrawerMeta' }, '画布上还没有音频节点 —— 用 music_generation 生成 BGM、tts_voiceover 生成旁白')
+      ? createElement('div', { className: 'csAudioDrawerMeta' }, t('audioEmpty'))
       : rows.map(({ node, role, retired, lyricFirstLine, durationSec }) => createElement(
         'div',
         { key: node.id, className: 'csAudioDrawerItem' },
         createElement('div', { className: 'csAudioDrawerTitle' },
-          createElement('span', null, node.title ?? '音频'),
+          createElement('span', null, node.title ?? t('tlAudioFallback')),
           createElement('span', { className: 'csAudioDrawerMeta' },
-            `${role === 'voiceOver' ? '旁白' : '配乐'}${node.toolName !== undefined ? ` · ${node.toolName}` : ''}${retired ? ' · 已作废/被取代' : ''}`)),
+            `${role === 'voiceOver' ? t('audioRoleVoiceOver') : t('audioRoleBgm')}${node.toolName !== undefined ? ` · ${node.toolName}` : ''}${retired ? t('audioRetiredSuffix') : ''}`)),
         createElement('div', { className: 'csAudioDrawerMeta' },
-          durationSec !== undefined ? `时长 ${durationSec.toFixed(2)}s` : '时长未探测',
-          retired ? '（仅作对比参考，不进新成片）' : ''),
+          durationSec !== undefined ? t('audioDuration', { seconds: durationSec.toFixed(2) }) : t('audioDurationUnmeasured'),
+          retired ? t('audioRetiredNote') : ''),
         lyricFirstLine !== undefined
           ? createElement('div', { className: 'csAudioDrawerLyric', title: lyricFirstLine }, `♪ ${lyricFirstLine}`)
           : null,
         node.url !== undefined
           ? createElement('audio', { controls: true, src: node.url, preload: 'none' })
           : null,
-        createElement('button', { type: 'button', onClick: () => onSelect(node.id) }, '在画布定位'),
+        createElement('button', { type: 'button', onClick: () => onSelect(node.id) }, t('audioLocate')),
       )),
   )
 }

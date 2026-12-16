@@ -12,9 +12,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SKILLS = join(ROOT, 'skills')
 const CREATION = join(SKILLS, 'canvas-studio-creation')
 
-test('共享结构分册：T1–T4 / 段权重 / 密度指标 / web-native 共用', () => {
+test('共享结构分册：T1–T6 / 段权重 / 选型决策 / 密度指标 / web-native 共用', () => {
   const text = readFileSync(join(CREATION, 'references', 'structure-patterns.md'), 'utf8')
-  for (const marker of ['T1 陈述型', 'T2 对比型', 'T3 时间线型', 'T4 原理拆解型', 'web-native', 'remotion', '一屏一个点', '≥ 2 字/秒', 'memoryPoint', 'keyPoints']) {
+  for (const marker of ['T1 陈述型', 'T2 对比型', 'T3 时间线型', 'T4 原理拆解型', 'T5 证据裁决型', 'T6 问题解决型', '选型决策树', '编号与规范名', 'web-native', 'remotion', '一屏一个点', '≥ 2 字/秒', '窗口利用率', 'memoryPoint', 'keyPoints']) {
     assert.ok(text.includes(marker), `structure-patterns.md 缺 ${marker}`)
   }
   const explainer = readFileSync(join(SKILLS, 'code-driven-explainer', 'references', 'explainer-patterns.md'), 'utf8')

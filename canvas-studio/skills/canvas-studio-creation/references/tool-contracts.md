@@ -28,7 +28,7 @@
 
 - 返回：`text`（意图卡 JSON / 默认值说明 + 路线锁定行）。
 - 下一步：**立即 `write_storyboard`**（见 1.3），不要再读下游分册。
-- 知识型（科普 / 讲解 / 原理 / 机制）：`fields` 必带 `memoryPoint` / `structure`（T1–T4）/ `keyPoints` 三字段，并先加载 `explainer-format-director` 完成定向。
+- 知识型（科普 / 讲解 / 原理 / 机制）：`fields` 必带 `memoryPoint` / `structure`（T1–T6，编号+规范名）/ `keyPoints` 三字段，并先加载 `explainer-format-director` 完成定向。
 
 ### 1.2 `write_note`（过程便签）
 
@@ -85,7 +85,7 @@ write_storyboard({
 - 放手跑模式：阻断项清零且 `awaitingLanding:true` ⇒ Host **自动落地**（画布出现分镜卡）。
 - 逐步确认模式：等用户在覆盖层点「确认落地」，**不要重试**。
 - 阻断项常见来源：`assets` 里有 `status:"pending"`、总时长与 `meta.targetDuration` 不符、分镜缺 `promptEn`/`acceptance`、旁白缺 `shotRef`。
-- **内容密度体检**（知识型，确定性 warning、**不阻断落地**）：回执单列「内容密度体检 N 条」，点名到节（`§00` 缺 `memoryPoint`/`structure`/`keyPoints`、`§03` 旁白字数或因果句不足、`§04` 缺 `acceptance`）。这只是代码提示，**缺项顺手补一轮即可，不要读回全文反复自评**；好不好由覆盖层用户裁决。
+- **内容密度体检**（知识型，确定性 warning、**不阻断落地**）：回执单列「内容密度体检 N 条」+ **「信息覆盖表」**（逐镜字数 / 窗口 / 建议区间 / 利用率 / 因果句、要点词面落点、模板编号与名称一致性），点名到节（`§00` 缺 `memoryPoint`/`structure`/`keyPoints`、`§03` 逐镜窗口利用率低于 60% 或全片旁白字数/因果句不足、`§04` 缺 `acceptance`）。这只是确定性代码计数：按覆盖表把缺的镜一次补齐再交付（可一次补多镜），不要读回全文反复自评；好不好由覆盖层用户裁决。
 
 ---
 

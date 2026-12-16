@@ -24,8 +24,13 @@
  */
 
 /** 当前 schema 版本（写入时固定，读取时只做容忍性检查）。 */
-import { knowledgeDensityWarnings } from './storyboard-density.js'
-import { durationWarningsForStoryboard } from '../duration-policy.js'
+import {
+  knowledgeDensityReport,
+  knowledgeDensityWarnings,
+  type KnowledgeDensityInput,
+  type KnowledgeDensityReport,
+} from './storyboard-density.js'
+import { durationWarningsForStoryboard, resolveDurationPolicy } from '../duration-policy.js'
 
 export const STORYBOARD_SCHEMA_VERSION = 2
 
@@ -219,7 +224,7 @@ export interface StoryboardSections {
     readonly brief: string
     /** 看完记住哪一件事（知识型信息骨架）。 */
     readonly memoryPoint?: string
-    /** 结构模板（T1–T4，见 `structure-patterns.md`）。 */
+    /** 结构模板（T1–T6，见 `structure-patterns.md`）。 */
     readonly structure?: string
     /** 要点清单（3±2 条；≤15s 至少 2 条）。 */
     readonly keyPoints?: readonly string[]
@@ -998,6 +1003,36 @@ const ID_PATTERN = /^(?:C\d+|S\d+-Sh\d+|S\d+|V\d+)$/u
  * 判据只回答「能不能落地」，**不回答「好不好」**：时长偏差、待核实条数、缺 `promptEn`
  * 都是 warning（列进确认清单让用户自己拍板），不是 blocker。
  */
+/**
+ * 从故事板文档组装内容密度体检输入（`validateForSeed` 与 `write_storyboard` 回执共用同一份口径）。
+ *
+ * 语速 / 窗口余量按 `route` 取 `duration-policy.ts`（代码路线 5 字/秒、生成路线 4.5，余量 0.9），
+ * 与 TTS 预检、时长对齐同一口径，避免体检标准与现实脱节。
+ */
+export function storyboardDensityInput(document: StoryboardDocument, route?: string): KnowledgeDensityInput {
+  const { sections, meta } = document
+  const policy = resolveDurationPolicy(route)
+  const creative = sections['00_creative']
+  const shots = sections['04_storyboard'].scenes.flatMap((scene) => scene.shots)
+  return {
+    genre: meta.genre,
+    brief: creative.brief,
+    ...(creative.memoryPoint === undefined ? {} : { memoryPoint: creative.memoryPoint }),
+    ...(creative.structure === undefined ? {} : { structure: creative.structure }),
+    ...(creative.keyPoints === undefined ? {} : { keyPoints: creative.keyPoints }),
+    targetDuration: meta.targetDuration,
+    narration: sections['03_narration'].lines,
+    shots,
+    charsPerSecond: policy.narrationCps,
+    windowRatio: policy.narrationWindowRatio,
+  }
+}
+
+/** 内容密度完整报告（`validateForSeed` 用其 warnings；`write_storyboard` 回执用其覆盖表）。 */
+export function storyboardDensityReport(document: StoryboardDocument, route?: string): KnowledgeDensityReport {
+  return knowledgeDensityReport(storyboardDensityInput(document, route))
+}
+
 export interface ValidateForSeedOptions {
   /**
    * §07 有 pending 素材时是否算阻断项（**默认 true**：先备齐再动手）。
@@ -1083,17 +1118,7 @@ export function validateForSeed(
   }
 
   // ── 内容密度体检（知识型；确定性提示，只 warning 不阻断）──
-  const shotsForDensity = scenes.flatMap((scene) => scene.shots)
-  warnings.push(...knowledgeDensityWarnings({
-    genre: meta.genre,
-    brief: sections['00_creative'].brief,
-    ...(sections['00_creative'].memoryPoint === undefined ? {} : { memoryPoint: sections['00_creative'].memoryPoint }),
-    ...(sections['00_creative'].structure === undefined ? {} : { structure: sections['00_creative'].structure }),
-    ...(sections['00_creative'].keyPoints === undefined ? {} : { keyPoints: sections['00_creative'].keyPoints }),
-    targetDuration: meta.targetDuration,
-    narration: sections['03_narration'].lines,
-    shots: shotsForDensity,
-  }))
+  warnings.push(...knowledgeDensityWarnings(storyboardDensityInput(document, options.route)))
 
   // ── §03 旁白引用 ──
   const narrationIds = new Set(sections['03_narration'].lines.map((line) => line.id))

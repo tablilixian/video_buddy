@@ -13,7 +13,7 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——具体手法与 manifest 字段见其 SKILL.md 与 references/。
 
-> **路线前提（CV-500 修订，先读这一条）**：本 skill 的定向三问与「记住哪一件事」对任何路线都成立，且**知识型需求（含 `route=web-native`）必须加载本壳完成定向**——不派下游 executor 也要做三问，并把三问结论写进意图卡与故事板 §00 的 `memoryPoint`（记住哪一件事）/ `structure`（T1–T4 模板）/ `keyPoints`（要点清单）。**下游链路只对 `route=remotion` / `route=mixed` 有效**：若意图卡 `route=web-native`（逐镜 HTML），不要把任务派给 `code-driven-explainer` 的 manifest 分支，也不要在本片引入 `build/manifest.json`；那条路的出口是 `web_write_shot_html` → `web_render_shot` → `web_render_timeline`。结构模板与密度指标查 `canvas-studio-creation/references/structure-patterns.md`（本文件 §3 的权威入口），事实核验查 `knowledge-sources.md`。
+> **路线前提（CV-500 修订，先读这一条）**：本 skill 的定向三问与「记住哪一件事」对任何路线都成立，且**知识型需求（含 `route=web-native`）必须加载本壳完成定向**——不派下游 executor 也要做三问，并把三问结论写进意图卡与故事板 §00 的 `memoryPoint`（记住哪一件事）/ `structure`（T1–T6 模板，编号+规范名）/ `keyPoints`（要点清单）。**下游链路只对 `route=remotion` / `route=mixed` 有效**：若意图卡 `route=web-native`（逐镜 HTML），不要把任务派给 `code-driven-explainer` 的 manifest 分支，也不要在本片引入 `build/manifest.json`；那条路的出口是 `web_write_shot_html` → `web_render_shot` → `web_render_timeline`。结构模板与密度指标查 `canvas-studio-creation/references/structure-patterns.md`（本文件 §3 的权威入口），事实核验查 `knowledge-sources.md`。
 
 ## 1. 定向三问（对齐 Direction 阶段）
 
@@ -43,7 +43,7 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 ## 3. 结构预算（开工前对齐）
 
-段结构与时长占比（钩子/主体/收尾权重、单卡时长、一屏一点，含对比型/时间线型/原理拆解型模板）**唯一权威 = `canvas-studio-creation/references/structure-patterns.md`**（T1–T4 模板、段权重、每屏一点）——开工前按它对齐，本壳不复述比例表；卡片形态与节奏细则见 `code-driven-explainer/references/explainer-patterns.md`。
+段结构与时长占比（钩子/主体/收尾权重、单卡时长、一屏一点，含陈述/对比/时间线/原理拆解/证据裁决/问题解决六种模板）**唯一权威 = `canvas-studio-creation/references/structure-patterns.md`**（T1–T6 模板、§3 选型决策树、段权重、每屏一点）——开工前按它对齐，本壳不复述比例表；卡片形态与节奏细则见 `code-driven-explainer/references/explainer-patterns.md`。
 
 ## 4. executor 指派与交付要求
 

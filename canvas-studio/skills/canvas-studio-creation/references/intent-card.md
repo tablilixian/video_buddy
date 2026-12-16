@@ -102,15 +102,14 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 
 | 画面特征（命中即走该路线） | 走哪条 | 理由 |
 |---|---|---|
-| 视觉风格复杂（渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 人物动画）、要复刻已有网页、或用户声明**观感优先** | **web-native**（`web_write_shot_html` + `web_render_shot`） | §2.4 判据；这些本来就用 HTML/CSS 表达最省事，Remotion 里要靠轨与 box 手搓，改一版要重算坐标 |
+| 视觉风格复杂（渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 人物动画）、要复刻已有网页、或用户声明**观感优先** | **web-native**（`web_write_shot_html` → 逐镜 `web_render_shot`（必做）→ `web_render_timeline` 一次交付） | §2.4 判据；这些本来就用 HTML/CSS 表达最省事，Remotion 里要靠轨与 box 手搓，改一版要重算坐标 |
 | 数据 / 图表 / 流程讲解，数字必须精确、字幕要可读、音频编排密集 | **Remotion**（`render_composition`） | §2.4 判据；卡片体系有数字精度与 ML 体检门禁 |
 | 一镜多语言 / 多数据版本反复重出 | **web-native** | 改 `dataJson` 重渲即可，HTML 不用动（数据与版式分离是这条路线的主要收益） |
 | 模板 / 配方 / 卡恰好 1✅ | **Remotion**——**仅当该镜属上一条「数据 / 图表 / 讲解」** | 模板档只覆盖数据讲解类画面；**视觉风格镜不因模板有 ✅ 改道**（`list_*` 几乎恒有 ✅，拿它当改道理由会让 web-native 不可达） |
 | 要转场编排、多轨叠加、音画帧级对齐（`audio.voiceOver[]`） | **Remotion** | web-native 的 v1 只做硬切单镜，转场与帧级旁白落位没有等价能力 |
 
 **混排纪律（§2.3 / 【v6】 / 决策 D=A）**：同一支片**允许逐镜混排**，硬边界只有三条——
-**同 fps + 同画幅 + 硬切**（跨 fps / 跨画幅会拒跑，不做隐式重采样）。装配：web-native 镜 mp4 经
-`attach_canvas_asset` 带 `shotRefs` 入分镜托盘，成片由拼装层统一拼（`compose_video` / manifest video 轨）；
+**同 fps + 同画幅 + 硬切**（跨 fps / 跨画幅会拒跑，不做隐式重采样）。装配：web-native 逐镜 `web_render_shot` 自动带 `shotRefs` 落画布节点进分镜托盘（外部 mp4 才走 `attach_canvas_asset` 带 `shotRefs` 入托盘），成片由拼装层统一拼（`compose_video` / manifest video 轨）；
 `web_render_timeline` 只接**纯 web-native** 片（画面轨 `concat -c copy` 零重编码；给了 `narrationPath` / `narrations` / `bgmPath`
 就在工具内混音并自动校正响度，不认 Remotion 产物）。**成片的拼片、混音、响度都交给它，不要自己用 ffmpeg 做。**
 转场不归镜内：两路镜各出硬切 mp4，`xfade` 在拼装层，另立 CV。

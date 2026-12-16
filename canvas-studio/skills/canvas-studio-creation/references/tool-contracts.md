@@ -91,7 +91,7 @@ write_storyboard({
 
 ## 2 阶段二 · web-native 逐镜 HTML（仅 `route=web-native`）
 
-链路：`write_storyboard`（已落地）→ `web_write_shot_html` → `web_preview_open` → `web_render_shot` →（§3 配音/配乐）→ `web_render_timeline`。
+链路（CV-529）：`write_storyboard`（已落地）→ `web_write_shot_html` → `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→（§3 配音/配乐）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 封面与评审大图；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
 
 ### 2.1 `web_write_shot_html`
 
@@ -130,6 +130,8 @@ write_storyboard({
 - 若已渲过草稿镜：直接 `web_render_timeline({ shotIds, quality: "high" })` 会自动把草稿镜升级，不必逐镜再调 `web_render_shot high`。
 返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
+- **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面 + 抽帧评审拼版图；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
+- **顺序**：逐镜 `web_render_shot` → 音频定稿 → `web_render_timeline`；不要反过来补 shot（timeline 不写渲染指纹，后补 `web_render_shot` 会重渲该镜）。
 
 ---
 
@@ -194,6 +196,9 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 - **定稿后只调一次**：旁白定稿（3.1）、BGM 定长（3.2/3.4）、镜头 HTML 与渲染定稿后再拼一次；
   `bgmVolume` 是创作比例、响度由工具自动校正，不要为试响度反复混（session-3db418cc 调 4 次 timeline）。
 - **成片只 probe 一次**：交付后只对 `deliver/final.mp4` 调 `media_probe` 一次；不要逐个探中间 mp3 / 未混音 timeline / 旧混音件。
+- **不落逐镜节点 / 不绑托盘**：timeline 内部渲染或复用的逐镜 mp4 只落 `build/web-native/<shotId>.mp4`，画布上只有最终成片节点（无 shotRefs）；逐镜片段要进分镜托盘须先逐镜 `web_render_shot`。
+- **BGM 不短于也不长于成片**：按成片目标 / 真值生成；偏长先用 `cut_audio` 裁到成片时长再传 `bgmPath`（当前混音不截断超长 BGM，会按最长音轨把成片拖长，而时长断言仍可能报按画面算的值）。
+- **复用**：逐镜 `web_render_shot` 渲过的镜会被 timeline 复用（不重渲）；`index.html` / `data.json` / `tokens.css` 任一改过才重渲。
 
 ### 3.4 `cut_audio`（BGM 超长时裁短）
 

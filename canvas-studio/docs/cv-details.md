@@ -3436,3 +3436,19 @@
 - **验证**：`tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.client.json --noEmit` + `tsc -p tsconfig.remotion.json` + `tsdown` + `tsc -p tsconfig.json`（生成 lib）+ `verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5269/5269 通过、0 失败**（基线外新增 0）。
 - **涉及文件**：`src/node-failure-cleanup.ts`（新）、`src/failure-event.ts`、`src/client/index.ts`、`src/client/project-store.ts`、`tests/cv-528-node-failure-display.test.mjs`（新）、`tests/node-error-code-wiring.test.mjs`。
 - **待验收**：真机跑一轮含失败工具调用的会话 —— ① agent 生成失败后画布不出现红框（占位直接消失）；② 画布上已有节点点「重试」失败后仍显示红卡并可再操作；③ 下一轮对话开始时上一轮失败汇总条消失，用户自己操作失败的红卡仍在（节点与错误态都保留）。
+
+#### CV-529 · 2026-12-16 web-native 标准链路：逐镜必渲（web_render_shot）→ 整片一次交付（web_render_timeline）
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **触发**：2026-12-16 两条真机验收用例复盘 —— 用例 1（科普 web-native）成片已落 `deliver/final.mp4`、`card.json` `deliverable:true`，但**分镜托盘没有任何逐镜视频片段**。根因：`web_render_timeline` 全程不落逐镜节点、不绑分镜卡（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点），而该会话从未调用 `web_render_shot`；只有 `web_render_shot` 会 `attachCanvasAsset({ shotRefs:[分镜卡 id] })` 把逐镜片段绑进分镜托盘、写版本链与封面/评审拼版图。另发现同次验收的 BGM 拖长成片问题（39.024s BGM 经 `amix duration=longest` 把 30s 片拖成 39.008s，回执仍报 30s 通过）源于混音不截断超长 BGM。
+- **详情与实现（纯 skill 文档，不改工具 schema / 源码）**：
+  1. **标准链路写进 6 步**：`W1 web_write_shot_html → W2 三帧 web_preview_open → W3 逐镜 web_render_shot（必做）→ W4 声音定稿（tts_narration → music_generation / cut_audio）→ W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4 + write_note 交付卡`；W3 不可跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链），顺序不可反（先 timeline 再补 shot 会重渲，timeline 不写渲染指纹）。
+  2. **分工边界表**：单镜 mp4 / 落画布节点绑分镜卡+版本链+封面评审图 / 拼接混音响度+交付卡+成片节点 三列对照 `web_render_shot` 与 `web_render_timeline`，并注明两者共用同一 `renderShot()` 内核（质量档一致）。
+  3. **BGM 长度铁律的 web-native 例外**：`web_render_timeline` 不截断超长 BGM ⇒ `bgmPath` 必须不短于也不长于成片（各镜秒数之和），偏长先 `cut_audio` 裁到成片时长；与 `compose_video` 路线的「宁可比视频长也不要短」明确区分。
+  4. **`compose_video` 零间隙旁白提示**：`voiceOverNodeIds` 按数组顺序零间隙排布，旁白短于镜长时 V2/V3 会挤进前面镜头；要逐镜起点用 `render_composition` 的 `audio.voiceOver: [{src,startFrame}]` 或 web-native 的 `web_render_timeline` `narrations`。
+  5. **改动分册**：`references/step-cards.md`（web-native 分支表前加「标准链路（CV-529）」段 + W3 行改必做 + W4 BGM 门禁 + W5 复用门禁）、`references/toolchain-assemble.md`（`web_render_shot`/`web_render_timeline`/`compose_video` 表格行 + 新增 `### web-native 标准流程（CV-529：逐镜产物 + 整片交付）` 六步清单 / 分工边界表 / 返工环）、`references/tool-contracts.md`（§2 链路行、§2.3 `web_render_shot` 三条说明、§3.3 `web_render_timeline` 三条说明）、`references/web-native-authoring.md`（§6 BGM 长度对齐 + §7 流程块与标准链路段 + §7 多镜串片说明）、`references/quick-reference.md`（§1 两行契约速查、§2 三条症状修法、§3 纪律第 10 条）、`references/toolchain-voice.md`（BGM 时长铁律第 5 条 web-native 例外）、`references/intent-card.md`（路线表 web-native 工具链 + 混排纪律改逐镜 `web_render_shot` 自动带 `shotRefs` 入托盘）、`SKILL.md`（路线优先级行加标准链路与分册指针）。
+- **测试**：纯文档改动，不新增测试；既有 skill 守卫全部覆盖 —— `tests/step-cards.test.mjs`、`tests/web-native-contract-sync.test.mjs`（参数双向对账不受影响，表格行「关键参数」列反引号标识符仍 ⊆ schema）、`tests/skill-doc-anchors.test.mjs`、`tests/skill-catalog.test.mjs`、`tests/skill-progressive-disclosure.test.mjs`、`tests/web-native-authoring.test.mjs`（§7 三帧预览先于 `web_render_shot` 的断言在改写流程块后需保持：链路摘要不再重复工具名 `web_preview_open`）。
+- **验证**：`node scripts/run-smoke.mjs` **5269/5269 通过、0 失败**（基线外新增 0）。
+- **涉及文件**：`skills/canvas-studio-creation/SKILL.md`、`skills/canvas-studio-creation/references/{step-cards,toolchain-assemble,tool-contracts,web-native-authoring,quick-reference,toolchain-voice,intent-card}.md`、`docs/{STATUS,changelog,cv-details,canvas-ux-backlog}.md`。
+- **待验收**：重跑 web-native 用例 —— ① 会话里逐镜调过 `web_render_shot`（画布出现逐镜视频节点、`sourceIds` 指向分镜卡、分镜托盘有片段、版本链有记录、封面/评审拼版图存在）；② 之后 `web_render_timeline` 复用已渲镜（不重渲）并落成片节点与 `deliver/final.mp4` + `card.json`；③ 旁白/BGM 长度按成片时长给（BGM 偏长先 `cut_audio`），成片时长与目标一致。

@@ -27,13 +27,15 @@
 
 ## web-native 分支（`route=web-native` 或逐镜走 HTML 时，替换第 4–10 步的逐镜生成/合成）
 
+> **标准链路（CV-529）**：`W1 写 HTML → W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 声音（旁白先定稿 → BGM）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、封面与评审大图只由 `web_render_shot` 产生；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
+
 | 步 | 产出物 | 主用工具 | 本步该读的分册（相对 skill 根） | 门禁 | 完成信号 | 阶段 |
 |---|---|---|---|---|---|---|
 | W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2 | 已落地；shotId 逐字等于故事板镜号 | 预检回执 + WN 通过 | S2 |
 | W2 三帧预览 | 预览确认（用户看构图） | `web_preview_open` | `references/tool-contracts.md` §2 | 该镜 HTML 已写 | 预览回执（免计次） | S2 |
-| W3 定稿渲染 | 该镜 mp4 | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high） | 渲染回执 + 评审拼版图 | S2 |
-| W4 声音 | 旁白 / BGM 节点 | `tts_narration` · `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白先定稿再合成；BGM 超长先裁 | 节点回执 + 音频路径 | S3 |
-| W5 成片合成 | `deliver/final.mp4` | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | 镜头齐 + 旁白音频齐；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
+| W3 定稿渲染（必做） | 该镜 mp4 + 画布节点（绑分镜卡，进分镜托盘）+ 版本链 + 封面/评审大图 | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high）；**不可跳过**（跳过 ⇒ 托盘无片段、无版本链） | 渲染回执 + 评审拼版图 + 已绑分镜托盘 | S2 |
+| W4 声音 | 旁白 / BGM 节点 | `tts_narration` · `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白先定稿再合成；BGM 按成片时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
+| W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | 只对 `deliver/final.mp4` 探一次（不逐个探中间件） | 探针回执 | S4 |
 
 > 知识型走两条链（主链或 web-native）时，§00 的 `memoryPoint` / `structure` / `keyPoints` 与 §03 旁白密度按 `references/screenplay.md` 的「内容密度硬指标」执行；`write_storyboard` 回执的「内容密度体检」只提示、不阻断，缺项顺手补一轮即可。

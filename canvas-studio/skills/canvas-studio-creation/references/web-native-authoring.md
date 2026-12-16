@@ -255,6 +255,7 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 原因不是洁癖：页面内的音频**按墙钟播放**，逐帧渲染时既不进成片也不同步。
 
 - 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰目标 −2 dBTP（交付闸 −1.5 dBTP），并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
+- **BGM 长度对齐成片（CV-529）**：`bgmPath` 必须**不短于也不长于**成片时长（各镜秒数之和）。超长 BGM 不会被截断（`amix duration=longest`），会把成片拖长、画面停在末帧（用例 1：39s BGM 把 30s 片拖成 39.008s）—— 偏长先用 `cut_audio` 裁到成片时长再传；偏短让 `music_generation` 按成片时长重生成（或循环前先确认工具支持）。
 - **旁白先定稿再合成、成片只拼一次、成片只 probe 一次**：`tts_narration` 会真合成花额度 —— 按每镜窗口和预算预检语速（实测字/秒，无样本约 5 字/秒；超时预检拒收是 0 额度）一次定稿，别先合短稿再扩写重配（session-3db418cc 多花 95 秒 + 一轮）；旁白、BGM、镜头定稿后再调一次 `web_render_timeline`，成片落 `deliver/final.mp4` 后只用 `media_probe` 探这一个文件一次（不要逐个探中间 mp3 / 混音中间件）。
 - **代码路线镜时长与 TTS 回写（CV-526）**：web-native 一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s、常规 4–8s、机制/图表 8–15s）；旁白按 `镜长 × 5 字/秒 × 0.9` 控字数。`tts_narration` 带 `shotRef` 时按各镜窗口预检；代码路线不拦截超窗，但**合成后实测在 ±15% 且 ≤20s 内会自动回写**故事板 `shot.duration`、旁白句 `duration` 与镜页 `data-shot-seconds`（源文件 mtime 变化 ⇒ `web_render_shot` / `web_render_timeline` 会自动重渲该镜），超出范围会在回执里告警并给出删稿/提速/改镜长建议。
 - 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
@@ -267,10 +268,12 @@ web_write_shot_html({ shotId: "shot-03", html, dataJson, shotSeconds: 6 })
 web_preview_open({ shotId: "shot-03", atFrame: 0 })            ← 开场帧：要素是否都在画幅内
 web_preview_open({ shotId: "shot-03", atFrame: 90 })           ← 中段帧：因果/几何是否成立
 web_preview_open({ shotId: "shot-03", atFrame: 170 })          ← 末段帧：动画是否撑到片尾
-web_render_shot({ shotId: "shot-03", quality: "high" })        ← 预览确认后一次出交付档（缺省就是 high，回执含评审拼版图）
-# 多镜定稿后：
-web_render_timeline({ shotIds: [...], quality: "high", ... })  ← 草稿镜自动升级，不必逐镜再调 high
+web_render_shot({ shotId: "shot-03", quality: "high" })        ← 逐镜定稿（必做）：出该镜 mp4 + 落画布节点 + 绑分镜卡（托盘可见）+ 版本链 + 封面/评审拼版图
+# 每一镜都过一遍上面四步（W1 写 → W2 三帧预览 → W3 web_render_shot）→ 声音定稿（§6）
+web_render_timeline({ shotIds: [...], quality: "high", ... })  ← 一次拼片 + 混音 + 响度校正 + 写交付卡（复用 W3 已渲的镜，不重渲）
 ```
+
+**标准链路（CV-529）**：`W1 web_write_shot_html → W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 声音 → W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4`。**W3 不可跳过**：`web_render_timeline` 不落逐镜节点、不绑分镜托盘（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点）；跳过 W3 直接 timeline ⇒ 分镜托盘没有片段、没有逐镜版本链。**顺序不要反**：先 timeline 再补 `web_render_shot` 会重渲该镜（timeline 不写渲染指纹）。返工环：改某镜 HTML → 三帧预览 → `web_render_shot`（只重渲这一镜）→ 若动了时长/音频 → 再 `web_render_timeline` 一次。
 
 **渲染前预览闸门（CV-502 · A）**：`web_render_shot` 之前的**三帧预览是硬前置**，不是可选项。三帧取 `0` / `Math.floor(frames*0.5)` / `frames-2`（`frames = shotSeconds*fps`，示例 6s@30fps 即 0 / 90 / 170），逐帧对照 §3.5 的要素清单与故事板 `acceptance`：头帧看构图、中帧看因果、尾帧看动作是否还在。任一看不见就改 HTML 覆盖写 + 再预览；**预览不产生 mp4，也不会触发版本链**，试错成本远低于渲一遍。禁止「先渲 draft 看看再说」——那是把预览闸门倒过来用；定稿直接缺省 `high` 渲一次（回执自带评审拼版图，可 `read_image` 自查），**不要 draft→high 重复渲**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
 
@@ -282,7 +285,7 @@ web_render_timeline({ shotIds: [...], quality: "high", ... })  ← 草稿镜自�
 - **每一档只渲一次**（CV-500 真机 session-f5535cf0：3 镜渲了 9 次）。改稿后先判断改的是**页面内容**还是**镜 id**：内容改了才重渲，且只渲当前需要的那一档；不要用新 id 重渲已渲过的镜（那是「多出一镜」不是「重渲」）。draft 看过没问题就直接 high，不要 draft→draft、high→high 来回重试。
   - **边界（Q2）**：这条约束的是**同内容重复渲**。看了评审图 / 大格图后，只要发现**验收要素缺失、几何不成立、机位看不见**（§3.5 / §8 第 12–13 条），就可以改页面再渲 —— 这不算违规，反而是这条约束想要的「一次改到位」。首稿阶段允许并期待一轮「清单不齐就重写」；宁可多渲一次，也不要带着不合格的首稿交付。
   - **不要在 draft 上打转**：调试一律用上面的三帧预览；`draft` 不是交付档，不要 draft→draft / draft→high 来回试。
-- 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑；`index.html` / `data.json` / `tokens.css` 任一改过的镜会自动重渲（只改文案、只换全局色也算改稿）。给了 `narrationPath` / `narrations` / `bgmPath` 就地混音并自动校正响度，拼完自动交付（多段旁白直接传 `narrations: [{ path, shotId }]`，不必先拼成一个文件）。成片的拼片、混音、响度都交给它，不要手写 ffmpeg。
+- 多镜串片用 `web_render_timeline({ shotIds: [...] })`：零重编码拼接，尺寸/帧率不一致会**点名到镜**拒跑；`index.html` / `data.json` / `tokens.css` 任一改过的镜会自动重渲（只改文案、只换全局色也算改稿）。给了 `narrationPath` / `narrations` / `bgmPath` 就地混音并自动校正响度，拼完自动交付（多段旁白直接传 `narrations: [{ path, shotId }]`，不必先拼成一个文件）。成片的拼片、混音、响度都交给它，不要手写 ffmpeg。**它不落逐镜节点、不绑分镜托盘**：逐镜片段要进托盘必须先逐镜 `web_render_shot`（W3 必做）；`web_render_shot` 渲过的镜会被 timeline 复用（不重渲），反之先 timeline 再补 `web_render_shot` 会重渲该镜。BGM 不短于也不长于成片（偏长先 `cut_audio` 裁到成片时长）。
 
 ## 7.5 渲前绑卡前置（CV-500 真机 session-f5535cf0 与 B3-1 修正）
 

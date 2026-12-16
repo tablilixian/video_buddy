@@ -16,7 +16,7 @@
 | scaffold_manifest | **结构骨架生成**（REQ-035）：`title` + `durationSeconds` → 合法 manifest（底色 + 片头 + 片尾），返回前已过 validateManifest。**时长自洽一次算对**（meta.durationInFrames = 最大结束帧、exit ≤ 轨道时长）；改末尾轨时长后必须同步 meta，否则会被尾部完整性校验拒收。**模板通道（1/CV-463）**：改传 `templateId` + `slots` ⇒ 按 `assets/templates/` 的整片模板编译（版式 / 时序 / 音效 / 装饰构件已固化），`title` / `durationSeconds` 由模板固定（**传了就拒收**）；`dryRun:true` 回完整槽位合同 | title（片名）、durationSeconds（秒，>0）、fps?（24/25/30/60，缺省 30）、aspect?（16:9/9:16/1:1，缺省 16:9）、theme?（cold-tech / ink-press / warm-ember / neon-data；展开成底色 + 强调色 + 动效基线，manifest 不存 themeId）、recipe?（explainer-cards 零素材 / product-walkthrough 需 1 张产品图 / story-arc 需 2 张场景图 / product-promo-60s 十二段促销 / demo-explainer 六段演示·双面板类比·零素材；**接管 tracks 骨架** + 给时间轴 + 给 §07 素材清单）、assetSlots?（段id → 槽名 → URL 对象，或其 JSON 字符串——自动解析）、templateId?（`list_templates` 里**恰好 1 个 ✅ 适配**才可自主选；≥2 个必须列给用户；与 recipe 互斥）、slots?（槽位值对象，键 = 该模板 `slots.json` 的 `id`；字符串数组保数组 = 多行）、dryRun?（只回槽位合同与干跑校验，不落盘）、bgmUrl?（**模板配乐位**：先生成一条 ≥ 模板时长的纯器乐，再把产物 URL 传这里重编 —— 音量/淡入淡出按模板建议值自动写入 `audio`，**不要手改 manifest 的 audio 段**） |
 | patch_spec_section | **段级原子改**（R11-B3）：只改 spec 某一屏的**一个**字段（文案 / 标签 / 单元文案 / 单元卡 / 数据来源），整份复校后写回 spec，可选立刻重编 manifest。**一次只改一处**（多字段补丁的 diff 无法一眼核对「范围有没有跑出去」）；units 型屏改 `copy` 会被拒收（那字段不上屏、改了看不到效果），请用 `unitIndex` + `unitCopy`。定位二选一：`segmentId`（spec 段 id）或 `shotNodeId`（画布分镜卡，靠卡上 `segmentRef` 找段 —— 卡没指针会说明原因，绝不猜一个段去改）。**建议传 `writeTo`**：一步重编，下一步就能出片 | specPath（绝对路径）、segmentId? / shotNodeId?（二选一）、copy? / label? / unitCopy? / unitCard?（一次只给一个）、unitIndex?（0 基，unitCopy / unitCard 必带）、dataSource?（数据集 + 可复核 URL / observed / inline）、writeTo?（建议 build/manifest.json） |
 | patch_segment_tracks | **段级手工轨**（REQ-041 F6）：给某一屏加 spec 表达不了的轨（沿路径运动 / 分段停顿 / 引线标注 —— `orbit` / `animate` / `exit` / `reveal` 都是**轨级字段**，不需要新轨型），存 `build/overrides/<段>.json`。**这是「改一屏效果」的唯一合法入口**：手改 `build/manifest.json` 会被下次 `scaffold_manifest` 整份覆盖（真机事故：手工椭圆轨道静默消失，模型只能靠记性「重编后恢复」）。**只做新增**（id 不能与既有轨同名 —— 要改 spec 产出的轨请改 spec）；时间窗必须落在**本段内**（绝对帧号）；写完画面不会自己变，紧接着 `rerender_segment` 只重渲这一段 | ref（`spec:s2` 或裸 `s2`）/ segmentId / shotNodeId（三选一）、mode?（set 缺省 / add / remove / clear / show）、tracks?（manifest 轨形状，≤8 条；set/add 必填）、ids?（mode=remove） |
-| compose_video | 拼接时间轴已有视频片段成成片（可混 BGM / 挂文案）。**缺省只取有效片段**（失效版本自动排除） | clipIds?、bgmNodeId?、scriptId?、colorGrade?（默认开，统一调色；false 关闭） |
+| compose_video | 拼接时间轴已有视频片段成成片（可混 BGM / 挂文案）。**缺省只取有效片段**（失效版本自动排除）。⚠️ 多句旁白 `voiceOverNodeIds` 按数组顺序**零间隙**排布（第一句从 0s 起、后续紧跟前一句结束，**不按镜起点**）；旁白短于镜长时 V2/V3 会挤进前面镜头 —— 要逐镜起点用 `render_composition` 的 `audio.voiceOver: [{src,startFrame}]`（web-native 用 `web_render_timeline` 的 `narrations`） | clipIds?、bgmNodeId?、scriptId?、colorGrade?（默认开，统一调色；false 关闭） |
 | render_composition | **代码驱动合成**（Remotion，REQ-034）：按 manifest 渲染字幕卡 / 数据卡 / 转场 / 图文幻灯片成成片。返回结构与 `compose_video` **完全相同**（另加 `frames` 抽帧 + `report` 渲染报告）。客户端渲染、不占后端；素材先 `list_references` 对账。**节奏/排版没定前用 `quality:"draft"` 迭代**（半分辨率、跳过渲染前预览闸门、快 2.5×+），定稿再 `standard`/`high` 重渲 | manifest / manifestPath（**二选一**：JSON 字符串，或先把 manifest 写入项目内文件再传绝对路径——长片推荐后者，入参过大被截断会在渲染前被尾部完整性校验拦下）、projectId?、quality?（`draft`/`standard`/`high`，缺省 standard） |
 
 ## web-native 路线工具（HTML 原生渲染，CV-500）
@@ -28,11 +28,33 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 | 工具 | 什么时候用 | 关键参数 | 边界 |
 |---|---|---|---|
 | `web_write_shot_html` | 逐镜 HTML 的**唯一写入通道**：把这一镜的页面落到 `<project>/web-native/<shotId>/`，首次写入自动生成 `tokens.css` 与随包字体 | `shotId`、`html`、`dataJson?`、`script?`（3D 镜的作者脚本）、`shotSeconds?`、`width?`/`height?`（画幅）、`fps?` | **预检不过也照样写入**（改稿是循环），但回执点名哪几条 WN 规则没过、该镜不会被渲染。路径锁死：`shotId` 只许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒 |
-| `web_render_shot` | 单镜出片：预检 → 隐藏 Chromium 逐帧渲染 → 随包 ffmpeg 编码 → 落 `build/web-native/<shotId>.mp4`（预览用 `web_preview_open`；定稿直接缺省 `high` 一次出片，不要先 draft 再 high） | `shotId`、`quality?`（`high` 2x 直出 / `standard` 2x crf23 / `draft` 1x 快速草稿）、`shotSeconds?`、`width?`/`height?`、`fps?`、`withCover?`、`withSnapshot?`、`shards?`、`force?` | **源码未变不重渲**：`index.html` / `data.json` / `tokens.css` + 渲染参数指纹命中就复用上一次成片（不新增版本节点），回执说明；`force:true` 才同稿重渲。**预检有 error 时不启动渲染**（回执会说过不了哪几条；渲染前预检读的是**盘上**的 `data.json`，缺键 / 坏文件同样挡渲染）。回执七字段：预检 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注 |
-| `web_render_timeline` | **纯 web-native 片**的成片一步到位：已有 mp4 复用（`index.html` / `data.json` / `tokens.css` 任一改过就重渲）、缺的当场渲，画面轨 `-f concat -c copy` **零重编码**拼接；给了音源就地混音、自动校正响度并交付（混了 Remotion 镜的片不走它，见下「混排成片」） | `shotIds[]`（顺序即播放顺序）、`quality?`（缺省 `high`：盘上 1x 草稿镜自动按成片档重渲升级，不必逐镜再调 high；仅显式 `draft` 才留草稿）、`fps?`、`outputName?`、`narrationPath?`、`narrations?`（逐镜旁白 `{ path, shotId }`，按各镜起点自动落位；与 `narrationPath` 互斥）、`bgmPath?`、`bgmVolume?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频在本工具内加**：给了 `narrationPath` / `bgmPath` 就在拼接后混音，成片响度自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP，复测编码后成片），并写交付卡 `deliver/final.mp4` + `card.json`；没给音源就是无声纯拼接。**不要自己用 ffmpeg 拼片或混音**（会跳过响度判据与交付卡）；`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`（按各镜起点自动落位，不必先合成）；单文件旁白才用 `narrationPath` |
+| `web_render_shot` | 单镜定稿出片（**逐镜必做**）：预检 → 隐藏 Chromium 逐帧渲染 → 随包 ffmpeg 编码 → 落 `build/web-native/<shotId>.mp4`，并自动落画布节点、绑分镜卡（分镜托盘可见）、写版本链 + 首帧封面 + 抽帧评审拼版图（预览用 `web_preview_open`；定稿直接缺省 `high` 一次出片，不要先 draft 再 high） | `shotId`、`quality?`（`high` 2x 直出 / `standard` 2x crf23 / `draft` 1x 快速草稿）、`shotSeconds?`、`width?`/`height?`、`fps?`、`withCover?`、`withSnapshot?`、`shards?`、`force?` | **源码未变不重渲**：`index.html` / `data.json` / `tokens.css` + 渲染参数指纹命中就复用上一次成片（不新增版本节点），回执说明；`force:true` 才同稿重渲。**预检有 error 时不启动渲染**（回执会说过不了哪几条；渲染前预检读的是**盘上**的 `data.json`，缺键 / 坏文件同样挡渲染）。回执七字段：预检 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注 |
+| `web_render_timeline` | **纯 web-native 片**的成片一步到位：已有 mp4 复用（`index.html` / `data.json` / `tokens.css` 任一改过就重渲）、缺的当场渲，画面轨 `-f concat -c copy` **零重编码**拼接；给了音源就地混音、自动校正响度并交付（混了 Remotion 镜的片不走它，见下「混排成片」） | `shotIds[]`（顺序即播放顺序）、`quality?`（缺省 `high`：盘上 1x 草稿镜自动按成片档重渲升级，不必逐镜再调 high；仅显式 `draft` 才留草稿）、`fps?`、`outputName?`、`narrationPath?`、`narrations?`（逐镜旁白 `{ path, shotId }`，按各镜起点自动落位；与 `narrationPath` 互斥）、`bgmPath?`、`bgmVolume?` | 不走 `compose_video`（会把 30fps 重采样成 25fps，帧等价关系断掉）。尺寸/帧率不一致会**点名到镜**拒跑。**音频在本工具内加**：给了 `narrationPath` / `bgmPath` 就在拼接后混音，成片响度自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP，复测编码后成片），并写交付卡 `deliver/final.mp4` + `card.json`；没给音源就是无声纯拼接。**不要自己用 ffmpeg 拼片或混音**（会跳过响度判据与交付卡）；`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`（按各镜起点自动落位，不必先合成）；单文件旁白才用 `narrationPath`。**不落逐镜节点、不绑分镜托盘**（内部渲/复用的逐镜 mp4 只落 `build/web-native/`，画布上只落最终成片节点）；逐镜片段进托盘须先逐镜 `web_render_shot`；**BGM 不短于也不长于成片**（偏长先 `cut_audio` 裁到成片时长） |
 | `web_preview_open` | 弹层预览某一镜（拖动条 + 播放/暂停），改完 HTML 刷新即生效 | `shotId`、`atFrame?`、`width?`/`height?` | 预览与成片吃**同一份下发内容**（seek runtime 由路由注入），所以「预览第 N 帧 = 成片第 N 帧」成立 |
 
 **混排成片（§2.3 / 决策 D=A）**：同一支片可以逐镜路由（视觉风格镜 web-native、数据讲解镜 Remotion），硬边界 = **同 fps + 同画幅 + 硬切**；跨 fps / 跨画幅由消费端点名拒跑，不做隐式重采样。装配路径：web-native 镜 mp4 用 `attach_canvas_asset` 带 `shotRefs` 入分镜托盘 → 拼装层（`compose_video` / manifest video 轨）统一拼；**只有纯 web-native 片**才用 `web_render_timeline`（画面轨 `concat -c copy` 零重编码；音轨、响度校正与交付卡在它自己的 mux 阶段加）。转场不归镜内，`xfade` 在拼装层另立 CV。
+
+### web-native 标准流程（CV-529：逐镜产物 + 整片交付）
+
+按顺序走，不要跳步：
+
+1. **`web_write_shot_html`** 逐镜写 HTML / `dataJson`（覆盖写同一 `shotId`；按回执 WN 规则改到预检无 error）。
+2. **`web_preview_open`** 三帧预览（0 / 中 / 末）确认构图（不产 mp4、不耗时、免计次）。
+3. **`web_render_shot({ shotId, quality: "high" })`** 逐镜定稿渲染（**必做，不可跳过**）：产出 `build/web-native/<shotId>.mp4` + 画布节点 + 绑分镜卡（分镜托盘可见）+ 版本链 + 首帧封面 + 抽帧评审大图。
+4. **`tts_narration`**（逐段 `shotRef`，先按镜窗口定稿）→ **`music_generation`**（BGM 按成片目标时长生成，不短于成片；超长先用 `cut_audio` 裁到成片时长）。
+5. **`web_render_timeline`** 一次拼片：复用已渲镜（不重渲）、`concat -c copy` 零重编码、就地混音 + 响度校正 + 写 `deliver/final.mp4` 与 `card.json` + 自动落成片节点。
+6. **收尾**：只对 `deliver/final.mp4` 调一次 `media_probe`；`write_note` 落交付卡 + 1–3 行回复。
+
+**分工边界（为什么第 3 步不能省）**：
+
+| 能力 | `web_render_shot` | `web_render_timeline` |
+|---|---|---|
+| 单镜 mp4（`build/web-native/<shotId>.mp4`） | ✅ 渲 / 复用 | ✅ 复用已渲镜，缺的当场渲 |
+| 落画布节点 + 绑分镜卡（进分镜托盘）+ 版本链 + 封面/评审大图 | ✅ | ❌ 只落最终成片节点（不带 shotRefs） |
+| 多镜拼接 + 混音 + 响度校正 + 交付卡 | ❌ | ✅ |
+| 适用时机 | 逐镜定稿 / 单镜返工 / 要托盘与版本链 | 全片镜头与音频定稿后的一次拼片交付 |
+
+**返工环**：某镜要改 → `web_write_shot_html` 覆盖同 id → `web_preview_open` 复看 → `web_render_shot` 重渲该镜（版本链 +1）→ `web_render_timeline` 复用其余镜重拼重混并重写交付卡。顺序不要倒：先 `web_render_timeline` 再补 `web_render_shot` 会因 timeline 不写渲染指纹而重渲该镜。
 
 **写 HTML 的规范在分册**：`references/web-native-authoring.md`（§0 是 `data-bind` 正例、
 §2 是可抄的过闸骨架、§3.5 是机制镜写镜前检查、§8 是交稿自检十一条）。下面四条只是提要，别拿它当全部：

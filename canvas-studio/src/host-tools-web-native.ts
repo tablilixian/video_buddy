@@ -59,6 +59,7 @@ import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
+import { normalizeObjectContainerParam } from './param-guard.js'
 import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
 import { loadStoryboard } from './storyboard-store.js'
 import { judgeShotIdAgainstStoryboard } from './web-native/shot-id.js'
@@ -174,9 +175,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + 'renderAt(t) 必须是纯函数（同一 t 同一帧）；随机布局用固定种子在 buildReady 前展开',
         },
         dataJson: {
-          type: 'object' as const,
-          additionalProperties: true,
-          description: '可选：与页面 `data-bind` 一一对应的变量表（只放字符串/数字/布尔；嵌套对象按 a.b 路径绑定）',
+          // 同 CV-496 assetSlots/slots：模型会把对象转成 JSON 字符串再传（真机 9 连败），
+          // oneOf 放行字符串进 execute 再由 normalizeObjectContainerParam 归一/可读拒收。
+          oneOf: [
+            { type: 'object' as const, additionalProperties: true },
+            { type: 'string' as const },
+          ],
+          description: '可选：与页面 `data-bind` 一一对应的变量表（只放字符串/数字/布尔；嵌套对象按 a.b 路径绑定）。传对象或它的 JSON 字符串都行（字符串会自动解析）',
         },
         shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒）。缺省读页面 data-shot-seconds —— 两者都没有则后续渲染会拒' },
         width: { type: 'number' as const, description: '可选：目标画幅宽（与 height 成对给；缺省用页面 data-canvas）' },
@@ -208,6 +213,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 软提示不拦截（铁律：预检 FAIL 也要写），但要让 agent 看见自己在不在打转。
         const budget = judgeRewriteBudget(await readMetrics(projectDir), shotId)
         const script = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
+        const dataJson = normalizeObjectContainerParam('dataJson', a.dataJson, '{ "键": "值" }')
         const result = await writeShot({
           projectDir,
           projectId,
@@ -215,7 +221,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           currentProjectId: projectId,
           html,
           ...(script === undefined ? {} : { script }),
-          ...(a.dataJson === undefined || a.dataJson === null ? {} : { data: a.dataJson as Record<string, unknown> }),
+          ...(dataJson === undefined ? {} : { data: dataJson }),
           ...(parseShotSeconds(a.shotSeconds, 'shotSeconds') === undefined
             ? {}
             : { shotSeconds: parseShotSeconds(a.shotSeconds, 'shotSeconds') as number }),

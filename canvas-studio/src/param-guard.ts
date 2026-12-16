@@ -188,7 +188,7 @@ const PROSE_PARAMS: readonly string[] = [
  */
 const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // —— CV-500 web-native 四工具 ——
-  dataJson: '对象（data-bind 变量表）而非字符串，占位串尺子不适用；键值类型由 data-contract.ts 校验',
+  dataJson: '对象容器（data-bind 变量表，接受其 JSON 字符串形态由 execute 归一）；键值类型由 data-contract.ts 校验',
   narrations: '对象数组（逐镜旁白的 path + shotId），path 存在性与 shotId 归属由 execute 校验',
   shotSeconds: '数值（镜时长），越界由 execute 校验',
   segmentIndex: 'CV-510 数值（一镜多段的段号，0 起），段序连续性由 applyStoryboardPatch 校验（index 不连续整段丢弃）',
@@ -547,6 +547,7 @@ function clipForEcho(value: string): string {
 export function normalizeObjectContainerParam(
   name: string,
   value: unknown,
+  example = '{ "键": { "槽": "值" } }',
 ): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined
   if (typeof value === 'string') {
@@ -560,7 +561,7 @@ export function normalizeObjectContainerParam(
     } catch { /* 落到下面的可读拒收 */ }
     throwError('CS-USER-ERR', {
       message: `${name} 收到了一个字符串，但它不是合法的对象 JSON。${name} 要传**对象**`
-        + `（形如 { "键": { "槽": "值" } }）—— 不要把对象转成 JSON 字符串再塞进来；直接传对象字面量。`,
+        + `（形如 ${example}）—— 不要把对象转成 JSON 字符串再塞进来；直接传对象字面量。`,
     })
   }
   if (typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>

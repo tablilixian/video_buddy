@@ -313,7 +313,7 @@ const UNCAUGHT_SPEC: CanvasErrorSpec = {
   audience: ['agent', 'developer'],
   recoverability: 'guided',
   channel: 'log',
-  userMessage: '操作未完成（内部错误），请重试或联系开发。',
+  userMessage: '操作未完成（内部错误）。先核对本次调用的入参类型与字段，确认无误仍失败再联系开发。',
   devMessage: '未收敛的异常：{original}\n{stack}',
   recoveryHint: '检查抛出点是否已接入 error-system；必要时登记具体错误码。',
 }

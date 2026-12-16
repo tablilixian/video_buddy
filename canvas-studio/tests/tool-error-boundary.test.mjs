@@ -14,8 +14,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createScope, scopeTarget } from '@deepseek-ai/dsh-scope'
-import { throwError } from '../lib/error-system.js'
+import { throwError, codeIsUserFacing, codeRecoverableBy } from '../lib/error-system.js'
 import '../lib/errors/catalog.js'
 import {
   STUDIO_ERROR_INFO_NAME,
@@ -69,6 +70,50 @@ test('wrapStudioToolDefinition：遗留裸异常收敛为 CS-UNC-000（不是原
   const wrapped = wrapStudioToolDefinition(tool(async () => { throw new Error('ENOENT /Users/secret/path') }))
   await assert.rejects(() => wrapped.execute({}, exec), /操作未完成|内部错误/)
   assert.equal(takePending(exec)?.code, 'CS-UNC-000')
+})
+
+/**
+ * 2026-12-16 隆兴寺会话（session-077ac5a7）P0：框架 schema 校验的 `ToolArgsError`
+ * 必须归为 CS-PARAM-003，把真实字段错误原文交给模型，而不是 CS-UNC-000「内部错误」。
+ *
+ * 反向变异：删掉 `recordStudioToolFailure` 开头的 `isFrameworkToolArgsError` 分支，
+ * 或把它放回 `asCanvasError` 之后 ⇒ 本测试立刻变红（code 退回 CS-UNC-000、文案没有 dataJson）。
+ * 必须用真实 `defineTool` 触发（不是手造 name 的普通对象），才能证明捕获点覆盖框架实际出口。
+ */
+test('wrapStudioToolDefinition：框架 schema 校验的 ToolArgsError → CS-PARAM-003，保留字段与期望类型', async () => {
+  let entered = false
+  const raw = defineTool({
+    name: 'web_write_shot_html',
+    description: 'x',
+    parameters: { dataJson: { type: 'object', additionalProperties: true } },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } } },
+      render: () => ({ content: [], isError: false }),
+    },
+    execute: async () => {
+      entered = true
+      return { text: 'ok' }
+    },
+  })
+  const wrapped = wrapStudioToolDefinition(raw)
+  const exec = { name: 'web_write_shot_html', signal: { aborted: false } }
+  await assert.rejects(
+    () => wrapped.execute({ dataJson: '{"t":"x"}' }, exec),
+    (err) => {
+      assert.equal(err.code, 'CS-PARAM-003', `必须独立成码，实际 ${err.code}`)
+      assert.match(err.message, /dataJson/, '模型必须看到出错的字段名')
+      assert.match(err.message, /must be an object/, '模型必须看到期望类型（框架原文）')
+      assert.doesNotMatch(err.message, /操作未完成|请重试或联系开发/, '不得再伪装成内部错误诱导盲重试')
+      return true
+    },
+  )
+  assert.equal(entered, false, '参数校验阶段就应拦下，不能进入工具体')
+  const pending = takePending(exec)
+  assert.equal(pending?.code, 'CS-PARAM-003')
+  assert.match(pending.devDetail, /invalid arguments/, 'devDetail 必须保留框架原文供日志排查')
+  // 策略：agent-only（用户不画红卡）+ 由 AI 自行修正。
+  assert.equal(codeIsUserFacing('CS-PARAM-003'), false)
+  assert.equal(codeRecoverableBy('CS-PARAM-003'), 'ai')
 })
 
 test('takePending：同一 exec 只取一次（不重复注入），非对象 exec 安全返回 undefined', () => {

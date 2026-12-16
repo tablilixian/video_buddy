@@ -8,7 +8,7 @@
 ## 0 三条调用纪律
 
 1. **按阶段取用**：故事板阶段只看 §1；落地后才看 §2 / §3。不要为了下游工具提前通读。
-2. **每个工具的参数都是独立 schema**：`write_storyboard` 的节参数是 **JSON 字符串**（不是对象）；`dataJson` 是对象。
+2. **每个工具的参数都是独立 schema**：`write_storyboard` 的节参数是 **JSON 字符串**（不是对象）；`dataJson` 是对象（也接受它的 JSON 字符串，自动解析）。
 3. **契约以工具回执为准**：本页与回执冲突时信回执；回执没写的按本页。
 4. **bash 用项目根相对路径**：会话 cwd 就是项目根，不要 `cd` 进 `web-native` 等子目录再 `ls/mv`
    （真机 PTY 下 `cd "<项目>/web-native" && ls` 会 120s 超时；创作会话会被工具层直接拒收）：
@@ -99,7 +99,7 @@ write_storyboard({
 |---|---|---|
 | `shotId` | 是 | 只允许 `[A-Za-z0-9_-]{1,64}`；**改稿覆盖写同一个 id**（与故事板镜 id 对齐，如 `S1-Sh1`） |
 | `html` | 是 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2 |
-| `dataJson` | 否 | 对象：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
+| `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
 | `script` | 否 | 仅 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }` |
 | `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（缺省读页面 `data-canvas` / `data-shot-seconds` / 30fps） |
 

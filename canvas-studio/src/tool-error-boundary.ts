@@ -121,6 +121,24 @@ export function appendClockLine(result: ToolExecutionSuccess, line: string): Too
 }
 
 /**
+ * 框架 `defineTool` 的 schema 校验异常（`@deepseek-ai/dsh-tools` 的 `ToolArgsError`）。
+ *
+ * 必须按结构判（`name` / `code` + message 前缀），不能 `instanceof`：canvas-studio 与
+ * 宿主各有一份 `@deepseek-ai/dsh-llm` 实体副本，跨副本 `instanceof HarnessError` 恒假。
+ * 2026-12-16 隆兴寺会话（session-077ac5a7）实证：`dataJson` 传成 JSON 字符串被框架
+ * 校验抛 `ToolArgsError`，旧实现落进 `CS-UNC-000`「内部错误，请重试」——模型看不到
+ * 字段名与期望类型，原地重试 9 次耗尽 S2 额度、零镜产出。
+ */
+export function isFrameworkToolArgsError(cause: unknown): cause is Error & { violations?: unknown } {
+  if (typeof cause !== 'object' || cause === null) return false
+  const entry = cause as { name?: unknown; code?: unknown; message?: unknown }
+  if (entry.name === 'ToolArgsError') return true
+  return entry.code === 'INVALID_ARGS'
+    && typeof entry.message === 'string'
+    && entry.message.startsWith('invalid arguments')
+}
+
+/**
  * 归类一次工具失败：统一收敛为 `CanvasStudioError`、暂存错误码、返回**可直接抛出**的
  * 错误实例。
  *
@@ -129,6 +147,19 @@ export function appendClockLine(result: ToolExecutionSuccess, line: string): Too
  * `devMessage` 永远留在本进程日志里，绝不跨进程。
  */
 export function recordStudioToolFailure(cause: unknown, exec: unknown): unknown {
+  // P0（2026-12-16 隆兴寺会话）：框架 schema 校验拒收必须独立归类并把真实字段错误
+  // 原文交给模型（CS-PARAM-003），不能落 CS-UNC-000「内部错误」让模型原地重试。
+  if (isFrameworkToolArgsError(cause)) {
+    const detail = typeof cause.message === 'string' ? cause.message : 'invalid arguments'
+    const err = makeCanvasError('CS-PARAM-003', { detail }) as CanvasStudioError
+    if (typeof exec === 'object' && exec !== null) {
+      PENDING.set(exec, {
+        code: err.code,
+        devDetail: cause instanceof Error ? (cause.stack ?? cause.message) : detail,
+      })
+    }
+    return err
+  }
   // S2（2026-11-28 超级月亮会话）：用户打断 ≠ 内部错误。裸 AbortError / signal.aborted
   // 在此归类为 CS-USER-ABORT（「已按用户打断取消…不要重试」），不再落 CS-UNC-000 把
   // 用户自己的打断报成故障、诱导模型重试一个刚被取消的操作（意图卡被打断 6 分钟后

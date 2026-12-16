@@ -653,6 +653,24 @@ const SPECS: CanvasErrorSpec[] = [
     recoveryHint: '先调用产出该素材的工具（或工具结果里给出的取法）拿到真实值，或改用 @ref[节点标题] 引用画布节点，然后重试。',
   },
   {
+    // 2026-12-16 隆兴寺会话（session-077ac5a7）：框架 `defineTool` 的入参 schema 校验
+    // 抛 `ToolArgsError`（"dataJson" must be an object），错误边界把它当裸异常收敛成
+    // CS-UNC-000「内部错误，请重试」⇒ 模型看不见真实字段/期望类型，原地重试 9 次耗尽
+    // S2 额度、零镜产出。必须归到独立码并把真实校验原文交给模型；agent-only（用户
+    // 界面隐藏，占位红标由 recoverableBy=ai 撤掉），模型按字段类型改正即可。
+    code: 'CS-PARAM-003',
+    module: 'USER',
+    severity: 'S2',
+    audience: ['agent'],
+    recoverability: 'guided',
+    recoverableBy: 'ai',
+    channel: 'conversation',
+    userMessage: '工具入参未通过 schema 校验（本次调用未执行）：{detail}\n'
+      + '请按报错指出的字段改正类型后重试：对象字段传 JSON 对象而非字符串，数字/布尔字段传对应类型；不确定的可选字段先省略。',
+    devMessage: 'tool args schema violation: {detail}',
+    recoveryHint: '按报错指出的字段改正类型后重试（对象字段传对象、数字字段传数字）；不要原样重试。',
+  },
+  {
     code: 'CS-H3IR-002',
     module: 'H3IR',
     severity: 'S2',

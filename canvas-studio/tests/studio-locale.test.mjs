@@ -344,6 +344,7 @@ const UI_COMPONENTS = [
   '../src/client/AssetLibrary.tsx',
   '../src/client/BillingPage.tsx',
   '../src/client/SettingsModal.tsx',
+  '../src/client/ModelSettingsPanel.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {

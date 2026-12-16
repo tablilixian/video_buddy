@@ -33,6 +33,7 @@ import {
 } from '../model-directory.js'
 import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
+import { studioUiT, useStudioUi } from './studio-locale.js'
 
 /** agent-default-model 命名空间形状（桌面全局默认编排模型）。 */
 interface AgentModelConfig {
@@ -95,6 +96,7 @@ type KeyDotState = 'ok' | 'miss' | 'none'
 
 /** 模型设置面板主体。 */
 export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement {
+  const { t } = useStudioUi()
   const { getModelApi, settingsScope } = props
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -135,7 +137,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
   const refresh = useCallback(async () => {
     const api = getModelApi()
     if (api === undefined) {
-      setError('连接服务不可用：当前环境未提供模型设置所需的 Host 接口')
+      setError(studioUiT()('msHostUnavailable'))
       setStatus('error')
       return
     }
@@ -188,7 +190,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       setCredMap(cm)
       setStatus('ready')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '模型设置加载失败')
+      setError(cause instanceof Error ? cause.message : studioUiT()('msLoadFailed'))
       setStatus('error')
     }
   }, [getModelApi])
@@ -225,7 +227,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
     if (api === undefined) return
     const { ns, profile } = profileOf(p)
     if (ns === undefined) {
-      setSaveError((m) => ({ ...m, [p.provider]: '未找到该 provider 的 settings 命名空间' }))
+      setSaveError((m) => ({ ...m, [p.provider]: studioUiT()('msNsNotFound') }))
       return
     }
     const draft = drafts[p.provider]
@@ -272,7 +274,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       if (ops.length > 0) {
         const res = await api.settings.mutate(p.settingsNs, ops, ns.revision)
         if (!res.ok) {
-          throwError(res.error.code === 'settings/conflict' ? 'CS-CLIENT-002' : 'CS-CLIENT-ERR', { message: res.error.code === 'settings/conflict' ? '配置已被其它改动覆盖，请刷新后重试' : res.error.message })
+          throwError(res.error.code === 'settings/conflict' ? 'CS-CLIENT-002' : 'CS-CLIENT-ERR', { message: res.error.code === 'settings/conflict' ? studioUiT()('msConflict') : res.error.message })
         }
       }
       if (draft.keyDraft) {
@@ -281,7 +283,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       }
       await refresh()
     } catch (cause) {
-      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : '保存失败' }))
+      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : studioUiT()('msSaveFailed') }))
     } finally {
       setBusy((b) => ({ ...b, [p.provider]: false }))
     }
@@ -301,7 +303,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       if (!res.ok) throwError('CS-CLIENT-ERR', { message: res.error.message })
       await refresh()
     } catch (cause) {
-      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : '清除失败' }))
+      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : studioUiT()('msClearFailed') }))
     } finally {
       setBusy((b) => ({ ...b, [p.provider]: false }))
     }
@@ -323,7 +325,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
         try {
           const credRes = await api.credentials.unset(keyRef)
           // 清理失败不阻塞 provider 移除（密钥可能已不存在）。
-          if (!credRes.ok) console.warn(`canvas-studio: 清除密钥引用 ${keyRef} 失败（继续移除 provider）：${credRes.error.message}`)
+          if (!credRes.ok) console.warn(`canvas-studio: failed to clear key reference ${keyRef} (continuing provider removal): ${credRes.error.message}`)
         } catch { /* 密钥已不存在则忽略 */ }
       }
       const res = await api.settings.mutate(p.settingsNs, [{ op: 'unset', path: [...p.settingsPath] }], ns.revision)
@@ -331,7 +333,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       if (expanded === p.provider) setExpanded(null)
       await refresh()
     } catch (cause) {
-      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : '移除失败' }))
+      setSaveError((m) => ({ ...m, [p.provider]: cause instanceof Error ? cause.message : studioUiT()('msRemoveFailed') }))
     } finally {
       setBusy((b) => ({ ...b, [p.provider]: false }))
     }
@@ -353,7 +355,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       const models = res.value
       setDiscovered((d) => ({ ...d, [p.provider]: models }))
     } catch (cause) {
-      setSaveError((m) => ({ ...m, [p.provider]: `拉取模型失败：${cause instanceof Error ? cause.message : '未知错误'}` }))
+      setSaveError((m) => ({ ...m, [p.provider]: studioUiT()('msDiscoverFailed', { error: cause instanceof Error ? cause.message : studioUiT()('msUnknownError') }) }))
     }
   }, [getModelApi, drafts])
 
@@ -375,10 +377,10 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
     const api = getModelApi()
     if (api === undefined) return
     const ns = namespaces.find((n) => n.ns === CUSTOM_NS)
-    if (ns === undefined) { setCustomError('未找到 llm-pi-ai 命名空间'); return }
-    if (!ROUTE_PATTERN.test(cRoute)) { setCustomError('路由 id 需为小写字母数字加连字符，且字母开头（如 my-local-llm）'); return }
-    if (cBase.length === 0) { setCustomError('需填写 API 地址（Base URL）'); return }
-    if (cModels.length === 0) { setCustomError('至少填写一个模型 id'); return }
+    if (ns === undefined) { setCustomError(studioUiT()('msCustomNsMissing')); return }
+    if (!ROUTE_PATTERN.test(cRoute)) { setCustomError(studioUiT()('msRouteInvalid')); return }
+    if (cBase.length === 0) { setCustomError(studioUiT()('msBaseRequired')); return }
+    if (cModels.length === 0) { setCustomError(studioUiT()('msModelRequired')); return }
     const keyRef = deriveKeyRef(cRoute)
     const profile: Record<string, JsonValue> = { api: cProtocol, baseURL: cBase, models: cModels.map((id) => ({ id })) }
     if (cName) profile.displayName = cName
@@ -395,7 +397,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       setCRoute(''); setCName(''); setCBase(''); setCProtocol('openai-completions'); setCKey(''); setCModels([]); setCustomOpen(false)
       await refresh()
     } catch (cause) {
-      setCustomError(cause instanceof Error ? cause.message : '添加失败')
+      setCustomError(cause instanceof Error ? cause.message : studioUiT()('msAddFailed'))
     } finally {
       setCustomBusy(false)
     }
@@ -407,12 +409,12 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
     return (
       <div className="csField">
         <p className="csFieldError" role="alert">{error}</p>
-        <button type="button" className="csFieldButton" onClick={() => { void refresh() }}>重试</button>
+        <button type="button" className="csFieldButton" onClick={() => { void refresh() }}>{t('msRetry')}</button>
       </div>
     )
   }
   if (status === 'loading' || agentValue === undefined) {
-    return <div className="csField">加载中…</div>
+    return <div className="csField">{t('firstRunLoading')}</div>
   }
 
   // 已配置（有 profile）且可设为默认的 provider 列表。
@@ -442,14 +444,14 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
     <div className="csModelPanel">
       {/* 默认模型（桌面全局编排 LLM 大脑） */}
       <div className="csModelDefault">
-        <span className="csFieldLabel">默认模型（全局生效，驱动创作流水线）</span>
+        <span className="csFieldLabel">{t('msDefaultModelLabel')}</span>
         <div className="csFieldRow">
           <select
             className="csFieldInput"
             value={agentValue.provider}
             onChange={(e: ChangeEvent<HTMLSelectElement>) => setDefault(e.target.value, drafts[e.target.value]?.models[0] ?? agentValue.model)}
           >
-            <option value="">— 选择 provider —</option>
+            <option value="">{t('msSelectProvider')}</option>
             {defaultable.map((p) => (
               <option key={p.provider} value={p.provider}>{drafts[p.provider]?.displayName || p.displayName}</option>
             ))}
@@ -457,13 +459,13 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
           <input
             className="csFieldInput"
             value={agentValue.model}
-            placeholder="模型 id"
+            placeholder={t('msModelIdPlaceholder')}
             spellCheck={false}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setDefault(agentValue.provider, e.target.value)}
           />
         </div>
         <label className="csField" style={{ marginTop: 8 }}>
-          <span className="csFieldLabel">思考强度（对新回合生效）</span>
+          <span className="csFieldLabel">{t('msThinkingLabel')}</span>
           <select
             className="csFieldInput"
             value={currentEffort}
@@ -481,42 +483,40 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
             ))}
           </select>
           <p className="csFieldHint">
-            「关闭思考」已对网关实测生效（reasoning_tokens=0）；低 / 中 / 高实测仍会思考，
-            本网关暂未观察到强度差异。用于 A/B 时请同题各跑一条完整片再比较。
-            切换档位后需重启桌面端让网关 profile 重新下发。
+            {t('msThinkingHint')}
           </p>
         </label>
       </div>
 
       {!writable && (
-        <p className="csFieldHint">当前设置只读（宿主以只读方式挂载），保存按钮已禁用。</p>
+        <p className="csFieldHint">{t('msReadOnlyHint')}</p>
       )}
 
       {/* DramaServer 官方模型（只读区块：目录与凭据由 Host 网关维护，用户不可编辑） */}
       <div className="csModelOfficial">
         <div className="csModelOfficialHead">
-          <span className="csModelCardTitle">DramaServer 官方模型</span>
+          <span className="csModelCardTitle">{t('msOfficialTitle')}</span>
           {gatewayRow !== undefined
-            ? <span className="csModelBadge csModelBadgeBrand">内置 · 只读</span>
-            : <span className="csModelBadge csModelBadgePending">待接入</span>}
+            ? <span className="csModelBadge csModelBadgeBrand">{t('msOfficialReadOnly')}</span>
+            : <span className="csModelBadge csModelBadgePending">{t('msOfficialPending')}</span>}
           {gatewayRow !== undefined && (
             <button
               type="button"
               className="csFieldButton csModelOfficialRefresh"
               onClick={() => { void refresh() }}
-            >刷新目录</button>
+            >{t('msRefreshDirectory')}</button>
           )}
         </div>
         {gatewayRow === undefined ? (
           <p className="csFieldHint">
-            登录 VideoBuddy 账号后，此处将自动提供 DramaServer 官方模型目录（模型管理面接入中，无需手动配置）。
+            {t('msOfficialPendingHint')}
           </p>
         ) : gatewayModels.length === 0 ? (
-          <p className="csFieldHint">目录为空：尚未从 DramaServer 拉取到 text 模型，可点「刷新目录」重试。</p>
+          <p className="csFieldHint">{t('msOfficialEmptyHint')}</p>
         ) : (
           <>
             <p className="csFieldHint">
-              模型目录来自 DramaServer 管理面（/v1/models），凭据随登录自动轮换，不可手动编辑；可直接设为全局默认。
+              {t('msOfficialHint')}
             </p>
             <div className="csModelList">
               {gatewayModels.map((mid) => {
@@ -524,14 +524,14 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                 return (
                   <div className={`csModelItem${isCur ? ' csModelItemCurrent' : ''}`} key={mid}>
                     <span className="csModelItemMain">
-                      <span className="csModelItemId">{mid}{isCur && <span className="csModelBadge csModelBadgeBrand">当前默认</span>}</span>
+                      <span className="csModelItemId">{mid}{isCur && <span className="csModelBadge csModelBadgeBrand">{t('msCurrentDefault')}</span>}</span>
                     </span>
                     <button
                       type="button"
                       className={`csFieldButton${isCur ? '' : ' csModelPrimary'}`}
                       disabled={isCur}
                       onClick={() => setDefault(GATEWAY_PROVIDER_ID, mid)}
-                    >{isCur ? '默认中' : '设为默认'}</button>
+                    >{isCur ? t('msIsDefault') : t('msSetDefault')}</button>
                   </div>
                 )
               })}
@@ -542,7 +542,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
 
       {/* Provider 折叠行列表（精简模式：deepseek + 已配置/自建；未用官方折叠） */}
       <div className="csModelProviders">
-        {visibleProviders.length === 0 && <p className="csFieldHint">未检测到可配置的模型 provider。</p>}
+        {visibleProviders.length === 0 && <p className="csFieldHint">{t('msNoProviders')}</p>}
         {visibleProviders.map((p) => {
           const draft = drafts[p.provider]
           if (draft === undefined || !p.settingsNs) return null
@@ -563,13 +563,13 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                 <span className={`csModelChev${open ? ' csModelChevOpen' : ''}`} aria-hidden>▶</span>
                 <span className="csModelRowName">{draft.displayName || p.displayName}</span>
                 {p.active
-                  ? <span className="csModelBadge csModelBadgeOn">已激活</span>
-                  : <span className="csModelBadge">未激活</span>}
-                {p.declared === true && <span className="csModelBadge">自定义</span>}
+                  ? <span className="csModelBadge csModelBadgeOn">{t('msActive')}</span>
+                  : <span className="csModelBadge">{t('msInactive')}</span>}
+                {p.declared === true && <span className="csModelBadge">{t('msCustomBadge')}</span>}
                 {keyDot !== 'none' && (
                   <span
                     className={`csModelKeyDot${keyDot === 'ok' ? ' csModelKeyDotOk' : ' csModelKeyDotMiss'}`}
-                    title={keyDot === 'ok' ? `凭据引用 ${keyRef}，已配置` : `凭据引用 ${keyRef}，未配置`}
+                    title={keyDot === 'ok' ? t('msKeyConfiguredTitle', { ref: keyRef }) : t('msKeyMissingTitle', { ref: keyRef })}
                   />
                 )}
                 <span className="csModelRowSub">{summarizeModels(draft.models)}</span>
@@ -578,26 +578,26 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                   className="csFieldButton csModelPrimary"
                   disabled={isBusy}
                   onClick={(e) => { e.stopPropagation(); setDefault(p.provider, draft.models[0] ?? agentValue.model) }}
-                >{isCur ? '默认中' : '设为默认'}</button>
+                >{isCur ? t('msIsDefault') : t('msSetDefault')}</button>
                 {removable && (
                   <button
                     type="button"
                     className="csFieldButton csModelDanger"
                     disabled={isBusy || !writable}
                     onClick={(e) => { e.stopPropagation(); void removeProvider(p) }}
-                  >移除</button>
+                  >{t('msRemove')}</button>
                 )}
                 <button
                   type="button"
                   className="csFieldButton"
                   onClick={(e) => { e.stopPropagation(); setExpanded(open ? null : p.provider) }}
-                >{open ? '收起' : '编辑'}</button>
+                >{open ? t('msCollapse') : t('msEdit')}</button>
               </div>
 
               {open && (
                 <div className="csModelRowBody">
                   <label className="csField">
-                    <span className="csFieldLabel">展示名</span>
+                    <span className="csFieldLabel">{t('msDisplayName')}</span>
                     <input
                       className="csFieldInput"
                       value={draft.displayName}
@@ -608,11 +608,11 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                   </label>
 
                   <label className="csField">
-                    <span className="csFieldLabel">API 地址（Base URL）</span>
+                    <span className="csFieldLabel">{t('msBaseUrl')}</span>
                     <input
                       className="csFieldInput"
                       value={draft.baseURL}
-                      placeholder="留空使用 provider 默认"
+                      placeholder={t('msBaseUrlPlaceholder')}
                       spellCheck={false}
                       disabled={isBusy || !writable}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => patchDraft(p.provider, { baseURL: e.target.value })}
@@ -622,14 +622,14 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                   <label className="csField">
                     <span className="csFieldLabel">
                       {profile !== undefined && typeof profile.apiKeyEnv === 'string' && profile.apiKeyEnv.length > 0
-                        ? `API Key（凭据引用 ${keyRef}${cred?.configured ? '，已配置' : '，未配置'}）`
-                        : 'API Key（未引用凭据：自部署无鉴权端点可留空直接使用）'}
+                        ? t(cred?.configured ? 'msApiKeyWithRefConfigured' : 'msApiKeyWithRefMissing', { ref: keyRef })
+                        : t('msApiKeyNoRef')}
                     </span>
                     <div className="csFieldRow">
                       <input
                         className="csFieldInput"
                         type="password"
-                        placeholder={cred?.configured ? '已保存，留空不改；输入新值覆盖' : '需要鉴权时输入密钥后点保存'}
+                        placeholder={cred?.configured ? t('msKeySavedPlaceholder') : t('msKeyInputPlaceholder')}
                         value={draft.keyDraft}
                         disabled={isBusy || !writable}
                         onChange={(e: ChangeEvent<HTMLInputElement>) => patchDraft(p.provider, { keyDraft: e.target.value })}
@@ -640,14 +640,14 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                           className="csFieldButton"
                           disabled={isBusy || !writable}
                           onClick={() => { void clearKeyRef(p) }}
-                        >清除引用</button>
+                        >{t('msClearRef')}</button>
                       )}
                     </div>
                   </label>
 
                   {/* 模型清单编辑 */}
                   <div className="csField">
-                    <span className="csFieldLabel">模型清单（留空 = 使用 provider 目录自带）</span>
+                    <span className="csFieldLabel">{t('msModelsLabel')}</span>
                     {draft.models.map((mid, idx) => (
                       <div className="csFieldRow" key={`${p.provider}-${idx}`}>
                         <input
@@ -662,7 +662,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                           className="csFieldButton"
                           disabled={isBusy || !writable}
                           onClick={() => patchDraft(p.provider, { models: draft.models.filter((_, i) => i !== idx) })}
-                        >删除</button>
+                        >{t('delete')}</button>
                       </div>
                     ))}
                     <div className="csFieldRow">
@@ -671,23 +671,23 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                         className="csFieldButton"
                         disabled={isBusy || !writable}
                         onClick={() => patchDraft(p.provider, { models: [...draft.models, ''] })}
-                      >+ 添加模型</button>
+                      >{t('msAddModel')}</button>
                       <button
                         type="button"
                         className="csFieldButton"
                         disabled={isBusy || !writable}
                         onClick={() => { void discoverModels(p) }}
-                      >从端点拉取</button>
+                      >{t('msDiscover')}</button>
                     </div>
                     {(discovered[p.provider]?.length ?? 0) > 0 && (
                       <div className="csModelDiscovered">
-                        <span className="csFieldLabel">拉取到 {(discovered[p.provider] ?? []).length} 个模型：</span>
+                        <span className="csFieldLabel">{t('msDiscoveredCount', { count: (discovered[p.provider] ?? []).length })}</span>
                         <ul className="csModelDiscoveredList">
                           {(discovered[p.provider] ?? []).map((m) => (
-                            <li key={m.id}>{m.id}{m.name ? `（${m.name}）` : ''}</li>
+                            <li key={m.id}>{m.id}{m.name ? t('msDiscoveredName', { name: m.name }) : ''}</li>
                           ))}
                         </ul>
-                        <button type="button" className="csFieldButton" disabled={isBusy} onClick={() => adoptDiscovered(p)}>采用清单</button>
+                        <button type="button" className="csFieldButton" disabled={isBusy} onClick={() => adoptDiscovered(p)}>{t('msAdoptDiscovered')}</button>
                       </div>
                     )}
                   </div>
@@ -702,7 +702,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                       className="csFieldButton"
                       disabled={isBusy || !writable}
                       onClick={() => { void saveProvider(p) }}
-                    >{isBusy ? '保存中…' : '保存'}</button>
+                    >{isBusy ? t('msSaving') : t('msSave')}</button>
                   </div>
                 </div>
               )}
@@ -720,8 +720,8 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
             onClick={() => setShowFolded((v) => !v)}
           >
             {showFolded
-              ? `收起未使用的 provider（隐藏 ${foldedProviders.length} 个）`
-              : `显示全部 provider（共 ${providers.filter((p) => p.settingsNs !== '').length} 个）`}
+              ? t('msFoldHide', { count: foldedProviders.length })
+              : t('msFoldShow', { count: providers.filter((p) => p.settingsNs !== '').length })}
           </button>
         </div>
       )}
@@ -732,35 +732,35 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
           type="button"
           className="csFieldButton"
           onClick={() => { setCustomOpen((v) => !v); setCustomError(null) }}
-        >{customOpen ? '收起自定义 provider' : '+ 添加自定义 provider（自部署 / 第三方 OpenAI 兼容）'}</button>
+        >{customOpen ? t('msCustomCollapse') : t('msCustomAdd')}</button>
         {customOpen && (
           <div className="csModelCustomForm">
             <label className="csField">
-              <span className="csFieldLabel">路由 id（小写字母数字加连字符，字母开头）</span>
-              <input className="csFieldInput" value={cRoute} placeholder="如 my-local-llm" spellCheck={false}
+              <span className="csFieldLabel">{t('msRouteLabel')}</span>
+              <input className="csFieldInput" value={cRoute} placeholder={t('msRoutePlaceholder')} spellCheck={false}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setCRoute(e.target.value)} />
             </label>
             <label className="csField">
-              <span className="csFieldLabel">展示名（可选）</span>
+              <span className="csFieldLabel">{t('msDisplayNameOptional')}</span>
               <input className="csFieldInput" value={cName} onChange={(e: ChangeEvent<HTMLInputElement>) => setCName(e.target.value)} />
             </label>
             <label className="csField">
-              <span className="csFieldLabel">API 地址（Base URL）</span>
+              <span className="csFieldLabel">{t('msBaseUrl')}</span>
               <input className="csFieldInput" value={cBase} placeholder="https://your-endpoint/v1" spellCheck={false}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setCBase(e.target.value)} />
             </label>
             <label className="csField">
-              <span className="csFieldLabel">协议（api，默认 openai-completions = OpenAI 兼容）</span>
+              <span className="csFieldLabel">{t('msProtocolLabel')}</span>
               <input className="csFieldInput" value={cProtocol} spellCheck={false}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setCProtocol(e.target.value)} />
             </label>
             <label className="csField">
-              <span className="csFieldLabel">API Key（可选，写凭据域）</span>
+              <span className="csFieldLabel">{t('msApiKeyOptional')}</span>
               <input className="csFieldInput" type="password" value={cKey}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setCKey(e.target.value)} />
             </label>
             <label className="csField">
-              <span className="csFieldLabel">模型 id（至少一个，逗号或逐行添加）</span>
+              <span className="csFieldLabel">{t('msModelsLabelCustom')}</span>
               <input className="csFieldInput" value={cModels.join(', ')} placeholder="gpt-4o, gpt-4o-mini"
                 spellCheck={false}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setCModels(
@@ -770,7 +770,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
             {customError !== null && <p className="csFieldError" role="alert">{customError}</p>}
             <div className="csModelCardActions">
               <button type="button" className="csFieldButton csModelPrimary" disabled={customBusy} onClick={() => { void addCustom() }}>
-                {customBusy ? '添加中…' : '添加 provider'}
+                {customBusy ? t('msAdding') : t('msAddProvider')}
               </button>
             </div>
           </div>
@@ -778,10 +778,7 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
       </div>
 
       <p className="csFieldHint">
-        该配置与桌面「设置 → 模型」共享同一份存储；需要鉴权的服务商填 Base URL + Key，密钥只存凭据域不落明文。
-        底层对任何端点都要求非空密钥：无鉴权自部署端点请在 API Key 填任意占位符（如 -），或在 settings.yaml
-        的该 provider 下加 headers: {'{'} authorization: unused {'}'}。DramaServer 官方区块为只读展示：
-        目录与凭据由登录态自动维护，无需手动填写。
+        {t('msFooter')}
       </p>
     </div>
   )

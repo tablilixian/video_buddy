@@ -48,6 +48,7 @@ import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
 // P0 国际化：外观分区的语言切换控件（数据驱动读 LocaleSnapshot.locales）。
 import { setStudioLocale, useStudioLocale } from './studio-locale.js'
+import { studioUiT, useStudioUi } from './studio-locale.js'
 import {
   SETTINGS_FIELD_DEFAULTS,
   SETTINGS_FIELD_HINTS,
@@ -62,6 +63,7 @@ import {
 } from './settings-field-meta.js'
 import type { SettingsFocus } from './settings-focus.js'
 import { GATEWAY_CREDENTIAL_REF } from '../settings-shared.js'
+import type { StudioUiKey } from './studio-locale.js'
 
 export interface SettingsModalProps {
   /** 绑定 'canvas-studio' 命名空间的 settings 作用域（各分区通用）。 */
@@ -90,26 +92,28 @@ function useScope<T>(scope: ConfigForm<T>) {
   return useSyncExternalStore(subscribe, snapshot)
 }
 
-/** 主题 id → 中文标签。 */
+/** 主题 id → 当前语言标签。 */
 function themeLabel(id: string): string {
-  if (id === 'light') return '浅色'
-  if (id === 'dark') return '深色'
-  if (id === 'system') return '跟随系统'
+  const t = studioUiT()
+  if (id === 'light') return t('setThemeLight')
+  if (id === 'dark') return t('setThemeDark')
+  if (id === 'system') return t('setThemeSystem')
   return id
 }
 
 /** 状态角标：文案由元数据决定（`SETTINGS_FIELD_STATUS`），不在 JSX 里手写。 */
-const STATUS_LABEL: Readonly<Record<SettingsFieldStatus, string>> = {
-  live: '生效',
-  cond: '条件生效',
-  legacy: '当前用不上',
-  adv: '高级',
+const STATUS_LABEL: Readonly<Record<SettingsFieldStatus, StudioUiKey>> = {
+  live: 'setStatusLive',
+  cond: 'setStatusCond',
+  legacy: 'setStatusLegacy',
+  adv: 'setStatusAdv',
 }
 
 function StatusBadge(props: { status: SettingsFieldStatus }): ReactElement {
+  const { t } = useStudioUi()
   return (
     <span className={`csStatusBadge csStatusBadge-${props.status}`}>
-      {STATUS_LABEL[props.status]}
+      {t(STATUS_LABEL[props.status])}
     </span>
   )
 }
@@ -147,6 +151,7 @@ function FieldShell(props: {
 
 /** 「恢复默认」按钮：把字段写回出厂值（schema default，同源常量）。 */
 function ResetButton(props: { fieldKey: string; onReset: (value: string | number | boolean) => void }): ReactElement | null {
+  const { t } = useStudioUi()
   const fallback = SETTINGS_FIELD_DEFAULTS[props.fieldKey]
   if (fallback === undefined) return null
   return (
@@ -155,7 +160,7 @@ function ResetButton(props: { fieldKey: string; onReset: (value: string | number
       className="csFieldButton csFieldButtonGhost"
       onClick={() => { props.onReset(fallback) }}
     >
-      恢复默认
+      {t('setRestoreDefault')}
     </button>
   )
 }
@@ -181,6 +186,7 @@ function ConnectionSection(props: {
   query: string
   focusFieldId: string | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, getCredentials, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
@@ -226,13 +232,13 @@ function ConnectionSection(props: {
   }, [getCredentials, value?.dramaApiKey, value?.falApiKey])
 
   if (value === undefined) {
-    return <div className="csField">加载中…</div>
+    return <div className="csField">{t('firstRunLoading')}</div>
   }
 
   const onSaveKey = async (): Promise<void> => {
     if (keyInput.length === 0) return
     const credentials = getCredentials()
-    if (credentials === undefined) { setError('凭据服务不可用：当前环境未提供 credentials'); return }
+    if (credentials === undefined) { setError(t('setCredUnavailable')); return }
     setBusy(true)
     setError(null)
     try {
@@ -243,7 +249,7 @@ function ConnectionSection(props: {
       setDramaSaved(true)
       scheduleFeedback(() => { setDramaSaved(false) })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '密钥保存失败')
+      setError(cause instanceof Error ? cause.message : t('setKeySaveFailed'))
     } finally {
       setBusy(false)
     }
@@ -252,7 +258,7 @@ function ConnectionSection(props: {
   /** 清除凭据：unset 后凭据域不再有这条记录（模型面板用的是同一条通道）。 */
   const onClearKey = async (ref: string): Promise<void> => {
     const credentials = getCredentials()
-    if (credentials === undefined) { setError('凭据服务不可用：当前环境未提供 credentials'); return }
+    if (credentials === undefined) { setError(t('setCredUnavailable')); return }
     setBusy(true)
     setError(null)
     try {
@@ -264,7 +270,7 @@ function ConnectionSection(props: {
       })
       scheduleFeedback(() => { setError(null) })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '凭据清除失败')
+      setError(cause instanceof Error ? cause.message : t('setCredClearFailed'))
     } finally {
       setBusy(false)
     }
@@ -273,7 +279,7 @@ function ConnectionSection(props: {
   const onSaveFalKey = async (): Promise<void> => {
     if (falKeyInput.length === 0) return
     const credentials = getCredentials()
-    if (credentials === undefined) { setFalError('凭据服务不可用：当前环境未提供 credentials'); return }
+    if (credentials === undefined) { setFalError(t('setCredUnavailable')); return }
     setFalBusy(true)
     setFalError(null)
     try {
@@ -284,7 +290,7 @@ function ConnectionSection(props: {
       setFalSaved(true)
       scheduleFeedback(() => { setFalSaved(false) })
     } catch (cause) {
-      setFalError(cause instanceof Error ? cause.message : 'fal key 保存失败')
+      setFalError(cause instanceof Error ? cause.message : t('setFalKeySaveFailed'))
     } finally {
       setFalBusy(false)
     }
@@ -302,22 +308,22 @@ function ConnectionSection(props: {
         <FieldShell fieldKey="connectionStatus" focused={focusFieldId === 'connectionStatus'}>
           <div className="csStatusList">
             <div className="csStatusRow">
-              <span className="csStatusName">Drama 生成端点</span>
+              <span className="csStatusName">{t('setDramaEndpoint')}</span>
               <span className="csStatusValue">{value.dramaApiBase}</span>
-              <span className="csStatusTag csStatusTag-ok">已配置</span>
+              <span className="csStatusTag csStatusTag-ok">{t('setConfigured')}</span>
             </div>
             <div className="csStatusRow">
-              <span className="csStatusName">业务面（登录 / 计费）</span>
+              <span className="csStatusName">{t('setBusinessPlane')}</span>
               <span className="csStatusValue">{value.businessApiBase}</span>
               <span className={`csStatusTag ${businessEnabled ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
-                {businessEnabled ? '已启用' : '已关闭'}
+                {businessEnabled ? t('setEnabled') : t('setDisabled')}
               </span>
             </div>
             <div className="csStatusRow">
-              <span className="csStatusName">登录（Supabase）</span>
+              <span className="csStatusName">{t('setLoginSupabase')}</span>
               <span className="csStatusValue">{value.supabaseUrl}</span>
               <span className={`csStatusTag ${loginEnabled ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
-                {loginEnabled ? '已启用' : '未配置'}
+                {loginEnabled ? t('setEnabled') : t('setNotConfigured')}
               </span>
             </div>
           </div>
@@ -343,7 +349,7 @@ function ConnectionSection(props: {
             <input
               className="csFieldInput"
               type="password"
-              placeholder={dramaKeyReady ? '已保存，留空保持不变；输入新值覆盖' : '输入密钥后点保存'}
+              placeholder={dramaKeyReady ? t('setKeyPlaceholderSaved') : t('setKeyPlaceholderDrama')}
               value={keyInput}
               spellCheck={false}
               onChange={(event: ChangeEvent<HTMLInputElement>) => { setKeyInput(event.target.value) }}
@@ -354,7 +360,7 @@ function ConnectionSection(props: {
               disabled={busy || keyInput.length === 0}
               onClick={() => { void onSaveKey() }}
             >
-              {busy ? '保存中…' : '保存密钥'}
+              {busy ? t('setSaving') : t('setSaveKey')}
             </button>
             {dramaKeyReady && (
               <button
@@ -363,10 +369,10 @@ function ConnectionSection(props: {
                 disabled={busy}
                 onClick={() => { void onClearKey(value.dramaApiKey) }}
               >
-                清除
+                {t('setClear')}
               </button>
             )}
-            {dramaSaved && <span className="csFieldHint">已保存</span>}
+            {dramaSaved && <span className="csFieldHint">{t('setSaved')}</span>}
           </div>
           {error !== null && <p className="csFieldError" role="alert">{error}</p>}
         </FieldShell>
@@ -378,7 +384,7 @@ function ConnectionSection(props: {
             <input
               className="csFieldInput"
               type="password"
-              placeholder={falKeyReady ? '已保存，留空保持不变；输入新值覆盖' : '输入 fal 密钥（Key xxx）后点保存'}
+              placeholder={falKeyReady ? t('setKeyPlaceholderSaved') : t('setFalKeyPlaceholder')}
               spellCheck={false}
               value={falKeyInput}
               onChange={(event: ChangeEvent<HTMLInputElement>) => { setFalKeyInput(event.target.value) }}
@@ -389,7 +395,7 @@ function ConnectionSection(props: {
               disabled={falBusy || falKeyInput.length === 0}
               onClick={() => { void onSaveFalKey() }}
             >
-              {falBusy ? '保存中…' : '保存密钥'}
+              {falBusy ? t('setSaving') : t('setSaveKey')}
             </button>
             {falKeyReady && (
               <button
@@ -398,10 +404,10 @@ function ConnectionSection(props: {
                 disabled={falBusy}
                 onClick={() => { void onClearKey(value.falApiKey) }}
               >
-                清除
+                {t('setClear')}
               </button>
             )}
-            {falSaved && <span className="csFieldHint">已保存</span>}
+            {falSaved && <span className="csFieldHint">{t('setSaved')}</span>}
           </div>
           {falError !== null && <p className="csFieldError" role="alert">{falError}</p>}
         </FieldShell>
@@ -410,10 +416,10 @@ function ConnectionSection(props: {
       {show('gatewayCredential') && (
         <FieldShell fieldKey="gatewayCredential" focused={focusFieldId === 'gatewayCredential'}>
           <div className="csStatusRow">
-            <span className="csStatusName">凭据引用</span>
+            <span className="csStatusName">{t('setCredentialRef')}</span>
             <span className="csStatusValue">{GATEWAY_CREDENTIAL_REF}</span>
             <span className={`csStatusTag ${gatewayReady ? 'csStatusTag-ok' : 'csStatusTag-warn'}`}>
-              {gatewayReady ? '已就绪' : '未就位'}
+              {gatewayReady ? t('setReady') : t('setNotReady')}
             </span>
           </div>
         </FieldShell>
@@ -421,7 +427,7 @@ function ConnectionSection(props: {
 
       {(show('businessApiBase') || show('supabaseUrl') || show('supabasePublishableKey')) && (
         <details className="csAdvanced">
-          <summary>高级环境配置（切换部署环境用）</summary>
+          <summary>{t('setAdvancedEnv')}</summary>
           <div className="csAdvancedBody">
             {show('businessApiBase') && (
               <FieldShell fieldKey="businessApiBase" focused={focusFieldId === 'businessApiBase'}>
@@ -483,6 +489,7 @@ function CreationSection(props: {
   query: string
   focusFieldId: string | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
@@ -491,7 +498,7 @@ function CreationSection(props: {
   const snapshot = useScope(scope)
   const value = snapshot.value
   const show = useFieldFilter(query)
-  if (value === undefined) return <div className="csField">加载中…</div>
+  if (value === undefined) return <div className="csField">{t('firstRunLoading')}</div>
 
   const onSeconds = (v: string): void => {
     // CR-050：清空输入（'' → Number 为 0）跳过，不把 maxVideoSeconds 写成 0。
@@ -515,9 +522,9 @@ function CreationSection(props: {
               value={value.defaultAspectRatio}
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultAspectRatio', event.target.value as CanvasStudioConfig['defaultAspectRatio'])}
             >
-              <option value="16:9">16:9（横屏）</option>
-              <option value="9:16">9:16（竖屏）</option>
-              <option value="1:1">1:1（方形）</option>
+              <option value="16:9">{t('setAspectWide')}</option>
+              <option value="9:16">{t('setAspectPortrait')}</option>
+              <option value="1:1">{t('setAspectSquare')}</option>
             </select>
             <ResetButton fieldKey="defaultAspectRatio" onReset={(v) => { void scope.set('defaultAspectRatio', String(v) as CanvasStudioConfig['defaultAspectRatio']) }} />
           </div>
@@ -566,7 +573,7 @@ function CreationSection(props: {
               value={value.defaultVideoProvider}
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoProvider', event.target.value as CanvasStudioConfig['defaultVideoProvider'])}
             >
-              <option value="drama">Drama（默认）</option>
+              <option value="drama">{t('setProviderDrama')}</option>
               <option value="fal">fal H3</option>
             </select>
             <ResetButton fieldKey="defaultVideoProvider" onReset={(v) => { void scope.set('defaultVideoProvider', String(v) as CanvasStudioConfig['defaultVideoProvider']) }} />
@@ -634,6 +641,7 @@ function AppearanceSection(props: {
   query: string
   focusFieldId: string | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, theme, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
@@ -663,7 +671,7 @@ function AppearanceSection(props: {
   }
   const options = [
     ...snap.themes.map((definition) => ({ id: definition.id, label: themeLabel(definition.id) })),
-    { id: 'system', label: '跟随系统' },
+    { id: 'system', label: t('setThemeSystem') },
   ]
   const activeId = snap.preference === 'system' ? 'system' : snap.active.id
 
@@ -678,7 +686,7 @@ function AppearanceSection(props: {
   const localeOptions = localeSnapshot.locales.map(def => ({ id: def.id, label: def.label }))
   const activeLocale = localeSnapshot.active
 
-  if (value === undefined) return <div className="csField">加载中…</div>
+  if (value === undefined) return <div className="csField">{t('firstRunLoading')}</div>
 
   return (
     <>
@@ -696,7 +704,7 @@ function AppearanceSection(props: {
               </button>
             ))}
           </div>
-          <p className="csFieldHint">当前：{themeLabel(activeId)}（{snap.active.colorScheme === 'dark' ? '深色' : '浅色'}）</p>
+          <p className="csFieldHint">{t('setThemeCurrent', { theme: themeLabel(activeId), scheme: snap.active.colorScheme === 'dark' ? t('setThemeDark') : t('setThemeLight') })}</p>
         </FieldShell>
       )}
 
@@ -716,7 +724,7 @@ function AppearanceSection(props: {
               </button>
             ))}
           </div>
-          <p className="csFieldHint">界面语言即时生效，无需重启。</p>
+          <p className="csFieldHint">{t('setLanguageHint')}</p>
         </FieldShell>
       )}
 
@@ -753,6 +761,7 @@ function StorageSection(props: {
   query: string
   focusFieldId: string | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, getDirectoryPicker, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
@@ -770,7 +779,7 @@ function StorageSection(props: {
   const onPickDirectory = async (): Promise<void> => {
     const picker = getDirectoryPicker()
     if (picker === undefined) {
-      setPickError('当前桌面环境未提供目录选择器，请手动输入路径')
+      setPickError(t('firstRunNoPicker'))
       return
     }
     setPickError(null)
@@ -780,12 +789,12 @@ function StorageSection(props: {
       if (path === null) return // 用户取消：保持现状，弹窗不报错。
       void scope.set('assetDir', path)
     } catch (cause) {
-      setPickError(cause instanceof Error ? cause.message : '选择目录失败')
+      setPickError(cause instanceof Error ? cause.message : t('firstRunPickFailed'))
     } finally {
       setPicking(false)
     }
   }
-  if (value === undefined) return <div className="csField">加载中…</div>
+  if (value === undefined) return <div className="csField">{t('firstRunLoading')}</div>
 
   return (
     <>
@@ -794,7 +803,7 @@ function StorageSection(props: {
           <div className="csFieldRow">
             <DraftField
               value={value.assetDir}
-              placeholder="留空=默认 ($DSH_HOME/canvas-studio)"
+              placeholder={t('firstRunAssetDirPlaceholder')}
               onCommit={(next) => { void scope.set('assetDir', next) }}
             />
             <button
@@ -802,9 +811,9 @@ function StorageSection(props: {
               className="csFieldButton"
               disabled={picking}
               onClick={() => { void onPickDirectory() }}
-              title="弹系统文件夹选择器"
+              title={t('firstRunPickTitle')}
             >
-              {picking ? '选择中…' : '浏览…'}
+              {picking ? t('firstRunPicking') : t('firstRunBrowse')}
             </button>
             <ResetButton fieldKey="assetDir" onReset={(v) => { void scope.set('assetDir', String(v)) }} />
           </div>
@@ -836,6 +845,7 @@ function StorageSection(props: {
  * 放在排障区是错位（同一轮重排的 P-7）。
  */
 function StorageInfoBlock(): ReactElement {
+  const { t } = useStudioUi()
   const [info, setInfo] = useState<StudioStorageInfo | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
@@ -845,7 +855,7 @@ function StorageInfoBlock(): ReactElement {
     fetchStudioStorageInfo()
       .then((value) => { if (alive) setInfo(value) })
       .catch((cause: unknown) => {
-        if (alive) setLoadError(cause instanceof Error ? cause.message : '存储信息读取失败')
+        if (alive) setLoadError(cause instanceof Error ? cause.message : t('setStorageReadFailed'))
       })
     return () => { alive = false }
   }, [])
@@ -862,23 +872,22 @@ function StorageInfoBlock(): ReactElement {
   }
   return (
     <div className="csStorageInfo">
-      {loadError !== null && <p className="csFieldHint" role="alert">存储信息读取失败：{loadError}</p>}
-      {info === null && loadError === null && <p className="csFieldHint">读取中…</p>}
+      {loadError !== null && <p className="csFieldHint" role="alert">{t('setStorageReadFailedDetail', { error: loadError })}</p>}
+      {info === null && loadError === null && <p className="csFieldHint">{t('setReading')}</p>}
       {info !== null && (
         <>
           <div className="csFieldRow">
-            <code>存储根：{info.root}</code>
+            <code>{t('setStorageRoot', { root: info.root })}</code>
             <button
               type="button"
               className="csFieldButton"
               onClick={() => { void onCopy(info.root) }}
             >
-              {copiedPath === info.root ? '已复制' : '复制路径'}
+              {copiedPath === info.root ? t('setCopied') : t('skillCopyPath')}
             </button>
           </div>
           <p className="csFieldHint">
-            draft 堆积：空 {info.drafts.empty} / 非空 {info.drafts.nonEmpty}（共 {info.drafts.total}）。
-            未认领的空目录会在过期后由启动清扫自动回收（已认领与非空的永不清理）。
+            {t('setDraftPile', { empty: info.drafts.empty, nonEmpty: info.drafts.nonEmpty, total: info.drafts.total })}
           </p>
           {info.projects.length > 0 ? (
             info.projects.map((entry) => {
@@ -891,13 +900,13 @@ function StorageInfoBlock(): ReactElement {
                     className="csFieldButton"
                     onClick={() => { void onCopy(path) }}
                   >
-                    {copiedPath === path ? '已复制' : '复制路径'}
+                    {copiedPath === path ? t('setCopied') : t('skillCopyPath')}
                   </button>
                 </div>
               )
             })
           ) : (
-            <p className="csFieldHint">（还没有已登记的项目）</p>
+            <p className="csFieldHint">{t('setNoProjects')}</p>
           )}
           {copyError !== null && <p className="csFieldHint" role="alert">{copyError}</p>}
         </>
@@ -912,6 +921,7 @@ function DiagnosticsSection(props: {
   query: string
   focusFieldId: string | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, query, focusFieldId } = props
   const scope = useMemo(
     () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
@@ -920,7 +930,7 @@ function DiagnosticsSection(props: {
   const snapshot = useScope(scope)
   const value = snapshot.value
   const show = useFieldFilter(query)
-  if (value === undefined) return <div className="csField">加载中…</div>
+  if (value === undefined) return <div className="csField">{t('firstRunLoading')}</div>
   const revealAll = value.errorVisibility === 'all'
 
   return (
@@ -934,7 +944,7 @@ function DiagnosticsSection(props: {
               onChange={(event: ChangeEvent<HTMLInputElement>) =>
                 void scope.set('errorVisibility', event.target.checked ? 'all' : 'audience')}
             />
-            <span>显示全部错误</span>
+            <span>{t('setShowAllErrors')}</span>
           </label>
         </FieldShell>
       )}
@@ -948,7 +958,7 @@ function DiagnosticsSection(props: {
               onChange={(event: ChangeEvent<HTMLInputElement>) =>
                 void scope.set('testMode', event.target.checked)}
             />
-            <span>显示应用内自动测试入口</span>
+            <span>{t('setShowAutoTest')}</span>
           </label>
         </FieldShell>
       )}
@@ -956,7 +966,7 @@ function DiagnosticsSection(props: {
       {show('hitlStoryboard') && (
         <FieldShell fieldKey="hitlStoryboard" focused={focusFieldId === 'hitlStoryboard'}>
           <div className="csNoteBlock">
-            分镜审批门禁<b>当前恒开</b>（无条件要求先提交分镜表获批）。
+            {t('setHitlAlwaysOnBefore')}<b>{t('setHitlAlwaysOnStrong')}</b>{t('setHitlAlwaysOnAfter')}
           </div>
         </FieldShell>
       )}
@@ -964,7 +974,7 @@ function DiagnosticsSection(props: {
       {show('plannedItems') && (
         <FieldShell fieldKey="plannedItems" focused={focusFieldId === 'plannedItems'}>
           <details className="csAdvanced">
-            <summary>规划中的设置项（{SETTINGS_PLANNED_ITEMS.length} 项，暂不在界面呈现）</summary>
+            <summary>{t('setPlannedSummary', { count: SETTINGS_PLANNED_ITEMS.length })}</summary>
             <div className="csAdvancedBody">
               {SETTINGS_PLANNED_ITEMS.map((item) => (
                 <div className="csPlannedRow" key={item.key}>
@@ -987,6 +997,7 @@ function DiagnosticsSection(props: {
  * 错误卡跳进来时（focus）直接落到相关分区、高亮那一行并显示排查横幅。
  */
 export function SettingsModal(props: SettingsModalProps): ReactElement {
+  const { t } = useStudioUi()
   const { settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, focus, onClose } = props
   const [activeTab, setActiveTab] = useState<SettingsTab>(focus?.tab ?? 'conn')
   const [query, setQuery] = useState('')
@@ -1085,8 +1096,8 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
       >
         {/* 左侧导航栏 */}
         <nav className="csNav">
-          <div className="csNavTitle" id="cs-settings-title">设置</div>
-          <div className="csNavSub">Canvas Studio 唯一设置入口</div>
+          <div className="csNavTitle" id="cs-settings-title">{t('setNavTitle')}</div>
+          <div className="csNavSub">{t('setNavSub')}</div>
           <div className="csNavList">
             {counts.map(({ tab, count }) => (
               <button
@@ -1115,11 +1126,11 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
                 className="csSearchInput"
                 type="search"
                 value={query}
-                placeholder="搜索设置项…"
-                aria-label="搜索设置项"
+                placeholder={t('setSearchPlaceholder')}
+                aria-label={t('setSearchAria')}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value) }}
               />
-              <button className="csClose" aria-label="关闭" onClick={onClose}>
+              <button className="csClose" aria-label={t('setClose')} onClick={onClose}>
                 <span className="csCloseIcon">×</span>
               </button>
             </div>
@@ -1127,13 +1138,13 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
           <div className="csContentOptions" ref={contentRef}>
             {banner !== undefined && banner.tab === activeTab && (
               <div className="csFocusBanner" role="status">
-                <span>{banner.message ?? '正在排查相关设置'}</span>
+                <span>{banner.message ?? t('setFocusBannerFallback')}</span>
                 <button
                   type="button"
                   className="csFieldButton csFieldButtonGhost"
                   onClick={() => { setBanner(undefined) }}
                 >
-                  知道了
+                  {t('setGotIt')}
                 </button>
               </div>
             )}

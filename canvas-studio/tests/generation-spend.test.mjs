@@ -394,7 +394,9 @@ test('接线：生成结果文本的改写是**行为**断言（P1-4：源码字
 
 test('接线：账务页有积分流水段（金额 4 位小数，不取整）', async () => {
   const page = await read('src/client/BillingPage.tsx')
-  assert.match(page, /积分流水/, '订阅与积分页要有流水段')
+  const uiDicts = await read('src/client/studio-ui-dicts.ts')
+  assert.match(page, /billLedgerTitle/, '订阅与积分页要有流水段（走 studio.ui 字典）')
+  assert.match(uiDicts, /billLedgerTitle: '积分流水'/, '字典里的流水段标题真值为「积分流水」')
   assert.match(page, /ENTRY_LABELS/, '条目类型要翻译成中文，未知类型原样显示')
   assert.match(page, /toFixed\(4\)/, '账本金额不能取整（−21.1354 显示成 −21 就对不上余额）')
   assert.match(page, /refreshLedger\(false, true\)/, '要有「加载更早的记录」')

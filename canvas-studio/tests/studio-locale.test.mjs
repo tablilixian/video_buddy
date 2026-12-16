@@ -308,7 +308,7 @@ test('studio.billing：zh/en key 对齐，且映射函数全部走 studioBilling
       `${name} 必须通过 t() 取词`)
   }
   assert.match(FRAME, /useStudioBilling\(\)/, '用户卡/余额卡区域必须订阅语言')
-  assert.match(BILLING_PAGE, /useStudioBilling\(\)/, '计费页必须订阅语言')
+  assert.match(BILLING_PAGE, /useStudio(?:Billing|Ui)\(\)/, '计费页必须订阅语言')
 
   // 长度评估：英文胶囊最长 19 字符（zh 4），卡片头允许整组换行兜底。
   assert.match(BILLING_STYLES, /\.csBillCardHead \{[^}]*flex-wrap: wrap/,
@@ -342,6 +342,8 @@ const UI_COMPONENTS = [
   '../src/client/SkillImportWizard.tsx',
   '../src/client/SkillMarket.tsx',
   '../src/client/AssetLibrary.tsx',
+  '../src/client/BillingPage.tsx',
+  '../src/client/SettingsModal.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {

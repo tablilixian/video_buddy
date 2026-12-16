@@ -280,7 +280,10 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
         chip={(
           <>
             <ClockGlyph />
-            <span className="csLobbyChipLb">{durationChipLabel(spec)}</span>
+            {/* 时长读数专属类：自定义秒数可能到 300 三位数，限宽 + 省略号
+                兜底（styles.ts 的 .csLobbyChipDurationLb），不让 chip 被撑破。
+                主要防线是 durationChipLabel 已去掉「自定义」前缀，这里是第二道。 */}
+            <span className="csLobbyChipLb csLobbyChipDurationLb">{durationChipLabel(spec)}</span>
             <Caret />
           </>
         )}

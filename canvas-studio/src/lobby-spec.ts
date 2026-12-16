@@ -181,21 +181,35 @@ export function buildLobbyPlan(spec: LobbySpecDraft): StudioProjectPlan | undefi
 
 /**
  * 时长 chip 的收起态读数（三态随动，演示逐字口径）：
- * 预设 → `15s`；自定义 → `自定义 45s`（秒数未填时只写「自定义」）；不锁定 → `不锁定`。
+ * 预设 → `15s`；自定义 → `45s`（秒数未填时只写「自定义」）；不锁定 → `不锁定`。
+ *
+ * 自定义态**不写「自定义」前缀**：chip 文字牵一发而动全身 ——「自定义 300s」
+ * 比「15s」长一倍，会把整条工具行的 chip 组挤到换行（宿主 .row flex-wrap）。
+ * 自定义语义改由 chip 的无障碍标签承载（`LobbySpecRow` 的 chipLabel 补「自定义」），
+ * chip 可见读数只留纯秒数，与预设档等宽。空态仍写「自定义」—— 没有秒数可显示，
+ * 这正是它区别于预设的地方，且三字不撑宽。
  */
 export function durationChipLabel(spec: Pick<LobbySpecDraft, 'duration' | 'durationCustom'>): string {
   if (spec.duration === '') return '不锁定'
   if (spec.duration === LOBBY_DURATION_CUSTOM) {
     const seconds = Number.parseInt(spec.durationCustom, 10)
-    return Number.isFinite(seconds) && seconds > 0 ? `自定义 ${String(seconds)}s` : '自定义'
+    return Number.isFinite(seconds) && seconds > 0 ? `${String(seconds)}s` : '自定义'
   }
   return `${spec.duration}s`
 }
 
-/** 画幅·清晰度 chip 的收起态读数（显式选择 `16:9 · 720P`；跟随默认 `16:9 · 默认 480P`）。 */
+/**
+ * 画幅·清晰度 chip 的收起态读数（统一为 `16:9 · 480P`）——
+ * 不写「默认」前缀：它比纯档位多两个中文字，把比率 chip 从 66px 撑到 94px，
+ * 是工具行换行的第二大来源（第一是时长「不锁定」）。且 i18n 下 `Default`
+ * 比中文更宽，留着等于给翻译后埋雷。
+ *
+ * 去掉后「跟随默认」与「显式选同一档」在 chip 上读数相同 —— 两者出片结果本就
+ * 一致，唯一区别（设置页默认值变了是否跟随）由面板里
+ * 「跟随默认 · 480P / 设置页」那行的选中态承载，点开即可确认。
+ */
 export function formatChipLabel(spec: Pick<LobbySpecDraft, 'aspect' | 'resolution' | 'resolutionDirty'>): string {
-  const label = resolutionDisplay(spec.resolution).label
-  return `${spec.aspect} · ${spec.resolutionDirty === true ? label : `默认 ${label}`}`
+  return `${spec.aspect} · ${resolutionDisplay(spec.resolution).label}`
 }
 
 /* ------------------------------------------------------------------ *

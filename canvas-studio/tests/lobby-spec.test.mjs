@@ -111,17 +111,19 @@ test('buildLobbyPlan：画幅恒写、清晰度只在显式选过时写、时长
   assert.equal('resolution' in (withModel ?? {}), false, '旧键名不得再产出')
 })
 
-test('chip 读数：时长三态随动（15s / 自定义 45s / 不锁定）、画幅·分辨率合并读数', () => {
+test('chip 读数：时长三态随动（15s / 45s / 不锁定）、画幅·分辨率合并读数', () => {
   const base = defaultLobbySpec('auto')
   assert.equal(durationChipLabel(base), '15s')
   assert.equal(durationChipLabel({ duration: '', durationCustom: '' }), '不锁定')
-  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '45' }), '自定义 45s')
+  // 自定义态只写秒数、不写「自定义」前缀：长文案会把工具行 chip 挤到换行。
+  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '45' }), '45s')
+  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '300' }), '300s')
   // 自定义未填秒数时只写「自定义」（不渲染 "自定义 NaNs" 这类残句）。
   assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '' }), '自定义')
-  // 未显式选过 → 读数带「默认」（让人知道现在出的是缺省档，不是自己点的）。
-  assert.equal(formatChipLabel({ aspect: '16:9', resolution: '736p' }), '16:9 · 默认 720P')
-  assert.equal(formatChipLabel({ aspect: '9:16', resolution: '2k' }), '9:16 · 默认 1080P')
-  // 显式选过 → 只写档位本身（这已经是硬指定，不再说「默认」）。
+  // 跟随默认与显式选过 → 读数统一为「画幅 · 档位」，不带「默认」前缀：
+  // 前缀多两个中文字会把 chip 撑宽、连带工具行换行；i18n 下 Default 更宽。
+  assert.equal(formatChipLabel({ aspect: '16:9', resolution: '736p' }), '16:9 · 720P')
+  assert.equal(formatChipLabel({ aspect: '9:16', resolution: '2k' }), '9:16 · 1080P')
   assert.equal(formatChipLabel({ aspect: '16:9', resolution: '720p', resolutionDirty: true }), '16:9 · 720P')
 })
 

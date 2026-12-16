@@ -1577,6 +1577,7 @@ test('规格行的类名与样式双向配对（有类无规则 = 裸文本；�
     'csLobbySel',
     'csLobbyChip',
     'csLobbyChipLb',
+    'csLobbyChipDurationLb',
     'csLobbyCaret',
     'csLobbyDot',
     'csLobbyMiniBox',

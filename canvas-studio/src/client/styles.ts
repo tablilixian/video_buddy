@@ -8426,6 +8426,19 @@ button.csNodeHeadAlert:hover {
   font-weight: 500;
 }
 
+/* 时长读数兜底：自定义秒数最多三位（300s），配合 durationChipLabel 去掉
+   「自定义」前缀后本不该超宽；这条是第二道防线 —— 万一读数再变长，限宽+
+   省略号把 chip 钉在固定宽度内，绝不让它把整条工具行挤到换行。
+   min-width:0 让 flex 子项可收缩，text-overflow 才生效；max-width 按
+   「300s」+ 少量余量给到 44px（正常读数都不截断，异常长才省略）。 */
+.csLobbyChipDurationLb {
+  min-width: 0;
+  max-width: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* caret：展开时旋转 180°（演示同款）。 */
 .csLobbyCaret {
   opacity: 0.7;

@@ -3042,7 +3042,7 @@ export const en: Record<StudioUiKey, string> = {
   styleCloseAria: 'Close style panel',
 
   // ── P5b: lobby spec / references / project list ──
-  lobbyStartCreating: 'Start creating',
+  lobbyStartCreating: 'Start',
   lobbyModelChipLabel: 'Generation model: {model}',
   lobbyModelHead: 'Generation model',
   lobbyAspectChipLabel: 'Aspect ratio & resolution: {value}',

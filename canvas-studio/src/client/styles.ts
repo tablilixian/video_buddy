@@ -8868,9 +8868,9 @@ button.csNodeHeadAlert:hover {
   letter-spacing: 0.02em;
 }
 
-/* 伪元素读不到 React 的 t —— 文案随 <html data-cs-locale> 切换（studio-locale.ts 同步）。 */
+/* 伪元素读不到 React 的 t —— 文案随 <html data-cs-locale> 切换（StudioFrame.tsx 同步）。 */
 html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data-cs-send]::after {
-  content: 'Start creating';
+  content: 'Start';
 }
 
 /* ---- hero 态卡片正下方的快捷键脚注（验收拍板） ----

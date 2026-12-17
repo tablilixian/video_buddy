@@ -1251,7 +1251,7 @@ test('P6c-9：首页药丸 / 脚注伪元素按语言输出，故事板骨架随
 
   // CSS 伪元素读不到 React 的 t：中文规则保留 + <html data-cs-locale> 英文分支。
   assert.match(STYLES, /content: '开始创作';/)
-  assert.match(STYLES, /html\[data-cs-locale='en'\][\s\S]*?content: 'Start creating'/)
+  assert.match(STYLES, /html\[data-cs-locale='en'\][\s\S]*?content: 'Start'/)
   assert.match(STYLES, /content: 'Enter 提交 · Shift \+ Enter 换行';/)
   assert.match(STYLES, /html\[data-cs-locale='en'\][\s\S]*?content: 'Enter to submit · Shift \+ Enter for a new line'/)
 

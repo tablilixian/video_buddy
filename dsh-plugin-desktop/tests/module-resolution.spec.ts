@@ -170,6 +170,41 @@ describe('installProfilePackageResolver', () => {
     expect(harness.resolve?.('profile-peer', { parentURL: desktopPluginUrl }, nextResolve)).toEqual({ url: profilePeerUrl })
   })
 
+  it('falls back to Desktop installation packages for a Profile plugin dependency', () => {
+    const profileBaseUrl = 'file:///C:/Users/test/profile/package.json'
+    const profilePluginUrl = 'file:///C:/Users/test/profile/node_modules/dsh-free-search/lib/index.js'
+    const desktopDependencyUrl = 'file:///Applications/DSH.app/Contents/Resources/app.asar.unpacked/node_modules/@deepseek-ai/dsh-settings/lib/index.js'
+    installProfilePackageResolver(profileBaseUrl)
+    const nextResolve = vi.fn((specifier: string, context: { parentURL?: string }) => {
+      if (specifier === 'dsh-free-search' && context.parentURL === profileBaseUrl) return { url: profilePluginUrl }
+      if (specifier === '@deepseek-ai/dsh-settings' && context.parentURL?.endsWith('/lib/index.js')) {
+        return { url: desktopDependencyUrl }
+      }
+      throw missing(specifier, context.parentURL)
+    })
+    const loaderEntryUrl = import.meta.resolve('@deepseek-ai/cordis-plugin-loader')
+
+    expect(harness.resolve?.('dsh-free-search', { parentURL: loaderEntryUrl }, nextResolve))
+      .toEqual({ url: profilePluginUrl })
+    expect(harness.resolve?.('@deepseek-ai/dsh-settings', { parentURL: profilePluginUrl }, nextResolve))
+      .toEqual({ url: desktopDependencyUrl })
+  })
+
+  it('keeps the original failure when neither the Profile nor Desktop provides the dependency', () => {
+    const profileBaseUrl = 'file:///C:/Users/test/profile/package.json'
+    const profilePluginUrl = 'file:///C:/Users/test/profile/node_modules/dsh-free-search/lib/index.js'
+    installProfilePackageResolver(profileBaseUrl)
+    const nextResolve = vi.fn((specifier: string, context: { parentURL?: string }) => {
+      if (specifier === 'dsh-free-search' && context.parentURL === profileBaseUrl) return { url: profilePluginUrl }
+      throw missing(specifier, context.parentURL)
+    })
+    const loaderEntryUrl = import.meta.resolve('@deepseek-ai/cordis-plugin-loader')
+
+    harness.resolve?.('dsh-free-search', { parentURL: loaderEntryUrl }, nextResolve)
+    expect(() => harness.resolve?.('missing-dependency', { parentURL: profilePluginUrl }, nextResolve))
+      .toThrow("Cannot find package 'missing-dependency' imported from file:///C:/Users/test/profile/node_modules/dsh-free-search/lib/index.js")
+  })
+
   it('does not expose Profile dependencies to unrelated modules', () => {
     const profileBaseUrl = 'file:///C:/Users/test/profile/package.json'
     installProfilePackageResolver(profileBaseUrl)

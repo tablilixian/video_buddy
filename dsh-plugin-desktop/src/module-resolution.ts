@@ -123,9 +123,21 @@ export function installProfilePackageResolver(profileBaseUrl: string): () => voi
         return resolved
       } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND') throw cause
-        const resolved = nextResolve(specifier, { ...context, parentURL: profileBaseUrl })
-        overlayModuleUrls.add(resolved.url)
-        return resolved
+        // A Profile plugin (dsh-free-search) may depend on packages the Desktop
+        // installation bundles (@deepseek-ai/*): those live next to this
+        // Desktop entry, not in the Profile. Try the Profile overlay first,
+        // then the Desktop installation, and keep the original failure when
+        // neither side provides the dependency.
+        for (const anchor of [profileBaseUrl, DESKTOP_ENTRY_URL]) {
+          try {
+            const resolved = nextResolve(specifier, { ...context, parentURL: anchor })
+            overlayModuleUrls.add(resolved.url)
+            return resolved
+          } catch (fallbackCause) {
+            if ((fallbackCause as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND') throw fallbackCause
+          }
+        }
+        throw cause
       }
     },
   })

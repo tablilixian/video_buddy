@@ -45,6 +45,19 @@ import {
 } from '../spot-frame-budget.js'
 import { applyManifestFonts } from './remotion-font-inject.js'
 import { auditTextFit, textFitWarnings, type TextFitReportEntry } from '../remotion/text-fit-audit.js'
+import { getStudioLocaleSnapshot } from './studio-locale.js'
+
+/** 当前界面语言是否为英文（渲染错误/告警随界面语言；历史已落库文案不回溯）。 */
+function isEnglishUi(): boolean {
+  return getStudioLocaleSnapshot().active === 'en'
+}
+
+function capabilityErrorMessage(detail: string): string {
+  if (isEnglishUi()) {
+    return `This film is not supported in the current render environment${detail.length > 0 ? ` (${detail})` : ''}. Try lowering the resolution and retrying.`
+  }
+  return `当前渲染环境不支持该成片${detail.length > 0 ? `（${detail}）` : ''}，请降低分辨率后重试。`
+}
 
 /**
  * 0A-8（CV-460，拍板见 D-18）：**无条件注册 WASM AAC 编码器**。
@@ -304,8 +317,8 @@ export async function renderManifestOnWeb(
   const capability: CanRenderMediaOnWebResult = await canRenderMediaOnWeb({ container: 'mp4', videoCodec: 'h264', width, height })
   const prepareCapabilityMs = Date.now() - capabilityStartedAt
   if (!capability.canRender) {
-    const detail = capability.issues.map((issue: CanRenderIssue) => issue.message).join('；')
-    throw new WebRenderError(`当前渲染环境不支持该成片${detail.length > 0 ? `（${detail}）` : ''}，请降低分辨率后重试。`)
+    const detail = capability.issues.map((issue: CanRenderIssue) => issue.message).join(isEnglishUi() ? '; ' : '；')
+    throw new WebRenderError(capabilityErrorMessage(detail))
   }
   const warnings = [
     ...fontWarnings,
@@ -382,7 +395,11 @@ export async function renderManifestOnWeb(
   const renderMs = Date.now() - renderStartedAt
   const blob = await result.getBlob()
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  if (bytes.length === 0) throw new WebRenderError('渲染产物为空（编码器未产出字节），请重试。')
+  if (bytes.length === 0) {
+    throw new WebRenderError(isEnglishUi()
+      ? 'Render output is empty (the encoder produced no bytes), please retry.'
+      : '渲染产物为空（编码器未产出字节），请重试。')
+  }
   const samples: RenderSample[] = []
   for (const entry of pendingSamples) {
     const image = await entry.promise
@@ -436,7 +453,11 @@ export async function renderSpotFramesOnWeb(
   frames: readonly number[],
   options: SpotRenderOptions = {},
 ): Promise<SpotRenderResult> {
-  if (frames.length === 0) throw new WebRenderError('spot-check 目标帧为空，请传 1–8 个帧号。')
+  if (frames.length === 0) {
+    throw new WebRenderError(isEnglishUi()
+      ? 'No spot-check target frames; pass 1–8 frame numbers.'
+      : 'spot-check 目标帧为空，请传 1–8 个帧号。')
+  }
   const { width, height, fps, durationInFrames } = manifest.meta
   const quality: RenderQuality = options.quality ?? manifest.meta.quality ?? 'standard'
   const preset = QUALITY_PRESETS[quality] ?? QUALITY_PRESETS.standard
@@ -454,8 +475,8 @@ export async function renderSpotFramesOnWeb(
   const textFitNotes = textFitWarnings(textFit)
   const capability: CanRenderMediaOnWebResult = await canRenderMediaOnWeb({ container: 'mp4', videoCodec: 'h264', width, height })
   if (!capability.canRender) {
-    const detail = capability.issues.map((issue: CanRenderIssue) => issue.message).join('；')
-    throw new WebRenderError(`当前渲染环境不支持该成片${detail.length > 0 ? `（${detail}）` : ''}，请降低分辨率后重试。`)
+    const detail = capability.issues.map((issue: CanRenderIssue) => issue.message).join(isEnglishUi() ? '; ' : '；')
+    throw new WebRenderError(capabilityErrorMessage(detail))
   }
   const warnings = [
     ...fontWarnings,
@@ -513,7 +534,7 @@ export async function renderSpotFramesOnWeb(
   })
   // 中途取消：已渲帧已在上面逐帧交出（执行器 ledger 逐张上传，盘上是真的），
   // 这里如实抛出取消 —— 不要把 `run.done` 扣下来不交（那是 P0-2 的事故形态）。
-  if (run.aborted) throw new WebRenderError('渲染已取消。')
+  if (run.aborted) throw new WebRenderError(isEnglishUi() ? 'Render cancelled.' : '渲染已取消。')
   // 被放弃的帧也推进进度：进度条不能卡在「渲到一半」，否则宿主看到的是「没动静」。
   for (let index = 0; index < run.skipped.length; index += 1) {
     settled += 1
@@ -521,9 +542,14 @@ export async function renderSpotFramesOnWeb(
   }
   // 一帧都没渲出来 ⇒ 这是失败，不是「成功但没图」（否则模型会以为画面就是这样）。
   if (samples.length === 0) {
-    throw new WebRenderError(`静帧一张都没渲出来：${run.skipped.map((skip) => skip.message).join('；')}。请降低目标帧数或换 quality:"draft" 再试；画布页被切到后台/隐藏时渲染不推进，也请保持画布页可见。`)
+    const detail = run.skipped.map((skip) => skip.message).join(isEnglishUi() ? '; ' : '；')
+    throw new WebRenderError(isEnglishUi()
+      ? `No still frames were rendered: ${detail}. Try fewer target frames or quality:"draft"; rendering also stalls when the canvas page is hidden or in the background, so keep it visible.`
+      : `静帧一张都没渲出来：${detail}。请降低目标帧数或换 quality:"draft" 再试；画布页被切到后台/隐藏时渲染不推进，也请保持画布页可见。`)
   }
-  const skipWarnings = run.skipped.map((skip) => `⚠️ ${skip.message}；其余 ${samples.length} 张已渲出`)
+  const skipWarnings = run.skipped.map((skip) => (isEnglishUi()
+    ? `⚠️ ${skip.message}; the other ${samples.length} frames were rendered`
+    : `⚠️ ${skip.message}；其余 ${samples.length} 张已渲出`))
   const totalMs = Date.now() - startedAt
   const metrics: RenderMetrics = {
     quality,
@@ -606,12 +632,16 @@ export async function renderManifestOnWebWithRetry(
       if (aborted || !isRetryableRenderFailure(kind) || attempt >= maxAttempts - 1) {
         if (cause instanceof WebRenderError) throw cause
         const message = cause instanceof Error ? cause.message : String(cause)
-        throw new WebRenderError(`渲染失败（${kind}）：${message}`)
+        throw new WebRenderError(isEnglishUi()
+          ? `Render failed (${kind}): ${message}`
+          : `渲染失败（${kind}）：${message}`)
       }
       attempt += 1
       if (delayMs > 0) await new Promise<void>((resolve) => { setTimeout(resolve, delayMs) })
       if (options.signal?.aborted === true) {
-        throw new WebRenderError('渲染已取消（重试前收到中断信号）。')
+        throw new WebRenderError(isEnglishUi()
+          ? 'Render cancelled (received abort signal before retry).'
+          : '渲染已取消（重试前收到中断信号）。')
       }
     }
   }
@@ -668,7 +698,9 @@ export async function probeManifestDurations(
     if (realDurations[track.src] !== undefined) continue
     const seconds = await probeVideoDuration(track.src, signal)
     if (seconds === undefined) {
-      warnings.push(`未能探测「${track.src}」的真实时长（浏览器解码器不可用），已按 manifest 声明值渲染。`)
+      warnings.push(isEnglishUi()
+        ? `Could not probe the real duration of "${track.src}" (browser decoder unavailable); rendered with the manifest-declared value.`
+        : `未能探测「${track.src}」的真实时长（浏览器解码器不可用），已按 manifest 声明值渲染。`)
       continue
     }
     realDurations[track.src] = seconds
@@ -699,13 +731,21 @@ function applyProbedDurations(
     return manifest
   }
   if (validateManifest(candidate).ok) {
-    warnings.push(...probe.warnings, ...corrected.warnings, '已按浏览器探测到的真实时长校正 video 轨。')
+    warnings.push(
+      ...probe.warnings,
+      ...corrected.warnings,
+      isEnglishUi()
+        ? 'Video tracks were corrected to the real durations probed by the browser.'
+        : '已按浏览器探测到的真实时长校正 video 轨。',
+    )
     return candidate
   }
   warnings.push(
     ...probe.warnings,
     ...corrected.warnings,
-    '按浏览器探测到的真实时长校正后，轨道排布与转场不再自洽，已保留宿主校正后的时长（请检查该片段的真实时长）。',
+    isEnglishUi()
+      ? 'After correcting to the browser-probed real durations, the track layout and transitions are no longer consistent; kept the host-corrected durations instead (check the real duration of that clip).'
+      : '按浏览器探测到的真实时长校正后，轨道排布与转场不再自洽，已保留宿主校正后的时长（请检查该片段的真实时长）。',
   )
   return manifest
 }

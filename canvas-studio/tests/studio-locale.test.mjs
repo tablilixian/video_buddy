@@ -1170,6 +1170,22 @@ test('P6c：点选澄清卡结算说明 / 解析失败 / 取消按当前语言�
   assert.ok(QC.includes("t(data.questionKey)"), '解析失败的问题标题必须走字典 key 渲染')
 })
 
+test('P6c：remotion 渲染错误与告警按当前语言（英文界面不残留中文）', () => {
+  const RENDER = read('../src/client/remotion-render.ts')
+  const FONT = read('../src/client/remotion-font-inject.ts')
+  assert.match(RENDER, /import \{ getStudioLocaleSnapshot \} from '\.\/studio-locale\.js'/)
+  assert.match(RENDER, /This film is not supported in the current render environment/)
+  assert.match(RENDER, /Render output is empty \(the encoder produced no bytes\)/)
+  assert.match(RENDER, /No spot-check target frames/)
+  assert.match(RENDER, /No still frames were rendered:/)
+  assert.match(RENDER, /Render cancelled \(received abort signal before retry\)/)
+  assert.match(RENDER, /Render failed \(\$\{kind\}\)/)
+  assert.match(RENDER, /Could not probe the real duration of/)
+  assert.match(RENDER, /Video tracks were corrected to the real durations probed by the browser/)
+  assert.match(FONT, /import \{ getStudioLocaleSnapshot \} from '\.\/studio-locale\.js'/)
+  assert.match(FONT, /Font faces not ready after waiting/)
+})
+
 test('P6c：队列提示 / 合成前预检 / 节点字数读数按语言渲染（中文真值保留）', () => {
   const QUEUE = read('../src/queue-view.ts')
   const FRAME = read('../src/client/StudioFrame.tsx')

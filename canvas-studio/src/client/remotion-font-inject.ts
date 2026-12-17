@@ -14,6 +14,7 @@
  */
 import { resolveFonts } from '../remotion/fonts.js'
 import type { CompositionManifest } from '../remotion/manifest.js'
+import { getStudioLocaleSnapshot } from './studio-locale.js'
 
 /** 字体注入的 `<style>` 元素 id（重复调用原地覆盖，不叠加）。 */
 const FONT_STYLE_ID = 'cs-remotion-fonts'
@@ -67,7 +68,10 @@ export async function applyManifestFonts(manifest: CompositionManifest): Promise
   }))
   const missing = notReady.filter((item): item is string => item !== undefined)
   if (missing.length > 0) {
-    warnings.push(`字体面未就绪（等待 ${FONT_READY_TIMEOUT_MS}ms 后继续）：${missing.join('、')}；成片可能回退到系统字体。`)
+    const english = getStudioLocaleSnapshot().active === 'en'
+    warnings.push(english
+      ? `Font faces not ready after waiting ${FONT_READY_TIMEOUT_MS}ms: ${missing.join(', ')}; the film may fall back to system fonts.`
+      : `字体面未就绪（等待 ${FONT_READY_TIMEOUT_MS}ms 后继续）：${missing.join('、')}；成片可能回退到系统字体。`)
   }
   return warnings
 }

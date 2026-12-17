@@ -403,7 +403,7 @@ test('DD-05 / C1：审批条消费 gold，六段轨道可点击且判定收口�
   const frame = codeOnly(FRAME_SRC)
   assert.match(
     frame,
-    /import \{ deriveWorkflowStage, WORKFLOW_STAGE_LABELS \} from '\.\.\/workflow-stage\.js'/,
+    /import \{ deriveWorkflowStage, WORKFLOW_STAGE_KEYS \} from '\.\.\/workflow-stage\.js'/,
     'StudioFrame 必须从 workflow-stage.ts 取六段判定',
   )
   assert.ok(

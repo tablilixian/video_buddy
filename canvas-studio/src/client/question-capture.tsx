@@ -22,7 +22,8 @@ import { autoAnswerSummary, extractResultNote } from '../question-result.js'
 import type { StudioIntentField } from '../contracts/project.js'
 import { intentCardSections, intentFieldEditable, intentFieldOptions } from '../intent-card-layout.js'
 import { getSkillEntry } from '../skill-catalog.js'
-import { shouldRenderStyleGrid, styleDemoSkill } from '../style-grid.js'
+import { cleanStyleOption, isRecommendedOption, shouldRenderStyleGrid, styleDemoSkill } from '../style-grid.js'
+import { studioUiT, useStudioUi } from './studio-locale.js'
 
 /**
  * CV-151：「选项文案 → skill 名」映射与网格进入判定已抽到根级 `style-grid.ts`
@@ -104,7 +105,7 @@ function parseQuestionArguments(raw: unknown): Omit<StudioQuestionChatData, 'aut
   }
   const record = (parsed ?? {}) as Record<string, unknown>
   return {
-    question: typeof record.question === 'string' ? record.question : '（问题解析失败）',
+    question: typeof record.question === 'string' ? record.question : studioUiT()('questionParseFailed'),
     options: Array.isArray(record.options) ? record.options.map(String) : [],
     allowFreeText: record.allowFreeText !== false,
     multiSelect: record.multiSelect === true,
@@ -112,10 +113,12 @@ function parseQuestionArguments(raw: unknown): Omit<StudioQuestionChatData, 'aut
   }
 }
 
-/** 默认展开分区的标题（折叠区统一收口，见 intent-card-layout.ts）。 */
-const INTENT_TITLES: Record<string, { title: string; badge: string }> = {
-  needsUser: { title: '需要你确认', badge: '必填' },
-  inferred: { title: '推断 · 默认，可改', badge: '可改' },
+/** 默认展开分区的标题 key（折叠区统一收口，见 intent-card-layout.ts）。 */
+type IntentTitleKey = 'intentNeedsUserTitle' | 'intentInferredTitle' | 'intentOtherTitle'
+type IntentBadgeKey = 'intentNeedsUserBadge' | 'intentEditableBadge'
+const INTENT_TITLES: Record<string, { title: IntentTitleKey; badge: IntentBadgeKey }> = {
+  needsUser: { title: 'intentNeedsUserTitle', badge: 'intentNeedsUserBadge' },
+  inferred: { title: 'intentInferredTitle', badge: 'intentEditableBadge' },
 }
 
 /** 字段级可编辑意图卡：逐项核对、一次提交，绝不做整包「同意 / 不同意」。 */
@@ -125,6 +128,7 @@ export const IntentCardView = memo(function IntentCardView(props: {
   note: string | null
   onAnswer(value: string): void
 }) {
+  const { t } = useStudioUi()
   const [values, setValues] = useState<Record<string, string>>(
     () => Object.fromEntries(props.fields.map(field => [field.key, field.value])),
   )
@@ -168,16 +172,16 @@ export const IntentCardView = memo(function IntentCardView(props: {
       <div className="csIntentRow" key={field.key}>
         <div className="csIntentRowTop">
           <span className="csIntentKey">{field.label}</span>
-          <span className="csIntentValue" title={value}>{value}{changed && <em className="csIntentChanged">已改</em>}</span>
+          <span className="csIntentValue" title={value}>{value}{changed && <em className="csIntentChanged">{t('intentChanged')}</em>}</span>
           {editable
-            ? <button type="button" className="csIntentEdit" onClick={() => toggleEdit(field)}>{isEditing ? '收起' : '改'}</button>
-            : <span className="csIntentLock">{field.source === 'explicit' ? '锁定' : '缺省'}</span>}
+            ? <button type="button" className="csIntentEdit" onClick={() => toggleEdit(field)}>{isEditing ? t('intentCollapse') : t('intentEdit')}</button>
+            : <span className="csIntentLock">{field.source === 'explicit' ? t('intentLocked') : t('intentDefault')}</span>}
         </div>
         {field.reason !== undefined && <div className="csIntentReason">{field.reason}</div>}
         {field.confidence !== undefined && <div className="csIntentReason">{field.confidence}</div>}
         {isEditing && (
           <div className="csIntentEditor">
-            <div className="csIntentEditorTitle">改动「{field.label}」· 点候选或直接在下面改</div>
+            <div className="csIntentEditorTitle">{t('intentChangeTitle', { label: field.label })}</div>
             {options.length > 0 && (
               <div className="csIntentOptions">
                 {options.map(option => (
@@ -197,8 +201,8 @@ export const IntentCardView = memo(function IntentCardView(props: {
               onChange={event => setEditing(prev => ({ ...prev, [field.key]: event.target.value }))}
             />
             <div className="csIntentEditorActions">
-              <button type="button" onClick={() => cancelEdit(field.key)}>取消</button>
-              <button type="button" className="csIntentDone" onClick={() => commitEdit(field.key)}>完成</button>
+              <button type="button" onClick={() => cancelEdit(field.key)}>{t('intentCancel')}</button>
+              <button type="button" className="csIntentDone" onClick={() => commitEdit(field.key)}>{t('intentDone')}</button>
             </div>
           </div>
         )}
@@ -208,12 +212,12 @@ export const IntentCardView = memo(function IntentCardView(props: {
   const { primary, more } = intentCardSections(props.fields)
   const renderGroup = (source: string, rows: StudioIntentField[]): ReactElement | null => {
     if (rows.length === 0) return null
-    const meta = INTENT_TITLES[source] ?? { title: '其它', badge: '可改' }
+    const meta = INTENT_TITLES[source] ?? { title: 'intentOtherTitle', badge: 'intentEditableBadge' } as const
     return (
       <div className="csIntentGroup" key={source}>
         <div className="csIntentGroupTitle">
-          {meta.title}<span className="csIntentBadge">{meta.badge}</span>
-          <span className="csIntentCount">{rows.length} 项</span>
+          {t(meta.title)}<span className="csIntentBadge">{t(meta.badge)}</span>
+          <span className="csIntentCount">{t('intentItemCount', { count: rows.length })}</span>
         </div>
         {rows.map(renderRow)}
       </div>
@@ -224,20 +228,20 @@ export const IntentCardView = memo(function IntentCardView(props: {
       <span className="csQuestionLabel">
         <em className="csQuestionIcon">✦</em>
         {props.question}
-        <i className="csIntentHint">逐字段核对 · 一次提交{changedCount > 0 ? ` · 已改 ${changedCount} 项` : ''}</i>
+        <i className="csIntentHint">{t('intentHint')}{changedCount > 0 ? t('intentHintChanged', { count: changedCount }) : ''}</i>
       </span>
       {renderGroup('needsUser', primary.filter(field => field.source === 'needsUser'))}
       {renderGroup('inferred', primary.filter(field => field.source === 'inferred'))}
       {more.length > 0 && (
         <details className="csIntentMore" open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)}>
-          <summary>查看已裁决明细（{more.length} 项）· 显式锁定 / 冲突可改 / 缺省只读</summary>
+          <summary>{t('intentMoreSummary', { count: more.length })}</summary>
           <div className="csIntentGroup">
             {more.map(renderRow)}
           </div>
         </details>
       )}
       <button type="button" className="csQuestionConfirm" disabled={settled} onClick={submit}>
-        {settled ? '已提交' : '按卡片继续'}
+        {settled ? t('intentSubmitted') : t('intentContinue')}
       </button>
       {props.note !== null && <span className="csWorkflowState">{props.note}</span>}
     </div>
@@ -270,6 +274,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
   props: ChatNodeViewProps<'canvas-studio-question'> & { hooks: QuestionCaptureHooks },
 ) {
   const { node, hooks } = props
+  const { t } = useStudioUi()
   const data = node.data
   // CV-002/CV-049：自由输入框缺省开启（allowFreeText=false 才隐藏）。
   // CV-062：统一两段式交互——单选/多选都是「点选 → 确认」（单选点新项自动
@@ -312,11 +317,11 @@ export const QuestionNodeView = memo(function QuestionNodeView(
       : [option])
   }
   const confirmLabel = data.multiSelect
-    ? `确认（已选 ${selected.length} 项）`
-    : (selected.length > 0 ? `确认：${selected[0]}` : '确认')
+    ? t('questionConfirmMulti', { count: selected.length })
+    : (selected.length > 0 ? t('questionConfirmOption', { option: selected[0] ?? '' }) : t('questionConfirm'))
   const submitSelected = (): void => {
     if (selected.length === 0 || settled) return
-    handleAnswer(selected.join('、'))
+    handleAnswer(selected.join(t('questionMultiSeparator')))
     setSubmitted(true)
   }
   const submitFreeText = (): void => {
@@ -330,7 +335,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
       <span className="csQuestionLabel">
         <em className="csQuestionIcon">✦</em>
         {data.question}
-        <i className="csQuestionHint">点选后确认</i>
+        <i className="csQuestionHint">{t('questionHint')}</i>
       </span>
       {shouldRenderStyleGrid(data.options) ? (
         <>
@@ -338,8 +343,8 @@ export const QuestionNodeView = memo(function QuestionNodeView(
             {data.options.map(option => {
               const skill = styleDemoSkill(option)
               if (skill === null) return null
-              const recommended = option.includes('（推荐）')
-              const label = option.replace('（推荐）', '').trim()
+              const recommended = isRecommendedOption(option)
+              const label = cleanStyleOption(option)
               // CV-116：GIF 是否存在以 catalog 的 demo 字段为准（单点真相）。缺失时
               // 渲染降级占位而不是丢弃卡片——否则该风格在澄清里根本选不到。
               const demo = getSkillEntry(skill)?.demo
@@ -352,7 +357,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
                   onClick={() => { handleOptionClick(option) }}
                 >
                   {demo === undefined ? (
-                    <span className="csStyleDemoFallback" title="可正常选用，仅暂无预览动画">暂无预览</span>
+                    <span className="csStyleDemoFallback" title={t('styleDemoFallbackTitle')}>{t('styleDemoFallback')}</span>
                   ) : (
                     <img
                       className="csStyleDemoImg"
@@ -363,7 +368,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
                   )}
                   <span className="csStyleDemoName">
                     {label}
-                    {recommended && <em className="csStyleDemoBadge">推荐</em>}
+                    {recommended && <em className="csStyleDemoBadge">{t('styleDemoRecommended')}</em>}
                   </span>
                 </button>
               )
@@ -414,12 +419,12 @@ export const QuestionNodeView = memo(function QuestionNodeView(
         <div className="csQuestionFree">
           <input
             value={freeText}
-            placeholder="或输入自定义答案…"
+            placeholder={t('questionFreePlaceholder')}
             disabled={settled}
             onChange={event => { setFreeText(event.target.value) }}
             onKeyDown={event => { if (event.key === 'Enter') submitFreeText() }}
           />
-          <button type="button" disabled={settled} onClick={submitFreeText}>提交</button>
+          <button type="button" disabled={settled} onClick={submitFreeText}>{t('questionSubmit')}</button>
         </div>
       )}
       {settled && data.note !== null && (
@@ -467,7 +472,7 @@ export function createQuestionCaptureDefinition():
       if (data.error !== undefined) {
         const message = typeof data.error === 'string'
           ? data.error
-          : '提问已取消'
+          : studioUiT()('questionCancelled')
         return { ...context.state, note: message }
       }
       const text = extractResultNote(data.message?.content)

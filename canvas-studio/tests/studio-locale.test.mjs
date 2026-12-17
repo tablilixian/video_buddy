@@ -389,6 +389,9 @@ const UI_COMPONENTS = [
   '../src/client/canvas/BriefEditor.tsx',
   '../src/client/ModeSwitch.tsx',
   '../src/client/MilestoneBar.tsx',
+  '../src/client/StudioFrame.tsx',
+  '../src/client/UserCard.tsx',
+  '../src/client/question-capture.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {
@@ -748,11 +751,8 @@ const RESIDUAL_CHINESE_WHITELIST = {
   'src/client/canvas/CanvasTimeline.tsx': 'logic',
   'src/client/settings-field-meta.ts': 'logic',
   'src/client/styles.ts': 'logic',
-  // ── P6a：核心容器与 labels ──
-  'src/client/StudioFrame.tsx': 'p6a',
-  'src/client/UserCard.tsx': 'p6a',
-  'src/client/question-capture.tsx': 'p6a',
-  'src/client/canvas/labels.ts': 'p6a',
+  // ── P6a：labels.ts 保留中文真值常量（组件已走 key + t）──
+  'src/client/canvas/labels.ts': 'logic',
   // ── 纯函数中文真值（UI 已走字典 key，真值保留给纯函数测试 / 无 runtime 兜底）──
   'src/failure-action.ts': 'logic',
   'src/turn-notice.ts': 'logic',
@@ -946,4 +946,89 @@ test('P6b：组件按当前语言渲染动作 / 结论 / 剪贴板 / 登录 / �
   assert.doesNotMatch(stripComments(P6B_BILLING_PAGE), /state\.actionError\.message\b/, '不得直出中文兜底文案')
   assert.match(P6B_SETTINGS, /formatClipboardResult\(clipboardResultModel\(result\), t\)/)
   assert.match(FRAME, /formatClipboardResult\(clipboardResultModel\(result\), studioUiT\(\)\)/)
+})
+
+// ===== P6a：核心容器 StudioFrame / UserCard / question-capture / labels =====
+const P6A_LABELS = read('../src/client/canvas/labels.ts')
+const P6A_USER_CARD = read('../src/client/UserCard.tsx')
+const P6A_QUESTION = read('../src/client/question-capture.tsx')
+const P6A_CANVAS_NODE = read('../src/client/canvas/CanvasNode.tsx')
+const P6A_TIMELINE = read('../src/client/canvas/CanvasTimeline.tsx')
+const P6A_LAYERS = read('../src/client/canvas/LayerPanel.tsx')
+const P6A_STACK = read('../src/client/canvas/VersionStackPopover.tsx')
+const P6A_DETAIL = read('../src/client/canvas/NodeDetailDrawer.tsx')
+const P6A_EDGES = read('../src/client/canvas/CanvasEdges.tsx')
+
+test('P6a：labels 的类型 / 操作 / 参考角色 key 中英齐全且与中文真值一致', () => {
+  const zhBlock = blockOf(UI_DICTS, 'zh')
+  const enBlock = blockOf(UI_DICTS, 'en')
+  for (const [key, value] of [
+    ['kindImage', '图片'], ['kindVideo', '视频'], ['kindAudio', '音频'],
+    ['kindSticky', '便签'], ['kindText', '文本'], ['kindPrompt', '提示'], ['kindGroup', '分组'],
+    ['operationMkrVideo', '多参考视频'], ['operationLook', 'Look 图'],
+    ['operationCharacterSheet', '定妆照'], ['operationSceneConcept', '概念图'],
+    ['refRoleImage', '构图'], ['refRoleCharacter', '角色'], ['refRoleStyle', '风格'], ['refRoleFrame', '首末帧'],
+  ]) {
+    assert.match(zhBlock, new RegExp(`\\b${key}: '${value}'`), `${key} 的中文真值必须在字典`)
+    assert.match(enBlock, new RegExp(`\\b${key}: '`), `${key} 的英文必须在字典`)
+  }
+})
+
+test('P6a：labels 保留中文真值并暴露 key 映射 / 文案函数', () => {
+  assert.match(P6A_LABELS, /export const KIND_LABEL_KEYS:/)
+  assert.match(P6A_LABELS, /export function kindLabelTextOf\(/)
+  assert.match(P6A_LABELS, /export const OPERATION_LABEL_KEYS:/)
+  assert.match(P6A_LABELS, /export function operationLabelTextOf\(/)
+  assert.match(P6A_LABELS, /export const REFERENCE_ROLE_KEYS:/)
+  assert.match(P6A_LABELS, /export function referenceRoleKeyOf\(/)
+  assert.match(P6A_LABELS, /export const KIND_LABEL:[\s\S]*?image: '图片'/, 'KIND_LABEL 中文真值必须保留给测试')
+  assert.match(P6A_LABELS, /'mkr-video': '多参考视频'/, 'OPERATION_LABELS 中文真值必须保留')
+  assert.match(P6A_LABELS, /image: '构图'/, 'REFERENCE_ROLE_SHORT 中文真值必须保留')
+})
+
+test('P6a：labels 消费点全部按当前语言渲染，不再直出中文常量', () => {
+  assert.match(P6A_CANVAS_NODE, /kindLabelTextOf\(node\.kind, t\)/)
+  assert.match(P6A_CANVAS_NODE, /t\(referenceRoleKeyOf\(node\.referenceRole\)\)/)
+  assert.match(P6A_TIMELINE, /kindLabelTextOf\(node\.kind, t\)/)
+  assert.match(P6A_LAYERS, /kindLabelTextOf\(node\.kind, t\)/)
+  assert.match(P6A_STACK, /kindLabelTextOf\(version\.kind, t\)/)
+  assert.match(P6A_DETAIL, /kindLabelTextOf\(node\.kind, t\)/)
+  assert.match(P6A_DETAIL, /operationLabelTextOf\(node\.operationType, t\)/)
+  assert.match(P6A_EDGES, /t\(OPERATION_LABEL_KEYS\[operation\] \?\? 'edgeOperationFallback'\)/)
+  for (const [name, src] of [
+    ['CanvasNode', P6A_CANVAS_NODE], ['CanvasTimeline', P6A_TIMELINE], ['LayerPanel', P6A_LAYERS],
+    ['VersionStackPopover', P6A_STACK], ['NodeDetailDrawer', P6A_DETAIL], ['CanvasEdges', P6A_EDGES],
+  ]) {
+    assert.doesNotMatch(src, /\bKIND_LABELS?\b|\bOPERATION_LABELS\b|\bREFERENCE_ROLE_SHORT\b/,
+      `${name} 不得再直接引中文常量表`)
+  }
+})
+
+test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', () => {
+  assert.match(FRAME, /const \{ t \} = useStudioUi\(\)/, 'StudioFrame 必须订阅 studio.ui')
+  assert.match(FRAME, /WORKFLOW_STAGE_KEYS/)
+  assert.doesNotMatch(FRAME, /WORKFLOW_STAGE_LABELS/, '阶段展示名不得再直接使用中文常量')
+  assert.match(FRAME, /t\('workflowStageTitle', \{/)
+  assert.match(FRAME, /confirmAutoRunBody1/)
+  assert.match(FRAME, /t\('toastContentReadable'\)/)
+  assert.match(FRAME, /t\('exportFilmTitle', \{ time: new Date\(\)\.toLocaleString\(getStudioLocaleSnapshot\(\)\.active\) \}\)/)
+  assert.match(FRAME, /t\(AUDIO_COMPOSITION_KEYS\[audioComposition\]\)/)
+  assert.match(FRAME, /t\(MEDIA_KIND_KEYS\[kind\]\)/)
+
+  assert.match(P6A_USER_CARD, /const \{ t: tState \} = useStudioState\(\)/)
+  assert.match(P6A_USER_CARD, /const \{ t \} = useStudioUi\(\)/)
+  assert.match(P6A_USER_CARD, /t\('userUidValue', \{ id: auth!\.user!\.userId \}\)/)
+  assert.match(P6A_USER_CARD, /t\('userSignInLabel'\)/)
+  assert.match(P6A_USER_CARD, /t\('setNavTitle'\)/)
+  assert.match(P6A_USER_CARD, /subscriptionSubtle \? 'csUserSubtle' : 'csUserPlan'/)
+
+  assert.match(P6A_QUESTION, /const \{ t \} = useStudioUi\(\)/)
+  assert.match(P6A_QUESTION, /t\('intentChangeTitle', \{ label: field\.label \}\)/)
+  assert.match(P6A_QUESTION, /t\('questionConfirmOption', \{ option: selected\[0\] \?\? '' \}\)/)
+  assert.match(P6A_QUESTION, /cleanStyleOption\(option\)/)
+  assert.match(P6A_QUESTION, /isRecommendedOption\(option\)/)
+  assert.match(P6A_QUESTION, /selected\.join\(t\('questionMultiSeparator'\)\)/)
+  assert.match(P6A_QUESTION, /studioUiT\(\)\('questionCancelled'\)/)
+  assert.match(P6A_QUESTION, /studioUiT\(\)\('questionParseFailed'\)/)
+  assert.match(P6A_QUESTION, /t\(meta\.title\)/)
 })

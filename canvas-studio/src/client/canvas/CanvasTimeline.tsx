@@ -19,7 +19,7 @@ import {
   rulerTicks,
   type AudioLaneSegmentInput,
 } from '../../timeline-layout.js'
-import { KIND_LABEL, kindAccentOf } from './labels.js'
+import { kindAccentOf, kindLabelTextOf } from './labels.js'
 import { useStudioUi } from '../studio-locale.js'
 
 /** Props for the bottom review/timeline strip. */
@@ -409,7 +409,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                           // 点片段：播放头跳到片段起点（回看语义）。
                           setPlayT(span.start)
                         }}
-                        title={`${t('tlClipTitle', { title: node.title ?? KIND_LABEL[node.kind], duration: durationOrTime(node) })}${excluded ? t('tlClipTitleExcludedSuffix') : ''}`}
+                        title={`${t('tlClipTitle', { title: node.title ?? kindLabelTextOf(node.kind, t), duration: durationOrTime(node) })}${excluded ? t('tlClipTitleExcludedSuffix') : ''}`}
                       >
                         <span className="csTlClipArt">
                           {node.url
@@ -520,9 +520,9 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
                             kindAccentOf(node.kind),
                           ].filter(Boolean).join(' ')}
                           onClick={() => { onSelect(node.id) }}
-                          title={`${node.title ?? KIND_LABEL[node.kind]}${film ? t('tlRefFilmTitleSuffix') : ''}${retired ? t('tlRefRetiredTitleSuffix') : ''}${t('tlRefLocateSuffix')}`}
+                          title={`${node.title ?? kindLabelTextOf(node.kind, t)}${film ? t('tlRefFilmTitleSuffix') : ''}${retired ? t('tlRefRetiredTitleSuffix') : ''}${t('tlRefLocateSuffix')}`}
                         >
-                          {film ? t('tlRefFilmPrefix') : ''}{node.title ?? KIND_LABEL[node.kind]}
+                          {film ? t('tlRefFilmPrefix') : ''}{node.title ?? kindLabelTextOf(node.kind, t)}
                         </span>
                       )
                     })}

@@ -15,7 +15,7 @@ import { isComposeProduct } from '../../shot-versions.js'
 import { productLabelKeyOf } from '../../workflow-stage.js'
 import { headTitleOf, declaredReadingsOf } from '../../node-presentation.js'
 import type { CanvasSpotlightTier } from '../../canvas-lineage.js'
-import { KIND_LABEL, REFERENCE_ROLE_SHORT, kindAccentOf } from './labels.js'
+import { kindAccentOf, kindLabelTextOf, referenceRoleKeyOf } from './labels.js'
 import { HOVER_PREVIEW_DELAY, claimHoverVideo, releaseHoverVideo, prefersReducedMotion } from './hover-video.js'
 import { useWaveBars } from '../use-waveform.js'
 import { useGenerationSpend } from '../spend-store.js'
@@ -407,7 +407,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
      派生口径在 src/workflow-stage.ts 的 productLabelOf —— 与阶段轨道逐条对齐，
      不在这里另写一遍判据（那会让卡片与轨道各说各话）。 */
   const productKey = productLabelKeyOf(node)
-  const headLabel = productKey !== null ? t(productKey) : (KIND_LABEL[node.kind] ?? node.kind)
+  const headLabel = productKey !== null ? t(productKey) : kindLabelTextOf(node.kind, t)
   const headTitle = headTitleOf(node, headLabel)
   /* CV-505 P0-2：头部徽章 / 卡面「重新生成」的动作来自**动作表**（码 → 动作的唯一
      实现在 failure-action），不再只看「有没有 toolName + prompt」。只有 `retry` /
@@ -1053,9 +1053,9 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
           </span>
           {/* CV-011：参考图素材角色（带色点），不用切托盘/详情就能认出参考节点。 */}
           {isReference && (
-            <span className="csNodeRefBadge" data-role={node.referenceRole ?? 'image'} title={t('nodeRefBadgeTitle', { role: REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image'] })}>
+            <span className="csNodeRefBadge" data-role={node.referenceRole ?? 'image'} title={t('nodeRefBadgeTitle', { role: t(referenceRoleKeyOf(node.referenceRole)) })}>
               <span className="csNodeRefDot" />
-              {t('nodeRefBadgeText', { role: REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image'] })}
+              {t('nodeRefBadgeText', { role: t(referenceRoleKeyOf(node.referenceRole)) })}
             </span>
           )}
         </div>

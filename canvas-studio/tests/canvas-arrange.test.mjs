@@ -499,7 +499,7 @@ test('CV-223 排布接线：排布按镜位泳道（CV-223），被下限挡住�
     'StudioFrame 整理布局时传入可见节点集（隐藏废弃素材时只排可见节点）')
   assert.match(FRAME_CODE, /fittedProjectRef\.current === projectId[\s\S]{0,120}suppressFitHintRef\.current = true/,
     '打开项目时的自动适配不得弹提示（只有用户主动适配才提示）')
-  assert.match(FRAME_CODE, /内容较多，已按可读比例显示，视野外还有节点/,
+  assert.match(FRAME_CODE, /pushToast\(t\('toastContentReadable'\), 'info'\)/,
     '「内容多于视口」必须有一句人话 —— 否则「只看到一半」会被读成「节点丢了」')
 })
 

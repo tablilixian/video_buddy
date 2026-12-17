@@ -37,7 +37,7 @@ test('CV-303 ①：覆盖层「落地 vN」按钮必须把选中版本传下去'
   assert.equal(/landStoryboard\(projectId\)/.test(frame), false,
     '不许再有「只传 projectId」的落地调用（那等于悄悄落活副本）')
   // 两侧配对：按钮**承诺**了什么，调用就必须**兑现**什么。文案改了这条要跟着改。
-  assert.match(frame, /落地 \$\{sbVersion\}/,
+  assert.match(frame, /t\('sbLandVersion', \{ version: sbVersion \}\)/,
     '按钮必须仍然承诺「落地 <版本>」（承诺与兑现成对；只剩一边就是错的）')
 })
 

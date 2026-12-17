@@ -13,7 +13,7 @@
  */
 import type { ReactElement } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
-import { KIND_LABEL } from './labels.js'
+import { kindLabelTextOf } from './labels.js'
 import { useStudioUi } from '../studio-locale.js'
 
 export interface VersionStackPopoverProps {
@@ -34,11 +34,11 @@ function timeOf(createdAt: number): string {
 }
 
 /** 缩略图：图片用本体；视频/音频/文本退化为类型徽标块（历史浮层不追求回放）。 */
-function ThumbOf(node: StudioCanvasNode): ReactElement {
+function ThumbOf(node: StudioCanvasNode, label: string): ReactElement {
   if (node.kind === 'image' && node.url !== undefined) {
     return <img className="csStackThumb" src={node.url} alt="" loading="lazy" />
   }
-  return <span className="csStackThumb csStackThumbKind">{KIND_LABEL[node.kind] ?? node.kind}</span>
+  return <span className="csStackThumb csStackThumbKind">{label}</span>
 }
 
 export function VersionStackPopover(props: VersionStackPopoverProps): ReactElement {
@@ -65,10 +65,10 @@ export function VersionStackPopover(props: VersionStackPopoverProps): ReactEleme
             const retired = version.retired === true
             return (
               <div key={version.id} className="csStackRow">
-                {ThumbOf(version)}
+                {ThumbOf(version, kindLabelTextOf(version.kind, t))}
                 <div className="csStackMeta">
                   <span className="csStackMetaTitle">
-                    {version.title ?? KIND_LABEL[version.kind] ?? version.kind}
+                    {version.title ?? kindLabelTextOf(version.kind, t)}
                     {version.shotVersion !== undefined ? ` · v${version.shotVersion}` : ''}
                   </span>
                   <span className="csStackMetaSub">

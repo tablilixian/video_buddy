@@ -91,9 +91,9 @@ test('CV-261 入口（REQ-028 重塑）：拖放 / 参考内容方框 / 粘贴�
   // LobbyStashBar 的「参考内容」方框（入口唯一，D4 纪律）。
   assert.match(FRAME, /const handleStashedFiles = /, '首页暂存必须只有一个登记实现')
   assert.match(FRAME, /stashLobbyFiles\(files, actions\)/, '登记必须走 lobby-stash 的纯函数')
-  assert.match(FRAME, /不支持的文件类型：\$\{result\.unknown\.join\('、'\)\}/,
+  assert.match(FRAME, /t\('uploadUnsupportedTypes', \{ names: result\.unknown\.join\(t\('listSeparator'\)\) \}\)/,
     '未知扩展必须给用户可见提示（绝不静默 —— 与 handleDroppedFiles 同一纪律）')
-  assert.match(FRAME, /超出大小限制：\$\{result\.oversized\.join\('、'\)\}/,
+  assert.match(FRAME, /t\('uploadOversized', \{ names: result\.oversized\.join\(t\('listSeparator'\)\) \}\)/,
     '超限必须当场告诉用户（落盘失败时首页已卸载，提示没有出口）')
   // 参考内容方框与 StudioFrame 分属两棵树（dock 组件经 index.ts 注册）：
   // 组件只 dispatch 事件，登记/提示仍只有 StudioFrame 一份实现。

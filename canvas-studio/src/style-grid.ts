@@ -27,9 +27,19 @@ export const STYLE_DEMO_MAP: Readonly<Record<string, string>> = {
   '惊吓遭遇战': 'stage-startle-to-truce-encounter',
 }
 
+/** 去掉选项里的「（推荐）」标记（展示用纯文本）。 */
+export function cleanStyleOption(option: string): string {
+  return option.replace(/（推荐）/g, '').trim()
+}
+
+/** 选项是否带「（推荐）」标记（模型输出约定，展示层用它打推荐角标）。 */
+export function isRecommendedOption(option: string): boolean {
+  return option.includes('（推荐）')
+}
+
 /** 选项命中风格预设时返回对应 skill 名（用于 GIF 预览），否则 null：精确优先，再走宽松匹配。 */
 export function styleDemoSkill(option: string): string | null {
-  const clean = option.replace(/（推荐）/g, '').trim()
+  const clean = cleanStyleOption(option)
   return STYLE_DEMO_MAP[clean] ?? styleDemoSkillLoose(clean)
 }
 

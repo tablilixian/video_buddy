@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { StudioCanvasNode, StudioCanvasOperationType } from '../../contracts/canvas.js'
 import { buildEdgePath, edgeControlBounds, sourceAnchor, targetAnchor } from '../../canvas-geometry.js'
-import { OPERATION_LABELS } from './labels.js'
+import { OPERATION_LABEL_KEYS } from './labels.js'
 import { studioUiT, useStudioUi } from '../studio-locale.js'
 
 /** Props for the bloodline edge overlay. */
@@ -195,7 +195,7 @@ export function CanvasEdgesInner(props: CanvasEdgesProps) {
     if (node.sourceIds.length === 0) continue
     const operation = node.operationType ?? 'import'
     const color = OPERATION_COLORS[operation] ?? '#6b7280'
-    const label = OPERATION_LABELS[operation] ?? t('edgeOperationFallback')
+    const label = t(OPERATION_LABEL_KEYS[operation] ?? 'edgeOperationFallback')
     const roles = SOURCE_ROLE_LABELS[operation]
     const to = targetAnchor(node)
 

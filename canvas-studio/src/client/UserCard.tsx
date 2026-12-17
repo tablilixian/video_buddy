@@ -24,7 +24,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { useStudioState } from './studio-locale.js'
+import { useStudioState, useStudioUi } from './studio-locale.js'
 // 积分展示与左栏余额卡共用同一个格式化函数（整数 + 截断，2026-11-02 统一口径）。
 import { formatCredits } from '../account-format.js'
 import { signOutAuth, type AuthState } from './auth/auth-store.js'
@@ -54,12 +54,13 @@ export interface UserCardProps {
  * 才能看另一个。
  */
 function SettingsGear(props: { onOpen: () => void }): ReactElement {
+  const { t } = useStudioUi()
   return (
     <button
       type="button"
       className="csUserSettingsBtn"
-      aria-label="设置"
-      title="设置"
+      aria-label={t('setNavTitle')}
+      title={t('setNavTitle')}
       onClick={props.onOpen}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -121,7 +122,8 @@ export function GuestAvatar(props: { size?: number }): ReactElement {
 
 export function UserCard(props: UserCardProps): ReactElement {
   const { onOpenSettings, auth, onOpenLogin } = props
-  const { t } = useStudioState()
+  const { t: tState } = useStudioState()
+  const { t } = useStudioUi()
   const signedIn = auth?.status === 'signed-in' && auth.user !== null
   // 计费两行（2026-11-02 接真数据）：
   //   creditsText —— 已登录且读到余额才显示数字；读到失败显示破折号（**不是 0**，
@@ -129,21 +131,22 @@ export function UserCard(props: UserCardProps): ReactElement {
   //   subscriptionText —— 有订阅「套餐名 · 状态」，没有就「未订阅」。
   const canOpenBilling = signedIn && props.onOpenBilling !== undefined
   const creditsText = !signedIn
-    ? '登录后查看'
+    ? t('userCreditsSignedOut')
     : (props.creditsAvailable === undefined || props.creditsAvailable === null
       ? '—'
       : formatCredits(props.creditsAvailable))
   const subscriptionText = !signedIn
-    ? '登录后查看'
-    : (props.subscriptionLabel === undefined ? '—' : (props.subscriptionLabel ?? '未订阅'))
+    ? t('userCreditsSignedOut')
+    : (props.subscriptionLabel === undefined ? '—' : (props.subscriptionLabel ?? t('billNotSubscribed')))
+  const subscriptionSubtle = signedIn && props.subscriptionLabel !== undefined && props.subscriptionLabel === null
   const signedOut = auth !== undefined && !signedIn
   // 三态，各自有明确的身份来源（**没有第四种"假身份态"**）：
   //   signedIn  → 真用户：昵称 / 邮箱 / UID 全部来自会话；
   //   signedOut → 用户条整体换成「登录 / 注册」按钮，不渲染面板；
   //   其余（auth === undefined，自托管未配置账号体系）→ 只说事实，不冒充某个人。
   const displayName = signedIn
-    ? (auth!.user!.isDefaultName === true ? t('authDefaultUserName') : auth!.user!.name)
-    : t('accountLocal')
+    ? (auth!.user!.isDefaultName === true ? tState('authDefaultUserName') : auth!.user!.name)
+    : tState('accountLocal')
   const [open, setOpen] = useState(false)
   // CV-069 修复：面板 position:fixed（.csProjects overflow-y:auto 会裁剪
   // absolute 子元素——此前面板被裁 + 点击失效），坐标按用户条实测位置计算。
@@ -212,7 +215,7 @@ export function UserCard(props: UserCardProps): ReactElement {
             className="csUserBar csUserBarSignin"
             onClick={() => { onOpenLogin?.() }}
           >
-            <span className="csUserBarSigninLabel">登录 / 注册</span>
+            <span className="csUserBarSigninLabel">{t('userSignInLabel')}</span>
           </button>
           {/* 未登录态不渲染用户面板（面板是身份/账号信息，未登录没有可显示的内容），
               但设置入口不能随面板一起消失 —— 用独立齿轮按钮承接。 */}
@@ -226,7 +229,7 @@ export function UserCard(props: UserCardProps): ReactElement {
         <div
           className="csUserPanel"
           role="dialog"
-          aria-label="用户信息"
+          aria-label={t('userInfoAria')}
           style={{
             left: panelPos?.left ?? 12,
             bottom: panelPos?.bottom ?? 24,
@@ -237,14 +240,14 @@ export function UserCard(props: UserCardProps): ReactElement {
             <div className="csUserHeadMeta">
               <span className="csUserName">{displayName}</span>
               <span className="csUserUid">
-                {signedIn ? `UID：${auth!.user!.userId}` : t('localHint')}
+                {signedIn ? t('userUidValue', { id: auth!.user!.userId }) : tState('localHint')}
               </span>
             </div>
           </div>
           <div className="csUserRow">
-            <span className="csUserRowLabel">{signedIn ? '登录邮箱' : '账号体系'}</span>
+            <span className="csUserRowLabel">{signedIn ? t('userEmailLabel') : t('userAccountSystem')}</span>
             <span className="csUserValue">
-              {signedIn ? (auth!.user!.email ?? '—') : <span className="csUserBadge">未配置</span>}
+              {signedIn ? (auth!.user!.email ?? '—') : <span className="csUserBadge">{t('userNotConfigured')}</span>}
             </span>
           </div>
           {/* 积分余额：已登录读真实余额（整数展示，与左栏余额卡同一个 formatCredits），
@@ -253,9 +256,9 @@ export function UserCard(props: UserCardProps): ReactElement {
             type="button"
             className="csUserRow csUserEntry"
             {...(canOpenBilling && props.onOpenBilling !== undefined ? { onClick: props.onOpenBilling } : { disabled: true })}
-            title={signedIn ? '查看订阅与积分' : '登录后查看积分'}
+            title={signedIn ? t('userViewSubscriptionCredits') : t('userViewCreditsTitle')}
           >
-            <span className="csUserRowLabel">积分余额</span>
+            <span className="csUserRowLabel">{t('userCreditsLabel')}</span>
             <span className="csUserValue">
               <span className="csUserCredits">✦ {creditsText}</span>
               {canOpenBilling && <span className="csUserChevron">›</span>}
@@ -266,33 +269,33 @@ export function UserCard(props: UserCardProps): ReactElement {
             type="button"
             className="csUserRow csUserEntry"
             {...(canOpenBilling && props.onOpenBilling !== undefined ? { onClick: props.onOpenBilling } : { disabled: true })}
-            title={signedIn ? '查看订阅套餐' : '登录后查看订阅'}
+            title={signedIn ? t('userViewSubscriptionPlan') : t('userViewSubscriptionTitle')}
           >
-            <span className="csUserRowLabel">订阅</span>
+            <span className="csUserRowLabel">{t('userSubscriptionLabel')}</span>
             <span className="csUserValue">
-              <span className={subscriptionText === '未订阅' ? 'csUserSubtle' : 'csUserPlan'}>{subscriptionText}</span>
+              <span className={subscriptionSubtle ? 'csUserSubtle' : 'csUserPlan'}>{subscriptionText}</span>
               {canOpenBilling && <span className="csUserChevron">›</span>}
             </span>
           </button>
           {/* 主题三态已删（2026-12-14）：主题只在设置页「外观」里改 ——
               同一项两处可改，用户改一处、另一处显示旧值，分不清哪个是准的。 */}
           <div className="csUserGroup">
-            <span className="csUserGroupLabel">帮助</span>
-            <button type="button" className="csUserEntry" disabled title="记忆管理尚未接入">
-              <span className="csUserRowLabel">记忆管理</span>
-              <span className="csUserValue"><span className="csReserved">待接入</span><span className="csUserChevron">›</span></span>
+            <span className="csUserGroupLabel">{t('userHelpLabel')}</span>
+            <button type="button" className="csUserEntry" disabled title={t('userMemoryTitle')}>
+              <span className="csUserRowLabel">{t('userMemoryLabel')}</span>
+              <span className="csUserValue"><span className="csReserved">{t('userReserved')}</span><span className="csUserChevron">›</span></span>
             </button>
-            <button type="button" className="csUserEntry" disabled title="外部接入尚未开通">
-              <span className="csUserRowLabel">接入飞书 / 微信</span>
-              <span className="csUserValue"><span className="csUserBadge">未接入</span><span className="csUserChevron">›</span></span>
+            <button type="button" className="csUserEntry" disabled title={t('userExternalTitle')}>
+              <span className="csUserRowLabel">{t('userExternalLabel')}</span>
+              <span className="csUserValue"><span className="csUserBadge">{t('userNotConnected')}</span><span className="csUserChevron">›</span></span>
             </button>
-            <button type="button" className="csUserEntry" disabled title="教程中心尚未接入">
-              <span className="csUserRowLabel">教程</span>
-              <span className="csUserValue"><span className="csReserved">待接入</span><span className="csUserChevron">›</span></span>
+            <button type="button" className="csUserEntry" disabled title={t('userTutorialTitle')}>
+              <span className="csUserRowLabel">{t('userTutorialLabel')}</span>
+              <span className="csUserValue"><span className="csReserved">{t('userReserved')}</span><span className="csUserChevron">›</span></span>
             </button>
-            <button type="button" className="csUserEntry" disabled title="更新日志尚未接入">
-              <span className="csUserRowLabel">更新日志</span>
-              <span className="csUserValue"><span className="csReserved">待接入</span><span className="csUserChevron">›</span></span>
+            <button type="button" className="csUserEntry" disabled title={t('userChangelogTitle')}>
+              <span className="csUserRowLabel">{t('userChangelogLabel')}</span>
+              <span className="csUserValue"><span className="csReserved">{t('userReserved')}</span><span className="csUserChevron">›</span></span>
             </button>
           </div>
           {/* P1 登录闭环：已登录才出现；signOut 经 store 收尾（清本地会话 + 推 Host）。 */}
@@ -302,7 +305,7 @@ export function UserCard(props: UserCardProps): ReactElement {
               className="csUserEntry csUserSignout"
               onClick={() => { setOpen(false); void signOutAuth() }}
             >
-              <span className="csUserRowLabel">退出登录</span>
+              <span className="csUserRowLabel">{t('userSignOut')}</span>
               <span className="csUserChevron">›</span>
             </button>
           )}
@@ -327,7 +330,7 @@ export function UserCard(props: UserCardProps): ReactElement {
               <span className="csUserBarName">{displayName}</span>
               {/* DD-08 / R6：副行取**真实存在**的账号信息（已登录 = 邮箱；本地模式 = 未配置说明）。
                   积分 / 订阅 / 记忆仍是 reserved，按 CV-069 的诚实边界留在面板内部。 */}
-              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : t('localHint')}</span>
+              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : tState('localHint')}</span>
             </span>
           </button>
           <SettingsGear onOpen={() => { setOpen(false); onOpenSettings() }} />

@@ -1,7 +1,7 @@
 import { isTextKindNode } from '../../contracts/canvas.js'
 import { useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
-import { KIND_LABEL as KIND_LABELS, kindAccentOf } from './labels.js'
+import { kindAccentOf, kindLabelTextOf } from './labels.js'
 import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /** 按类型选择的档位定义（框选退役后的替代品，2026-09-12 拍板）。 */
@@ -97,9 +97,9 @@ export function LayerPanel(props: LayerPanelProps) {
                 ? <video src={node.url} muted preload="metadata" />
                 : node.kind === 'audio' && node.url !== undefined
                   ? <span className="csLayerThumbKind csLayerThumbAudio">♪</span>
-                  : <span className="csLayerThumbKind">{KIND_LABELS[node.kind]}</span>}
+                  : <span className="csLayerThumbKind">{kindLabelTextOf(node.kind, t)}</span>}
           </span>
-          <span className="csLayerTitle">{node.title ?? KIND_LABELS[node.kind]}</span>
+          <span className="csLayerTitle">{node.title ?? kindLabelTextOf(node.kind, t)}</span>
           <span className="csLayerActions">
             <button
               type="button"

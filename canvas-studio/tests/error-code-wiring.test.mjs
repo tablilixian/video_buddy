@@ -29,7 +29,7 @@ test('接线：每个 setFailed(cause …) 都必须把结构化码一起交下�
 test('接线：落地失败那条路径必须带码（真机就卡在这里）', () => {
   assert.match(
     FRAME_SRC,
-    /'落地失败', studioErrorCodeOf\(cause\)/,
+    /t\('failLandStoryboard'\), studioErrorCodeOf\(cause\)/,
     '落地 catch 必须带码，否则 CS-STORY-002 的 terminal 分级永远走不到',
   )
 })

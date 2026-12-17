@@ -84,6 +84,8 @@ test('R-P0-12 二增量：拖线高亮落点（高亮即所得）+ 断开生成�
   assert.match(frame, /isGenerationEdge\(nodesRef\.current\.find\(node => node\.id === targetId\)\)/,
     '断开前必须按 target 判生成边')
   assert.match(frame, /const \[pendingUnlink, setPendingUnlink\]/, '生成边断开必须走确认对话框')
-  assert.match(frame, /title="断开这条生成连线\？"/, '确认文案必须点名「生成连线」')
+  assert.match(frame, /title=\{t\('confirmDisconnectEdgeTitle'\)\}/, '确认文案必须点名「生成连线」')
+  const dict = read('src/client/studio-ui-dicts.ts')
+  assert.match(dict, /confirmDisconnectEdgeTitle: '断开这条生成连线？'/, '确认文案中文真值必须在字典')
   assert.match(frame, /setPendingUnlink\(null\)/, '确认与取消都要收起对话框')
 })

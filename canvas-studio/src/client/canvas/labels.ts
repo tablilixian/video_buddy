@@ -58,6 +58,102 @@ export const REFERENCE_ROLE_SHORT: Readonly<Record<string, string>> = {
   frame: '首末帧',
 }
 
+// ── i18n（P6a）：中文真值保留在上方给纯函数/兜底；UI 一律走 key + t ──
+
+export type NodeKindLabelKey =
+  | 'kindImage'
+  | 'kindVideo'
+  | 'kindAudio'
+  | 'kindSticky'
+  | 'kindText'
+  | 'kindPrompt'
+  | 'kindGroup'
+
+export const KIND_LABEL_KEYS: Readonly<Record<StudioCanvasNodeKind, NodeKindLabelKey>> = {
+  image: 'kindImage',
+  video: 'kindVideo',
+  audio: 'kindAudio',
+  sticky: 'kindSticky',
+  text: 'kindText',
+  prompt: 'kindPrompt',
+  group: 'kindGroup',
+}
+
+export type KindsLabelTranslate = (key: NodeKindLabelKey) => string
+
+/** 节点类型展示标签（按当前语言）；未知类型回落原始 kind。 */
+export function kindLabelTextOf(kind: StudioCanvasNodeKind, t: KindsLabelTranslate): string {
+  const key = KIND_LABEL_KEYS[kind]
+  return key !== undefined ? t(key) : kind
+}
+
+export type OperationLabelKey =
+  | 'operationTextToImage'
+  | 'operationImageToImage'
+  | 'operationTextToVideo'
+  | 'operationImageToVideo'
+  | 'operationMkrVideo'
+  | 'operationStyleTransfer'
+  | 'operationBackgroundReplace'
+  | 'operationExpand'
+  | 'operationBackgroundRemove'
+  | 'operationVariant'
+  | 'operationImport'
+  | 'operationDrawing'
+  | 'operationStoryboard'
+  | 'operationStoryboardSplit'
+  | 'operationLook'
+  | 'operationCharacterSheet'
+  | 'operationSceneConcept'
+  | 'operationVideoClip'
+  | 'operationVideoComposite'
+  | 'operationTextToAudio'
+
+export const OPERATION_LABEL_KEYS: Readonly<Record<StudioCanvasOperationType, OperationLabelKey>> = {
+  'text-to-image': 'operationTextToImage',
+  'image-to-image': 'operationImageToImage',
+  'text-to-video': 'operationTextToVideo',
+  'image-to-video': 'operationImageToVideo',
+  'mkr-video': 'operationMkrVideo',
+  'style-transfer': 'operationStyleTransfer',
+  'background-replace': 'operationBackgroundReplace',
+  expand: 'operationExpand',
+  'background-remove': 'operationBackgroundRemove',
+  variant: 'operationVariant',
+  import: 'operationImport',
+  drawing: 'operationDrawing',
+  storyboard: 'operationStoryboard',
+  'storyboard-split': 'operationStoryboardSplit',
+  look: 'operationLook',
+  'character-sheet': 'operationCharacterSheet',
+  'scene-concept': 'operationSceneConcept',
+  'video-clip': 'operationVideoClip',
+  'video-composite': 'operationVideoComposite',
+  'text-to-audio': 'operationTextToAudio',
+}
+
+export type OperationLabelTranslate = (key: OperationLabelKey) => string
+
+/** 操作类型展示标签（按当前语言）；未知类型回落原始操作名。 */
+export function operationLabelTextOf(operation: StudioCanvasOperationType, t: OperationLabelTranslate): string {
+  const key = OPERATION_LABEL_KEYS[operation]
+  return key !== undefined ? t(key) : operation
+}
+
+export type ReferenceRoleLabelKey = 'refRoleImage' | 'refRoleCharacter' | 'refRoleStyle' | 'refRoleFrame'
+
+export const REFERENCE_ROLE_KEYS: Readonly<Record<string, ReferenceRoleLabelKey>> = {
+  image: 'refRoleImage',
+  character: 'refRoleCharacter',
+  style: 'refRoleStyle',
+  frame: 'refRoleFrame',
+}
+
+/** 参考角色 → 字典 key（缺省 image）。 */
+export function referenceRoleKeyOf(role: string | undefined): ReferenceRoleLabelKey {
+  return REFERENCE_ROLE_KEYS[role ?? 'image'] ?? 'refRoleImage'
+}
+
 /**
  * CV-197：节点类型的**色彩身份**（画布卡片 / 图层面板 / 时间轴 chip / 参考托盘 /
  * 详情抽屉五处共用这一份判据）。

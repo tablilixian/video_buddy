@@ -52,19 +52,19 @@ import { CanvasBlankMenu, CanvasEdgeCreateMenu } from './canvas/CanvasBlankMenu.
 import { LOBBY_LAND_STASH_EVENT } from './lobby-stash.js'
 import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs } from './api.js'
 import type { ResolveRefItem } from '../contracts/reference.js'
-import { classifyFile, MEDIA_KIND_LABEL, type MediaKind } from '../media-extension.js'
+import { classifyFile, type MediaKind } from '../media-extension.js'
 import type { StudioCanvasNode, StudioCanvasView } from '../contracts/canvas.js'
 // CV-220：生成队列投影 → 遮罩文案（与 Host 侧同一份纯函数）。
 import { generationQueueNote } from '../queue-view.js'
-import { AUDIO_COMPOSITION_LABELS } from '../contracts/canvas.js'
+import type { StudioAudioComposition } from '../contracts/canvas.js'
 import { deriveTimelineOrder, isAuxiliaryNode, type FitResult } from '../canvas-view.js'
-import { deriveWorkflowStage, WORKFLOW_STAGE_LABELS } from '../workflow-stage.js'
+import { deriveWorkflowStage, WORKFLOW_STAGE_KEYS } from '../workflow-stage.js'
 import { resolveComposeSelection, composedSourceIds } from '../compose-selection.js'
 import type { AudioTimeline } from '../audio-timeline.js'
 import { assetDownloadName, canDownloadNode, shouldKeepMenuOpen, isGenerationEdge } from '../canvas-actions.js'
 import { screenToWorld } from './canvas/canvas-math.js'
 import { errorToastText } from './error-toast.js'
-import { studioUiT, useStudioBilling } from './studio-locale.js'
+import { getStudioLocaleSnapshot, studioUiT, useStudioBilling, useStudioUi } from './studio-locale.js'
 import { storyboardZoomHref } from '../storyboard-zoom.js'
 // CV-234：错误可见性开关（设置页「诊断」）→ 本进程内的模块级标志。
 // `error-system.ts` 是 Host / Client 两侧共用的模块，客户端这份实例只由下面那条
@@ -357,6 +357,27 @@ const AUTO_ARRANGE_MAX_WAIT_MS = 3000
 /** CV-015：toast 自动消失时长（错误比普通提示停留更久）。 */
 const TOAST_MS = { info: 3500, success: 3500, error: 6000 } as const
 
+/** 媒体类型 → 字典 key（上传失败 toast 的类别词）。 */
+const MEDIA_KIND_KEYS = {
+  image: 'kindImage',
+  video: 'kindVideo',
+  audio: 'kindAudio',
+  text: 'kindText',
+} as const satisfies Record<MediaKind, string>
+
+/** 音轨构成 → 字典 key（成片 toast 的构成词）。 */
+const AUDIO_COMPOSITION_KEYS = {
+  native: 'audioCompNative',
+  'native+bgm': 'audioCompNativeBgm',
+  'native+voiceOver': 'audioCompNativeVoiceOver',
+  'native+bgm+voiceOver': 'audioCompNativeBgmVoiceOver',
+  bgm: 'audioCompBgm',
+  voiceOver: 'audioCompVoiceOver',
+  'bgm+voiceOver': 'audioCompBgmVoiceOver',
+  sfx: 'audioCompSfx',
+  none: 'audioCompNone',
+} as const satisfies Record<StudioAudioComposition, string>
+
 /**
  * C5：场记板图标（设计稿 .clapIcon）—— 审批条的打板动作载体。
  * 条挂载时 CSS 播一记 csDevelopClapHit 合板（见 styles.ts）。React 元素不可变，
@@ -450,6 +471,7 @@ export function StudioFrame(props: StudioFrameProps) {
   // P2：订阅语言 revision —— 订阅状态胶囊在用户卡/余额卡里由 billing-copy 取词，
   // 不订阅的话语言切换后这张卡要等到下一次无关的 store 更新才会换文案。
   useStudioBilling()
+  const { t } = useStudioUi()
   const projects = useStudio(store => store.projects)
   // REQ-037/CV-407：暂存清单（项目内复用首页 lobbyStash 机制——附件发送时只暂存
   // 不落卡，「落进画布」按钮消费它；首页态的展示与消费在 LobbyStashBar）。
@@ -998,7 +1020,7 @@ export function StudioFrame(props: StudioFrameProps) {
     const signature = `${String(projectId)}:${result.scale.toFixed(3)}`
     if (fitHintRef.current === signature) return
     fitHintRef.current = signature
-    pushToast('内容较多，已按可读比例显示，视野外还有节点 —— 滚轮缩小或拖动查看', 'info')
+    pushToast(t('toastContentReadable'), 'info')
   }
   // 无持久化视图的旧项目：节点首次就绪后自动适配一次视野。
   useEffect(() => {
@@ -1031,7 +1053,7 @@ export function StudioFrame(props: StudioFrameProps) {
   }, [projectId, actions])
   const persist = useCallback((): void => {
     if (projectId !== null) void persistCanvas(projectId).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '画布保存失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failCanvasSave'), studioErrorCodeOf(cause))
     })
   }, [projectId, actions, persistCanvas])
   const persistAfter = useCallback((mutate: () => void): void => {
@@ -1171,7 +1193,7 @@ export function StudioFrame(props: StudioFrameProps) {
       ))
     } catch (cause) {
       // 上传失败不破坏画布；错误提示由调用方（按钮）展示给用户。
-      throw cause instanceof Error ? cause : new Error('图片上传失败')
+      throw cause instanceof Error ? cause : new Error(t('failImageUpload'))
     }
   }
   /**
@@ -1202,7 +1224,7 @@ export function StudioFrame(props: StudioFrameProps) {
       actions.settleMediaUpload(projectId, uploadId, { url })
     } catch (cause) {
       actions.failMediaUpload(projectId, uploadId, cause instanceof Error ? cause.message : String(cause))
-      throw cause instanceof Error ? cause : new Error('音频上传失败')
+      throw cause instanceof Error ? cause : new Error(t('failAudioUpload'))
     }
   }
   /**
@@ -1273,7 +1295,7 @@ export function StudioFrame(props: StudioFrameProps) {
       actions.settleMediaUpload(projectId, uploadId, { url })
     } catch (cause) {
       actions.failMediaUpload(projectId, uploadId, cause instanceof Error ? cause.message : String(cause))
-      throw cause instanceof Error ? cause : new Error('文本上传失败')
+      throw cause instanceof Error ? cause : new Error(t('failTextUpload'))
     }
   }
   // P8.4：参考视频上传入口。原始字节流交给 Host 抽帧提风格；成功后帧图 +
@@ -1308,7 +1330,7 @@ export function StudioFrame(props: StudioFrameProps) {
       })
     } catch (cause) {
       actions.failMediaUpload(projectId, uploadId, cause instanceof Error ? cause.message : String(cause))
-      throw cause instanceof Error ? cause : new Error('参考视频上传失败')
+      throw cause instanceof Error ? cause : new Error(t('failReferenceVideoUpload'))
     }
   }
   /**
@@ -1338,7 +1360,7 @@ export function StudioFrame(props: StudioFrameProps) {
         accepted.push({ kind, file })
       }
       if (rejected.length > 0) {
-        pushToast(`不支持的文件类型：${rejected.join('、')}`, 'error')
+        pushToast(t('uploadUnsupportedTypes', { names: rejected.join(t('listSeparator')) }), 'error')
       }
       const priority: Record<MediaKind, number> = { video: 0, image: 1, audio: 2, text: 3 }
       accepted.sort((a, b) => priority[a.kind] - priority[b.kind])
@@ -1349,7 +1371,7 @@ export function StudioFrame(props: StudioFrameProps) {
           else if (kind === 'audio') await handleUploadAudio(file, at)
           else await handleUploadText(file, at)
         } catch (cause) {
-          pushToast(errorToastText(cause, `${MEDIA_KIND_LABEL[kind]}上传失败`), 'error')
+          pushToast(errorToastText(cause, t('uploadFailedByKind', { kind: t(MEDIA_KIND_KEYS[kind]) })), 'error')
         }
       }
     })()
@@ -1374,10 +1396,10 @@ export function StudioFrame(props: StudioFrameProps) {
     // 拒收必须说出来（与 handleDroppedFiles 同一纪律：绝不静默）——而且要说清
     // 「哪一类不行」，因为用户此前收到的是一句把所有类别都排除掉的错误提示。
     if (result.unknown.length > 0) {
-      pushToast(`不支持的文件类型：${result.unknown.join('、')}`, 'error')
+      pushToast(t('uploadUnsupportedTypes', { names: result.unknown.join(t('listSeparator')) }), 'error')
     }
     if (result.oversized.length > 0) {
-      pushToast(`超出大小限制：${result.oversized.join('、')}`, 'error')
+      pushToast(t('uploadOversized', { names: result.oversized.join(t('listSeparator')) }), 'error')
     }
     // 收下的部分不另弹提示：可见回执就是输入框上方那条暂存条本身。
   }
@@ -1399,7 +1421,7 @@ export function StudioFrame(props: StudioFrameProps) {
         ? asset.media.find(item => item.file === asset.coverFile)
         : undefined) ?? asset.media[0]
       if (media === undefined) {
-        pushToast(`「${asset.name}」没有可暂存的媒体文件`, 'error')
+        pushToast(t('assetStashNoMedia', { name: asset.name }), 'error')
         return
       }
       try {
@@ -1407,7 +1429,7 @@ export function StudioFrame(props: StudioFrameProps) {
         if (!response.ok) {
           // 裸抛守卫（error-system-guards）：这条路径没有登记错误码（展示层偶发
           // 网络/404），当场 toast 比 throwError 再路由更短平快。
-          pushToast(`「${asset.name}」暂存失败（HTTP ${String(response.status)}）`, 'error')
+          pushToast(t('assetStashFailedHttp', { name: asset.name, status: response.status }), 'error')
           return
         }
         const blob = await response.blob()
@@ -1418,7 +1440,7 @@ export function StudioFrame(props: StudioFrameProps) {
         // 已带回」，回到输入框接着写创意。
         setLibOpen(false)
       } catch (cause) {
-        pushToast(errorToastText(cause, `「${asset.name}」暂存失败`), 'error')
+        pushToast(errorToastText(cause, t('assetStashFailed', { name: asset.name })), 'error')
       }
     })()
   }
@@ -1535,17 +1557,17 @@ export function StudioFrame(props: StudioFrameProps) {
     if (projectId === null) return
     const node = nodes.find(candidate => candidate.id === nodeId)
     if (node === undefined || typeof node.url !== 'string' || node.url.length === 0) return
-    pushToast('正在拆分视频（抽帧 + 风格归纳）…')
+    pushToast(t('toastSplitVideoStart'))
     try {
       const payload = await splitStudioVideo(projectId, node.url, node.title ?? '')
       persistAfter(() => actions.addVideoStyleNodes(projectId, {
         ...payload,
-        name: node.title ?? '参考视频',
+        name: node.title ?? studioUiT()('defaultReferenceVideoTitle'),
         sourceVideoId: nodeId,
       }))
-      pushToast(`已拆出 ${payload.frames.length} 帧并生成风格归纳`)
+      pushToast(t('toastSplitVideoDone', { count: payload.frames.length }))
     } catch (cause) {
-      pushToast(errorToastText(cause, '视频拆分失败'), 'error')
+      pushToast(errorToastText(cause, t('failSplitVideo')), 'error')
     }
   }
   // 视口/面板状态：store 即时合并（画布受控渲染），磁盘保存防抖合并。
@@ -1569,14 +1591,14 @@ export function StudioFrame(props: StudioFrameProps) {
       ? nodes.filter(node => !removed.has(node.id) && node.generationPrompt !== undefined
           && [...keys].some(key => node.generationPrompt!.includes(key)))
       : []
-    const names = referencing.map(node => node.title ?? node.id).join('、')
+    const names = referencing.map(node => node.title ?? node.id).join(t('listSeparator'))
     const message = referencing.length > 0
-      ? `即将彻底删除（不可撤销）。以下 ${referencing.length} 个节点的参考将断链：${names}。确定删除？`
-      : '彻底删除（不可撤销）？'
+      ? t('confirmForceDeleteReferenced', { count: referencing.length, names })
+      : t('confirmForceDelete')
     void askConfirm({
-      title: '彻底删除这些节点？',
+      title: t('confirmForceDeleteTitle'),
       body: message,
-      confirmLabel: '彻底删除',
+      confirmLabel: t('confirmForceDeleteLabel'),
     }).then((confirmed) => {
       if (!confirmed) return
       persistAfter(() => actions.removeNodes(projectId, ids))
@@ -1659,7 +1681,7 @@ export function StudioFrame(props: StudioFrameProps) {
     try {
       token = picked.map(node => formatRefToken(node.id)).join(' ')
     } catch (cause) {
-      pushToast(errorToastText(cause, '无法生成引用标记'))
+      pushToast(errorToastText(cause, t('failBuildReferenceToken')))
       return
     }
     const input = document.querySelector(
@@ -1668,7 +1690,7 @@ export function StudioFrame(props: StudioFrameProps) {
     if (input instanceof HTMLElement && insertReferenceToken(input, token)) return
     void copyTextToClipboard(token, clipboardEnv()).then((result) => {
       pushToast(result.ok
-        ? `已复制 ${picked.length} 个引用标记：${token}\n在右侧聊天框粘贴，并补充说明。`
+        ? t('toastCopiedReferenceTokens', { count: picked.length, token })
         : formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
@@ -1679,7 +1701,9 @@ export function StudioFrame(props: StudioFrameProps) {
     // 但输入框不在视线里（对话区收起 / 另一栏）。有回执才算完成了一次动作。
     if (insertAssetChip(node.id)) {
       const label = (node.title ?? '').trim()
-      pushToast(label === '' ? '已引用到对话' : `已引用「${label.length > 18 ? `${[...label].slice(0, 17).join('')}…` : label}」到对话`)
+      pushToast(label === '' ? t('toastReferencedToChat') : t('toastReferencedLabelToChat', {
+      label: label.length > 18 ? `${[...label].slice(0, 17).join('')}…` : label,
+    }))
       return
     }
     let token: string
@@ -1687,7 +1711,7 @@ export function StudioFrame(props: StudioFrameProps) {
       // 降级句柄用 node id（CV-114：id 唯一稳定，Host 侧另有标题兜底匹配）。
       token = formatRefToken(node.id)
     } catch (cause) {
-      pushToast(errorToastText(cause, '无法生成引用标记'))
+      pushToast(errorToastText(cause, t('failBuildReferenceToken')))
       return
     }
     const input = document.querySelector(
@@ -1698,7 +1722,7 @@ export function StudioFrame(props: StudioFrameProps) {
     // 用户会看到「已复制引用标记」却粘出个空。
     void copyTextToClipboard(token, clipboardEnv()).then((result) => {
       pushToast(result.ok
-        ? `已复制引用标记：${token}\n在右侧聊天框粘贴，并补充说明（如「用这张角色图生成分镜」）。`
+        ? t('toastCopiedReferenceToken', { token })
         : formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
@@ -1720,7 +1744,7 @@ export function StudioFrame(props: StudioFrameProps) {
     // CV-124：优先插**真 chip**（`⚡短标题`，整体可删；与 `/` 菜单选中同一产物）。
     // 管线不可用 / 无会话时降级为纯文本注入（CV-065 原行为）。
     if (insertSkillChip(entry.name)) {
-      pushToast(`已填入技能：${entry.title}。补充说明后发送，agent 会加载该技能。`)
+      pushToast(t('toastSkillFilled', { title: entry.title }))
     } else {
       const token = formatSkillToken(entry.name, entry.title)
       // REQ-005 v1.3（变体 A）：lobby 态宿主对话卡恢复可见（v1.2 的 CSS 隐藏已撤），
@@ -1730,32 +1754,32 @@ export function StudioFrame(props: StudioFrameProps) {
         '.csConversation textarea, .csConversation [contenteditable="true"], .csConversation input[type="text"]',
       )
       if (input instanceof HTMLElement && insertReferenceToken(input, token)) {
-        pushToast(`已填入技能提示词：${entry.title}。补充说明后发送，agent 会加载该技能。`)
+        pushToast(t('toastSkillPromptFilled', { title: entry.title }))
       } else {
         // CV-198：同上，降级复制的结果必须报出来（成功与失败各有各的文案）。
         void copyTextToClipboard(token, clipboardEnv()).then((result) => {
           pushToast(result.ok
-            ? `已复制技能提示词：${token}\n粘贴到聊天框并补充说明后发送。`
+            ? t('toastCopiedSkillPrompt', { token })
             : formatClipboardResult(clipboardResultModel(result), studioUiT()))
         })
       }
     }
     if (projectId !== null) {
       void activateSkill(projectId, entry.name).catch((cause) => {
-        actions.setFailed(cause instanceof Error ? cause.message : '技能装载失败', studioErrorCodeOf(cause))
+        actions.setFailed(cause instanceof Error ? cause.message : t('failSkillLoad'), studioErrorCodeOf(cause))
       })
     }
   }
   const handleDeactivateSkill = (name: string): void => {
     if (projectId === null) return
     void deactivateSkill(projectId, name).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '技能卸载失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failSkillUnload'), studioErrorCodeOf(cause))
     })
   }
   const handleRetry = useCallback((id: string): void => {
     if (projectId === null) return
     void retryNode(projectId, id).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '重试失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failRetry'), studioErrorCodeOf(cause))
     })
   }, [projectId, actions, retryNode])
   /**
@@ -1901,7 +1925,7 @@ export function StudioFrame(props: StudioFrameProps) {
   const refreshStoryboardVersions = useCallback((): void => {
     if (projectId === null) return
     void fetchStoryboardVersions(projectId).then(setSbVersions).catch((cause: unknown) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '读取版本列表失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failReadVersions'), studioErrorCodeOf(cause))
     })
   }, [projectId, fetchStoryboardVersions, actions])
 
@@ -1919,7 +1943,7 @@ export function StudioFrame(props: StudioFrameProps) {
       setSbCompareFrom(undefined)
       if (backToLive) setSbVersion(undefined)
     }).catch((cause: unknown) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '操作失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failOperation'), studioErrorCodeOf(cause))
     }).finally(() => { setSbBusy(false) })
   }
 
@@ -1958,9 +1982,9 @@ export function StudioFrame(props: StudioFrameProps) {
     setSbBusy(true)
     void fetchStoryboardDiff(projectId, from, sbVersion ?? 'live').then((result) => {
       setSbCompareFrom(from)
-      if (result.total === 0) actions.setFailed('两版内容完全一致，没有差异。')
+      if (result.total === 0) actions.setFailed(t('compareNoDiff'))
     }).catch((cause: unknown) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '对比失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failCompare'), studioErrorCodeOf(cause))
     }).finally(() => { setSbBusy(false) })
   }
 
@@ -1986,12 +2010,12 @@ export function StudioFrame(props: StudioFrameProps) {
     void landStoryboard(projectId, sbVersion).then(() => {
       closeStoryboard()
     }).catch((cause: unknown) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '落地失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failLandStoryboard'), studioErrorCodeOf(cause))
     }).finally(() => { setLanding(false) })
   }
   const handleConfirmKeyframes = (): void => {
     if (projectId !== null) void confirmKeyframes(projectId).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '确认关键帧失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failConfirmKeyframes'), studioErrorCodeOf(cause))
     })
   }
   // CV-051：打回关键帧 —— 与分镜驳回同一条交互（意见框复用 rejectFeedback）。
@@ -2000,14 +2024,14 @@ export function StudioFrame(props: StudioFrameProps) {
       void rejectKeyframes(projectId, rejectFeedback).then(() => {
         setRejectFeedback('')
       }).catch((cause) => {
-        actions.setFailed(cause instanceof Error ? cause.message : '打回关键帧失败', studioErrorCodeOf(cause))
+        actions.setFailed(cause instanceof Error ? cause.message : t('failRejectKeyframes'), studioErrorCodeOf(cause))
       })
     }
   }
   const applyWorkflowMode = (mode: 'confirm' | 'auto'): void => {
     setPendingAutoMode(false)
     if (projectId !== null) void setWorkflowMode(projectId, mode).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : '模式切换失败', studioErrorCodeOf(cause))
+      actions.setFailed(cause instanceof Error ? cause.message : t('failModeSwitch'), studioErrorCodeOf(cause))
     })
   }
   /**
@@ -2089,7 +2113,7 @@ export function StudioFrame(props: StudioFrameProps) {
     if (projectId === null || composeBusy) return
     const clipIds = composeSelection.clipIds
     if (clipIds.length < 1) {
-      pushToast('请先在时间轴上放置至少 1 个视频片段，再导出成片', 'error')
+      pushToast(t('toastNoVideoClipsForExport'), 'error')
       return
     }
     setComposeBusy(true)
@@ -2103,12 +2127,12 @@ export function StudioFrame(props: StudioFrameProps) {
       const composedId = newNodeId()
       // 若画布上存在「文案」节点（write_script 产物），把其正文随成片一起落盘展示。
       const scriptNode = nodes.find(node =>
-        (node.kind === 'text' || node.kind === 'prompt') && /文案/.test(node.title ?? ''))
+        (node.kind === 'text' || node.kind === 'prompt') && /\u6587\u6848/.test(node.title ?? ''))
       const script = scriptNode?.text
       persistAfter(() => actions.addComposedVideo(projectId, {
         id: composedId,
         url,
-        title: `成片 ${new Date().toLocaleString('zh-CN')}`,
+        title: t('exportFilmTitle', { time: new Date().toLocaleString(getStudioLocaleSnapshot().active) }),
         duration,
         ...(typeof width === 'number' ? { mediaWidth: width } : {}),
         ...(typeof height === 'number' ? { mediaHeight: height } : {}),
@@ -2121,12 +2145,14 @@ export function StudioFrame(props: StudioFrameProps) {
       fitPendingRef.current = true
       setFitRequestedAt(Date.now())
       // CV-143：连音轨构成一起说清（「无声」这种结论不能只挂在角标上）。
-      const audioLabel = audioComposition === undefined ? '' : ` · ${AUDIO_COMPOSITION_LABELS[audioComposition]}`
-      pushToast(`成片已生成（${duration.toFixed(1)}s${audioLabel}），已添加到画布并自动定位到视图中心。`, 'success')
+      const audioLabel = audioComposition === undefined
+        ? ''
+        : t('audioCompSuffix', { label: t(AUDIO_COMPOSITION_KEYS[audioComposition]) })
+      pushToast(t('toastFilmReady', { seconds: duration.toFixed(1), audio: audioLabel }), 'success')
       // CV-138 / CV-141：降级说明（多镜无 BGM 导致无声、探测失败回退等）逐条提示。
       for (const warning of warnings ?? []) pushToast(warning, 'error')
     } catch (cause) {
-      pushToast(errorToastText(cause, '成片合成失败'), 'error')
+      pushToast(errorToastText(cause, t('failFilmCompose')), 'error')
     } finally {
       setComposeBusy(false)
     }
@@ -2502,8 +2528,8 @@ export function StudioFrame(props: StudioFrameProps) {
               <button
                 type="button"
                 className="csBrandHome"
-                title="回到首页"
-                aria-label="回到首页"
+                title={t('railHomeTitle')}
+                aria-label={t('railHomeTitle')}
                 onClick={goHome}
               >
                 <LogoMark size={22} />
@@ -2516,8 +2542,8 @@ export function StudioFrame(props: StudioFrameProps) {
               <button
                 type="button"
                 className="csBrandCollapse"
-                title="收起项目栏"
-                aria-label="收起项目栏"
+                title={t('railCollapseProjects')}
+                aria-label={t('railCollapseProjects')}
                 onClick={() => { setRailCollapsedPersisted(true) }}
               >
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -2531,25 +2557,25 @@ export function StudioFrame(props: StudioFrameProps) {
             <button
               type="button"
               className="csRailCreate"
-              title="新建项目（跳转首页创作台）"
+              title={t('railNewProjectTitle')}
               disabled={creating}
               onClick={goHome}
             >
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>
-              创作
+              {t('railCreate')}
             </button>
             {/* REQ-030 ②A：菜单三项。灵感 = 置灰占位「即将上线」（div + aria-disabled，
                 不可点）；技能 / 资产 = 既有浮层的纯增量入口（CV-065 SkillMarket /
                 REQ-001 AssetLibraryPage，lobby / work 共用）。 */}
-            <nav className="csRailMenu" aria-label="功能菜单">
-              <div className="csRailMenuItem" aria-disabled="true" title="即将上线">
+            <nav className="csRailMenu" aria-label={t('railMenuAria')}>
+              <div className="csRailMenuItem" aria-disabled="true" title={t('railComingSoon')}>
                 <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                   <path d="M10 2.5 11.6 7l4.4 1.6-4.4 1.6L10 14.7 8.4 10.2 4 8.6 8.4 7 10 2.5Z" />
                   <path d="M15.8 12.6l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" opacity=".7" />
                 </svg>
-                灵感
+                {t('railInspiration')}
               </div>
               <button
                 type="button"
@@ -2560,7 +2586,7 @@ export function StudioFrame(props: StudioFrameProps) {
                   <path d="M6.2 3.5h7.6l3 4.6L10 16.8 3.2 8.1l3-4.6Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
                   <path d="M3.4 8.1h13.2M10 16.6 7.3 8.1l2-4.5M10 16.6l2.7-8.5-2-4.5" stroke="currentColor" strokeWidth="1.1" opacity=".65" />
                 </svg>
-                技能
+                {t('railSkills')}
               </button>
               <button
                 type="button"
@@ -2571,7 +2597,7 @@ export function StudioFrame(props: StudioFrameProps) {
                   <path d="m10 2.6 7 3.5v7.8l-7 3.5-7-3.5V6.1l7-3.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
                   <path d="m3.4 6.3 6.6 3.3 6.6-3.3M10 9.6v7.6" stroke="currentColor" strokeWidth="1.2" opacity=".7" />
                 </svg>
-                资产
+                {t('railAssets')}
               </button>
             </nav>
             {/* CV-070：列表区独立滚动 —— 段头 + 项目行共享同一个滚动容器；
@@ -2734,7 +2760,7 @@ export function StudioFrame(props: StudioFrameProps) {
               用户显式在选一切，且项目还没有产物可烧，不需要拦。 */}
           <ModeSwitch
             mode={workflow?.mode ?? 'confirm'}
-            ariaLabel="执行模式"
+            ariaLabel={t('modeSwitchAria')}
             onChange={handleSetMode}
           />
           {/* REQ-022（CV-293）：画布顶部工作条「拍摄定稿」入口 —— 全片总览的唯一入口
@@ -2754,10 +2780,10 @@ export function StudioFrame(props: StudioFrameProps) {
               }
               openStoryboard()
             }}
-            title="拍摄定稿 · 全片总览"
+            title={t('storyboardOverviewTitle')}
             style={STORYBOARD_ENTRY_STYLE}
           >
-            拍摄定稿
+            {t('storyboardTitle')}
           </button>
           {/* C1：六段制作轨道。已完成段 = 青点，当前段 = accent 点 + 脉冲；
               有产物的段可点（→ 选中并聚焦该段产物），未来段 disabled ——
@@ -2769,16 +2795,19 @@ export function StudioFrame(props: StudioFrameProps) {
           <div
             className="csWorkflowStages"
             role="group"
-            aria-label="制作阶段"
-            title={`制作阶段：${WORKFLOW_STAGE_LABELS[workflowStages.stage]}`
-              + `（${workflow?.state === 'keyframe_review' ? '关键帧待确认'
-                : workflow?.state === 'executing' ? '制作中'
-                : '拍摄定稿中'}）`}
+            aria-label={t('workflowStageAria')}
+            title={t('workflowStageTitle', {
+              stage: t(WORKFLOW_STAGE_KEYS[workflowStages.stage] ?? 'stageScript'),
+              state: t(workflow?.state === 'keyframe_review' ? 'workflowStateKeyframeReview'
+                : workflow?.state === 'executing' ? 'workflowStateExecuting'
+                : 'workflowStateStoryboarding'),
+            })}
           >
-            {WORKFLOW_STAGE_LABELS.map((label, i) => {
+            {WORKFLOW_STAGE_KEYS.map((stageKey, i) => {
               const ids = workflowStages.idsByStage[i] ?? []
+              const label = t(stageKey)
               return (
-                <Fragment key={label}>
+                <Fragment key={stageKey}>
                   {i > 0 && (
                     <span className={'csStageLink' + (i <= workflowStages.stage && (workflowStages.idsByStage[i - 1]?.length ?? 0) > 0 ? ' csStageLinkDone' : '')} />
                   )}
@@ -2788,8 +2817,8 @@ export function StudioFrame(props: StudioFrameProps) {
                       + (i === workflowStages.stage ? ' csStageNow' : i < workflowStages.stage && ids.length > 0 ? ' csStageDone' : '')}
                     disabled={ids.length === 0}
                     title={ids.length === 0
-                      ? `「${label}」阶段暂无产物`
-                      : `定位「${label}」阶段的 ${ids.length} 个产物`}
+                      ? t('workflowStageNoAssets', { stage: label })
+                      : t('workflowStageLocateTitle', { stage: label, count: ids.length })}
                     onClick={() => { handleFocusStage(ids) }}
                   >
                     <i />
@@ -2803,9 +2832,12 @@ export function StudioFrame(props: StudioFrameProps) {
               只数进了六阶段分桶的**产物**节点（便签 / 提示等手工件不算产出）。
               审批条激活时不渲染：那几档状态条右侧已有一条状态文案，再叠计数是噪音。 */}
           {workflow?.state !== 'keyframe_review' && (
-            <span className="csWorkflowTime" title="画布上已产出的制作节点数（便签等手工件不计）">
-              已产出 {WORKFLOW_STAGE_LABELS.map((_, i) => workflowStages.idsByStage[i]?.length ?? 0)
-                .reduce((sum, n) => sum + n, 0)} 个节点 · 阶段 {WORKFLOW_STAGE_LABELS[workflowStages.stage]}
+            <span className="csWorkflowTime" title={t('workflowTimeTitle')}>
+              {t('workflowTimeText', {
+                count: WORKFLOW_STAGE_KEYS.map((_, i) => workflowStages.idsByStage[i]?.length ?? 0)
+                  .reduce((sum, n) => sum + n, 0),
+                stage: t(WORKFLOW_STAGE_KEYS[workflowStages.stage] ?? 'stageScript'),
+              })}
             </span>
           )}
           {/* P1-1：里程碑状态行。挂在工作条里而不是独立浮层 —— 让「已产出 N 个节点」
@@ -2815,20 +2847,20 @@ export function StudioFrame(props: StudioFrameProps) {
           {workflow?.state === 'keyframe_review' && (
             <div className="csWorkflowApproval">
               {clapIcon}
-              <span className="csWorkflowMessage">关键帧已生成，请确认或二次编辑后点确认</span>
+              <span className="csWorkflowMessage">{t('keyframeReviewHint')}</span>
               <input
                 type="text"
                 className="csRejectInput"
                 value={rejectFeedback}
                 onChange={(event) => { setRejectFeedback(event.target.value) }}
                 onKeyDown={(event) => { if (event.key === 'Enter') handleRejectKeyframes() }}
-                placeholder="不满意哪里？（可选，随打回转给 AI）"
-                title="填写具体意见（如：第 2 镜人物走形、整体偏暗），AI 将按意见重出关键帧；留空则只打回"
+                placeholder={t('keyframeRejectPlaceholder')}
+                title={t('keyframeRejectTitle')}
                 maxLength={500}
               />
-              <button type="button" className="csPrimary" onClick={handleConfirmKeyframes}>确认关键帧</button>
-              <button type="button" onClick={handleRejectKeyframes}>打回重出</button>
-              <span className="csWorkflowState">确认后自动继续视频流程；打回则 AI 按意见重出</span>
+              <button type="button" className="csPrimary" onClick={handleConfirmKeyframes}>{t('keyframeConfirm')}</button>
+              <button type="button" onClick={handleRejectKeyframes}>{t('keyframeReject')}</button>
+              <span className="csWorkflowState">{t('keyframeReviewStateHint')}</span>
             </div>
           )}
         </div>
@@ -2857,7 +2889,7 @@ export function StudioFrame(props: StudioFrameProps) {
             skills={activeSkills}
             onRemove={(name) => {
               void deactivateSkill(projectId, name).catch((cause) => {
-                actions.setFailed(cause instanceof Error ? cause.message : '技能卸载失败', studioErrorCodeOf(cause))
+                actions.setFailed(cause instanceof Error ? cause.message : t('failSkillUnload'), studioErrorCodeOf(cause))
               })
             }}
           />
@@ -2870,7 +2902,7 @@ export function StudioFrame(props: StudioFrameProps) {
         {mode === 'work' && projectId !== null && pendingStash.length > 0 && (
           <div className="csPendingLanding" role="status">
             <span className="csPendingLandingLabel">
-              待落画布（{pendingStash.length}）——附件尚未进入画布，agent 暂时引用不到：
+              {t('stashPendingLabel', { count: pendingStash.length })}
             </span>
             {pendingStash.map(item => (
               <span key={item.id} className="csPendingLandingChip" title={item.name}>
@@ -2882,7 +2914,7 @@ export function StudioFrame(props: StudioFrameProps) {
               className="csPendingLandingButton"
               onClick={() => { window.dispatchEvent(new Event(LOBBY_LAND_STASH_EVENT)) }}
             >
-              落进画布
+              {t('stashCommitButton')}
             </button>
           </div>
         )}
@@ -2897,7 +2929,7 @@ export function StudioFrame(props: StudioFrameProps) {
         {projectId !== null && storyboardVisible && (
           <div
             role="dialog"
-            aria-label="拍摄定稿"
+            aria-label={t('storyboardTitle')}
             style={{ ...(storyboardFull ? SC.full : SC.column), background: sbUi.bg }}
           >
             <div style={{ ...SC.head, borderBottom: '1px solid ' + sbUi.line }}>
@@ -2908,29 +2940,29 @@ export function StudioFrame(props: StudioFrameProps) {
                   setSbPanelOpen(next)
                   if (next) refreshStoryboardVersions()
                 }}
-                title="版本：查看 / 存档 / 回退 / 对比"
+                title={t('sbVersionTitle')}
                 style={SC.versionBtn}
               >
-                {sbVersion === undefined ? '活副本' : sbVersion}
+                {sbVersion === undefined ? t('sbLiveCopy') : sbVersion}
                 {sbCompareFrom === undefined ? '' : ' ⇄'}
                 {' ▾'}
               </button>
               <span style={SC.actions}>
                 {!sbLanded && sbBlockers.length > 0 && (
                   <span
-                    title={`落地前必须补齐：\n- ${sbBlockers.join('\n- ')}`}
+                    title={t('sbBlockersTitle', { list: sbBlockers.join('\n- ') })}
                     style={{ fontSize: 11.5, color: '#d0a24a', whiteSpace: 'nowrap' }}
                   >
-                    落地还缺 {sbBlockers.length} 项
+                    {t('sbBlockersCount', { count: sbBlockers.length })}
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={() => { setStoryboardFull(!storyboardFull) }}
-                  title={storyboardFull ? '收回中栏' : '展开到整个窗口（通读长文档）'}
+                  title={storyboardFull ? t('sbCollapseWidth') : t('sbExpandWidthTitle')}
                   style={SC.close}
                 >
-                  {storyboardFull ? '收回' : '展开'}
+                  {storyboardFull ? t('sbCollapse') : t('sbExpand')}
                 </button>
                 <button
                   type="button"
@@ -2939,13 +2971,19 @@ export function StudioFrame(props: StudioFrameProps) {
                   // `sbLandedHalfway`），那种态下这一按是**续做**，必须可点。
                   disabled={landing || (sbLanded && !sbLandedHalfway)}
                   title={sbLandedHalfway
-                    ? '上次落地没走完（画布或状态缺一步）—— 点这里接着完成，不会重复落节点'
+                    ? t('sbLandResumeTitle')
                     : sbVersion === undefined
-                      ? '把当前活副本落成画布节点（缺项会给出清单）'
-                      : `把历史版本 ${sbVersion} 落成画布节点`}
+                      ? t('sbLandLiveTitle')
+                      : t('sbLandVersionTitle', { version: sbVersion })}
                   style={SC.land}
                 >
-                  {landing ? '落地中…' : sbLandedHalfway ? '接着完成落地' : sbVersion === undefined ? '确认落地' : `落地 ${sbVersion}`}
+                  {landing
+                    ? t('sbLanding')
+                    : sbLandedHalfway
+                      ? t('sbResumeLand')
+                      : sbVersion === undefined
+                        ? t('sbConfirmLand')
+                        : t('sbLandVersion', { version: sbVersion })}
                 </button>
                 {/* CV-296：故事板阶段（未落地）隐藏「关闭」—— 阶段一的一切都在覆盖层里，
                     关掉只会露出一张空画布，还会停掉自动弹（dismissed ref），让人误以为流程断了。
@@ -2953,24 +2991,28 @@ export function StudioFrame(props: StudioFrameProps) {
                     CV-305：条件收敛为**只看 state**（原先 `|| sbLanded` 会让「落了一半」
                     也给出关闭 —— 那时画布还空着，关掉正是「流程断了」的观感）。 */}
                 {workflow?.state !== 'storyboarding' && (
-                  <button type="button" onClick={closeStoryboard} style={SC.close}>关闭</button>
+                  <button type="button" onClick={closeStoryboard} style={SC.close}>{t('sbClose')}</button>
                 )}
               </span>
             </div>
             {sbPanelOpen && (
               <div style={{ ...SC.panel, background: sbUi.bg, borderBottom: '1px solid ' + sbUi.line }}>
                 <div style={SC.panelHead}>
-                  版本（{sbVersions === null ? '载入中…' : `${String(sbVersions.versions.length)} 个存档`}
-                  {sbLanded ? (sbLandedHalfway ? ' · 已落地，但上次没走完（可续做）' : ' · 已落地，写操作已冻结') : ''}）
+                  {t('sbVersionHead', {
+                    status: sbVersions === null ? t('sbVersionsLoading') : t('sbVersionCount', { count: sbVersions.versions.length }),
+                    landed: sbLanded
+                      ? (sbLandedHalfway ? t('sbLandedIncompleteSuffix') : t('sbLandedFrozenSuffix'))
+                      : '',
+                  })}
                 </div>
                 <button
                   type="button"
                   onClick={() => { setSbVersion(undefined); setSbCompareFrom(undefined) }}
                   style={{ ...SC.row, ...(sbVersion === undefined ? SC.rowOn : {}) }}
                 >
-                  <span style={SC.rowMain}>活副本{sbVersion === undefined ? '（正在看）' : ''}</span>
+                  <span style={SC.rowMain}>{sbVersion === undefined ? t('sbLiveCopyViewing') : t('sbLiveCopy')}</span>
                   <span style={SC.rowMeta}>
-                    {`已填 ${String(sbVersions?.live.filled ?? 0)}/9 节 · agent 每次落笔都写在这里，未存档的改动只在这份`}
+                    {t('sbLiveCopyHint', { filled: sbVersions?.live.filled ?? 0 })}
                   </span>
                 </button>
                 {(sbVersions?.versions ?? []).slice().reverse().map((entry) => (
@@ -2984,11 +3026,11 @@ export function StudioFrame(props: StudioFrameProps) {
                           value={sbRenameText}
                           onChange={(event) => { setSbRenameText(event.target.value) }}
                           onKeyDown={(event) => { if (event.key === 'Enter') handleRenameVersion(entry.version) }}
-                          placeholder="新的版本名"
+                          placeholder={t('sbNewVersionPlaceholder')}
                           style={SC.input}
                         />
-                        <button type="button" onClick={() => { handleRenameVersion(entry.version) }} style={SC.mini}>确定</button>
-                        <button type="button" onClick={() => { setSbRenaming(undefined) }} style={SC.mini}>取消</button>
+                        <button type="button" onClick={() => { handleRenameVersion(entry.version) }} style={SC.mini}>{t('sbConfirm')}</button>
+                        <button type="button" onClick={() => { setSbRenaming(undefined) }} style={SC.mini}>{t('sbCancel')}</button>
                       </>
                     ) : (
                       <>
@@ -3000,12 +3042,12 @@ export function StudioFrame(props: StudioFrameProps) {
                           <span style={SC.rowMain}>
                             <code style={SC.code}>{entry.version}</code>
                             {entry.label}
-                            {entry.kind === 'manual' ? null : <span style={SC.kind}>自动</span>}
-                            {entry.isBaseline ? <span style={SC.baseline}>活副本来自此版</span> : null}
+                            {entry.kind === 'manual' ? null : <span style={SC.kind}>{t('sbKindAuto')}</span>}
+                            {entry.isBaseline ? <span style={SC.baseline}>{t('sbBaselineLive')}</span> : null}
                           </span>
                           <span style={SC.rowMeta}>
-                            {new Date(entry.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                            {` · ${String(entry.filled)}/9 节`}
+                            {new Date(entry.createdAt).toLocaleString(getStudioLocaleSnapshot().active, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                            {t('sbFilledSuffix', { filled: entry.filled })}
                             {entry.note === undefined ? '' : ` · ${entry.note}`}
                           </span>
                         </button>
@@ -3014,19 +3056,19 @@ export function StudioFrame(props: StudioFrameProps) {
                             type="button"
                             disabled={sbBusy}
                             onClick={() => { handleCompare(entry.version) }}
-                            title={`与${sbVersion === undefined ? '活副本' : sbVersion}做字段级对比`}
+                            title={t('sbCompareTitle', { version: sbVersion === undefined ? t('sbLiveCopy') : sbVersion })}
                             style={SC.mini}
                           >
-                            对比
+                            {t('sbCompare')}
                           </button>
                           <button
                             type="button"
                             disabled={sbBusy || sbLanded}
                             onClick={() => { handleRestoreVersion(entry.version) }}
-                            title="回退到这一版（当前活副本会先自动存为一版，不会丢）"
+                            title={t('sbRollbackTitle')}
                             style={SC.mini}
                           >
-                            回退
+                            {t('sbRollback')}
                           </button>
                           <button
                             type="button"
@@ -3034,7 +3076,7 @@ export function StudioFrame(props: StudioFrameProps) {
                             onClick={() => { setSbRenaming(entry.version); setSbRenameText(entry.label) }}
                             style={SC.mini}
                           >
-                            改名
+                            {t('sbRename')}
                           </button>
                         </span>
                       </>
@@ -3046,24 +3088,24 @@ export function StudioFrame(props: StudioFrameProps) {
                     <input
                       value={sbArchiveLabel}
                       onChange={(event) => { setSbArchiveLabel(event.target.value) }}
-                      placeholder={`版本名（留空 = 存档 v${String((sbVersions?.seq ?? 0) + 1)}）`}
+                      placeholder={t('sbRenamePlaceholder', { version: (sbVersions?.seq ?? 0) + 1 })}
                       style={SC.input}
                     />
                     <input
                       value={sbArchiveNote}
                       onChange={(event) => { setSbArchiveNote(event.target.value) }}
-                      placeholder="备注：这版改了什么（可选）"
+                      placeholder={t('sbNotePlaceholder')}
                       style={SC.input}
                     />
                     <button type="button" disabled={sbBusy} onClick={handleArchiveVersion} style={SC.land}>
-                      存档为新版本
+                      {t('sbArchive')}
                     </button>
                   </div>
                 )}
                 {sbCompareFrom !== undefined && (
                   <div style={SC.compareNote}>
-                    {`正在对比：${sbCompareFrom} → ${sbVersion ?? '活副本'}（差异已在文档里就地高亮）`}
-                    <button type="button" onClick={() => { setSbCompareFrom(undefined) }} style={SC.mini}>退出对比</button>
+                    {t('sbComparing', { from: sbCompareFrom, to: sbVersion ?? t('sbLiveCopy') })}
+                    <button type="button" onClick={() => { setSbCompareFrom(undefined) }} style={SC.mini}>{t('sbExitCompare')}</button>
                   </div>
                 )}
               </div>
@@ -3073,7 +3115,7 @@ export function StudioFrame(props: StudioFrameProps) {
                 还没就绪）。 */}
             <iframe
               ref={sbZoomFrameRef}
-              title="拍摄定稿"
+              title={t('storyboardTitle')}
               src={'/canvas-studio/storyboard/' + encodeURIComponent(projectId) + '.html'
                 + `?rev=${String(storyboardRev)}`
                 + (sbVersion === undefined ? '' : `&version=${encodeURIComponent(sbVersion)}`)
@@ -3086,7 +3128,7 @@ export function StudioFrame(props: StudioFrameProps) {
                 盖住文档；覆盖层「展开」态 z-index 200 高于通用浮层 70，放外面会被压住）。 */}
             {sbZoomUrl !== null && (
               <ImageZoomModal
-                title="基调样张"
+                title={t('lookBoardTitle')}
                 url={sbZoomUrl}
                 onClose={() => { setSbZoomUrl(null) }}
               />
@@ -3104,8 +3146,8 @@ export function StudioFrame(props: StudioFrameProps) {
           <button
             type="button"
             className="csChatCollapse"
-            title="收起对话区"
-            aria-label="收起对话区"
+            title={t('chatCollapseTitle')}
+            aria-label={t('chatCollapseTitle')}
             onClick={() => { setChatCollapsedPersisted(true) }}
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -3134,8 +3176,8 @@ export function StudioFrame(props: StudioFrameProps) {
       {mode !== 'work' && (
         <section className="csLobbyTail">
           <header className="csLobbyTailHead">
-            <span>推荐技能</span>
-            <span className="csLobbyTailHint">点「使用」把提示词填进上面的输入框</span>
+            <span>{t('lobbyRecommendedSkills')}</span>
+            <span className="csLobbyTailHint">{t('lobbyRecommendedSkillsHint')}</span>
           </header>
           <SkillCarousel
             entries={recommendedSkills()}
@@ -3192,7 +3234,7 @@ export function StudioFrame(props: StudioFrameProps) {
       )}
       {libImportNodeId !== null && projectId !== null && (
         <LibImportDialog
-          title="加入资产库"
+          title={t('contextAddLibrary')}
           requireFile={false}
           onCancel={() => { setLibImportNodeId(null) }}
           onSubmit={async (request) => {
@@ -3209,7 +3251,7 @@ export function StudioFrame(props: StudioFrameProps) {
         if (url === undefined) return null
         return (
           <VideoPlayerModal
-            title={`镜 ${segmentPlayback.shot} · 分镜片段`}
+            title={t('segmentPlaybackTitle', { shot: segmentPlayback.shot })}
             url={url}
             onClose={() => { setSegmentPlayback(null) }}
           />
@@ -3232,7 +3274,7 @@ export function StudioFrame(props: StudioFrameProps) {
         if (target.kind === 'video' || segmentUrl !== undefined) {
           return (
             <VideoPlayerModal
-              title={target.kind === 'video' ? (target.title ?? '视频') : '分镜片段'}
+              title={target.kind === 'video' ? (target.title ?? t('kindVideo')) : t('segmentPlaybackLabel')}
               url={url}
               onClose={() => { setPlaybackNodeId(null) }}
             />
@@ -3242,7 +3284,7 @@ export function StudioFrame(props: StudioFrameProps) {
         if (target.kind === 'audio' && target.url !== undefined) {
           return (
             <AudioPlayerModal
-              title={target.title ?? '音频'}
+              title={target.title ?? t('kindAudio')}
               url={target.url}
               {...(target.lyrics !== undefined ? { lyrics: target.lyrics } : {})}
               {...(target.duration !== undefined ? { duration: target.duration } : {})}
@@ -3258,7 +3300,7 @@ export function StudioFrame(props: StudioFrameProps) {
         if (target === undefined || target.kind !== 'image' || target.url === undefined) return null
         return (
           <ImagePreviewModal
-            title={target.title ?? '图片'}
+            title={target.title ?? t('kindImage')}
             url={target.url}
             onClose={() => { setPreviewNodeId(null) }}
           />
@@ -3355,12 +3397,12 @@ export function StudioFrame(props: StudioFrameProps) {
           换个说法但不说会发生什么，等于多一次点击、没多一分知情。 */}
       {pendingAutoMode && (
         <ConfirmDialog
-          title="切到放手跑？"
-          confirmLabel="切到放手跑"
+          title={t('confirmAutoRunTitle')}
+          confirmLabel={t('confirmAutoRunLabel')}
           body={(
             <>
-              <p>放手跑下 AI 不再向你提问：剧本、分镜、关键帧都不再等你确认，澄清问题也直接按默认规格取值。</p>
-              <p>它会一路做到成片，中途不停。已产出的内容不会被删，但这个过程可能持续十几分钟。</p>
+              <p>{t('confirmAutoRunBody1')}</p>
+              <p>{t('confirmAutoRunBody2')}</p>
             </>
           )}
           onConfirm={() => { applyWorkflowMode('auto') }}
@@ -3371,17 +3413,17 @@ export function StudioFrame(props: StudioFrameProps) {
           也说清不变的部分（节点与文件都在），让确认有信息量而不是走过场。 */}
       {pendingUnlink !== null && (
         <ConfirmDialog
-          title="断开这条生成连线？"
-          confirmLabel="断开连线"
+          title={t('confirmDisconnectEdgeTitle')}
+          confirmLabel={t('confirmDisconnectEdgeLabel')}
           body={(() => {
             const source = nodesRef.current.find(node => node.id === pendingUnlink.sourceId)
             const target = nodesRef.current.find(node => node.id === pendingUnlink.targetId)
-            const sourceTitle = source?.title ?? '来源素材'
-            const targetTitle = target?.title ?? '产物节点'
+            const sourceTitle = source?.title ?? t('edgeSourceFallbackTitle')
+            const targetTitle = target?.title ?? t('edgeTargetFallbackTitle')
             return (
               <>
-                <p>「{sourceTitle}」→「{targetTitle}」这条连线是 {targetTitle} 的生成取材来源。</p>
-                <p>断开后，这张卡再重试或再生成时将不再参考「{sourceTitle}」（按剩余连线取材）。节点与文件都保留，只删连线；断开可撤销。</p>
+                <p>{t('confirmDisconnectEdgeBody1', { source: sourceTitle, target: targetTitle })}</p>
+                <p>{t('confirmDisconnectEdgeBody2', { source: sourceTitle, target: targetTitle })}</p>
               </>
             )
           })()}

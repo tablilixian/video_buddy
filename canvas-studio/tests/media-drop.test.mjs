@@ -44,10 +44,10 @@ test('CV-241 分发：classifyFile 唯一入口 + 未知 reject + 类型化失�
     '拖放分发只准一份实现',
   )
   assert.match(FRAME, /classifyFile\(file\.name\)/, '必须用 classifyFile 分类')
-  assert.match(FRAME, /不支持的文件类型：\$\{rejected\.join\('、'\)\}/,
+  assert.match(FRAME, /t\('uploadUnsupportedTypes', \{ names: rejected\.join\(t\('listSeparator'\)\) \}\)/,
     '未知扩展必须给用户可见的 reject toast（绝不静默）')
-  assert.match(FRAME, /errorToastText\(cause, `\$\{MEDIA_KIND_LABEL\[kind\]\}上传失败`\)/,
-    '失败 toast 前缀必须取 MEDIA_KIND_LABEL（不得写死「图片上传失败」）')
+  assert.match(FRAME, /errorToastText\(cause, t\('uploadFailedByKind', \{ kind: t\(MEDIA_KIND_KEYS\[kind\]\) \}\)\)/,
+    '失败 toast 前缀必须取本地化的媒体类型 key（不得写死「图片上传失败」）')
   // 四类各有一个 handler 出口
   for (const handler of ['handleUploadVideo', 'handleUploadImage', 'handleUploadAudio', 'handleUploadText']) {
     assert.ok(FRAME.includes(`${handler}(`), `分发必须调用 ${handler}`)

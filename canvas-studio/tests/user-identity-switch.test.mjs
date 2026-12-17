@@ -100,7 +100,7 @@ test('用户卡：三态各有来源，未登录不渲染面板、未配置态�
   assert.doesNotMatch(USER_CARD, /\{signedOut && open/,
     '未登录态不得渲染面板 —— 用户条本身就是「登录 / 注册」入口，再开一个面板等于第二套入口，'
     + '而且那条面板此前正是拿假身份填头部的')
-  assert.match(USER_CARD, /signedIn \? `UID：\$\{auth!\.user!\.userId\}` : t\('localHint'\)/,
+  assert.match(USER_CARD, /signedIn \? t\('userUidValue', \{ id: auth!\.user!\.userId \}\) : tState\('localHint'\)/,
     'UID 行只准两个来源：会话 UID（已登录）/ 本地化未配置说明 —— 不得有第三个（假 UID）')
   // 2026-11-02：积分行改读真实余额，展示统一走 formatCredits（整数 + 截断）。
   assert.match(USER_CARD, /✦ \{creditsText\}/,

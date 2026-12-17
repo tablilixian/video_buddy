@@ -9,7 +9,7 @@ import type { ResolveRefItem } from '../../contracts/reference.js'
 import { copyTextToClipboard } from '../../clipboard-copy.js'
 import { resolutionDisplay } from '../../resolution-display.js'
 import { isResolutionIdFor } from '../../resolution-tiers.js'
-import { KIND_LABEL as KIND_LABELS, OPERATION_LABELS, kindAccentOf } from './labels.js'
+import { kindAccentOf, kindLabelTextOf, operationLabelTextOf } from './labels.js'
 import { clipboardEnv } from './clipboard-env.js'
 import { PromptEditor } from './PromptEditor.js'
 import { ReferenceSlotEditor } from './ReferenceSlotEditor.js'
@@ -130,7 +130,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
     return () => { observer.disconnect() }
   }, [])
 
-  const operation = node.operationType !== undefined ? (OPERATION_LABELS[node.operationType] ?? node.operationType) : null
+  const operation = node.operationType !== undefined ? operationLabelTextOf(node.operationType, t) : null
   const generationPrompt = node.generationPrompt !== undefined ? node.generationPrompt : null
   const params = generationParamsOf(node)
   const promptFields = promptFieldsOf(node)
@@ -264,7 +264,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
         onPointerCancel={onGripPointerUp}
       />
       <header className="csDetailDrawerHead">
-        <span className="csDetailDrawerKind">{KIND_LABELS[node.kind]}{operation !== null ? ` · ${operation}` : ''}</span>
+        <span className="csDetailDrawerKind">{kindLabelTextOf(node.kind, t)}{operation !== null ? ` · ${operation}` : ''}</span>
         {editingTitle
           ? (
             <input
@@ -286,7 +286,7 @@ export function NodeDetailDrawer(props: NodeDetailDrawerProps) {
               title={t('detailRenameTitle')}
               onClick={() => { setTitleInput(node.title ?? ''); setEditingTitle(true) }}
             >
-              {node.title ?? KIND_LABELS[node.kind]}
+              {node.title ?? kindLabelTextOf(node.kind, t)}
             </button>
           )}
         <button type="button" className="csDetailDrawerClose" onClick={onClose} aria-label={t('libCloseDetail')}>×</button>

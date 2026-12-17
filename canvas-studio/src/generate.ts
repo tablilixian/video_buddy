@@ -78,6 +78,7 @@ import { buildAsrTranscript } from './asr-transcript.js'
 // 音频侧只要时长（宽高对 mp3 无意义），故两个入口并存 —— 共用同一次 `ffmpeg -i` 实现。
 import { probeMediaDuration, probeMediaInfo } from './ffmpeg-run.js'
 import { postProcessSpeech } from './speech-post.js'
+import { resolveLocalTtsConfig, shouldFallbackToLocalTts, synthesizeLocalSpeech, type LocalTtsEngine } from './tts-local.js'
 // CV-135：长请求传输层——把 Node 内置 fetch 的隐形 300s 上限抬到 LONG_REQUEST_TIMEOUT_MS。
 // CV-220：宿主侧单通道生成队列——同步单任务后端的并发收敛与位次可见。
 import { acquireInFlight } from './generate-queue.js'
@@ -4276,19 +4277,47 @@ export async function generateSpeech(
     prompt: params.text,
     ...(params.instructPrompt !== undefined && params.instructPrompt.trim() !== '' ? { system_prompt: params.instructPrompt } : {}),
   }
-  const final = await runBusinessGenerationTask({
-    tool: 'tts_voiceover',
-    model: BUSINESS_MODEL_CODES.txt2speech,
-    operation: 'txt2speech',
-    input: body,
-    ...(refaudio !== undefined && refaudio !== ''
-      ? { refs: [{ assetId: refaudio, role: 'audio' as const }] }
-      : {}),
-    timeoutMs: DRAMA_TIMEOUT_MS.image,
-    label: '语音合成',
-    ...(signal !== undefined ? { signal } : {}),
-  })
-  const produced = await downloadBusinessMedia(final, { label: '配音', ...(signal !== undefined ? { signal } : {}) })
+  // PR0（2026-12-17）：远端失败（网络/生成/归档类）时切本地 TTS 兜底 —— audio-first 下
+  // 旁白音频决定全片镜长，TTS 是关键路径，不能因为后端归档故障整条链路卡死。
+  const warnings: string[] = []
+  let final: GenerationSnapshot | undefined
+  let produced: { bytes: Buffer; ext: string }
+  let localTtsEngine: LocalTtsEngine | undefined
+  try {
+    final = await runBusinessGenerationTask({
+      tool: 'tts_voiceover',
+      model: BUSINESS_MODEL_CODES.txt2speech,
+      operation: 'txt2speech',
+      input: body,
+      ...(refaudio !== undefined && refaudio !== ''
+        ? { refs: [{ assetId: refaudio, role: 'audio' as const }] }
+        : {}),
+      timeoutMs: DRAMA_TIMEOUT_MS.image,
+      label: '语音合成',
+      ...(signal !== undefined ? { signal } : {}),
+    })
+    produced = await downloadBusinessMedia(final, { label: '配音', ...(signal !== undefined ? { signal } : {}) })
+  } catch (cause) {
+    if (!shouldFallbackToLocalTts(cause)) throw cause
+    const local = await synthesizeLocalSpeech(
+      params.text,
+      resolveLocalTtsConfig(),
+      signal === undefined ? {} : { signal },
+    )
+    if (local.output === undefined) {
+      if (local.errors.length > 0) {
+        warnings.push(`本地 TTS 兜底也未成功：${local.errors.join('；')}`)
+      }
+      throw cause
+    }
+    produced = { bytes: local.output.bytes, ext: local.output.ext }
+    localTtsEngine = local.output.engine
+    const reason = cause instanceof Error ? cause.message : String(cause)
+    warnings.push(
+      `⚠ 远端语音合成失败（${reason.slice(0, 160)}），已自动切换本地 TTS 兜底（引擎 ${local.output.engine}，`
+      + '本地默认音色，非项目克隆音色；后端恢复后如需克隆音色请重配）',
+    )
+  }
   const canvas = await registry.readCanvas(projectId)
   let sourceIds = resolveSourceIds(canvas.nodes, params.sourceUrls)
   // 显式声明两支同权：`shotNodeIds`（绑镜）与 `sourceNodeIds`（泛指来源）一起并入，
@@ -4301,10 +4330,11 @@ export async function generateSpeech(
   // D-08（2026-11-24）：绑镜的**显式声明**随节点落盘 —— 与出图/出片同口径
   // （`generationPrompt.shotNodeIds`，见 shot-versions.ts `shotAnchorCardsOf`）。
   // 只用来看「这条配音当初声明的哪一镜」，**不进请求体**（后端没有该字段）。
+  const promptPayload = localTtsEngine === undefined ? body : { ...body, localTts: localTtsEngine }
   const generationPrompt = JSON.stringify(
     params.shotNodeIds !== undefined && params.shotNodeIds.length > 0
-      ? { ...body, shotNodeIds: params.shotNodeIds }
-      : body,
+      ? { ...promptPayload, shotNodeIds: params.shotNodeIds }
+      : promptPayload,
   )
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
@@ -4317,7 +4347,6 @@ export async function generateSpeech(
   // O-09：语速 / 音高在**宿主侧**用 ffmpeg 后处理（后端没有这两个字段）。
   // 先写临时文件再 rename 覆盖 —— ffmpeg 不能同文件读写。失败不阻断交付（TTS 已成功），
   // 只把原因放进 warnings 让模型如实告知用户。
-  const warnings: string[] = []
   if (params.speed !== undefined || params.pitchSemitones !== undefined) {
     const localPath = join(directory, file)
     const postPath = join(directory, `${nodeId}-post.mp3`)
@@ -4354,7 +4383,7 @@ export async function generateSpeech(
     // 复用歌词位显示「念的是什么」：卡片首行摘要 + 播放器窗口全文（与音乐同通道）。
     lyrics: params.text,
     toolName: 'tts_voiceover',
-    generationId: final.id,
+    generationId: final?.id ?? `local-${nodeId}`,
     runId: nodeId,
     origin: 'agent',
     sourceIds,
@@ -4374,7 +4403,7 @@ export async function generateSpeech(
       ...(probedDuration > 0 ? { duration: probedDuration } : {}),
       lyrics: params.text,
       toolName: 'tts_voiceover',
-      generationId: final.id,
+      generationId: final?.id ?? `local-${nodeId}`,
       operationType: 'text-to-audio',
       generationPrompt,
       ...(retrySourceIds !== undefined ? { sourceIds: retrySourceIds } : {}),

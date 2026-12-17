@@ -18,12 +18,12 @@ import type {
 import type { ChatNodeViewProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
-import { autoAnswerSummary, extractResultNote } from '../question-result.js'
+import { autoAnswerSummary, extractResultNote, questionNoteText } from '../question-result.js'
 import type { StudioIntentField } from '../contracts/project.js'
 import { intentCardSections, intentFieldEditable, intentFieldOptions } from '../intent-card-layout.js'
 import { getSkillEntry } from '../skill-catalog.js'
 import { cleanStyleOption, isRecommendedOption, shouldRenderStyleGrid, styleDemoSkill } from '../style-grid.js'
-import { studioUiT, useStudioUi } from './studio-locale.js'
+import { useStudioUi, type StudioUiKey } from './studio-locale.js'
 
 /**
  * CV-151：「选项文案 → skill 名」映射与网格进入判定已抽到根级 `style-grid.ts`
@@ -49,6 +49,10 @@ export interface StudioQuestionChatData {
   autoAnswered: boolean
   /** 结算说明（用户作答 / 超时 / 被清除 / 出错 / 放手跑自动取值），有值即视为已结算。 */
   note: string | null
+  /** 问题解析失败等场景的字典 key（有值时优先于 question 原文；旧会话节点缺省）。 */
+  questionKey?: StudioUiKey | null
+  /** 结算说明的字典 key（有值时优先于 note 原文；旧会话节点缺省）。 */
+  noteKey?: StudioUiKey | null
   /** confirm_intent_card 的字段级意图卡；null = 普通单题点选。 */
   fields: StudioIntentField[] | null
 }
@@ -105,7 +109,8 @@ function parseQuestionArguments(raw: unknown): Omit<StudioQuestionChatData, 'aut
   }
   const record = (parsed ?? {}) as Record<string, unknown>
   return {
-    question: typeof record.question === 'string' ? record.question : studioUiT()('questionParseFailed'),
+    question: typeof record.question === 'string' ? record.question : '',
+    questionKey: typeof record.question === 'string' ? null : 'questionParseFailed',
     options: Array.isArray(record.options) ? record.options.map(String) : [],
     allowFreeText: record.allowFreeText !== false,
     multiSelect: record.multiSelect === true,
@@ -274,8 +279,12 @@ export const QuestionNodeView = memo(function QuestionNodeView(
   props: ChatNodeViewProps<'canvas-studio-question'> & { hooks: QuestionCaptureHooks },
 ) {
   const { node, hooks } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const data = node.data
+  const questionText = data.questionKey != null ? t(data.questionKey) : data.question
+  const noteText = data.note === null
+    ? null
+    : (data.noteKey != null ? t(data.noteKey) : questionNoteText(data.note, snapshot.active))
   // CV-002/CV-049：自由输入框缺省开启（allowFreeText=false 才隐藏）。
   // CV-062：统一两段式交互——单选/多选都是「点选 → 确认」（单选点新项自动
   // 替换旧项，防误触），确认按钮实时预览所选；答案以「、」拼接提交。本地
@@ -293,7 +302,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
     }
   }, [data.note])
   // CV-216：分叉必须晚于 hooks（早于 useState/useEffect 会破坏 hooks 调用顺序）。
-  if (data.autoAnswered) return <AutoAnsweredNote question={data.question} note={data.note} />
+  if (data.autoAnswered) return <AutoAnsweredNote question={questionText} note={noteText} />
   const handleAnswer = (value: string): void => {
     if (settled) return
     const projectId = hooks.getSelectedProjectId()
@@ -303,9 +312,9 @@ export const QuestionNodeView = memo(function QuestionNodeView(
   if (data.fields !== null && data.fields.length > 0) {
     return (
       <IntentCardView
-        question={data.question}
+        question={questionText}
         fields={data.fields}
-        note={data.note}
+        note={noteText}
         onAnswer={handleAnswer}
       />
     )
@@ -334,7 +343,7 @@ export const QuestionNodeView = memo(function QuestionNodeView(
     <div className="csQuestionCard">
       <span className="csQuestionLabel">
         <em className="csQuestionIcon">✦</em>
-        {data.question}
+        {questionText}
         <i className="csQuestionHint">{t('questionHint')}</i>
       </span>
       {shouldRenderStyleGrid(data.options) ? (
@@ -427,8 +436,8 @@ export const QuestionNodeView = memo(function QuestionNodeView(
           <button type="button" disabled={settled} onClick={submitFreeText}>{t('questionSubmit')}</button>
         </div>
       )}
-      {settled && data.note !== null && (
-        <span className="csWorkflowState">{data.note}</span>
+      {settled && noteText !== null && (
+        <span className="csWorkflowState">{noteText}</span>
       )}
     </div>
   )
@@ -464,16 +473,14 @@ export function createQuestionCaptureDefinition():
       const data = startMatch.event.data as { arguments?: unknown }
       // 建节点时还不知道 Host 有没有真的问（那要等 tool/result 的文本到手），先按
       // 「真问了」渲染；`update` 读到放手跑标记后再翻成自动应答窄条。
-      return { ...parseQuestionArguments(data.arguments), autoAnswered: false, note: null }
+      return { ...parseQuestionArguments(data.arguments), autoAnswered: false, note: null, noteKey: null }
     },
     update: (context, updateMatch) => {
       if (updateMatch.event.type !== 'tool/result') return context.state
       const data = updateMatch.event.data as { error?: unknown; message: { content?: unknown } }
       if (data.error !== undefined) {
-        const message = typeof data.error === 'string'
-          ? data.error
-          : studioUiT()('questionCancelled')
-        return { ...context.state, note: message }
+        if (typeof data.error === 'string') return { ...context.state, note: data.error, noteKey: null }
+        return { ...context.state, note: '', noteKey: 'questionCancelled' }
       }
       const text = extractResultNote(data.message?.content)
       // CV-216：结果文本带了放手跑标记 ⇒ 本回合 Host 根本没问用户。翻成窄条，并把
@@ -481,9 +488,9 @@ export function createQuestionCaptureDefinition():
       // 窄条会撑爆对话区。
       const autoSummary = autoAnswerSummary(text)
       if (autoSummary !== null) {
-        return { ...context.state, autoAnswered: true, note: autoSummary }
+        return { ...context.state, autoAnswered: true, note: autoSummary, noteKey: null }
       }
-      return { ...context.state, note: text }
+      return { ...context.state, note: text, noteKey: null }
     },
     buildViewNode: (context: ConversationNodeContext<StudioQuestionChatData>) => {
       const state = context.state

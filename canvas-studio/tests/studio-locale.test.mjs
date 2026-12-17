@@ -1027,8 +1027,9 @@ test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', (
   assert.match(P6A_QUESTION, /cleanStyleOption\(option\)/)
   assert.match(P6A_QUESTION, /isRecommendedOption\(option\)/)
   assert.match(P6A_QUESTION, /selected\.join\(t\('questionMultiSeparator'\)\)/)
-  assert.match(P6A_QUESTION, /studioUiT\(\)\('questionCancelled'\)/)
-  assert.match(P6A_QUESTION, /studioUiT\(\)\('questionParseFailed'\)/)
+  assert.match(P6A_QUESTION, /noteKey: 'questionCancelled'/)
+  assert.match(P6A_QUESTION, /questionKey: .*'questionParseFailed'/)
+  assert.match(P6A_QUESTION, /const questionText = data\.questionKey != null \? t\(data\.questionKey\) : data\.question/)
   assert.match(P6A_QUESTION, /t\(meta\.title\)/)
 })
 
@@ -1153,6 +1154,20 @@ test('P6c：冲突提示 / 最终提示词预览按语言渲染（中文真值�
   assert.match(BAR, /conflictMessageText\(c, snapshot\.active\)/)
   assert.match(BAR, /composeTraceLabelOf\(entry, snapshot\.active\)/)
   assert.match(BAR, /conflictMessageText\(dilutedInfo, snapshot\.active\)/)
+})
+
+test('P6c：点选澄清卡结算说明 / 解析失败 / 取消按当前语言渲染（中文真值保留）', () => {
+  const QR = read('../src/question-result.ts')
+  const QC = read('../src/client/question-capture.tsx')
+  assert.match(QR, /export function questionNoteText\(/)
+  assert.match(QR, /if \(note === SETTLED_NOTE\) return 'Settled'/)
+  assert.match(QR, /if \(note\.startsWith\('用户的选择：'\)\)/)
+  const QUESTION = read('../src/client/question-capture.tsx')
+  assert.match(QUESTION, /questionNoteText\(data\.note, snapshot\.active\)/)
+  assert.match(QUESTION, /noteKey != null \? t\(data\.noteKey\)/)
+  assert.match(QUESTION, /noteKey: 'questionCancelled'/)
+  assert.match(QUESTION, /questionKey: .*'questionParseFailed'/)
+  assert.ok(QC.includes("t(data.questionKey)"), '解析失败的问题标题必须走字典 key 渲染')
 })
 
 test('P6c：队列提示 / 合成前预检 / 节点字数读数按语言渲染（中文真值保留）', () => {

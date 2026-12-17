@@ -22,6 +22,7 @@ import {
   SETTLED_NOTE,
   autoAnswerSummary,
   extractResultNote,
+  questionNoteText,
 } from '../lib/question-result.js'
 import {
   AUTO_ANSWER_MARKER,
@@ -104,6 +105,19 @@ test('autoAnswerSummary：模型在中段复述标记不算数（必须是首句
     null,
     '不是前缀就不能算 —— 否则模型转述一句话就能把真卡片降级掉',
   )
+})
+
+test('P6c：questionNoteText 英文渲染（中文真值保留 + 未知文本原样透传）', () => {
+  assert.equal(questionNoteText(SETTLED_NOTE, 'zh'), SETTLED_NOTE)
+  assert.equal(questionNoteText(SETTLED_NOTE, 'en'), 'Settled')
+  assert.equal(questionNoteText('用户的选择：9:16 竖屏', 'en'), 'Your choice: 9:16 竖屏')
+  const auto = autoAnswerSummary(extractResultNote(REAL_TOOL_RESULT_CONTENT))
+  assert.match(questionNoteText(auto, 'en'), /used default "多镜头叙事短片"/)
+  assert.match(
+    questionNoteText('用户暂未回答（超过等待上限）。请采用推荐项继续：「单镜精品短片」', 'en'),
+    /recommended option "单镜精品短片"/,
+  )
+  assert.equal(questionNoteText('自由文本', 'en'), '自由文本', '未知文本不得被吞')
 })
 
 // ── 三、生成侧 ↔ 消费侧：同一个常量咬合 ────────────────────────────────────

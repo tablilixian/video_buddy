@@ -62,3 +62,42 @@ export function autoAnswerSummary(text: string): string | null {
     ? `（放手跑）本回合未提问，已按默认值取「${picked}」`
     : '（放手跑）本回合未提问，已按默认值继续'
 }
+
+// ── i18n（P6c）：中文结算说明是解析/落库真值；展示层按当前语言渲染 ──
+
+const AUTO_SUMMARY_PICKED_RE = /^（放手跑）本回合未提问，已按默认值取「(.*)」$/
+
+/**
+ * 结算说明按语言渲染。
+ *
+ * `note` 来自 Host 工具结果的固定文案或客户端 `autoAnswerSummary`，中文是唯一事实源；
+ * 游戏面 / 英文界面按已知前缀重建英文，未知内容（模型自由文本、错误原文）原样透传。
+ */
+export function questionNoteText(note: string, lang: string): string {
+  if (lang !== 'en') return note
+  if (note === SETTLED_NOTE) return 'Settled'
+  const pickedAuto = note.match(AUTO_SUMMARY_PICKED_RE)?.[1]
+  if (pickedAuto !== undefined) return `(Hands-off) No question asked this turn; used default "${pickedAuto}"`
+  if (note === '（放手跑）本回合未提问，已按默认值继续') return '(Hands-off) No question asked this turn; continued with defaults'
+  if (note.startsWith('用户的选择：')) return `Your choice: ${note.slice('用户的选择：'.length)}`
+  if (note.startsWith('问题已被清除（用户跳过）')) {
+    return 'Question dismissed (skipped). Continuing with the recommended option and noting the default assumption.'
+  }
+  if (note.startsWith('用户暂未回答（超过等待上限）')) {
+    const picked = note.match(/「([^」]*)」/)?.[1] ?? ''
+    return `No answer within the wait limit. Continuing with the recommended option${picked === '' ? '' : ` "${picked}"`} and noting it as a default assumption.`
+  }
+  if (note.startsWith('提问失败（内部错误）')) {
+    const picked = note.match(/「([^」]*)」/)?.[1] ?? ''
+    return `Question failed (internal error); continuing with the default option${picked === '' ? '' : ` "${picked}"`} and noting the default assumption.`
+  }
+  if (note.startsWith('用户核对后的意图卡（JSON）：')) return 'Intent card confirmed.'
+  if (note.startsWith('意图卡已被清除，全部采用默认值')) return 'Intent card dismissed; all fields continued with defaults.'
+  if (note.startsWith('用户暂未核对（超过等待上限），已按默认值继续')) {
+    return 'Intent card not reviewed within the wait limit; continued with defaults.'
+  }
+  if (note.startsWith('意图卡提交失败（内部错误），已按默认值继续')) {
+    return 'Intent card submission failed (internal error); continued with defaults.'
+  }
+  return note
+}

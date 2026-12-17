@@ -104,6 +104,19 @@ const SECTION_GUIDE: readonly string[] = [
   '可执行的生成纪律。落地后每一条都会注入 system prompt，逐次生成都必须遵守。',
 ]
 
+/** SECTION_GUIDE 的英文并列值（P6c-11）；索引与中文数组一一对应。 */
+const SECTION_GUIDE_EN: readonly string[] = [
+  'One-line intent + season / time / region premise — it drives the wording of every downstream section.',
+  'When assets must be gathered from the web, every fact needs a source; unverifiable ones are marked "to verify" rather than invented. Unverified entries are dropped at landing.',
+  'The 5 tokens (color / light / material / lens language / rhythm) freeze into a Look card; every shot prompt afterwards starts with them byte-for-byte.',
+  'Narration is written once here; shots reference it by line — so the shot table and the narration section never drift apart.',
+  'Two levels: a scene is a narrative unit, a shot is one continuous take. Multiple takes of the same shot back each other up; backups do not count toward runtime.',
+  'Human-readable descriptions (temperament / face / costume) live only in this document; only the machine-facing locked prompt lands on the canvas.',
+  'Sound is not just "adding a BGM" but a budget: loudness, sidechain ducking, and sound cues must all be spelled out.',
+  'Assets to upload or gather. References only, no copies; landing validates that references resolve.',
+  'Actionable generation discipline. Every clause is injected into the system prompt after landing and must be followed on every generation.',
+]
+
 /** 参数条读数（顶部一行，打开文档第一眼完成量化对齐）。 */
 export interface StoryboardSummary {
   readonly scenes: number
@@ -225,6 +238,8 @@ function sectionFilled(sections: StoryboardSections): readonly boolean[] {
 interface DiffContext {
   readonly on: boolean
   readonly byPath: ReadonlyMap<string, { kind: string; from?: string; to?: string }>
+  /** 界面语言（P6c-11）：UI 骨架文案按此取中英；默认 undefined = 中文真值。 */
+  readonly lang?: StoryboardLang | undefined
 }
 
 const NO_DIFF: DiffContext = { on: false, byPath: new Map() }
@@ -235,9 +250,9 @@ function marked(ctx: DiffContext, path: string, html: string): string {
   const entry = ctx.byPath.get(path)
   if (entry === undefined) return html
   const tip = entry.kind === 'added'
-    ? `新增：${entry.to ?? ''}`
+    ? `${sbText(ctx.lang, '新增：', 'Added: ')}${entry.to ?? ''}`
     : entry.kind === 'removed'
-      ? `已删除：${entry.from ?? ''}`
+      ? `${sbText(ctx.lang, '已删除：', 'Removed: ')}${entry.from ?? ''}`
       : `${entry.from ?? '—'} → ${entry.to ?? '—'}`
   return `<span class="chg ${escapeHtml(entry.kind)}" title="${escapeHtml(tip)}">${html}</span>`
 }
@@ -253,10 +268,10 @@ function emptySection(text: string): string {
 }
 
 /** 用户原始创意引用块（有原话才渲染；纯展示，不参与九节完成度与对比模式）。 */
-function renderSourceIdea(sourceIdea: string | undefined): string {
+function renderSourceIdea(sourceIdea: string | undefined, lang: StoryboardLang | undefined): string {
   const idea = sourceIdea?.trim() ?? ''
   if (idea === '') return ''
-  return `<div class="user-brief"><div class="user-brief-label">你的原始创意 · 一切开始的地方</div><div class="user-brief-text">${escapeHtml(idea)}</div></div>`
+  return `<div class="user-brief"><div class="user-brief-label">${sbText(lang, '你的原始创意 · 一切开始的地方', 'Your original idea · where it all starts')}</div><div class="user-brief-text">${escapeHtml(idea)}</div></div>`
 }
 
 // ────────────────────────────── 各节渲染 ──────────────────────────────
@@ -264,17 +279,17 @@ function renderSourceIdea(sourceIdea: string | undefined): string {
 function renderCreative(sections: StoryboardSections, ctx: DiffContext): string {
   const creative = sections['00_creative']
   const brief = creative.brief.trim()
-  if (brief === '') return emptySection('还没有写创意理解。')
+  if (brief === '') return emptySection(sbText(ctx.lang, '还没有写创意理解。', 'No creative brief written yet.'))
   const lines = [`<p class="intro">${marked(ctx, '00 创意理解.创意', escapeHtml(brief))}</p>`]
   const extra: string[] = []
   if (creative.structure !== undefined && creative.structure.trim() !== '') {
-    extra.push(`结构模板：${escapeHtml(creative.structure.trim())}`)
+    extra.push(`${sbText(ctx.lang, '结构模板：', 'Structure template: ')}${escapeHtml(creative.structure.trim())}`)
   }
   if (creative.memoryPoint !== undefined && creative.memoryPoint.trim() !== '') {
-    extra.push(`记住一件事：${escapeHtml(creative.memoryPoint.trim())}`)
+    extra.push(`${sbText(ctx.lang, '记住一件事：', 'One thing to remember: ')}${escapeHtml(creative.memoryPoint.trim())}`)
   }
   if (creative.keyPoints !== undefined && creative.keyPoints.length > 0) {
-    extra.push(`要点：${creative.keyPoints.map((point) => escapeHtml(point)).join(' / ')}`)
+    extra.push(`${sbText(ctx.lang, '要点：', 'Key points: ')}${creative.keyPoints.map((point) => escapeHtml(point)).join(' / ')}`)
   }
   if (extra.length > 0) lines.push(`<p class="intro">${extra.join(' · ')}</p>`)
   return lines.join('\n')
@@ -283,15 +298,15 @@ function renderCreative(sections: StoryboardSections, ctx: DiffContext): string 
 function renderFacts(sections: StoryboardSections, ctx: DiffContext): string {
   const facts = sections['01_facts'].facts
   if (facts.length === 0) {
-    return emptySection('还没有事实锚点。')
+    return emptySection(sbText(ctx.lang, '还没有事实锚点。', 'No fact anchors yet.'))
   }
-  return `<table class="plain"><thead><tr><th style="width:52%">结论</th><th>来源</th><th style="width:76px">状态</th></tr></thead><tbody>${
+  return `<table class="plain"><thead><tr><th style="width:52%">${sbText(ctx.lang, '结论', 'Claim')}</th><th>${sbText(ctx.lang, '来源', 'Source')}</th><th style="width:76px">${sbText(ctx.lang, '状态', 'Status')}</th></tr></thead><tbody>${
     facts.map((fact) => `<tr>
       <td>${marked(ctx, `01 事实.${fact.claim}`, orDash(fact.claim))}</td>
       <td>${marked(ctx, `01 事实.${fact.claim}.来源`, fact.source.trim() === ''
         ? '<span class="dash">—</span>'
         : `<a href="${escapeHtml(fact.source)}" rel="noreferrer" target="_blank">${escapeHtml(fact.source)}</a>`)}</td>
-      <td>${marked(ctx, `01 事实.${fact.claim}.状态`, `<span class="pill ${fact.status === 'verified' ? 'ok' : 'todo'}">${fact.status === 'verified' ? '已核实' : '待核实'}</span>`)}</td>
+      <td>${marked(ctx, `01 事实.${fact.claim}.状态`, `<span class="pill ${fact.status === 'verified' ? 'ok' : 'todo'}">${fact.status === 'verified' ? sbText(ctx.lang, '已核实', 'Verified') : sbText(ctx.lang, '待核实', 'To verify')}</span>`)}</td>
     </tr>`).join('')
   }</tbody></table>`
 }
@@ -310,13 +325,13 @@ function renderFacts(sections: StoryboardSections, ctx: DiffContext): string {
  * URL 由调用方解析好再传进来（而不是在这里调 `media`）—— 解析结果决定要不要出
  * 「引用悬空」提示（CV-310），两者必须看**同一次**解析，不能各调一次各判一遍。
  */
-function renderLookFigure(lookRef: StoryboardAssetRef | undefined, url: string | undefined): string {
+function renderLookFigure(lookRef: StoryboardAssetRef | undefined, url: string | undefined, lang: StoryboardLang | undefined): string {
   if (lookRef === undefined || url === undefined) return ''
   return `<figure class="look-fig">
-      <a class="zoom" href="${escapeHtml(url)}" target="_blank" rel="noreferrer" title="点开看原图（应用内打开，可缩放）">
-        <img src="${escapeHtml(url)}" alt="视觉基调样张" loading="lazy" />
+      <a class="zoom" href="${escapeHtml(url)}" target="_blank" rel="noreferrer" title="${sbText(lang, '点开看原图（应用内打开，可缩放）', 'Click to open full size (opens in-app, zoomable)')}">
+        <img src="${escapeHtml(url)}" alt="${sbText(lang, '视觉基调样张', 'Visual tone reference still')}" loading="lazy" />
       </a>
-      <figcaption>这张样张承载全部 5 维 · <span class="mono-key">${escapeHtml(lookRef.id)}</span></figcaption>
+      <figcaption>${sbText(lang, '这张样张承载全部 5 维', 'This still carries all 5 dimensions')} · <span class="mono-key">${escapeHtml(lookRef.id)}</span></figcaption>
     </figure>`
 }
 
@@ -331,20 +346,20 @@ function renderLookFigure(lookRef: StoryboardAssetRef | undefined, url: string |
  * **无法判定**（既可能是没传解析器，也可能是路由那条「画布读不出来的整体降级」），
  * 此时保持静默，不制造假警报。
  */
-function renderLookDangling(lookRef: StoryboardAssetRef): string {
-  return `<p class="look-dangling">基调样张引用存在（画布节点 <span class="mono-key">${escapeHtml(lookRef.id)}</span>），但取不到图 —— 该节点可能已被删除，或产物还没落盘。</p>`
+function renderLookDangling(lookRef: StoryboardAssetRef, lang: StoryboardLang | undefined): string {
+  return `<p class="look-dangling">${sbText(lang, '基调样张引用存在（画布节点', 'Tone reference points to canvas node')} <span class="mono-key">${escapeHtml(lookRef.id)}</span>${sbText(lang, '），但取不到图 —— 该节点可能已被删除，或产物还没落盘。', '), but the image could not be loaded — the node may have been deleted, or the asset is not yet on disk.')}</p>`
 }
 
 function renderVisual(sections: StoryboardSections, ctx: DiffContext, media: MediaUrl): string {
   const tokens = sections['02_visual'].tokens
   const lookRef = sections['02_visual'].lookRef
   const lookUrl = lookRef === undefined || media === undefined ? undefined : media(lookRef)
-  const lookFigure = renderLookFigure(lookRef, lookUrl)
+  const lookFigure = renderLookFigure(lookRef, lookUrl, ctx.lang)
   const lookDangling = lookRef !== undefined && media !== undefined && lookUrl === undefined
-    ? renderLookDangling(lookRef)
+    ? renderLookDangling(lookRef, ctx.lang)
     : ''
   if (tokens.length === 0 && lookFigure === '' && lookDangling === '') {
-    return emptySection('还没有视觉规范。')
+    return emptySection(sbText(ctx.lang, '还没有视觉规范。', 'No visual specification yet.'))
   }
   const tokenCards = tokens.length === 0
     ? ''
@@ -359,8 +374,8 @@ function renderVisual(sections: StoryboardSections, ctx: DiffContext, media: Med
 
 function renderNarration(sections: StoryboardSections, ctx: DiffContext): string {
   const lines = sections['03_narration'].lines
-  if (lines.length === 0) return emptySection('本片无旁白（或这一节还没写）。')
-  return `<table class="plain"><thead><tr><th style="width:74px">句号</th><th>旁白</th><th style="width:74px">时长</th><th style="width:112px">引用 shot</th></tr></thead><tbody>${
+  if (lines.length === 0) return emptySection(sbText(ctx.lang, '本片无旁白（或这一节还没写）。', 'No narration for this film (or this section has not been written).'))
+  return `<table class="plain"><thead><tr><th style="width:74px">${sbText(ctx.lang, '句号', 'Line')}</th><th>${sbText(ctx.lang, '旁白', 'Narration')}</th><th style="width:74px">${sbText(ctx.lang, '时长', 'Duration')}</th><th style="width:112px">${sbText(ctx.lang, '引用 shot', 'Shot ref')}</th></tr></thead><tbody>${
     lines.map((line) => `<tr>
       <td><span class="mono-key">${orDash(line.id)}</span></td>
       <td>${marked(ctx, `03 旁白.${line.id}.文本`, orDash(line.text))}</td>
@@ -368,7 +383,7 @@ function renderNarration(sections: StoryboardSections, ctx: DiffContext): string
       <td>${line.shotRef === undefined ? '<span class="dash">—</span>' : `<span class="mono-key">${escapeHtml(line.shotRef)}</span>`}</td>
     </tr>`).join('')
   }</tbody></table>
-  <p class="note">旁白只在「03 旁白设计」写一次，分镜按句号引用 —— 这样就不会出现「分镜表里的旁白与旁白节对不上」。</p>`
+  <p class="note">${sbText(ctx.lang, '旁白只在「03 旁白设计」写一次，分镜按句号引用 —— 这样就不会出现「分镜表里的旁白与旁白节对不上」。', 'Narration is written once in 03 Narration design; shots reference it by line — so the shot table and the narration section never drift apart.')}</p>`
 }
 
 /**
@@ -390,12 +405,12 @@ function renderShot(
   const rawUrl = shot.refImage === undefined || media === undefined ? undefined : media(shot.refImage)
   const figure = rawUrl === undefined || shot.refImage === undefined
     ? ''
-    : `<figure class="shot-fig"><img src="${escapeHtml(rawUrl)}" style="--shot-ar:${aspect}" alt="${escapeHtml(shot.id)} 效果图" /><figcaption>效果图 · <span class="mono-key">${escapeHtml(shot.refImage.id)}</span></figcaption></figure>`
+    : `<figure class="shot-fig"><img src="${escapeHtml(rawUrl)}" style="--shot-ar:${aspect}" alt="${escapeHtml(shot.id)} ${sbText(ctx.lang, '效果图', 'reference still')}" /><figcaption>${sbText(ctx.lang, '效果图', 'Reference still')} · <span class="mono-key">${escapeHtml(shot.refImage.id)}</span></figcaption></figure>`
   // prompt 写在「画面」格里（可折叠），不额外占一行；缺 promptEn 只留一个小角标，
   // 不把同一句提示重复印满整张表。
   const prompt = shot.promptEn === undefined || shot.promptEn.trim() === ''
-    ? '<span class="miss-prompt" title="未写英文 prompt（promptEn）—— 阶段二组装每镜提示词时缺了基底">缺 prompt</span>'
-    : `<details class="prompt"><summary>英文 prompt</summary><pre lang="en">${marked(ctx, at('英文 prompt'), escapeHtml(shot.promptEn))}</pre></details>`
+    ? `<span class="miss-prompt" title="${sbText(ctx.lang, '未写英文 prompt（promptEn）—— 阶段二组装每镜提示词时缺了基底', 'No English prompt (promptEn) — the base was missing when phase two assembled per-shot prompts')}">${sbText(ctx.lang, '缺 prompt', 'No prompt')}</span>`
+    : `<details class="prompt"><summary>${sbText(ctx.lang, '英文 prompt', 'English prompt')}</summary><pre lang="en">${marked(ctx, at('英文 prompt'), escapeHtml(shot.promptEn))}</pre></details>`
   const extra = figure === '' ? '' : `<tr class="cell-extra"><td colspan="7">${figure}</td></tr>`
   const vo = shot.narrationRef === undefined || shot.narrationRef === ''
     ? '<span class="dash">—</span>'
@@ -405,32 +420,32 @@ function renderShot(
     ? ''
     : `<ul class="acceptance">${shot.acceptance.map((item) => `<li>${marked(ctx, at('验收要素'), escapeHtml(item))}</li>`).join('')}</ul>`
   return `<tr${shot.backup ? ' class="backup"' : ''}>
-      <th scope="row" class="c-id"><span class="shot-id">${marked(ctx, `04 分镜.${sceneId}.${shot.id}`, orDash(shot.id))}</span>${shot.backup ? ' <span class="tag-backup">备份拍</span>' : ''}</th>
-      <td class="c-tc" data-lab="起">${timecode(start)}</td>
-      <td class="c-dur" data-lab="时长"><b>${num(shot.duration)}s</b><small>${Number.isFinite(shot.frames) ? `${String(shot.frames)}f` : '—'} · 镜 ${String(mirror)}</small></td>
-      <td class="c-visual" data-lab="画面">${marked(ctx, at('画面'), orDash(shot.visual))}${prompt}${acceptance}</td>
-      <td class="c-cam" data-lab="运镜">${marked(ctx, at('运镜'), `<span class="cam">${orDash(shot.camera)}</span>`)}</td>
-      <td class="c-vo" data-lab="旁白">${vo}</td>
-      <td class="c-sound" data-lab="声音">${marked(ctx, at('声音'), orDash(shot.audio))}</td>
+      <th scope="row" class="c-id"><span class="shot-id">${marked(ctx, `04 分镜.${sceneId}.${shot.id}`, orDash(shot.id))}</span>${shot.backup ? ` <span class="tag-backup">${sbText(ctx.lang, '备份拍', 'Backup take')}</span>` : ''}</th>
+      <td class="c-tc" data-lab="${sbText(ctx.lang, '起', 'In')}">${timecode(start)}</td>
+      <td class="c-dur" data-lab="${sbText(ctx.lang, '时长', 'Duration')}"><b>${num(shot.duration)}s</b><small>${Number.isFinite(shot.frames) ? `${String(shot.frames)}f` : '—'} · ${sbText(ctx.lang, '镜', 'Shot')} ${String(mirror)}</small></td>
+      <td class="c-visual" data-lab="${sbText(ctx.lang, '画面', 'Visuals')}">${marked(ctx, at('画面'), orDash(shot.visual))}${prompt}${acceptance}</td>
+      <td class="c-cam" data-lab="${sbText(ctx.lang, '运镜', 'Camera')}">${marked(ctx, at('运镜'), `<span class="cam">${orDash(shot.camera)}</span>`)}</td>
+      <td class="c-vo" data-lab="${sbText(ctx.lang, '旁白', 'Narration')}">${vo}</td>
+      <td class="c-sound" data-lab="${sbText(ctx.lang, '声音', 'Sound')}">${marked(ctx, at('声音'), orDash(shot.audio))}</td>
     </tr>
     ${extra}`
 }
 
 function renderScenes(sections: StoryboardSections, ctx: DiffContext, media: MediaUrl, aspect: string, target: number): string {
   const scenes = sections['04_storyboard'].scenes
-  if (scenes.length === 0) return emptySection('还没有分镜。')
+  if (scenes.length === 0) return emptySection(sbText(ctx.lang, '还没有分镜。', 'No storyboard scenes yet.'))
   // 片长只算主拍（备份拍是同镜的备选，不占银幕时间）—— 与顶部读数同一口径。
   const primary = scenes.flatMap((scene) => scene.shots.filter((shot) => !shot.backup))
   const total = primary.reduce((sum, shot) => sum + shot.duration, 0)
   const drift = total - target
   const aligned = target <= 0 || Math.abs(drift) <= TIMELINE_DRIFT_TOLERANCE_SEC
   const alignNote = `<div class="align${aligned ? '' : ' warn'}">
-      <span>时长对齐：Σ shot <b>${num(total)}s</b> / 目标 <b>${num(target)}s</b></span>
+      <span>${sbText(ctx.lang, '时长对齐：', 'Duration alignment: ')}Σ shot <b>${num(total)}s</b> / ${sbText(ctx.lang, '目标', 'target')} <b>${num(target)}s</b></span>
       <span class="${aligned ? 'ok' : 'warn-tx'}">${target <= 0
-        ? '未设目标总时长'
-        : aligned ? '已对齐' : `相差 ${drift > 0 ? '+' : ''}${num(drift)}s`}</span>
+        ? sbText(ctx.lang, '未设目标总时长', 'No target duration set')
+        : aligned ? sbText(ctx.lang, '已对齐', 'Aligned') : `${sbText(ctx.lang, '相差 ', 'off by ')}${drift > 0 ? '+' : ''}${num(drift)}s`}</span>
       <span class="spacer"></span>
-      <span>${String(scenes.length)} 分镜 / ${String(primary.length)} 主拍${primary.length === totalShots(scenes) ? '' : ` + ${String(totalShots(scenes) - primary.length)} 备份`}</span>
+      <span>${String(scenes.length)} ${sbText(ctx.lang, '分镜', 'scenes')} / ${String(primary.length)} ${sbText(ctx.lang, '主拍', 'primary takes')}${primary.length === totalShots(scenes) ? '' : ` + ${String(totalShots(scenes) - primary.length)} ${sbText(ctx.lang, '备份', 'backups')}`}</span>
     </div>`
   let mirror = 0
   const body = scenes.map((scene) => {
@@ -447,13 +462,13 @@ function renderScenes(sections: StoryboardSections, ctx: DiffContext, media: Med
       <div class="scene-head">
         <span class="scene-id">${orDash(scene.id)}</span>
         <span class="scene-title">${marked(ctx, `04 分镜.${scene.id}.分镜标题`, orDash(scene.title))}</span>
-        <span class="scene-narr">${String(scene.shots.length)} 镜 · 占全片 ${String(pct)}%</span>
-        <span class="scene-dur">小计 <b>${num(sceneDuration)}s</b></span>
+        <span class="scene-narr">${String(scene.shots.length)} ${sbText(ctx.lang, '镜', 'shots')} · ${sbText(ctx.lang, '占全片', 'of runtime')} ${String(pct)}%</span>
+        <span class="scene-dur">${sbText(ctx.lang, '小计', 'Subtotal')} <b>${num(sceneDuration)}s</b></span>
       </div>
       <table class="shot-table">
-        <caption class="sr-only">分镜 ${escapeHtml(scene.id || '未编号')} 拍摄清单</caption>
+        <caption class="sr-only">${sbText(ctx.lang, '分镜', 'Scene')} ${escapeHtml(scene.id || sbText(ctx.lang, '未编号', 'unnumbered'))} ${sbText(ctx.lang, '拍摄清单', 'shot list')}</caption>
         <thead><tr>
-          <th scope="col">镜号</th><th scope="col">起</th><th scope="col">时长</th><th scope="col">画面</th><th scope="col">运镜</th><th scope="col">旁白</th><th scope="col">声音</th>
+          <th scope="col">${sbText(ctx.lang, '镜号', 'Shot')}</th><th scope="col">${sbText(ctx.lang, '起', 'In')}</th><th scope="col">${sbText(ctx.lang, '时长', 'Duration')}</th><th scope="col">${sbText(ctx.lang, '画面', 'Visuals')}</th><th scope="col">${sbText(ctx.lang, '运镜', 'Camera')}</th><th scope="col">${sbText(ctx.lang, '旁白', 'Narration')}</th><th scope="col">${sbText(ctx.lang, '声音', 'Sound')}</th>
         </tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
@@ -469,40 +484,40 @@ function totalShots(scenes: StoryboardSections['04_storyboard']['scenes']): numb
 
 function renderCharacters(sections: StoryboardSections, ctx: DiffContext): string {
   const characters = sections['05_characters']
-  if (characters.length === 0) return emptySection('还没有角色设定。')
+  if (characters.length === 0) return emptySection(sbText(ctx.lang, '还没有角色设定。', 'No character designs yet.'))
   return `<div class="roles">${characters.map((character: StoryboardCharacter) => `
     <article class="role">
       <header class="role-head">
         <div class="role-tag">${orDash(character.label)}</div>
         <div class="role-name">${marked(ctx, `05 角色.${character.id}.姓名`, orDash(character.name))}</div>
         <div class="role-sub"><span class="mono-key">${orDash(character.id)}</span>${
-          character.appearsIn.length === 0 ? '' : ` · 出场 ${character.appearsIn.map((id) => escapeHtml(id)).join(' / ')}`}</div>
+          character.appearsIn.length === 0 ? '' : ` · ${sbText(ctx.lang, '出场', 'Appears in')} ${character.appearsIn.map((id) => escapeHtml(id)).join(' / ')}`}</div>
       </header>
       <div class="role-body">
         ${character.tags.length === 0 ? '' : `<div class="role-tags">${character.tags.map((tag) => `<span class="pill">${escapeHtml(tag)}</span>`).join('')}</div>`}
-        <div class="rrow"><span class="lab">气质</span><span class="val">${marked(ctx, `05 角色.${character.id}.气质`, orDash(character.profile.temperament))}</span></div>
-        <div class="rrow"><span class="lab">面部</span><span class="val">${marked(ctx, `05 角色.${character.id}.面部`, orDash(character.profile.face))}</span></div>
-        <div class="rrow"><span class="lab">服装</span><span class="val">${marked(ctx, `05 角色.${character.id}.服装`, orDash(character.profile.costume))}</span></div>
-        <div class="rrow"><span class="lab">配色</span><span class="val">${marked(ctx, `05 角色.${character.id}.主色`, orDash(character.palette.base))} / ${marked(ctx, `05 角色.${character.id}.点缀色`, orDash(character.palette.accent))}</span></div>
-        <div class="same-label">锁定提示词（落画布 · 逐镜逐字节复用）</div>
+        <div class="rrow"><span class="lab">${sbText(ctx.lang, '气质', 'Temperament')}</span><span class="val">${marked(ctx, `05 角色.${character.id}.气质`, orDash(character.profile.temperament))}</span></div>
+        <div class="rrow"><span class="lab">${sbText(ctx.lang, '面部', 'Face')}</span><span class="val">${marked(ctx, `05 角色.${character.id}.面部`, orDash(character.profile.face))}</span></div>
+        <div class="rrow"><span class="lab">${sbText(ctx.lang, '服装', 'Costume')}</span><span class="val">${marked(ctx, `05 角色.${character.id}.服装`, orDash(character.profile.costume))}</span></div>
+        <div class="rrow"><span class="lab">${sbText(ctx.lang, '配色', 'Palette')}</span><span class="val">${marked(ctx, `05 角色.${character.id}.主色`, orDash(character.palette.base))} / ${marked(ctx, `05 角色.${character.id}.点缀色`, orDash(character.palette.accent))}</span></div>
+        <div class="same-label">${sbText(ctx.lang, '锁定提示词（落画布 · 逐镜逐字节复用）', 'Locked prompt (lands on canvas · reused byte-for-byte per shot)')}</div>
         <div class="same">${marked(ctx, `05 角色.${character.id}.锁定提示词`, orDash(character.gen.lockedPrompt))}</div>
-        ${character.gen.negativePrompt.trim() === '' ? '' : `<div class="rrow" style="margin-top:8px"><span class="lab">负向</span><span class="val">${marked(ctx, `05 角色.${character.id}.负向提示词`, escapeHtml(character.gen.negativePrompt))}</span></div>`}
+        ${character.gen.negativePrompt.trim() === '' ? '' : `<div class="rrow" style="margin-top:8px"><span class="lab">${sbText(ctx.lang, '负向', 'Negative')}</span><span class="val">${marked(ctx, `05 角色.${character.id}.负向提示词`, escapeHtml(character.gen.negativePrompt))}</span></div>`}
       </div>
     </article>`).join('')}</div>
-    <p class="note">上面「气质 / 面部 / 服装」只在这份文档里给人看，<b>不会落到画布</b> —— 画布只拿生成机器要吃的「锁定提示词」，避免意图文本污染节点。</p>`
+    <p class="note">${sbText(ctx.lang, '上面「气质 / 面部 / 服装」只在这份文档里给人看，<b>不会落到画布</b> —— 画布只拿生成机器要吃的「锁定提示词」，避免意图文本污染节点。', 'The temperament / face / costume above are for human readers in this document only; they never land on the canvas. The canvas receives only the machine-facing locked prompt, so intent text cannot pollute nodes.')}</p>`
 }
 
 function renderSound(sections: StoryboardSections, ctx: DiffContext): string {
   const { bgm, sfx } = sections['06_sound']
   const hasBgm = bgm.bpm > 0 || bgm.lufs !== 0 || bgm.sidechain.trim() !== ''
-  if (!hasBgm && sfx.length === 0) return emptySection('还没有声音设计。')
+  if (!hasBgm && sfx.length === 0) return emptySection(sbText(ctx.lang, '还没有声音设计。', 'No sound design yet.'))
   return `<div class="cards2">
     <div class="card"><h4>BGM</h4><ul>
       <li>BPM <b>${marked(ctx, '06 声音.BPM', bgm.bpm > 0 ? String(bgm.bpm) : '—')}</b></li>
-      <li>响度 <b>${marked(ctx, '06 声音.响度', bgm.lufs !== 0 ? `${String(bgm.lufs)} LUFS` : '—')}</b></li>
-      <li>侧链避让 <b>${marked(ctx, '06 声音.侧链避让', orDash(bgm.sidechain))}</b></li>
+      <li>${sbText(ctx.lang, '响度', 'Loudness')} <b>${marked(ctx, '06 声音.响度', bgm.lufs !== 0 ? `${String(bgm.lufs)} LUFS` : '—')}</b></li>
+      <li>${sbText(ctx.lang, '侧链避让', 'Sidechain ducking')} <b>${marked(ctx, '06 声音.侧链避让', orDash(bgm.sidechain))}</b></li>
     </ul></div>
-    <div class="card"><h4>音效点</h4><ul>${
+    <div class="card"><h4>${sbText(ctx.lang, '音效点', 'Sound cues')}</h4><ul>${
       sfx.length === 0
         ? '<li><span class="dash">—</span></li>'
         : sfx.map((item, index) => `<li>${marked(ctx, `06 声音.音效点[${String(index + 1)}]`, escapeHtml(item))}</li>`).join('')
@@ -518,11 +533,13 @@ function renderAssets(sections: StoryboardSections, ctx: DiffContext, media: Med
   const userCount = all.length - assets.length
   const userNote = userCount === 0
     ? ''
-    : `<p class="note">另有 <b>${String(userCount)}</b> 项用户上传的参考已在 <a href="#ref">参考素材</a> 节展示；本节只列制作待备的素材。</p>`
+    : `<p class="note">${sbText(ctx.lang, '另有 ', 'Another ')}<b>${String(userCount)}</b> ${sbText(ctx.lang, '项用户上传的参考已在 ', ' user-uploaded references are shown in the ')}<a href="#ref">${sbText(ctx.lang, '参考素材', 'References')}</a> ${sbText(ctx.lang, '节展示；本节只列制作待备的素材。', ' section; this section lists only assets still to be prepared.')}</p>`
   if (assets.length === 0) {
-    return emptySection(all.length === 0 ? '还没有素材清单。' : `没有待备素材 —— 全部 ${String(all.length)} 项都是用户上传的参考。`) + userNote
+    return emptySection(all.length === 0
+      ? sbText(ctx.lang, '还没有素材清单。', 'No asset list yet.')
+      : `${sbText(ctx.lang, '没有待备素材 —— 全部 ', 'No assets to prepare — all ')}${String(all.length)}${sbText(ctx.lang, ' 项都是用户上传的参考。', ' items are user-uploaded references.')}`) + userNote
   }
-  return `<table class="plain"><thead><tr><th style="width:40%">素材</th><th style="width:78px">类型</th><th style="width:84px">状态</th><th>引用</th></tr></thead><tbody>${
+  return `<table class="plain"><thead><tr><th style="width:40%">${sbText(ctx.lang, '素材', 'Asset')}</th><th style="width:78px">${sbText(ctx.lang, '类型', 'Type')}</th><th style="width:84px">${sbText(ctx.lang, '状态', 'Status')}</th><th>${sbText(ctx.lang, '引用', 'Ref')}</th></tr></thead><tbody>${
     assets.map((asset: StoryboardAsset) => {
       const url = media === undefined ? undefined : media(asset.ref)
       // REQ-037/CV-408：画布节点引用失效对账 —— 账面（§07）还在、实物（节点）没了
@@ -532,8 +549,8 @@ function renderAssets(sections: StoryboardSections, ctx: DiffContext, media: Med
       return `<tr>
       <td>${marked(ctx, `07 素材.${asset.name}`, orDash(asset.name))}${thumb === '' ? '' : `<div>${thumb}</div>`}</td>
       <td>${marked(ctx, `07 素材.${asset.name}.类型`, escapeHtml(asset.type))}</td>
-      <td>${marked(ctx, `07 素材.${asset.name}.状态`, `<span class="pill ${asset.status === 'ready' ? 'ok' : 'todo'}">${asset.status === 'ready' ? '已就绪' : '待上传'}</span>`)}</td>
-      <td>${marked(ctx, `07 素材.${asset.name}.引用`, `<span class="mono-key">${escapeHtml(asset.ref.kind)}:${escapeHtml(asset.ref.id)}</span>${stale ? ' <span class="pill stale">引用失效：画布节点已删除</span>' : ''}`)}</td>
+      <td>${marked(ctx, `07 素材.${asset.name}.状态`, `<span class="pill ${asset.status === 'ready' ? 'ok' : 'todo'}">${asset.status === 'ready' ? sbText(ctx.lang, '已就绪', 'Ready') : sbText(ctx.lang, '待上传', 'To upload')}</span>`)}</td>
+      <td>${marked(ctx, `07 素材.${asset.name}.引用`, `<span class="mono-key">${escapeHtml(asset.ref.kind)}:${escapeHtml(asset.ref.id)}</span>${stale ? ` <span class="pill stale">${sbText(ctx.lang, '引用失效：画布节点已删除', 'Broken ref: canvas node deleted')}</span>` : ''}`)}</td>
     </tr>`
     }).join('')
   }</tbody></table>${userNote}`
@@ -542,7 +559,7 @@ function renderAssets(sections: StoryboardSections, ctx: DiffContext, media: Med
 function renderConstraints(sections: StoryboardSections, ctx: DiffContext): string {
   const constraints = sections['08_constraints']
   if (constraints.length === 0) {
-    return emptySection('还没有硬约束。')
+    return emptySection(sbText(ctx.lang, '还没有硬约束。', 'No hard constraints yet.'))
   }
   return constraints.map((item, index) => `
     <div class="constraint"><span class="no">${String(index + 1).padStart(2, '0')}</span><span>${marked(ctx, `08 硬约束.硬约束[${String(index + 1)}]`, orDash(item))}</span></div>`).join('')
@@ -566,6 +583,9 @@ export function userReferenceAssets(sections: StoryboardSections): readonly Stor
 const ASSET_TYPE_LABEL: Readonly<Record<StoryboardAsset['type'], string>> = {
   text: '文字', image: '图片', video: '视频', audio: '音频',
 }
+const ASSET_TYPE_LABEL_EN: Readonly<Record<StoryboardAsset['type'], string>> = {
+  text: 'Text', image: 'Image', video: 'Video', audio: 'Audio',
+}
 
 /**
  * 渲染「参考素材」派生节（插在 §00 之后）：用户参考在故事板里回看的入口。
@@ -586,23 +606,25 @@ function renderUserReferences(
   const waivedCount = sections['07_assets'].filter((asset) => asset.source === 'user' && asset.status === 'waived').length
   const waivedNote = waivedCount === 0
     ? ''
-    : `<p class="note">另有 <b>${String(waivedCount)}</b> 项用户参考已标「放弃」（§07 中 status=waived），不再展示。</p>`
+    : `<p class="note">${sbText(ctx.lang, '另有 ', 'Another ')}<b>${String(waivedCount)}</b> ${sbText(ctx.lang, '项用户参考已标「放弃」（§07 中 status=waived），不再展示。', ' user references are marked waived (status=waived in §07) and are no longer shown.')}</p>`
   const assets = userReferenceAssets(sections)
   if (assets.length === 0) {
-    return emptySection('还没有用户上传的参考素材。在对话里上传参考图 / 视频 / 音频 / 文字，agent 会以 source:"user" 登记进 §07，自动出现在这里。') + waivedNote
+    return emptySection(sbText(ctx.lang, '还没有用户上传的参考素材。在对话里上传参考图 / 视频 / 音频 / 文字，agent 会以 source:"user" 登记进 §07，自动出现在这里。', 'No user-uploaded references yet. Upload reference images / videos / audio / text in the conversation; the agent registers them with source:"user" in §07 and they appear here automatically.')) + waivedNote
   }
   const lightboxes: string[] = []
   const staleOf = (asset: StoryboardAsset): string =>
     asset.ref.kind === 'canvasNode' && canvasNodeIds !== undefined && !canvasNodeIds.has(asset.ref.id)
-      ? ' <span class="pill stale">引用失效：画布节点已删除</span>'
+      ? ` <span class="pill stale">${sbText(ctx.lang, '引用失效：画布节点已删除', 'Broken ref: canvas node deleted')}</span>`
       : ''
   const statusPillOf = (asset: StoryboardAsset): string =>
-    asset.status === 'ready' ? '<span class="pill ok">已就绪</span>' : '<span class="pill todo">待上传</span>'
+    asset.status === 'ready'
+      ? `<span class="pill ok">${sbText(ctx.lang, '已就绪', 'Ready')}</span>`
+      : `<span class="pill todo">${sbText(ctx.lang, '待上传', 'To upload')}</span>`
   const needOf = (asset: StoryboardAsset): string =>
-    asset.neededBy.length === 0 ? '全片通用' : `用于 ${escapeHtml(asset.neededBy.join(' · '))}`
+    asset.neededBy.length === 0 ? sbText(ctx.lang, '全片通用', 'Whole film') : `${sbText(ctx.lang, '用于 ', 'Used in ')}${escapeHtml(asset.neededBy.join(' · '))}`
   const metaOf = (asset: StoryboardAsset): string => `<div class="refmeta">
         <div class="refname">${marked(ctx, `07 素材.${asset.name}`, escapeHtml(asset.name))}</div>
-        <div class="reftags"><span class="pill">${escapeHtml(ASSET_TYPE_LABEL[asset.type])}</span><span class="pill">用户上传</span>${statusPillOf(asset)}${staleOf(asset)}</div>
+        <div class="reftags"><span class="pill">${escapeHtml(sbText(ctx.lang, ASSET_TYPE_LABEL[asset.type], ASSET_TYPE_LABEL_EN[asset.type]))}</span><span class="pill">${sbText(ctx.lang, '用户上传', 'User upload')}</span>${statusPillOf(asset)}${staleOf(asset)}</div>
         <div class="refneed">${needOf(asset)}</div>
       </div>`
   // 图片：16:9 缩略位 + :target 大图（一行多个）。
@@ -611,9 +633,9 @@ function renderUserReferences(
     const url = media === undefined ? undefined : media(asset.ref)
     const mediaHtml = url === undefined
       ? `<div class="refmedia refmedia-empty"><span class="mono-key">${escapeHtml(asset.ref.kind)}:${escapeHtml(asset.ref.id)}</span></div>`
-      : `<a class="refmedia" href="#ref-lb-${String(index)}" title="点击看大图"><img src="${escapeHtml(url)}" alt="${escapeHtml(asset.name)}" loading="lazy" /></a>`
+      : `<a class="refmedia" href="#ref-lb-${String(index)}" title="${sbText(ctx.lang, '点击看大图', 'Click to enlarge')}"><img src="${escapeHtml(url)}" alt="${escapeHtml(asset.name)}" loading="lazy" /></a>`
     if (url !== undefined) {
-      lightboxes.push(`<div class="lb" id="ref-lb-${String(index)}"><figure><img src="${escapeHtml(url)}" alt="${escapeHtml(asset.name)}" /></figure><a class="lb-close" href="#ref">✕ 关闭</a></div>`)
+      lightboxes.push(`<div class="lb" id="ref-lb-${String(index)}"><figure><img src="${escapeHtml(url)}" alt="${escapeHtml(asset.name)}" /></figure><a class="lb-close" href="#ref">✕ ${sbText(ctx.lang, '关闭', 'Close')}</a></div>`)
     }
     return `<div class="refcard">${mediaHtml}${metaOf(asset)}</div>`
   }).join('')
@@ -638,7 +660,7 @@ function renderUserReferences(
     const content = textFor === undefined ? undefined : textFor(asset.ref)
     const bodyHtml = content === undefined || content.trim() === ''
       ? `<div class="refmedia refmedia-empty"><span class="mono-key">${escapeHtml(asset.ref.kind)}:${escapeHtml(asset.ref.id)}</span></div>`
-      : `<details class="refbrief"><summary>展开全文</summary><pre>${escapeHtml(content)}</pre></details>`
+      : `<details class="refbrief"><summary>${sbText(ctx.lang, '展开全文', 'Expand full text')}</summary><pre>${escapeHtml(content)}</pre></details>`
     return `<div class="refcard">${metaOf(asset)}${bodyHtml}</div>`
   }).join('')
   const grid = imageCards === '' ? '' : `<div class="refgrid">${imageCards}</div>`
@@ -845,6 +867,7 @@ overflow:hidden;background:var(--code-bg);cursor:zoom-in}
 .look-fig .zoom::after{content:"点开看原图";position:absolute;right:0;bottom:0;font-size:10.5px;
 color:var(--tx);background:rgba(15,14,12,.78);padding:3px 9px;border-top-left-radius:8px;opacity:0;transition:opacity .16s}
 .look-fig .zoom:hover::after{opacity:1}
+html[lang='en'] .look-fig .zoom::after{content:"Click to enlarge"}
 /* CV-310：有引用却取不到图 —— 显式说出事实，不退化成「还没有视觉规范」空态。 */
 .look-dangling{margin:0 0 12px;padding:9px 12px;border:1px solid var(--line);border-left:2px solid var(--amber);
 border-radius:8px;background:var(--code-bg);font-size:12px;color:var(--tx2);line-height:1.6}
@@ -999,18 +1022,18 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
   const summary = summarizeStoryboard(sections)
   const filled = sectionFilled(sections)
 
+  const lang = options.lang
   // 对比上下文：关闭时 `marked()` 原样返回 ⇒ 普通渲染与改动前**逐字节一致**。
   const diffView = options.diff
   const ctx: DiffContext = diffView === undefined
-    ? NO_DIFF
-    : { on: true, byPath: new Map(diffView.entries.map((entry) => [entry.path, entry])) }
+    ? { ...NO_DIFF, lang }
+    : { on: true, byPath: new Map(diffView.entries.map((entry) => [entry.path, entry])), lang }
   const diffCountBySection = new Map<string, number>()
   for (const entry of diffView?.entries ?? []) {
     diffCountBySection.set(entry.section, (diffCountBySection.get(entry.section) ?? 0) + 1)
   }
   const filledCount = filled.filter(Boolean).length
-  const lang = options.lang
-  const versionLabel = options.version ?? '活副本'
+  const versionLabel = options.version ?? sbText(lang, '活副本', 'Working copy')
   const theme = options.theme ?? 'dark'
   const aspect = aspectRatioCss(document.meta.aspect)
   const badge = options.landedVersion === undefined
@@ -1034,14 +1057,14 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
 
   const diffBar = diffView === undefined
     ? ''
-    : `<div class="diffbar"><div class="dh">对比：${escapeHtml(diffView.fromLabel)} → ${escapeHtml(diffView.toLabel)}</div>
+    : `<div class="diffbar"><div class="dh">${sbText(lang, '对比：', 'Comparing: ')}${escapeHtml(diffView.fromLabel)} → ${escapeHtml(diffView.toLabel)}</div>
        <div class="dc">${diffView.entries.length === 0
-         ? '两版内容完全一致，没有差异。'
-         : `共 <span class="cnt">${String(diffView.entries.length)}</span> 处差异 —— ${
+         ? sbText(lang, '两版内容完全一致，没有差异。', 'The two versions are identical; no differences.')
+         : `${sbText(lang, '共 ', '')}<span class="cnt">${String(diffView.entries.length)}</span> ${sbText(lang, ' 处差异 —— ', ' differences — ')}${
              STORYBOARD_SECTION_TABS
                .map((tab) => ({ tab, count: diffCountBySection.get(tab.id) ?? 0 }))
                .filter((item) => item.count > 0)
-               .map((item) => `<a href="#${item.tab.id}">${escapeHtml(tabText(item.tab.label))} <span class="cnt">${String(item.count)}</span></a>`)
+               .map((item) => `<a href="#${item.tab.id}">${escapeHtml(sectionTabText(item.tab, lang))} <span class="cnt">${String(item.count)}</span></a>`)
                .join(' · ')
            }`}</div></div>`
 
@@ -1055,8 +1078,10 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
 
   const about = `<details class="about"><summary>${sbText(lang, '技术说明与各节写法', 'Technical notes and section guide')}</summary>
     <div class="about-body">
-      <p>这是全片规划的<b>唯一事实源</b>。画布顶条「拍摄定稿」里审阅它，确认后点「确认落地」才会把内容拆成画布节点供生成工具消费。机器事实以 <span class="mono-key">storyboard.json</span> 为准，本页只是渲染视图（Host 的 <span class="mono-key">render()</span> 纯函数生成 · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · 已落地'}）。</p>
-      <ul>${SECTION_GUIDE.map((note, index) => `<li><b>${escapeHtml(sectionTabText(STORYBOARD_SECTION_TABS[index] ?? { label: '', labelEn: '' }, lang))}</b> —— ${escapeHtml(note)}</li>`).join('')}</ul>
+      <p>${lang === 'en'
+        ? `This is the <b>single source of truth</b> for the whole film. Review it in the canvas top bar under "Storyboard final"; content becomes canvas nodes for generation tools only after you confirm landing. Machine facts live in <span class="mono-key">storyboard.json</span>; this page is a render view (Host's <span class="mono-key">render()</span> pure function · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · Landed'}).`
+        : `这是全片规划的<b>唯一事实源</b>。画布顶条「拍摄定稿」里审阅它，确认后点「确认落地」才会把内容拆成画布节点供生成工具消费。机器事实以 <span class="mono-key">storyboard.json</span> 为准，本页只是渲染视图（Host 的 <span class="mono-key">render()</span> 纯函数生成 · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · 已落地'}）。`}</p>
+      <ul>${SECTION_GUIDE.map((note, index) => `<li><b>${escapeHtml(sectionTabText(STORYBOARD_SECTION_TABS[index] ?? { label: '', labelEn: '' }, lang))}</b> —— ${escapeHtml(lang === 'en' ? SECTION_GUIDE_EN[index] ?? note : note)}</li>`).join('')}</ul>
     </div>
   </details>`
 
@@ -1085,7 +1110,7 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
 ${filledCount === 0 ? `
   <div class="waitbanner">
     <b>${sbText(lang, '等待创意填充', 'Waiting for creative content')}</b>
-    <p>骨架已建好。agent 会随对话推进逐节写入创意理解、视觉规范、分镜脚本等内容 —— 上方进度条与各节标签会一节一节点亮。生成的效果图也会自动挂到对应分镜上。</p>
+    <p>${sbText(lang, '骨架已建好。agent 会随对话推进逐节写入创意理解、视觉规范、分镜脚本等内容 —— 上方进度条与各节标签会一节一节点亮。生成的效果图也会自动挂到对应分镜上。', 'The skeleton is ready. As the conversation proceeds, the agent fills in each section — creative brief, visual spec, storyboard script, and more. The progress bar and section tabs above light up one by one, and generated stills attach to their matching shots automatically.')}</p>
   </div>
 ` : ''}
   <div class="chips">
@@ -1113,7 +1138,7 @@ ${filledCount === 0 ? `
   <nav class="tabs">${tabs}</nav>
 
   <section class="sheet" id="s0"><div class="sec-eyebrow">00</div><h2>${sectionTitle(0, lang)}</h2>
-    <p class="sub">${sbText(lang, '一句话意图 + 季节 / 时间 / 地域前提 —— 它决定后面所有环节的用词。', 'One-line intent + season / time / region premise — it drives the wording of every downstream section.')}</p>${renderSourceIdea(options.sourceIdea)}${renderCreative(sections, ctx)}</section>
+    <p class="sub">${sbText(lang, '一句话意图 + 季节 / 时间 / 地域前提 —— 它决定后面所有环节的用词。', 'One-line intent + season / time / region premise — it drives the wording of every downstream section.')}</p>${renderSourceIdea(options.sourceIdea, lang)}${renderCreative(sections, ctx)}</section>
 
   <section class="sheet" id="ref"><div class="sec-eyebrow">${sbText(lang, '参考素材 · 用户上传', 'References · user uploads')}</div><h2>${sbText(lang, '参考素材', 'References')}</h2>
     <p class="sub">${lang === 'en'

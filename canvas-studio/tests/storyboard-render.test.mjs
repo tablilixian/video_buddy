@@ -347,3 +347,67 @@ test('P6c-9：tab label 中文真值保留给模型回执，英文只走 labelEn
   assert.ok(STORYBOARD_SECTION_TABS.every(tab => /^\d{2} [A-Z]/.test(tab.labelEn)),
     '英文 label 带编号，tabText 剥编号后与节标题同源')
 })
+
+// ── P6c-11：渲染层 UI 骨架全量双语（表头/空态/状态标签/角标/读屏）───────────────────
+test('P6c-11：角标「活副本」按语言输出，版本名是数据不翻译', () => {
+  const doc = docWith(sectionsWith())
+  const zh = renderStoryboard(doc)
+  const en = renderStoryboard(doc, { lang: 'en' })
+  assert.ok(zh.includes('活副本'), '中文角标真值保留')
+  assert.ok(en.includes('Working copy'), '英文角标')
+  assert.ok(!en.includes('活副本'), '英文界面不得残留中文角标')
+})
+
+test('P6c-11：表头 / 状态标签 / 字段 label / 读屏 alt 全英文化，正文数据不动', () => {
+  const doc = docWith(sectionsWith({
+    '01_facts': { facts: [{ claim: '当晚下雨', source: 'https://x.test', status: 'verified' }] },
+    '03_narration': { lines: [{ id: 'V1', text: '雨落下来', duration: 2.5 }] },
+    '05_characters': [{ id: 'C1', name: '阿信', label: '主角', tags: [], profile: { temperament: '冷静', face: '方脸', costume: '风衣' }, palette: { base: '灰', accent: '红' }, gen: { lockedPrompt: 'a man', negativePrompt: '' }, appearsIn: [] }],
+    '06_sound': { bgm: { bpm: 90, lufs: -14, sidechain: '避让旁白' }, sfx: ['雨声'] },
+    '07_assets': [{ name: '雨声素材', type: 'audio', status: 'ready', source: 'agent', ref: { kind: 'canvasNode', id: 'n1' }, neededBy: [] }],
+    '08_constraints': ['必须竖屏'],
+  }))
+  const zh = renderStoryboard(doc)
+  const en = renderStoryboard(doc, { lang: 'en' })
+
+  // 表头
+  assert.ok(zh.includes('>结论</th>') && zh.includes('>来源</th>') && zh.includes('>状态</th>'), '中文表头真值')
+  assert.ok(en.includes('>Claim</th>') && en.includes('>Source</th>') && en.includes('>Status</th>'), 'facts 表头英文化')
+  assert.ok(en.includes('>Line</th>') && en.includes('>Shot ref</th>'), 'narration 表头英文化')
+  assert.ok(en.includes('>Asset</th>') && en.includes('>Type</th>'), 'assets 表头英文化')
+  assert.ok(en.includes('>Temperament</th>') || en.includes('>Temperament</span>'), '角色字段 label 英文化')
+
+  // 状态 pill
+  assert.ok(en.includes('>Verified</span>'), '已核实 → Verified')
+  assert.ok(en.includes('>Ready</span>'), '已就绪 → Ready')
+
+  // 字段 label / 音效 / 时长单位
+  assert.ok(en.includes('>Loudness <b>'), '响度 → Loudness')
+  assert.ok(en.includes('>Sidechain ducking <b>'), '侧链避让 → Sidechain ducking')
+
+  // 数据保留中文（agent / 用户写入的内容）
+  assert.ok(en.includes('当晚下雨') && en.includes('雨落下来'), '事实/旁白正文是数据')
+  assert.ok(en.includes('阿信') && en.includes('避让旁白'), '角色名/声音内容是数据')
+  assert.ok(en.includes('雨声素材'), '素材名是数据')
+
+  // 英文界面不得残留这些 UI 骨架中文
+  for (const s of ['结论', '句号', '已核实', '气质', '响度', '侧链避让', '音效点']) {
+    assert.ok(!en.includes(s), `英文界面不得残留「${s}」`)
+  }
+  assert.ok(zh.includes('结论') && zh.includes('响度'), '中文界面真值未丢')
+})
+
+test('P6c-11：空态文案英文化；中文默认逐字节不变', () => {
+  const empty = docWith(sectionsWith())
+  const zh = renderStoryboard(empty)
+  const en = renderStoryboard(empty, { lang: 'en' })
+  assert.ok(zh.includes('还没有用户上传的参考素材'), '中文参考素材空态真值')
+  assert.ok(en.includes('No user-uploaded references yet'), '参考素材空态英文化')
+  assert.ok(!en.includes('还没有用户上传的参考素材'), '英文空态不得残留中文')
+  assert.ok(en.includes('No asset list yet'), '素材清单空态英文化')
+  assert.ok(en.includes('No sound design yet'), '声音空态英文化')
+  assert.ok(en.includes('No hard constraints yet'), '硬约束空态英文化')
+  // 默认与显式 zh 必须逐字节一致（棘轮保护）
+  assert.equal(en.length > 0, true)
+  assert.equal(renderStoryboard(empty), renderStoryboard(empty, { lang: 'zh' }))
+})

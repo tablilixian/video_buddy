@@ -7,7 +7,7 @@ import { WaveBars } from '../use-waveform.js'
 import { AudioMixPanel } from '../AudioMixPanel.js'
 import { AudioDrawer } from '../AudioDrawer.js'
 import { installAudioStyles } from '../styles-audio.js'
-import { composeAudioPrecheck } from '../../compose-selection.js'
+import { composeAudioPrecheck, composeAudioPrecheckMessage } from '../../compose-selection.js'
 import { isShotClip } from '../../shot-versions.js'
 import {
   clipIdAt,
@@ -74,7 +74,7 @@ function durationOrTime(node: StudioCanvasNode): string {
  * （CV-160：产物 ≠ 素材）；工具栏能力（BGM 下拉、显示全部、导出）原样保留。
  */
 export function CanvasTimeline(props: CanvasTimelineProps) {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const {
     ordered, selectedNodeId, onSelect, onReorder, onCompose, composeBusy,
     composeClipCount, composeEstSeconds, composeWarnings,
@@ -200,7 +200,7 @@ export function CanvasTimeline(props: CanvasTimelineProps) {
     if (precheck.level === 'confirm' && precheck.message !== undefined) {
       void askConfirm({
         title: t('tlAudioPrecheckTitle'),
-        body: precheck.message,
+        body: composeAudioPrecheckMessage(precheck, snapshot.active) ?? precheck.message,
         confirmLabel: t('tlContinueCompose'),
       }).then((confirmed) => { if (confirmed) void onCompose() })
       return

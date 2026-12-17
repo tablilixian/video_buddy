@@ -66,7 +66,7 @@ export type ReadingKey = (typeof READING_ORDER)[number]
  * `declaredDuration` 是下当时的请求值，两者会差几十毫秒。同一张卡上同时出现
  * 两个来源不同的秒数，读者无法判断该信哪个 —— 只留实测值。
  */
-export function declaredReadingsOf(node: StudioCanvasNode): { key: ReadingKey; text: string }[] {
+export function declaredReadingsOf(node: StudioCanvasNode, lang = 'zh'): { key: ReadingKey; text: string }[] {
   const out: { key: ReadingKey; text: string }[] = []
   const declared = node.declaredDuration
   if (node.url === undefined && declared !== undefined && Number.isFinite(declared) && declared > 0) {
@@ -76,7 +76,7 @@ export function declaredReadingsOf(node: StudioCanvasNode): { key: ReadingKey; t
     // 字数按「非空白字符」算 —— 剧本/分镜正文里换行与缩进很多，按 `length` 算
     // 会让「200 字」的卡片实际只读得到 150 字，用户一数就对不上。
     const chars = (node.text ?? '').replace(/\s+/g, '').length
-    if (chars > 0) out.push({ key: 'chars', text: `${chars} 字` })
+    if (chars > 0) out.push({ key: 'chars', text: lang === 'en' ? `${chars} chars` : `${chars} 字` })
   }
   return out
 }

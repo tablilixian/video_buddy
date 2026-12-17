@@ -126,7 +126,24 @@ export function generationQueueStateOf(
  * 「我排第几」（那需要请求归属，见文件头），而是「**谁占着唯一那条通道**」，
  * 用户一眼就知道卡住自己的不是这张卡。
  */
-export function generationQueueNote(state: GenerationQueueState | null): string | null {
+export function generationQueueNote(state: GenerationQueueState | null, lang = 'zh'): string | null {
   if (state === null) return null
+  if (lang === 'en') {
+    return `Queue: ${QUEUE_LABEL_EN[state.active] ?? state.active} · ${state.waiting} waiting`
+  }
   return `生成队列：${state.active} · 等待 ${state.waiting} 个`
+}
+
+// ── i18n（P6c）：中文队列文案保留为真值；展示层按当前语言取英文 ──
+
+/** 队列 active 标签（Host 落中文工具名）→ 英文展示名。 */
+const QUEUE_LABEL_EN: Readonly<Record<string, string>> = {
+  视频生成: 'Video generation',
+  图像生成: 'Image generation',
+  生成图像: 'Image generation',
+  音乐生成: 'Music generation',
+  语音合成: 'Speech synthesis',
+  配音生成: 'Voice-over generation',
+  生成配音: 'Voice-over generation',
+  角色四视图: 'Character turnaround',
 }

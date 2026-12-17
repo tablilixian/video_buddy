@@ -199,7 +199,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
  */
 export function CanvasNodeInner(props: CanvasNodeProps) {
   const { node, selected, primary = false, dragging = false, linkTarget = false, tier, shotIndex, groupCount, queueNote, onNodePointerDown, onResizePointerDown, onLinkPointerDown, onRenameSubmit, onTextSubmit, onOpenDetail, onOpenPlayback, onCenterNode, onContextMenu, onRetry, onMediaNatural, stackCount, onOpenStack, showQuickActions, onQuickEditPrompt, onQuickRetry } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleInput, setTitleInput] = useState('')
   // CV-001：文本类节点双击进入内联正文编辑（失焦/Enter 提交，Escape 取消）。
@@ -419,7 +419,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     ? RETRY_ACTION_KEYS[failureAction]
     : null
   /** 脚部读数：声明值来自契约（node-presentation），实测值来自媒体元素。 */
-  const declaredReadings = declaredReadingsOf(node)
+  const declaredReadings = declaredReadingsOf(node, snapshot.active)
   // CV-010：已耗时（以本次生成开始时刻为起点；间隔 1s 的 now 驱动重渲染）。
   // CV-290：起点改读 loadingSince —— 重试/重生成发生在旧节点上时 createdAt
   // 是节点**创建**时刻（可能数天前），8262:09 就是这么来的；字段缺省（旧在途

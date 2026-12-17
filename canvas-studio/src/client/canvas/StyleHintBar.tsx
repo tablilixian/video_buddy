@@ -4,8 +4,8 @@ import {
   SOFT_PROMPT_LIMIT,
   stylePrefixRatio,
 } from '../../style-conflicts.js'
-import { detectPromptConflicts } from '../../conflict-report.js'
-import { composeTrace } from '../../compose-trace.js'
+import { detectPromptConflicts, conflictDimensionText, conflictMessageText } from '../../conflict-report.js'
+import { composeTrace, composeTraceLabelOf } from '../../compose-trace.js'
 import type { VideoPromptSpec } from '../../prompt-spec.js'
 import { useStudioUi } from '../studio-locale.js'
 
@@ -54,7 +54,7 @@ export interface StyleHintBarProps {
 
 export function StyleHintBar(props: StyleHintBarProps) {
   const { stylePrefix, cameraPrefix, prompt } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const pacingPrefix = props.pacingPrefix ?? ''
   const [open, setOpen] = useState(false)
 
@@ -85,8 +85,8 @@ export function StyleHintBar(props: StyleHintBarProps) {
           <span className="csStyleWarnTag">{t('styleWarnTag')}</span>
           {warns.map(c => (
             <div className="csStyleWarnRow" key={`${c.code}-${c.dimension}`}>
-              <span className="csStyleWarnDim">{c.dimension}</span>
-              <span className="csStyleWarnMsg">{c.message}{c.evidence !== '' ? t('styleWarnEvidence', { evidence: c.evidence }) : ''}</span>
+              <span className="csStyleWarnDim">{conflictDimensionText(c, snapshot.active)}</span>
+              <span className="csStyleWarnMsg">{conflictMessageText(c, snapshot.active)}{c.evidence !== '' ? t('styleWarnEvidence', { evidence: c.evidence }) : ''}</span>
             </div>
           ))}
           <span className="csStyleWarnFoot">{t('styleWarnFoot')}</span>
@@ -104,13 +104,13 @@ export function StyleHintBar(props: StyleHintBarProps) {
         <div className="csStylePreview">
           {trace.entries.map(entry => (
             <div className="csStylePreviewRow" key={entry.key}>
-              <span className="csStylePreviewKey">{entry.label} · <code>{entry.key}</code></span>
+              <span className="csStylePreviewKey">{composeTraceLabelOf(entry, snapshot.active)} · <code>{entry.key}</code></span>
               <span className="csStylePreviewVal">{entry.value}</span>
             </div>
           ))}
           <div className="csStylePreviewFoot">
             {stylePrefix.trim() !== '' && <span>{t('styleStyleRatio', { percent: (ratio * 100).toFixed(0) })}</span>}
-            {dilutedInfo !== undefined && <span className="csStylePreviewWarn">{dilutedInfo.message}</span>}
+            {dilutedInfo !== undefined && <span className="csStylePreviewWarn">{conflictMessageText(dilutedInfo, snapshot.active)}</span>}
             {overLimit && (
               <span className="csStylePreviewWarn">
                 {t('styleSoftLimit', { limit: SOFT_PROMPT_LIMIT })}

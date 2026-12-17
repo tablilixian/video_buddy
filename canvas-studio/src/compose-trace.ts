@@ -70,3 +70,19 @@ export function composeTrace(params: PromptInjection & { promptSpec?: VideoPromp
   })
   return { text, body, entries, fromSpec }
 }
+
+// ── i18n（P6c）：中文 label 保留为真值；展示层按当前语言取英文 ──
+
+const COMPOSE_TRACE_LABEL_EN: Readonly<Record<string, string>> = {
+  pacingPrefix: 'Pacing prefix',
+  cameraPrefix: 'Camera prefix',
+  stylePrefix: 'Style prefix',
+  promptSpec: 'Six-part body (from PromptSpec)',
+  prompt: 'Your prompt',
+}
+
+/** 来源条目标题（按语言）；表外 key 回退中文 label。 */
+export function composeTraceLabelOf(entry: Pick<ComposeTraceEntry, 'key' | 'label'>, lang: string): string {
+  if (lang !== 'en') return entry.label
+  return COMPOSE_TRACE_LABEL_EN[entry.key] ?? entry.label
+}

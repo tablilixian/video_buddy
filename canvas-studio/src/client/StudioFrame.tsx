@@ -653,7 +653,7 @@ export function StudioFrame(props: StudioFrameProps) {
   // CV-220：生成队列全景。store 里存的是**投影**（{ active, waiting } | null），
   // 只在真有等待时非 null；文案由 queue-view.ts 单点生成（本文件不做判定）。
   const generationQueue = useStudio(store => store.generationQueue)
-  const queueNote = generationQueueNote(generationQueue)
+  const queueNote = generationQueueNote(generationQueue, snapshot.active)
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null)
   // CV-030：详情面板记录目标节点 id（而非布尔开关）——否则打开后单击任何
   // 其它节点，面板会直接切到新选中节点（单击即开详情，与双击语义冲突）。

@@ -198,6 +198,11 @@ export interface ComposeAudioPrecheck {
   level: 'ok' | 'confirm'
   /** confirm 级的中文说明（window.confirm 文案；ok 级为 undefined）。 */
   message?: string
+  /** 本地化渲染载荷：原因 + 数值参数（按当前语言重建正文；中文 message 保留给测试）。 */
+  reason?: 'bgm-short' | 'no-audio'
+  bgmSec?: number
+  estSec?: number
+  shortfallSec?: number
 }
 
 /**
@@ -219,6 +224,10 @@ export function composeAudioPrecheck(input: {
       level: 'confirm',
       message: `BGM（${bgm.toFixed(1)}s）比预计成片（${estSeconds.toFixed(1)}s）短 ${(estSeconds - bgm).toFixed(1)}s。`
         + '\n\n确定 = 继续导出（成片将自动补静音并明确标注）；取消 = 回去重新生成更长的 BGM。',
+      reason: 'bgm-short',
+      bgmSec: bgm,
+      estSec: estSeconds,
+      shortfallSec: estSeconds - bgm,
     }
   }
   if (bgm === undefined && !hasAnyAudioNode && estSeconds > 0) {
@@ -226,9 +235,28 @@ export function composeAudioPrecheck(input: {
       level: 'confirm',
       message: '画布上没有任何音频节点，也未选 BGM —— 成片将只有片段原生声（片段未开启原生声时无声）。'
         + '\n\n确定 = 继续导出；取消 = 先生成 BGM/旁白再导出。',
+      reason: 'no-audio',
     }
   }
   return { level: 'ok' }
+}
+
+/** 预检确认正文（按语言）；无载荷 / 非英文回退中文 message。 */
+export function composeAudioPrecheckMessage(
+  precheck: ComposeAudioPrecheck,
+  lang: string,
+): string | undefined {
+  if (precheck.message === undefined) return undefined
+  if (lang !== 'en' || precheck.reason === undefined) return precheck.message
+  if (precheck.reason === 'bgm-short') {
+    const bgm = (precheck.bgmSec ?? 0).toFixed(1)
+    const est = (precheck.estSec ?? 0).toFixed(1)
+    const shortfall = (precheck.shortfallSec ?? 0).toFixed(1)
+    return `BGM (${bgm}s) is ${shortfall}s shorter than the estimated film (${est}s).`
+      + '\n\nOK = export anyway (the film will pad silence and mark it clearly); Cancel = go back and generate a longer BGM.'
+  }
+  return 'There are no audio nodes on the canvas and no BGM is selected — the film will only have clips\' native audio (silent if native audio is off).'
+    + '\n\nOK = export anyway; Cancel = generate BGM/voice-over first, then export.'
 }
 /** 混音面板的行派生（纯函数供测试）：从画布节点集合导出面板输入。 */
 export function audioMixRows(nodes: readonly StudioCanvasNode[], bgmNodeId: string | undefined): { bgmNode?: StudioCanvasNode; voiceOverNodes: StudioCanvasNode[] } {

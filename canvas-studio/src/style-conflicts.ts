@@ -41,16 +41,24 @@ import { styleIdOfPrefix } from './visual-styles.js'
 /** 冲突维度。展示顺序 = 提示里的行序（色彩最显眼，置首）。 */
 export type ConflictDimension = '色彩' | '光线' | '景深' | '媒介' | '画幅'
 
+/** 维度的语言无关标识（展示层按当前语言取维度名与文案）。 */
+export type ConflictDimensionId = 'color' | 'light' | 'depth' | 'medium' | 'aspect'
+
 /** 维度展示序（= 检测序 = UI 行序）。 */
 export const CONFLICT_DIMENSIONS: readonly ConflictDimension[] = ['色彩', '光线', '景深', '媒介', '画幅']
 
 /** 单条冲突。`evidence` 是从用户提示词里原样摘出的片段，UI 直接展示（让用户能定位）。 */
 export interface StyleConflict {
   readonly dimension: ConflictDimension
+  /** 维度标识（本地化渲染用；中文 `dimension`/`message` 保留给工具回执与测试真值）。 */
+  readonly dimensionId: ConflictDimensionId
   /** 一句话说明冲突在哪两侧。 */
   readonly message: string
   /** 用户提示词里的原文片段（截断后），供 UI 定位；无命中片段时为空串。 */
   readonly evidence: string
+  /** 冲突两侧的代表词（本地化重建 message 用；画幅冲突缺省）。 */
+  readonly userWord?: string
+  readonly styleWord?: string
 }
 
 // ---- 词表：每个维度两个方向的特征词（喂给 findEvidence 匹配）--------------------------
@@ -108,6 +116,7 @@ const POLARITY: Readonly<Record<string, StylePolarity>> = {
 
 /** 每个维度的「风格侧词表」与「该维两个极性互相反对」。 */
 interface DimensionRule {
+  readonly id: Exclude<ConflictDimensionId, 'aspect'>
   readonly dim: ConflictDimension
   /** 风格侧的极性字段名（与 `StylePolarity` 的键同名）。 */
   readonly field: 'color' | 'light' | 'depth' | 'medium'
@@ -120,24 +129,28 @@ interface DimensionRule {
 /** 检测维度规则表（顺序 = UI 展示序，色彩最显眼置首）。 */
 const DIMENSION_RULES: readonly DimensionRule[] = [
   {
+    id: 'color',
     dim: '色彩',
     field: 'color',
     opposite: { mono: 'chroma', chroma: 'mono' },
     lex: { mono: COLOR_MONO, chroma: COLOR_CHROMA },
   },
   {
+    id: 'light',
     dim: '光线',
     field: 'light',
     opposite: { low: 'bright', bright: 'low' },
     lex: { low: LIGHT_LOW, bright: LIGHT_BRIGHT },
   },
   {
+    id: 'depth',
     dim: '景深',
     field: 'depth',
     opposite: { close: 'wide', wide: 'close' },
     lex: { close: DEPTH_CLOSE, wide: DEPTH_WIDE },
   },
   {
+    id: 'medium',
     dim: '媒介',
     field: 'medium',
     opposite: { photo: 'paint', paint: 'photo' },
@@ -189,8 +202,11 @@ function detectOne(rule: DimensionRule, polarity: StylePolarity, userPrompt: str
   const styleWord = rule.lex[mine]?.find(w => stylePrefix.includes(w)) ?? POLARITY_LABELS[mine] ?? mine
   return {
     dimension: rule.dim,
+    dimensionId: rule.id,
     message: `你的提示词写了「${userWord}」，与该风格的${DIMENSION_LABELS[rule.dim]}（${styleWord}）相反，二选一`,
     evidence,
+    userWord,
+    styleWord,
   }
 }
 
@@ -210,7 +226,7 @@ export function detectStyleConflicts(stylePrefix: string, prompt: string): Style
   const found: StyleConflict[] = []
   // 画幅：风格若暗示画幅（按 D8 第 6 条应恒 false）才提示「风格不该碰画幅」。
   if (polarity.aspect === true) {
-    found.push({ dimension: '画幅', message: '风格描述不应包含画幅信息', evidence: '' })
+    found.push({ dimension: '画幅', dimensionId: 'aspect', message: '风格描述不应包含画幅信息', evidence: '' })
   }
   for (const rule of DIMENSION_RULES) {
     const conflict = detectOne(rule, polarity, prompt, stylePrefix)

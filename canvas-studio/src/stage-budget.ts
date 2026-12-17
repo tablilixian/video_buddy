@@ -85,6 +85,33 @@ export const STAGE_BUDGET_LIMITS: Record<StageId, StageBudgetLimits> = {
  */
 export const WEB_RESEARCH_TOOLS: readonly string[] = ['web_search', 'web_fetch', 'web_image_search']
 
+/** bash/shell 里「去网上取东西」的命令写法（curl / wget / yt-dlp，或 python/node 里的 HTTP 客户端）。 */
+const WEB_BASH_FETCH_RE = /\b(?:curl|wget|yt-dlp)\b/u
+const WEB_BASH_SCRIPT_RE = /\b(?:python3?|node|ruby|perl)\b[\s\S]*?(?:\b(?:urllib|requests\.|httpx|axios|node-fetch)\b|https?:\/\/)/u
+
+function bashCommandOf(args: unknown): string {
+  if (typeof args === 'object' && args !== null) {
+    const command = (args as { command?: unknown }).command
+    if (typeof command === 'string') return command
+  }
+  return haystackOf(args)
+}
+
+/**
+ * 是否属于「联网调研」（web 工具或 bash 的抓取命令）。
+ *
+ * 2026-12-17 正定大佛第 4 轮：web_search 不可用时模型改用 bash curl 找图，这些 bash 仍按
+ * S2 非分册调用计次，2 次就把「交付前窗口」3 次烧光、整个 S2 被拒收。联网抓取无论走
+ * web 工具还是 bash，都计入 `webResearch` 池，不再挤占产出闸 / 交付前窗口。
+ */
+export function isWebResearchCall(name: string, args: unknown): boolean {
+  if (WEB_RESEARCH_TOOLS.includes(name)) return true
+  if (name !== 'bash' && name !== 'shell' && name !== 'persistent_bash') return false
+  const command = bashCommandOf(args)
+  if (command.trim() === '') return false
+  return WEB_BASH_FETCH_RE.test(command) || WEB_BASH_SCRIPT_RE.test(command)
+}
+
 /** 各阶段「交付物」：任一成功即算本阶段交付（交付动作不计次）。 */
 export const STAGE_DELIVERABLES: Record<StageId, readonly string[]> = {
   S1: ['write_storyboard'],
@@ -493,7 +520,8 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   }
 
   // 联网调研独立计量：不占产出闸（也不受 preDelivery 限制），只受自己的上限约束。
-  if (WEB_RESEARCH_TOOLS.includes(name)) {
+  // 走 web 工具或是 bash 里的 curl/wget/urllib 都算这一类（2026-12-17）。
+  if (isWebResearchCall(name, args)) {
     const researchStage: StageId = s1.delivered ? state.activeStage : 'S1'
     const counter = state.stages[researchStage]
     const limits = effectiveLimits(researchStage, counter)

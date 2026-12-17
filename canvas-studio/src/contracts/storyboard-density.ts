@@ -363,6 +363,32 @@ export function knowledgeDensityWarnings(input: KnowledgeDensityInput): string[]
   return [...knowledgeDensityReport(input).warnings]
 }
 
+/**
+ * 落地阻断项：知识型故事板里「已配旁白、但逐镜窗口利用率 < 60%」的薄镜（2026-12-17）。
+ *
+ * 为什么从 warning 升级为落地 blocker：
+ * - 正定大佛第 4 轮：回执已准确点名 `S1-Sh3 34 字/72 窗 47% ← 偏低`，模型收到后直接跳过
+ *   去做别的（找图），首版 storyboard 499 字（3.01 字/秒）；落地后 write_storyboard 只能
+ *   patch（白名单不含 §03），再也没机会补旁白；
+ * - `write_storyboard` 在预算里是控制工具（不扣次），落地前补旁白几乎零成本，所以把
+ *   「旁白过薄」挡在落地这一步是最高性价比的位置（覆盖表 + 这句 blocker 一起给方向）。
+ *
+ * 只拦 lineCount > 0 的镜（完全没写旁白的镜仍按 warning 处理，纯画面过渡镜不受影响）；
+ * 非知识型 `report.shots` 为空天然放行。
+ */
+export function densityLandingBlockers(report: KnowledgeDensityReport): string[] {
+  return report.shots
+    .filter((stat) => stat.lineCount > 0 && stat.utilization < DENSITY_WINDOW_UTILIZATION_MIN)
+    .map((stat) => {
+      const pct = Math.round(stat.utilization * 100)
+      const need = Math.max(stat.minChars, 1)
+      const missing = Math.max(1, need - stat.chars)
+      return `§03 旁白过薄：镜 ${stat.shotId}（${stat.durationSec.toFixed(1)}s）现有 ${String(stat.chars)} 字 / 窗口 ${String(stat.windowChars)} 字`
+        + `（利用率 ${String(pct)}%，需 ≥${String(Math.round(DENSITY_WINDOW_UTILIZATION_MIN * 100))}% ≈ ${String(need)} 字，至少再补 ${String(missing)} 字）`
+        + ` —— 落地前先补这一镜的机制点/转折（write_storyboard 改 §03 不扣预算；别只写结论）`
+    })
+}
+
 /** 把报告格式化成回执里的「信息覆盖表」逐行（确定性计数；无分镜且无要点时返回空）。 */
 export function formatDensityCoverage(report: KnowledgeDensityReport): string[] {
   if (report.shots.length === 0 && report.bullets.length === 0) return []

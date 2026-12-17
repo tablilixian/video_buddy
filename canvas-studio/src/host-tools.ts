@@ -64,6 +64,7 @@ import { sessionKeyOf } from './tool-error-boundary.js'
 import { intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
 import { resolveDurationPolicy, storyboardNarrationAlignment, judgeNarrationWindows } from './duration-policy.js'
 import { applyNarrationDurationWriteback } from './narration-duration-writeback.js'
+import { applyNarrationTextWriteback } from './narration-text-writeback.js'
 import { shotIdOfSbRef } from './web-native/card-pointer.js'
 // P1-3（2026-11-05）：scaffold_manifest 的落盘实现（包含校验 / 前 N 行回显）。
 import { MANIFEST_PREVIEW_LINES, writeManifestFile } from './manifest-file.js'
@@ -3974,6 +3975,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(maxSeconds === undefined ? {} : { maxSeconds, budgetKey: projectId }),
         })
         if (windowCheck.warnings.length > 0) narration.warnings.push(...windowCheck.warnings)
+        // 2026-12-17：配音稿与故事板 §03 文本对齐（模型常在配音阶段重写更长稿；落地后 §03 没法用 patch 改）。
+        const textWriteback = await applyNarrationTextWriteback({
+          registry,
+          projectId,
+          lines: a.lines.map((line, index) => ({ text: line.text, shotRef: lineShotRefs[index] ?? '' })),
+        })
+        narration.warnings.push(...textWriteback.notes, ...textWriteback.warnings)
         // CV-526：代码路线按 TTS ffprobe 实测回写镜长（±15% 且 ≤20s 内；故事板 + web-native 镜页声明）。
         if (durationPolicy.route === 'code' && lineShotIds.some((shotId) => shotId !== undefined)) {
           const writeback = await applyNarrationDurationWriteback({
@@ -4949,9 +4957,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const preview = { ...normalized, sections: normalized.sections }
         // CV-526：按意图卡路线（web-native/remotion/mixed=代码路线；未声明/canvas=生成路线）做时长/旁白窗口校验。
         const durationRoute = specGateSnapshot(sessionKeyOf(exec)).route ?? 'canvas'
+        // 2026-12-17（正定大佛第 4 轮）：知识型薄镜（已配旁白但窗口利用率 <60%）升级为落地阻断项 ——
+        // 落地后 write_storyboard 只能 patch（白名单不含 §03），补旁白只能在落地前；本工具是控制
+        // 工具不扣预算，所以在这里挡住「带薄镜落地」成本最低。补完 §03 再传 awaitingLanding。
         const { blockers, warnings } = validateForSeed(preview, {
           enforceAssetReadiness: enforceAssetReadinessEnabled(),
           route: durationRoute,
+          enforceDensity: true,
         })
 
         // REQ-022（方案 §3.2）：重复调用**不打点**。打点只发生在 首稿 / 用户手动存档 /
@@ -5034,7 +5046,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         }
 
         const summary = summarizeStoryboard(normalized.sections)
-        // 内容密度体检（知识型）：确定性 warning，不进 blockers。回执单列 + 附「信息覆盖表」逐镜数字，供一次补齐。
+        // 内容密度体检（知识型）：warning 单列 + 「信息覆盖表」逐镜数字；薄镜已另行进 blockers（enforceDensity）。
         const densityNotes = warnings.filter((line) => line.startsWith('[内容密度]'))
         const durationNotes = warnings.filter((line) => line.startsWith('[时长]'))
         const otherWarnings = warnings.filter((line) => !line.startsWith('[内容密度]') && !line.startsWith('[时长]'))
@@ -5125,7 +5137,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               `📊 信息覆盖表（确定性计数；交付前把这表补齐——可以一次补多镜，不必反复自评）\n${coverageLines.join('\n')}`,
             ]),
             ...(densityNotes.length === 0 ? [] : [
-              `内容密度体检 ${String(densityNotes.length)} 条（只提示、不阻断；按上面覆盖表的逐镜数字一次补齐再交付，补完即收尾）\n${densityNotes.map((line) => `· ${line}`).join('\n')}`,
+              `内容密度体检 ${String(densityNotes.length)} 条（薄镜未补齐会挡在落地闸，见上方阻断项；按上面覆盖表的逐镜数字一次补齐再交付，补完即收尾）\n${densityNotes.map((line) => `· ${line}`).join('\n')}`,
             ]),
             ...(otherWarnings.length === 0 ? [] : [`提示 ${String(otherWarnings.length)} 条：${otherWarnings.join('；')}`]),
             // F-18：自动修过什么必须说出来，不能让"悄悄改了输入"变成新的坑。

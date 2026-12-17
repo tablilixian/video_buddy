@@ -25,8 +25,8 @@
 
 /** 当前 schema 版本（写入时固定，读取时只做容忍性检查）。 */
 import {
+  densityLandingBlockers,
   knowledgeDensityReport,
-  knowledgeDensityWarnings,
   type KnowledgeDensityInput,
   type KnowledgeDensityReport,
 } from './storyboard-density.js'
@@ -1047,6 +1047,12 @@ export interface ValidateForSeedOptions {
    * 不传时跳过路线专属的时长/旁白校验（存量直接调用保持不变）；`write_storyboard` 总是传。
    */
   readonly route?: string
+  /**
+   * 2026-12-17：知识型「已配旁白但窗口利用率 < 60%」的薄镜是否算落地阻断项。
+   * `write_storyboard` 传 true（落地前必须把薄镜旁白补够；write_storyboard 本身不扣预算，补稿免费）；
+   * 其它调用（如画布反推 / 落地落料复核）不传，保持只 warning。
+   */
+  readonly enforceDensity?: boolean
 }
 
 export function validateForSeed(
@@ -1117,8 +1123,10 @@ export function validateForSeed(
     warnings.push(`机制镜 ${mechanismMissing.join('、')} 缺验收要素（Q4）：渲后无法逐项对照`)
   }
 
-  // ── 内容密度体检（知识型；确定性提示，只 warning 不阻断）──
-  warnings.push(...knowledgeDensityWarnings(storyboardDensityInput(document, options.route)))
+  // ── 内容密度体检（知识型）：普通调用只 warning；write_storyboard 传 enforceDensity 时薄镜进 blockers ──
+  const densityReport = knowledgeDensityReport(storyboardDensityInput(document, options.route))
+  warnings.push(...densityReport.warnings)
+  if (options.enforceDensity === true) blockers.push(...densityLandingBlockers(densityReport))
 
   // ── §03 旁白引用 ──
   const narrationIds = new Set(sections['03_narration'].lines.map((line) => line.id))

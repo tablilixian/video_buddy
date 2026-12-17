@@ -74,6 +74,8 @@ configuration: --enable-gpl ... --enable-version3 ... --enable-nonfree ...
 仓库里**没有 EULA、没有用户协议、没有反逆向条款**（已 grep 确认），所以 GPLv3 不需要删除任何限制性条款。
 
 > ⚠️ Remotion（`remotion` / `@remotion/media` / `@remotion/web-renderer` 4.0.535，运行时依赖，37 个源文件在用）是**非 OSI 的双轨商业许可**，与 GPLv3 是否可共存需要书面确认。这条不阻塞施工，但**阻塞发布**，见 §5 的 B1。
+>
+> **2026-12-16 更新**：项目负责人已确认其商业许可没有问题，B1 发布阻塞解除；记录见 §5。
 
 ---
 
@@ -271,7 +273,7 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 
 | 编号 | 事项 | 谁来做 | 结论 |
 | --- | --- | --- | --- |
-| B1 | Remotion 双轨许可与 GPLv3 是否共存 | 法务 / Remotion 官方 | ① 拿到书面许可或例外；② 主张渲染进程聚合；③ 替换 Remotion。**未解决不得发版** |
+| B1 | Remotion 双轨许可与 GPLv3 是否共存 | 法务 / Remotion 官方 | ✅ **已确认（2026-12-16）**：项目负责人确认其商业许可没有问题，可发布 |
 | B2 | H.264 专利策略 | 法务 | 开源不消灭专利风险，需明确谁承担 |
 | B3 | GPLv3 源码提供方式 | 工程 | 发布页 + 安装包「关于」页都要有指向对应源码 tag 的链接 |
 | B4 | 贡献协议 | 工程 | 在合并第一个外部 PR 前落地 DCO/CLA，否则后续换证几乎不可能 |
@@ -293,7 +295,7 @@ FFMPEG_PATH="$(pwd)/dsh-plugin-desktop/build/ffmpeg/darwin-arm64/ffmpeg" \
 | pin 回写 | ✅ `FFMPEG_TARGETS` 四目标 = 发布轮 `pins-*.json`，base URL 指向该 release |
 | 许可证切换 | ✅ `LICENSE` 换 GPLv3 全文，5 个 manifest + 两份 README + `README.i18n.yaml` |
 | 来源说明 | ✅ `docs/legal/ffmpeg-source-offer.md`（含 harfbuzz / libunibreak） |
-| **剩余** | ⏳ §5 的 B1（Remotion 双轨许可）、B2（H.264 专利）、B3（release 页与 About 页的源码链接）：**都是发布前的非技术项，不阻塞构建** |
+| **剩余** | ⏳ §5 的 B2（H.264 专利）、B3（release 页与 About 页的源码链接）：**都是发布前的非技术项，不阻塞构建**；B1 已于 2026-12-16 由项目负责人确认解除 |
 
 ### 发布结果（2026-12-15）
 
@@ -358,7 +360,7 @@ arm64 那一个。
 | --- | --- |
 | 1 | ✅ `verify-artifact.mjs` 在四腿构建期断言；打包期 `verifyBundledFfmpeg` 再查一次 |
 | 2 | ✅ 3 个编码器 / 3 个封装器 / 28 个滤镜在构建期逐个断言（`REQUIRED_ENCODERS` / `_MUXERS` / `_FILTERS`） |
-| 3 | ⏳ `verifyBundledFfmpeg` 已由单测覆盖，但**真字节**的打包闸本机没跑（§9 说明原因） |
+| 3 | macOS ✅（2026-12-16 `dist:mac-smoke` 真字节打包通过，§9 补验）；Windows ⏳ 待 CI / Windows 机执行 `check:win-package` 与真打包 |
 | 4 | ✅ `test:smoke` 0 红（`ffmpeg` 在 PATH 时），未见画质回归 |
 | 5 | ✅ notices 已重新生成，源码链接指向本仓 release |
 | 6 | ✅ |
@@ -399,7 +401,36 @@ corepack yarn test                ✓ desktop 1000 passed / 4 skipped
 - `check:mac-package` / `check:win-package`：要 electron-builder 真打包，本机没有
   `github.com` 可达性也缺签名环境；pin 的等价校验由上面那两条覆盖（逐字段比对 +
   发布轮同源 artifact）。
+  - **2026-12-16 补验**：macOS 侧已在本机跑通 `corepack yarn dist:mac-smoke`，
+    见下方「2026-12-16 本地测试打包补验」；`check:win-package` 仍待 Windows / CI 执行。
 - `verify:plugins`：需要 Electron + 网络 + API key，不在任何 gate 内（既有事实）。
+
+### 2026-12-16 本地测试打包补验
+
+在本机（macOS arm64 / Node 22.20.0）执行无签名 universal 测试包构建
+`corepack yarn dist:mac-smoke`，结果通过：
+
+- `ffmpeg:fetch --mac`：从本仓 release `ffmpeg-6.0-gpl3`（经
+  `FFMPEG_BINARIES_URL` 镜像，因本机直连 GitHub Release CDN 超时）拉取
+  `darwin-arm64` / `darwin-x64`，归档 sha256、解压字节数、二进制 sha256、
+  架构、LICENSE 哈希全部与 pin 一致；`darwin-arm64` 实际执行 `-version` 为
+  `ffmpeg version 6.0`，且不含 `--enable-nonfree`。
+- `check:mac-package`：✓（7 files / 125 passed / 1 skipped；runtime closure
+  315 nodes 通过）。
+- electron-builder universal 打包 + `afterPack` 的 `verifyBundledFfmpeg`：
+  ✓（两个 mac 切片均通过字节/架构/版本校验）。
+- `verify-mac-smoke`：✓，唯一 DMG `VideoBuddy-2.0.4-universal.dmg` 挂载校验通过
+  （Info.plist、主程序 x86_64+arm64、app.asar 与 universal 原生依赖）。
+- 包内抽查：`darwin-arm64/ffmpeg` 与 `darwin-x64/ffmpeg` 哈希均等于
+  `FFMPEG_TARGETS`，两份 `darwin-*.LICENSE` 均为 39,524 B 且哈希等于 pin。
+
+**本机缓存注意**：`dsh-plugin-desktop/build/ffmpeg/` 是 gitignore 的构建缓存。
+本次本机仍残留 2026-09 旧 pin 的 `win32-x64/`、`linux-x64/` 目录，而
+`electron-builder` 的 `extraResources` 会拷贝整个 `build/ffmpeg/**`，所以该本地
+测试包也夹带了这两份旧平台二进制（约 160 MB，未参与 mac 的打包闸校验）。
+正式发布或本地重打包前应清掉 `build/ffmpeg` 中不属于本次目标的旧目录；
+GitHub Actions 的干净工作区不会出现这一污染。流程/打包脚本本轮不改，
+待后续单独处理。
 
 ---
 

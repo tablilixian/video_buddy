@@ -48,10 +48,13 @@ export { DEFAULT_LOBBY_RESOLUTION, RESOLUTION_DISPLAY, resolutionDisplay, type R
 /** 首页画幅取值（演示合并入口上段的两张比例卡；1:1 / 不锁定不在首页入口里）。 */
 export type LobbyAspect = Extract<StudioPlanAspectRatio, '16:9' | '9:16'>
 
-/** 画幅候选（value 即 plan 字段值；label 是大卡副行）。 */
-export const LOBBY_ASPECTS: readonly { value: LobbyAspect; label: string }[] = [
-  { value: '16:9', label: '横屏' },
-  { value: '9:16', label: '竖屏' },
+/** 画幅副行文案的字典 key（展示真值在 studio.ui 字典）。 */
+export type LobbyAspectLabelKey = 'lobbyAspectLandscape' | 'lobbyAspectPortrait'
+
+/** 画幅候选（value 即 plan 字段值；labelKey 是大卡副行）。 */
+export const LOBBY_ASPECTS: readonly { value: LobbyAspect; labelKey: LobbyAspectLabelKey }[] = [
+  { value: '16:9', labelKey: 'lobbyAspectLandscape' },
+  { value: '9:16', labelKey: 'lobbyAspectPortrait' },
 ]
 
 /* ------------------------------------------------------------------ *
@@ -66,13 +69,13 @@ export type LobbyModelId = 'h3' | 'seeddance-2.0' | 'seeddance-2.5'
 export interface LobbyModelOption {
   readonly id: LobbyModelId
   readonly label: string
-  /** 菜单右侧 meta；推荐档写「推荐」，其余省略。 */
-  readonly meta?: string
+  /** 菜单右侧 meta 的字典 key；推荐档才有，其余省略。 */
+  readonly metaKey?: 'lobbyModelRecommended'
 }
 
-/** 模型三选（演示顺序与 meta 逐字对齐）。 */
+/** 模型三选（演示顺序与 meta 逐字对齐；meta 展示真值在 studio.ui 字典）。 */
 export const LOBBY_MODELS: readonly LobbyModelOption[] = [
-  { id: 'h3', label: 'MiniMax H3', meta: '推荐' },
+  { id: 'h3', label: 'MiniMax H3', metaKey: 'lobbyModelRecommended' },
   { id: 'seeddance-2.0', label: 'SeedDance 2.0' },
   { id: 'seeddance-2.5', label: 'SeedDance 2.5' },
 ]
@@ -189,13 +192,20 @@ export function buildLobbyPlan(spec: LobbySpecDraft): StudioProjectPlan | undefi
  * chip 可见读数只留纯秒数，与预设档等宽。空态仍写「自定义」—— 没有秒数可显示，
  * 这正是它区别于预设的地方，且三字不撑宽。
  */
-export function durationChipLabel(spec: Pick<LobbySpecDraft, 'duration' | 'durationCustom'>): string {
-  if (spec.duration === '') return '不锁定'
+export type LobbyDurationChip =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'key'; readonly key: 'lobbyDurationChipUnlocked' | 'lobbyDurationChipCustom' }
+
+/** 时长 chip 的展示模型：数字读数直接给文本，空态/未填秒数交给字典 key。 */
+export function durationChipOf(spec: Pick<LobbySpecDraft, 'duration' | 'durationCustom'>): LobbyDurationChip {
+  if (spec.duration === '') return { kind: 'key', key: 'lobbyDurationChipUnlocked' }
   if (spec.duration === LOBBY_DURATION_CUSTOM) {
     const seconds = Number.parseInt(spec.durationCustom, 10)
-    return Number.isFinite(seconds) && seconds > 0 ? `${String(seconds)}s` : '自定义'
+    return Number.isFinite(seconds) && seconds > 0
+      ? { kind: 'text', text: `${String(seconds)}s` }
+      : { kind: 'key', key: 'lobbyDurationChipCustom' }
   }
-  return `${spec.duration}s`
+  return { kind: 'text', text: `${spec.duration}s` }
 }
 
 /**
@@ -228,22 +238,24 @@ export function formatChipLabel(spec: Pick<LobbySpecDraft, 'aspect' | 'resolutio
  * 直接跑到成片」，照抄等于把没做的功能说成已有。文案取自 MODE_COPY.switchTo
  * 的同源语义，等 REQ-022 立项后再对齐演示原句。
  */
-export const LOBBY_MODE_COPY: Readonly<Record<StudioWorkflowMode, {
-  /** chip 主文案（演示菜单只写模式名，不带副标题）。 */
-  readonly name: string
-  /** hover 气泡：`当前：${name}（${reason}）`。 */
-  readonly reason: string
-  /** 面板底部脚注（差异写脚注，不写进菜单行）。 */
-  readonly foot: string
-}>> = {
+export type LobbyModeCopyKeys = {
+  /** chip 主文案的字典 key（演示菜单只写模式名，不带副标题）。 */
+  readonly name: 'lobbyModeAutoName' | 'lobbyModeConfirmName'
+  /** hover 气泡 reason 的字典 key。 */
+  readonly reason: 'lobbyModeAutoReason' | 'lobbyModeConfirmReason'
+  /** 面板底部脚注的字典 key（差异写脚注，不写进菜单行）。 */
+  readonly foot: 'lobbyModeAutoFoot' | 'lobbyModeConfirmFoot'
+}
+
+export const LOBBY_MODE_COPY_KEYS: Readonly<Record<StudioWorkflowMode, LobbyModeCopyKeys>> = {
   auto: {
-    name: '自动执行',
-    reason: '不再询问，按默认规格直接跑到成片',
-    foot: '自动执行不再询问，按默认规格直接跑到成片。',
+    name: 'lobbyModeAutoName',
+    reason: 'lobbyModeAutoReason',
+    foot: 'lobbyModeAutoFoot',
   },
   confirm: {
-    name: '询问执行',
-    reason: '每完成一步（剧本 / 分镜 / 关键帧）停下来等你确认',
-    foot: '询问执行每完成一步（剧本 / 分镜 / 关键帧）停下来等你确认。',
+    name: 'lobbyModeConfirmName',
+    reason: 'lobbyModeConfirmReason',
+    foot: 'lobbyModeConfirmFoot',
   },
 }

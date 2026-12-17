@@ -24,7 +24,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveStageChipView, modeShortLabel } from '../lib/stage-chip.js'
+import { deriveStageChipView, modeShortKey } from '../lib/stage-chip.js'
 import { WORKFLOW_STAGE_COUNT, STAGE_FILM, STAGE_SCRIPT, STAGE_KEYFRAME } from '../lib/workflow-stage.js'
 
 function node(id, extra = {}) {
@@ -62,6 +62,7 @@ test('空画布 + storyboarding = 「剧本」第 1 段，且不在等批准', (
   const view = deriveStageChipView(wf('storyboarding'), [])
   assert.equal(view.stage, STAGE_SCRIPT)
   assert.equal(view.label, '剧本')
+  assert.equal(view.labelKey, 'stageScript', '展示走字典 key，与 label 同源同步')
   assert.equal(view.index, 1)
   assert.equal(view.pending, false)
 })
@@ -99,7 +100,7 @@ test('produced 是各段产物之和，便签 / 手动导入不计入', () => {
 })
 
 test('mode 短词与画布顶部按钮同一套词（放手跑 / 逐步确认）', () => {
-  assert.equal(modeShortLabel('auto'), '放手跑')
-  assert.equal(modeShortLabel('confirm'), '逐步确认')
+  assert.equal(modeShortKey('auto'), 'modeAutoMain')
+  assert.equal(modeShortKey('confirm'), 'modeConfirmMain')
   assert.equal(deriveStageChipView(wf('storyboarding', 'auto'), []).mode, 'auto')
 })

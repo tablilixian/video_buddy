@@ -26,6 +26,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { fetchStudioAccountQuote } from './api.js'
+import { studioUiT } from './studio-locale.js'
 import type { CreditBreakdownLine, CreditPriceSource, CreditQuoteParams } from '../contracts/account.js'
 
 export interface CreditQuoteState {
@@ -177,7 +178,7 @@ export function useCreditQuote(params: CreditQuoteParams | null): CreditQuoteSta
               lines: null,
               tableAgeDays: view.tableAgeDays,
               stale: false,
-              error: view.error?.message ?? '报价暂不可用',
+              error: view.error?.message ?? studioUiT()('creditQuoteUnavailable'),
               model: null,
             })
             return

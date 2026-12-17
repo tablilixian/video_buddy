@@ -24,9 +24,9 @@ import {
   LOBBY_DURATION_CUSTOM,
   defaultLobbySpec,
   buildLobbyPlan,
-  durationChipLabel,
+  durationChipOf,
   formatChipLabel,
-  LOBBY_MODE_COPY,
+  LOBBY_MODE_COPY_KEYS,
 } from '../lib/lobby-spec.js'
 
 test('REQ-028 拍板②：分辨率展示口径 ↔ 真值档位映射（720P→720p、1080P→1080p）', () => {
@@ -55,9 +55,9 @@ test('REQ-028 拍板②：分辨率展示口径 ↔ 真值档位映射（720P→
 
 test('REQ-028 模型三选：MiniMax H3（推荐）/ SeedDance 2.0 / SeedDance 2.5', () => {
   assert.deepEqual(
-    LOBBY_MODELS.map(model => [model.id, model.label, model.meta ?? null]),
+    LOBBY_MODELS.map(model => [model.id, model.label, model.metaKey ?? null]),
     [
-      ['h3', 'MiniMax H3', '推荐'],
+      ['h3', 'MiniMax H3', 'lobbyModelRecommended'],
       ['seeddance-2.0', 'SeedDance 2.0', null],
       ['seeddance-2.5', 'SeedDance 2.5', null],
     ],
@@ -70,6 +70,11 @@ test('REQ-028 模型三选：MiniMax H3（推荐）/ SeedDance 2.0 / SeedDance 2
 
 test('REQ-028 画幅两卡 + 时长三态：预设 10/15/30/60、自定义哨兵、不锁定', () => {
   assert.deepEqual(LOBBY_ASPECTS.map(item => item.value), ['16:9', '9:16'])
+  assert.deepEqual(
+    LOBBY_ASPECTS.map(item => item.labelKey),
+    ['lobbyAspectLandscape', 'lobbyAspectPortrait'],
+    '画幅副行文案走字典 key（展示真值在 studio.ui 字典）',
+  )
   assert.deepEqual([...LOBBY_DURATION_PRESETS], [10, 15, 30, 60])
   assert.equal(LOBBY_DURATION_CUSTOM, 'custom')
 })
@@ -113,13 +118,15 @@ test('buildLobbyPlan：画幅恒写、清晰度只在显式选过时写、时长
 
 test('chip 读数：时长三态随动（15s / 45s / 不锁定）、画幅·分辨率合并读数', () => {
   const base = defaultLobbySpec('auto')
-  assert.equal(durationChipLabel(base), '15s')
-  assert.equal(durationChipLabel({ duration: '', durationCustom: '' }), '不锁定')
+  assert.deepEqual(durationChipOf(base), { kind: 'text', text: '15s' })
+  assert.deepEqual(durationChipOf({ duration: '', durationCustom: '' }),
+    { kind: 'key', key: 'lobbyDurationChipUnlocked' })
   // 自定义态只写秒数、不写「自定义」前缀：长文案会把工具行 chip 挤到换行。
-  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '45' }), '45s')
-  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '300' }), '300s')
+  assert.deepEqual(durationChipOf({ duration: 'custom', durationCustom: '45' }), { kind: 'text', text: '45s' })
+  assert.deepEqual(durationChipOf({ duration: 'custom', durationCustom: '300' }), { kind: 'text', text: '300s' })
   // 自定义未填秒数时只写「自定义」（不渲染 "自定义 NaNs" 这类残句）。
-  assert.equal(durationChipLabel({ duration: 'custom', durationCustom: '' }), '自定义')
+  assert.deepEqual(durationChipOf({ duration: 'custom', durationCustom: '' }),
+    { kind: 'key', key: 'lobbyDurationChipCustom' })
   // 跟随默认与显式选过 → 读数统一为「画幅 · 档位」，不带「默认」前缀：
   // 前缀多两个中文字会把 chip 撑宽、连带工具行换行；i18n 下 Default 更宽。
   assert.equal(formatChipLabel({ aspect: '16:9', resolution: '736p' }), '16:9 · 720P')
@@ -127,13 +134,16 @@ test('chip 读数：时长三态随动（15s / 45s / 不锁定）、画幅·分�
   assert.equal(formatChipLabel({ aspect: '16:9', resolution: '720p', resolutionDirty: true }), '16:9 · 720P')
 })
 
-test('执行模式口径：演示命名（自动执行/询问执行）+ 诚实脚注（不照抄 REQ-022 演示句）', () => {
+test('执行模式口径：模式名/说明/脚注均走字典 key（展示真值在 studio.ui 字典）', () => {
   // 两项只写模式名（菜单行不带副标题，差异在脚注与 hover 气泡）。
-  assert.equal(LOBBY_MODE_COPY.auto.name, '自动执行')
-  assert.equal(LOBBY_MODE_COPY.confirm.name, '询问执行')
-  // 脚注描述的是今天的真实行为；「先出分镜表，确认后才渲染」是 REQ-022 的
-  // 未来语义（仅设计），照抄等于把没做的功能说成已有 —— 守住不回归。
-  assert.doesNotMatch(LOBBY_MODE_COPY.auto.foot, /分镜表/)
-  assert.match(LOBBY_MODE_COPY.auto.foot, /不再询问/)
-  assert.match(LOBBY_MODE_COPY.confirm.foot, /停下来等你确认/)
+  assert.deepEqual(LOBBY_MODE_COPY_KEYS.auto, {
+    name: 'lobbyModeAutoName',
+    reason: 'lobbyModeAutoReason',
+    foot: 'lobbyModeAutoFoot',
+  })
+  assert.deepEqual(LOBBY_MODE_COPY_KEYS.confirm, {
+    name: 'lobbyModeConfirmName',
+    reason: 'lobbyModeConfirmReason',
+    foot: 'lobbyModeConfirmFoot',
+  })
 })

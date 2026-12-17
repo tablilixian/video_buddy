@@ -86,7 +86,8 @@ test('母语面：选了运镜选项 ⇒ 原文划删除线 + 接管说明（不
   // 判据只有一处：moveLabels 非空 = 机位动作被选项接管
   assert.match(editor, /const cameraOverridden = moveLabels\.length > 0/, '接管判据不见了')
   assert.match(editor, /csBriefPreviewOverridden/, '删除线类名不见了（用户看不出哪句生效）')
-  assert.match(editor, /机位动作已由选项接管/, '接管说明不见了')
+  assert.match(editor, /t\('briefCameraLockedText', \{ moves: moveLabels\.join\(' \/ '\) \}\)/, '接管说明不见了')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /briefCameraLockedText: '[^']*机位动作已由选项接管：\{moves\}'/, '接管说明真值必须保留在字典')
   // 删除线只挂在折叠预览上：textarea 里划不了局部，别假装能划。
   assert.ok(!/csBriefArea[^"]*Overridden/.test(editor), 'textarea 不该带删除线')
   const styles = await read('src/client/styles.ts')

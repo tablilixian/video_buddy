@@ -2,23 +2,26 @@ import { askConfirm } from './confirm.js'
 import { Component, Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { StudioProject, StudioProjectGroup, StudioWorkflow } from '../contracts/project.js'
-import { useStudioState } from './studio-locale.js'
+import { studioUiT, useStudioState, useStudioUi, type StudioUiTranslate } from './studio-locale.js'
 import { coverInitial, coverToneClass } from '../project-cover.js'
-import { planSummaryOf, projectRowMeta } from '../project-row.js'
+import { formatPlanSummaryParts, planSummaryModelOf, projectRowMeta } from '../project-row.js'
 import { resolveVisibleSections } from '../project-sections.js'
 import {
   absoluteTimeOf,
-  badgeTimeOf,
+  badgeTimeModelOf,
   countActiveStatuses,
   formatClock,
-  PROJECT_STATUS_LABELS,
+  projectStatusLabelKey,
   projectStatusOf,
   statusDetailOf,
+  type BadgeTimeModel,
   type ProjectStatus,
   type ProjectStatusState,
+  type StatusDetail,
   type SessionActivity,
 } from '../project-status.js'
-import { workflowStateStageLabel } from '../workflow-stage.js'
+import { formatRelativeTime } from '../relative-time.js'
+import { workflowStateStageKey } from '../workflow-stage.js'
 import { ProjectRowMenu } from './ProjectRowMenu.js'
 import { StudioErrorState, StudioLoadingState } from './brand/States.js'
 import type { EffectTestRunState } from './project-store.js'
@@ -156,6 +159,7 @@ function ProjectListInner(props: ProjectListProps) {
     workflows, sessionActivity,
   } = props
   const { t } = useStudioState()
+  const { t: uiT } = useStudioUi()
   const projects = Array.isArray(rawProjects) ? rawProjects : []
   const groups = [...(Array.isArray(rawGroups) ? rawGroups : [])].sort((a, b) => a.order - b.order)
   // CV-091：新建分组名称输入开合。
@@ -306,12 +310,16 @@ function ProjectListInner(props: ProjectListProps) {
   const renderRows = (items: readonly StudioProject[]): ReactNode => items.map(project => {
     const meta = projectRowMeta(project, now)
     const segments: ReactNode[] = [
-      <span className="csProjectStage" key="stage">{meta.stage}</span>,
+      <span className="csProjectStage" key="stage">{uiT(meta.stageKey)}</span>,
     ]
-    if (meta.plan !== null) segments.push(<span className="csProjectSubText" key="plan">{meta.plan}</span>)
-    if (meta.time !== null) segments.push(<span className="csProjectSubText" key="time">{meta.time}</span>)
+    if (meta.planModel !== null) {
+      segments.push(<span className="csProjectSubText" key="plan">{formatPlanSummaryParts(meta.planModel, uiT)}</span>)
+    }
+    if (meta.timeModel !== null) {
+      segments.push(<span className="csProjectSubText" key="time">{formatRelativeTime(meta.timeModel, uiT)}</span>)
+    }
     const status = statusOf(project)
-    const badgeTime = badgeTimeOf(status, now)
+    const badgeTime = badgeTimeText(badgeTimeModelOf(status, now), uiT)
     const waiting = status.state === 'waiting'
     const itemClass = [
       'csProjectItem',
@@ -365,8 +373,8 @@ function ProjectListInner(props: ProjectListProps) {
               else menuButtonRefs.current.set(project.id, element)
             }}
             className="csProjectMenuBtn"
-            title="更多操作"
-            aria-label={`${project.name} 的更多操作`}
+            title={uiT('projectMoreActions')}
+            aria-label={uiT('projectMoreActionsAria', { name: project.name })}
             aria-haspopup="menu"
             aria-expanded={menuProjectId === project.id}
             disabled={creating}
@@ -389,23 +397,23 @@ function ProjectListInner(props: ProjectListProps) {
           左栏重排退役 —— 新建项目入口唯一（左栏「＋ 创作」主按钮跳首页，D4），
           新建分组入口上移段头。段头放本组件内：「＋」要开的是这里的表单状态。 */}
       <header className="csProjectsHeader">
-        <span className="csProjectsHeaderTitle">项目</span>
+        <span className="csProjectsHeaderTitle">{uiT('projectHeaderTitle')}</span>
         {/* CV-467：段头计数摘要（图标 + 数字，零文字，demo §2.3）。只有 > 0 的态才
             出现；key 绑计数内容 —— 内容一变整块重挂，CSS 的 flash 动画随之重放。 */}
         {(counts.waiting > 0 || counts.running > 0 || counts.failed > 0) && (
           <span className="csProjectsHeaderCounts" key={`${counts.waiting}-${counts.running}-${counts.failed}`}>
             {counts.waiting > 0 && (
-              <span className="csStatusCount csStatusCountWaiting" title={`${counts.waiting} 个项目等你决策`}>
+              <span className="csStatusCount csStatusCountWaiting" title={uiT('projectCountWaiting', { count: counts.waiting })}>
                 <i className="csStatusCountDot" aria-hidden="true" />{counts.waiting}
               </span>
             )}
             {counts.running > 0 && (
-              <span className="csStatusCount csStatusCountRunning" title={`${counts.running} 个项目执行中`}>
+              <span className="csStatusCount csStatusCountRunning" title={uiT('projectCountRunning', { count: counts.running })}>
                 <i className="csStatusCountDot" aria-hidden="true" />{counts.running}
               </span>
             )}
             {counts.failed > 0 && (
-              <span className="csStatusCount csStatusCountFailed" title={`${counts.failed} 个项目失败`}>
+              <span className="csStatusCount csStatusCountFailed" title={uiT('projectCountFailed', { count: counts.failed })}>
                 <i className="csStatusCountDot" aria-hidden="true" />{counts.failed}
               </span>
             )}
@@ -414,8 +422,8 @@ function ProjectListInner(props: ProjectListProps) {
         <span className="csProjectsHeaderActions">
           <button
             type="button"
-            title="新建分组"
-            aria-label="新建分组"
+            title={uiT('projectNewGroupTitle')}
+            aria-label={uiT('projectNewGroupTitle')}
             disabled={creating}
             onClick={() => setGroupNameFormOpen(true)}
           >
@@ -428,7 +436,7 @@ function ProjectListInner(props: ProjectListProps) {
           <input
             className="csProjectNameInput"
             value={groupNameDraft}
-            placeholder="分组名"
+            placeholder={uiT('projectGroupNamePlaceholder')}
             autoFocus
             disabled={creating}
             onChange={(event) => { setGroupNameDraft(event.target.value) }}
@@ -439,9 +447,9 @@ function ProjectListInner(props: ProjectListProps) {
           />
           <div className="csProjectFormActions">
             <button type="button" disabled={creating || groupNameDraft.trim().length === 0} onClick={() => void submitGroupName()}>
-              {creating ? '创建中' : '创建'}
+              {creating ? uiT('projectCreating') : uiT('projectCreate')}
             </button>
-            <button type="button" disabled={creating} onClick={() => setGroupNameFormOpen(false)}>取消</button>
+            <button type="button" disabled={creating} onClick={() => setGroupNameFormOpen(false)}>{uiT('projectCancel')}</button>
           </div>
         </div>
       )}
@@ -454,7 +462,7 @@ function ProjectListInner(props: ProjectListProps) {
           disabled={creating || testCases.length === 0}
           onClick={() => setTestPanelOpen(open => !open)}
         >
-          ▶ 跑效果测试
+          {uiT('projectRunEffectTest')}
         </button>
       )}
       {devOpen && testPanelOpen && !testRunning && (
@@ -474,7 +482,7 @@ function ProjectListInner(props: ProjectListProps) {
           <input
             className="csProjectNameInput"
             value={testRoundDraft}
-            placeholder={`轮次号（缺省 ${defaultRound}）`}
+            placeholder={uiT('projectRoundPlaceholder', { default: defaultRound })}
             disabled={creating}
             onChange={(event) => { setTestRoundDraft(event.target.value) }}
           />
@@ -487,9 +495,9 @@ function ProjectListInner(props: ProjectListProps) {
                 setTestPanelOpen(false)
               }}
             >
-              开始（{testCases.length} 例）
+              {uiT('projectStartCount', { count: testCases.length })}
             </button>
-            <button type="button" disabled={creating} onClick={() => setTestPanelOpen(false)}>取消</button>
+            <button type="button" disabled={creating} onClick={() => setTestPanelOpen(false)}>{uiT('projectCancel')}</button>
           </div>
         </div>
       )}
@@ -499,13 +507,17 @@ function ProjectListInner(props: ProjectListProps) {
         <div className="csEffectTestProgress">
           <span className="csEffectTestTitle">
             {testRunning
-              ? `${effectTest.round} 进行中（${effectTest.currentIndex + 1}/${effectTest.queue.length}）`
-              : `${effectTest.round} 已结束`}
+              ? uiT('projectTestProgress', {
+                round: effectTest.round,
+                current: effectTest.currentIndex + 1,
+                total: effectTest.queue.length,
+              })
+              : uiT('projectTestFinished', { round: effectTest.round })}
           </span>
           {testRunning && effectTest.currentLabel !== null && (
             <span className="csEffectTestCurrent">{effectTest.currentLabel}</span>
           )}
-          <span>完成 {effectTest.done.length} · 失败 {effectTest.failures.length}</span>
+          <span>{uiT('projectTestResult', { done: effectTest.done.length, failed: effectTest.failures.length })}</span>
           {effectTest.failures.map(entry => (
             <span key={entry} className="csEffectTestFailure">{entry}</span>
           ))}
@@ -595,7 +607,7 @@ function ProjectListInner(props: ProjectListProps) {
           <button
             type="button"
             className="csProjectGroupToggle"
-            title={isCollapsed ? '展开' : '折叠'}
+            title={isCollapsed ? uiT('projectExpand') : uiT('projectCollapse')}
             // DD-08 / R4：箭头旋转由 aria-expanded 驱动（CSS 侧 `.csProjectGroupToggle
             // [aria-expanded="false"] svg`），替掉「▸ / ▾ 两个字形互相替换」——
             // 换字形是瞬跳，且文字符的基线与粗细随字体变。
@@ -629,7 +641,7 @@ function ProjectListInner(props: ProjectListProps) {
             <span
               className="csProjectGroupName"
               onDoubleClick={() => { if (deletable) { setRenameKey(key); setRenameDraft(title) } }}
-              title={deletable ? '双击重命名' : undefined}
+              title={deletable ? uiT('projectRenameHint') : undefined}
             >
               {title}
             </span>
@@ -641,7 +653,7 @@ function ProjectListInner(props: ProjectListProps) {
             <button
               type="button"
               className="csProjectGroupAdd"
-              title="在该分组下新建项目"
+              title={uiT('projectNewInGroup')}
               disabled={creating}
               onClick={() => { onNewInGroup(groupId) }}
             >
@@ -651,13 +663,13 @@ function ProjectListInner(props: ProjectListProps) {
               <button
                 type="button"
                 className="csProjectGroupDelete"
-                title="删除分组（组内项目回落未分组）"
+                title={uiT('projectDeleteGroupTitle')}
                 disabled={creating}
                 onClick={() => {
                   void askConfirm({
-                    title: '删除这个分组？',
-                    body: `「${title}」删除后组内项目会移至「未分组」，分组本身不可恢复。`,
-                    confirmLabel: '删除分组',
+                    title: uiT('projectDeleteGroupConfirmTitle'),
+                    body: uiT('projectDeleteGroupConfirmBody', { title }),
+                    confirmLabel: uiT('projectDeleteGroupConfirmButton'),
                   }).then((confirmed) => { if (confirmed) void onDeleteGroup(key) })
                 }}
               >
@@ -669,7 +681,7 @@ function ProjectListInner(props: ProjectListProps) {
         {!isCollapsed && (
           <>
             {items.length === 0 && (
-              <div className="csProjectGroupEmpty">空</div>
+              <div className="csProjectGroupEmpty">{uiT('projectGroupEmpty')}</div>
             )}
             {renderRows(items)}
           </>
@@ -744,6 +756,20 @@ const POPOVER_PAD = 12
 /** 首帧高度估算（真实高度 paint 前实测修正，照 ProjectRowMenu 的做法）。 */
 const POPOVER_HEIGHT_GUESS = 260
 
+/** 徽标时间按当前语言渲染（running/waiting 是 mm:ss，终态是相对时间）。 */
+function badgeTimeText(model: BadgeTimeModel | null, t: StudioUiTranslate): string | null {
+  if (model === null) return null
+  return model.kind === 'clock' ? model.text : formatRelativeTime(model.model, t)
+}
+
+/** 状态专属块按当前语言渲染：问题 / 失败原因原样透传，成片就绪行走字典。 */
+function statusDetailText(detail: StatusDetail | null, t: StudioUiTranslate): string | null {
+  if (detail === null) return null
+  if (detail.kind !== 'ready') return detail.text
+  if (detail.relative === null || detail.relative === undefined) return t('projectStatusReady')
+  return t('projectStatusReadyWithTime', { time: formatRelativeTime(detail.relative, t) })
+}
+
 function ProjectStatusPopover(props: {
   project: StudioProject
   status: ProjectStatus
@@ -751,6 +777,7 @@ function ProjectStatusPopover(props: {
   anchor: { left: number; right: number; top: number; bottom: number }
 }): ReactNode {
   const { project, status, now, anchor } = props
+  const { t } = useStudioUi()
   const popoverRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number }>(() => ({
     left: anchor.right + POPOVER_GAP,
@@ -774,17 +801,20 @@ function ProjectStatusPopover(props: {
     setPos({ left, top })
   }, [anchor.left, anchor.right, anchor.top])
 
-  const badgeTime = badgeTimeOf(status, now)
+  const badgeTime = badgeTimeText(badgeTimeModelOf(status, now), t)
   const detail = statusDetailOf(status, project, now)
+  const detailText = statusDetailText(detail, t)
+  const statusLabel = t(projectStatusLabelKey(status.state))
   const updatedAt = absoluteTimeOf(project.updatedAt, now)
-  const plan = planSummaryOf(project.plan)
-  const mode = project.workflow?.mode === 'auto' ? '放手跑' : '逐步确认'
+  const planModel = planSummaryModelOf(project.plan)
+  const plan = planModel === null ? null : formatPlanSummaryParts(planModel, t)
+  const mode = project.workflow?.mode === 'auto' ? t('projectModeAuto') : t('projectModeConfirm')
   const rows: { className: string; label: string; value: string }[] = [
-    { className: 'stage', label: '阶段', value: workflowStateStageLabel(project.workflow?.state) },
-    { className: 'mode', label: '模式', value: mode },
-    { className: 'dir', label: '目录', value: project.dir },
-    ...(updatedAt !== null ? [{ className: 'time', label: '更新于', value: updatedAt }] : []),
-    ...(plan !== null ? [{ className: 'plan', label: '规格', value: plan }] : []),
+    { className: 'stage', label: t('projectDetailStage'), value: t(workflowStateStageKey(project.workflow?.state)) },
+    { className: 'mode', label: t('projectDetailMode'), value: mode },
+    { className: 'dir', label: t('projectDetailDir'), value: project.dir },
+    ...(updatedAt !== null ? [{ className: 'time', label: t('projectDetailUpdated'), value: updatedAt }] : []),
+    ...(plan !== null ? [{ className: 'plan', label: t('projectDetailSpec'), value: plan }] : []),
   ]
   const pillTime = badgeTime !== null && (status.state === 'running' || status.state === 'waiting')
     ? ` · ${badgeTime}`
@@ -794,13 +824,13 @@ function ProjectStatusPopover(props: {
       ref={popoverRef}
       className={`csStatusPopover csStatusPopover-${status.state}`}
       role="status"
-      aria-label={`${project.name}：${PROJECT_STATUS_LABELS[status.state]}`}
+      aria-label={t('projectStatusAria', { name: project.name, status: statusLabel })}
       style={{ left: pos.left, top: pos.top }}
     >
       <span className="csStatusPopoverTitle">{project.name}</span>
       <span className="csStatusPill">
         <i className="csStatusDot" aria-hidden="true" />
-        {PROJECT_STATUS_LABELS[status.state]}
+        {statusLabel}
         {pillTime}
       </span>
       <span className="csStatusPopoverRows">
@@ -817,25 +847,25 @@ function ProjectStatusPopover(props: {
       {status.state === 'running' && (
         <span className="csStatusDetail">
           <span className="csStatusLiveBar" aria-hidden="true"><i /></span>
-          <span className="csStatusDetailText">已运行 {badgeTime ?? formatClock(0)}</span>
+          <span className="csStatusDetailText">{t('projectRunningFor', { time: badgeTime ?? formatClock(0) })}</span>
         </span>
       )}
       {status.state === 'waiting' && (
         <span className="csStatusDetail csStatusDetailQuestion">
-          <span className="csStatusDetailText">{detail === null ? '等待你的选择' : detail.text}</span>
+          <span className="csStatusDetailText">{detailText === null ? t('projectWaitingChoice') : detailText}</span>
         </span>
       )}
-      {status.state === 'failed' && detail !== null && (
+      {status.state === 'failed' && detailText !== null && (
         <span className="csStatusDetail csStatusDetailReason">
-          <span className="csStatusDetailText">{detail.text}</span>
+          <span className="csStatusDetailText">{detailText}</span>
         </span>
       )}
-      {(status.state === 'done' || status.state === 'just-done') && detail !== null && (
+      {(status.state === 'done' || status.state === 'just-done') && detailText !== null && (
         <span className="csStatusDetail csStatusDetailReady">
           <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
             <path d="M3.4 1.8v8.4l6.4-4.2z" />
           </svg>
-          <span className="csStatusDetailText">{detail.text}</span>
+          <span className="csStatusDetailText">{detailText}</span>
         </span>
       )}
     </div>,
@@ -868,9 +898,10 @@ class ProjectListErrorBoundary extends Component<
 
   override render(): React.ReactNode {
     if (this.state.crashed) {
+      const t = studioUiT()
       return (
         <div className="csProjectError">
-          <span>项目列表渲染失败: {this.state.crashError?.message ?? '未知错误'}</span>
+          <span>{t('projectListCrash', { error: this.state.crashError?.message ?? t('projectUnknownError') })}</span>
         </div>
       )
     }

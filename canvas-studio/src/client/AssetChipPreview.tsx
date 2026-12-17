@@ -11,10 +11,11 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { AssetHandle } from '../reference-handle.js'
-import { ASSET_KIND_LABEL, findAssetByChipText, truncateLabel } from '../reference-handle.js'
+import { ASSET_KIND_KEYS, findAssetByChipText, truncateLabel } from '../reference-handle.js'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
 import { findSkillByChipLabel } from '../skill-chip.js'
 import { SkillIcon } from './SkillIcon.js'
+import { useStudioUi } from './studio-locale.js'
 
 /**
  * 素材 chip 的选择器，两种都收：
@@ -53,6 +54,7 @@ export interface AssetChipPreviewProps {
  * 不做条件渲染换容器（避免 composer 重挂载）。
  */
 export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewProps) {
+  const { t } = useStudioUi()
   const [hover, setHover] = useState<HoverState | null>(null)
   // 回调里读最新素材表，避免因依赖变化反复重建监听。
   const assetsRef = useRef(assets)
@@ -146,21 +148,21 @@ export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewPro
       style={{ left: `${clampedLeft}px`, top: `${top - CARD_MARGIN}px`, width: `${CARD_WIDTH}px` }}
       onPointerDown={(event) => { event.preventDefault() }}
       onClick={() => { onOpen(asset.nodeId) }}
-      title={isShot ? '点击查看这张分镜卡' : '点击打开大图 / 播放'}
+      title={isShot ? t('skillHoverShotTitle') : t('skillHoverOpenTitle')}
     >
       {isShot ? (
         <div className="csChipPreviewEmpty csChipPreviewShot">
-          <span className="csChipPreviewShotTitle">{truncateLabel(asset.title === '' ? '分镜卡' : asset.title, 28)}</span>
-          <span className="csChipPreviewBadge" aria-hidden>{ASSET_KIND_LABEL[asset.kind]}</span>
+          <span className="csChipPreviewShotTitle">{truncateLabel(asset.title === '' ? t('skillShotCardFallback') : asset.title, 28)}</span>
+          <span className="csChipPreviewBadge" aria-hidden>{t(ASSET_KIND_KEYS[asset.kind])}</span>
         </div>
       ) : asset.url === null ? (
-        <div className="csChipPreviewEmpty">无预览</div>
+        <div className="csChipPreviewEmpty">{t('chipPreviewNoPreview')}</div>
       ) : isAudio ? (
         // 音频没有首帧可取：出音符占位（mp3 当 <img src> 只会是一张破图），
         // 时长徽标沿用视频那套；点击仍走 onOpen → 播放器浮层（StudioFrame 已分流）。
         <div className="csChipPreviewMedia csChipPreviewAudio">
           <span className="csChipPreviewAudioIcon" aria-hidden>♪</span>
-          <span className="csChipPreviewBadge" aria-hidden>{ASSET_KIND_LABEL[asset.kind]}</span>
+          <span className="csChipPreviewBadge" aria-hidden>{t(ASSET_KIND_KEYS[asset.kind])}</span>
           {asset.duration !== undefined && (
             <span className="csChipPreviewDuration">{formatDuration(asset.duration)}</span>
           )}
@@ -185,7 +187,7 @@ export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewPro
       )}
       <div className="csChipPreviewFoot">
         <span className="csChipPreviewHandle">{asset.handle}</span>
-        <span className="csChipPreviewTitle">{truncateLabel(asset.title === '' ? '未命名素材' : asset.title, 18)}</span>
+        <span className="csChipPreviewTitle">{truncateLabel(asset.title === '' ? t('chipPreviewUntitled') : asset.title, 18)}</span>
       </div>
     </div>
   )

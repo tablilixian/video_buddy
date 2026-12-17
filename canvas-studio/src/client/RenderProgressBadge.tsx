@@ -10,8 +10,10 @@
  */
 import { useSyncExternalStore } from 'react'
 import { getRenderProgressSnapshot, subscribeRenderProgress } from './render-progress.js'
+import { useStudioUi } from './studio-locale.js'
 
 export function RenderProgressBadge() {
+  const { t } = useStudioUi()
   const state = useSyncExternalStore(subscribeRenderProgress, getRenderProgressSnapshot, getRenderProgressSnapshot)
   if (state === null) return null
   const percent = Math.round(state.progress * 100)
@@ -36,7 +38,7 @@ export function RenderProgressBadge() {
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-        <span>成片渲染中</span>
+        <span>{t('renderProgressRendering')}</span>
         <span>{percent}%</span>
       </div>
       <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.16)', overflow: 'hidden' }}>

@@ -28,6 +28,7 @@ import {
 } from '../../web-native/preview-bridge.js'
 import { closeWebPreview, getWebPreviewSnapshot, subscribeWebPreview } from '../../web-preview-store.js'
 import type { WebPreviewRequest } from '../../web-preview-capture.js'
+import { useStudioUi } from '../studio-locale.js'
 
 const SAMPLE_LIMIT = 100
 
@@ -43,6 +44,7 @@ interface DialogProps {
 
 function WebPreviewDialog(props: DialogProps) {
   const { request } = props
+  const { t } = useStudioUi()
   const { url, shotId, width, height } = request
   // 帧数/帧率来自回执 URL（`withPreviewTimeline`）。此前写死 90/30 的后果：超过 3s 的镜
   // 滑块只能拖到第 90 帧，`atFrame: 200` 还会被钳成 89 —— 回执说的位置和画面不一致。
@@ -171,7 +173,7 @@ function WebPreviewDialog(props: DialogProps) {
         className="csModal csVideoModalCard"
         role="dialog"
         aria-modal="true"
-        aria-label={`网页预览 ${shotId}`}
+        aria-label={t('webPreviewAria', { shot: shotId })}
         // `.csVideoModalCard` 是 `width:auto`（视频卡靠内容撑开），而这里的内容是
         // 「一个画幅像素级的 iframe + 一条控制条」—— auto 会被控制条的 max-content 撑成
         // 595px 的窄条。预览要的是「按画幅给足宽度」，所以就地覆盖，不动共享类。
@@ -180,14 +182,14 @@ function WebPreviewDialog(props: DialogProps) {
       >
         <header className="csModalHeader">
           <div className="csModalHeaderText">
-            <h2>网页预览 · {shotId}</h2>
+            <h2>{t('webPreviewTitle', { shot: shotId })}</h2>
             <p className="csModalHeaderMeta">
               <span>{String(width)} × {String(height)}</span>
-              <span> · 第 {String(frame + 1)} / {String(totalFrames)} 帧</span>
+              <span>{t('webPreviewFrame', { frame: frame + 1, total: totalFrames })}</span>
               <span> · ack {String(ackCount)}</span>
             </p>
           </div>
-          <button type="button" className="csModalClose" aria-label="关闭" onClick={closeWebPreview}>×</button>
+          <button type="button" className="csModalClose" aria-label={t('webPreviewClose')} onClick={closeWebPreview}>×</button>
         </header>
         <div
           className="csImagePreviewStage"
@@ -210,7 +212,7 @@ function WebPreviewDialog(props: DialogProps) {
           <div style={{ width: width * scale, height: height * scale, flex: 'none' }}>
             <iframe
               ref={iframeRef}
-              title={`网页预览 ${shotId}`}
+              title={t('webPreviewIframeTitle', { shot: shotId })}
               src={url}
               sandbox="allow-scripts"
               onLoad={() => {
@@ -233,7 +235,7 @@ function WebPreviewDialog(props: DialogProps) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', flexWrap: 'wrap', flex: '0 0 auto' }}>
           <button type="button" onClick={() => { setPlaying((value) => !value) }}>
-            {playing ? '暂停' : '播放'}
+            {playing ? t('webPreviewPause') : t('webPreviewPlay')}
           </button>
           <input
             type="range"
@@ -241,11 +243,11 @@ function WebPreviewDialog(props: DialogProps) {
             max={1000}
             step={1}
             value={Math.round((frame / Math.max(1, totalFrames - 1)) * 1000)}
-            aria-label="帧进度"
+            aria-label={t('webPreviewFrameProgressAria')}
             onChange={(event) => { seekTo(frameFromSlider(Number(event.currentTarget.value), totalFrames)) }}
           />
           <label>
-            总帧
+            {t('webPreviewTotalFrames')}
             <input
               type="number"
               min={1}
@@ -269,10 +271,10 @@ function WebPreviewDialog(props: DialogProps) {
             />
           </label>
           <button type="button" onClick={() => { setOneToOne((value) => !value) }}>
-            {oneToOne ? '适配窗口' : '1:1 像素'}
+            {oneToOne ? t('webPreviewFitWindow') : t('webPreviewOneToOne')}
           </button>
           <span aria-live="polite">
-            {p95 === null ? '拖动响应 p95：—' : `拖动响应 p95：${String(Math.round(p95))}ms（${String(samples.length)}/${String(SAMPLE_LIMIT)}）`}
+            {p95 === null ? t('webPreviewP95Empty') : t('webPreviewP95', { ms: Math.round(p95), samples: samples.length, limit: SAMPLE_LIMIT })}
           </span>
         </div>
       </div>

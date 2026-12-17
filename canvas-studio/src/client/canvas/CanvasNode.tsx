@@ -12,7 +12,7 @@ import { resolutionDisplay } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
 import { isComposeProduct } from '../../shot-versions.js'
-import { productLabelOf } from '../../workflow-stage.js'
+import { productLabelKeyOf } from '../../workflow-stage.js'
 import { headTitleOf, declaredReadingsOf } from '../../node-presentation.js'
 import type { CanvasSpotlightTier } from '../../canvas-lineage.js'
 import { KIND_LABEL, REFERENCE_ROLE_SHORT, kindAccentOf } from './labels.js'
@@ -20,6 +20,7 @@ import { HOVER_PREVIEW_DELAY, claimHoverVideo, releaseHoverVideo, prefersReduced
 import { useWaveBars } from '../use-waveform.js'
 import { useGenerationSpend } from '../spend-store.js'
 import { formatCredits } from '../../account-format.js'
+import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /**
  * Tool names for the transient (loading) node titles.
@@ -27,15 +28,15 @@ import { formatCredits } from '../../account-format.js'
  * `inpaint` 仅为**历史节点**保留：该工具已于 2026-09-11 删除，老项目里由它生成
  * 的节点仍在画布上，重试时要能显示正确的加载文案。新节点不会再产生这个 toolName。
  */
-const TOOL_TITLES: Readonly<Record<string, string>> = {
-  image_generate: '生成图片中…',
-  image_generate_withtxt: '生成文字图中…',
-  character_generate: '生成角色立绘中…',
-  inpaint: '图像修复中…',
-  video_generate: '生成视频中…',
-  video_composite: '合成视频中…',
-  tts_voiceover: '生成配音中…',
-  music_generation: '生成音乐中…',
+const TOOL_TITLES: Readonly<Record<string, StudioUiKey>> = {
+  image_generate: 'nodeToolRunningImageGenerate',
+  image_generate_withtxt: 'nodeToolRunningImageGenerateWithText',
+  character_generate: 'nodeToolRunningCharacterGenerate',
+  inpaint: 'nodeToolRunningInpaint',
+  video_generate: 'nodeToolRunningVideoGenerate',
+  video_composite: 'nodeToolRunningVideoComposite',
+  tts_voiceover: 'nodeToolRunningTts',
+  music_generation: 'nodeToolRunningMusic',
 }
 
 /** CV-010：超过该秒数认为「可能卡住」，overlay 追加可打断提示。 */
@@ -198,6 +199,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
  */
 export function CanvasNodeInner(props: CanvasNodeProps) {
   const { node, selected, primary = false, dragging = false, linkTarget = false, tier, shotIndex, groupCount, queueNote, onNodePointerDown, onResizePointerDown, onLinkPointerDown, onRenameSubmit, onTextSubmit, onOpenDetail, onOpenPlayback, onCenterNode, onContextMenu, onRetry, onMediaNatural, stackCount, onOpenStack, showQuickActions, onQuickEditPrompt, onQuickRetry } = props
+  const { t } = useStudioUi()
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleInput, setTitleInput] = useState('')
   // CV-001：文本类节点双击进入内联正文编辑（失焦/Enter 提交，Escape 取消）。
@@ -404,7 +406,8 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
   /* 头部类型标签：产物名（剧本 / 分镜 / 关键帧 / 角色 / 场景 / 片段 / 成片 / BGM …）。
      派生口径在 src/workflow-stage.ts 的 productLabelOf —— 与阶段轨道逐条对齐，
      不在这里另写一遍判据（那会让卡片与轨道各说各话）。 */
-  const headLabel = productLabelOf(node) ?? KIND_LABEL[node.kind] ?? node.kind
+  const productKey = productLabelKeyOf(node)
+  const headLabel = productKey !== null ? t(productKey) : (KIND_LABEL[node.kind] ?? node.kind)
   const headTitle = headTitleOf(node, headLabel)
   /* CV-505 P0-2：头部徽章 / 卡面「重新生成」的动作来自**动作表**（码 → 动作的唯一
      实现在 failure-action），不再只看「有没有 toolName + prompt」。只有 `retry` /
@@ -451,7 +454,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     if (node.kind !== 'video' || node.isLoading !== true) return null
     const params = generationParamsOf(node)
     if (params === null) return null
-    const channel = params.channel === 'fl2va' ? '首尾帧' : '全能参考'
+    const channel = params.channel === 'fl2va' ? t('nodeMusicChannelDual') : t('nodeMusicChannelReference')
     const fallback = node.toolName === 'video_composite' ? 10 : 5
     const duration = typeof params.duration === 'number' && params.duration > 0 ? Math.round(params.duration) : fallback
     return `MiniMax H3 · ${channel} · ${duration}s`
@@ -473,12 +476,12 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
       ? Object.keys(params.voice_sel as Record<string, unknown>).length
       : 0
     if (fn === 'music') {
-      const vocal = typeof params.lyrics_prompt === 'string' && params.lyrics_prompt.trim() !== '' ? '含人声歌词' : '纯音乐'
-      return `音乐生成 · ${vocal} · ${est}s`
+      const vocal = typeof params.lyrics_prompt === 'string' && params.lyrics_prompt.trim() !== '' ? t('nodeMusicVocalLyrics') : t('nodeMusicVocalInstrumental')
+      return t('nodeMusicSummary', { vocal, est })
     }
     const hasRef = typeof params.refaudio === 'string' && params.refaudio !== ''
-    const ref = fn === 'voice' ? (hasRef ? '参考音色' : '无参考音色') : null
-    const parts = [fn === 'voice' ? '语音生成' : '音色设计', ref, `${sel} 词条`, `${est}s`].filter(p => p !== null && p !== '')
+    const ref = fn === 'voice' ? (hasRef ? t('nodeVoiceRefPresent') : t('nodeVoiceRefAbsent')) : null
+    const parts = [fn === 'voice' ? t('nodeVoiceModeVoice') : t('nodeVoiceModeDesign'), ref, t('nodeVoiceEntryCount', { count: sel }), `${est}s`].filter(p => p !== null && p !== '')
     return parts.join(' · ')
   })()
   // REQ-032 F3：产物后字幕条（描述+正文 合成一行，读 generationPrompt 回显，缺参回退）。
@@ -492,7 +495,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     const desc = fn === 'music' ? String(params.caption_prompt ?? '') : String(params.instruct_prompt ?? '')
     if (fn === 'music') {
       const hasLyrics = typeof params.lyrics_prompt === 'string' && params.lyrics_prompt.trim() !== ''
-      return { desc, body: hasLyrics ? '♪ 含人声歌词' : null }
+      return { desc, body: hasLyrics ? t('nodeMusicLyricsBadge') : null }
     }
     const body = String(params.txt_prompt ?? '')
     return { desc, body: body.trim() !== '' ? body : null }
@@ -700,18 +703,18 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
                   title={`${node.error}\n${retryCopy.title}`}
                   onClick={() => { onRetry(node.id) }}
                 >
-                  生成失败 · {retryCopy.badge}
+                  {t('nodeFailBadge', { badge: retryCopy.badge })}
                 </button>
               )
-              : <span className="csNodeHeadAlert" title={node.error}>生成失败：{node.error}</span>)
+              : <span className="csNodeHeadAlert" title={node.error}>{t('nodeFailTitle', { error: node.error })}</span>)
             : (headTitle.length > 0
               ? <span className="csNodeHeadTitle" title={node.title ?? undefined}>{headTitle}</span>
               : null)}
           <div className="csNodeHeadChips">
             {/* CV-108：失效版本直接标出状态；版本号（有效时）与镜号同列。 */}
             {retired && (
-              <span className="csNodeBadge csNodeBadgeRetired" title={node.retired === true ? '已作废，不参与默认合成（右键可恢复）' : '已被新版本取代，不参与默认合成（右键可恢复）'}>
-                {node.retired === true ? '已作废' : '已失效'}
+              <span className="csNodeBadge csNodeBadgeRetired" title={node.retired === true ? t('nodeRetiredTipRetired') : t('nodeRetiredTipSuperseded')}>
+                {node.retired === true ? t('nodeRetiredBadgeRetired') : t('nodeRetiredBadgeInvalid')}
                 {node.shotVersion !== undefined ? ` · v${node.shotVersion}` : ''}
               </span>
             )}
@@ -721,31 +724,31 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               <button
                 type="button"
                 className="csNodeBadge csNodeBadgeStack"
-                title={`${stackCount} 个历史版本 · 点击查看并回滚`}
+                title={t('nodeHistoryTitle', { count: stackCount })}
                 onClick={event => { event.stopPropagation(); onOpenStack?.(node) }}
               >
-                {node.shotVersion !== undefined && node.shotVersion > 1 ? `v${node.shotVersion} · ` : ''}{stackCount} 历史
+                {node.shotVersion !== undefined && node.shotVersion > 1 ? `v${node.shotVersion} · ` : ''}{t('nodeHistoryBadge', { count: stackCount })}
               </button>
             )}
             {/* C2：镜号 chip —— 编号与底部成片时间轴同源（同一次 isShotClip 筛选、
                 同一个 deriveTimelineOrder 顺序），所以卡上的 #N 与时间轴上的 N 是
                 同一个数。拖拽重排时间轴后两者一起变，不会各说各话。 */}
             {showShotIdx && (
-              <span className="csNodeBadge csNodeShotIdx" title={`成片第 ${shotIndex} 段 · 与底部时间轴同号`}>
+              <span className="csNodeBadge csNodeShotIdx" title={t('nodeSegmentTitle', { index: shotIndex })}>
                 #{shotIndex}
               </span>
             )}
             {/* CV-108：版本链角标——「同一镜位重出过」的身份标记。
                 REQ-040 B：有堆栈角标时版本号并入「vN · k 历史」（避免双 vN 并排）。 */}
             {showVersion && !(stackCount !== undefined && stackCount > 0) && (
-              <span className="csNodeBadge csNodeBadgeVersion" title={`第 ${node.shotVersion} 版（同一镜位重出过）`}>v{node.shotVersion}</span>
+              <span className="csNodeBadge csNodeBadgeVersion" title={t('nodeVersionTitle', { version: node.shotVersion })}>v{node.shotVersion}</span>
             )}
             {/* 三期 W5-4：草稿档 chip —— 半分辨率 / 低码率 / 10s 关键帧间隔渲出来的
                 快速版。它与交付档走同一条落盘链，唯一差别是画质，所以只能靠角标认。 */}
             {showDraft && (
-              <span className="csNodeBadge csNodeBadgeDraft" title="草稿档（半分辨率 / 低码率）：用于快速看节奏与排版，交付前请用 standard 或 high 重渲">草稿</span>
+              <span className="csNodeBadge csNodeBadgeDraft" title={t('nodeDraftTitle')}>{t('nodeDraftBadge')}</span>
             )}
-            {node.locked === true && <span className="csNodeBadge csNodeBadgeLock" title="已锁定（拖拽 / 缩放 / 编辑被拦下）">🔒</span>}
+            {node.locked === true && <span className="csNodeBadge csNodeBadgeLock" title={t('nodeLockedTitle')}>🔒</span>}
           </div>
         </div>
       )}
@@ -756,10 +759,10 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
       {quickActs && (onQuickEditPrompt !== undefined || onQuickRetry !== undefined) && (
         <div className="csNodeQuickActs">
           {onQuickEditPrompt !== undefined && (
-            <button type="button" className="csNodeQuickAct" title="改提示词" onClick={event => { event.stopPropagation(); onQuickEditPrompt(node) }}>✎</button>
+            <button type="button" className="csNodeQuickAct" title={t('nodeQuickEditTitle')} onClick={event => { event.stopPropagation(); onQuickEditPrompt(node) }}>✎</button>
           )}
           {onQuickRetry !== undefined && isRetryAction(failureAction) && (
-            <button type="button" className="csNodeQuickAct" title="重新生成（同参数）" onClick={event => { event.stopPropagation(); onQuickRetry(node.id) }}>↻</button>
+            <button type="button" className="csNodeQuickAct" title={t('nodeQuickRetryTitle')} onClick={event => { event.stopPropagation(); onQuickRetry(node.id) }}>↻</button>
           )}
         </div>
       )}
@@ -775,9 +778,9 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
              GROUP_HEAD_HEIGHT（有测试盯着这两个数）。 */
           <div className="csNodeGroup">
             <div className="csGroupHead">
-              <span className="csNodeKind">{node.title ?? '分组'}</span>
+              <span className="csNodeKind">{node.title ?? t('nodeGroupFallback')}</span>
               {/* 一张还是多张，决定了拖成员是否等价于拖托盘 —— 顺手写在带子上。 */}
-              {(groupCount ?? 0) > 0 && <span className="csGroupCount">{groupCount} 张</span>}
+              {(groupCount ?? 0) > 0 && <span className="csGroupCount">{t('nodeGroupCount', { count: groupCount ?? 0 })}</span>}
             </div>
           </div>
         )
@@ -843,7 +846,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
                 onClick={handleAudioToggle}
                 // 双击按钮不该顺带弹出播放器窗口（连点播放是常见操作）。
                 onDoubleClick={event => { event.stopPropagation() }}
-                title={audioPlaying ? '暂停' : '播放'}
+                title={audioPlaying ? t('nodeAudioPause') : t('nodeAudioPlay')}
               >
                 {audioPlaying ? '⏸' : '▶'}
               </button>
@@ -853,7 +856,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
                 ref={audioProgressRef}
                 className="csNodeAudioProgress"
                 role="slider"
-                aria-label="播放进度"
+                aria-label={t('nodePlaybackProgressAria')}
                 aria-valuemin={0}
                 aria-valuemax={Math.round(audioDuration)}
                 aria-valuenow={Math.round(audioProgress * audioDuration)}
@@ -878,7 +881,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
             {/* CV-130：歌词摘要行。有歌词显示首个非标记行，纯器乐显示说明文案
                 —— 两种情况都占位，卡片高度才稳定（不会因有无歌词跳动）。 */}
             <div className="csNodeAudioLyrics" title={audioLyrics.length > 0 ? audioLyrics : undefined}>
-              {lyricsIsInstrumental ? '纯器乐 · 无歌词' : lyricsHeadline}
+              {lyricsIsInstrumental ? t('nodeLyricsInstrumental') : lyricsHeadline}
             </div>
             {/* REQ-032 F3：字幕条 —— 描述+正文合成一行（仅产物后显示，演示 .capstrip
                 1:1：描述在括号里、正文/歌词说明跟在后面；两行 clamp）。 */}
@@ -908,12 +911,12 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
           头部还留着类型标签与标题，两处不该长得不一样。 */}
       {isAudio && mediaFailed && (
         <div className="csNodeText csNodeTextAlert">
-          <span className="csNodeAlert">音频加载失败：{node.title ?? node.kind}</span>
+          <span className="csNodeAlert">{t('nodeAudioLoadFailed', { title: node.title ?? node.kind })}</span>
         </div>
       )}
       {isMedia && mediaFailed && node.isLoading !== true && (
         <div className="csNodeText csNodeTextAlert">
-          <span className="csNodeAlert">媒体加载失败：{node.title ?? node.kind}</span>
+          <span className="csNodeAlert">{t('nodeMediaLoadFailed', { title: node.title ?? node.kind })}</span>
         </div>
       )}
       {/* F1（REQ-031 Step 5）：video 空态 —— 橙色摄像机图标 + 引导语（演示 1:1）。
@@ -927,7 +930,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               <path d="m8.5 10 3.5 2-3.5 2Z" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span className="csNodeVideoEmptyText">点击节点选中，输入你的创作需求</span>
+          <span className="csNodeVideoEmptyText">{t('nodeVideoEmpty')}</span>
         </div>
       )}
       {/* F1（REQ-032 Step 5）：audio 空态 —— 麦克风图标 + 引导语（演示 1:1）。
@@ -943,7 +946,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               <path d="M37.6 6.2l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <span className="csNodeAudioEmptyText">设计音色，语音生成，音乐生成</span>
+          <span className="csNodeAudioEmptyText">{t('nodeAudioEmpty')}</span>
         </div>
       )}
       {node.kind === 'sticky' || node.kind === 'text' || node.kind === 'prompt'
@@ -980,7 +983,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               其余类型维持原线性进度条。环不含百分比数字（后端无进度回调，拍板③）。 */}
           {node.kind === 'video' && <span className="csNodeVideoRing" aria-hidden />}
           <span className="csNodeOverlayLabel">
-            {node.kind === 'video' ? '生成中…' : (TOOL_TITLES[node.toolName ?? ''] ?? '生成中…')} · {loadingLabel}
+            {t(node.kind === 'video' ? 'nodeRunningLabel' : (TOOL_TITLES[node.toolName ?? ''] ?? 'nodeRunningLabel'))} · {loadingLabel}
           </span>
           {videoRingSub !== null && <span className="csNodeVideoRingSub">{videoRingSub}</span>}
           {audioProgSub !== null && <span className="csNodeVideoRingSub">{audioProgSub}</span>}
@@ -989,14 +992,14 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
             <span className="csNodeOverlayHint">{queueNote}</span>
           )}
           {loadingSeconds >= LOADING_SLOW_THRESHOLD && (
-            <span className="csNodeOverlayHint">耗时较久，可在详情面板或右键菜单打断</span>
+            <span className="csNodeOverlayHint">{t('nodeOverlayLongHint')}</span>
           )}
         </div>
       )}
       {/* F2：video 参数角标（画幅 · 时长 · 清晰度）—— 钉在卡右下、脚部读数行上方。
           与脚部「实测读数」分工：这里读**声明的生成参数**（演示口径），生成中让位进度环。 */}
       {videoBadge !== null && node.isLoading !== true && (
-        <span className="csNodeVideoBadge" title="画幅 · 时长 · 清晰度（节点生成参数）">{videoBadge}</span>
+        <span className="csNodeVideoBadge" title={t('nodeVideoBadgeTitle')}>{videoBadge}</span>
       )}
       {/* ================= C10：脚部（读数行） =================
           左 = 读数，右 = 素材角色。读数顺序按 node-presentation 的 READING_ORDER:
@@ -1035,7 +1038,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
             {spend.phase === 'settled' && spend.credits !== null && (
               <span
                 className="csNodeSpend"
-                title={`本次生成实际消耗 ${formatCredits(spend.credits)} 积分（服务端流水结算，整数截断展示）`}
+                title={t('nodeSpendTitle', { credits: formatCredits(spend.credits) })}
               >
                 ✦ {formatCredits(spend.credits)}
               </span>
@@ -1050,9 +1053,9 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
           </span>
           {/* CV-011：参考图素材角色（带色点），不用切托盘/详情就能认出参考节点。 */}
           {isReference && (
-            <span className="csNodeRefBadge" data-role={node.referenceRole ?? 'image'} title={`参考图 · ${REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image']}`}>
+            <span className="csNodeRefBadge" data-role={node.referenceRole ?? 'image'} title={t('nodeRefBadgeTitle', { role: REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image'] })}>
               <span className="csNodeRefDot" />
-              参考 · {REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image']}
+              {t('nodeRefBadgeText', { role: REFERENCE_ROLE_SHORT[node.referenceRole ?? 'image'] })}
             </span>
           )}
         </div>
@@ -1081,7 +1084,7 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
           ))}
           <div
             className="csNodeLinkHandle"
-            title="拖到其它节点建立血缘连线"
+            title={t('nodeDragHandleTitle')}
             onPointerDown={handleLinkPointerDown}
           />
         </>

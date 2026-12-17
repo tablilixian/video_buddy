@@ -62,6 +62,64 @@ export const WORKFLOW_STAGE_LABELS = ['剧本', '分镜', '定妆', '关键帧',
 export type WorkflowStageLabel = (typeof WORKFLOW_STAGE_LABELS)[number]
 export const WORKFLOW_STAGE_COUNT = WORKFLOW_STAGE_LABELS.length
 
+/** 与 WORKFLOW_STAGE_LABELS 同序的 studio.ui 字典 key（展示真值在字典里）。 */
+export type WorkflowStageKey =
+  | 'stageScript'
+  | 'stageStoryboard'
+  | 'stageLook'
+  | 'stageKeyframe'
+  | 'stageShot'
+  | 'stageFilm'
+export const WORKFLOW_STAGE_KEYS = [
+  'stageScript', 'stageStoryboard', 'stageLook', 'stageKeyframe', 'stageShot', 'stageFilm',
+] as const satisfies readonly WorkflowStageKey[]
+
+/** 产物名字典 key（节点头部类型标签；中文真值仍由 productLabelOf 给测试）。 */
+export type ProductLabelKey =
+  | WorkflowStageKey
+  | 'productRole'
+  | 'productScene'
+  | 'productClip'
+  | 'productSong'
+  | 'productBgm'
+  | 'productVoice'
+  | 'productTimbre'
+  | 'productAudio'
+  | 'productReference'
+  | 'productImport'
+  | 'productSticky'
+  | 'productText'
+  | 'productPrompt'
+  | 'productGroup'
+
+const PRODUCT_LABEL_ZH: Readonly<Record<ProductLabelKey, string>> = {
+  stageScript: '剧本',
+  stageStoryboard: '分镜',
+  stageLook: '定妆',
+  stageKeyframe: '关键帧',
+  stageShot: '镜头',
+  stageFilm: '成片',
+  productRole: '角色',
+  productScene: '场景',
+  productClip: '片段',
+  productSong: '歌曲',
+  productBgm: 'BGM',
+  productVoice: '台词',
+  productTimbre: '音色',
+  productAudio: '音频',
+  productReference: '参考',
+  productImport: '导入',
+  productSticky: '便签',
+  productText: '文本',
+  productPrompt: '提示',
+  productGroup: '分组',
+}
+
+/** 阶段下标 → 字典 key（越界收口到第一段，与 workflowStateStageLabel 同纪律）。 */
+export function workflowStageKey(index: number): WorkflowStageKey {
+  return WORKFLOW_STAGE_KEYS[index] ?? WORKFLOW_STAGE_KEYS[STAGE_SCRIPT]!
+}
+
 /** 阶段序号的具名常量（避免消费方各写一遍魔数）。 */
 export const STAGE_SCRIPT = 0
 export const STAGE_STORYBOARD = 1
@@ -189,20 +247,20 @@ export interface WorkflowStageView {
  *
  * 未进表但在 `OPERATION_STAGE` 里的（`text-to-image` 等）走阶段名兜底 = 关键帧。
  */
-const OPERATION_PRODUCT: Readonly<Partial<Record<StudioCanvasOperationType, string>>> = {
-  'character-sheet': '角色',
-  'scene-concept': '场景',
-  'video-clip': '片段',
-  // text-to-audio 不进表：音频走 audioProductLabelOf 的四分判定（见下）。
+const OPERATION_PRODUCT: Readonly<Partial<Record<StudioCanvasOperationType, ProductLabelKey>>> = {
+  'character-sheet': 'productRole',
+  'scene-concept': 'productScene',
+  'video-clip': 'productClip',
+  // text-to-audio 不进表：音频走 audioProductLabelKeyOf 的四分判定（见下）。
 }
 
 /** 与阶段无关的产物名（模板 / 手动素材）。 */
-const KIND_PRODUCT: Readonly<Record<string, string>> = {
-  sticky: '便签',
-  text: '文本',
-  prompt: '提示',
-  group: '分组',
-  audio: '音频',
+const KIND_PRODUCT: Readonly<Record<string, ProductLabelKey>> = {
+  sticky: 'productSticky',
+  text: 'productText',
+  prompt: 'productPrompt',
+  group: 'productGroup',
+  audio: 'productAudio',
 }
 
 /**
@@ -216,16 +274,16 @@ const KIND_PRODUCT: Readonly<Record<string, string>> = {
  * 3. 都没有 →「音频」。
  * 判据全部来自已落盘数据，老节点无需迁移。
  */
-function audioProductLabelOf(node: StudioCanvasNode): string {
+function audioProductLabelKeyOf(node: StudioCanvasNode): ProductLabelKey {
   const fn = generationParamsOf(node)?.fn
-  if (fn === 'voice') return '台词'
-  if (fn === 'design') return '音色'
+  if (fn === 'voice') return 'productVoice'
+  if (fn === 'design') return 'productTimbre'
   if (fn === 'music' || (fn === undefined && node.toolName === 'music_generation')) {
     const lyrics = node.lyrics
-    return lyrics !== undefined && lyrics !== '' && lyrics !== INSTRUMENTAL_LYRICS ? '歌曲' : 'BGM'
+    return lyrics !== undefined && lyrics !== '' && lyrics !== INSTRUMENTAL_LYRICS ? 'productSong' : 'productBgm'
   }
-  if (fn === undefined && node.toolName === 'tts_voiceover') return '台词'
-  return '音频'
+  if (fn === undefined && node.toolName === 'tts_voiceover') return 'productVoice'
+  return 'productAudio'
 }
 
 /**
@@ -253,23 +311,28 @@ function audioProductLabelOf(node: StudioCanvasNode): string {
  * 返回 `null` = 交调用方兜底（目前只有 `kind: 'image'` 且没有任何判据命中的
  * 裸图片节点，客户端用 `KIND_LABEL` 显示「图片」）。
  */
-export function productLabelOf(node: StudioCanvasNode): string | null {
-  if (isComposeProduct(node)) return WORKFLOW_STAGE_LABELS[STAGE_FILM]
-  if (node.toolName === BRIEF_NODE_TOOL) return WORKFLOW_STAGE_LABELS[STAGE_SCRIPT]
-  if (isShotCard(node)) return WORKFLOW_STAGE_LABELS[STAGE_STORYBOARD]
+export function productLabelKeyOf(node: StudioCanvasNode): ProductLabelKey | null {
+  if (isComposeProduct(node)) return 'stageFilm'
+  if (node.toolName === BRIEF_NODE_TOOL) return 'stageScript'
+  if (isShotCard(node)) return 'stageStoryboard'
   // CV-291：音频（含 text-to-audio 与裸 audio）先于 OPERATION_PRODUCT 分流 ——
-  // 三种生成功能四分成 BGM / 歌曲 / 台词 / 音色（判定链见 audioProductLabelOf）。
+  // 三种生成功能四分成 BGM / 歌曲 / 台词 / 音色（判定链见 audioProductLabelKeyOf）。
   if (node.operationType === 'text-to-audio' || node.kind === 'audio') {
-    return audioProductLabelOf(node)
+    return audioProductLabelKeyOf(node)
   }
   const byOperation = node.operationType === undefined ? undefined : OPERATION_PRODUCT[node.operationType]
   if (byOperation !== undefined) return byOperation
-  if (node.kind === 'video') return '片段'
-  if (node.isReference === true) return '参考'
-  if (node.operationType === 'import') return '导入'
+  if (node.kind === 'video') return 'productClip'
+  if (node.isReference === true) return 'productReference'
+  if (node.operationType === 'import') return 'productImport'
   const stage = stageOfNode(node)
-  if (stage !== null) return WORKFLOW_STAGE_LABELS[stage] ?? null
+  if (stage !== null) return workflowStageKey(stage)
   return KIND_PRODUCT[node.kind] ?? null
+}
+
+export function productLabelOf(node: StudioCanvasNode): string | null {
+  const key = productLabelKeyOf(node)
+  return key === null ? null : PRODUCT_LABEL_ZH[key]
 }
 
 /**
@@ -322,4 +385,10 @@ export function workflowStateStageLabel(state: StudioWorkflowState | undefined):
   // 越界在本域内不可能发生（index 取自上表的取值范围），但 noUncheckedIndexedAccess
   // 要求显式收口 —— 兜底也用列表首项，而不是另写一个中文字面量（否则等于开了第二份标签表）。
   return WORKFLOW_STAGE_LABELS[index] ?? WORKFLOW_STAGE_LABELS[STAGE_SCRIPT]!
+}
+
+/** 与 `workflowStateStageLabel` 同判定的字典 key（UI 按当前语言渲染阶段名用）。 */
+export function workflowStateStageKey(state: StudioWorkflowState | undefined): WorkflowStageKey {
+  const index: number = state === undefined ? STAGE_SCRIPT : (STATE_FLOOR[state] ?? STAGE_SCRIPT)
+  return workflowStageKey(index)
 }

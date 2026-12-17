@@ -53,7 +53,7 @@ test('CV-261 登记：分类与限额必须复用四类白名单（不得另写�
   // 首页自己再列一遍扩展名，就会出现「首页肯收、Host 拒收」这种只会在真机踩到的分叉。
   assert.match(STASH, /classifyFile\(file\.name\)/, '分类必须走 classifyFile')
   assert.match(STASH, /MEDIA_UPLOAD_LIMITS\[kind\]/, '限额必须取四类限额表（本地先判，别等落盘失败）')
-  assert.match(STASH, /MEDIA_KIND_LABEL\[kind\]/, '超限文案的类别名必须取共用标签表')
+  assert.match(STASH, /MEDIA_KIND_KEY\[kind\]/, '超限文案的类别名必须取字典 key 映射')
   assert.match(STASH, /mediaAcceptAttribute\(\)/, 'accept 必须是四类白名单并集')
   assert.doesNotMatch(STASH, /'\.mp4'|'\.mp3'|'\.png'/,
     '不得在首页暂存里硬写扩展名字面量（白名单只有一份）')
@@ -118,13 +118,18 @@ test('CV-261 展示（REQ-028 v2 形态）：参考内容方框常驻、缩略�
   // ——那正是「不知道能传视频」的成因）；work 态仍一个 DOM 都不出。
   assert.match(BAR, /if \(projectId !== null\) return null/, '非首页必须返回 null')
   assert.match(BAR, /csLobbyAttach/, '必须用 v2 的方框队列形态（58×58 虚线方框 + 缩略图）')
-  assert.match(BAR, /参考内容/, '方框文案必须是「参考内容」（演示逐字）')
+  assert.match(BAR, /t\('lobbyAttachLabel'\)/, '方框文案必须是「参考内容」（演示逐字，走字典）')
   // 双来源（拍板：先选素材来源再落盘）。
-  assert.match(BAR, /本地文件…/, '来源项一：本地文件（多选）')
-  assert.match(BAR, /资产库/, '来源项二：资产库')
+  assert.match(BAR, /t\('lobbyAttachLocal'\)/, '来源项一：本地文件（多选）')
+  assert.match(BAR, /t\('lobbyAttachLibrary'\)/, '来源项二：资产库')
+  const dict = readSource('../src/client/studio-ui-dicts.ts')
+  assert.match(dict, /lobbyAttachLabel: '参考内容'/, '「参考内容」真值必须保留在字典')
+  assert.match(dict, /lobbyAttachLocal: '本地文件…'/, '「本地文件…」真值必须保留在字典')
+  assert.match(dict, /lobbyAttachLibrary: '资产库'/, '「资产库」真值必须保留在字典')
   // CV-261 的「未上传 / 发送后落画布」说明收进弹出框脚注 —— 形态变了，
   // 「发出去之后会发生什么」的出口不能丢（这正是上一次用户反馈的焦点）。
-  assert.match(BAR, /发送第一句话后自动落进画布/, '脚注必须写明发送后会发生什么')
+  assert.match(BAR, /t\('lobbyAttachFoot'\)/, '脚注必须写明发送后会发生什么（走字典）')
+  assert.match(readSource('../src/client/studio-ui-dicts.ts'), /lobbyAttachFoot: '[^']*发送第一句话后自动落进画布/, '脚注真值必须保留在字典')
   assert.doesNotMatch(BAR, /已就绪/,
     '不得写「已就绪」（那是 .csUploadBar 的读数，用在这里会在随后落盘失败时自相矛盾）')
   assert.match(BAR, /dismissStash\(item\.id\)/, '移除必须接上回调')

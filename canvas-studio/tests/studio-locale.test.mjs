@@ -91,7 +91,7 @@ test('设置弹窗：外观分区有数据驱动的语言切换控件', () => {
   assert.match(modal, /setStudioLocale\(opt\.id\)/, '点击必须走统一切换入口')
   assert.match(modal, /import \{ setStudioLocale, useStudioLocale \}/, '必须接 bridge')
   assert.match(meta, /look: \[[^\]]*'language'/, 'language 必须登记在外观分区字段表（计数/搜索）')
-  assert.match(meta, /language: '界面语言'/, '必须有字段标签')
+  assert.match(meta, /language: 'setFieldLanguageLabel'/, '语言字段标签必须走字典 key')
 })
 
 test('LobbyHero：订阅 locale hook，问候/按钮/tagline 走字典', () => {
@@ -352,6 +352,43 @@ const UI_COMPONENTS = [
   '../src/client/AudioDrawer.tsx',
   '../src/client/canvas/NodeInputCard.tsx',
   '../src/client/canvas/StylePicker.tsx',
+  '../src/client/LobbySpecRow.tsx',
+  '../src/client/LobbyPopover.tsx',
+  '../src/client/LobbyStashBar.tsx',
+  '../src/client/RailStrip.tsx',
+  '../src/client/ProjectContextBar.tsx',
+  '../src/client/ProjectRowMenu.tsx',
+  '../src/client/StageChip.tsx',
+  '../src/client/ChatStrip.tsx',
+  '../src/client/TurnNoticeBar.tsx',
+  '../src/client/MediaUploadBar.tsx',
+  '../src/client/ActiveSkillChips.tsx',
+  '../src/client/AssetChipPreview.tsx',
+  '../src/client/SkillCarousel.tsx',
+  '../src/client/SkillCard.tsx',
+  '../src/client/ToolCallRow.tsx',
+  '../src/client/RenderProgressBadge.tsx',
+  '../src/client/ConfirmDialog.tsx',
+  '../src/client/ProjectList.tsx',
+  '../src/client/SkillStatusBadge.tsx',
+  '../src/client/canvas/CanvasBlankMenu.tsx',
+  '../src/client/canvas/CanvasEdges.tsx',
+  '../src/client/canvas/CreditChip.tsx',
+  '../src/client/canvas/FilmSetupPanel.tsx',
+  '../src/client/canvas/ImageZoomModal.tsx',
+  '../src/client/canvas/ImagePreviewModal.tsx',
+  '../src/client/canvas/NodeActionBar.tsx',
+  '../src/client/canvas/ReferenceTray.tsx',
+  '../src/client/canvas/RigPicker.tsx',
+  '../src/client/canvas/StyleHintBar.tsx',
+  '../src/client/canvas/VersionStackPopover.tsx',
+  '../src/client/canvas/VoiceLayerPop.tsx',
+  '../src/client/canvas/WebPreviewModal.tsx',
+  '../src/client/canvas/CanvasSurface.tsx',
+  '../src/client/canvas/CanvasNode.tsx',
+  '../src/client/canvas/BriefEditor.tsx',
+  '../src/client/ModeSwitch.tsx',
+  '../src/client/MilestoneBar.tsx',
 ]
 
 test('studio.ui：zh 与 en 的 key 集合逐一对应', () => {
@@ -398,10 +435,273 @@ test('P3a：8 个低风险组件消费 useStudioUi / t', () => {
       .replace('^效果验证-R\\d+', '')
       // 旁白标题匹配正则（数据模式，非展示文案）：旁白 / 配音 / 口播 / 念白
       .replace('/旁白|配音|口播|念白|', '')
+      // 宿主发送键双语核验 / 效果验证项目名正则（逻辑判据，非展示文案）
+      .replace("label !== '发送消息' && label !== 'Send message'", '')
+      .replace('/^效果验证-R(\\d+)-/', '')
     assert.match(code, /useStudioUi\(\)/, `${rel} 必须订阅 studio.ui 语言变化`)
-    assert.match(code, /\bt\(/, `${rel} 必须经 t() 渲染文案`)
+    assert.match(code, /\b(?:t|uiT)\(/, `${rel} 必须经 t() 渲染文案`)
     // 防回潮：code-only 后不得残留中文（文案真值只在字典里）。
     assert.doesNotMatch(code, /[\u4e00-\u9fa5]/,
       `${rel} 不得残留中文硬编码（真值迁到 studio.ui 字典）`)
+  }
+})
+
+// ===== P5a：设置字段元数据字典化（单一真值 + 双语检索）=====
+const SETTINGS_META = read('../src/client/settings-field-meta.ts')
+const SETTINGS_MODAL = read('../src/client/SettingsModal.tsx')
+
+test('P5a：设置元数据 key 表存在且与字段清单对齐', () => {
+  assert.match(SETTINGS_META, /SETTINGS_FIELD_LABEL_KEYS: Readonly<Record<string, StudioUiKey>>/,
+    '必须有字段键 → 字典 key 表')
+  assert.match(SETTINGS_META, /SETTINGS_FIELD_HINT_KEYS: Readonly<Record<string, StudioUiKey>>/,
+    '必须有提示键 → 字典 key 表')
+  assert.match(SETTINGS_META, /SETTINGS_PLANNED_NOTE_KEYS: Readonly<Record<string, StudioUiKey>>/,
+    '必须有规划项说明 → 字典 key 表')
+  assert.match(SETTINGS_META, /function zhTexts\(/, '中文真值必须由字典 zh 派生')
+  assert.match(SETTINGS_META, /zhTexts\(SETTINGS_FIELD_LABEL_KEYS\)/, '标签真值来自 key 表')
+  assert.match(SETTINGS_META, /zhTexts\(SETTINGS_FIELD_HINT_KEYS\)/, '提示真值来自 key 表')
+  assert.doesNotMatch(SETTINGS_META, /label: '[^']*[\u4e00-\u9fa5]/, 'SETTINGS_TABS 不得再写死中文 label')
+  assert.doesNotMatch(SETTINGS_META, /note: '(?!uiZh\.|setPlanned)/, '规划项 note 必须走字典 key/值')
+  // 标签 key 表必须覆盖全部字段（含 language）
+  for (const field of [
+    'connectionStatus', 'dramaApiBase', 'dramaApiKey', 'falApiKey', 'gatewayCredential',
+    'businessApiBase', 'supabaseUrl', 'supabasePublishableKey', 'defaultModel',
+    'defaultAspectRatio', 'defaultVideoResolution', 'defaultImageResolution',
+    'defaultVideoProvider', 'maxVideoSeconds', 'workflowMode', 'maxParallel', 'theme',
+    'language', 'brandPreset', 'assetDir', 'storageInfo', 'errorVisibility', 'testMode',
+    'hitlStoryboard', 'plannedItems',
+  ]) {
+    assert.match(SETTINGS_META, new RegExp(`\\b${field}: 'setField\\w+Label'`), `${field} 必须有标签 key`)
+  }
+  const labelKeys = [...SETTINGS_META.matchAll(/setField\w+Label/g)].map(m => m[0])
+  const zhBlock = blockOf(UI_DICTS, 'zh')
+  for (const key of new Set(labelKeys)) {
+    assert.match(zhBlock, new RegExp(`\\b${key}: '[^']+'`), `${key} 必须在 zh 字典里且有真值`)
+  }
+})
+
+test('P5a：设置页搜索词中英并存，matchesQuery 双语命中', () => {
+  const kwBlock = anyBlockOf(SETTINGS_META, 'SETTINGS_FIELD_KEYWORDS')
+  for (const enWord of ['connection', 'drama', 'fal', 'gateway', 'billing', 'supabase', 'model',
+    'aspect', 'resolution', 'video', 'image', 'duration', 'workflow', 'parallel', 'theme',
+    'language', 'brand', 'storage', 'diagnostic', 'test', 'hitl', 'planned']) {
+    assert.match(kwBlock, new RegExp(`\\b${enWord}\\b`), `搜索词表应含英文词 ${enWord}`)
+  }
+  assert.match(SETTINGS_META, /uiEn\[labelKey\]/, 'matchesQuery 必须索引英文标签')
+  assert.match(SETTINGS_META, /uiEn\[hintKey\]/, 'matchesQuery 必须索引英文提示')
+  assert.match(SETTINGS_META, /SETTINGS_FIELD_KEYWORDS\[fieldKey\]/, 'matchesQuery 必须索引补充词')
+})
+
+test('P5a：SettingsModal 走 t() 渲染字段标题/提示/规划项/导航', () => {
+  assert.match(SETTINGS_MODAL, /useStudioUi\(\)/, '设置弹窗必须订阅 studio.ui 语言')
+  assert.match(SETTINGS_MODAL, /SETTINGS_FIELD_LABEL_KEYS/, '字段标题必须按 key 取')
+  assert.match(SETTINGS_MODAL, /SETTINGS_FIELD_HINT_KEYS/, '字段提示必须按 key 取')
+  assert.match(SETTINGS_MODAL, /SETTINGS_PLANNED_NOTE_KEYS/, '规划项说明必须按 key 取')
+  assert.match(SETTINGS_MODAL, /t\([^\n]*labelKey/, '导航主标题走 labelKey')
+  assert.match(SETTINGS_MODAL, /t\([^\n]*subKey/, '导航副标题走 subKey')
+})
+
+// ===== P5b：剩余低风险静态文案（模式口径 / 设置定位 / 剪贴板 / 暂存 / 里程碑）=====
+const STAGE_CHIP = read('../src/stage-chip.ts')
+const MODE_SWITCH = read('../src/client/ModeSwitch.tsx')
+const SETTINGS_FOCUS = read('../src/client/settings-focus.ts')
+const LOBBY_STASH = read('../src/client/lobby-stash.ts')
+const CLIPBOARD_ENV = read('../src/client/canvas/clipboard-env.ts')
+const MILESTONE_BAR = read('../src/client/MilestoneBar.tsx')
+const MILESTONE_CLOCK = read('../src/milestone-clock.ts')
+const LOBBY_SPEC = read('../src/lobby-spec.ts')
+const WORKFLOW_STAGE = read('../src/workflow-stage.ts')
+const STAGE_CHIP_VIEW = read('../src/client/StageChip.tsx')
+const CHAT_STRIP = read('../src/client/ChatStrip.tsx')
+
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+}
+
+test('P5b：模式文案走 MODE_COPY_KEYS / modeShortKey，不写死中文', () => {
+  assert.match(MODE_SWITCH, /MODE_COPY_KEYS = \{[\s\S]*?main: 'modeConfirmMain'[\s\S]*?main: 'modeAutoMain'/,
+    'ModeSwitch 必须用字典 key 表（设置页共用同一份）')
+  assert.match(MODE_SWITCH, /t\(copy\.current\)/, '当前项 title 走字典')
+  assert.match(MODE_SWITCH, /t\(copy\.main\)/, '按钮文案走字典')
+  assert.match(SETTINGS_MODAL, /MODE_COPY_KEYS/, '设置页模式选项复用同一 key 表')
+  assert.match(SETTINGS_MODAL, /t\('modeOption'/, '设置页选项走 modeOption 模板')
+  assert.doesNotMatch(stripComments(MODE_SWITCH), /[\u4e00-\u9fa5]/,
+    'ModeSwitch 不得残留中文硬编码')
+  assert.match(STAGE_CHIP, /export function modeShortKey\(/, '模式短词返回字典 key')
+  assert.match(STAGE_CHIP, /return mode === 'auto' \? 'modeAutoMain' : 'modeConfirmMain'/,
+    '短词 key 映射保持 auto/confirm 语义')
+  assert.doesNotMatch(stripComments(STAGE_CHIP), /[\u4e00-\u9fa5]/,
+    'stage-chip 不得残留中文硬编码')
+})
+
+test('P5b：设置定位 / 暂存 / API / 剪贴板错误走字典 key', () => {
+  assert.match(SETTINGS_FOCUS, /messageKey\?: StudioUiKey/, '定位横幅携带字典 key')
+  for (const key of ['setFocusProv001', 'setFocusProv011', 'setFocusProv012']) {
+    assert.match(SETTINGS_FOCUS, new RegExp(`messageKey: '${key}'`), `${key} 必须登记`)
+  }
+  assert.match(SETTINGS_MODAL, /t\(banner\.messageKey \?\? 'setFocusBannerFallback'\)/,
+    '横幅按当前语言渲染 messageKey')
+  assert.match(LOBBY_STASH, /MEDIA_KIND_KEY/, '暂存超限类别名走字典 key 映射')
+  assert.match(LOBBY_STASH, /studioUiT\(\)/, '暂存超限文案必须走统一非组件字典入口')
+  assert.match(LOBBY_STASH, /t\('lobbyStashOversized', \{ name: file\.name, kind: t\(MEDIA_KIND_KEY\[kind\]\), limit: formatLimit\(kind\) \}\)/,
+    '暂存超限文案走字典且类别名按 key 取')
+  assert.match(API, /studioUiT\(\)\('apiRetryMissingTool'\)/, '重试缺工具名文案走字典')
+  assert.match(API, /studioUiT\(\)\('apiSkillImportTooLarge'\)/, '技能导入 413 文案走字典')
+  for (const [key, re] of [
+    ['clipboardNoAssetUrl', /studioUiT\(\)\('clipboardNoAssetUrl'\)/],
+    ['clipboardDownloadFailed', /studioUiT\(\)\('clipboardDownloadFailed', \{ status: response\.status \}\)/],
+    ['clipboardCanvasUnavailable', /studioUiT\(\)\('clipboardCanvasUnavailable'\)/],
+    ['clipboardBlobEmpty', /studioUiT\(\)\('clipboardBlobEmpty'\)/],
+  ]) {
+    assert.match(CLIPBOARD_ENV, re, `${key} 必须走字典`)
+  }
+  assert.match(CLIPBOARD_ENV, /detail: `HTTP \$\{response\.status\}`/,
+    '剪贴板下载失败 detail 保留机器可读 HTTP 状态')
+  for (const [name, src] of [
+    ['settings-focus.ts', SETTINGS_FOCUS],
+    ['lobby-stash.ts', LOBBY_STASH],
+    ['api.ts', API],
+    ['canvas/clipboard-env.ts', CLIPBOARD_ENV],
+  ]) {
+    assert.doesNotMatch(stripComments(src), /[\u4e00-\u9fa5]/,
+      `${name} 不得残留中文硬编码（真值迁到 studio.ui 字典）`)
+  }
+})
+
+test('P5b：里程碑组件展示文案走字典，时钟 headline 中文真值仍保留', () => {
+  assert.match(MILESTONE_BAR, /useStudioUi\(\)/, 'MilestoneBar 必须订阅语言')
+  for (const key of ['milestoneDone', 'milestoneOverdue', 'milestoneOverdueNoTime', 'milestoneRemaining',
+    'milestoneSuffixOverdue', 'milestoneSuffixNoFilm', 'milestoneTitle']) {
+    assert.match(MILESTONE_BAR, new RegExp(`t\\('${key}'`), `MilestoneBar 必须使用 ${key}`)
+  }
+  assert.doesNotMatch(stripComments(MILESTONE_BAR), /[\u4e00-\u9fa5]/,
+    'MilestoneBar 不得残留中文硬编码')
+  assert.match(MILESTONE_CLOCK, /headline: `M1 已达成/, 'milestoneState.headline 中文真值必须保留给测试')
+  assert.match(MILESTONE_CLOCK, /headline: phase === 'overdue'/, '里程碑 headline 仍由纯函数产出')
+})
+
+test('P5b：首页规格数据（画幅/模型/时长/模式）与阶段名的展示真值在字典里', () => {
+  const zhKeys = new Set(keysOf(blockOf(UI_DICTS, 'zh')))
+  const enKeys = new Set(keysOf(blockOf(UI_DICTS, 'en')))
+  const zhEntries = new Map(dictEntries(blockOf(UI_DICTS, 'zh')).map(e => [e.key, e.value]))
+  const expectKeys = [
+    'lobbyAspectLandscape', 'lobbyAspectPortrait', 'lobbyModelRecommended',
+    'lobbyResolutionRecommended', 'lobbyDurationChipUnlocked', 'lobbyDurationChipCustom',
+    'lobbyModeAutoName', 'lobbyModeAutoReason', 'lobbyModeAutoFoot',
+    'lobbyModeConfirmName', 'lobbyModeConfirmReason', 'lobbyModeConfirmFoot',
+    'stageScript', 'stageStoryboard', 'stageLook', 'stageKeyframe', 'stageShot', 'stageFilm',
+  ]
+  for (const key of expectKeys) {
+    assert.ok(zhKeys.has(key), `${key} 必须在 zh 字典里`)
+    assert.ok(enKeys.has(key), `${key} 必须在 en 字典里`)
+  }
+  // 数据面只留 key，不再写死中文展示真值。
+  assert.doesNotMatch(stripComments(LOBBY_SPEC), /[\u4e00-\u9fa5]/,
+    'lobby-spec.ts 展示真值全部走字典 key（不得残留中文硬编码）')
+  assert.match(LOBBY_SPEC, /labelKey: 'lobbyAspectLandscape'/)
+  assert.match(LOBBY_SPEC, /metaKey: 'lobbyModelRecommended'/)
+  assert.match(LOBBY_SPEC, /export function durationChipOf\(/)
+  assert.match(LOBBY_SPEC, /LOBBY_MODE_COPY_KEYS/)
+  assert.match(LOBBY_SPEC, /name: 'lobbyModeAutoName'/)
+  assert.match(LOBBY_SPEC, /name: 'lobbyModeConfirmName'/)
+  // 语义守卫：诚实脚注不照抄 REQ-022 的未来语义（「先出分镜表，确认后才渲染」）。
+  assert.doesNotMatch(zhEntries.get('lobbyModeAutoFoot'), /分镜表/)
+  assert.match(zhEntries.get('lobbyModeAutoFoot'), /不再询问/)
+  assert.match(zhEntries.get('lobbyModeConfirmFoot'), /停下来等你确认/)
+  // 组件按 key 取文案。
+  assert.match(SETTINGS_MODAL, /useStudioUi\(\)/)
+  assert.match(read('../src/client/LobbySpecRow.tsx'), /durationChipOf\(spec\)/)
+  assert.match(read('../src/client/LobbySpecRow.tsx'), /t\(model\.metaKey\)/)
+  assert.match(read('../src/client/LobbySpecRow.tsx'), /t\(aspect\.labelKey\)/)
+  assert.match(read('../src/client/LobbySpecRow.tsx'), /LOBBY_MODE_COPY_KEYS/)
+  // 阶段名：六段 key 与中文真值同序；组件用本地化 labelKey / stage key 渲染。
+  assert.match(WORKFLOW_STAGE, /WORKFLOW_STAGE_KEYS = \[[\s\S]*?'stageScript'[\s\S]*?'stageFilm'/)
+  assert.match(WORKFLOW_STAGE, /export function workflowStageKey\(/)
+  assert.match(WORKFLOW_STAGE, /export function workflowStateStageKey\(/)
+  assert.match(read('../src/stage-chip.ts'), /labelKey: workflowStageKey\(derived\.stage\)/)
+  assert.match(STAGE_CHIP_VIEW, /t\(view\.labelKey\)/, 'StageChip 阶段名走字典 key')
+  assert.match(CHAT_STRIP, /t\(workflowStageKey\(stageIndex\)\)/, 'ChatStrip 阶段名走字典 key')
+  assert.match(PROJECT_LIST, /t\(workflowStateStageKey\(project\.workflow\?\.state\)\)/,
+    '项目卡详情阶段名走字典 key')
+})
+
+// ===== P5c：相对时间 / 项目状态 / 上下文条的展示词条走字典 =====
+const RELATIVE_TIME = read('../src/relative-time.ts')
+const PROJECT_STATUS = read('../src/project-status.ts')
+const PROJECT_CONTEXT = read('../src/project-context.ts')
+const PROJECT_ROW = read('../src/project-row.ts')
+const PROJECT_CONTEXT_BAR = read('../src/client/ProjectContextBar.tsx')
+const SLATE_BAR = read('../src/client/SlateBar.tsx')
+
+test('P5c：相对时间 / 项目状态 / 上下文条字典 key 在 zh/en 齐全', () => {
+  const zhKeys = new Set(keysOf(blockOf(UI_DICTS, 'zh')))
+  const enKeys = new Set(keysOf(blockOf(UI_DICTS, 'en')))
+  const expectKeys = [
+    'relativeJustNow', 'relativeMinutesAgo', 'relativeHoursAgo', 'relativeYesterday', 'relativeDaysAgo',
+    'projectStatusWaiting', 'projectStatusRunning', 'projectStatusFailed', 'projectStatusJustDone',
+    'projectStatusDone', 'projectStatusIdle', 'projectStatusReady', 'projectStatusReadyWithTime',
+    'projectStatusAria', 'contextUnnamedProject', 'contextShotsCount', 'contextTitleBase',
+    'contextTitleUnsetPlan', 'contextTitleShots',
+  ]
+  for (const key of expectKeys) {
+    assert.ok(zhKeys.has(key), `${key} 必须在 zh 字典里`)
+    assert.ok(enKeys.has(key), `${key} 必须在 en 字典里`)
+  }
+  const zhBlock = blockOf(UI_DICTS, 'zh')
+  // 中文状态词与纯函数真值同句（不另写一份漂移）。
+  for (const [key, value] of [
+    ['projectStatusWaiting', '待你决策'], ['projectStatusRunning', '执行中'],
+    ['projectStatusFailed', '失败'], ['projectStatusJustDone', '刚刚完成'],
+    ['projectStatusDone', '已完成'], ['projectStatusIdle', '空闲'],
+    ['projectStatusReady', '成片已就绪'],
+  ]) {
+    assert.match(zhBlock, new RegExp(`\\b${key}: '${value}'`), `${key} 中文真值必须保留`)
+  }
+  assert.match(zhBlock, /contextTitleBase: '\{prefix\}：\{name\}'/)
+  assert.match(blockOf(UI_DICTS, 'en'), /contextTitleBase: '\{prefix\}: \{name\}'/,
+    '英文标题前缀用半角冒号，不串中文全角冒号')
+})
+
+test('P5c：时间/状态纯函数保留中文真值，同时产出供 UI 按语言渲染的结构化模型', () => {
+  assert.match(RELATIVE_TIME, /export type RelativeTimeKey =/)
+  assert.match(RELATIVE_TIME, /export function relativeTimeModel\(/)
+  for (const key of ['relativeJustNow', 'relativeMinutesAgo', 'relativeHoursAgo', 'relativeYesterday', 'relativeDaysAgo']) {
+    assert.match(RELATIVE_TIME, new RegExp(`'${key}'`), `relative-time 必须产出 ${key} key`)
+  }
+  assert.match(RELATIVE_TIME, /export function formatRelativeTime\(/, '组件侧按当前语言渲染相对时间')
+  assert.match(RELATIVE_TIME, /export function relativeTime\(iso: string, now: Date\): string \| null/,
+    'relativeTime 中文真值必须保留给纯函数测试')
+  // 状态胶囊 / 状态专属块
+  assert.match(PROJECT_STATUS, /export const PROJECT_STATUS_LABEL_KEYS: Readonly<Record<ProjectStatusState, ProjectStatusLabelKey>>/)
+  assert.match(PROJECT_STATUS, /export function projectStatusLabelKey\(state: ProjectStatusState\)/)
+  assert.match(PROJECT_STATUS, /export function badgeTimeModelOf\(status: ProjectStatus, now: Date\)/)
+  assert.match(PROJECT_STATUS, /export interface StatusDetail[\s\S]*?text: string/)
+  assert.match(PROJECT_STATUS, /relative\?: RelativeTimeModel \| null/)
+  assert.match(PROJECT_STATUS, /relativeTimeModel\(new Date\(status\.since\)\.toISOString\(\), now\)/)
+  // 项目行 / 上下文条
+  assert.match(PROJECT_ROW, /stageKey: WorkflowStageKey/, '项目行阶段名带字典 key')
+  assert.match(PROJECT_ROW, /timeModel: RelativeTimeModel \| null/, '项目行时间带结构化读数')
+  assert.match(PROJECT_ROW, /workflowStateStageKey\(project\.workflow\?\.state\)/)
+  assert.match(PROJECT_ROW, /relativeTimeModel\(project\.updatedAt, now\)/)
+  assert.match(PROJECT_CONTEXT, /readonly unnamed: boolean/, '上下文视图标出空项目名兜底')
+  assert.match(PROJECT_CONTEXT, /export function specPartModelsOf\(/)
+  assert.match(PROJECT_CONTEXT, /export function contextTitleUiOf\(/)
+  assert.match(PROJECT_CONTEXT, /export function specPartsOf\(view: ProjectContextView\): string\[\]/,
+    'specPartsOf 中文真值保留给既有测试')
+  assert.match(PROJECT_CONTEXT, /未锁定画幅与目标时长/, 'contextTitleOf 中文真值仍保留')
+  // 消费组件
+  assert.match(PROJECT_LIST, /formatRelativeTime\(meta\.timeModel, uiT\)/, '项目行时间按当前语言渲染')
+  assert.match(PROJECT_LIST, /uiT\(meta\.stageKey\)/, '项目行阶段按字典 key 渲染')
+  assert.match(PROJECT_LIST, /projectStatusLabelKey\(status\.state\)/, '状态胶囊按 key 渲染')
+  assert.match(PROJECT_LIST, /t\('projectStatusReadyWithTime'/, '成片就绪行按当前语言渲染')
+  assert.match(PROJECT_LIST, /t\('projectStatusAria'/, '弹框 aria-label 按当前语言渲染')
+  assert.doesNotMatch(stripComments(PROJECT_LIST), /PROJECT_STATUS_LABELS/, '组件不得直接渲染中文状态真值')
+  assert.doesNotMatch(stripComments(PROJECT_LIST), /badgeTimeOf\(/, '组件不得直接用中文 badgeTimeOf')
+  for (const [name, src] of [['ProjectContextBar', PROJECT_CONTEXT_BAR], ['SlateBar', SLATE_BAR]]) {
+    assert.match(src, /specPartModelsOf/, `${name} 必须用结构化规格段`)
+    assert.match(src, /contextTitleUiOf/, `${name} 必须用可本地化悬浮文案拼装`)
+    assert.match(src, /contextTitleBase/, `${name} 悬浮标题走字典模板`)
+    assert.match(src, /contextUnnamedProject/, `${name} 空项目名走字典`)
+    assert.match(src, /contextShotsCount/, `${name} 建议镜数走字典`)
   }
 })

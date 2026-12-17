@@ -27,7 +27,7 @@
  * 纯函数、无 DOM、无 React：`node --test` 直连 lib 产物。
  */
 import type { StudioProject } from './contracts/project.js'
-import { relativeTime } from './relative-time.js'
+import { relativeTimeModel, relativeTimeZh, type RelativeTimeModel } from './relative-time.js'
 
 /** 六态（视觉与语义基准：docs/demos/2026-11-16-项目状态徽标与hover弹框-demo.html）。 */
 export type ProjectStatusState = 'waiting' | 'running' | 'failed' | 'just-done' | 'done' | 'idle'
@@ -63,6 +63,29 @@ export const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatusState, string>>
   'just-done': '刚刚完成',
   done: '已完成',
   idle: '空闲',
+}
+
+/** 状态胶囊的字典 key（与 PROJECT_STATUS_LABELS 同形同序；展示走 studio.ui）。 */
+export type ProjectStatusLabelKey =
+  | 'projectStatusWaiting'
+  | 'projectStatusRunning'
+  | 'projectStatusFailed'
+  | 'projectStatusJustDone'
+  | 'projectStatusDone'
+  | 'projectStatusIdle'
+
+export const PROJECT_STATUS_LABEL_KEYS: Readonly<Record<ProjectStatusState, ProjectStatusLabelKey>> = {
+  waiting: 'projectStatusWaiting',
+  running: 'projectStatusRunning',
+  failed: 'projectStatusFailed',
+  'just-done': 'projectStatusJustDone',
+  done: 'projectStatusDone',
+  idle: 'projectStatusIdle',
+}
+
+/** 状态胶囊字典 key（防新增状态漏映射）。 */
+export function projectStatusLabelKey(state: ProjectStatusState): ProjectStatusLabelKey {
+  return PROJECT_STATUS_LABEL_KEYS[state]
 }
 
 /** 客户端会话活动投影（store.sessionActivity 的形状；纯函数不 import client 代码）。 */
@@ -171,12 +194,24 @@ export function projectStatusOf(project: StudioProject, now: Date, activity?: Se
  * 「-03:12」）；终态出相对时间（复用 relative-time 的分档，弹框里补绝对时刻）。
  * 推不出起点时返回 null（不渲染时间段，不留占位）。
  */
-export function badgeTimeOf(status: ProjectStatus, now: Date): string | null {
+export type BadgeTimeModel =
+  | { readonly kind: 'clock'; readonly text: string }
+  | { readonly kind: 'relative'; readonly model: RelativeTimeModel }
+
+/** 徽标时间段的结构化读数（running/waiting 是 mm:ss，终态是相对时间 key/字面量）。 */
+export function badgeTimeModelOf(status: ProjectStatus, now: Date): BadgeTimeModel | null {
   if (status.since === null || !Number.isFinite(status.since)) return null
   if (status.state === 'running' || status.state === 'waiting') {
-    return formatClock(Math.max(0, now.getTime() - status.since))
+    return { kind: 'clock', text: formatClock(Math.max(0, now.getTime() - status.since)) }
   }
-  return relativeTime(new Date(status.since).toISOString(), now)
+  const model = relativeTimeModel(new Date(status.since).toISOString(), now)
+  return model === null ? null : { kind: 'relative', model }
+}
+
+export function badgeTimeOf(status: ProjectStatus, now: Date): string | null {
+  const model = badgeTimeModelOf(status, now)
+  if (model === null) return null
+  return model.kind === 'clock' ? model.text : relativeTimeZh(model.model)
 }
 
 /** 计时时钟：`mm:ss`，跨小时进位成 `h:mm:ss`（放手跑的长回合不显示成 91:24）。 */
@@ -205,6 +240,8 @@ export function absoluteTimeOf(iso: string, now: Date): string | null {
 export interface StatusDetail {
   kind: 'question' | 'reason' | 'ready'
   text: string
+  /** 仅 ready 行带：相对时间的结构化读数（展示按当前语言渲染）。 */
+  relative?: RelativeTimeModel | null
 }
 
 /**
@@ -229,9 +266,13 @@ export function statusDetailOf(status: ProjectStatus, project: StudioProject, no
   if (status.state === 'just-done' || status.state === 'done') {
     const endedAt = project.lastRun?.endedAt
     const relative = endedAt !== undefined && Number.isFinite(endedAt)
-      ? relativeTime(new Date(endedAt).toISOString(), now)
+      ? relativeTimeModel(new Date(endedAt).toISOString(), now)
       : null
-    return { kind: 'ready', text: relative === null ? '成片已就绪' : `成片已就绪 · ${relative}` }
+    return {
+      kind: 'ready',
+      text: relative === null ? '成片已就绪' : `成片已就绪 · ${relativeTimeZh(relative)}`,
+      relative,
+    }
   }
   return null
 }

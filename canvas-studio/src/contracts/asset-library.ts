@@ -35,6 +35,28 @@ export const LIB_CATEGORY_LABELS: Readonly<Record<LibCategory, string>> = {
   product: '产品',
 }
 
+/** 分类 → studio.ui 字典 key（UI 按当前语言渲染；中文真值仍由 LIB_CATEGORY_LABELS 给 agent 清单）。 */
+export type LibCategoryKey =
+  | 'libCatCharacter'
+  | 'libCatScene'
+  | 'libCatProp'
+  | 'libCatGroup'
+  | 'libCatVoice'
+  | 'libCatLogo'
+  | 'libCatBrand'
+  | 'libCatProduct'
+
+export const LIB_CATEGORY_KEYS: Readonly<Record<LibCategory, LibCategoryKey>> = {
+  character: 'libCatCharacter',
+  scene: 'libCatScene',
+  prop: 'libCatProp',
+  group: 'libCatGroup',
+  voice: 'libCatVoice',
+  logo: 'libCatLogo',
+  brand: 'libCatBrand',
+  product: 'libCatProduct',
+}
+
 /**
  * 收口未知输入为合法分类（路由 body / 读侧迁移共用）。
  *

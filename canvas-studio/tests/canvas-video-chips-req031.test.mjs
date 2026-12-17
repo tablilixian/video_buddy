@@ -76,8 +76,11 @@ test('REQ-031 积分读数：走服务端报价，明细只列事实行（不再
   assert.doesNotMatch(card, /\['原生音频', 8\]/, '「原生音频 +8」后端无实现，必须退役')
   assert.doesNotMatch(card, /Math\.max\(0, duration - 5\) \* 2/, '「时长每多 1s +2」与实价（每秒 6）不符，必须退役')
   // 读数形态：标「预估」+ 服务端报价来源。
-  assert.match(chip, /· 预估/, '读数必须标「预估」')
-  assert.match(chip, /服务端报价/, 'title 必须说明数字来自服务端报价')
+  assert.match(chip, /creditChipEstimateSuffix/, '读数必须标「预估」（走字典）')
+  assert.match(chip, /creditTitleServerQuote/, 'title 必须说明数字来自服务端报价（走字典）')
+  const dict = await read('src/client/studio-ui-dicts.ts')
+  assert.match(dict, /creditChipEstimateSuffix: ' · 预估'/, '「· 预估」真值必须保留在字典')
+  assert.match(dict, /creditTitleServerQuote: '[^']*服务端报价/, 'title 真值必须保留在字典')
 })
 
 test('REQ-031 摄像机标记 chip：开启后挂输入框上方，× 移除', async () => {

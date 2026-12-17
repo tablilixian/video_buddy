@@ -22,12 +22,16 @@ import assert from 'node:assert/strict'
 
 import {
   absoluteTimeOf,
+  badgeTimeModelOf,
   badgeTimeOf,
   countActiveStatuses,
   formatClock,
   isWaitingProject,
   JUST_DONE_WINDOW_MS,
+  PROJECT_STATUS_LABEL_KEYS,
+  PROJECT_STATUS_LABELS,
   PROJECT_STATUS_ORDER,
+  projectStatusLabelKey,
   projectStatusOf,
   RUNNING_STALE_MS,
   statusDetailOf,
@@ -228,4 +232,26 @@ test('countActiveStatuses：与徽标同一份入参口径（activity 同步生�
     countActiveStatuses([running, staleRunning, failed, done], NOW, { projectId: 'r2', running: true, since: NOW_MS - 5_000 }),
     { waiting: 0, running: 2, failed: 1 },
   )
+})
+
+test('P5c：状态展示 key 与中文真值一一对应，结构化读数可本地化', () => {
+  for (const state of ['waiting', 'running', 'failed', 'just-done', 'done', 'idle']) {
+    assert.match(projectStatusLabelKey(state), /^projectStatus[A-Z]/, `${state} 必须有字典 key`)
+    assert.equal(typeof PROJECT_STATUS_LABELS[state], 'string')
+  }
+  assert.equal(projectStatusLabelKey('waiting'), 'projectStatusWaiting')
+  assert.equal(projectStatusLabelKey('just-done'), 'projectStatusJustDone')
+  assert.equal(PROJECT_STATUS_LABEL_KEYS.done, 'projectStatusDone')
+  const done = project({ lastRun: { status: 'done', endedAt: NOW_MS - 60_000 } })
+  const detail = statusDetailOf(projectStatusOf(done, NOW), done, NOW)
+  assert.deepEqual(detail.relative, { kind: 'key', key: 'relativeMinutesAgo', count: 1 },
+    '成片就绪行带结构化相对时间')
+  const model = badgeTimeModelOf(projectStatusOf(done, NOW), NOW)
+  assert.deepEqual(model, {
+    kind: 'relative',
+    model: { kind: 'key', key: 'relativeMinutesAgo', count: 1 },
+  })
+  const running = badgeTimeModelOf({ state: 'running', since: NOW_MS - 65_000 }, NOW)
+  assert.deepEqual(running, { kind: 'clock', text: '01:05' })
+  assert.equal(badgeTimeOf({ state: 'done', since: new Date(2026, 10, 16, 9, 0).getTime() }, NOW), '1 小时前')
 })

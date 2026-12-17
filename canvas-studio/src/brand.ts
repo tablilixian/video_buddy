@@ -17,10 +17,18 @@ export type BrandPresetId = (typeof BRAND_PRESET_IDS)[number]
 /** 一套品牌配色的 accent 族 + 画布底色。 */
 export interface BrandPreset {
   readonly id: BrandPresetId
-  /** 设置页展示名。 */
+  /** 设置页展示名（中文真值供测试）。 */
   readonly label: string
-  /** 一句话方向说明。 */
+  /** 展示名的 studio.ui 字典 key。 */
+  readonly labelKey: 'brandCinemaVioletLabel' | 'brandOceanBlueLabel' | 'brandEmberVioletLabel' | 'brandAmberCreativeLabel'
+  /** 一句话方向说明（中文真值供测试）。 */
   readonly description: string
+  /** 说明的 studio.ui 字典 key。 */
+  readonly descriptionKey:
+    | 'brandCinemaVioletDescription'
+    | 'brandOceanBlueDescription'
+    | 'brandEmberVioletDescription'
+    | 'brandAmberCreativeDescription'
   /** 主品牌色（暗色）。 */
   readonly accent: string
   /** hover / 高亮。 */
@@ -56,7 +64,9 @@ export const BRAND_PRESETS: Record<BrandPresetId, BrandPreset> = {
   'cinema-violet': {
     id: 'cinema-violet',
     label: '电影紫',
+    labelKey: 'brandCinemaVioletLabel',
     description: 'AI 创作行业色 · 默认',
+    descriptionKey: 'brandCinemaVioletDescription',
     accent: '#7C6CFF',
     accentStrong: '#9D8DFF',
     accentDeep: '#5B4BD6',
@@ -71,7 +81,9 @@ export const BRAND_PRESETS: Record<BrandPresetId, BrandPreset> = {
   'ocean-blue': {
     id: 'ocean-blue',
     label: '海洋蓝',
+    labelKey: 'brandOceanBlueLabel',
     description: '偏蓝 · 贴近宿主',
+    descriptionKey: 'brandOceanBlueDescription',
     accent: '#5B7CFF',
     accentStrong: '#7E9BFF',
     accentDeep: '#3E5CD6',
@@ -86,7 +98,9 @@ export const BRAND_PRESETS: Record<BrandPresetId, BrandPreset> = {
   'ember-violet': {
     id: 'ember-violet',
     label: '炽焰紫',
+    labelKey: 'brandEmberVioletLabel',
     description: '更紫 · 高饱和戏剧感',
+    descriptionKey: 'brandEmberVioletDescription',
     accent: '#8B5CF6',
     accentStrong: '#A78BFA',
     accentDeep: '#6D28D9',
@@ -101,7 +115,9 @@ export const BRAND_PRESETS: Record<BrandPresetId, BrandPreset> = {
   'amber-creative': {
     id: 'amber-creative',
     label: '琥珀金',
+    labelKey: 'brandAmberCreativeLabel',
     description: '暖金 · 创作激情 / 胶片方向',
+    descriptionKey: 'brandAmberCreativeDescription',
     accent: '#F0A94B',
     accentStrong: '#F5C273',
     accentDeep: '#C97F2E',

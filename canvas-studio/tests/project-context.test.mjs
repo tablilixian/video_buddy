@@ -28,7 +28,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { deriveProjectContextView, contextTitleOf, specPartsOf } from '../lib/project-context.js'
+import { deriveProjectContextView, contextTitleOf, contextTitleUiOf, specPartModelsOf, specPartsOf } from '../lib/project-context.js'
 import { planSummaryOf } from '../lib/project-row.js'
 import { deriveStageChipView } from '../lib/stage-chip.js'
 import { STAGE_FILM, STAGE_SCRIPT } from '../lib/workflow-stage.js'
@@ -74,6 +74,10 @@ test('项目名：空 / 纯空白给「未命名项目」，正常名字去首�
   assert.equal(of('').name, '未命名项目')
   assert.equal(of('   ').name, '未命名项目')
   assert.equal(of(' 验收右侧边栏 ').name, '验收右侧边栏')
+  // unnamed 标记供组件按当前语言渲染兜底名（中文真值仍保留在 name）。
+  assert.equal(of('').unnamed, true)
+  assert.equal(of('   ').unnamed, true)
+  assert.equal(of(' 验收右侧边栏 ').unnamed, false)
 })
 
 test('规格摘要复用 planSummaryOf —— 读数条不得自己再拼一遍', () => {
@@ -84,7 +88,7 @@ test('规格摘要复用 planSummaryOf —— 读数条不得自己再拼一遍'
 })
 
 test('未锁定规格：只留项目名（两段都是 null），不写「未锁定」占位', () => {
-  const expected = { name: '测试项目', plan: null, shots: null, stage: null }
+  const expected = { name: '测试项目', unnamed: false, plan: null, planModel: null, shots: null, stage: null }
   const bare = deriveProjectContextView(project({ plan: undefined }), undefined, [])
   assert.deepEqual(bare, expected)
   // 空 plan 对象不许拼出空串
@@ -204,4 +208,68 @@ test('DD-10：contextTitleOf 把「缺项」也写成话（悬浮正是用户问
 
   // prefix 是入参而非写死：两条带子各有自称，写死会让首屏读成「当前项目」
   assert.ok(contextTitleOf(full, 'X').startsWith('X：'), 'prefix 必须真的被用上')
+})
+
+test('P5c：规格段结构化读数与悬浮全文按词条拆出，组件按语言渲染', () => {
+  const view = deriveProjectContextView(
+    project({ name: '', plan: { aspectRatio: '16:9', targetDuration: 75 } }),
+    undefined,
+    [],
+  )
+  assert.deepEqual(specPartModelsOf(view), [
+    {
+      kind: 'plan',
+      model: [
+        { kind: 'literal', text: '16:9' },
+        { kind: 'literal', text: '75s' },
+      ],
+    },
+    { kind: 'shots', count: 8 },
+  ])
+  assert.deepEqual(specPartsOf(view), ['16:9 · 75s', '≈8 镜'], '中文真值保持给既有纯函数测试')
+  const planLabel = parts => parts.map(part => (part.kind === 'literal' ? part.text : `Video ${part.label}`)).join(' · ')
+  assert.equal(
+    contextTitleUiOf(view, 'Slate', {
+      base: (prefix, name) => `${prefix}: ${name}`,
+      unnamed: 'Untitled project',
+      unsetPlan: 'no plan',
+      plan: planLabel,
+      shots: count => `${count} shots`,
+    }),
+    'Slate: Untitled project · 16:9 · 75s · 8 shots',
+  )
+  const unset = deriveProjectContextView(project({ name: '门外人' }), undefined, [])
+  assert.equal(
+    contextTitleUiOf(unset, 'Current', {
+      base: (prefix, name) => `${prefix}: ${name}`,
+      unnamed: 'Untitled project',
+      unsetPlan: 'not locked',
+      plan: planLabel,
+      shots: count => `${count} shots`,
+    }),
+    'Current: 门外人 · not locked',
+  )
+  // P5 收尾：视频清晰度的「视频 / Video」前缀由结构化模型交给 UI 本地化。
+  const video = deriveProjectContextView(
+    project({ plan: { aspectRatio: '16:9', videoResolution: '1080p' } }),
+    undefined,
+    [],
+  )
+  assert.deepEqual(specPartModelsOf(video)[0], {
+    kind: 'plan',
+    model: [
+      { kind: 'literal', text: '16:9' },
+      { kind: 'videoResolution', label: '1080P' },
+    ],
+  })
+  assert.equal(
+    contextTitleUiOf(video, 'Slate', {
+      base: (prefix, name) => `${prefix}: ${name}`,
+      unnamed: 'Untitled project',
+      unsetPlan: 'no plan',
+      plan: planLabel,
+      shots: count => `${count} shots`,
+    }),
+    'Slate: 测试项目 · 16:9 · Video 1080P',
+  )
 })

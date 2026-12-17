@@ -25,6 +25,7 @@ import {
   argsRawOfBlock, durationSeconds, errorSummaryOf, formatDuration,
   nameOfBlock, outputTextOf, presentationOf, stateOfBlock, summaryOf,
 } from '../tool-presentation.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 展开详情的高度上限（对齐上游 ToolRow 的 max-height scroll 行为）。 */
 const DETAIL_MAX_PX = 180
@@ -36,6 +37,7 @@ const DETAIL_MAX_PX = 180
  */
 export function ToolCallRow(props: ToolCallViewProps) {
   const { toolName, block, openFile } = props
+  const { t } = useStudioUi()
   const presentation = presentationOf(toolName)
   const [open, setOpen] = useState(false)
   // 防御：keyed 命中必然有表项（注册键 = 表键）；表外命中按 C 档兜底渲染，
@@ -63,8 +65,8 @@ export function ToolCallRow(props: ToolCallViewProps) {
 
   // 状态徽标：error 用错误首行替换摘要（永不隐藏、永不降级）。
   const summaryText = errorSummary ?? summary
-  const meta = state === 'running' ? '进行中'
-    : state === 'stopped' ? '已取消'
+  const meta = state === 'running' ? t('toolStatusRunning')
+    : state === 'stopped' ? t('toolStatusStopped')
       : state === 'error' ? '✗'
         : duration !== null ? `✓ ${formatDuration(duration)}` : '✓'
 
@@ -75,7 +77,7 @@ export function ToolCallRow(props: ToolCallViewProps) {
     <div className="csToolRowDetail" style={{ maxHeight: DETAIL_MAX_PX }}>
       {argsRaw !== null && argsRaw !== '' && (
         <div className="csToolRowSection">
-          <span className="csToolRowKey">参数</span>
+          <span className="csToolRowKey">{t('toolParamKey')}</span>
           <pre className="csToolRowPre">{prettyJson(argsRaw) ?? argsRaw}</pre>
         </div>
       )}
@@ -84,11 +86,11 @@ export function ToolCallRow(props: ToolCallViewProps) {
           type="button"
           className="csToolRowPath"
           onClick={() => { openFile(pathValue) }}
-        >打开 {pathValue}</button>
+        >{t('toolOpenPath', { path: pathValue })}</button>
       )}
       {output !== null && (
         <div className="csToolRowSection">
-          <span className="csToolRowKey">{state === 'error' ? '错误' : '结果'}</span>
+          <span className="csToolRowKey">{state === 'error' ? t('toolErrorKey') : t('toolResultKey')}</span>
           <pre className="csToolRowPre">{output}</pre>
         </div>
       )}

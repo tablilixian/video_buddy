@@ -25,7 +25,7 @@ import type { StudioProject } from '../contracts/project.js'
 import { coverInitial, coverToneClass } from '../project-cover.js'
 import { LogoMark } from './brand/LogoMark.js'
 import { GuestAvatar, LetterAvatar } from './UserCard.js'
-import { useStudioState } from './studio-locale.js'
+import { useStudioState, useStudioUi } from './studio-locale.js'
 
 export interface RailStripProps {
   projects: readonly StudioProject[]
@@ -46,6 +46,7 @@ export interface RailStripProps {
 export function RailStrip(props: RailStripProps): ReactElement {
   const { projects, selectedProjectId, onExpand, onOpen, userName } = props
   const { t } = useStudioState()
+  const { t: uiT } = useStudioUi()
   const hasUser = userName !== undefined && userName !== ''
   const displayName = hasUser ? userName : t('signedOut')
   return (
@@ -53,14 +54,14 @@ export function RailStrip(props: RailStripProps): ReactElement {
       <button
         type="button"
         className="csRailStripBrand"
-        title="展开项目栏"
-        aria-label="展开项目栏"
+        title={uiT('railExpandTitle')}
+        aria-label={uiT('railExpandTitle')}
         onClick={onExpand}
       >
         <LogoMark size={20} />
       </button>
       <div className="csRailStripList">
-        {projects.length === 0 && <span className="csRailStripEmpty">暂无项目</span>}
+        {projects.length === 0 && <span className="csRailStripEmpty">{uiT('railEmpty')}</span>}
         {projects.map(project => (
           <button
             key={project.id}
@@ -79,8 +80,8 @@ export function RailStrip(props: RailStripProps): ReactElement {
       <button
         type="button"
         className="csRailStripUser"
-        title={`${displayName} · 展开项目栏`}
-        aria-label="展开项目栏"
+        title={uiT('railExpandUserTitle', { name: displayName })}
+        aria-label={uiT('railExpandTitle')}
         onClick={onExpand}
       >
         {hasUser ? <LetterAvatar name={displayName} size={26} /> : <GuestAvatar size={26} />}

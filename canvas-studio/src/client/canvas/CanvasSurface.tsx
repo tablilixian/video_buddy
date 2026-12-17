@@ -33,6 +33,7 @@ import type { ResolveRefItem } from '../../contracts/reference.js'
 import { compareNodes } from '../project-store.js'
 import { canvasSpotlight, type CanvasSpotlight, type CanvasSpotlightTier } from '../../canvas-lineage.js'
 import { isDeprecatedNode } from '../../shot-versions.js'
+import { useStudioUi } from '../studio-locale.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
 import type { SegmentMediaByRef } from '../../contracts/segment-media.js'
 
@@ -505,6 +506,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onToast,
     onUploadMedia,
   } = props
+  const { t: uiT } = useStudioUi()
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] })
   const [linkLine, setLinkLine] = useState<{ fromX: number; fromY: number; toX: number; toY: number } | null>(null)
   // R-P0-12 二增量：拖线中悬停的可落目标（null = 空白处）—— 只在命中变化的
@@ -1807,10 +1809,10 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
             }}
           >
             {section.stage === 'shots'
-              ? `${section.title} · ${waterfallShotCount} 镜 · ${section.stats.total} 卡`
-              : `${section.title} · ${section.stats.done}/${section.stats.total}`}
-            {section.stats.running > 0 ? ' · 生成中' : ''}
-            {section.stats.failed > 0 ? ` · ${section.stats.failed} 失败` : ''}
+              ? uiT('surfaceSectionTitle', { title: section.title, shots: waterfallShotCount, cards: section.stats.total })
+              : uiT('surfaceSectionDone', { title: section.title, done: section.stats.done, total: section.stats.total })}
+            {section.stats.running > 0 ? uiT('surfaceRunningChip') : ''}
+            {section.stats.failed > 0 ? uiT('surfaceFailedChip', { count: section.stats.failed }) : ''}
           </div>
         ))}
         {!waterfallOn && (
@@ -1946,7 +1948,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
               pointerEvents: 'none',
             }}
           >
-            镜 {lane.shot}
+            {uiT('surfaceShotLane', { shot: lane.shot })}
           </span>
         ))}
         {/* REQ-036：历程模式下托盘「镜 N」角标 —— 复用 csShotChip 胶囊样式。
@@ -1973,9 +1975,9 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
                 pointerEvents: 'none',
               }}
             >
-              镜 {tray.shot} · {tray.stats.done}/{tray.stats.total}
-              {tray.stats.running > 0 ? ' · 生成中' : ''}
-              {tray.stats.failed > 0 ? ` · ${tray.stats.failed} 失败` : ''}
+              {uiT('surfaceTrayLabel', { shot: tray.shot, done: tray.stats.done, total: tray.stats.total })}
+              {tray.stats.running > 0 ? uiT('surfaceRunningChip') : ''}
+              {tray.stats.failed > 0 ? uiT('surfaceFailedChip', { count: tray.stats.failed }) : ''}
             </span>
           )
         })}
@@ -1998,7 +2000,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           stats={waterfallLayout.stats}
           sections={waterfallLayout.sections}
           shotCount={waterfallShotCount}
-          activity={waterfallLayout.activity}
+          activityModel={waterfallLayout.activityModel}
           showText={view.waterfallShowText === true}
           showAuxiliary={showAuxiliaryProp}
           followNew={wfFollow}
@@ -2092,7 +2094,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           className="csDeprecatedToggle"
           onClick={() => { setShowDeprecated(!showDeprecated) }}
         >
-          {showDeprecated ? '隐藏废弃节点' : `显示废弃节点（${deprecatedCount}）`}
+          {showDeprecated ? uiT('surfaceHideDeprecated') : uiT('surfaceShowDeprecated', { count: deprecatedCount })}
         </button>
       )}
       {minimapVisible && (

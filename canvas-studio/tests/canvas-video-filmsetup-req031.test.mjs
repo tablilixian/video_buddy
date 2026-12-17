@@ -85,19 +85,22 @@ test('REQ-031 面板结构：双 Tab 固定高度 + 荧光绿浮标 + 置灰偏�
   const panel = await read('src/client/canvas/FilmSetupPanel.tsx')
   const styles = await read('src/client/styles.ts')
   // 双 Tab（演示 film-seg 逐字标签 + 有选择时的圆点）。
-  assert.match(panel, /role="tab"[\s\S]*?>运镜<span/, '运镜 Tab 必须存在')
-  assert.match(panel, /role="tab"[\s\S]*?>节奏<span/, '节奏 Tab 必须存在')
+  assert.match(panel, /role="tab"[\s\S]*?t\('filmCamera'\)\}<span/, '运镜 Tab 必须存在')
+  assert.match(panel, /role="tab"[\s\S]*?t\('filmPace'\)\}<span/, '节奏 Tab 必须存在')
   assert.match(panel, /csFilmDot/, 'Tab 圆点类必须存在（有选择时亮起）')
   // 运镜说明行（演示逐字）+ 荧光绿浮标（演示 .add 逐字文案）。
-  assert.match(panel, /点击运镜添加到提示词，建议一Shot一运镜/, '说明行必须逐字取演示')
-  assert.match(panel, /添加到提示词/, '悬停浮标文案必须逐字取演示')
+  assert.match(panel, /t\('filmCameraHint'\)/, '说明行必须逐字取演示（走字典）')
+  assert.match(panel, /t\('filmAddToPrompt'\)/, '悬停浮标文案必须逐字取演示（走字典）')
+  const dict = await read('src/client/studio-ui-dicts.ts')
+  assert.match(dict, /filmCameraHint: '点击运镜添加到提示词，建议一Shot一运镜'/, '说明行真值必须保留在字典')
+  assert.match(dict, /filmAddToPrompt: '添加到提示词'/, '浮标文案真值必须保留在字典')
   assert.match(styles, /\.csMvAdd \{[\s\S]*?background: #d8ff3e/, '浮标必须为演示荧光绿 #d8ff3e')
   // 悬停演示视频置灰（拍板②偏差登记：官方 CDN mp4 不复用）。
   assert.match(panel, /官方演示视频不复用（拍板②偏差登记）/, '必须登记演示视频置灰偏差')
   // 节奏 = 与运镜同一个网格、同一套卡面（尺寸不另立参数），不再是轮播大卡。
   assert.match(panel, /className="csMvGrid"/, '节奏必须用网格体例（与运镜同一个 .csMvGrid）')
   assert.match(panel, /entry\.segs > 0 && \(/, '自动档（segs=0）不得渲染指示条')
-  assert.match(panel, /csMvNm">\{entry\.name\}/, '卡名必须显示档名')
+  assert.match(panel, /csMvNm">\{useEn \? entry\.en : entry\.name\}/, '卡名必须显示档名（英文界面用 en）')
   assert.doesNotMatch(panel, /csPcTrack|csPcStage|csPcVal|csPcCard|csPcAr/, '旧轮播结构必须删干净（否则两套实现并存）')
   // 面板固定高度（演示注释：切换时弹层尺寸零变化）。
   assert.match(styles, /\.csFilmBody \{ height: 466px/, '双 Tab 必须共用固定高度')

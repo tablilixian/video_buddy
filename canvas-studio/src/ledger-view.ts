@@ -21,6 +21,20 @@ export type LedgerFilter = 'all' | 'spend' | 'topup' | 'freeze'
 /** 页签顺序即渲染顺序（交互稿：全部 / 消耗 / 充值 / 冻结·退回）。 */
 export const LEDGER_FILTERS: readonly LedgerFilter[] = ['all', 'spend', 'topup', 'freeze']
 
+/** 页签的字典 key（展示走 studio.ui；中文真值仍由 ledgerFilterLabel 给测试）。 */
+export type LedgerFilterKey = 'billFilterAll' | 'billFilterSpend' | 'billFilterTopup' | 'billFilterFreeze'
+
+export const LEDGER_FILTER_KEYS: Readonly<Record<LedgerFilter, LedgerFilterKey>> = {
+  all: 'billFilterAll',
+  spend: 'billFilterSpend',
+  topup: 'billFilterTopup',
+  freeze: 'billFilterFreeze',
+}
+
+export function ledgerFilterKey(filter: LedgerFilter): LedgerFilterKey {
+  return LEDGER_FILTER_KEYS[filter]
+}
+
 /** 页签文案。 */
 export function ledgerFilterLabel(filter: LedgerFilter): string {
   switch (filter) {
@@ -58,12 +72,40 @@ export function ledgerCounts(entries: readonly CreditLedgerEntry[]): Record<Ledg
   return counts
 }
 
+/** 日期分组标题的字典 key。 */
+export type LedgerDayLabelKey =
+  | 'billLedgerDayToday'
+  | 'billLedgerDayYesterday'
+  | 'billLedgerDayDate'
+  | 'billLedgerDayOtherYear'
+  | 'billLedgerDayUnknown'
+
+/** 日期分组标题的结构化读数（组件按当前语言渲染）。 */
+export type LedgerDayLabelModel =
+  | { readonly kind: 'today' | 'yesterday' | 'sameYear'; readonly month: number; readonly day: number }
+  | { readonly kind: 'otherYear'; readonly year: number; readonly month: number; readonly day: number }
+  | { readonly kind: 'unknown' }
+
+export type LedgerDayTranslate = (key: LedgerDayLabelKey, params?: Record<string, unknown>) => string
+
+/** 按当前语言渲染日期分组标题（组件侧消费；t 来自 useStudioUi）。 */
+export function formatLedgerDayLabel(model: LedgerDayLabelModel, t: LedgerDayTranslate): string {
+  if (model.kind === 'unknown') return t('billLedgerDayUnknown')
+  const date = t('billLedgerDayDate', { month: model.month, day: model.day })
+  if (model.kind === 'today') return t('billLedgerDayToday', { date })
+  if (model.kind === 'yesterday') return t('billLedgerDayYesterday', { date })
+  if (model.kind === 'otherYear') return t('billLedgerDayOtherYear', { year: model.year, date })
+  return date
+}
+
 /** 一天的分组。 */
 export interface LedgerDayGroup {
   /** 本地日期键（`YYYY-MM-DD`）或 `unknown`。 */
   key: string
-  /** 「今天 · 12月11日」/「昨天 · 12月10日」/「2025年12月9日」。 */
+  /** 「今天 · 12月11日」/「昨天 · 12月10日」/「2025年12月9日」。中文真值供测试。 */
   label: string
+  /** 标题的结构化读数（UI 按当前语言渲染）。 */
+  labelModel: LedgerDayLabelModel
   entries: CreditLedgerEntry[]
 }
 
@@ -73,12 +115,24 @@ function localDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-function dayLabelOf(date: Date, today: Date): string {
-  const body = `${date.getMonth() + 1}月${date.getDate()}日`
+function dayLabelModelOf(date: Date, today: Date): LedgerDayLabelModel {
+  const month = date.getMonth() + 1
+  const day = date.getDate()
   const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
-  if (localDateKey(date) === localDateKey(today)) return `今天 · ${body}`
-  if (localDateKey(date) === localDateKey(yesterday)) return `昨天 · ${body}`
-  if (date.getFullYear() !== today.getFullYear()) return `${date.getFullYear()}年${body}`
+  if (localDateKey(date) === localDateKey(today)) return { kind: 'today', month, day }
+  if (localDateKey(date) === localDateKey(yesterday)) return { kind: 'yesterday', month, day }
+  if (date.getFullYear() !== today.getFullYear()) {
+    return { kind: 'otherYear', year: date.getFullYear(), month, day }
+  }
+  return { kind: 'sameYear', month, day }
+}
+
+function dayLabelOf(model: LedgerDayLabelModel): string {
+  if (model.kind === 'unknown') return '未知时间'
+  const body = `${model.month}月${model.day}日`
+  if (model.kind === 'today') return `今天 · ${body}`
+  if (model.kind === 'yesterday') return `昨天 · ${body}`
+  if (model.kind === 'otherYear') return `${model.year}年${body}`
   return body
 }
 
@@ -99,7 +153,8 @@ export function groupLedgerByDay(
     const key = date === null ? 'unknown' : localDateKey(date)
     let group = groups.find((item) => item.key === key)
     if (group === undefined) {
-      group = { key, label: date === null ? '未知时间' : dayLabelOf(date, today), entries: [] }
+      const labelModel: LedgerDayLabelModel = date === null ? { kind: 'unknown' } : dayLabelModelOf(date, today)
+      group = { key, label: dayLabelOf(labelModel), labelModel, entries: [] }
       groups.push(group)
     }
     group.entries.push(entry)

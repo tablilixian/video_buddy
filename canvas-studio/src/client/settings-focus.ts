@@ -10,6 +10,7 @@
  * 不相干的分区，比不跳更让人困惑。
  */
 import type { SettingsTab } from './settings-field-meta.js'
+import type { StudioUiKey } from './studio-ui-dicts.js'
 
 /** 设置弹窗的定位目标。 */
 export interface SettingsFocus {
@@ -17,8 +18,8 @@ export interface SettingsFocus {
   tab: SettingsTab
   /** 高亮的字段键（schema 字段名）。 */
   fieldId?: string
-  /** 顶部横幅的一句话（说明「为什么把你带到这里」）。 */
-  message?: string
+  /** 顶部横幅文案的字典 key（说明「为什么把你带到这里」）。 */
+  messageKey?: StudioUiKey
 }
 
 /**
@@ -35,17 +36,17 @@ const FOCUS_BY_CODE: Readonly<Record<string, SettingsFocus>> = {
   'CS-PROV-001': {
     tab: 'conn',
     fieldId: 'falApiKey',
-    message: 'fal 未配置 API Key —— 请在下面填入 fal 密钥后重试。',
+    messageKey: 'setFocusProv001',
   },
   'CS-PROV-011': {
     tab: 'create',
     fieldId: 'defaultVideoProvider',
-    message: '没有可用的视频供应商支持本次操作 —— 请检查默认供应商与对应密钥。',
+    messageKey: 'setFocusProv011',
   },
   'CS-PROV-012': {
     tab: 'create',
     fieldId: 'defaultVideoProvider',
-    message: '当前没有任何已注册的视频供应商 —— 请检查默认供应商与对应密钥。',
+    messageKey: 'setFocusProv012',
   },
 }
 

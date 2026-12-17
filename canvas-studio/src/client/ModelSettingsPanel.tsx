@@ -29,7 +29,7 @@ import type {
 } from './contracts.js'
 import {
   asModelIds, deriveKeyRef, gatewayRowOf, joinProviderDirectory, partitionProviders,
-  summarizeModels, GATEWAY_PROVIDER_ID, REASONING_EFFORT_OPTIONS, reasoningEffortLabel,
+  summarizeModels, GATEWAY_PROVIDER_ID, REASONING_EFFORT_OPTIONS,
 } from '../model-directory.js'
 import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
@@ -439,6 +439,13 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
   // 让用户能看见并切回受控档位，而不是静默显示空白。
   const currentEffort = agentValue.reasoningEffort ?? ''
   const knownEffort = REASONING_EFFORT_OPTIONS.some((option) => option.level === currentEffort)
+  const EFFORT_LABEL_KEYS: Readonly<Record<string, 'msEffortDefault' | 'msEffortOff' | 'msEffortLow' | 'msEffortMedium' | 'msEffortHigh'>> = {
+    '': 'msEffortDefault',
+    minimal: 'msEffortOff',
+    low: 'msEffortLow',
+    medium: 'msEffortMedium',
+    high: 'msEffortHigh',
+  }
 
   return (
     <div className="csModelPanel">
@@ -477,9 +484,9 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
               void (next === '' ? agentScope.unset('reasoningEffort') : agentScope.set('reasoningEffort', next))
             }}
           >
-            {!knownEffort && <option value={currentEffort}>{reasoningEffortLabel(currentEffort)}</option>}
+            {!knownEffort && <option value={currentEffort}>{t('msEffortCustom', { level: currentEffort })}</option>}
             {REASONING_EFFORT_OPTIONS.map((option) => (
-              <option key={option.level} value={option.level}>{option.label}</option>
+              <option key={option.level} value={option.level}>{t(EFFORT_LABEL_KEYS[option.level] ?? 'msEffortDefault')}</option>
             ))}
           </select>
           <p className="csFieldHint">
@@ -572,7 +579,9 @@ export function ModelSettingsPanel(props: ModelSettingsPanelProps): ReactElement
                     title={keyDot === 'ok' ? t('msKeyConfiguredTitle', { ref: keyRef }) : t('msKeyMissingTitle', { ref: keyRef })}
                   />
                 )}
-                <span className="csModelRowSub">{summarizeModels(draft.models)}</span>
+                <span className="csModelRowSub">
+                  {draft.models.some(model => model.length > 0) ? summarizeModels(draft.models) : t('msModelsUnset')}
+                </span>
                 <button
                   type="button"
                   className="csFieldButton csModelPrimary"

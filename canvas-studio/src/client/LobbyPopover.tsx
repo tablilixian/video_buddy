@@ -29,6 +29,7 @@
  * 损失小于整个入口消失），等宿主那条规则消失后再补齐。
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { useStudioUi } from './studio-locale.js'
 
 /** 已展开面板的关闭回调登记表：开新面板前先全部关掉（单开互斥）。 */
 const openClosers = new Set<() => void>()
@@ -220,6 +221,7 @@ export interface LobbyCustomRowProps {
  */
 export function LobbyCustomRow(props: LobbyCustomRowProps): ReactElement {
   const { selected, value, onChange, onPick } = props
+  const { t } = useStudioUi()
   const inputRef = useRef<HTMLInputElement>(null)
   // 选中那一刻聚焦并全选：点行 → 直接键入（演示 pickCustom 同款）。
   useEffect(() => {
@@ -237,14 +239,14 @@ export function LobbyCustomRow(props: LobbyCustomRowProps): ReactElement {
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label="自定义时长"
+      aria-label={t('lobbyCustomAria')}
       onClick={() => { onPick() }}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPick() }
       }}
     >
       <LobbyCheckGlyph />
-      <span className="csLobbySlabel">自定义</span>
+      <span className="csLobbySlabel">{t('lobbyCustom')}</span>
       <span
         className="csLobbyNumwrap"
         onClick={(event) => { event.stopPropagation() }}
@@ -259,12 +261,12 @@ export function LobbyCustomRow(props: LobbyCustomRowProps): ReactElement {
           max={300}
           step={1}
           inputMode="numeric"
-          aria-label="自定义时长（秒）"
+          aria-label={t('lobbyCustomSecondsAria')}
           value={value}
           disabled={!selected}
           onChange={(event) => { onChange(event.target.value) }}
         />
-        <span className="csLobbyNumUnit">秒</span>
+        <span className="csLobbyNumUnit">{t('lobbySecondsUnit')}</span>
       </span>
     </div>
   )

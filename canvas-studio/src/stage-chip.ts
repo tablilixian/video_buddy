@@ -23,14 +23,16 @@
 
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { StudioWorkflow, StudioWorkflowMode } from './contracts/project.js'
-import { deriveWorkflowStage, WORKFLOW_STAGE_COUNT, WORKFLOW_STAGE_LABELS } from './workflow-stage.js'
+import { deriveWorkflowStage, WORKFLOW_STAGE_COUNT, WORKFLOW_STAGE_LABELS, workflowStageKey, type WorkflowStageKey } from './workflow-stage.js'
 
 /** chip 的显示模型（组件拿它渲染，组件内不再做任何判断）。 */
 export interface StageChipView {
   /** 当前阶段 0..5（`max(state 地板, 产物证据)`）。 */
   readonly stage: number
-  /** 当前阶段名（六段词表，与轨道 / 审批条 / 竖条同源）。 */
+  /** 当前阶段名（六段词表，与轨道 / 审批条 / 竖条同源；中文真值，展示用 labelKey）。 */
   readonly label: string
+  /** 当前阶段名的 studio.ui 字典 key。 */
+  readonly labelKey: WorkflowStageKey
   /** 人读的「第几段」（1..6）。 */
   readonly index: number
   /** 总段数。放进来是为了让「6」只在一处出现。 */
@@ -60,6 +62,7 @@ export function deriveStageChipView(
   return {
     stage: derived.stage,
     label: WORKFLOW_STAGE_LABELS[derived.stage] ?? '',
+    labelKey: workflowStageKey(derived.stage),
     index: derived.stage + 1,
     total: WORKFLOW_STAGE_COUNT,
     mode: workflow.mode,
@@ -69,15 +72,17 @@ export function deriveStageChipView(
 }
 
 /**
- * 模式的短词。
+ * 模式的短词字典 key。
  *
  * chip 里没有位置放「逐步确认 / 放手跑」整句，但它恰恰是**用户最该一眼看到的信息**
- * —— 放手跑意味着可以离开屏幕，逐步确认意味着每道门都要有人点。所以用两个动词短语
- * 而不是「自动 / 手动」：后者不说明「谁在等谁」。
+ * —— 放手跑意味着可以离开屏幕，逐步确认意味着每道门都要有人点。文案真值收在
+ * `studio.ui` 字典（`modeAutoMain` / `modeConfirmMain`），本函数只做模式 → key 映射，
+ * 保证与画布顶部 ModeSwitch 同一套词。
  *
  * @param mode - 工作流执行模式。
- * @returns 短词。
+ * @returns 字典 key。
  */
-export function modeShortLabel(mode: StudioWorkflowMode): string {
-  return mode === 'auto' ? '放手跑' : '逐步确认'
+export type ModeShortKey = 'modeAutoMain' | 'modeConfirmMain'
+export function modeShortKey(mode: StudioWorkflowMode): ModeShortKey {
+  return mode === 'auto' ? 'modeAutoMain' : 'modeConfirmMain'
 }

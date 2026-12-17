@@ -10,6 +10,7 @@
 import type { ReactElement } from 'react'
 import { failureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
 import { turnNoticeActions, turnNoticeHint, type TurnNoticeActionKind } from '../turn-notice.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface TurnNoticeBarProps {
   summary: TurnFailureSummary
@@ -18,6 +19,7 @@ export interface TurnNoticeBarProps {
 }
 
 export function TurnNoticeBar({ summary, onAction, onDismiss }: TurnNoticeBarProps): ReactElement | null {
+  const { t } = useStudioUi()
   const note = failureSummaryNote(summary)
   if (note.length === 0) return null
   const actions = turnNoticeActions(summary)
@@ -47,8 +49,8 @@ export function TurnNoticeBar({ summary, onAction, onDismiss }: TurnNoticeBarPro
       <button
         type="button"
         className="csTurnNoticeDismiss"
-        title="收起本轮结论"
-        aria-label="收起本轮结论"
+        title={t('turnDismissTitle')}
+        aria-label={t('turnDismissTitle')}
         onClick={onDismiss}
       >
         ×

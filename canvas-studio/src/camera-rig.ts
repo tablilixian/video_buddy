@@ -41,6 +41,14 @@ export const RIG_AXES: readonly RigAxisMeta[] = [
   { key: 'aperture', label: '光圈', hint: 'f/2.8' },
 ]
 
+/** 轴名 → studio.ui 字典 key（UI 按当前语言渲染）。 */
+export const RIG_AXIS_KEYS: Readonly<Record<RigAxis, 'rigAxisBody' | 'rigAxisLens' | 'rigAxisFocal' | 'rigAxisAperture'>> = {
+  body: 'rigAxisBody',
+  lens: 'rigAxisLens',
+  focal: 'rigAxisFocal',
+  aperture: 'rigAxisAperture',
+}
+
 /**
  * 候选清单（**全仓唯一一份**；逐字取自演示 HTML，是「快捷项」不是白名单）。
  *
@@ -162,9 +170,9 @@ const SUMMARY_SEGMENT_MAX = 10
  * chip 文案：全空 → `摄像机`；否则短轴优先取前 2 段，每段 >10 字截断加 `…`，
  * 总轴数 >2 时补 `+N`。例：`35mm · f/4 +2`。
  */
-export function rigSummary(rig: BriefRig | undefined): string {
+export function rigSummary(rig: BriefRig | undefined, emptyLabel: string = '摄像机'): string {
   const parts = rigParts(rig)
-  if (parts.length === 0) return '摄像机'
+  if (parts.length === 0) return emptyLabel
   const picked = SUMMARY_PRIORITY
     .map(axis => parts.find(part => part.axis === axis))
     .filter((part): part is RigPart => part !== undefined)

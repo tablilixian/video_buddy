@@ -132,8 +132,10 @@ export interface WaterfallLayout {
   stats: WaterfallStats
   /** 正在生成的节点 id（「跟随新产出」的检测源；顺序 = 分类序）。 */
   runningIds: readonly string[]
-  /** 正在生成的摘要文案（如「镜 3 · 仓库特写」，多个附「等 N 个」）；空闲为 null。 */
+  /** 正在生成的摘要文案（如「镜 3 · 仓库特写」，多个附「等 N 个」）；空闲为 null。中文真值供测试。 */
   activity: string | null
+  /** 活动行的结构化读数（UI 按当前语言渲染）；空闲为 null。 */
+  activityModel: WaterfallActivityModel | null
   /** 版本堆栈（REQ-040 B）：键 = 链尾（当前生效版本）节点 id。fold 关闭时恒空。 */
   stacks: ReadonlyMap<string, WaterfallStack>
   /**
@@ -406,6 +408,13 @@ function statsOf(ids: readonly string[], byId: ReadonlyMap<string, StudioCanvasN
   return { total: ids.length, done: ids.length - running - failed, running, failed }
 }
 
+/** 活动行的结构化读数：`label` 是当前节点名，`shot` 是镜号（如有），`more` 是在飞总数。 */
+export interface WaterfallActivityModel {
+  readonly label: string
+  readonly shot?: number
+  readonly more: number
+}
+
 /** 空统计（空画布 / 空节早退共用）。 */
 const EMPTY_STATS: WaterfallStats = { total: 0, done: 0, running: 0, failed: 0 }
 
@@ -463,7 +472,7 @@ export function computeWaterfallLayout(
     return true
   })
   if (participants.length === 0) {
-    return { positions, boxes, sections: [], trays: [], stats: EMPTY_STATS, runningIds: [], activity: null, stacks, segmentCells: [] }
+    return { positions, boxes, sections: [], trays: [], stats: EMPTY_STATS, runningIds: [], activity: null, activityModel: null, stacks, segmentCells: [] }
   }
 
   const { shotNo, keyframes } = deriveShotSemantics(nodes)
@@ -626,7 +635,7 @@ export function computeWaterfallLayout(
   }
 
   if (plans.length === 0) {
-    return { positions, boxes, sections: [], trays: [], stats: EMPTY_STATS, runningIds: [], activity: null, stacks, segmentCells: [] }
+    return { positions, boxes, sections: [], trays: [], stats: EMPTY_STATS, runningIds: [], activity: null, activityModel: null, stacks, segmentCells: [] }
   }
 
   // ---- 统一落位：整列**居左对齐**（x=0 起排，用户 2026-10-27 拍板，原为居中），
@@ -693,6 +702,14 @@ export function computeWaterfallLayout(
   const activity = runningItems.length === 0
     ? null
     : `${activityLabelOf(runningItems[0]!.node, runningItems[0]!.shot)}${runningItems.length > 1 ? ` 等 ${runningItems.length} 个` : ''}`
+  const firstRunning = runningItems[0]
+  const activityModel: WaterfallActivityModel | null = firstRunning === undefined
+    ? null
+    : {
+        label: firstRunning.node.title ?? firstRunning.node.toolName ?? firstRunning.node.kind,
+        ...(firstRunning.shot !== undefined ? { shot: firstRunning.shot } : {}),
+        more: runningItems.length,
+      }
   // ---- 版本堆栈排序（REQ-040 B）：历史成员新→旧（shotVersion 降序、createdAt 破平）----
   for (const entry of stacks.values()) {
     entry.supersededIds.sort((left, right) => {
@@ -702,5 +719,5 @@ export function computeWaterfallLayout(
       return (b.shotVersion ?? 0) - (a.shotVersion ?? 0) || b.createdAt - a.createdAt
     })
   }
-  return { positions, boxes, sections, trays, stats: statsOf(participants.map(node => node.id), byId), runningIds, activity, stacks, segmentCells }
+  return { positions, boxes, sections, trays, stats: statsOf(participants.map(node => node.id), byId), runningIds, activity, activityModel, stacks, segmentCells }
 }

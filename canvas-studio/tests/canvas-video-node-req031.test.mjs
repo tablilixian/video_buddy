@@ -29,7 +29,8 @@ test('REQ-031 F1 空态：video 无产物卡 = 橙色摄像机图标 + 引导语
     /node\.kind === 'video' && node\.url === undefined && node\.isLoading !== true && \(\s*<div className="csNodeVideoEmpty">/,
     '空态必须只对「video 且无产物且未在生成」渲染',
   )
-  assert.match(node, /点击节点选中，输入你的创作需求/, '引导语必须逐字取演示')
+  assert.match(node, /t\('nodeVideoEmpty'\)/, '引导语必须逐字取演示（走字典）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /nodeVideoEmpty: '点击节点选中，输入你的创作需求'/, '引导语真值必须保留在字典')
   assert.match(node, /csNodeVideoEmptyIcon/, '必须有空态图标槽（橙色摄像机，样式在 styles）')
   const styles = await read('src/client/styles.ts')
   assert.match(styles, /\.csNodeVideoEmptyIcon \{ display: flex; color: #ffb066; \}/, '图标必须为演示橙色 accent（固定 #ffb066，偏差登记）')
@@ -49,9 +50,9 @@ test('REQ-031 F3 进度环：csAdvanceSpin 旋转 + 副文案逐字 + 无假百�
   const node = await read('src/client/canvas/CanvasNode.tsx')
   const styles = await read('src/client/styles.ts')
   assert.match(node, /node\.kind === 'video' && <span className="csNodeVideoRing"/, 'video 生成中必须挂进度环')
-  assert.match(node, /'生成中…' : \(TOOL_TITLES\[node\.toolName \?\? ''\] \?\? '生成中…'\)/, 'video 标签必须为「生成中…」（工具名让位副文案）')
+  assert.match(node, /t\(node\.kind === 'video' \? 'nodeRunningLabel' : \(TOOL_TITLES\[node\.toolName \?\? ''\] \?\? 'nodeRunningLabel'\)\)/, 'video 标签必须为「生成中…」（工具名让位副文案）')
   assert.match(node, /MiniMax H3 · \$\{channel\} · \$\{duration\}s/, '副文案必须 = 「{模型} · {模式} · {时长}s」拼装')
-  assert.match(node, /params\.channel === 'fl2va' \? '首尾帧' : '全能参考'/, '模式读数必须与输入框卡 channel 口径一致')
+  assert.match(node, /params\.channel === 'fl2va' \? t\('nodeMusicChannelDual'\) : t\('nodeMusicChannelReference'\)/, '模式读数必须与输入框卡 channel 口径一致')
   // 无假百分比：进度环路径不得出现百分比数字（拍板③；其它类型的 MM:SS 计时不受影响）。
   assert.equal(/生成中\s*\d+%|生成中 0%/.test(node), false, '不得出现假百分比读数')
   // 其余类型保持线性显影光带（零改动）。
@@ -87,9 +88,9 @@ test('REQ-031 F4 工具栏：video 三项 / image 四项（CV-283 修正），�
     '重试 / 改提示词只给其余 kind',
   )
   // 按钮文案与点击接线仍在本组件（判据在纯函数里）。
-  assert.match(bar, />\s*预览\s*</, '预览按钮必须存在')
-  assert.match(bar, />\s*下载\s*</, '下载按钮必须存在')
-  assert.match(bar, />\s*添加到资产库\s*</, '添加到资产库按钮必须存在')
+  assert.match(bar, /t\('nodeActionPreview'\)/, '预览按钮必须存在')
+  assert.match(bar, /t\('nodeActionDownload'\)/, '下载按钮必须存在')
+  assert.match(bar, /t\('nodeActionLibrary'\)/, '添加到资产库按钮必须存在')
   assert.match(bar, /onClick=\{\(\) => \{ onAddToLibrary\?\.\(node\.id\) \}\}/, '添加到资产库必须按 id 走 LibImportDialog 通路')
   // 宿主接线：surface 透传 + StudioFrame setLibImportNodeId。
   const surface = await read('src/client/canvas/CanvasSurface.tsx')

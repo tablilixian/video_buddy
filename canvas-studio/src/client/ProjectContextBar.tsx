@@ -42,8 +42,10 @@ import { type ReactElement, Fragment } from 'react'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ProjectContextInjected } from './contracts.js'
 import type { StudioCanvasNode } from '../contracts/canvas.js'
-import { deriveProjectContextView, contextTitleOf, specPartsOf } from '../project-context.js'
+import { deriveProjectContextView, contextTitleUiOf, specPartModelsOf } from '../project-context.js'
+import { formatPlanSummaryParts } from '../project-row.js'
 import { StageChip } from './StageChip.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** props：注册时声明的 hooks 舱（owner 另外会给 InputZone，本批不用）。 */
 export type ProjectContextBarProps = InjectFace<ProjectContextInjected>
@@ -57,6 +59,7 @@ export type ProjectContextBarProps = InjectFace<ProjectContextInjected>
 const NO_NODES: readonly StudioCanvasNode[] = []
 
 export function ProjectContextBar(props: ProjectContextBarProps): ReactElement | null {
+  const { t } = useStudioUi()
   const { useStudio } = props
   // 三个 selector 都只取 store 里**已有的引用**（projects 数组命中项 / workflow 对象 /
   // nodes 数组本身），不在 selector 里现造对象 —— 现造对象等于常驻重渲染。
@@ -75,16 +78,28 @@ export function ProjectContextBar(props: ProjectContextBarProps): ReactElement |
   // 规格段与悬浮全文都走 project-context.ts 的共用实现：首屏「开拍前条」
   // （SlateBar / DD-10）用的是同两条 —— 两处各写一遍就会对同一条信息写出
   // 两句不同的话（本仓「同一规则只准一份实现」的老账）。
-  const specParts = specPartsOf(view)
+  const specParts = specPartModelsOf(view)
+  const title = contextTitleUiOf(view, t('contextCurrentProject'), {
+    base: (prefix, name) => t('contextTitleBase', { prefix, name }),
+    unnamed: t('contextUnnamedProject'),
+    unsetPlan: t('contextTitleUnsetPlan'),
+    plan: model => formatPlanSummaryParts(model, t),
+    shots: count => t('contextTitleShots', { count }),
+  })
   return (
-    <div className="csContextBar" title={contextTitleOf(view, '当前项目')}>
-      <span className="csContextBarName">{view.name}</span>
-      {specParts.map(part => (
-        <Fragment key={part}>
-          <span className="csContextBarSep" aria-hidden>·</span>
-          <span className="csContextBarSpec">{part}</span>
-        </Fragment>
-      ))}
+    <div className="csContextBar" title={title}>
+      <span className="csContextBarName">{view.unnamed ? t('contextUnnamedProject') : view.name}</span>
+      {specParts.map(part => {
+        const text = part.kind === 'plan'
+          ? formatPlanSummaryParts(part.model, t)
+          : t('contextShotsCount', { count: part.count })
+        return (
+          <Fragment key={part.kind}>
+            <span className="csContextBarSep" aria-hidden>·</span>
+            <span className="csContextBarSpec">{text}</span>
+          </Fragment>
+        )
+      })}
       {view.stage === null ? null : <StageChip view={view.stage} />}
     </div>
   )

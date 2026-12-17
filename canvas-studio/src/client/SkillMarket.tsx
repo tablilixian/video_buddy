@@ -28,7 +28,7 @@ import { askConfirm } from './confirm.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
-  VISIBLE_CATALOG, SKILL_CATEGORY_IDS, SKILL_CATEGORY_LABELS, getSkillEntry,
+  VISIBLE_CATALOG, SKILL_CATEGORY_IDS, SKILL_CATEGORY_KEYS, getSkillEntry,
 } from '../skill-catalog.js'
 import type { SkillCatalogEntry, SkillCategoryId } from '../skill-catalog.js'
 import type { UserSkillsPayload } from '../contracts/skill.js'
@@ -319,7 +319,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               className={active === id ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
               onClick={() => { setActive(id) }}
             >
-              <span>{SKILL_CATEGORY_LABELS[id]}</span>
+              <span>{t(SKILL_CATEGORY_KEYS[id])}</span>
               <span className="csSkillRailCount">{counts[id]}</span>
             </button>
           ))}
@@ -443,7 +443,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
                 {detailEntry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillMarketPreviewTitle')}>{t('skillMarketPreview')}</span>}
                 {detailItem !== null && <span className="csSkillSource csSkillSourceMine">{t('skillMarketMineBadge')}</span>}
               </h3>
-              <span className="csSkillDetailCategory">{SKILL_CATEGORY_LABELS[detailEntry.category]}</span>
+              <span className="csSkillDetailCategory">{t(SKILL_CATEGORY_KEYS[detailEntry.category])}</span>
               <p className="csSkillDetailSummary">{detailEntry.summary}</p>
               <code className="csSkillDetailName">{detailEntry.name}</code>
               {/* CV-332：「我传了为什么没用」的答案就在这里。 */}

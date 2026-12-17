@@ -42,19 +42,25 @@
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { StudioProject, StudioWorkflow } from './contracts/project.js'
 import { suggestShotCount } from './contracts/project.js'
-import { planSummaryOf } from './project-row.js'
+import { planSummaryModelOf, planSummaryOf, formatPlanSummaryParts, type PlanSummaryModel } from './project-row.js'
 import type { StageChipView } from './stage-chip.js'
 import { deriveStageChipView } from './stage-chip.js'
 
-/** 项目名为空时的兜底（与素材 / 片段同一套措辞）。 */
+/** 项目名为空时的兜底（与素材 / 片段同一套措辞；中文真值供测试）。 */
 const UNNAMED = '未命名项目'
+/** 空项目名的字典 key（展示按当前语言渲染）。 */
+export const PROJECT_CONTEXT_UNNAMED_KEY = 'contextUnnamedProject' as const
 
 /** 上下文条的显示模型（组件拿它渲染，组件内不再做任何判断）。 */
 export interface ProjectContextView {
-  /** 项目名；记录里为空时给 `未命名项目`。 */
+  /** 项目名；记录里为空时给 `未命名项目`（中文真值供测试，展示用 unnamed 走字典）。 */
   readonly name: string
-  /** 规格摘要（`16:9 · 30s`）；两项都未锁定时为 null —— 不渲染该段。 */
+  /** 项目名是否为空并走了兜底（展示时按当前语言渲染未命名项）。 */
+  readonly unnamed: boolean
+  /** 规格摘要（`16:9 · 30s`）；两项都未锁定时为 null —— 不渲染该段。中文真值供测试。 */
   readonly plan: string | null
+  /** 规格摘要的结构化读数（UI 按当前语言渲染）；未锁定时为 null。 */
+  readonly planModel: PlanSummaryModel | null
   /** 建议镜头数（目标时长 ÷ 单镜建议时长）；未锁定/非法时长时为 null。 */
   readonly shots: number | null
   /**
@@ -83,9 +89,12 @@ export function deriveProjectContextView(
 ): ProjectContextView | null {
   if (project === undefined) return null
   const name = project.name.trim()
+  const unnamed = name === ''
   return {
-    name: name === '' ? UNNAMED : name,
+    name: unnamed ? UNNAMED : name,
+    unnamed,
     plan: planSummaryOf(project.plan),
+    planModel: planSummaryModelOf(project.plan),
     shots: suggestShotCount(project.plan?.targetDuration) ?? null,
     stage: deriveStageChipView(workflow, nodes),
   }
@@ -106,11 +115,21 @@ export function deriveProjectContextView(
  * @returns 依次为规格摘要与建议镜头数；两者都可缺，全缺时返回空数组
  *   （调用方据此决定是留白还是给替身文案）。
  */
-export function specPartsOf(view: ProjectContextView): string[] {
-  const parts: string[] = []
-  if (view.plan !== null) parts.push(view.plan)
-  if (view.shots !== null) parts.push(`≈${view.shots} 镜`)
+export type ProjectContextSpecPart =
+  | { readonly kind: 'plan'; readonly model: PlanSummaryModel }
+  | { readonly kind: 'shots'; readonly count: number }
+
+/** 规格段的结构化读数：规格摘要按模型交给组件本地化，建议镜数走字典 key。 */
+export function specPartModelsOf(view: ProjectContextView): ProjectContextSpecPart[] {
+  const parts: ProjectContextSpecPart[] = []
+  if (view.planModel !== null) parts.push({ kind: 'plan', model: view.planModel })
+  if (view.shots !== null) parts.push({ kind: 'shots', count: view.shots })
   return parts
+}
+
+export function specPartsOf(view: ProjectContextView): string[] {
+  return specPartModelsOf(view).map(part =>
+    part.kind === 'plan' ? formatPlanSummaryParts(part.model, (_key, params) => `视频 ${params.label}`) : `≈${part.count} 镜`)
 }
 
 /**
@@ -121,8 +140,28 @@ export function specPartsOf(view: ProjectContextView): string[] {
  * @param prefix - 前缀（读数带写「当前项目」，首屏开拍前条写「待开拍项目」）。
  * @returns 完整的一句悬浮文案。
  */
+export interface ContextTitleLabels {
+  readonly base: (prefix: string, name: string) => string
+  readonly unnamed: string
+  readonly unsetPlan: string
+  readonly plan: (model: PlanSummaryModel) => string
+  readonly shots: (count: number) => string
+}
+
+/** 悬浮全文的组装（文案词条由 labels 传入，组件按当前语言渲染）。 */
+export function contextTitleUiOf(view: ProjectContextView, prefix: string, labels: ContextTitleLabels): string {
+  const name = view.unnamed ? labels.unnamed : view.name
+  return labels.base(prefix, name)
+    + (view.planModel === null ? ` · ${labels.unsetPlan}` : ` · ${labels.plan(view.planModel)}`)
+    + (view.shots === null ? '' : ` · ${labels.shots(view.shots)}`)
+}
+
 export function contextTitleOf(view: ProjectContextView, prefix: string): string {
-  return `${prefix}：${view.name}`
-    + (view.plan === null ? ' · 未锁定画幅与目标时长' : ` · ${view.plan}`)
-    + (view.shots === null ? '' : ` · 建议 ${view.shots} 镜`)
+  return contextTitleUiOf(view, prefix, {
+    base: (prefixText, name) => `${prefixText}：${name}`,
+    unnamed: UNNAMED,
+    unsetPlan: '未锁定画幅与目标时长',
+    plan: model => formatPlanSummaryParts(model, (_key, params) => `视频 ${params.label}`),
+    shots: count => `建议 ${count} 镜`,
+  })
 }

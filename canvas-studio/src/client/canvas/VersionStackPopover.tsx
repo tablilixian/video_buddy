@@ -14,6 +14,7 @@
 import type { ReactElement } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { KIND_LABEL } from './labels.js'
+import { useStudioUi } from '../studio-locale.js'
 
 export interface VersionStackPopoverProps {
   /** 链尾节点（当前生效版本，浮层标题锚点）。 */
@@ -42,21 +43,22 @@ function ThumbOf(node: StudioCanvasNode): ReactElement {
 
 export function VersionStackPopover(props: VersionStackPopoverProps): ReactElement {
   const { anchor, versions, onClose, onRestore } = props
+  const { t } = useStudioUi()
   const anchorVersion = anchor.shotVersion
   return (
     <div className="csStackOverlay" onClick={onClose}>
       <div
         className="csStackPanel"
         role="dialog"
-        aria-label={`版本历史 · ${anchor.title ?? anchor.id}`}
+        aria-label={t('versionHistoryAria', { title: anchor.title ?? anchor.id })}
         onClick={event => { event.stopPropagation() }}
       >
         <div className="csStackHead">
           <span className="csStackTitle">
-            版本历史 · {anchor.title ?? anchor.id}
-            {anchorVersion !== undefined ? ` · 当前 v${anchorVersion}` : ''}
+            {t('versionHistoryTitle', { title: anchor.title ?? anchor.id })}
+            {anchorVersion !== undefined ? t('versionCurrent', { version: anchorVersion }) : ''}
           </span>
-          <button type="button" className="csStackClose" aria-label="关闭版本历史" onClick={onClose}>✕</button>
+          <button type="button" className="csStackClose" aria-label={t('versionCloseAria')} onClick={onClose}>✕</button>
         </div>
         <div className="csStackList">
           {versions.map(version => {
@@ -70,17 +72,17 @@ export function VersionStackPopover(props: VersionStackPopoverProps): ReactEleme
                     {version.shotVersion !== undefined ? ` · v${version.shotVersion}` : ''}
                   </span>
                   <span className="csStackMetaSub">
-                    {timeOf(version.createdAt)} · {retired ? '已作废' : '已被新版取代'}
+                    {timeOf(version.createdAt)} · {retired ? t('versionRetired') : t('versionSuperseded')}
                   </span>
                 </div>
                 {onRestore !== undefined && (
                   <button
                     type="button"
                     className="csStackRestore"
-                    title="回滚为此版：本版恢复生效，当前版本自动作废（同一镜位只有一份有效）"
+                    title={t('versionRollbackTitle')}
                     onClick={() => { onRestore(version.id); onClose() }}
                   >
-                    回滚为此版
+                    {t('versionRollback')}
                   </button>
                 )}
               </div>

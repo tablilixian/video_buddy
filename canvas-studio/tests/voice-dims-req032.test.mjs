@@ -221,10 +221,11 @@ test('REQ-032 Step 4 music duration 接线 + TOOL_TITLES 补项 + progSub 三格
   assert.match(source, /prompt: params\.captionPrompt,\s*\n\s*lyrics: effectiveLyrics,\s*\n\s*duration,/, 'generateMusic 请求体必须带 duration（业务 API 标准字段）')
   assert.match(source, /const duration = params\.duration !== undefined \? Math\.max\(1, Math\.round\(params\.duration\)\) : DEFAULT_MUSIC_DURATION/, 'duration 必须取自参数（非写死默认）')
   // H8：TOOL_TITLES 补 music_generation（现缺，兜底「生成中…」）。
-  assert.match(node, /music_generation: '生成音乐中…'/, 'TOOL_TITLES 必须补 music_generation')
+  assert.match(node, /music_generation: 'nodeToolRunningMusic'/, 'TOOL_TITLES 必须补 music_generation（走字典 key）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /nodeToolRunningMusic: '生成音乐中…'/, '生成音乐副文案真值必须保留在字典')
   // F4：progSub 三格式副文案（读 generationPrompt，缺参回退）。
-  assert.match(node, /含人声歌词.*纯音乐|纯音乐.*含人声歌词/, 'music 副文案必须区分含人声歌词/纯音乐')
-  assert.match(node, /参考音色.*无参考音色|无参考音色.*参考音色/, 'voice 副文案必须区分参考音色有无')
+  assert.match(node, /nodeMusicVocalLyrics.*nodeMusicVocalInstrumental|nodeMusicVocalInstrumental.*nodeMusicVocalLyrics/, 'music 副文案必须区分含人声歌词/纯音乐')
+  assert.match(node, /nodeVoiceRefPresent.*nodeVoiceRefAbsent|nodeVoiceRefAbsent.*nodeVoiceRefPresent/, 'voice 副文案必须区分参考音色有无')
   assert.match(node, /\$\{est\}s/, '副文案必须带时长估算')
   assert.match(node, /const audioProgSub = \(\(\) => \{/, 'audio 必须有独立 progSub 计算')
   assert.match(node, /audioProgSub !== null/, '副文案必须渲染到 overlay')
@@ -236,7 +237,8 @@ test('REQ-032 Step 5 audio 空态：麦克风图标 + 引导语，无产物未�
   // F1：空态结构 = 条件渲染 + 麦克风 SVG（演示 1:1）+ 引导语。
   assert.match(node, /node\.kind === 'audio' && node\.url === undefined && node\.isLoading !== true/, 'audio 空态必须仅无产物未生成时渲染')
   assert.match(node, /csNodeAudioEmpty/, '空态必须挂 csNodeAudioEmpty 类')
-  assert.match(node, /设计音色，语音生成，音乐生成/, '空态引导语必须与演示一致')
+  assert.match(node, /t\('nodeAudioEmpty'\)/, '空态引导语必须与演示一致（走字典）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /nodeAudioEmpty: '设计音色，语音生成，音乐生成'/, '空态引导语真值必须保留在字典')
   // 麦克风 SVG：矩形话筒头 + 底座 + 括号曲线（演示 em-i 1:1）。
   assert.match(node, /<rect x="17" y="6\.5" width="14" height="23" rx="7"/, '麦克风话筒头 SVG 必须存在')
   assert.match(node, /csNodeAudioEmptyIcon/, '图标必须挂 csNodeAudioEmptyIcon 类')
@@ -253,7 +255,7 @@ test('REQ-032 Step 5 audio 字幕条：描述+正文合成一行，仅产物后�
   assert.match(node, /node\.kind === 'audio' && node\.url === undefined/, '字幕条必须仅产物已落时渲染')
   assert.match(node, /csNodeAudioCapstrip/, '字幕条必须挂 csNodeAudioCapstrip 类')
   // 拼装：voice/design = (描述) 正文；music = (描述) ♪ 含人声歌词（歌词开关开着时）。
-  assert.match(node, /hasLyrics \? '♪ 含人声歌词' : null/, 'music 分支必须拼 ♪ 含人声歌词')
+  assert.match(node, /hasLyrics \? t\('nodeMusicLyricsBadge'\) : null/, 'music 分支必须拼 ♪ 含人声歌词（走字典）')
   assert.match(node, /fn === 'music' \? String\(params\.caption_prompt \?\? ''\) : String\(params\.instruct_prompt \?\? ''\)/, '描述源必须按 fn 分支（music=caption_prompt / 其余=instruct_prompt）')
   assert.match(node, /String\(params\.txt_prompt \?\? ''\)/, '正文源必须取 txt_prompt')
   // 样式：两行 clamp + 描述在等宽括号里（演示 .capstrip 1:1）。
@@ -273,9 +275,9 @@ test('REQ-032 Step 5 audio 工具栏：四项 + 入库扩 audio + 预览走播�
     ['reference', 'library', 'preview', 'download'],
     'audio 必须四项（引用 / 入库 / 预览 / 下载），且不得出现重试与改词',
   )
-  assert.match(bar, /title=\{isImage \? '预览：打开大图预览' : hasSegment \? '预览：播放本段（含旁白）' : '预览：打开播放浮层'\}/, '预览 title 必须按 isImage / 分镜段分支')
+  assert.match(bar, /title=\{isImage \? t\('nodeActionPreviewImageTitle'\) : hasSegment \? t\('nodeActionPreviewSegmentTitle'\) : t\('nodeActionPreviewOverlayTitle'\)\}/, '预览 title 必须按 isImage / 分镜段分支')
   // 入库 title 按 audio 分支。
-  assert.match(bar, /title=\{isAudio \? '把这段音频存入资产库' : '把当前画面存入资产库'\}/, '入库 title 必须按 audio 分支')
+  assert.match(bar, /title=\{isAudio \? t\('nodeActionLibraryAudioTitle'\) : t\('nodeActionLibraryVisualTitle'\)\}/, '入库 title 必须按 audio 分支')
   // 下载判据：canDownloadNode 已含 audio（canvas-actions.ts）。
   const actions = await read('src/canvas-actions.ts')
   assert.match(actions, /if \(node\.kind !== 'image' && node\.kind !== 'video' && node\.kind !== 'audio'\) return false/, 'canDownloadNode 必须含 audio')

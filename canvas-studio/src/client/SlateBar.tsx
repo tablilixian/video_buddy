@@ -31,8 +31,9 @@
  */
 
 import { Fragment, type ReactElement } from 'react'
-import { type ProjectContextView, contextTitleOf, specPartsOf } from '../project-context.js'
-import { useStudioState } from './studio-locale.js'
+import { type ProjectContextView, contextTitleUiOf, specPartModelsOf } from '../project-context.js'
+import { formatPlanSummaryParts } from '../project-row.js'
+import { useStudioState, useStudioUi } from './studio-locale.js'
 import { StageChip } from './StageChip.js'
 
 /** props：只有模型，没有 hooks —— 展示组件不从 store 取数。 */
@@ -42,12 +43,20 @@ export interface SlateBarProps {
 }
 
 export function SlateBar({ view }: SlateBarProps): ReactElement {
-  const specParts = specPartsOf(view)
+  const specParts = specPartModelsOf(view)
   const { t } = useStudioState()
+  const { t: uiT } = useStudioUi()
+  const title = contextTitleUiOf(view, t('slateTitle'), {
+    base: (prefix, name) => uiT('contextTitleBase', { prefix, name }),
+    unnamed: uiT('contextUnnamedProject'),
+    unsetPlan: uiT('contextTitleUnsetPlan'),
+    plan: model => formatPlanSummaryParts(model, uiT),
+    shots: count => uiT('contextTitleShots', { count }),
+  })
   return (
-    <section className="csSlateBar" title={contextTitleOf(view, t('slateTitle'))}>
+    <section className="csSlateBar" title={title}>
       <span className="csSlateTag">{t('slateTag')}</span>
-      <span className="csSlateName">{view.name}</span>
+      <span className="csSlateName">{view.unnamed ? uiT('contextUnnamedProject') : view.name}</span>
       {/* 规格整段为空时给替身文案，而不是留白：空着会读成「这里坏了」或
           「已经锁了但没显示」，明确说「待定」才是真信息。 */}
       {specParts.length === 0
@@ -58,9 +67,13 @@ export function SlateBar({ view }: SlateBarProps): ReactElement {
             </Fragment>
           )
         : specParts.map(part => (
-            <Fragment key={part}>
+            <Fragment key={part.kind}>
               <span className="csSlateSep" aria-hidden>·</span>
-              <span className="csSlateSpec">{part}</span>
+              <span className="csSlateSpec">
+                {part.kind === 'plan'
+                  ? formatPlanSummaryParts(part.model, uiT)
+                  : uiT('contextShotsCount', { count: part.count })}
+              </span>
             </Fragment>
           ))}
       <span className="csSlateSpacer" />

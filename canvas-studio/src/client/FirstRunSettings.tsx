@@ -157,7 +157,9 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultImageResolution', event.target.value as CanvasStudioConfig['defaultImageResolution'])}
             >
               {resolutionOptionsWith('image', value.defaultImageResolution).map(option => (
-                <option value={option.value} key={option.value}>{option.text}</option>
+                <option value={option.value} key={option.value}>
+                  {option.deprecated === true ? `${option.baseText ?? ''}${t('detailResDeprecated')}` : option.text}
+                </option>
               ))}
             </select>
             <p className="csFieldHint">
@@ -172,7 +174,9 @@ export function FirstRunSettings(props: FirstRunSettingsProps): ReactElement {
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoResolution', event.target.value as CanvasStudioConfig['defaultVideoResolution'])}
             >
               {RESOLUTION_OPTIONS.map(option => (
-                <option value={option.value} key={option.value}>{option.text}</option>
+                <option value={option.value} key={option.value}>
+                  {option.deprecated === true ? `${option.baseText ?? ''}${t('detailResDeprecated')}` : option.text}
+                </option>
               ))}
             </select>
             <p className="csFieldHint">

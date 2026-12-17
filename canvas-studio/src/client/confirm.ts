@@ -21,6 +21,7 @@
  *    调用方自觉。
  */
 import type { ReactNode } from 'react'
+import { studioUiT } from './studio-locale.js'
 
 export interface ConfirmRequest {
   readonly id: number
@@ -78,7 +79,7 @@ export function askConfirm(options: ConfirmOptions): Promise<boolean> {
     id: ++nextId,
     title: options.title,
     body: options.body,
-    confirmLabel: options.confirmLabel ?? '确定',
+    confirmLabel: options.confirmLabel ?? studioUiT()('confirmConfirmDefault'),
   }
   current = request
   emit()

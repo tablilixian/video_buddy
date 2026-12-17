@@ -56,10 +56,11 @@ test('CreditChip：读数与 title 走 formatCredits，不再吐 4 位小数', a
 test('CreditChip：明细行保留原始精度，且脚注说明合计取整', async () => {
   const chip = await read('src/client/canvas/CreditChip.tsx')
   // 拆解数要能相加对得上 ⇒ 明细不取整。
-  assert.match(chip, /line\.credits === 0 \? '不计价' : formatQuoteCredits\(line\.credits\)/,
+  assert.match(chip, /line\.credits === 0 \? t\('creditRowNoCharge'\) : formatQuoteCredits\(line\.credits\)/,
     '明细行必须保留服务端原始精度（截断会让分项加起来对不上合计）')
   // 合计取整 + 明细不取整 ⇒ 必须说明，否则会被当成算错。
-  assert.match(chip, /合计取整展示/, '脚注必须说明合计取整、明细为原始精度')
+  assert.match(chip, /t\('creditFootBreakdown'\)/, '脚注必须说明合计取整、明细为原始精度（走字典）')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /creditFootBreakdown: '[^']*合计取整展示/, '脚注真值必须保留在字典')
 })
 
 test('取整单源：account-format 是唯一实现，余额/实扣同尺', async () => {
@@ -67,7 +68,7 @@ test('取整单源：account-format 是唯一实现，余额/实扣同尺', asyn
   assert.match(chip, /import \{ formatCredits \} from '\.\.\/\.\.\/account-format\.js'/,
     '必须从 account-format 引入（不得本地再实现一份整数格式化）')
   // 余额那一行本来就走 formatCredits；预估与它同尺才叫「跟视频一致」。
-  assert.match(chip, /当前可用 \$\{formatCredits\(available\)\} 积分/, '余额口径不得与预估分叉')
+  assert.match(chip, /t\('creditTitleAvailable', \{ credits: formatCredits\(available\) \}\)/, '余额口径不得与预估分叉')
 })
 
 test('实扣读数同尺：卡面角与详情抽屉都走 formatCredits，不再吐 4 位小数', async () => {
@@ -87,7 +88,7 @@ test('实扣读数同尺：卡面角与详情抽屉都走 formatCredits，不再
     assert.doesNotMatch(code, /Math\.round\(spend\.credits/, `${name} 不得对实扣金额自写取整`)
   }
   // 卡面角两处（title + 角标）都是同一个整数读数。
-  assert.match(node, /本次生成实际消耗 \$\{formatCredits\(spend\.credits\)\} 积分/,
+  assert.match(node, /t\('nodeSpendTitle', \{ credits: formatCredits\(spend\.credits\) \}\)/,
     '卡面角 title 必须整数展示')
   assert.match(node, /✦ \{formatCredits\(spend\.credits\)\}/, '卡面角读数必须整数展示')
   // 详情抽屉的「消耗积分」行同口径。

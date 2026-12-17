@@ -72,6 +72,8 @@ export interface ResolutionTier {
   }
   /** 菜单右侧 meta（耗时倍数，以 720P 为 1× 基准；推荐档写「推荐」）。 */
   readonly costMeta: string
+  /** `costMeta` 是展示词（非数字倍数）时的字典 key；数字倍数不需要。 */
+  readonly metaKey?: 'lobbyResolutionRecommended'
   /**
    * 这一档**允许用于哪些产物类型**。`480p` 只标 `video` —— 那就是「图片下限 720P」
    * 的全部实现（判定走 `isResolutionIdFor`，菜单走 `resolutionIdsFor`）。
@@ -113,6 +115,7 @@ export const RESOLUTION_TIERS: readonly ResolutionTier[] = [
     megapixels: 1.0,
     frames: { '16:9': { width: 1376, height: 768 }, '9:16': { width: 768, height: 1376 }, '1:1': SQUARE_FRAME },
     costMeta: '推荐',
+    metaKey: 'lobbyResolutionRecommended',
     scopes: ['image', 'video'],
     deprecatedAliases: ['736p'],
   },

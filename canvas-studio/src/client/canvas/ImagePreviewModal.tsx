@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * CV-044 扩展：图片固定尺寸大图预览浮层（双击图片节点打开）。
@@ -20,6 +21,7 @@ export interface ImagePreviewModalProps {
 
 export function ImagePreviewModal(props: ImagePreviewModalProps) {
   const { title, url, onClose } = props
+  const { t } = useStudioUi()
   const [dims, setDims] = useState<{ width: number; height: number } | null>(null)
   // Escape 关闭（capture + stopPropagation：先于画布的 Escape 清选中执行）。
   useEffect(() => {
@@ -39,7 +41,7 @@ export function ImagePreviewModal(props: ImagePreviewModalProps) {
         className="csModal csVideoModalCard"
         role="dialog"
         aria-modal="true"
-        aria-label={`预览 ${title}`}
+        aria-label={t('imagePreviewAria', { title })}
         onClick={event => { event.stopPropagation() }}
       >
         <header className="csModalHeader">
@@ -52,7 +54,7 @@ export function ImagePreviewModal(props: ImagePreviewModalProps) {
               <span>{dims !== null ? `${dims.width} × ${dims.height}` : '— × —'}</span>
             </p>
           </div>
-          <button type="button" className="csModalClose" aria-label="关闭" onClick={onClose}>×</button>
+          <button type="button" className="csModalClose" aria-label={t('imagePreviewClose')} onClick={onClose}>×</button>
         </header>
         <div className="csImagePreviewStage">
           <img

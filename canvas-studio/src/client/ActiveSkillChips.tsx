@@ -7,6 +7,7 @@
  */
 import type { ReactElement } from 'react'
 import { getSkillEntry } from '../skill-catalog.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface ActiveSkillChipsProps {
   /** 已装载的 skill 注册名（顺序即装载顺序）。 */
@@ -18,9 +19,10 @@ export interface ActiveSkillChipsProps {
 /** work 态工作流条下方一行：已装载技能 chips。 */
 export function ActiveSkillChips(props: ActiveSkillChipsProps): ReactElement {
   const { skills, onRemove } = props
+  const { t } = useStudioUi()
   return (
-    <div className="csSkillChips" role="group" aria-label="已装载技能">
-      <span className="csSkillChipsLabel">已装载</span>
+    <div className="csSkillChips" role="group" aria-label={t('skillsLoadedAria')}>
+      <span className="csSkillChipsLabel">{t('skillsLoaded')}</span>
       {skills.map(name => {
         const entry = getSkillEntry(name)
         return (
@@ -29,8 +31,8 @@ export function ActiveSkillChips(props: ActiveSkillChipsProps): ReactElement {
             <button
               type="button"
               className="csSkillChipRemove"
-              title={`卸载「${entry?.title ?? name}」`}
-              aria-label={`卸载 ${entry?.title ?? name}`}
+              title={t('skillsUnloadTitle', { name: entry?.title ?? name })}
+              aria-label={t('skillsUnloadAria', { name: entry?.title ?? name })}
               onClick={() => { onRemove(name) }}
             >
               ×

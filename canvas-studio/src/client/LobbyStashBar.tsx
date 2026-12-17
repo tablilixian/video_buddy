@@ -39,6 +39,7 @@ import type { LobbyStashItem } from './project-store.js'
 import { LOBBY_OPEN_LIBRARY_EVENT, LOBBY_STASH_ACCEPT, LOBBY_STASH_FILES_EVENT } from './lobby-stash.js'
 import { formatDuration } from './AssetChipPreview.js'
 import { LobbyDivider, LobbyMenuItem, LobbyPopFoot, LobbyPopHead, LobbySel } from './LobbyPopover.js'
+import { useStudioUi } from './studio-locale.js'
 
 /**
  * props：注册时声明的 hooks 舱 + 移除回调 + 附件槽的 **runtime share**（宿主
@@ -73,6 +74,7 @@ const NO_ATTACHMENTS: readonly ComposerAttachment[] = []
 
 export function LobbyStashBar(props: LobbyStashBarProps): ReactElement | null {
   const { useStudio, dismissStash, attachments, onRemoveImage } = props
+  const { t } = useStudioUi()
   const projectId = useStudio(store => store.selectedProjectId)
   const stash = useStudio(store => store.lobbyStash)
   const libraryCount = useStudio(store => store.libraryAssets.length)
@@ -115,34 +117,34 @@ export function LobbyStashBar(props: LobbyStashBarProps): ReactElement | null {
       <LobbySel
         expand="below"
         chipClassName="csLobbyAttachAdd"
-        chipLabel="添加参考内容"
+        chipLabel={t('lobbyAttachAria')}
         popWidth={238}
         chip={(
           <>
             <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
               <path d="M12 5.5v13M5.5 12h13" />
             </svg>
-            <span className="csLobbyAttachLb">参考内容</span>
+            <span className="csLobbyAttachLb">{t('lobbyAttachLabel')}</span>
           </>
         )}
       >
         {close => (
           <>
-            <LobbyPopHead>添加素材</LobbyPopHead>
+            <LobbyPopHead>{t('lobbyAttachAddHead')}</LobbyPopHead>
             <LobbyMenuItem
-              label="本地文件…"
-              meta="多选"
+              label={t('lobbyAttachLocal')}
+              meta={t('lobbyAttachMulti')}
               onSelect={() => { close(); picker.current?.click() }}
             />
             <LobbyMenuItem
-              label="资产库"
-              {...(libraryCount > 0 ? { meta: `${String(libraryCount)} 项` } : {})}
+              label={t('lobbyAttachLibrary')}
+              {...(libraryCount > 0 ? { meta: t('lobbyAttachLibraryCount', { count: libraryCount }) } : {})}
               onSelect={() => { close(); window.dispatchEvent(new Event(LOBBY_OPEN_LIBRARY_EVENT)) }}
             />
             <LobbyDivider />
             {/* CV-261 的「未上传 / 发送后落画布」说明的新出口（原顶部长说明行
                 收进脚注）；拖拽与 Ctrl+V 快捷路径一并写明。 */}
-            <LobbyPopFoot>也可直接把文件拖入输入框或 Ctrl+V 粘贴；发送第一句话后自动落进画布。</LobbyPopFoot>
+            <LobbyPopFoot>{t('lobbyAttachFoot')}</LobbyPopFoot>
           </>
         )}
       </LobbySel>
@@ -245,6 +247,7 @@ function StashThumb({ item, onDismiss }: {
   item: LobbyStashItem
   onDismiss: () => void
 }): ReactElement {
+  const { t } = useStudioUi()
   /**
    * 视频时长的**组件本地**探测。不写回 store：这里只是把一个浏览器已经解析出来
    * 的事实显示出来（`<video>` 反正要加载 metadata 才能画首帧），为一个纯展示
@@ -264,8 +267,8 @@ function StashThumb({ item, onDismiss }: {
       {...(peekUrl !== undefined ? { peekUrl } : {})}
       {...(item.kind === 'video' ? { peekIsVideo: true } : {})}
       onRemove={onDismiss}
-      removeLabel={`移除 ${item.name}`}
-      removeTitle="移除（尚未落盘，移除即丢弃）"
+      removeLabel={t('lobbyRemoveNamed', { name: item.name })}
+      removeTitle={t('lobbyRemovePendingTitle')}
     >
       {item.kind === 'video' && item.objectUrl !== undefined && (
         <video
@@ -299,6 +302,7 @@ function HostDraftThumb({ attachment, onRemove }: {
   attachment: ComposerAttachment
   onRemove: ((id: ComposerAttachment['id']) => void) | undefined
 }): ReactElement {
+  const { t } = useStudioUi()
   // 0.2.1：`ComposerAttachment` 拆成 image / file 两支，只有 image 带 `previewUrl`
   // （file 支是「选中即上传」的普通文件，没有本地预览）。非图片走 object URL，
   // 并在卸载/换文件时回收 —— 直接每次 read 现造会漏 URL。
@@ -314,8 +318,8 @@ function HostDraftThumb({ attachment, onRemove }: {
       name={attachment.file.name}
       peekUrl={previewUrl}
       {...(onRemove !== undefined ? { onRemove: () => { onRemove(attachment.id) } } : {})}
-      removeLabel={`移除 ${attachment.file.name}`}
-      removeTitle="移除草稿图片"
+      removeLabel={t('lobbyRemoveNamed', { name: attachment.file.name })}
+      removeTitle={t('lobbyRemoveDraftTitle')}
     >
       <img className="csLobbyThumbMedia" src={previewUrl} alt={attachment.file.name} />
     </ReferenceThumb>

@@ -39,6 +39,7 @@ import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { MediaUploadBarInjected } from './contracts.js'
 import type { MediaUploadItem } from './project-store.js'
 import { formatDuration } from './AssetChipPreview.js'
+import { useStudioUi, type StudioUiKey } from './studio-locale.js'
 
 /** props：注册时声明的 hooks 舱 + 移除回调（owner 另外会给 InputZone，本批不用）。 */
 export type MediaUploadBarProps = InjectFace<MediaUploadBarInjected>
@@ -51,10 +52,10 @@ export type MediaUploadBarProps = InjectFace<MediaUploadBarInjected>
  */
 const NO_UPLOADS: readonly MediaUploadItem[] = []
 
-const STATUS_LABEL: Record<MediaUploadItem['status'], string> = {
-  uploading: '上传中',
-  ready: '已就绪',
-  failed: '上传失败',
+const STATUS_LABEL: Record<MediaUploadItem['status'], StudioUiKey> = {
+  uploading: 'uploadUploading',
+  ready: 'uploadReady',
+  failed: 'uploadFailed',
 }
 
 /** 字节 → 人类可读（≥10MB 取整，否则一位小数）。 */
@@ -95,6 +96,7 @@ function UploadChip({ item, onDismiss }: {
   item: MediaUploadItem
   onDismiss: () => void
 }): ReactElement {
+  const { t } = useStudioUi()
   // objectURL 是浏览器持有的资源：卡片卸载时必须回收，否则整个会话都在漏 blob。
   // 依赖写 objectUrl 本身 —— 它若被替换（当前不会，留作防御）也按旧值回收。
   useEffect(() => () => {
@@ -117,14 +119,14 @@ function UploadChip({ item, onDismiss }: {
       </span>
       <span className="csUploadChipText">
         <span className="csUploadChipName">{item.name}</span>
-        <span className="csUploadChipMeta">{STATUS_LABEL[item.status]} · {facts.join(' · ')}</span>
+        <span className="csUploadChipMeta">{t(STATUS_LABEL[item.status])} · {facts.join(' · ')}</span>
       </span>
       <button
         type="button"
         className="csUploadChipClose"
         onClick={onDismiss}
-        aria-label={`移除 ${item.name}`}
-        title="移除提示（画布节点不受影响）"
+        aria-label={t('lobbyRemoveNamed', { name: item.name })}
+        title={t('mediaRemoveTitle')}
       >
         ×
       </button>

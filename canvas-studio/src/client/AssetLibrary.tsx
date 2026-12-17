@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { LibCategory, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
-import { LIB_CATEGORIES, LIB_CATEGORY_LABELS, libraryMediaUrl } from '../contracts/asset-library.js'
+import { LIB_CATEGORIES, LIB_CATEGORY_KEYS, libraryMediaUrl } from '../contracts/asset-library.js'
 import { useStudioUi } from './studio-locale.js'
 
 /** 分类色点（方案 §5.2：低饱和辅助识别色，取自 styles.ts 现有强调色系）。 */
@@ -197,7 +197,7 @@ export function AssetLibraryPage(props: AssetLibraryPageProps): ReactElement {
               onClick={() => { setCategory(id) }}
             >
               <span className="csLibCatDot" style={{ background: CATEGORY_COLORS[id] }} />
-              <span>{LIB_CATEGORY_LABELS[id]}</span>
+              <span>{t(LIB_CATEGORY_KEYS[id])}</span>
               <span className="csSkillRailCount">{counts.get(id) ?? 0}</span>
             </button>
           ))}
@@ -286,7 +286,7 @@ function AssetCard(props: { asset: LibraryAsset; onOpen(): void }): ReactElement
   const cover = coverOf(asset)
   const url = cover !== null ? libraryMediaUrl(asset.id, cover.file) : ''
   return (
-    <button type="button" className="csLibCard" onClick={onOpen} title={`${LIB_CATEGORY_LABELS[asset.category]} · ${asset.name}`}>
+    <button type="button" className="csLibCard" onClick={onOpen} title={`${t(LIB_CATEGORY_KEYS[asset.category])} · ${asset.name}`}>
       <span className="csLibCover">
         {cover === null ? (
           <span className="csLibCoverGlyph" style={{ background: `color-mix(in srgb, ${CATEGORY_COLORS[asset.category]} 26%, transparent)` }}>{nameGlyph(asset.name)}</span>
@@ -304,7 +304,7 @@ function AssetCard(props: { asset: LibraryAsset; onOpen(): void }): ReactElement
           <span className="csLibCatDot" style={{ background: CATEGORY_COLORS[asset.category] }} />
           {asset.name}
         </span>
-        <span className="csLibCardSub">{LIB_CATEGORY_LABELS[asset.category]} · {t('libUsageCount', { count: asset.usage.length })}{asset.description.length > 0 ? ` · ${asset.description}` : ''}</span>
+        <span className="csLibCardSub">{t(LIB_CATEGORY_KEYS[asset.category])} · {t('libUsageCount', { count: asset.usage.length })}{asset.description.length > 0 ? ` · ${asset.description}` : ''}</span>
       </span>
     </button>
   )
@@ -364,7 +364,7 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
                   className={form.category === id ? 'csLibSortChip csLibSortActive' : 'csLibSortChip'}
                   onClick={() => { setForm({ ...form, category: id }) }}
                 >
-                  {LIB_CATEGORY_LABELS[id]}
+                  {t(LIB_CATEGORY_KEYS[id])}
                 </button>
               ))}
             </span>
@@ -435,7 +435,7 @@ function DetailDrawer(props: DetailDrawerProps): ReactElement {
         <h3 className="csLibDrawerTitle">
           <span className="csLibCatDot" style={{ background: CATEGORY_COLORS[asset.category] }} />
           {asset.name}
-          <span className="csLibPill" style={{ color: CATEGORY_COLORS[asset.category], borderColor: CATEGORY_COLORS[asset.category] }}>{LIB_CATEGORY_LABELS[asset.category]}</span>
+          <span className="csLibPill" style={{ color: CATEGORY_COLORS[asset.category], borderColor: CATEGORY_COLORS[asset.category] }}>{t(LIB_CATEGORY_KEYS[asset.category])}</span>
         </h3>
         <div className="csLibRow"><b>{t('libRowAliases')}</b><span>{asset.aliases.length > 0 ? asset.aliases.join('、') : '—'}</span></div>
         <div className="csLibRow"><b>{t('libRowDescription')}</b><span>{asset.description.length > 0 ? asset.description : '—'}</span></div>
@@ -585,7 +585,7 @@ export function LibImportDialog(props: LibImportDialogProps): ReactElement {
                 onClick={() => { setCategory(id) }}
               >
                 <span className="csLibCatDot" style={{ background: CATEGORY_COLORS[id] }} />
-                {LIB_CATEGORY_LABELS[id]}
+                {t(LIB_CATEGORY_KEYS[id])}
               </button>
             ))}
           </span>

@@ -2,6 +2,7 @@ import { memo } from 'react'
 import type { StudioCanvasNode, StudioCanvasOperationType } from '../../contracts/canvas.js'
 import { buildEdgePath, edgeControlBounds, sourceAnchor, targetAnchor } from '../../canvas-geometry.js'
 import { OPERATION_LABELS } from './labels.js'
+import { studioUiT, useStudioUi } from '../studio-locale.js'
 
 /** Props for the bloodline edge overlay. */
 export interface CanvasEdgesProps {
@@ -49,7 +50,7 @@ const OPERATION_COLORS: Readonly<Record<StudioCanvasOperationType, string>> = {
 /** Source-role labels for multi-source operations (index-aligned). */
 const SOURCE_ROLE_LABELS: Readonly<Partial<Record<StudioCanvasOperationType, readonly string[]>>> = {
   // video_generate 首尾帧书挡：血缘顺序 = [filename（首帧）, filenameTail（尾帧）]。
-  'image-to-video': ['首帧', '尾帧'],
+  'image-to-video': ['edgeFrameFirst', 'edgeFrameLast'],
 }
 
 /**
@@ -59,7 +60,8 @@ const SOURCE_ROLE_LABELS: Readonly<Partial<Record<StudioCanvasOperationType, rea
  * 落到操作全称（此前越界回落显示旧多关键帧缩写全称，即「文本被描述成参考缩写」）。
  */
 function multiReferenceChipLabel(sourceKind: string | undefined, index: number): string {
-  return sourceKind === 'text' ? '分镜' : `参考 ${index + 1}`
+  const t = studioUiT()
+  return sourceKind === 'text' ? t('edgeStoryboard') : t('edgeReference', { index: index + 1 })
 }
 
 /** Marker id suffix must stay URL-safe; operation types are already safe. */
@@ -175,6 +177,7 @@ const CanvasEdge = memo(function CanvasEdge(props: {
  */
 export function CanvasEdgesInner(props: CanvasEdgesProps) {
   const { nodes, selectedNodeIds, scale, selectedEdge, onEdgeSelect, viewport } = props
+  const { t } = useStudioUi()
   const inv = 1 / Math.max(scale, 0.05)
   const chipsVisible = scale >= 0.6
   const byId = new Map(nodes.map(node => [node.id, node]))
@@ -192,7 +195,7 @@ export function CanvasEdgesInner(props: CanvasEdgesProps) {
     if (node.sourceIds.length === 0) continue
     const operation = node.operationType ?? 'import'
     const color = OPERATION_COLORS[operation] ?? '#6b7280'
-    const label = OPERATION_LABELS[operation] ?? '操作'
+    const label = OPERATION_LABELS[operation] ?? t('edgeOperationFallback')
     const roles = SOURCE_ROLE_LABELS[operation]
     const to = targetAnchor(node)
 
@@ -214,7 +217,7 @@ export function CanvasEdgesInner(props: CanvasEdgesProps) {
       const midY = (from.y + to.y) / 2
       const chipLabel = operation === 'mkr-video'
         ? multiReferenceChipLabel(source.kind, index)
-        : roles?.[index] ?? label
+        : roles?.[index] !== undefined ? t(roles[index] as Parameters<typeof t>[0]) : label
       // CV-032：屏幕尺寸恒定（用户单位 = 屏幕像素 / scale）。
       const chipWidth = Math.max(chipLabel.length * 8 + 16, 50) * inv
       const chipHeight = 20 * inv

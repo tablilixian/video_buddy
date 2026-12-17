@@ -5,6 +5,7 @@ import { nodeActionAnchor } from '../../canvas-view.js'
 import { isSegmentReviewMedia, nodeActionSlots } from '../../node-action-slots.js'
 import { retryActionFor } from '../../canvas-actions.js'
 import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** Props for the node action bar (the small toolbar floating next to the node). */
 export interface NodeActionBarProps {
@@ -87,6 +88,7 @@ export interface NodeActionBarProps {
  */
 export function NodeActionBar(props: NodeActionBarProps) {
   const { node, view, viewport, onRetry, onEditPrompt, onReferenceToChat, onOpenPreview, onOpenPlayback, onAddToLibrary, onDownload, onOpenWebPreview, webPreviewShotNo, segmentVideoUrl, anchorBox } = props
+  const { t } = useStudioUi()
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
@@ -160,40 +162,40 @@ export function NodeActionBar(props: NodeActionBarProps) {
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title="打开就地提示词编辑面板（与右键「修改提示词」同一面板）"
+          title={t('nodeActionEditPromptTitle')}
           onClick={() => { onEditPrompt?.(node) }}
         >
-          改提示词
+          {t('nodeActionEditPrompt')}
         </button>
       )}
       {slots.includes('reference') && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title="把该节点作为引用标记插入右侧输入框"
+          title={t('nodeActionQuoteTitle')}
           onClick={() => { onReferenceToChat?.(node) }}
         >
-          引用到对话
+          {t('nodeActionQuote')}
         </button>
       )}
       {slots.includes('library') && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title={isAudio ? '把这段音频存入资产库' : '把当前画面存入资产库'}
+          title={isAudio ? t('nodeActionLibraryAudioTitle') : t('nodeActionLibraryVisualTitle')}
           onClick={() => { onAddToLibrary?.(node.id) }}
         >
-          添加到资产库
+          {t('nodeActionLibrary')}
         </button>
       )}
       {slots.includes('preview') && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title={isImage ? '预览：打开大图预览' : hasSegment ? '预览：播放本段（含旁白）' : '预览：打开播放浮层'}
+          title={isImage ? t('nodeActionPreviewImageTitle') : hasSegment ? t('nodeActionPreviewSegmentTitle') : t('nodeActionPreviewOverlayTitle')}
           onClick={() => { if (isImage) onOpenPreview?.(node); else onOpenPlayback?.(node) }}
         >
-          预览
+          {t('nodeActionPreview')}
         </button>
       )}
       {onOpenWebPreview !== undefined && (
@@ -201,21 +203,21 @@ export function NodeActionBar(props: NodeActionBarProps) {
           type="button"
           className="csNodeActionBarBtn"
           title={webPreviewShotNo === undefined
-            ? '网页预览：重开最近一次打开的活网页（拖帧 / 播放，与成片同帧）'
-            : `网页预览：重开第 ${String(webPreviewShotNo)} 镜最近一次的活网页（拖帧 / 播放，与成片同帧）`}
+            ? t('nodeActionWebPreviewTitle')
+            : t('nodeActionWebPreviewShotTitle', { shot: webPreviewShotNo })}
           onClick={() => { onOpenWebPreview() }}
         >
-          网页预览
+          {t('nodeActionWebPreview')}
         </button>
       )}
       {slots.includes('download') && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title="把产物另存到本地"
+          title={t('nodeActionDownloadTitle')}
           onClick={() => { onDownload?.(node.id) }}
         >
-          下载
+          {t('nodeActionDownload')}
         </button>
       )}
     </div>

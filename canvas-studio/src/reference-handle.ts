@@ -49,6 +49,14 @@ export const ASSET_KIND_LABEL: Readonly<Record<AssetHandle['kind'], string>> = {
   shot: '分镜',
 }
 
+/** kind → studio.ui 字典 key（悬浮卡徽标按当前语言渲染）。 */
+export const ASSET_KIND_KEYS: Readonly<Record<AssetHandle['kind'], 'refKindImage' | 'refKindVideo' | 'refKindAudio' | 'assetKindShot'>> = {
+  image: 'refKindImage',
+  video: 'refKindVideo',
+  audio: 'refKindAudio',
+  shot: 'assetKindShot',
+}
+
 /** 完整标题的展示截断长度（hover 卡片标题行用）。 */
 const LABEL_MAX = 16
 

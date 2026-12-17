@@ -30,6 +30,8 @@ export interface ResolutionDisplay {
   readonly label: string
   /** 菜单右侧 meta（耗时倍数，以 720P 为 1× 基准；推荐档写「推荐」）。 */
   readonly meta: string
+  /** 展示词 meta 的字典 key（推荐档）；数字倍数省略。 */
+  readonly metaKey?: 'lobbyResolutionRecommended'
 }
 
 /**
@@ -42,7 +44,12 @@ export interface ResolutionDisplay {
 export function resolutionDisplaysFor(scope: ResolutionScope): readonly ResolutionDisplay[] {
   return resolutionIdsFor(scope).map(id => {
     const tier = resolutionTierOf(id)
-    return { value: tier.id, label: tier.label, meta: tier.costMeta }
+    return {
+      value: tier.id,
+      label: tier.label,
+      meta: tier.costMeta,
+      ...(tier.metaKey !== undefined ? { metaKey: tier.metaKey } : {}),
+    }
   })
 }
 
@@ -66,8 +73,12 @@ export const DEFAULT_LOBBY_RESOLUTION: ResolutionId = DEFAULT_VIDEO_RESOLUTION_I
 /** 设置页下拉的一项（`value` 写入设置，`text` 是给人看的那一行）。 */
 export interface ResolutionOption {
   readonly value: ResolutionId
-  /** `480P · 864×480` —— **必须带真实像素**：光写「720P」会让人以为产物是 1280×720。 */
+  /** `480P · 864×480` —— **必须带真实像素**：光写「720P」会让人以为产物是 1280×720。中文真值供测试。 */
   readonly text: string
+  /** 存量停用档：展示时在 baseText 后拼字典 key `detailResDeprecated`。 */
+  readonly deprecated?: boolean
+  /** 停用档的语言无关前缀（`480P · 864×480`）。 */
+  readonly baseText?: string
 }
 
 /**
@@ -136,9 +147,12 @@ export function resolutionOptionsWith(scope: ResolutionScope, current: unknown):
   const id = normalizeResolutionId(current)
   if (id === undefined || base.some(option => option.value === id)) return base
   const tier = resolutionTierOf(id)
+  const baseText = `${tier.label} · ${tier.frames['16:9'].width}×${tier.frames['16:9'].height}`
   return [...base, {
     value: tier.id,
-    text: `${tier.label} · ${tier.frames['16:9'].width}×${tier.frames['16:9'].height}（该用途已停用）`,
+    text: `${baseText}（该用途已停用）`,
+    deprecated: true,
+    baseText,
   }]
 }
 
@@ -151,5 +165,10 @@ export function resolutionOptionsWith(scope: ResolutionScope, current: unknown):
 export function resolutionDisplay(value: unknown): ResolutionDisplay {
   const id = normalizeResolutionId(value) ?? DEFAULT_RESOLUTION_ID
   const tier = resolutionTierOf(id)
-  return { value: tier.id, label: tier.label, meta: tier.costMeta }
+  return {
+    value: tier.id,
+    label: tier.label,
+    meta: tier.costMeta,
+    ...(tier.metaKey !== undefined ? { metaKey: tier.metaKey } : {}),
+  }
 }

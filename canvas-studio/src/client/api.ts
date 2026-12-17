@@ -24,7 +24,7 @@ import type {
   BillingSnapshot,
 } from '../contracts/billing.js'
 import { throwError } from '../error-system.js'
-import { studioErrorT } from './studio-locale.js'
+import { studioErrorT, studioUiT } from './studio-locale.js'
 import type { CompositionManifest } from '../remotion/manifest.js'
 import type {
   DeleteSkillResult, EmptyTrashResult, ImportSkillRequest, ImportSkillResult, UserSkillsPayload,
@@ -1209,7 +1209,7 @@ export async function retryStudioNode(
   node: StudioCanvasNode,
   signal?: AbortSignal,
 ): Promise<{ url: string }> {
-  if (node.toolName === undefined) throwError('CS-CLIENT-ERR', { message: '节点缺少工具名，无法重试' })
+  if (node.toolName === undefined) throwError('CS-CLIENT-ERR', { message: studioUiT()('apiRetryMissingTool') })
   const base = generationParamsOf(node)
   if (base === null) throwError('CS-NODE-001')
   // `base` 是节点上那份参数（键即后端契约）；只补 retryOf 告诉 Host「原地更新」。
@@ -1490,7 +1490,7 @@ export async function importUserSkill(
   throw new StudioApiError(
     typeof bodyError === 'string' && bodyError !== ''
       ? bodyError
-      : (response.status === 413 ? '导入内容过大，请精简后再试。' : requestFailedText(response.status)),
+      : (response.status === 413 ? studioUiT()('apiSkillImportTooLarge') : requestFailedText(response.status)),
     response.status,
   )
 }

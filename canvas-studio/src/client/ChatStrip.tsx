@@ -24,7 +24,8 @@
  * 不卸载**（见 styles.ts 里收起态的对话区处理），所以草稿、会话绑定都不会丢。
  */
 import type { ReactElement } from 'react'
-import { WORKFLOW_STAGE_LABELS } from '../workflow-stage.js'
+import { WORKFLOW_STAGE_LABELS, workflowStageKey } from '../workflow-stage.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface ChatStripProps {
   /** 当前制作阶段序号（六段轨道）。由 StudioFrame 从 workflowStages 单点派生后传入。 */
@@ -34,14 +35,16 @@ export interface ChatStripProps {
 }
 
 export function ChatStrip(props: ChatStripProps): ReactElement {
+  const { t } = useStudioUi()
   const { stageIndex, onExpand } = props
+  const stageLabel = t(workflowStageKey(stageIndex))
   return (
     <div className="csChatStrip">
       <button
         type="button"
         className="csChatStripExpand"
-        title="展开对话区"
-        aria-label="展开对话区"
+        title={t('chatExpandTitle')}
+        aria-label={t('chatExpandTitle')}
         onClick={onExpand}
       >
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -51,11 +54,11 @@ export function ChatStrip(props: ChatStripProps): ReactElement {
       </button>
       <div
         className="csChatStripStages"
-        title={`制作阶段：${WORKFLOW_STAGE_LABELS[stageIndex] ?? '—'}`}
+        title={t('chatStageTitle', { stage: stageLabel })}
       >
-        {WORKFLOW_STAGE_LABELS.map((label, i) => (
+        {WORKFLOW_STAGE_LABELS.map((_, i) => (
           <span
-            key={label}
+            key={i}
             className={'csChatStripDot'
               + (i === stageIndex ? ' csChatStripDotNow' : i < stageIndex ? ' csChatStripDotDone' : '')}
           />

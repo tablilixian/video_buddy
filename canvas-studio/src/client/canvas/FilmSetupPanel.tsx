@@ -1,4 +1,5 @@
 import { CAMERA_MOVES, FILM_PACES, filmPaceAt, type CameraMove } from '../../camera-moves.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** 影片设置面板的双 Tab（演示 film-seg：运镜多选有序 / 节奏单选）。 */
 export type FilmTab = 'moves' | 'pace'
@@ -47,30 +48,32 @@ const PACE_ICON = (
  */
 export function FilmSetupPanel(props: FilmSetupPanelProps) {
   const { tab, onTabChange, selectedMoves, onInsertMove, paceIndex, onPaceChange } = props
+  const { t, snapshot } = useStudioUi()
+  const useEn = snapshot.active === 'en'
   const selectedOrder = new Map(selectedMoves.map((en, index) => [en, index + 1]))
   const pace = filmPaceAt(paceIndex)
   return (
     <>
-      <div className="csFilmSeg" role="tablist" aria-label="影片设置">
+      <div className="csFilmSeg" role="tablist" aria-label={t('filmSetupAria')}>
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'moves'}
           className={tab === 'moves' ? 'csFilmSegBtn on' : 'csFilmSegBtn'}
           onClick={() => { onTabChange('moves') }}
-        >运镜<span className={selectedOrder.size > 0 ? 'csFilmDot has' : 'csFilmDot'} /></button>
+        >{t('filmCamera')}<span className={selectedOrder.size > 0 ? 'csFilmDot has' : 'csFilmDot'} /></button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'pace'}
           className={tab === 'pace' ? 'csFilmSegBtn on' : 'csFilmSegBtn'}
           onClick={() => { onTabChange('pace') }}
-        >节奏<span className={pace.segs > 0 ? 'csFilmDot has' : 'csFilmDot'} /></button>
+        >{t('filmPace')}<span className={pace.segs > 0 ? 'csFilmDot has' : 'csFilmDot'} /></button>
       </div>
       <div className="csFilmBody">
         {tab === 'moves' ? (
           <div className="csFilmPane">
-            <div className="csFilmSub">点击运镜添加到提示词，建议一Shot一运镜</div>
+            <div className="csFilmSub">{t('filmCameraHint')}</div>
             <div className="csMvGrid">
               {CAMERA_MOVES.map(move => {
                 const ord = selectedOrder.get(move.en)
@@ -79,15 +82,15 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
                     type="button"
                     className={ord !== undefined ? 'csMvCard on' : 'csMvCard'}
                     key={move.id}
-                    title={ord !== undefined ? `${move.en} · 已在提示词中（第 ${ord} 个）` : move.en}
+                    title={ord !== undefined ? t('filmMoveInPrompt', { move: move.en, ord }) : move.en}
                     onClick={() => { onInsertMove(move) }}
                   >
                     <span className="csMvPh">
                       <span className="csMvIcon">{MOVE_ICON}</span>
-                      <span className="csMvAdd">添加到提示词</span>
+                      <span className="csMvAdd">{t('filmAddToPrompt')}</span>
                       {ord !== undefined && <span className="csMvOrd">{ord}</span>}
                     </span>
-                    <span className="csMvNm">{move.name}</span>
+                    <span className="csMvNm">{useEn ? move.en : move.name}</span>
                   </button>
                 )
               })}
@@ -95,7 +98,7 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
           </div>
         ) : (
           <div className="csFilmPane">
-            <div className="csPcHd"><b>选择节奏</b><span>决定分镜 Shot 数量和切换频率</span></div>
+            <div className="csPcHd"><b>{t('filmChoosePaceTitle')}</b><span>{t('filmChoosePaceSub')}</span></div>
             {/* 与运镜**完全同一套格子**（同一个 .csMvGrid 四列 / 同一个 .csMvCard 卡面）：
                 尺寸不另立参数，档位以后扩充就跟运镜一样往下滚。
                 官方演示视频不复用（拍板②偏差登记）：卡面为静态示意，档位说明在悬停 title。 */}
@@ -108,13 +111,13 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
                     className={on ? 'csMvCard on' : 'csMvCard'}
                     key={entry.en}
                     aria-pressed={on}
-                    title={`${entry.name} · ${entry.tip}`}
+                    title={`${useEn ? entry.en : entry.name} · ${entry.tip}`}
                     onClick={() => { onPaceChange(index) }}
                   >
                     <span className="csMvPh">
                       <span className="csMvIcon">{PACE_ICON}</span>
                       {/* 段数 = 剪辑率（自动档没有固定段数，写「不限」）。 */}
-                      <span className="csPcSegs">{entry.segs > 0 ? `${entry.segs} 段` : '不限'}</span>
+                      <span className="csPcSegs">{entry.segs > 0 ? t('filmSegs', { count: entry.segs }) : t('filmPaceUnlimited')}</span>
                       {on && (
                         <span className="csPcPick" aria-hidden>
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 12.5l5 5 10-11" /></svg>
@@ -126,7 +129,7 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
                         </span>
                       )}
                     </span>
-                    <span className="csMvNm">{entry.name}</span>
+                    <span className="csMvNm">{useEn ? entry.en : entry.name}</span>
                   </button>
                 )
               })}

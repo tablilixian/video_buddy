@@ -38,12 +38,13 @@ import { useEffect, useRef, type ReactElement } from 'react'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
 import type { LobbySpecRowInjected } from './contracts.js'
 import type { LobbySpecDraft } from '../lobby-spec.js'
+import { studioUiT, useStudioUi } from './studio-locale.js'
 import {
   LOBBY_ASPECTS,
   LOBBY_DURATION_PRESETS,
   LOBBY_MODELS,
-  LOBBY_MODE_COPY,
-  durationChipLabel,
+  LOBBY_MODE_COPY_KEYS,
+  durationChipOf,
   formatChipLabel,
   lobbyModelLabel,
   RESOLUTION_DISPLAY,
@@ -113,7 +114,7 @@ export function tagSendButton(frame: Element | null): (() => void) | null {
   last.setAttribute('data-cs-send', '')
   // 药丸的可见文案走 ::after（styles.ts），aria-label 同步改写成同一句 ——
   // 视觉读「开始创作」而读屏读「发送消息」是两套标签；还原时摘掉锚与文案一起还原。
-  last.setAttribute('aria-label', '开始创作')
+  last.setAttribute('aria-label', studioUiT()('lobbyStartCreating'))
   return () => {
     last.removeAttribute('data-cs-send')
     last.setAttribute('aria-label', label)
@@ -130,6 +131,7 @@ export function tagSendButton(frame: Element | null): (() => void) | null {
  */
 export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
   const { useStudio, setSpec, defaultMode, defaultResolution } = props
+  const { t } = useStudioUi()
   const projectId = useStudio(store => store.selectedProjectId)
   const spec = useStudio(store => store.lobbySpec)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -174,12 +176,14 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
     // `part` 自己带了 `resolutionDirty`（「跟随默认」那一项要把它拨回 false）时以它为准。
     ...(part.resolution !== undefined && part.resolutionDirty === undefined ? { resolutionDirty: true } : {}),
   })
+  const durationChip = durationChipOf(spec)
+  const durationText = durationChip.kind === 'text' ? durationChip.text : t(durationChip.key)
   return (
     <div ref={rootRef} className="csLobbySpecChips">
       {/* 模型三选（单选面板，选中即关）。SeedDance 两档是路由预留位：选中值
           只活在本草稿里，不落 plan（见 lobby-spec.ts 文件头）。 */}
       <LobbySel
-        chipLabel={`生成模型：${lobbyModelLabel(spec.model)}`}
+        chipLabel={t('lobbyModelChipLabel', { model: lobbyModelLabel(spec.model) })}
         popWidth={226}
         chip={(
           <>
@@ -191,12 +195,12 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
       >
         {close => (
           <>
-            <LobbyPopHead>生成模型</LobbyPopHead>
+            <LobbyPopHead>{t('lobbyModelHead')}</LobbyPopHead>
             {LOBBY_MODELS.map(model => (
               <LobbyMenuItem
                 key={model.id}
                 label={model.label}
-                {...(model.meta !== undefined ? { meta: model.meta } : {})}
+                {...(model.metaKey !== undefined ? { meta: t(model.metaKey) } : {})}
                 selected={spec.model === model.id}
                 onSelect={() => { patch({ model: model.id }); close() }}
               />
@@ -212,9 +216,9 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
           被 overflow 裁掉（横屏/竖屏两张卡看不见）。改成左右两栏并排，面板
           压到 ≈220px，两段都落在卡内可见。 */}
       <LobbySel
-        chipLabel={`画幅与分辨率：${formatChipLabel(spec)}`}
+        chipLabel={t('lobbyAspectChipLabel', { value: formatChipLabel(spec) })}
         popWidth={520}
-        tip={`当前：${formatChipLabel(spec)}`}
+        tip={t('lobbyCurrentTip', { value: formatChipLabel(spec) })}
         chip={(
           <>
             <span
@@ -231,7 +235,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
           <>
             <div className="csLobbySpecGrid">
               <div className="csLobbySpecCol">
-                <LobbyPopHead>画幅比例</LobbyPopHead>
+                <LobbyPopHead>{t('lobbyAspectHead')}</LobbyPopHead>
                 <div className="csLobbyRatioGrid">
                   {LOBBY_ASPECTS.map(aspect => (
                     <LobbyRatioCard
@@ -240,7 +244,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
                       boxHeight={ratioBox(aspect.value).height}
                       selected={spec.aspect === aspect.value}
                       label={aspect.value}
-                      sub={aspect.label}
+                      sub={t(aspect.labelKey)}
                       onSelect={() => patch({ aspect: aspect.value })}
                     />
                   ))}
@@ -249,10 +253,10 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
               <div className="csLobbySpecCol">
                 {/* 2026-10-27 拍板：这个面板**只管视频**。图片清晰度在图片节点里调
                     （下限 720P），所以这里敢放 480P —— 它压不到图片。 */}
-                <LobbyPopHead>视频清晰度</LobbyPopHead>
+                <LobbyPopHead>{t('lobbyVideoResHead')}</LobbyPopHead>
                 <LobbyMenuItem
-                  label={`跟随默认 · ${resolutionDisplay(defaultResolution()).label}`}
-                  meta="设置页"
+                  label={t('lobbyFollowDefault', { value: resolutionDisplay(defaultResolution()).label })}
+                  meta={t('lobbySettingsMeta')}
                   selected={spec.resolutionDirty !== true}
                   onSelect={() => patch({ resolution: defaultResolution(), resolutionDirty: false })}
                 />
@@ -260,14 +264,14 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
                   <LobbyMenuItem
                     key={item.value}
                     label={item.label}
-                    meta={item.meta}
+                    meta={item.metaKey !== undefined ? t(item.metaKey) : item.meta}
                     selected={spec.resolutionDirty === true && spec.resolution === item.value}
                     onSelect={() => patch({ resolution: item.value })}
                   />
                 ))}
               </div>
             </div>
-            <LobbyPopFoot>画幅与清晰度是同一面板里两份独立状态，改比例不会连带改变像素档位。清晰度只作用于视频；图片在图片节点里单独定（下限 720P）。</LobbyPopFoot>
+            <LobbyPopFoot>{t('lobbyAspectFoot')}</LobbyPopFoot>
           </>
         )}
       </LobbySel>
@@ -275,7 +279,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
       {/* 时长三态（预设 / 自定义 / 不锁定，互不锁定；多字段面板保持展开，
           面板内不出现耗时预估）。 */}
       <LobbySel
-        chipLabel={`目标时长：${durationChipLabel(spec)}`}
+        chipLabel={t('lobbyDurationChipLabel', { value: durationText })}
         popWidth={268}
         chip={(
           <>
@@ -283,24 +287,24 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
             {/* 时长读数专属类：自定义秒数可能到 300 三位数，限宽 + 省略号
                 兜底（styles.ts 的 .csLobbyChipDurationLb），不让 chip 被撑破。
                 主要防线是 durationChipLabel 已去掉「自定义」前缀，这里是第二道。 */}
-            <span className="csLobbyChipLb csLobbyChipDurationLb">{durationChipLabel(spec)}</span>
+            <span className="csLobbyChipLb csLobbyChipDurationLb">{durationText}</span>
             <Caret />
           </>
         )}
       >
         {() => (
           <>
-            <LobbyPopHead>目标时长</LobbyPopHead>
+            <LobbyPopHead>{t('lobbyDurationHead')}</LobbyPopHead>
             {LOBBY_DURATION_PRESETS.map(seconds => (
               <LobbyMenuItem
                 key={seconds}
-                label={`${String(seconds)} 秒`}
+                label={t('lobbySeconds', { seconds })}
                 selected={spec.duration === String(seconds)}
                 onSelect={() => patch({ duration: String(seconds) })}
               />
             ))}
             <LobbyMenuItem
-              label="不锁定（AI 确定）"
+              label={t('lobbyDurationUnlocked')}
               selected={spec.duration === ''}
               onSelect={() => patch({ duration: '' })}
             />
@@ -341,38 +345,40 @@ function ratioBox(aspect: LobbySpecDraft['aspect']): { width: number; height: nu
  */
 export function LobbyModeChip(props: LobbySpecRowProps): ReactElement | null {
   const { useStudio, setSpec } = props
+  const { t } = useStudioUi()
   const projectId = useStudio(store => store.selectedProjectId)
   const spec = useStudio(store => store.lobbySpec)
   if (projectId !== null) return null
-  const copy = LOBBY_MODE_COPY[spec.mode]
+  const copy = LOBBY_MODE_COPY_KEYS[spec.mode]
+  const modeName = t(copy.name)
   return (
     <LobbySel
       {...(spec.mode === 'confirm' ? { chipClassName: 'csLobbyChip csLobbyChipAsk' } : {})}
-      chipLabel={`执行模式：${copy.name}`}
+      chipLabel={t('lobbyModeChipLabel', { mode: modeName })}
       popWidth={250}
       align="right"
-      tip={`当前：${copy.name}（${copy.reason}）`}
+      tip={t('lobbyModeTip', { mode: modeName, reason: t(copy.reason) })}
       chip={(
         <>
           <span className="csLobbyDot" role="presentation" />
-          <span className="csLobbyChipLb">{copy.name}</span>
+          <span className="csLobbyChipLb">{modeName}</span>
           <Caret />
         </>
       )}
     >
       {close => (
         <>
-          <LobbyPopHead>执行模式</LobbyPopHead>
-          {(Object.keys(LOBBY_MODE_COPY) as Array<keyof typeof LOBBY_MODE_COPY>).map(mode => (
+          <LobbyPopHead>{t('lobbyModeHead')}</LobbyPopHead>
+          {(Object.keys(LOBBY_MODE_COPY_KEYS) as Array<keyof typeof LOBBY_MODE_COPY_KEYS>).map(mode => (
             <LobbyMenuItem
               key={mode}
-              label={LOBBY_MODE_COPY[mode].name}
+              label={t(LOBBY_MODE_COPY_KEYS[mode].name)}
               selected={spec.mode === mode}
               onSelect={() => { setSpec({ ...spec, mode }); close() }}
             />
           ))}
           <LobbyDivider />
-          <LobbyPopFoot>{copy.foot}</LobbyPopFoot>
+          <LobbyPopFoot>{t(copy.foot)}</LobbyPopFoot>
         </>
       )}
     </LobbySel>

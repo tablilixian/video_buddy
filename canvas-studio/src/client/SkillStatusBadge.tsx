@@ -27,6 +27,7 @@
 import type { ReactElement } from 'react'
 import type { SkillListItem } from '../contracts/skill.js'
 import { RichText, plainText } from './rich-text.js'
+import { useStudioUi, type StudioUiTranslate } from './studio-locale.js'
 
 export interface SkillStatusBadgeProps {
   readonly item: SkillListItem
@@ -35,44 +36,44 @@ export interface SkillStatusBadgeProps {
 }
 
 /** 状态 → 展示三要素（标记 / 短标签 / 解释）。 */
-function describe(item: SkillListItem): { mark: string; label: string; detail: string } {
+function describe(item: SkillListItem, t: StudioUiTranslate): { mark: string; label: string; detail: string } {
   // ① 上游扫描未完成：**优先于一切**，此时 status 不可信（catalog 还没跑完）。
   if (item.catalogState === 'unknown') {
     return {
       mark: '…',
-      label: '扫描中',
-      detail: '已写入磁盘，正在等模型侧刷新技能目录（通常不到一秒）。稍等片刻即可。',
+      label: t('skillStatusScanning'),
+      detail: t('skillStatusScanningDetail'),
     }
   }
   // ② complete 却是 missing：上游确实没接它 —— 多半 frontmatter 不合法被整条丢弃。
   if (item.catalogState === 'missing') {
     return {
       mark: '⛔',
-      label: '未进入模型列表',
-      detail: '条目已落盘，但模型侧目录里没有它 —— 通常是 frontmatter 不合法（缺 name / description，'
-        + '或用了已废弃的驼峰键）被整条丢弃。请按导入时的提示修正后重新导入。',
+      label: t('skillStatusMissing'),
+      detail: t('skillStatusMissingDetail'),
     }
   }
   // ③ 同名但赢家不是它。
   if (item.status === 'conflict') {
     return {
       mark: '⛔',
-      label: '有冲突',
-      detail: `与 \`${item.conflictWith ?? '同名条目'}\` 同名，对方优先（内置与项目级都高于用户级）`
-        + '—— 你的这条不会生效。改 frontmatter 的 `name` 后重传即可。',
+      label: t('skillStatusConflict'),
+      detail: t('skillStatusConflictDetail', {
+        conflict: item.conflictWith ?? t('skillStatusConflictSameName'),
+      }),
     }
   }
   if (item.status === 'active') {
     return {
       mark: '✓',
-      label: '已生效',
-      detail: '模型可用，且本项目已装载 —— 本项目的任务提示词会带上它。',
+      label: t('skillStatusActive'),
+      detail: t('skillStatusActiveDetail'),
     }
   }
   return {
     mark: '⚠️',
-    label: '未装载',
-    detail: '模型能看到它，但**不一定会用**。点「装载」（画布顶条的技能 chip）后，本项目的任务会按它写。',
+    label: t('skillStatusUnloaded'),
+    detail: t('skillStatusUnloadedDetail'),
   }
 }
 
@@ -86,7 +87,8 @@ export function statusClassName(item: SkillListItem): string {
 /** 生效状态条（详情卡 + 卡片角标共用同一份判据）。 */
 export function SkillStatusBadge(props: SkillStatusBadgeProps): ReactElement {
   const { item, compact } = props
-  const view = describe(item)
+  const { t } = useStudioUi()
+  const view = describe(item, t)
   const className = `csSkillStatus ${statusClassName(item)}`
   if (compact === true) {
     // 紧凑模式放不下正文，`detail` 只能进 `title` —— 属性值是纯字符串，

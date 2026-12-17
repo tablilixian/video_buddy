@@ -25,7 +25,8 @@
  * （StudioFrame 有 toast 出口）当场告诉用户是哪一类超限。
  */
 import type { MediaKind } from '../media-extension.js'
-import { MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS, classifyFile, mediaAcceptAttribute } from '../media-extension.js'
+import { MEDIA_UPLOAD_LIMITS, classifyFile, mediaAcceptAttribute } from '../media-extension.js'
+import { studioUiT } from './studio-locale.js'
 import type { LobbyStashItem } from './project-store.js'
 
 /**
@@ -93,7 +94,8 @@ export function classifyLobbyFiles(fileList: readonly File[]): LobbyFileVerdict 
       continue
     }
     if (file.size > MEDIA_UPLOAD_LIMITS[kind]) {
-      oversized.push(`${file.name}（${MEDIA_KIND_LABEL[kind]}上限 ${formatLimit(kind)}）`)
+      const t = studioUiT()
+      oversized.push(t('lobbyStashOversized', { name: file.name, kind: t(MEDIA_KIND_KEY[kind]), limit: formatLimit(kind) }))
       continue
     }
     accepted.push({ file, kind })
@@ -211,6 +213,13 @@ export const LOBBY_OPEN_LIBRARY_EVENT = 'cs-lobby-open-library'
  * 路径，沿用本模块的 window 自定义事件约定。
  */
 export const LOBBY_LAND_STASH_EVENT = 'cs-lobby-land-stash'
+
+const MEDIA_KIND_KEY = {
+  image: 'mediaKindImage',
+  video: 'mediaKindVideo',
+  audio: 'mediaKindAudio',
+  text: 'mediaKindText',
+} as const
 
 /** 人类可读的限额（MB / KB；超限文案用）。 */
 function formatLimit(kind: MediaKind): string {

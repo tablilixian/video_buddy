@@ -34,12 +34,13 @@ import { DEFAULT_RIG, rigParts, rigSummary } from '../../camera-rig.js'
 import { FilmSetupPanel, type FilmTab } from './FilmSetupPanel.js'
 import { RigPicker } from './RigPicker.js'
 import { StylePicker } from './StylePicker.js'
+import { useStudioUi, type StudioUiTranslate } from '../studio-locale.js'
 
 /** 母语段（段名不带英文——用户不需要知道 `subject_definitions` 这类键名）。 */
 const NATIVE_FIELDS = [
-  { key: 'scene', label: '画面', hint: '这一镜拍到什么：人物、动作、环境、光。' },
-  { key: 'cameraText', label: '运镜', hint: '摄影机怎么动：起幅、过程、落幅。' },
-  { key: 'audio', label: '声音', hint: '环境音、动效、音乐。' },
+  { key: 'scene', labelKey: 'briefSceneLabel', hintKey: 'briefSceneHint' },
+  { key: 'cameraText', labelKey: 'briefCameraLabel', hintKey: 'briefCameraHint' },
+  { key: 'audio', labelKey: 'briefAudioLabel', hintKey: 'briefAudioHint' },
 ] as const
 
 type NativeKey = (typeof NATIVE_FIELDS)[number]['key']
@@ -50,6 +51,7 @@ type Pop = 'style' | 'rig' | 'moves' | 'pace' | null
 export interface BriefSegmentView {
   readonly key: string
   readonly zh: string
+  readonly labelKey: import('../../prompt-spec.js').SegmentLabelKey
   readonly en: string
 }
 
@@ -75,12 +77,14 @@ export interface BriefEditorProps {
 }
 
 /** 母语字段字数徽标（空值不显示「0 字」，改说「未填 · 点开补」）。 */
-function countLabel(value: string): string {
-  return `${String(value.length)} 字`
+function countLabel(value: string, t: StudioUiTranslate): string {
+  return t('briefCharCount', { count: value.length })
 }
 
 export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('react').createElement> {
   const { brief, hasLineage, segments, stale, sourceStale = false, rewriting = false, disabled = false } = props
+  const { t, snapshot } = useStudioUi()
+  const useEn = snapshot.active === 'en'
   const [open, setOpen] = useState<Record<string, boolean>>({ scene: true, cameraText: false, audio: false, en: false })
   const [pop, setPop] = useState<Pop>(null)
   /**
@@ -102,30 +106,33 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
 
   const styleLabel = useMemo(() => {
     const found = VISUAL_STYLES.find(candidate => candidate.id === brief.look.styleId)
-    return found === undefined ? '风格' : found.name
-  }, [brief.look.styleId])
+    return found === undefined ? t('briefStyleFallback') : found.name
+  }, [brief.look.styleId, t])
 
   // chip 文案与底栏前缀通道共用同一份摘要规则（短轴优先 + 截断 + 计数）——
   // 改造前两边各写一份，措辞与取舍迟早漂开。
-  const rigLabel = useMemo(() => rigSummary(brief.look.rig), [brief.look.rig])
+  const rigLabel = useMemo(() => rigSummary(brief.look.rig, t('rigCamera')), [brief.look.rig, t])
 
   const moveLabels = useMemo(
-    () => (brief.look.moves ?? []).map(id => CAMERA_MOVES.find(move => move.id === id)?.name ?? id),
-    [brief.look.moves],
+    () => (brief.look.moves ?? []).map(id => {
+      const found = CAMERA_MOVES.find(move => move.id === id)
+      return found === undefined ? id : (useEn ? found.en : found.name)
+    }),
+    [brief.look.moves, useEn],
   )
   // 多个运镜不能把 chip 撑破：只显示前两个 + 计数。
   const moveLabel = moveLabels.length === 0
-    ? '运镜'
+    ? t('briefCameraTag')
     : moveLabels.length <= 2
-      ? `运镜 · ${moveLabels.join('/')}`
-      : `运镜 · ${moveLabels.slice(0, 2).join('/')} +${String(moveLabels.length - 2)}`
+      ? t('briefCameraWithMoves', { moves: moveLabels.join('/') })
+      : t('briefCameraMore', { moves: moveLabels.slice(0, 2).join('/'), rest: moveLabels.length - 2 })
   /** 选了运镜选项 ⇒ 母语「运镜」那段的机位动作被接管（只标原文，不改原文）。 */
   const cameraOverridden = moveLabels.length > 0
 
-  const paceLabel = useMemo(
-    () => FILM_PACES.find(pace => pace.en === brief.look.pace)?.name ?? '节奏',
-    [brief.look.pace],
-  )
+  const paceLabel = useMemo(() => {
+    const found = FILM_PACES.find(pace => pace.en === brief.look.pace)
+    return found === undefined ? t('briefPaceFallback') : (useEn ? found.en : found.name)
+  }, [brief.look.pace, t, useEn])
 
   /** 母语编辑：本地草稿 → 失焦才提交（与真组件「编辑不触发」纪律一致）。 */
   const commitField = (key: NativeKey): void => {
@@ -178,11 +185,11 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
         <>
           {/* ================= ① 母语层 ================= */}
           <div className="csBriefHead">
-            <span className="csBriefTitle">本镜描述</span>
-            <span className="csBriefSrc">来自 分镜 {brief.sourceShotId ?? '—'} · 母语</span>
+            <span className="csBriefTitle">{t('briefTitle')}</span>
+            <span className="csBriefSrc">{t('briefSource', { shot: brief.sourceShotId ?? '—' })}</span>
             {sourceStale && props.onReloadFromShot !== undefined && (
               <button type="button" className="csBriefReload" onClick={() => { props.onReloadFromShot?.() }}>
-                分镜已更新 · 重新载入
+                {t('briefReload')}
               </button>
             )}
           </div>
@@ -204,17 +211,17 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
                     onClick={() => { setOpen(previous => ({ ...previous, [field.key]: !expanded })) }}
                   >
                     <span className="csPromptSegMark">{expanded ? '▾' : '▸'}</span>
-                    <span className="csBriefSegName">{field.label}</span>
+                    <span className="csBriefSegName">{t(field.labelKey)}</span>
                     {empty
-                      ? <span className="csBriefSegEmpty">未填 · 点开补</span>
-                      : <span className="csPromptSegCount">{countLabel(value)}</span>}
+                      ? <span className="csBriefSegEmpty">{t('briefSegmentEmpty')}</span>
+                      : <span className="csPromptSegCount">{countLabel(value, t)}</span>}
                   </button>
                   {expanded && (
                     <textarea
                       className="csBriefArea"
                       value={drafts[field.key]}
                       rows={field.key === 'scene' ? 4 : 2}
-                      placeholder={field.hint}
+                      placeholder={t(field.hintKey)}
                       disabled={disabled}
                       onChange={event => { setDrafts(previous => ({ ...previous, [field.key]: event.target.value })) }}
                       onBlur={() => { commitField(field.key) }}
@@ -223,9 +230,9 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
                   {overridden && (
                     <div
                       className="csBriefOverrideNote"
-                      title="机位动作以「运镜」选项为准；这段文字仍然会进重写，只补起幅 / 落幅 / 速度感受这类选项说不出来的细节。"
+                      title={t('briefCameraLockedTitle')}
                     >
-                      机位动作已由选项接管：{moveLabels.join(' / ')}
+                      {t('briefCameraLockedText', { moves: moveLabels.join(' / ') })}
                     </div>
                   )}
                   {/* 折叠态的预览本身也是展开入口 —— 两行摘要不点白不点。 */}
@@ -233,7 +240,7 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
                     <button
                       type="button"
                       className={overridden ? 'csBriefPreview csBriefPreviewOverridden' : 'csBriefPreview'}
-                      title="点开编辑"
+                      title={t('briefEditTitle')}
                       onClick={() => { setOpen(previous => ({ ...previous, [field.key]: true })) }}
                     >{value}</button>
                   )}
@@ -243,12 +250,12 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
             <div className="csBriefSeg">
               <div className="csBriefSegHeadStatic">
                 <span className="csPromptSegMark">·</span>
-                <span className="csBriefSegName">验收要素</span>
-                <span className="csPromptSegCount">{(brief.acceptance ?? []).length} 条 · 只读</span>
+                <span className="csBriefSegName">{t('briefAcceptanceName')}</span>
+                <span className="csPromptSegCount">{t('briefAcceptanceCount', { count: (brief.acceptance ?? []).length })}</span>
               </div>
               <div className="csBriefAccept">
                 {(brief.acceptance ?? []).length === 0
-                  ? <span className="csBriefAcceptItem muted">分镜没写验收要素</span>
+                  ? <span className="csBriefAcceptItem muted">{t('briefAcceptanceEmpty')}</span>
                   : (brief.acceptance ?? []).map(item => <span className="csBriefAcceptItem" key={item}>{item}</span>)}
               </div>
             </div>
@@ -258,9 +265,9 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
         /* 无血缘：按拍板「不弹母语编辑面」。没有母语原文可改，弹出来只会是空槽 +
            猜出来的选项，比不弹更糟。选项行**不跟着退场**（见下）：rig 是纯参数。 */
         <div className="csBriefNoLineage">
-          <div className="csBriefNoLineageTitle">本节点不是从分镜派生的</div>
+          <div className="csBriefNoLineageTitle">{t('briefNoLineageTitle')}</div>
           <div className="csBriefNoLineageBody">
-            没有母语原文可改，因此不提供母语编辑面；提示词按现状直传。要用母语驱动，请从分镜卡生成视频节点。
+            {t('briefNoLineageBody')}
           </div>
         </div>
       )}
@@ -314,7 +321,7 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
                 // 归一后全空 = 删键（不是写四个空串）——「不约束器材」就是没有 rig。
                 props.onLookChange({ rig: Object.keys(next).length === 0 ? undefined : next })
               }}
-              subtitle="改完进重写指令：发送时先补英文再生成 · 可只填关心的轴"
+              subtitle={t('briefLookSubtitle')}
               onReset={() => { props.onLookChange({ rig: { ...DEFAULT_RIG } }) }}
               onClear={() => { props.onLookChange({ rig: undefined }) }}
               onDone={() => { setPop(null) }}
@@ -368,21 +375,21 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
           onClick={() => { setOpen(previous => ({ ...previous, en: previous.en !== true })) }}
         >
           <span className="csPromptSegMark">{open.en === true ? '▾' : '▸'}</span>
-          <span className="csBriefEnName">英文提示词</span>
-          <span className="csBriefEnMeta">{segments.length === 0 ? '无' : '六段 · 只读'}</span>
+          <span className="csBriefEnName">{t('briefEnName')}</span>
+          <span className="csBriefEnMeta">{segments.length === 0 ? t('briefEnMetaNone') : t('briefEnMetaSix')}</span>
           {!hasLineage
-            ? <span className="csBriefEnBadge neutral">直传</span>
+            ? <span className="csBriefEnBadge neutral">{t('briefEnBadgeDirect')}</span>
             : stale
-              ? <span className="csBriefEnBadge">已过期</span>
-              : <span className="csBriefEnBadge ok">与描述一致</span>}
+              ? <span className="csBriefEnBadge">{t('briefEnBadgeStale')}</span>
+              : <span className="csBriefEnBadge ok">{t('briefEnBadgeConsistent')}</span>}
         </button>
         {open.en === true && (
           <div className="csBriefEnBody">
             {segments.length === 0
-              ? <div className="csBriefEnEmpty">本节点还没有提示词</div>
+              ? <div className="csBriefEnEmpty">{t('briefEnEmpty')}</div>
               : segments.map(segment => (
                 <div className="csBriefEnSeg" key={segment.key}>
-                  <div className="csBriefEnSegName">{segment.key} <span className="csBriefEnSegZh">{segment.zh}</span></div>
+                  <div className="csBriefEnSegName">{segment.key} <span className="csBriefEnSegZh">{t(segment.labelKey)}</span></div>
                   <div className={stale ? 'csBriefEnSegBody dim' : 'csBriefEnSegBody'}>{segment.en}</div>
                 </div>
               ))}
@@ -392,7 +399,7 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
             （Host 重写 → 写回 → 落盘 → 重放），这里只把这件事说清楚，避免用户
             以为「改了描述不生效」或「得先手动点个什么」。 */}
         {stale && hasLineage && (
-          <div className="csBriefEnHint">发送或重新生成时会先按上面的描述重写英文，再发起生成。</div>
+          <div className="csBriefEnHint">{t('briefEnHint')}</div>
         )}
       </div>
     </>

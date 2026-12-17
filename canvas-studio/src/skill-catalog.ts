@@ -72,6 +72,26 @@ export const SKILL_CATEGORY_LABELS: Record<SkillCategoryId, string> = {
   other: '未分类',
 }
 
+/** 分类 → studio.ui 字典 key（UI 按当前语言渲染；中文真值仍由 SKILL_CATEGORY_LABELS 给检索/测试）。 */
+export type SkillCategoryKey =
+  | 'skillCatFormat'
+  | 'skillCatSpec'
+  | 'skillCatPrompting'
+  | 'skillCatMarketing'
+  | 'skillCatStyle'
+  | 'skillCatAudio'
+  | 'skillCatOther'
+
+export const SKILL_CATEGORY_KEYS: Readonly<Record<SkillCategoryId, SkillCategoryKey>> = {
+  format: 'skillCatFormat',
+  spec: 'skillCatSpec',
+  prompting: 'skillCatPrompting',
+  marketing: 'skillCatMarketing',
+  style: 'skillCatStyle',
+  audio: 'skillCatAudio',
+  other: 'skillCatOther',
+}
+
 /** 卡片图标 id（由 client 侧 SkillIcon 组件映射为 inline SVG）。 */
 export const SKILL_ICON_IDS = ['compass', 'quill', 'megaphone', 'film', 'music', 'puzzle'] as const
 

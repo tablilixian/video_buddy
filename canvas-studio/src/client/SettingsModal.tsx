@@ -38,7 +38,7 @@ import { BRAND_PRESETS, BRAND_PRESET_IDS, type BrandPresetId } from '../brand.js
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi, CanvasStudioSettingsScope } from './contracts.js'
 import { applyBrandPreset } from './brand-inject.js'
-import { MODE_COPY } from './ModeSwitch.js'
+import { MODE_COPY_KEYS } from './ModeSwitch.js'
 import { ModelSettingsPanel } from './ModelSettingsPanel.js'
 import { fetchStudioStorageInfo, type StudioStorageInfo } from './api.js'
 import { clipboardResultMessage, copyTextToClipboard } from '../clipboard-copy.js'
@@ -51,10 +51,12 @@ import { setStudioLocale, useStudioLocale } from './studio-locale.js'
 import { studioUiT, useStudioUi } from './studio-locale.js'
 import {
   SETTINGS_FIELD_DEFAULTS,
-  SETTINGS_FIELD_HINTS,
+  SETTINGS_FIELD_HINT_KEYS,
+  SETTINGS_FIELD_LABEL_KEYS,
   SETTINGS_FIELD_LABELS,
   SETTINGS_FIELD_STATUS,
   SETTINGS_PLANNED_ITEMS,
+  SETTINGS_PLANNED_NOTE_KEYS,
   SETTINGS_TAB_FIELDS,
   SETTINGS_TABS,
   matchesQuery,
@@ -131,9 +133,12 @@ function FieldShell(props: {
   focused?: boolean
 }): ReactElement {
   const { fieldKey, children, focused } = props
+  const { t } = useStudioUi()
   const status = SETTINGS_FIELD_STATUS[fieldKey]
-  const hint = SETTINGS_FIELD_HINTS[fieldKey]
-  const label = SETTINGS_FIELD_LABELS[fieldKey] ?? fieldKey
+  const hintKey = SETTINGS_FIELD_HINT_KEYS[fieldKey]
+  const labelKey = SETTINGS_FIELD_LABEL_KEYS[fieldKey]
+  const hint = hintKey === undefined ? undefined : t(hintKey)
+  const label = labelKey === undefined ? fieldKey : t(labelKey)
   return (
     <div
       className={`csField${focused === true ? ' csFieldFocused' : ''}`}
@@ -540,7 +545,9 @@ function CreationSection(props: {
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultVideoResolution', event.target.value as CanvasStudioConfig['defaultVideoResolution'])}
             >
               {RESOLUTION_OPTIONS.map(option => (
-                <option value={option.value} key={option.value}>{option.text}</option>
+                <option value={option.value} key={option.value}>
+                  {option.deprecated === true ? `${option.baseText ?? ''}${t('detailResDeprecated')}` : option.text}
+                </option>
               ))}
             </select>
             <ResetButton fieldKey="defaultVideoResolution" onReset={(v) => { void scope.set('defaultVideoResolution', String(v) as CanvasStudioConfig['defaultVideoResolution']) }} />
@@ -557,7 +564,9 @@ function CreationSection(props: {
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('defaultImageResolution', event.target.value as CanvasStudioConfig['defaultImageResolution'])}
             >
               {resolutionOptionsWith('image', value.defaultImageResolution).map(option => (
-                <option value={option.value} key={option.value}>{option.text}</option>
+                <option value={option.value} key={option.value}>
+                  {option.deprecated === true ? `${option.baseText ?? ''}${t('detailResDeprecated')}` : option.text}
+                </option>
               ))}
             </select>
             <ResetButton fieldKey="defaultImageResolution" onReset={(v) => { void scope.set('defaultImageResolution', String(v) as CanvasStudioConfig['defaultImageResolution']) }} />
@@ -605,10 +614,10 @@ function CreationSection(props: {
               value={value.workflowMode}
               onChange={(event: ChangeEvent<HTMLSelectElement>) => void scope.set('workflowMode', event.target.value as CanvasStudioConfig['workflowMode'])}
             >
-              {/* 选项文字取自 ModeSwitch 的 MODE_COPY —— 与画布顶部 / 首页创作台上那两枚
+              {/* 选项文字取自 ModeSwitch 的 MODE_COPY_KEYS —— 与画布顶部 / 首页创作台上那两枚
                   按钮说同一组词，不另写一份（两处措辞分叉时，用户会以为它们不是一回事）。 */}
-              <option value="confirm">{MODE_COPY.confirm.main}（{MODE_COPY.confirm.sub}）</option>
-              <option value="auto">{MODE_COPY.auto.main}（{MODE_COPY.auto.sub}）</option>
+              <option value="confirm">{t('modeOption', { main: t(MODE_COPY_KEYS.confirm.main), sub: t(MODE_COPY_KEYS.confirm.sub) })}</option>
+              <option value="auto">{t('modeOption', { main: t(MODE_COPY_KEYS.auto.main), sub: t(MODE_COPY_KEYS.auto.sub) })}</option>
             </select>
             <ResetButton fieldKey="workflowMode" onReset={(v) => { void scope.set('workflowMode', String(v) as CanvasStudioConfig['workflowMode']) }} />
           </div>
@@ -737,13 +746,13 @@ function AppearanceSection(props: {
                 <button
                   key={id}
                   type="button"
-                  title={preset.description}
+                  title={t(preset.descriptionKey)}
                   aria-pressed={value.brandPreset === id}
                   className={value.brandPreset === id ? 'csBrandSwatch csBrandSwatchActive' : 'csBrandSwatch'}
                   onClick={() => { onBrand(id) }}
                 >
                   <span className="csBrandSwatchChip" style={{ background: preset.accent }} aria-hidden="true" />
-                  <span className="csBrandSwatchName">{preset.label}</span>
+                  <span className="csBrandSwatchName">{t(preset.labelKey)}</span>
                 </button>
               )
             })}
@@ -976,12 +985,15 @@ function DiagnosticsSection(props: {
           <details className="csAdvanced">
             <summary>{t('setPlannedSummary', { count: SETTINGS_PLANNED_ITEMS.length })}</summary>
             <div className="csAdvancedBody">
-              {SETTINGS_PLANNED_ITEMS.map((item) => (
-                <div className="csPlannedRow" key={item.key}>
-                  <span className="csPlannedKey">{item.key}</span>
-                  <span className="csPlannedNote">{item.note}</span>
-                </div>
-              ))}
+              {SETTINGS_PLANNED_ITEMS.map((item) => {
+                const noteKey = SETTINGS_PLANNED_NOTE_KEYS[item.key]
+                return (
+                  <div className="csPlannedRow" key={item.key}>
+                    <span className="csPlannedKey">{item.key}</span>
+                    <span className="csPlannedNote">{noteKey === undefined ? item.note : t(noteKey)}</span>
+                  </div>
+                )
+              })}
             </div>
           </details>
         </FieldShell>
@@ -1107,7 +1119,7 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
                 aria-current={activeTab === tab.id ? 'true' : undefined}
                 onClick={() => { setActiveTab(tab.id) }}
               >
-                <span className="csNavLabel">{tab.label}</span>
+                <span className="csNavLabel">{t(tab.labelKey)}</span>
                 <span className="csNavCount">{query.trim() === '' ? count : (count > 0 ? count : '—')}</span>
               </button>
             ))}
@@ -1118,8 +1130,8 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
         <div className="csContent">
           <div className="csContentHeader">
             <div className="csContentTitle">
-              <div className="csContentHeading">{SETTINGS_TABS.find((t) => t.id === activeTab)?.label}</div>
-              <div className="csContentSub">{SETTINGS_TABS.find((t) => t.id === activeTab)?.sub}</div>
+              <div className="csContentHeading">{t(SETTINGS_TABS.find((tab) => tab.id === activeTab)?.labelKey ?? 'setTabConnLabel')}</div>
+              <div className="csContentSub">{t(SETTINGS_TABS.find((tab) => tab.id === activeTab)?.subKey ?? 'setTabConnSub')}</div>
             </div>
             <div className="csContentActions">
               <input
@@ -1138,7 +1150,7 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
           <div className="csContentOptions" ref={contentRef}>
             {banner !== undefined && banner.tab === activeTab && (
               <div className="csFocusBanner" role="status">
-                <span>{banner.message ?? t('setFocusBannerFallback')}</span>
+                <span>{t(banner.messageKey ?? 'setFocusBannerFallback')}</span>
                 <button
                   type="button"
                   className="csFieldButton csFieldButtonGhost"

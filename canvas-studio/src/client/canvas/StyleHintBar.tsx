@@ -7,6 +7,7 @@ import {
 import { detectPromptConflicts } from '../../conflict-report.js'
 import { composeTrace } from '../../compose-trace.js'
 import type { VideoPromptSpec } from '../../prompt-spec.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * 风格提示条 —— CV-288 验收反馈批。
@@ -53,6 +54,7 @@ export interface StyleHintBarProps {
 
 export function StyleHintBar(props: StyleHintBarProps) {
   const { stylePrefix, cameraPrefix, prompt } = props
+  const { t } = useStudioUi()
   const pacingPrefix = props.pacingPrefix ?? ''
   const [open, setOpen] = useState(false)
 
@@ -80,21 +82,21 @@ export function StyleHintBar(props: StyleHintBarProps) {
     <div className="csStyleHint">
       {warns.length > 0 && (
         <div className="csStyleWarn" role="status">
-          <span className="csStyleWarnTag">发送前冲突提示（风格 / 运镜 / 参考位）</span>
+          <span className="csStyleWarnTag">{t('styleWarnTag')}</span>
           {warns.map(c => (
             <div className="csStyleWarnRow" key={`${c.code}-${c.dimension}`}>
               <span className="csStyleWarnDim">{c.dimension}</span>
-              <span className="csStyleWarnMsg">{c.message}{c.evidence !== '' ? `（证据：${c.evidence}）` : ''}</span>
+              <span className="csStyleWarnMsg">{c.message}{c.evidence !== '' ? t('styleWarnEvidence', { evidence: c.evidence }) : ''}</span>
             </div>
           ))}
-          <span className="csStyleWarnFoot">以上按原文证据提示，只报不拦；确认冲突后再改前缀或正文。</span>
+          <span className="csStyleWarnFoot">{t('styleWarnFoot')}</span>
         </div>
       )}
 
       <button type="button" className="csStyleHintToggle" onClick={() => { setOpen(v => !v) }}>
-        {open ? '收起最终提示词 ▴' : '查看最终提示词 ▾'}
+        {open ? t('styleFinalHide') : t('styleFinalShow')}
         <span className={overLimit ? 'csStyleHintCount csStyleHintCountOver' : 'csStyleHintCount'}>
-          {chars} 字
+          {t('styleCharCount', { count: chars })}
         </span>
       </button>
 
@@ -107,11 +109,11 @@ export function StyleHintBar(props: StyleHintBarProps) {
             </div>
           ))}
           <div className="csStylePreviewFoot">
-            {stylePrefix.trim() !== '' && <span>风格占全文 {(ratio * 100).toFixed(0)}%</span>}
+            {stylePrefix.trim() !== '' && <span>{t('styleStyleRatio', { percent: (ratio * 100).toFixed(0) })}</span>}
             {dilutedInfo !== undefined && <span className="csStylePreviewWarn">{dilutedInfo.message}</span>}
             {overLimit && (
               <span className="csStylePreviewWarn">
-                超出 Krea2 约 {SOFT_PROMPT_LIMIT} 字软限制（仅提示，不拦截）
+                {t('styleSoftLimit', { limit: SOFT_PROMPT_LIMIT })}
               </span>
             )}
           </div>

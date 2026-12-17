@@ -165,7 +165,17 @@ test('projectRowMeta：三段各自来自已有字段，零契约改动', () => 
     workflow: { mode: 'confirm', state: 'keyframe_review' },
     plan: { aspectRatio: '16:9', targetDuration: 30 },
   }), NOW)
-  assert.deepEqual(meta, { stage: '关键帧', plan: '16:9 · 30s', time: '3 小时前' })
+  assert.deepEqual(meta, {
+    stage: '关键帧',
+    stageKey: 'stageKeyframe',
+    plan: '16:9 · 30s',
+    planModel: [
+      { kind: 'literal', text: '16:9' },
+      { kind: 'literal', text: '30s' },
+    ],
+    time: '3 小时前',
+    timeModel: { kind: 'key', key: 'relativeHoursAgo', count: 3 },
+  })
 })
 
 test('projectRowMeta：未锁规格时 plan 为 null（而不是空串），时间戳坏掉时为 null', () => {
@@ -175,6 +185,7 @@ test('projectRowMeta：未锁规格时 plan 为 null（而不是空串），时�
   assert.equal(projectRowMeta(project({ plan: { targetDuration: 60 } }), NOW).plan, '60s', '只有时长时不带悬空分隔符')
   assert.equal(projectRowMeta(project({ updatedAt: 'bad' }), NOW).time, null)
   assert.equal(projectRowMeta(project({ workflow: undefined }), NOW).stage, '剧本')
+  assert.equal(projectRowMeta(project({ workflow: undefined }), NOW).stageKey, 'stageScript')
 })
 
 test('projectRowMeta：读的是 updatedAt（最后修改），且「打开项目」不再顶它（CV-264③）', () => {
@@ -193,6 +204,13 @@ test('planSummaryOf：规格摘要只有一份实现，左栏副行与输入区�
   // 委派关系必须真实成立：抽出来却还各留一份实现，等于白抽（CV-160 的教训）。
   const plan = { aspectRatio: '16:9', targetDuration: 30 }
   assert.equal(projectRowMeta(project({ plan }), NOW).plan, planSummaryOf(plan))
+  // P5 收尾：视频清晰度走结构化读数，组件可按当前语言渲染「视频 / Video」前缀。
+  const withVideo = { aspectRatio: '16:9', videoResolution: '1080p' }
+  assert.deepEqual(projectRowMeta(project({ plan: withVideo }), NOW).planModel, [
+    { kind: 'literal', text: '16:9' },
+    { kind: 'videoResolution', label: '1080P' },
+  ])
+  assert.equal(planSummaryOf(withVideo), '16:9 · 视频 1080P', '中文真值保持给既有纯函数测试')
 })
 
 test('planSummaryOf：时长非法时不进摘要（`0s` / `NaNs` 长得像真值，比缺一段更糟）', () => {

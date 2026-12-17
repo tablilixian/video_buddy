@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
 import { SkillCard } from './SkillCard.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface SkillCarouselProps {
   entries: readonly SkillCatalogEntry[]
@@ -22,6 +23,7 @@ const PAGE_STEP = 420
 /** 推荐技能横滚条。 */
 export function SkillCarousel(props: SkillCarouselProps): ReactElement {
   const { entries, onActivate, onOpenAll } = props
+  const { t } = useStudioUi()
   const trackRef = useRef<HTMLDivElement>(null)
   // CR-057：滚动边界状态——到头/到尾时禁用对应箭头（此前无 disabled，滚不动仍可点）。
   const [canScrollLeft, setCanScrollLeft] = useState(false)
@@ -48,8 +50,8 @@ export function SkillCarousel(props: SkillCarouselProps): ReactElement {
       <button
         type="button"
         className="csCarouselNav"
-        title="向前滚动"
-        aria-label="向前滚动"
+        title={t('skillCarouselPrevTitle')}
+        aria-label={t('skillCarouselPrevTitle')}
         disabled={!canScrollLeft}
         onClick={() => { scrollBy(-PAGE_STEP) }}
       >
@@ -65,15 +67,15 @@ export function SkillCarousel(props: SkillCarouselProps): ReactElement {
       <button
         type="button"
         className="csCarouselNav"
-        title="向后滚动"
-        aria-label="向后滚动"
+        title={t('skillCarouselNextTitle')}
+        aria-label={t('skillCarouselNextTitle')}
         disabled={!canScrollRight}
         onClick={() => { scrollBy(PAGE_STEP) }}
       >
         ›
       </button>
       <button type="button" className="csCarouselMore" onClick={onOpenAll}>
-        浏览全部 ›
+        {t('skillCarouselAllButton')}
       </button>
     </div>
   )

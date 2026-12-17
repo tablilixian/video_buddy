@@ -18,7 +18,8 @@
  * `build/PROGRESS.md` 里给 agent 读，这里拿不到，也不该为了显示它去加路由。
  */
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react'
-import { milestoneState, type MilestoneState } from '../milestone-clock.js'
+import { formatClock, milestoneState, type MilestoneState } from '../milestone-clock.js'
+import { useStudioUi } from './studio-locale.js'
 // F3：上一轮工具失败的归因回执（只在本内部件展示；用户可见结论并入 F4）。
 import { failureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
 
@@ -60,6 +61,7 @@ export interface MilestoneBarProps {
 }
 
 export function MilestoneBar({ workflow, failureSummary }: MilestoneBarProps): ReactElement | null {
+  const { t } = useStudioUi()
   const [on] = useState(switchOn)
   const [now, setNow] = useState(() => Date.now())
 
@@ -82,15 +84,19 @@ export function MilestoneBar({ workflow, failureSummary }: MilestoneBarProps): R
   if (!state.visible && note.length === 0) return null
 
   const suffix = state.phase === 'overdue'
-    ? ' · 停美化，先出片'
-    : state.hasDraft ? '' : ' · 尚无成片'
-  const clock = state.visible ? `${state.headline} · ${state.detail}${suffix}` : ''
+    ? ` · ${t('milestoneSuffixOverdue')}`
+    : state.hasDraft ? '' : ` · ${t('milestoneSuffixNoFilm')}`
+  const headline = !state.visible ? '' : state.phase === 'done'
+    ? t('milestoneDone', { time: formatClock(state.firstDraftMs ?? 0) })
+    : state.phase === 'overdue'
+      ? (state.overdueMs >= 1000 ? t('milestoneOverdue', { time: formatClock(state.overdueMs) }) : t('milestoneOverdueNoTime'))
+      : t('milestoneRemaining', { time: formatClock(state.remainingMs) })
+  const clock = state.visible ? `${headline} · ${state.detail}${suffix}` : ''
 
   return (
     <span
       style={{ ...STYLE, color: TONE[state.phase] }}
-      title={'里程碑时钟（内部验收件）· 起算 = 故事板落画布 landedAt，M1 硬线 20min\n'
-        + '关闭：localStorage.removeItem(\'canvas-studio.milestone\') 后刷新'}
+      title={t('milestoneTitle')}
     >
       {[clock, note].filter((part) => part.length > 0).join(' · ')}
     </span>

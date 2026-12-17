@@ -35,6 +35,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactElement } from 'react'
 import type { StudioProject, StudioProjectGroup } from '../contracts/project.js'
+import { useStudioUi } from './studio-locale.js'
 
 /** 菜单与触发按钮之间的间距（px）。 */
 const MENU_GAP = 4
@@ -58,6 +59,7 @@ export interface ProjectRowMenuProps {
 
 export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
   const { project, groups, anchor, creating, onClose, onMoveToGroup, onDelete } = props
+  const { t } = useStudioUi()
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number }>(() => ({
     left: anchor.left,
@@ -117,11 +119,11 @@ export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
       ref={menuRef}
       className="csContextMenu"
       role="group"
-      aria-label={`项目「${project.name}」的操作`}
+      aria-label={t('projectMenuAria', { name: project.name })}
       style={{ left: pos.left, top: pos.top }}
     >
-      <span className="csMenuLabel">移动到分组</span>
-      {moveItem('未分组', null)}
+      <span className="csMenuLabel">{t('projectMoveToGroup')}</span>
+      {moveItem(t('projectUngrouped'), null)}
       {groups.map(group => moveItem(group.name, group.id))}
       <button
         type="button"
@@ -130,13 +132,13 @@ export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
         onClick={() => {
           onClose()
           void askConfirm({
-            title: '删除这个项目？',
-            body: `「${project.name}」的目录与画布会一并删除，不可恢复。`,
-            confirmLabel: '删除项目',
+            title: t('projectDeleteConfirmTitle'),
+            body: t('projectDeleteConfirmBody', { name: project.name }),
+            confirmLabel: t('projectDeleteConfirmButton'),
           }).then((confirmed) => { if (confirmed) onDelete(project.id) })
         }}
       >
-        <span>删除项目</span>
+        <span>{t('projectDeleteConfirmButton')}</span>
       </button>
     </div>,
     document.body,

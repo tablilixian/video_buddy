@@ -16,6 +16,7 @@
  */
 import { useEffect, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { getConfirmSnapshot, resolveConfirm, subscribeConfirm } from './confirm.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface ConfirmDialogProps {
   /** 标题（同时作为 `aria-label`，所以它得能独立说清这是什么弹窗）。 */
@@ -29,7 +30,9 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps): ReactElement {
-  const { title, body, confirmLabel, cancelLabel = '取消', onConfirm, onCancel } = props
+  const { title, body, confirmLabel, cancelLabel, onConfirm, onCancel } = props
+  const { t } = useStudioUi()
+  const resolvedCancelLabel = cancelLabel ?? t('confirmCancelDefault')
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -59,7 +62,7 @@ export function ConfirmDialog(props: ConfirmDialogProps): ReactElement {
         <div className="csModalBody csConfirmBody">{body}</div>
         <footer className="csModalFooter">
           {/* 取消键放在前、并自动聚焦：见文件头第 1 条。 */}
-          <button type="button" className="csModalBtnSecondary" autoFocus onClick={onCancel}>{cancelLabel}</button>
+          <button type="button" className="csModalBtnSecondary" autoFocus onClick={onCancel}>{resolvedCancelLabel}</button>
           <button type="button" className="csModalBtnPrimary" onClick={onConfirm}>{confirmLabel}</button>
         </footer>
       </div>

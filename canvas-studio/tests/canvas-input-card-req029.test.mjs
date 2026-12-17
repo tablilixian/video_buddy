@@ -310,9 +310,10 @@ test('REQ-032 Step 2 面板接线：pill 可点开层 + .has 选中态 + 同一�
   assert.match(pop, /dim\.brand === 'slide'/, '必须渲染滑杆')
   assert.match(pop, /dim\.brand === 'seg'/, '必须渲染单选段')
   assert.match(pop, /dim\.mode === 'many'/, 'grid 必须判 many 上限')
-  assert.match(pop, /已达上限 \$\{dim\.max \?\? 3\} 个，先取消一个/, '满额禁用必须带 title')
-  assert.match(pop, /已选 \{?\(sel\[d\.k\] \?\? \[\]\)\.length\}? \/ \{?d\.max \?\? 3/, 'many 必须计数')
-  assert.match(pop, /最常漏写的一维/, '星标语义必须在 <title>')
+  assert.match(pop, /t\('voiceAtMax', \{ max: dim\.max \?\? 3 \}\)/, '满额禁用必须带 title')
+  assert.match(pop, /t\('voiceSelectedCount', \{ count: \(sel\[d\.k\] \?\? \[\]\)\.length, max: d\.max \?\? 3 \}\)/, 'many 必须计数')
+  assert.match(pop, /StarIcon title=\{t\('voiceStarTitle'\)\}/, '星标语义必须在 <title>')
+  assert.match(await read('src/client/studio-ui-dicts.ts'), /voiceStarTitle: '最常漏写的一维'/, '星标 title 真值必须保留在字典')
 })
 
 test('REQ-032 Step 2 选词语义：再点取消 / many 上限拒绝 + toast / one·seg 替换 / 互斥组', async () => {
@@ -343,7 +344,7 @@ test('REQ-032 Step 2 滑杆与清空：写档位词不写数字 / 回拖删键 /
   assert.match(card, /const setAudioSlide = \(dimKey: string, stop: string \| null\): void =>/, '必须有滑杆口')
   assert.match(card, /if \(stop === null\) delete sel\[dimKey\]\n\s*else sel\[dimKey\] = \[stop\]/, '滑杆必须写档位词')
   // 未设定显示默认中档 + 头部「未设定」。
-  assert.match(pop, /idx < 0 \? '未设定' : cur\[0\]/, '未设定必须显示中档占位')
+  assert.match(pop, /idx < 0 \? t\('voiceUnset'\) : cur\[0\]/, '未设定必须显示中档占位')
   assert.match(pop, /const mid = Math\.floor\(max \/ 2\)/, '默认必须落在中档')
   assert.match(pop, /const shown = idx < 0 \? mid : idx/, 'range 值必须默认中档')
   // 清空本层：只删本层键，不动自由段 / 正文 / 其他层。
@@ -356,10 +357,10 @@ test('REQ-032 Step 2 滑杆与清空：写档位词不写数字 / 回拖删键 /
   assert.match(pop, /className=\{cur\.includes\(word\) \? 'csAudioPanelSegB on' : 'csAudioPanelSegB'\}/, 'seg 选中态')
   assert.match(pop, /className=\{on \? 'csAudioPanelW on' : 'csAudioPanelW'\}/, 'grid 选中态')
   assert.match(pop, /disabled=\{full && !on\}/, 'grid 满额必须禁用未选中项')
-  assert.match(pop, /title=\{full \&\& !on \? `已达上限 \$\{dim\.max \?\? 3\} 个，先取消一个` : undefined\}/, '满额禁用必须带 title')
-  assert.match(pop, /\{many && <span className="csAudioPanelCnt">已选/, 'many 必须计数')
-  assert.match(pop, /d\.star === true \&\& STAR_ICON/, '星标必须渲染且含义在 <title>')
-  assert.match(pop, /<title>最常漏写的一维<\/title>/, '星标语义必须在 <title>')
+  assert.match(pop, /title=\{full && !on \? t\('voiceAtMax', \{ max: dim\.max \?\? 3 \}\) : undefined\}/, '满额禁用必须带 title')
+  assert.match(pop, /t\('voiceSelectedCount', \{ count: \(sel\[d\.k\] \?\? \[\]\)\.length, max: d\.max \?\? 3 \}\)/, 'many 必须计数')
+  assert.match(pop, /d\.star === true && <StarIcon title=\{t\('voiceStarTitle'\)\} \/>/, '星标必须渲染且含义在 <title>')
+  assert.match(pop, /<title>\{title\}<\/title>/, '星标语义必须在 <title>')
 })
 
 test('REQ-032 Step 2 面板样式：层色落位 + 无反引号/无新插值/无新 keyframes/禁用白字面量', async () => {

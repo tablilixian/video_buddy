@@ -15,10 +15,11 @@
  */
 import type { ReactElement } from 'react'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
-import { SKILL_CATEGORY_LABELS } from '../skill-catalog.js'
+import { SKILL_CATEGORY_KEYS } from '../skill-catalog.js'
 import type { SkillListItem, SkillOrigin } from '../contracts/skill.js'
 import { SkillIcon } from './SkillIcon.js'
 import { SkillStatusBadge } from './SkillStatusBadge.js'
+import { useStudioUi } from './studio-locale.js'
 
 export interface SkillCardProps {
   entry: SkillCatalogEntry
@@ -49,6 +50,7 @@ function thumbStyle(hue: number): Record<string, string> {
 /** 单张技能卡：缩略图（默认动态演示）+ hover 操作菜单 + 标题 + 说明 + 分类 chip + 使用按钮。 */
 export function SkillCard(props: SkillCardProps): ReactElement {
   const { entry, onActivate, onDetail, origin, statusItem, onDelete } = props
+  const { t } = useStudioUi()
   // CV-070：有 demo 就**默认显示**动图（不依赖 hover）；hover 由 CSS 叠加菜单。
   const showDemo = entry.demo !== undefined
   return (
@@ -65,14 +67,14 @@ export function SkillCard(props: SkillCardProps): ReactElement {
           />
         )}
         {/* CV-076：H3 能力角标（真实信息，非装饰）。 */}
-        {entry.h3 === true && <span className="csSkillH3" title="基于 H3 技术路线（音视频联合生成）">H3</span>}
+        {entry.h3 === true && <span className="csSkillH3" title={t('skillH3Title')}>H3</span>}
         {/* CV-118 语义修订（2026-09-09）：试跑期技能上广场带「试跑」角标（右上角）。 */}
-        {entry.stage === 'preview' && <span className="csSkillPreviewBadge" title="试跑期技能：功能可用，尚未转正">试跑</span>}
+        {entry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillPreviewBadgeTitle')}>{t('skillPreviewBadge')}</span>}
         {/* CV-332：来源角标放**左下** —— H3 在左上、试跑在右上，左下零碰撞
             （效果图里做过矩形相交断言 + 反向对照）。 */}
         {origin !== undefined && (
           <span className={origin === 'user' ? 'csSkillSource csSkillSourceMine' : 'csSkillSource'}>
-            {origin === 'user' ? '我的' : '官方'}
+            {origin === 'user' ? t('skillOriginMine') : t('skillOriginOfficial')}
           </span>
         )}
         {/* CV-071：hover 浮层操作菜单（默认动图之上叠加；不切换动图）。 */}
@@ -82,7 +84,7 @@ export function SkillCard(props: SkillCardProps): ReactElement {
             className="csSkillHoverBtn"
             onClick={() => { onActivate(entry) }}
           >
-            使用
+            {t('skillUse')}
           </button>
           {onDetail !== undefined && (
             <button
@@ -90,7 +92,7 @@ export function SkillCard(props: SkillCardProps): ReactElement {
               className="csSkillHoverBtn csSkillHoverGhost"
               onClick={() => { onDetail(entry) }}
             >
-              查看详情
+              {t('skillViewDetail')}
             </button>
           )}
           {onDelete !== undefined && (
@@ -99,7 +101,7 @@ export function SkillCard(props: SkillCardProps): ReactElement {
               className="csSkillHoverBtn csSkillHoverDanger"
               onClick={() => { onDelete() }}
             >
-              删除
+              {t('skillDelete')}
             </button>
           )}
         </div>
@@ -108,10 +110,10 @@ export function SkillCard(props: SkillCardProps): ReactElement {
         <h3 className="csSkillTitle">{entry.title}</h3>
         <p className="csSkillSummary">{entry.summary}</p>
         <div className="csSkillFoot">
-          <span className="csSkillCategory">{SKILL_CATEGORY_LABELS[entry.category]}</span>
+          <span className="csSkillCategory">{t(SKILL_CATEGORY_KEYS[entry.category])}</span>
           {statusItem !== undefined && <SkillStatusBadge item={statusItem} compact />}
           <button type="button" className="csSkillUse" onClick={() => { onActivate(entry) }}>
-            使用
+            {t('skillUse')}
           </button>
         </div>
       </div>

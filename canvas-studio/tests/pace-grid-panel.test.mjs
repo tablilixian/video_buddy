@@ -77,10 +77,12 @@ test('节奏 tab：单选语义（aria-pressed + 勾选角标只给当前档 + �
 test('节奏 tab：段数信息完整（角标 0=不限 + 指示条 0 不渲染 + 档名 + 悬停说明）', async () => {
   const code = await panelCode()
 
-  assert.match(code, /entry\.segs > 0 \? `\$\{entry\.segs\} 段` : '不限'/, '自动档（segs=0）必须写「不限」，不能显示 0 段')
+  assert.match(code, /entry\.segs > 0 \? t\('filmSegs', \{ count: entry\.segs \}\) : t\('filmPaceUnlimited'\)/, '自动档（segs=0）必须写「不限」，不能显示 0 段')
+  const dict = await read('src/client/studio-ui-dicts.ts')
+  assert.match(dict, /filmPaceUnlimited: '不限'/, '「不限」真值必须保留在字典')
   assert.match(code, /entry\.segs > 0 && \(/, '自动档不得渲染剪辑率指示条')
-  assert.match(code, /csMvNm">\{entry\.name\}/, '卡名必须显示档名')
-  assert.match(code, /title=\{`\$\{entry\.name\} · \$\{entry\.tip\}`\}/, '档位说明必须挂在 title 上（悬停可读）')
+  assert.match(code, /csMvNm">\{useEn \? entry\.en : entry\.name\}/, '卡名必须显示档名（英文界面用 en）')
+  assert.match(code, /title=\{`\$\{useEn \? entry\.en : entry\.name\} · \$\{entry\.tip\}`\}/, '档位说明必须挂在 title 上（悬停可读）')
 })
 
 test('节奏 tab：旧轮播结构/样式删干净，不留悬空规则', async () => {

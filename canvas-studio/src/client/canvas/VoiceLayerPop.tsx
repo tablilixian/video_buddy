@@ -1,4 +1,5 @@
 import { layerDims, type AudioDim, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * REQ-032 / CV-287 Step 2 · 四层设置面板（演示 `pop-layer` 1:1）。
@@ -38,12 +39,14 @@ const LAYER_DOT: Record<AudioLayer, { color: string; glow: string }> = {
 }
 
 /** 「最常漏写」星标（演示 `.h4star`；含义放 <title>，不加可见文字）。 */
-const STAR_ICON = (
-  <svg className="csAudioPanelStar" viewBox="0 0 24 24" fill="currentColor" role="img">
-    <title>最常漏写的一维</title>
-    <path d="M12 2.6l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.6l-5.88 3.11 1.12-6.55L2.48 9.52l6.58-.96z" />
-  </svg>
-)
+function StarIcon({ title }: { title: string }) {
+  return (
+    <svg className="csAudioPanelStar" viewBox="0 0 24 24" fill="currentColor" role="img">
+      <title>{title}</title>
+      <path d="M12 2.6l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.6l-5.88 3.11 1.12-6.55L2.48 9.52l6.58-.96z" />
+    </svg>
+  )
+}
 
 /** 滑杆最大值 = 档位数 - 1（演示 `max = stops.length - 1`）。 */
 function slideMax(d: AudioDim): number {
@@ -60,6 +63,7 @@ function slideIndex(d: AudioDim, sel: VoiceSel): number {
 /** 单个维度的控件（seg / grid / slide 三选一）。 */
 function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string, word: string): void; onSlide(key: string, stop: string | null): void }) {
   const { dim, sel, onChoose, onSlide } = props
+  const { t } = useStudioUi()
   const cur = sel[dim.k] ?? []
   const full = dim.mode === 'many' && cur.length >= (dim.max ?? 3)
 
@@ -72,8 +76,8 @@ function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string,
     return (
       <div className="csAudioPanelBlk" data-dim={dim.k}>
         <div className="csAudioPanelBlkHd">
-          <b>{idx < 0 ? '未设定' : cur[0]}</b>
-          <span className="csAudioPanelBMax">{stops.length} 档 · 由慢到快</span>
+          <b>{idx < 0 ? t('voiceUnset') : cur[0]}</b>
+          <span className="csAudioPanelBMax">{t('voiceStopsUnit', { count: stops.length })}</span>
         </div>
         <input
           type="range"
@@ -124,7 +128,7 @@ function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string,
             type="button"
             className={on ? 'csAudioPanelW on' : 'csAudioPanelW'}
             disabled={full && !on}
-            title={full && !on ? `已达上限 ${dim.max ?? 3} 个，先取消一个` : undefined}
+            title={full && !on ? t('voiceAtMax', { max: dim.max ?? 3 }) : undefined}
             aria-pressed={on}
             onClick={() => { onChoose(dim.k, word) }}
           >{word}</button>
@@ -141,14 +145,15 @@ function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string,
  */
 export function VoiceLayerPop(props: VoiceLayerPopProps) {
   const { layer, sel, onChoose, onSlide, onClear, onClose } = props
+  const { t } = useStudioUi()
   const dot = LAYER_DOT[layer]
   return (
-    <div className="csAudioLayerPop" role="dialog" aria-label={`${layer} 层设置`}>
+    <div className="csAudioLayerPop" role="dialog" aria-label={t('voiceLayerAria', { layer })}>
       <div className="csAudioPanelHd">
         <span className="csAudioPanelDot" style={{ background: dot.color, boxShadow: `0 0 8px ${dot.glow}` }} />
-        <div className="csAudioPanelHt"><b>{layer === 'L1' ? '身份' : layer === 'L2' ? '语言' : layer === 'L3' ? '声学' : '情境'}</b></div>
-        <button type="button" className="csAudioPanelClr" onClick={onClear}>清空</button>
-        <button type="button" className="csAudioPanelClose" aria-label="关闭" onClick={onClose}>
+        <div className="csAudioPanelHt"><b>{layer === 'L1' ? t('voiceLayerL1') : layer === 'L2' ? t('voiceLayerL2') : layer === 'L3' ? t('voiceLayerL3') : t('voiceLayerL4')}</b></div>
+        <button type="button" className="csAudioPanelClr" onClick={onClear}>{t('voiceClear')}</button>
+        <button type="button" className="csAudioPanelClose" aria-label={t('voiceClose')} onClick={onClose}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
@@ -160,8 +165,8 @@ export function VoiceLayerPop(props: VoiceLayerPopProps) {
               {i > 0 && <div className="csAudioPanelDv" />}
               <h4 className="csAudioPanelH4">
                 {d.n}
-                {d.star === true && STAR_ICON}
-                {many && <span className="csAudioPanelCnt">已选 {(sel[d.k] ?? []).length} / {d.max ?? 3}</span>}
+                {d.star === true && <StarIcon title={t('voiceStarTitle')} />}
+                {many && <span className="csAudioPanelCnt">{t('voiceSelectedCount', { count: (sel[d.k] ?? []).length, max: d.max ?? 3 })}</span>}
               </h4>
               <DimControl dim={d} sel={sel} onChoose={onChoose} onSlide={onSlide} />
             </div>

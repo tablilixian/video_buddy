@@ -188,10 +188,30 @@ export const SEGMENT_LABELS_ZH: Readonly<Record<(typeof SIX_SEGMENT_NAMES)[numbe
   non_diegetic_music: '非叙事音乐',
 }
 
+/** 段名 → studio.ui 字典 key（UI 按当前语言渲染标签）。 */
+export type SegmentLabelKey =
+  | 'briefSegSubjects'
+  | 'briefSegSummary'
+  | 'briefSegRetention'
+  | 'briefSegDescription'
+  | 'briefSegSoundscape'
+  | 'briefSegMusic'
+
+export const SEGMENT_LABEL_KEYS: Readonly<Record<(typeof SIX_SEGMENT_NAMES)[number], SegmentLabelKey>> = {
+  subject_definitions: 'briefSegSubjects',
+  summary: 'briefSegSummary',
+  retention_analysis: 'briefSegRetention',
+  detailed_description: 'briefSegDescription',
+  overall_soundscape: 'briefSegSoundscape',
+  non_diegetic_music: 'briefSegMusic',
+}
+
 /** 只读英文层的一段视图（段名键 + 母语标签 + 段体）。 */
 export interface SegmentView {
   readonly key: string
+  /** 中文真值（测试用；UI 渲染走 labelKey）。 */
   readonly zh: string
+  readonly labelKey: SegmentLabelKey
   readonly en: string
 }
 
@@ -211,7 +231,7 @@ export function segmentViewsOf(spec: VideoPromptSpec): SegmentView[] {
       body = body.length === 0 || /^\s/.test(body) ? `${spec.guard}${body}` : `${spec.guard} ${body}`
     }
     const name = SIX_SEGMENT_NAMES[index] as (typeof SIX_SEGMENT_NAMES)[number]
-    out.push({ key: name, zh: SEGMENT_LABELS_ZH[name], en: body })
+    out.push({ key: name, zh: SEGMENT_LABELS_ZH[name], labelKey: SEGMENT_LABEL_KEYS[name], en: body })
   }
   return out
 }

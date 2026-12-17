@@ -33,14 +33,15 @@ import {
   CAMERA_RIG_CANDIDATES,
   DEFAULT_RIG,
   RIG_AXES,
+  RIG_AXIS_KEYS,
   normalizeRig,
-  rigConfigText,
   rigParts,
   rigToPrefix,
   stepRig,
   type RigAxis,
   type RigChannel,
 } from '../../camera-rig.js'
+import { useStudioUi } from '../studio-locale.js'
 
 export interface RigPickerProps {
   /** 受控值：唯一事实源（组件内不留第二份游标）。 */
@@ -131,6 +132,7 @@ const SKINS: Record<'dark' | 'theme', Skin> = {
 
 export function RigPicker(props: RigPickerProps): ReturnType<typeof import('react').createElement> {
   const { tone, channel, subtitle, disabled = false } = props
+  const { t } = useStudioUi()
   const skin = SKINS[tone]
   const rig = normalizeRig(props.value)
   const body = rig.body ?? ''
@@ -184,21 +186,23 @@ export function RigPicker(props: RigPickerProps): ReturnType<typeof import('reac
     return value !== undefined && !CAMERA_RIG_CANDIDATES[axis.key].includes(value)
   })
   const emptyText = channel === 'prefix'
-    ? '未设置 · 不注入摄像机前缀'
-    : '未设置 · 重写时跟随正文，不发明器材'
+    ? t('rigUnsetPrefix')
+    : t('rigUnsetFollowBody')
 
   return (
-    <span className={skin.pop} role="dialog" aria-label="摄像机" onKeyDown={onKeyDown}>
-      <span className={skin.title}>摄像机</span>
+    <span className={skin.pop} role="dialog" aria-label={t('rigCamera')} onKeyDown={onKeyDown}>
+      <span className={skin.title}>{t('rigCamera')}</span>
       <span className={skin.sub}>{subtitle}</span>
       <span className={skin.cols}>
-        {RIG_AXES.map(axis => (
+        {RIG_AXES.map(axis => {
+          const axisLabel = t(RIG_AXIS_KEYS[axis.key])
+          return (
           <span className={skin.col} key={axis.key} data-axis={axis.key}>
-            <span className={skin.label}>{axis.label}</span>
+            <span className={skin.label}>{axisLabel}</span>
             <button
               type="button"
               className={skin.step}
-              aria-label={`上一个${axis.label}`}
+              aria-label={t('rigPrevAxis', { axis: axisLabel })}
               disabled={disabled}
               onClick={() => {
                 props.onChange(stepRig(merged(), axis.key, -1))
@@ -231,24 +235,31 @@ export function RigPicker(props: RigPickerProps): ReturnType<typeof import('reac
             <button
               type="button"
               className={skin.step}
-              aria-label={`下一个${axis.label}`}
+              aria-label={t('rigNextAxis', { axis: axisLabel })}
               disabled={disabled}
               onClick={() => {
                 props.onChange(stepRig(merged(), axis.key, 1))
               }}
             >ˇ</button>
           </span>
-        ))}
+          )
+        })}
       </span>
       <span className={skin.config}>
-        <span className={skin.configLabel}>当前配置</span>
+        <span className={skin.configLabel}>{t('rigCurrentConfig')}</span>
         {parts.length === 0
           ? <span className={skin.configEmpty}>{emptyText}</span>
-          : <span className={skin.configValue}>{rigConfigText(rig, channel)}</span>}
+          : (
+              <span className={skin.configValue}>
+                {channel === 'prefix'
+                  ? rigToPrefix(rig)
+                  : parts.map(part => `${t(RIG_AXIS_KEYS[part.axis])} ${part.value}`).join(' · ')}
+              </span>
+            )}
       </span>
       {missing && (
-        <span className={skin.miss} title="候选清单只是快捷项；手输的值不会被替换。">
-          有值不在候选清单里 · 已原样保留（步进从第 1 项起）
+        <span className={skin.miss} title={t('rigMissTitle')}>
+          {t('rigMissText')}
         </span>
       )}
       <span className={skin.foot}>
@@ -257,26 +268,26 @@ export function RigPicker(props: RigPickerProps): ReturnType<typeof import('reac
             type="button"
             className={skin.btn}
             disabled={disabled}
-            title={`四轴回到推荐：${rigToPrefix({ ...DEFAULT_RIG })}（≠ 清空）`}
+            title={t('rigResetTitle', { prefix: rigToPrefix({ ...DEFAULT_RIG }) })}
             onClick={() => { props.onReset?.() }}
-          >重置为推荐</button>
+          >{t('rigResetRecommend')}</button>
         )}
         {props.onClear !== undefined && (
           <button
             type="button"
             className={skin.btnClear}
             disabled={disabled}
-            title={channel === 'prefix' ? '清空 = 不注入摄像机前缀（不是载入默认）' : '清空 = 不约束器材，重写时跟随正文'}
+            title={channel === 'prefix' ? t('rigClearPrefixTitle') : t('rigClearBodyTitle')}
             onClick={() => { props.onClear?.() }}
-          >{props.clearLabel ?? '清空'}</button>
+          >{props.clearLabel ?? t('rigClear')}</button>
         )}
         {props.onDone !== undefined && (
           <button
             type="button"
             className={skin.btnDone}
-            title="关闭面板（四轴改动本来就已经生效）"
+            title={t('rigDoneTitle')}
             onClick={() => { props.onDone?.() }}
-          >完成</button>
+          >{t('rigDone')}</button>
         )}
       </span>
     </span>

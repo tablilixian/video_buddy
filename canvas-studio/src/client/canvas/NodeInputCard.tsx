@@ -1054,7 +1054,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const cameraRig = parseRigPrefix(cameraPrefix)
   const cameraOn = rigParts(cameraRig).length > 0
   /** chip 文案 = 值摘要（不再写「摄像机 · 开」：开关态不是用户要看的信息）。 */
-  const cameraLabel = rigSummary(cameraRig)
+  const cameraLabel = rigSummary(cameraRig, t('rigCamera'))
   /** 四轴写回：唯一写键 `cameraPrefix`，定长四段由 `rigToPrefix` 保证（禁 filter+join）。 */
   const commitCamera = (next: BriefRig): void => {
     commitPrompt('cameraPrefix', rigToPrefix(next))
@@ -2191,7 +2191,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
                           key={target.value}
                           onClick={() => { upgradeResolution(target.value) }}
                         >
-                          <span className="csChipMenuItemLabel">{target.action}</span>
+                          <span className="csChipMenuItemLabel">
+                            {t('vinUpgradeAction', { label: target.label, width: target.frame.width, height: target.frame.height })}
+                          </span>
                         </button>
                       ))}
                     </>

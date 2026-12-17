@@ -1,25 +1,26 @@
 import { useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { kindAccentOf } from './labels.js'
+import { useStudioUi } from '../studio-locale.js'
 
 /** 参考角色 → 中文标签（与 Runway 式参考分类对齐；`source` = 用户提供的源参考，REQ-037/CV-405）。 */
 const ROLE_LABELS: Record<string, string> = {
-  image: '构图/通用',
-  character: '角色',
-  style: '风格',
-  frame: '首末帧',
-  source: '源参考',
+  image: 'refRoleComposition',
+  character: 'refRoleCharacter',
+  style: 'refRoleStyle',
+  frame: 'refRoleFrame',
+  source: 'refRoleSource',
 }
 
 /** 素材四分区（REQ-037/CV-406）：固定顺序，空分区不渲染。
  * 注意：托盘四分区按**素材类型**（image/video/audio/text 精确匹配）划分，与
  * LayerPanel 的「文本 / 便签」筛选（isTextKindNode，含 sticky/prompt）是两个口径——
  * 后者是**类型筛选**（CV-489），前者是**素材分区**。别把两份清单强行合一。 */
-const KIND_SECTIONS: ReadonlyArray<{ kind: StudioCanvasNode['kind']; label: string }> = [
-  { kind: 'image', label: '图片' },
-  { kind: 'video', label: '视频' },
-  { kind: 'audio', label: '音频' },
-  { kind: 'text', label: '文本' },
+const KIND_SECTIONS: ReadonlyArray<{ kind: StudioCanvasNode['kind']; labelKey: 'refKindImage' | 'refKindVideo' | 'refKindAudio' | 'refKindText' }> = [
+  { kind: 'image', labelKey: 'refKindImage' },
+  { kind: 'video', labelKey: 'refKindVideo' },
+  { kind: 'audio', labelKey: 'refKindAudio' },
+  { kind: 'text', labelKey: 'refKindText' },
 ]
 
 /** Props for the reference tray. */
@@ -47,6 +48,7 @@ export interface ReferenceTrayProps {
  */
 export function ReferenceTray(props: ReferenceTrayProps) {
   const { nodes, onUpdateNode, onReferenceToChat, onOpenNode } = props
+  const { t } = useStudioUi()
   const [open, setOpen] = useState(true)
   // 文本项的在托盘内展开态（一次一条；文本不跳浮层，展开即查看）。
   const [expandedTextId, setExpandedTextId] = useState<string | null>(null)
@@ -54,15 +56,15 @@ export function ReferenceTray(props: ReferenceTrayProps) {
   return (
     <section className="csReferenceTray">
       <header className="csReferenceHeader" onClick={() => { setOpen(prev => !prev) }}>
-        <span>参考素材（{nodes.length}）</span>
+        <span>{t('refTrayTitle', { count: nodes.length })}</span>
         <span className="csReferenceToggle">{open ? '−' : '+'}</span>
       </header>
-      {open && KIND_SECTIONS.map(({ kind, label }) => {
+      {open && KIND_SECTIONS.map(({ kind, labelKey }) => {
         const items = nodes.filter(node => node.kind === kind)
         if (items.length === 0) return null
         return (
           <div key={kind} className="csReferenceGroup">
-            <div className="csReferenceGroupLabel">{label}（{items.length}）</div>
+            <div className="csReferenceGroupLabel">{t(labelKey)}（{items.length}）</div>
             <div className="csReferenceList">
               {items.map((node) => {
                 const role = node.referenceRole ?? 'image'
@@ -77,14 +79,14 @@ export function ReferenceTray(props: ReferenceTrayProps) {
                     )}
                     <div className="csReferenceMeta">
                       <div className="csReferenceTitleRow">
-                        <span className="csReferenceTitle" title={node.title ?? ''}>{node.title ?? '未命名'}</span>
-                        <span className="csReferenceChip">{ROLE_LABELS[role] ?? '构图/通用'}</span>
+                        <span className="csReferenceTitle" title={node.title ?? ''}>{node.title ?? t('refUntitled')}</span>
+                        <span className="csReferenceChip">{t((ROLE_LABELS[role] ?? 'refRoleComposition') as Parameters<typeof t>[0])}</span>
                       </div>
                       {node.kind === 'text' && typeof node.text === 'string' && node.text !== '' && (
                         <p
                           className={expandedTextId === node.id ? 'csReferenceTextBody is-open' : 'csReferenceTextBody'}
                           onClick={() => { setExpandedTextId(prev => (prev === node.id ? null : node.id)) }}
-                          title={expandedTextId === node.id ? '收起' : '展开全文'}
+                          title={expandedTextId === node.id ? t('refCollapse') : t('refExpandFull')}
                         >
                           {expandedTextId === node.id ? node.text : node.text.length > 60 ? `${node.text.slice(0, 60)}…` : node.text}
                         </p>
@@ -100,14 +102,14 @@ export function ReferenceTray(props: ReferenceTrayProps) {
                       <div className="csReferenceActions">
                         {node.kind !== 'text' && (
                           <button type="button" className="csReferenceButton" onClick={() => { onOpenNode(node) }}>
-                            {node.kind === 'video' || node.kind === 'audio' ? '播放' : '查看'}
+                            {node.kind === 'video' || node.kind === 'audio' ? t('refPlay') : t('refView')}
                           </button>
                         )}
                         <button type="button" className="csReferenceButton" onClick={() => { onReferenceToChat(node) }}>
-                          引用到对话
+                          {t('refQuoteToChat')}
                         </button>
                         <button type="button" className="csReferenceButton" onClick={() => { onUpdateNode(node.id, { isReference: false }) }}>
-                          移除
+                          {t('refRemove')}
                         </button>
                       </div>
                     </div>

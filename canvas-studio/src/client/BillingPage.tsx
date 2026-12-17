@@ -44,7 +44,8 @@ import {
   filterLedgerEntries,
   groupLedgerByDay,
   ledgerCounts,
-  ledgerFilterLabel,
+  ledgerFilterKey,
+  formatLedgerDayLabel,
 } from '../ledger-view.js'
 import type { LedgerFilter } from '../ledger-view.js'
 import { getLedgerState, refreshLedger, subscribeLedger } from './ledger-store.js'
@@ -358,7 +359,7 @@ function LedgerSection({ settleSignal }: LedgerSectionProps): ReactElement {
                 aria-selected={filter === item}
                 onClick={() => { setFilter(item) }}
               >
-                {ledgerFilterLabel(item)}
+                {t(ledgerFilterKey(item))}
                 <span className="csBillFilterCount">{counts[item]}</span>
               </button>
             ))}
@@ -396,7 +397,7 @@ function LedgerSection({ settleSignal }: LedgerSectionProps): ReactElement {
             {groups.map((group) => (
               <div key={group.key}>
                 <div className="csLedgerDay">
-                  <span>{group.label}</span>
+                  <span>{formatLedgerDayLabel(group.labelModel, t)}</span>
                   <span>{t('billLedgerDayCount', { count: group.entries.length })}</span>
                 </div>
                 {group.entries.map((entry) => {

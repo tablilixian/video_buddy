@@ -11,8 +11,8 @@
  */
 import type { StudioProject, StudioProjectPlan } from './contracts/project.js'
 import { resolutionLabelOf } from './resolution-tiers.js'
-import { relativeTime } from './relative-time.js'
-import { workflowStateStageLabel, type WorkflowStageLabel } from './workflow-stage.js'
+import { relativeTimeModel, relativeTimeZh, type RelativeTimeModel } from './relative-time.js'
+import { workflowStateStageKey, workflowStateStageLabel, type WorkflowStageKey, type WorkflowStageLabel } from './workflow-stage.js'
 
 /**
  * 产出规格摘要（`16:9 · 30s`）——**唯一组装实现**，两处共用：
@@ -32,27 +32,67 @@ import { workflowStateStageLabel, type WorkflowStageLabel } from './workflow-sta
  * @param plan - 项目记录的预置规格（CV-099）；老记录无此字段即未锁定。
  * @returns 摘要串；两项都未锁定时返回 null（而不是拼出空串）。
  */
-export function planSummaryOf(plan: StudioProjectPlan | undefined): string | null {
-  const parts: string[] = []
-  if (plan?.aspectRatio !== undefined) parts.push(plan.aspectRatio)
+export type PlanSummaryPart =
+  | { readonly kind: 'literal'; readonly text: string }
+  | { readonly kind: 'videoResolution'; readonly label: string }
+
+/** 规格摘要的结构化读数（组件按当前语言渲染「视频」前缀）。 */
+export type PlanSummaryModel = readonly PlanSummaryPart[]
+
+export type PlanSummaryTranslate = (key: 'planVideoResolution', params: { label: string }) => string
+
+/**
+ * 规格摘要的组成部分（唯一组装实现）。
+ *
+ * 2026-10-27：视频清晰度进摘要 —— 项目卡与输入区上下文条共用，所以「这个
+ * 项目锁的是 1080P」在两处同时出现，不需要各自去读 plan。前缀写「视频」是刻意的：
+ * 这一项 **不影响图片**（图片档位在图片节点里定），不标容易被读成整片画质。
+ */
+export function planSummaryPartsOf(plan: StudioProjectPlan | undefined): PlanSummaryPart[] {
+  const parts: PlanSummaryPart[] = []
+  if (plan?.aspectRatio !== undefined) parts.push({ kind: 'literal', text: plan.aspectRatio })
   const duration = plan?.targetDuration
-  if (duration !== undefined && Number.isFinite(duration) && duration > 0) parts.push(`${duration}s`)
-  // 2026-10-27：视频清晰度进摘要 —— 项目卡与输入区上下文条共用本函数，所以「这个
-  // 项目锁的是 1080P」在两处同时出现，不需要各自去读 plan。称呼走档位表的 label，
-  // 与首页 chip / 节点 chip / 设置页保持同一套字。前缀写「视频」是刻意的：这一项
-  // **不影响图片**（图片档位在图片节点里定），不标容易被读成整片画质。
-  if (plan?.videoResolution !== undefined) parts.push(`视频 ${resolutionLabelOf(plan.videoResolution)}`)
-  return parts.length === 0 ? null : parts.join(' · ')
+  if (duration !== undefined && Number.isFinite(duration) && duration > 0) {
+    parts.push({ kind: 'literal', text: `${duration}s` })
+  }
+  if (plan?.videoResolution !== undefined) {
+    parts.push({ kind: 'videoResolution', label: resolutionLabelOf(plan.videoResolution) })
+  }
+  return parts
+}
+
+export function planSummaryModelOf(plan: StudioProjectPlan | undefined): PlanSummaryModel | null {
+  const parts = planSummaryPartsOf(plan)
+  return parts.length === 0 ? null : parts
+}
+
+/** 按当前语言渲染规格摘要（组件侧消费；t 来自 useStudioUi）。 */
+export function formatPlanSummaryParts(parts: PlanSummaryModel, t: PlanSummaryTranslate): string {
+  return parts
+    .map(part => (part.kind === 'literal' ? part.text : t('planVideoResolution', { label: part.label })))
+    .join(' · ')
+}
+
+export function planSummaryOf(plan: StudioProjectPlan | undefined): string | null {
+  const parts = planSummaryPartsOf(plan)
+  if (parts.length === 0) return null
+  return formatPlanSummaryParts(parts, (_key, params) => `视频 ${params.label}`)
 }
 
 /** 副行三段的取值（各自可为空 —— 空的那段不渲染，不留占位）。 */
 export interface ProjectRowMeta {
-  /** 当前阶段（剧本 / 分镜 / 定妆 / 关键帧 / 镜头 / 成片）。 */
+  /** 当前阶段（剧本 / 分镜 / 定妆 / 关键帧 / 镜头 / 成片；中文真值供测试）。 */
   stage: WorkflowStageLabel
-  /** 产出规格摘要（如 `16:9 · 30s`）；未锁定时为 null。 */
+  /** 当前阶段的字典 key（UI 按当前语言渲染）。 */
+  stageKey: WorkflowStageKey
+  /** 产出规格摘要（如 `16:9 · 30s`）；未锁定时为 null。中文真值供测试。 */
   plan: string | null
+  /** 产出规格摘要的结构化读数（UI 按当前语言渲染）；未锁定时为 null。 */
+  planModel: PlanSummaryModel | null
   /** 最后修改时间（如 `3 小时前`）；时间戳非法时为 null。（CV-264③：与列表排序同口径，「修改」见 projects.ts writeCanvas 等真修改写入点） */
   time: string | null
+  /** 最后修改时间的结构化读数（UI 按当前语言渲染）；非法时间戳为 null。 */
+  timeModel: RelativeTimeModel | null
 }
 
 /**
@@ -61,13 +101,17 @@ export interface ProjectRowMeta {
  * 规格摘要委托 `planSummaryOf`（本批抽出的唯一实现）；两项都未锁定时该段为 null。
  */
 export function projectRowMeta(project: StudioProject, now: Date): ProjectRowMeta {
+  // CV-264③：读 updatedAt（「最后修改」），与列表排序同口径 —— 「修改」的
+  // 写入点是 writeCanvas（画布保存 / 生成结算）、updateWorkflow、移组、创建；
+  // 「打开项目」不再写（touch 链路已删）。两份时间戳在契约里都是必填，真缺了
+  // 说明记录本身坏了，不做静默兜底。
+  const timeModel = relativeTimeModel(project.updatedAt, now)
   return {
     stage: workflowStateStageLabel(project.workflow?.state),
+    stageKey: workflowStateStageKey(project.workflow?.state),
     plan: planSummaryOf(project.plan),
-    // CV-264③：读 updatedAt（「最后修改」），与列表排序同口径 —— 「修改」的
-    // 写入点是 writeCanvas（画布保存 / 生成结算）、updateWorkflow、移组、创建；
-    // 「打开项目」不再写（touch 链路已删）。两份时间戳在契约里都是必填，真缺了
-    // 说明记录本身坏了，不做静默兜底。
-    time: relativeTime(project.updatedAt, now),
+    planModel: planSummaryModelOf(project.plan),
+    time: timeModel === null ? null : relativeTimeZh(timeModel),
+    timeModel,
   }
 }

@@ -38,6 +38,7 @@ import { formatCredits } from '../../account-format.js'
 import type { CreditBreakdownLine, CreditPriceSource, CreditQuoteParams } from '../../contracts/account.js'
 import { getCreditsState, subscribeCredits } from '../credits-store.js'
 import { formatQuoteCredits, useCreditQuote } from '../use-credit-quote.js'
+import { useStudioUi } from '../studio-locale.js'
 
 export interface CreditChipProps {
   /** 报价参数；`null` = 当前没有可报的东西（读数显示 `—`）。 */
@@ -58,6 +59,7 @@ interface CreditChipReading {
 
 /** 预估读数（渲染 + title 文案）的唯一实现，两种壳子共用。 */
 function useCreditChipReading(params: CreditQuoteParams | null, hint: string | undefined): CreditChipReading {
+  const { t } = useStudioUi()
   const quote = useCreditQuote(params)
   // 预估与余额同屏：用户真正的决策依据是「花得起吗」，不是单个数字。
   // 余额走 credits-store（Host 的 TTL 由它自己判），这里只读快照。
@@ -69,26 +71,26 @@ function useCreditChipReading(params: CreditQuoteParams | null, hint: string | u
     ? '…'
     : quote.credits === null
       ? '—'
-      : `${quote.stale ? '约 ' : ''}${formatCredits(quote.credits)}`
+      : `${quote.stale ? t('creditApproxPrefix') : ''}${formatCredits(quote.credits)}`
 
   const parts: string[] = []
   if (quote.status === 'loading') {
-    parts.push('正在向服务端报价…')
+    parts.push(t('creditTitleLoading'))
   } else if (quote.credits !== null && quote.source === 'table') {
     // 兜底值：说清「这是本地算的」，并给出表龄 —— 「约 90」配「3 天前采样」
     // 与配「两个月前采样」是两种可信度。
-    parts.push(`本地价目表估算 ${formatCredits(quote.credits)} 积分（服务端报价暂不可用，仅供参考）`)
-    if (quote.tableAgeDays !== null) parts.push(`价目表采样于 ${quote.tableAgeDays} 天前`)
+    parts.push(t('creditTitleTableEstimate', { credits: formatCredits(quote.credits) }))
+    if (quote.tableAgeDays !== null) parts.push(t('creditTitleTableAge', { days: quote.tableAgeDays }))
   } else if (quote.credits !== null && !quote.stale) {
     // 报价已取整展示 ⇒ 不再写「与实扣一分不差」（那是原值口径）；差额来自取整，说明清楚。
-    parts.push(`本次预计消耗 ${formatCredits(quote.credits)} 积分（服务端报价，积分按整数展示）`)
+    parts.push(t('creditTitleServerQuote', { credits: formatCredits(quote.credits) }))
   } else if (quote.credits !== null) {
-    parts.push(`上次报价 ${formatCredits(quote.credits)} 积分（本次报价失败，仅供参考）`)
+    parts.push(t('creditTitleStaleQuote', { credits: formatCredits(quote.credits) }))
   } else {
-    parts.push('本次报价暂不可用（不影响提交，服务端仍会按实价扣费）')
+    parts.push(t('creditTitleUnavailable'))
   }
-  if (available !== null) parts.push(`当前可用 ${formatCredits(available)} 积分`)
-  if (quote.error !== null) parts.push(`原因：${quote.error}`)
+  if (available !== null) parts.push(t('creditTitleAvailable', { credits: formatCredits(available) }))
+  if (quote.error !== null) parts.push(t('creditTitleError', { error: quote.error }))
   if (hint !== undefined) parts.push(hint)
 
   return {
@@ -103,6 +105,7 @@ function useCreditChipReading(params: CreditQuoteParams | null, hint: string | u
 
 /** 只读预估 chip（image / audio 形态：没有明细可展开）。 */
 export function CreditChip(props: CreditChipProps): ReactElement {
+  const { t } = useStudioUi()
   const reading = useCreditChipReading(props.params, props.hint)
   return (
     <span
@@ -111,7 +114,7 @@ export function CreditChip(props: CreditChipProps): ReactElement {
       // 预估是会变的读数：读屏用户需要知道它更新了，但不该被反复打断 —— polite。
       aria-live="polite"
     >
-      ✦ <span className="csInputCreditsNum">{reading.shown}</span> · 预估
+      ✦ <span className="csInputCreditsNum">{reading.shown}</span>{t('creditChipEstimateSuffix')}
     </span>
   )
 }
@@ -134,6 +137,7 @@ export interface CreditChipButtonProps extends CreditChipProps {
 
 /** 可展开的预估 chip（video 形态：需要「这个数是怎么来的」的解释）。 */
 export function CreditChipButton(props: CreditChipButtonProps): ReactElement {
+  const { t } = useStudioUi()
   const reading = useCreditChipReading(props.params, props.hint)
   return (
     <span className="csInputSel">
@@ -148,7 +152,7 @@ export function CreditChipButton(props: CreditChipButtonProps): ReactElement {
         aria-expanded={props.open}
         onClick={props.onToggle}
       >
-        ✦ <span className="csInputCreditsNum">{reading.shown}</span> · 预估
+        ✦ <span className="csInputCreditsNum">{reading.shown}</span>{t('creditChipEstimateSuffix')}
       </button>
       {props.open && (
         <span className="csChipPop csCreditPop">
@@ -163,7 +167,7 @@ export function CreditChipButton(props: CreditChipButtonProps): ReactElement {
                   <span className="csCreditRowValue">
                     {/* 0 分项写成「不计价」而不是 0：它是**结论**（分辨率不加钱），
                         不是「这一项算出来是零」。 */}
-                    {line.credits === 0 ? '不计价' : formatQuoteCredits(line.credits)}
+                    {line.credits === 0 ? t('creditRowNoCharge') : formatQuoteCredits(line.credits)}
                   </span>
                 </span>
               ))}
@@ -177,14 +181,14 @@ export function CreditChipButton(props: CreditChipButtonProps): ReactElement {
             </span>
           ))}
           <span className="csCreditRow csCreditRowTotal">
-            <span>本次预估</span>
+            <span>{t('creditRowTotal')}</span>
             <span>{reading.shown}</span>
           </span>
           <span className="csCreditFoot">
             {reading.lines !== null && reading.lines.length > 0
               // 合计取整、明细不取整（拆解数要能相加）—— 两者精度不同必须说明，否则
               // 「明细加起来 41.78、总计写 41」会被当成算错。
-              ? '金额按服务端报价逐项拆解（明细为原始精度，合计取整展示）；生成结束后以实际结算为准。'
+              ? t('creditFootBreakdown')
               : props.foot}
           </span>
         </span>

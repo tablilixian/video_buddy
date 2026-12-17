@@ -1,5 +1,6 @@
 import { forwardRef } from 'react'
 import type { ReactNode } from 'react'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * CV-016：右键画布空白处的菜单 —— 在光标处新建便签/文本/提示、粘贴、适配视野。
@@ -28,6 +29,7 @@ export const CanvasBlankMenu = forwardRef<HTMLDivElement, CanvasBlankMenuProps>(
   ref,
 ) {
   const { x, y, onClose, onCreateNode, onPaste, onFit } = props
+  const { t } = useStudioUi()
   const run = (action: () => void): void => {
     onClose()
     action()
@@ -44,11 +46,11 @@ export const CanvasBlankMenu = forwardRef<HTMLDivElement, CanvasBlankMenuProps>(
       style={{ left: x, top: y }}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}
     >
-      {item('在此新建便签', () => { onCreateNode('sticky') })}
-      {item('在此新建文本', () => { onCreateNode('text') })}
-      {item('在此新建提示', () => { onCreateNode('prompt') })}
-      {item('粘贴', () => { onPaste() })}
-      {item('适配视野', () => { onFit() })}
+      {item(t('blankNewSticky'), () => { onCreateNode('sticky') })}
+      {item(t('blankNewText'), () => { onCreateNode('text') })}
+      {item(t('blankNewPrompt'), () => { onCreateNode('prompt') })}
+      {item(t('blankPaste'), () => { onPaste() })}
+      {item(t('blankFit'), () => { onFit() })}
     </div>
   )
 })
@@ -71,6 +73,7 @@ export const CanvasEdgeCreateMenu = forwardRef<HTMLDivElement, CanvasEdgeCreateM
   ref,
 ) {
   const { x, y, onClose, onCreateNode } = props
+  const { t } = useStudioUi()
   const run = (action: () => void): void => {
     onClose()
     action()
@@ -87,10 +90,10 @@ export const CanvasEdgeCreateMenu = forwardRef<HTMLDivElement, CanvasEdgeCreateM
       style={{ left: x, top: y }}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation() }}
     >
-      <div className="csMenuAction" style={{ cursor: 'default', opacity: 0.6 }}>新建节点并连到起点：</div>
-      {item('文本卡', () => { onCreateNode('text') })}
-      {item('提示卡', () => { onCreateNode('prompt') })}
-      {item('便签', () => { onCreateNode('sticky') })}
+      <div className="csMenuAction" style={{ cursor: 'default', opacity: 0.6 }}>{t('blankConnectHead')}</div>
+      {item(t('blankTextCard'), () => { onCreateNode('text') })}
+      {item(t('blankPromptCard'), () => { onCreateNode('prompt') })}
+      {item(t('blankSticky'), () => { onCreateNode('sticky') })}
     </div>
   )
 })

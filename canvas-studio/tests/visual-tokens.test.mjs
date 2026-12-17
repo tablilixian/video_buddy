@@ -1193,8 +1193,8 @@ test('CV-179 守卫：阶段胶囊是纯展示组件（判定只准在纯函数�
   assert.match(STAGE_CHIP_SRC, /StageChipView/, '胶囊必须消费 stage-chip.ts 的模型类型')
   assert.doesNotMatch(
     STAGE_CHIP_SRC,
-    /useStudio|InjectFace|use[A-Z]/,
-    '胶囊不得再自己订阅 store —— 模型由 deriveProjectContextView 一处给出',
+    /useStudio\(|InjectFace|useSyncExternalStore|useStore\b|useSelector/,
+    '胶囊不得再自己订阅 store —— 模型由 deriveProjectContextView 一处给出（useStudioUi 只取字典，不订阅）',
   )
   // ② 阶段判定只准复用，不许自算。
   assert.doesNotMatch(
@@ -1203,7 +1203,7 @@ test('CV-179 守卫：阶段胶囊是纯展示组件（判定只准在纯函数�
     '胶囊里不得出现阶段判定 —— 那是 stage-chip.ts 的事（第二份判定必然与审批条漂移）',
   )
   // ③ 模式短词仍走唯一实现（放手跑 / 逐步确认 这两个词只在一处定义）。
-  assert.match(STAGE_CHIP_SRC, /modeShortLabel/, '模式短词必须复用 stage-chip.ts 的实现')
+  assert.match(STAGE_CHIP_SRC, /modeShortKey/, '模式短词必须复用 stage-chip.ts 的实现')
 })
 
 test('DD-09 / c 守卫：阶段胶囊的类名与样式双向配对（有类无规则 = 裸文本）', () => {
@@ -1557,7 +1557,7 @@ test('画幅+分辨率面板两栏守卫：向上展开不得被 hero 卡上沿�
   // 面板宽度必须撑得起两列（252px 单列宽 —— 正是被裁那版）。锚在画幅面板的
   // chipLabel 上取，不能匹配文件里第一个 popWidth（那是生成模型 226px）。
   const specPanel = LOBBY_SPEC_ROW_SRC.match(
-    /chipLabel=\{`画幅与分辨率[^`]*`\}[\s\S]{0,240}?popWidth=\{(\d+)\}/,
+    /chipLabel=\{t\('lobbyAspectChipLabel'[\s\S]{0,180}?popWidth=\{(\d+)\}/,
   )
   assert.ok(specPanel !== null, '画幅面板必须显式给宽')
   assert.ok(Number(specPanel[1]) >= 480, '两栏面板宽度不得小于 480px，否则列内文案换行又把高度顶回去')
@@ -1693,8 +1693,8 @@ test('DD-10 守卫：开拍前条真的接在 lobby-pending 的中栏首行（�
     '开拍前条是纯展示组件，不得自己订阅项目 store（判定在 project-context.ts）')
   assert.doesNotMatch(slateCode, /workflow\.state|toolName|isShotClip/,
     '开拍前条不得自己判阶段 —— 阶段由 view.stage 给（内部走 stage-chip.ts）')
-  assert.match(slateCode, /specPartsOf/, '规格段必须复用 specPartsOf（两处各拼一份必然漂移）')
-  assert.match(slateCode, /contextTitleOf/, '悬浮文案必须复用 contextTitleOf')
+  assert.match(slateCode, /specPartModelsOf/, '规格段必须复用 specPartModelsOf（两处各拼一份必然漂移）')
+  assert.match(slateCode, /contextTitleUiOf/, '悬浮文案必须复用 contextTitleUiOf')
   assert.match(slateCode, /t\('slateTag'\)/, '「待开拍」必须走 studio.state 字典')
   assert.match(slateCode, /t\('slatePlanUnset'\)/, '「规格待定」必须走 studio.state 字典')
   assert.match(slateCode, /import \{ StageChip \} from '\.\/StageChip\.js'/,
@@ -1727,13 +1727,15 @@ test('DD-10 守卫：规格拼装只有一份实现 —— 两条带子都走 sp
   const slate = codeOnly(readFileSync(new URL('../src/client/SlateBar.tsx', import.meta.url), 'utf8'))
   // 两处消费方都必须复用，且都不许再自己拼「≈N 镜」或点分隔符。
   for (const [name, src] of [['ProjectContextBar', PROJECT_CONTEXT_BAR_SRC], ['SlateBar', slate]]) {
-    assert.match(src, /specPartsOf/, `${name} 必须复用 specPartsOf`)
+    assert.match(src, /specPartModelsOf/, `${name} 必须复用 specPartModelsOf`)
     assert.doesNotMatch(src, /≈/, `${name} 不得自己拼镜数段（第二份必然与另一处漂移）`)
   }
-  assert.match(PROJECT_CONTEXT_BAR_SRC, /contextTitleOf/, 'ProjectContextBar 的悬浮文案也必须复用 contextTitleOf')
+  assert.match(PROJECT_CONTEXT_BAR_SRC, /contextTitleUiOf/, 'ProjectContextBar 的悬浮文案也必须复用 contextTitleUiOf')
   // 反向：拼装规则只准住在 project-context.ts 里。
-  assert.match(readSrc('../src/project-context.ts'), /export function specPartsOf/,
-    'specPartsOf 必须留在 project-context.ts（抽成 .ts 才能被单测直连）')
+  const contextSrc = readSrc('../src/project-context.ts')
+  assert.match(contextSrc, /export function specPartsOf/, 'specPartsOf 必须留在 project-context.ts（中文真值给纯函数单测）')
+  assert.match(contextSrc, /export function specPartModelsOf/, 'specPartModelsOf 必须留在 project-context.ts（组件按语言渲染）')
+  assert.match(contextSrc, /export function contextTitleUiOf/, 'contextTitleUiOf 必须留在 project-context.ts（同一份悬浮文案拼装）')
 })
 
 /**

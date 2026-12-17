@@ -12,31 +12,23 @@
  */
 import type { ReactElement } from 'react'
 import type { StudioWorkflowMode } from '../contracts/project.js'
+import { useStudioUi } from './studio-locale.js'
 
-/** 两种模式的展示文案（bar 外观与设置页共读，改文案只改这里）。 */
-export const MODE_COPY: Readonly<Record<StudioWorkflowMode, {
-  /** 主词（chip 主行 / 分段按钮文字）。 */
-  readonly main: string
-  /** 副词（仅 chip 用；分段没有第二行的空间）。 */
-  readonly sub: string
-  /** 当前已是该模式时的提示（禁用按钮的 title）。 */
-  readonly current: string
-  /** 切过去的后果（非当前态按钮的 title）—— 两种模式各说清自己会带来什么。 */
-  readonly switchTo: string
-}>> = {
+/** 两种模式的展示文案 key（bar 外观与设置页共读，中文真值只在 studio.ui 字典）。 */
+export const MODE_COPY_KEYS = {
   confirm: {
-    main: '逐步确认',
-    sub: '每步确认',
-    current: '当前已是逐步确认模式',
-    switchTo: '每完成一步（剧本 / 分镜 / 关键帧）停下来等你确认',
+    main: 'modeConfirmMain',
+    sub: 'modeConfirmSub',
+    current: 'modeConfirmCurrent',
+    switchTo: 'modeConfirmSwitchTo',
   },
   auto: {
-    main: '放手跑',
-    sub: '一路到成片',
-    current: '当前已是放手跑模式',
-    switchTo: '不再询问，按默认规格直接跑到成片；思考前请确认项目规格已锁定',
+    main: 'modeAutoMain',
+    sub: 'modeAutoSub',
+    current: 'modeAutoCurrent',
+    switchTo: 'modeAutoSwitchTo',
   },
-}
+} as const
 
 export interface ModeSwitchProps {
   /** 当前生效的模式（项目 workflow.mode）。 */
@@ -54,22 +46,26 @@ const MODES: readonly StudioWorkflowMode[] = ['confirm', 'auto']
 
 export function ModeSwitch(props: ModeSwitchProps): ReactElement {
   const { mode, onChange, disabled = false, ariaLabel } = props
+  const { t } = useStudioUi()
 
   return (
-    <div className="csWorkflowMode" role="group" aria-label={ariaLabel ?? '执行模式'}>
-      {MODES.map(value => (
-        <button
-          key={value}
-          type="button"
-          className={mode === value ? 'csActive' : ''}
-          // 当前项禁用：点它没有动作，禁用比「点了没反应」诚实。
-          disabled={disabled || mode === value}
-          title={mode === value ? MODE_COPY[value].current : MODE_COPY[value].switchTo}
-          onClick={() => { if (value !== mode) onChange(value) }}
-        >
-          {MODE_COPY[value].main}
-        </button>
-      ))}
+    <div className="csWorkflowMode" role="group" aria-label={ariaLabel ?? t('modeSwitchAria')}>
+      {MODES.map(value => {
+        const copy = MODE_COPY_KEYS[value]
+        return (
+          <button
+            key={value}
+            type="button"
+            className={mode === value ? 'csActive' : ''}
+            // 当前项禁用：点它没有动作，禁用比「点了没反应」诚实。
+            disabled={disabled || mode === value}
+            title={mode === value ? t(copy.current) : t(copy.switchTo)}
+            onClick={() => { if (value !== mode) onChange(value) }}
+          >
+            {t(copy.main)}
+          </button>
+        )
+      })}
     </div>
   )
 }

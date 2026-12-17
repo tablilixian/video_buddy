@@ -62,7 +62,7 @@ test('brief-rig 单源：两个入口都不许自持 label / hint / 候选清单
     assert.doesNotMatch(source, /40mm anamorphic/, `${name} 不许再出现错位的 hint`)
     assert.match(source, /from '\.\.\/\.\.\/camera-rig\.js'/, `${name} 必须消费 camera-rig`)
   }
-  assert.match(brief, /rigSummary\(brief\.look\.rig\)/, 'brief 侧 chip 文案必须与底栏共用同一份摘要规则')
+  assert.match(brief, /rigSummary\(brief\.look\.rig/, 'brief 侧 chip 文案必须与底栏共用同一份摘要规则')
 })
 
 test('brief-rig 入口：无血缘也渲染选项行（rig 不依赖母语原文）', async () => {

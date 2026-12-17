@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useStudioUi } from '../studio-locale.js'
 
 /**
  * CV-311：应用内图片缩放浮层（故事板 §02「点开看原图」）。
@@ -31,6 +32,7 @@ const STAGE_PAD = 32
 
 export function ImageZoomModal(props: ImageZoomModalProps) {
   const { title, url, onClose } = props
+  const { t } = useStudioUi()
   const stageRef = useRef<HTMLDivElement | null>(null)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const [failed, setFailed] = useState(false)
@@ -134,7 +136,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
         className="csModal csImageZoomCard"
         role="dialog"
         aria-modal="true"
-        aria-label={`预览 ${title}`}
+        aria-label={t('imageZoomAria', { title })}
         onClick={event => { event.stopPropagation() }}
       >
         <header className="csModalHeader">
@@ -142,7 +144,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
             <h2>{title}</h2>
             <p className="csModalHeaderMeta">
               <span>
-                {failed ? '取不到图' : natural !== null ? `${String(natural.width)} × ${String(natural.height)}` : '— × —'}
+                {failed ? t('imageZoomNoImage') : natural !== null ? `${String(natural.width)} × ${String(natural.height)}` : '— × —'}
               </span>
               {natural !== null && !failed && (
                 <>
@@ -152,7 +154,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
               )}
             </p>
           </div>
-          <button type="button" className="csModalClose" aria-label="关闭" onClick={onClose}>×</button>
+          <button type="button" className="csModalClose" aria-label={t('imageZoomClose')} onClick={onClose}>×</button>
         </header>
         <div
           ref={stageRef}
@@ -197,7 +199,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
           {failed
             ? (
               <p className="csImageZoomFailed">
-                取不到图 —— 产物可能已被删除或路径失效。
+                {t('imageZoomLoadFailed')}
                 <br />
                 <span className="csImageZoomFailedUrl">{url}</span>
               </p>
@@ -220,7 +222,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
               <button
                 type="button"
                 className="csImageZoomBtn"
-                aria-label="缩小"
+                aria-label={t('imageZoomOut')}
                 onClick={() => { applyZoom((mode === 'fit' ? fit : zoom) / 1.25) }}
               >
                 −
@@ -229,7 +231,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
               <button
                 type="button"
                 className="csImageZoomBtn"
-                aria-label="放大"
+                aria-label={t('imageZoomIn')}
                 onClick={() => { applyZoom((mode === 'fit' ? fit : zoom) * 1.25) }}
               >
                 +
@@ -240,7 +242,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
                 disabled={mode === 'fit'}
                 onClick={() => { setMode('fit'); setOffset({ x: 0, y: 0 }) }}
               >
-                适配
+                {t('imageZoomFit')}
               </button>
               <button
                 type="button"
@@ -250,7 +252,7 @@ export function ImageZoomModal(props: ImageZoomModalProps) {
               >
                 100%
               </button>
-              <span className="csImageZoomHint">滚轮缩放 · 拖拽平移 · 双击适配/原尺寸</span>
+              <span className="csImageZoomHint">{t('imageZoomHint')}</span>
             </div>
           )}
         </div>

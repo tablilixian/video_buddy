@@ -23,7 +23,7 @@ import type { KeyboardEvent } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import {
   argsRawOfBlock, durationSeconds, errorSummaryOf, formatDuration,
-  nameOfBlock, outputTextOf, presentationOf, stateOfBlock, summaryOf,
+  nameOfBlock, outputTextOf, presentationOf, presentationTitleOf, stateOfBlock, summaryOf,
 } from '../tool-presentation.js'
 import { useStudioUi } from './studio-locale.js'
 
@@ -37,13 +37,13 @@ const DETAIL_MAX_PX = 180
  */
 export function ToolCallRow(props: ToolCallViewProps) {
   const { toolName, block, openFile } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const presentation = presentationOf(toolName)
   const [open, setOpen] = useState(false)
   // 防御：keyed 命中必然有表项（注册键 = 表键）；表外命中按 C 档兜底渲染，
   // 不回落上游（比英文通用行可读，且不会因漏表静默变英文）。
   const tier = presentation?.tier ?? 'C'
-  const title = presentation?.title ?? nameOfBlock(block, toolName)
+  const title = presentationTitleOf(toolName, snapshot.active) ?? nameOfBlock(block, toolName)
   const state = stateOfBlock(block)
   const argsRaw = argsRawOfBlock(block)
   const summary = argsRaw === null ? null : summaryOf(toolName, argsRaw)

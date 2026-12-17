@@ -18,7 +18,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  TOOL_PRESENTATION, TOOLVIEW_KEYS, labelOfTool, presentationOf,
+  TOOL_PRESENTATION, TOOLVIEW_KEYS, labelOfTool, presentationOf, presentationTitleOf, toolLabelOf,
   durationSeconds, errorSummaryOf, stateOfBlock, summaryOf,
 } from '../lib/tool-presentation.js'
 import { createStudioTools } from '../lib/host-tools.js'
@@ -96,6 +96,20 @@ test('REQ-008⑥：摘要提取器（A 档动态规则 + 通用链 + 坏 JSON）
 test('REQ-008⑦：兜底 —— 表外工具无表项；labelOfTool 未知兜底原名', () => {
   assert.equal(presentationOf('unknown_future_tool'), undefined)
   assert.equal(labelOfTool('unknown_tool'), 'unknown_tool')
+})
+
+test('P6c：工具行标题与资产历史标签提供英文展示（中文真值不变）', () => {
+  const missing = []
+  for (const [tool, presentation] of Object.entries(TOOL_PRESENTATION)) {
+    const en = presentationTitleOf(tool, 'en')
+    if (en === undefined || en === '' || /[\u4e00-\u9fa5]/.test(en)) missing.push(`${tool}=${String(en)}`)
+    assert.equal(presentationTitleOf(tool, 'zh'), presentation.title, '中文真值不得漂移')
+  }
+  assert.deepEqual(missing, [], '每个展示表项都必须有英文标题（不留中文漏翻）')
+  assert.equal(presentationTitleOf('unknown_future_tool', 'en'), undefined)
+  assert.equal(toolLabelOf('compose', 'en'), 'Compose film')
+  assert.equal(toolLabelOf('video_generate', 'zh'), '视频生成')
+  assert.equal(toolLabelOf('unknown_tool', 'en'), 'unknown_tool')
 })
 
 test('REQ-008⑧：耗时（0.1s 精度；缺 callTime → null；running → null）', () => {

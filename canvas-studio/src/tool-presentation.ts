@@ -465,3 +465,122 @@ const ASSET_HISTORY_LABELS: Record<string, string> = {
 export function labelOfTool(tool: string): string {
   return ASSET_HISTORY_LABELS[tool] ?? tool
 }
+
+// ── i18n（P6c）：中文标题保留为真值；展示层按语言取英文 ──
+
+const TOOL_TITLE_EN: Readonly<Record<string, string>> = {
+  'CSV 导入': 'Import CSV',
+  上传文件: 'Upload file',
+  上传素材: 'Upload asset',
+  下载外部图片: 'Download external image',
+  代码合成成片: 'Compose film in code',
+  修改文件: 'Edit file',
+  停止插件: 'Stop plugin',
+  写便签: 'Write sticky note',
+  写入文件: 'Write file',
+  写剧本: 'Write screenplay',
+  写文案: 'Write copy',
+  '写镜页 HTML': 'Write shot page HTML',
+  前情上下文: 'Story context',
+  剧集管理: 'Manage episodes',
+  加手工轨: 'Add manual track',
+  加载技能: 'Load skill',
+  匹配文件: 'Match files',
+  升档重出视频: 'Regenerate video at higher tier',
+  卡清单: 'Card list',
+  卡点吸附: 'Beat snapping',
+  反推故事板: 'Reverse-engineer storyboard',
+  向你提问: 'Ask you a question',
+  图像检测: 'Image inspection',
+  图像生成: 'Generate image',
+  图内文字修复: 'Fix in-image text',
+  多参考生成视频: 'Multi-reference video',
+  媒体探针: 'Media probe',
+  存入资产库: 'Save to asset library',
+  对比片: 'Compare takes',
+  布局坐标表: 'Layout coordinates',
+  成片合成: 'Compose film',
+  打开网页: 'Open webpage',
+  打开网页预览: 'Open webpage preview',
+  执行命令: 'Run command',
+  批量配音排帧: 'Batch dubbing timing',
+  抠透明底: 'Remove background',
+  抽取末帧: 'Extract last frame',
+  拆解回核: 'Decompose and verify',
+  拆解落库: 'Decompose and store',
+  拍摄定稿: 'Storyboard',
+  提交关键帧确认: 'Submit keyframe confirmation',
+  提交分镜审批: 'Submit storyboard approval',
+  提交剧本审批: 'Submit screenplay approval',
+  搜索内容: 'Search content',
+  搜索网络: 'Search the web',
+  改一屏: 'Revise one screen',
+  查资产库: 'Search asset library',
+  查音色模板: 'Browse voice templates',
+  核对意图卡: 'Check intent card',
+  检查插件: 'Inspect plugin',
+  模板清单: 'Template list',
+  烧字幕: 'Burn subtitles',
+  '生成 Look 卡': 'Generate Look card',
+  生成单元规划: 'Generate unit plan',
+  生成图像: 'Generate image',
+  生成文字图: 'Generate text image',
+  生成角色四视图: 'Generate character turnaround',
+  生成角色立绘: 'Generate character portrait',
+  生成配音: 'Generate voice-over',
+  生成骨架: 'Generate skeleton',
+  画面分析: 'Visual analysis',
+  登记到画布: 'Register on canvas',
+  离线体检: 'Offline health check',
+  移除插件: 'Remove plugin',
+  网页串接成片: 'Compose film from web pages',
+  网页渲染单镜: 'Render a shot from a webpage',
+  节拍分析: 'Beat analysis',
+  裁切素材: 'Trim asset',
+  视频下载: 'Download video',
+  视频理解: 'Understand video',
+  视频生成: 'Generate video',
+  角色四视图: 'Character turnaround',
+  证据网格: 'Evidence grid',
+  语音转写: 'Transcribe audio',
+  读取文件: 'Read file',
+  读取素材参考: 'Read asset references',
+  读取镜头表: 'Read shot list',
+  运行代码: 'Run code',
+  运行插件: 'Run plugin',
+  配方清单: 'Recipe list',
+  重渲这一屏: 'Re-render this screen',
+  镜头质检: 'Shot QC',
+  镜页素材入库: 'Import shot page assets',
+  音乐生成: 'Generate music',
+  音频裁切: 'Trim audio',
+}
+
+const ASSET_HISTORY_LABELS_EN: Readonly<Record<string, string>> = {
+  upload: 'Upload file',
+  video_generate: 'Generate video',
+  image_generate: 'Generate image',
+  image_generate_withtxt: 'Text to image',
+  image2image: 'Generate image',
+  txt2image: 'Generate image',
+  image_fix: 'Fix in-image text',
+  character: 'Character turnaround',
+  music_generation: 'Generate music',
+  tts_voiceover: 'Generate voice-over',
+  compose: 'Compose film',
+  video_composite: 'Multi-reference video',
+  cut_audio: 'Trim audio',
+}
+
+/** 对话行标题（按语言）；未知工具返回 undefined，由调用方兜底原名。 */
+export function presentationTitleOf(tool: string, lang: string): string | undefined {
+  const presentation = presentationOf(tool)
+  if (presentation === undefined) return undefined
+  return lang === 'en' ? (TOOL_TITLE_EN[presentation.title] ?? presentation.title) : presentation.title
+}
+
+/** 资产历史面板标题（按语言）；未知工具兜底原 tool 名。 */
+export function toolLabelOf(tool: string, lang: string): string {
+  if (lang !== 'en') return labelOfTool(tool)
+  return ASSET_HISTORY_LABELS_EN[tool] ?? labelOfTool(tool)
+}

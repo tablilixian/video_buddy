@@ -1078,3 +1078,13 @@ test('P6c：音色面板的生成类型 / 层名 / 维度名按语言渲染，�
   assert.match(P6C_NODE_INPUT, /audioLayerDisplayName\(layer as AudioLayer, snapshot\.active\)/)
   assert.match(P6C_VOICE_POP, /audioDimDisplayName\(d, snapshot\.active\)/)
 })
+
+test('P6c：工具行 / 资产历史标签按语言渲染（中文真值保留）', () => {
+  const TOOL_PRES = read('../src/tool-presentation.ts')
+  const TOOL_ROW = read('../src/client/ToolCallRow.tsx')
+  assert.match(TOOL_PRES, /const TOOL_TITLE_EN:/)
+  assert.match(TOOL_PRES, /const ASSET_HISTORY_LABELS_EN:/)
+  assert.match(TOOL_PRES, /export function presentationTitleOf\(/)
+  assert.match(TOOL_PRES, /export function toolLabelOf\(/)
+  assert.match(TOOL_ROW, /presentationTitleOf\(toolName, snapshot\.active\) \?\? nameOfBlock\(block, toolName\)/)
+})

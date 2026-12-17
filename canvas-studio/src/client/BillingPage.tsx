@@ -899,7 +899,7 @@ export function BillingPage(props: BillingPageProps): ReactElement {
 
         {state.actionError !== null && (
           <div className="csBillNotice csBillNoticeWarn">
-            <span>{state.actionError.message}</span>
+            <span>{t(state.actionError.messageKey, state.actionError.messageParams)}</span>
             <button type="button" className="csBillBtn csBillBtnInline" onClick={props.onDismissError}>{t('billGotIt')}</button>
           </div>
         )}
@@ -907,13 +907,13 @@ export function BillingPage(props: BillingPageProps): ReactElement {
         {state.notice !== null && (
           state.notice.level === 'warn' ? (
             <div className="csBillNotice csBillNoticeWarn">
-              <span>{state.notice.message}</span>
+              <span>{t(state.notice.messageKey)}</span>
               <button type="button" className="csBillBtn csBillBtnInline" onClick={dismissNotice}>{t('billGotIt')}</button>
             </div>
           ) : (
             <div className="csBillBanner" role="status">
               <Icon name="check" />
-              <span>{state.notice.message}</span>
+              <span>{t(state.notice.messageKey)}</span>
               <span className="csBillBannerSpacer" />
               <button
                 type="button"

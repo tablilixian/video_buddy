@@ -111,15 +111,66 @@ export function summarizeTurnFailures(events: readonly TurnToolEvent[]): TurnFai
   return { healed, agentPending, needsUser, terminal, unknown, userCodes, hints }
 }
 
-/** 回执一句话；没有失败时返回空串（调用方不渲染）。 */
+/** 回执各段的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type TurnFailureNoteKey =
+  | 'turnFailureNeedsUser'
+  | 'turnFailureAgentPending'
+  | 'turnFailureTerminal'
+  | 'turnFailureUnknown'
+  | 'turnFailureHealed'
+  | 'turnFailureNote'
+  | 'turnFailureNoteNoAction'
+  | 'turnFailureSeparator'
+
+export interface TurnFailureNotePart {
+  readonly key: Exclude<TurnFailureNoteKey, 'turnFailureNote' | 'turnFailureNoteNoAction' | 'turnFailureSeparator'>
+  readonly count: number
+}
+
+/** 回执的结构化读数（无失败时为 null）。 */
+export interface TurnFailureNoteModel {
+  readonly parts: readonly TurnFailureNotePart[]
+  readonly onlyHealed: boolean
+}
+
+export function failureSummaryModel(summary: TurnFailureSummary): TurnFailureNoteModel | null {
+  const parts: TurnFailureNotePart[] = []
+  if (summary.needsUser > 0) parts.push({ key: 'turnFailureNeedsUser', count: summary.needsUser })
+  if (summary.agentPending > 0) parts.push({ key: 'turnFailureAgentPending', count: summary.agentPending })
+  if (summary.terminal > 0) parts.push({ key: 'turnFailureTerminal', count: summary.terminal })
+  if (summary.unknown > 0) parts.push({ key: 'turnFailureUnknown', count: summary.unknown })
+  if (summary.healed > 0) parts.push({ key: 'turnFailureHealed', count: summary.healed })
+  if (parts.length === 0) return null
+  return { parts, onlyHealed: parts.length === 1 && summary.healed > 0 }
+}
+
+export type TurnFailureNoteTranslate = (key: TurnFailureNoteKey, params?: Record<string, unknown>) => string
+
+/** 按当前语言渲染结构化回执（组件侧消费）。 */
+export function formatFailureSummaryNote(model: TurnFailureNoteModel, t: TurnFailureNoteTranslate): string {
+  const separator = t('turnFailureSeparator')
+  const parts = model.parts.map(part => t(part.key, { count: part.count })).join(separator)
+  return t(model.onlyHealed ? 'turnFailureNoteNoAction' : 'turnFailureNote', { parts })
+}
+
+/** 回执一句话（中文真值，供纯函数测试 / 未安装 locale runtime 的兜底）。 */
 export function failureSummaryNote(summary: TurnFailureSummary): string {
-  const parts: string[] = []
-  if (summary.needsUser > 0) parts.push(`${String(summary.needsUser)} 处需要你处理`)
-  if (summary.agentPending > 0) parts.push(`${String(summary.agentPending)} 处仍在处理（agent 可自行修正）`)
-  if (summary.terminal > 0) parts.push(`${String(summary.terminal)} 处操作已终止（重试不会成功）`)
-  if (summary.unknown > 0) parts.push(`${String(summary.unknown)} 处未能归类，详见会话转录`)
-  if (summary.healed > 0) parts.push(`${String(summary.healed)} 处已由 agent 自行处理`)
-  if (parts.length === 0) return ''
-  const onlyHealed = parts.length === 1 && summary.healed > 0
-  return `本轮 ${parts.join('；')}${onlyHealed ? '，无需操作' : ''}`
+  const model = failureSummaryModel(summary)
+  if (model === null) return ''
+  const zh: Record<TurnFailureNoteKey, string> = {
+    turnFailureNeedsUser: '{count} 处需要你处理',
+    turnFailureAgentPending: '{count} 处仍在处理（agent 可自行修正）',
+    turnFailureTerminal: '{count} 处操作已终止（重试不会成功）',
+    turnFailureUnknown: '{count} 处未能归类，详见会话转录',
+    turnFailureHealed: '{count} 处已由 agent 自行处理',
+    turnFailureNote: '本轮 {parts}',
+    turnFailureNoteNoAction: '本轮 {parts}，无需操作',
+    turnFailureSeparator: '；',
+  }
+  return formatFailureSummaryNote(model, (key, params) => {
+    const template = zh[key]
+    if (params === undefined) return template
+    return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+      name in params ? String(params[name]) : match)
+  })
 }

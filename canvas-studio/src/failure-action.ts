@@ -129,7 +129,9 @@ export function isRetryAction(action: FailureAction): action is 'retry' | 'retry
  * 也收在一处：`CS-GEN-212` 的「会计费」这件事只在这张表里写一次，改口径不会
  * 出现「徽章说了、菜单没说」。**成本提示是唯一的防线**（D4 明确不加确认框）。
  */
-export const RETRY_ACTION_COPY: Readonly<Record<'retry' | 'retry-with-cost', {
+export type RetryActionKind = 'retry' | 'retry-with-cost'
+
+export const RETRY_ACTION_COPY: Readonly<Record<RetryActionKind, {
   /** 头部徽章（渲染成「生成失败 · ……」）。 */
   readonly badge: string
   /** 右键菜单项。 */
@@ -150,5 +152,25 @@ export const RETRY_ACTION_COPY: Readonly<Record<'retry' | 'retry-with-cost', {
     menu: '换参数后重试（会计费）',
     bar: '换参数后重试（会计费）',
     title: '换参数后重试：同参数重放会再扣一次积分，建议先调小参考图数量 / 时长',
+  },
+}
+
+/** 重试动作文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type RetryActionCopyKey =
+  | 'retryBadge' | 'retryMenu' | 'retryBar' | 'retryTitle'
+  | 'retryCostBadge' | 'retryCostMenu' | 'retryCostBar' | 'retryCostTitle'
+
+export const RETRY_ACTION_KEYS: Readonly<Record<RetryActionKind, {
+  readonly badge: RetryActionCopyKey
+  readonly menu: RetryActionCopyKey
+  readonly bar: RetryActionCopyKey
+  readonly title: RetryActionCopyKey
+}>> = {
+  retry: { badge: 'retryBadge', menu: 'retryMenu', bar: 'retryBar', title: 'retryTitle' },
+  'retry-with-cost': {
+    badge: 'retryCostBadge',
+    menu: 'retryCostMenu',
+    bar: 'retryCostBar',
+    title: 'retryCostTitle',
   },
 }

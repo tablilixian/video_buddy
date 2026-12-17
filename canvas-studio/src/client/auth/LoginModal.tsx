@@ -59,6 +59,12 @@ export function LoginModal(props: LoginModalProps): ReactElement {
   }, [signedIn, onClose])
 
   const busy = auth.status === 'signing-in'
+  const noticeText = auth.noticeModel === null
+    ? auth.notice
+    : t(auth.noticeModel.key, auth.noticeModel.params)
+  const errorText = auth.errorModel === null
+    ? auth.error
+    : t(auth.errorModel.key, auth.errorModel.params)
 
   return (
     <div className="csLoginBackdrop" role="presentation" onClick={onClose}>
@@ -104,8 +110,8 @@ export function LoginModal(props: LoginModalProps): ReactElement {
             <GoogleIcon />
             {tab === 'signin' ? t('loginGoogleSignIn') : t('loginGoogleSignUp')}
           </button>
-          {busy && auth.notice !== null && <p className="csLoginNotice" role="status">{auth.notice}</p>}
-          {auth.error !== null && <p className="csLoginError" role="alert">{auth.error}</p>}
+          {busy && noticeText !== null && <p className="csLoginNotice" role="status">{noticeText}</p>}
+          {errorText !== null && <p className="csLoginError" role="alert">{errorText}</p>}
           <label className="csLoginAgreement">
             <input type="checkbox" checked={agreed} onChange={(event) => { setAgreed(event.target.checked) }} />
             <span>

@@ -31,6 +31,7 @@ export const zh = {
   signedOut: ACCOUNT_COPY.signedOut,
   accountLocal: ACCOUNT_COPY.local,
   localHint: ACCOUNT_COPY.localHint,
+  authDefaultUserName: '用户',
   // 加载态（stage 函数无调用点，不纳入）
   loadingProjects: LOADING_COPY.projects,
   loadingCanvas: LOADING_COPY.canvas,
@@ -69,6 +70,7 @@ export const en: Record<StudioStateKey, string> = {
   signedOut: 'Not signed in',
   accountLocal: 'Local mode',
   localHint: 'No account system configured',
+  authDefaultUserName: 'User',
   loadingProjects: 'Loading projects…',
   loadingCanvas: 'Loading canvas…',
   errorRetryable: 'Something went wrong. Retry?',

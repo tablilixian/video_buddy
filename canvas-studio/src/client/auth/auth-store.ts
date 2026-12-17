@@ -17,6 +17,7 @@
  */
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js'
 import { fetchPendingAuthCallback, pushAuthSession, startAuthLoopback } from '../api.js'
+import { zh as uiZh } from '../studio-ui-dicts.js'
 
 /** 登录态。`unconfigured` = 设置里 Supabase 未配置（入口降级隐藏）。 */
 export type AuthStatus = 'unconfigured' | 'signed-out' | 'signing-in' | 'signed-in'
@@ -24,17 +25,54 @@ export type AuthStatus = 'unconfigured' | 'signed-out' | 'signing-in' | 'signed-
 export interface AuthUser {
   userId: string
   email: string | null
-  /** 展示名：Google profile 的 full_name / name，缺省取邮箱前缀。 */
+  /** 展示名：Google profile 的 full_name / name，缺省取邮箱前缀（都没有时由 UI 按语言渲染占位名）。 */
   name: string
+  /** 昵称与邮箱前缀都缺失时为 true —— UI 用字典的默认用户名，而不是写死中文。 */
+  isDefaultName?: boolean
+}
+
+/** 登录流程文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type AuthMessageKey =
+  | 'authNoticeApplyingUrl'
+  | 'authNoticeBrowserOpened'
+  | 'authErrorDenied'
+  | 'authErrorNoCode'
+  | 'authErrorExchange'
+  | 'authErrorNoUrl'
+  | 'authErrorTimeout'
+  | 'authErrorDetail'
+
+export interface AuthMessageModel {
+  readonly key: AuthMessageKey
+  readonly params?: Readonly<Record<string, string>>
+}
+
+interface AuthMessage {
+  readonly text: string
+  readonly model: AuthMessageModel
+}
+
+/** 由字典 zh 真值生成兜底文案 + 供 UI 按语言渲染的结构化模型。 */
+function authMessageOf(key: AuthMessageKey, params?: Record<string, string>): AuthMessage {
+  const template: string = uiZh[key]
+  const text = params === undefined
+    ? template
+    : template.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? params[name]! : match))
+  const model: AuthMessageModel = params === undefined ? { key } : { key, params }
+  return { text, model }
 }
 
 export interface AuthState {
   status: AuthStatus
   user: AuthUser | null
-  /** 登录流程的可读错误（弹窗内展示；切回 signed-out 后仍保留供面板提示）。 */
+  /** 登录流程的可读错误（中文兜底 / 兼容字段；UI 用 errorModel 按当前语言渲染）。 */
   error: string | null
-  /** 流程中的过程提示（如「已在系统浏览器打开…」）。 */
+  /** 流程中的过程提示（中文兜底 / 兼容字段；UI 用 noticeModel 按当前语言渲染）。 */
   notice: string | null
+  /** 错误的结构化文案模型（UI 按当前语言渲染）。 */
+  errorModel: AuthMessageModel | null
+  /** 过程提示的结构化文案模型（UI 按当前语言渲染）。 */
+  noticeModel: AuthMessageModel | null
 }
 
 /** PKCE code 的有效期（Supabase 侧 5 分钟）；到点自动复位 UI。 */
@@ -45,7 +83,14 @@ const POLL_INTERVAL_MS = 1000
 let client: SupabaseClient | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let pollDeadline = 0
-let state: AuthState = { status: 'unconfigured', user: null, error: null, notice: null }
+let state: AuthState = {
+  status: 'unconfigured',
+  user: null,
+  error: null,
+  notice: null,
+  errorModel: null,
+  noticeModel: null,
+}
 const listeners = new Set<() => void>()
 
 function setState(next: AuthState): void {
@@ -75,8 +120,9 @@ function userOf(session: Session): AuthUser {
   const rawName = typeof meta.full_name === 'string' && meta.full_name !== ''
     ? meta.full_name
     : typeof meta.name === 'string' && meta.name !== '' ? meta.name : ''
-  const name = rawName !== '' ? rawName : (email !== null ? email.split('@', 1)[0] ?? '用户' : '用户')
-  return { userId: session.user.id, email, name }
+  const emailPrefix = email !== null ? email.split('@', 1)[0] ?? '' : ''
+  const name = rawName !== '' ? rawName : (emailPrefix !== '' ? emailPrefix : 'User')
+  return { userId: session.user.id, email, name, isDefaultName: rawName === '' && emailPrefix === '' }
 }
 
 /** 四时机推送：把最新会话覆盖进 Host 内存缓存（SIGNED_OUT 清空）。 */
@@ -99,7 +145,7 @@ export function initAuthStore(config: { supabaseUrl: string; supabasePublishable
   const url = config.supabaseUrl.trim()
   const key = config.supabasePublishableKey.trim()
   if (url === '' || key === '') {
-    setState({ status: 'unconfigured', user: null, error: null, notice: null })
+    setState({ status: 'unconfigured', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
     return
   }
   client = createClient(url, key, {
@@ -114,12 +160,12 @@ export function initAuthStore(config: { supabaseUrl: string; supabasePublishable
     pushSession(event, session)
     if (event === 'SIGNED_OUT') {
       stopPolling()
-      setState({ status: 'signed-out', user: null, error: null, notice: null })
+      setState({ status: 'signed-out', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
       return
     }
     if (session !== null) {
       stopPolling()
-      setState({ status: 'signed-in', user: userOf(session), error: null, notice: null })
+      setState({ status: 'signed-in', user: userOf(session), error: null, notice: null, errorModel: null, noticeModel: null })
     }
   })
   // 冷启动恢复：有既有会话 → signed-in（onAuthStateChange 的 INITIAL_SESSION 也会
@@ -127,12 +173,12 @@ export function initAuthStore(config: { supabaseUrl: string; supabasePublishable
   void client.auth.getSession().then(({ data }) => {
     if (data.session !== null) {
       pushSession('INITIAL_SESSION', data.session)
-      setState({ status: 'signed-in', user: userOf(data.session), error: null, notice: null })
+      setState({ status: 'signed-in', user: userOf(data.session), error: null, notice: null, errorModel: null, noticeModel: null })
     } else {
-      setState({ status: 'signed-out', user: null, error: null, notice: null })
+      setState({ status: 'signed-out', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
     }
   }).catch(() => {
-    setState({ status: 'signed-out', user: null, error: null, notice: null })
+    setState({ status: 'signed-out', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
   })
 }
 
@@ -152,19 +198,34 @@ async function handleCallback(raw: string): Promise<void> {
     ?? callback.searchParams.get('error')
   if (denied !== null) {
     stopPolling()
-    setState({ status: 'signed-out', user: null, error: `授权失败：${denied}`, notice: null })
+    const message = authMessageOf('authErrorDenied', { detail: denied })
+    setState({
+      status: 'signed-out', user: null,
+      error: message.text, notice: null,
+      errorModel: message.model, noticeModel: null,
+    })
     return
   }
   const code = callback.searchParams.get('code')
   if (code === null) {
     stopPolling()
-    setState({ status: 'signed-out', user: null, error: '回调里没有授权码，请重试。', notice: null })
+    const message = authMessageOf('authErrorNoCode')
+    setState({
+      status: 'signed-out', user: null,
+      error: message.text, notice: null,
+      errorModel: message.model, noticeModel: null,
+    })
     return
   }
   const { error } = await client.auth.exchangeCodeForSession(code)
   if (error !== null) {
     stopPolling()
-    setState({ status: 'signed-out', user: null, error: `换取会话失败：${error.message}`, notice: null })
+    const message = authMessageOf('authErrorExchange', { detail: error.message })
+    setState({
+      status: 'signed-out', user: null,
+      error: message.text, notice: null,
+      errorModel: message.model, noticeModel: null,
+    })
   }
   // 成功路径由 onAuthStateChange(SIGNED_IN) 收尾（停轮询 + 切态）。
 }
@@ -175,11 +236,27 @@ async function handleCallback(raw: string): Promise<void> {
  */
 export async function beginGoogleSignIn(): Promise<void> {
   if (client === null || state.status === 'signing-in' || state.status === 'signed-in') return
-  setState({ ...state, status: 'signing-in', error: null, notice: '正在向 Supabase 申请授权地址…' })
+  const applying = authMessageOf('authNoticeApplyingUrl')
+  setState({
+    ...state,
+    status: 'signing-in',
+    error: null,
+    errorModel: null,
+    notice: applying.text,
+    noticeModel: applying.model,
+  })
   // 全流程不裸抛（error-system-guards 守卫）：任何失败直接落 signed-out + 可读 error。
-  const fail = (message: string): void => {
+  const fail = (message: AuthMessage): void => {
     stopPolling()
-    setState({ status: 'signed-out', user: null, error: message, notice: null })
+    setState({
+      status: 'signed-out', user: null,
+      error: message.text, notice: null,
+      errorModel: message.model, noticeModel: null,
+    })
+  }
+  /** 外部原因（Supabase / 网络）原样展示：模型用 {detail} 直通，不翻译服务端原文。 */
+  const failRaw = (detail: string): void => {
+    fail(authMessageOf('authErrorDetail', { detail }))
   }
   try {
     const redirectTo = await startAuthLoopback()
@@ -187,12 +264,14 @@ export async function beginGoogleSignIn(): Promise<void> {
       provider: 'google',
       options: { redirectTo, skipBrowserRedirect: true }, // 两个都不能动（参考文档 §4 坑 1）
     })
-    if (error !== null) { fail(error.message); return }
-    if (data.url === null) { fail('Supabase 没有返回授权地址'); return }
+    if (error !== null) { failRaw(error.message); return }
+    if (data.url === null) { fail(authMessageOf('authErrorNoUrl')); return }
     window.open(data.url, '_blank', 'noopener')
+    const opened = authMessageOf('authNoticeBrowserOpened')
     setState({
       ...state,
-      notice: '已在系统浏览器打开 Google 登录页，登录后会自动回来。',
+      notice: opened.text,
+      noticeModel: opened.model,
     })
     // 轮询回调（1s），5min 超时复位（PKCE code 过期 + 用户关浏览器的退路）。
     pollDeadline = Date.now() + SIGNIN_TIMEOUT_MS
@@ -201,7 +280,7 @@ export async function beginGoogleSignIn(): Promise<void> {
       void (async () => {
         if (client === null) { stopPolling(); return }
         if (Date.now() > pollDeadline) {
-          fail('等待登录超时，请重试。')
+          fail(authMessageOf('authErrorTimeout'))
           return
         }
         try {
@@ -213,7 +292,7 @@ export async function beginGoogleSignIn(): Promise<void> {
       })()
     }, POLL_INTERVAL_MS)
   } catch (cause) {
-    fail(cause instanceof Error ? cause.message : String(cause))
+    failRaw(cause instanceof Error ? cause.message : String(cause))
   }
 }
 

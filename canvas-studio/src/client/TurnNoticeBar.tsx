@@ -8,8 +8,8 @@
  * 不伪造按钮 —— 重试入口本来就在画布红卡上。结论在下一轮开始或用户点「×」时清掉。
  */
 import type { ReactElement } from 'react'
-import { failureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
-import { turnNoticeActions, turnNoticeHint, type TurnNoticeActionKind } from '../turn-notice.js'
+import { failureSummaryModel, formatFailureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
+import { TURN_NOTICE_ACTION_LABEL_KEYS, turnNoticeActions, turnNoticeHintKey, type TurnNoticeActionKind } from '../turn-notice.js'
 import { useStudioUi } from './studio-locale.js'
 
 export interface TurnNoticeBarProps {
@@ -20,10 +20,12 @@ export interface TurnNoticeBarProps {
 
 export function TurnNoticeBar({ summary, onAction, onDismiss }: TurnNoticeBarProps): ReactElement | null {
   const { t } = useStudioUi()
-  const note = failureSummaryNote(summary)
-  if (note.length === 0) return null
+  const noteModel = failureSummaryModel(summary)
+  if (noteModel === null) return null
+  const note = formatFailureSummaryNote(noteModel, t)
   const actions = turnNoticeActions(summary)
-  const hint = turnNoticeHint(summary)
+  const hintKey = turnNoticeHintKey(summary)
+  const hint = hintKey === null ? '' : t(hintKey)
   const needsAction = summary.needsUser > 0 || summary.terminal > 0
 
   return (
@@ -43,7 +45,7 @@ export function TurnNoticeBar({ summary, onAction, onDismiss }: TurnNoticeBarPro
           className="csTurnNoticeAction"
           onClick={() => { onAction(action.kind) }}
         >
-          {action.label}
+          {t(TURN_NOTICE_ACTION_LABEL_KEYS[action.kind])}
         </button>
       ))}
       <button

@@ -753,16 +753,15 @@ const RESIDUAL_CHINESE_WHITELIST = {
   'src/client/UserCard.tsx': 'p6a',
   'src/client/question-capture.tsx': 'p6a',
   'src/client/canvas/labels.ts': 'p6a',
-  // ── P6b：错误 / 状态机链路 ──
-  'src/client/auth/auth-store.ts': 'p6b',
-  'src/client/billing-store.ts': 'p6b',
+  // ── 纯函数中文真值（UI 已走字典 key，真值保留给纯函数测试 / 无 runtime 兜底）──
+  'src/failure-action.ts': 'logic',
+  'src/turn-notice.ts': 'logic',
+  'src/turn-failure-summary.ts': 'logic',
+  'src/clipboard-copy.ts': 'logic',
+  // ── P6b：错误 / 状态机链路（其余待迁文件）──
   'src/client/experiment-runner.ts': 'p6b',
   'src/client/index.ts': 'p6b',
   'src/client/remotion-render.ts': 'p6b',
-  'src/failure-action.ts': 'p6b',
-  'src/turn-notice.ts': 'p6b',
-  'src/turn-failure-summary.ts': 'p6b',
-  'src/clipboard-copy.ts': 'p6b',
   // ── P6c：内容目录展示层 ──
   'src/client/project-store.ts': 'p6c',
   'src/client/reference-source.ts': 'p6c',
@@ -831,4 +830,120 @@ test('P6d：白名单条目必须仍含中文（迁移完即删，防僵尸豁�
   assert.deepEqual(stale, [],
     ['以下白名单条目已无代码层中文（或文件不存在）—— 请从白名单删除：',
       ...stale.map(file => `  - ${file}`)].join('\n'))
+})
+
+// ===== P6b：失败动作 / 轮末结论 / 剪贴板 / 登录与计费状态机 =====
+const P6B_FAILURE = read('../src/failure-action.ts')
+const P6B_NOTICE = read('../src/turn-notice.ts')
+const P6B_SUMMARY = read('../src/turn-failure-summary.ts')
+const P6B_CLIPBOARD = read('../src/clipboard-copy.ts')
+const P6B_AUTH_STORE = read('../src/client/auth/auth-store.ts')
+const P6B_BILLING_STORE = read('../src/client/billing-store.ts')
+const P6B_LOGIN_MODAL = read('../src/client/auth/LoginModal.tsx')
+const P6B_TURN_BAR = read('../src/client/TurnNoticeBar.tsx')
+const P6B_MILESTONE = read('../src/client/MilestoneBar.tsx')
+const P6B_CONTEXT_MENU = read('../src/client/canvas/CanvasContextMenu.tsx')
+const P6B_ACTION_BAR = read('../src/client/canvas/NodeActionBar.tsx')
+const P6B_CANVAS_NODE = read('../src/client/canvas/CanvasNode.tsx')
+const P6B_SETTINGS = read('../src/client/SettingsModal.tsx')
+const P6B_BILLING_PAGE = read('../src/client/BillingPage.tsx')
+
+test('P6b：新增文案 key 在 studio.ui 中英齐全，状态机默认用户名在 studio.state', () => {
+  const zhKeys = new Set(keysOf(blockOf(UI_DICTS, 'zh')))
+  const enKeys = new Set(keysOf(blockOf(UI_DICTS, 'en')))
+  const uiKeys = [
+    'retryBadge', 'retryMenu', 'retryBar', 'retryTitle',
+    'retryCostBadge', 'retryCostMenu', 'retryCostBar', 'retryCostTitle',
+    'turnFailureNeedsUser', 'turnFailureAgentPending', 'turnFailureTerminal',
+    'turnFailureUnknown', 'turnFailureHealed', 'turnFailureNote',
+    'turnFailureNoteNoAction', 'turnFailureSeparator',
+    'turnActionLogin', 'turnActionBilling', 'turnActionSettings', 'turnActionLibrary',
+    'turnHintRetry', 'turnHintAskAgent', 'turnHintTranscript',
+    'clipboardCopyTextLabel', 'clipboardCopyImageLabel',
+    'clipboardCopiedText', 'clipboardCopiedImage', 'clipboardCopiedContent',
+    'clipboardEmpty', 'clipboardNoApi', 'clipboardNotAllowed',
+    'clipboardFetchFailed', 'clipboardEncodeFailed', 'clipboardWriteFailed',
+    'clipboardDetailParen',
+    'authNoticeApplyingUrl', 'authNoticeBrowserOpened',
+    'authErrorDenied', 'authErrorNoCode', 'authErrorExchange',
+    'authErrorNoUrl', 'authErrorTimeout', 'authErrorDetail',
+    'billingErrorUnknown', 'billingErrorTransport', 'billingErrorPortalUnavailable',
+    'billingErrorUnauthenticated', 'billingErrorPermissionDenied', 'billingErrorForbidden',
+    'billingErrorInvalidArgument', 'billingErrorNotFound', 'billingErrorRateLimited',
+    'billingErrorUnavailable', 'billingErrorInvalidResponse',
+    'billingConflictPending', 'billingConflictExpired', 'billingConflictIdemMismatch',
+    'billingConflictSubscribed', 'billingConflictNotPurchasable', 'billingConflictDefault',
+    'billingNoticePaymentConfirmed', 'billingNoticeSubscriptionUpdated', 'billingNoticePollingSlow',
+  ]
+  for (const key of uiKeys) {
+    assert.ok(zhKeys.has(key), `${key} 必须在 zh 字典里`)
+    assert.ok(enKeys.has(key), `${key} 必须在 en 字典里`)
+  }
+  const stateZhBlock = blockOf(STATE_DICTS, 'zh')
+  const stateEnBlock = blockOf(STATE_DICTS, 'en')
+  assert.match(stateZhBlock, /\bauthDefaultUserName: '用户'/)
+  assert.match(stateEnBlock, /\bauthDefaultUserName: 'User'/)
+  // 中文真值抽检：字典与纯函数 / 状态机保持同一口径。
+  const zhBlock = blockOf(UI_DICTS, 'zh')
+  for (const [key, value] of [
+    ['turnActionLogin', '重新登录'], ['turnHintTranscript', '详见会话转录。'],
+    ['clipboardCopyTextLabel', '复制文字到剪贴板'],
+    ['clipboardEmpty', '这个节点没有可复制的文字或图片。'],
+    ['authErrorTimeout', '等待登录超时，请重试。'],
+    ['billingConflictPending', '你已有一笔待支付的订单，请先完成支付。'],
+  ]) {
+    assert.match(zhBlock, new RegExp(`\\b${key}: '${value}'`), `${key} 中文真值不得漂移`)
+  }
+})
+
+test('P6b：纯函数保留中文真值，同时产出供 UI 按语言渲染的 key / 模型', () => {
+  assert.match(P6B_FAILURE, /export const RETRY_ACTION_KEYS:/)
+  assert.match(P6B_FAILURE, /menu: 'retryMenu'/)
+  assert.match(P6B_FAILURE, /menu: 'retryCostMenu'/)
+  assert.match(P6B_FAILURE, /export const RETRY_ACTION_COPY:/, '中文真值必须保留给既有测试')
+  assert.match(P6B_NOTICE, /TURN_NOTICE_ACTION_LABEL_KEYS/);
+  assert.match(P6B_NOTICE, /export function turnNoticeHintKey\(/)
+  assert.match(P6B_NOTICE, /export function turnNoticeHint\(/, '中文真值必须保留')
+  assert.match(P6B_SUMMARY, /export function failureSummaryModel\(/)
+  assert.match(P6B_SUMMARY, /export function formatFailureSummaryNote\(/)
+  assert.match(P6B_SUMMARY, /export function failureSummaryNote\(/, '中文真值必须保留')
+  assert.match(P6B_CLIPBOARD, /CLIPBOARD_LABEL_KEYS/)
+  assert.match(P6B_CLIPBOARD, /export function clipboardResultModel\(/)
+  assert.match(P6B_CLIPBOARD, /export function formatClipboardResult\(/)
+  assert.match(P6B_CLIPBOARD, /export function clipboardResultMessage\(/, '中文真值必须保留')
+})
+
+test('P6b：auth / billing store 代码层无中文，文案以 key + 模型交给 UI', () => {
+  assert.doesNotMatch(stripComments(P6B_AUTH_STORE), /[\u4e00-\u9fa5]/, 'auth-store 不得残留中文硬编码')
+  assert.match(P6B_AUTH_STORE, /errorModel: AuthMessageModel \| null/)
+  assert.match(P6B_AUTH_STORE, /noticeModel: AuthMessageModel \| null/)
+  assert.match(P6B_AUTH_STORE, /function authMessageOf\(/)
+  assert.match(P6B_AUTH_STORE, /isDefaultName:/)
+  assert.doesNotMatch(stripComments(P6B_BILLING_STORE), /[\u4e00-\u9fa5]/, 'billing-store 不得残留中文硬编码')
+  assert.match(P6B_BILLING_STORE, /messageKey: BillingActionErrorKey/)
+  assert.match(P6B_BILLING_STORE, /messageKey: BillingNoticeKey/)
+  assert.match(P6B_BILLING_STORE, /function billingTextOf\(/)
+  assert.match(P6B_BILLING_STORE, /function conflictErrorKey\(/)
+})
+
+test('P6b：组件按当前语言渲染动作 / 结论 / 剪贴板 / 登录 / 计费文案', () => {
+  assert.match(P6B_TURN_BAR, /failureSummaryModel\(summary\)/)
+  assert.match(P6B_TURN_BAR, /formatFailureSummaryNote\(noteModel, t\)/)
+  assert.match(P6B_TURN_BAR, /turnNoticeHintKey\(summary\)/)
+  assert.match(P6B_TURN_BAR, /t\(TURN_NOTICE_ACTION_LABEL_KEYS\[action\.kind\]\)/)
+  assert.doesNotMatch(stripComments(P6B_TURN_BAR), /action\.label/, '不得再渲染中文 label 真值')
+  assert.match(P6B_MILESTONE, /formatFailureSummaryNote\(noteModel, t\)/)
+  assert.match(P6B_CONTEXT_MENU, /t\(CLIPBOARD_LABEL_KEYS\[clipboardPlan\.payload\]\)/)
+  assert.match(P6B_CONTEXT_MENU, /t\(RETRY_ACTION_KEYS\[retryAction\]\.menu\)/)
+  assert.match(P6B_ACTION_BAR, /t\(retryKeys\.title\)/)
+  assert.match(P6B_ACTION_BAR, /t\(retryKeys\.bar\)/)
+  assert.match(P6B_CANVAS_NODE, /t\(retryKeys\.title\)/)
+  assert.match(P6B_CANVAS_NODE, /t\('nodeFailBadge', \{ badge: t\(retryKeys\.badge\) \}\)/)
+  assert.match(P6B_LOGIN_MODAL, /t\(auth\.noticeModel\.key, auth\.noticeModel\.params\)/)
+  assert.match(P6B_LOGIN_MODAL, /t\(auth\.errorModel\.key, auth\.errorModel\.params\)/)
+  assert.match(P6B_BILLING_PAGE, /t\(state\.actionError\.messageKey, state\.actionError\.messageParams\)/)
+  assert.match(P6B_BILLING_PAGE, /t\(state\.notice\.messageKey\)/)
+  assert.doesNotMatch(stripComments(P6B_BILLING_PAGE), /state\.actionError\.message\b/, '不得直出中文兜底文案')
+  assert.match(P6B_SETTINGS, /formatClipboardResult\(clipboardResultModel\(result\), t\)/)
+  assert.match(FRAME, /formatClipboardResult\(clipboardResultModel\(result\), studioUiT\(\)\)/)
 })

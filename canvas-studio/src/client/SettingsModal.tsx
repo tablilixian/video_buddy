@@ -41,7 +41,7 @@ import { applyBrandPreset } from './brand-inject.js'
 import { MODE_COPY_KEYS } from './ModeSwitch.js'
 import { ModelSettingsPanel } from './ModelSettingsPanel.js'
 import { fetchStudioStorageInfo, type StudioStorageInfo } from './api.js'
-import { clipboardResultMessage, copyTextToClipboard } from '../clipboard-copy.js'
+import { clipboardResultModel, copyTextToClipboard, formatClipboardResult } from '../clipboard-copy.js'
 import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '../resolution-display.js'
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { throwError } from '../error-system.js'
@@ -877,7 +877,7 @@ function StorageInfoBlock(): ReactElement {
       return
     }
     setCopiedPath(null)
-    setCopyError(clipboardResultMessage(result))
+    setCopyError(formatClipboardResult(clipboardResultModel(result), t))
   }
   return (
     <div className="csStorageInfo">

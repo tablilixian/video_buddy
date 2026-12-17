@@ -22,18 +22,60 @@ import {
   StudioApiError,
 } from './api.js'
 import { classifyCheckoutConflict } from '../drama-management.js'
+import { zh as uiZh } from './studio-ui-dicts.js'
 import type {
   BillingProductKind,
   BillingSnapshot,
   CheckoutConflictReason,
 } from '../contracts/billing.js'
 
+/** 写动作错误文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type BillingActionErrorKey =
+  | 'billingErrorUnknown'
+  | 'billingErrorTransport'
+  | 'billingErrorPortalUnavailable'
+  | 'billingErrorUnauthenticated'
+  | 'billingErrorPermissionDenied'
+  | 'billingErrorForbidden'
+  | 'billingErrorInvalidArgument'
+  | 'billingErrorNotFound'
+  | 'billingErrorRateLimited'
+  | 'billingErrorUnavailable'
+  | 'billingErrorInvalidResponse'
+  | 'billingConflictPending'
+  | 'billingConflictExpired'
+  | 'billingConflictIdemMismatch'
+  | 'billingConflictSubscribed'
+  | 'billingConflictNotPurchasable'
+  | 'billingConflictDefault'
+
+/** 结算提示的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type BillingNoticeKey =
+  | 'billingNoticePaymentConfirmed'
+  | 'billingNoticeSubscriptionUpdated'
+  | 'billingNoticePollingSlow'
+
+/** 从字典 zh 真值生成中文兜底文案（占位符按 {name} 注值）。 */
+function billingTextOf(
+  key: BillingActionErrorKey | BillingNoticeKey,
+  params?: Readonly<Record<string, unknown>>,
+): string {
+  const template: string = uiZh[key]
+  if (params === undefined) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    (name in params ? String(params[name]) : match))
+}
+
 /** 写动作失败（下单 / 开 Portal）——UI 用它渲染横幅，不直接看 Error。 */
 export interface BillingActionError {
   /** 服务端 code（`conflict` / `portal_unavailable` / `rate_limited` …）。 */
   code: string
-  /** 已本地化的用户文案（**永远中文**，不透传英文 message）。 */
+  /** 中文兜底文案（字典 zh 真值；UI 用 messageKey 按当前语言渲染）。 */
   message: string
+  /** 文案的字典 key（`studio.ui`）。 */
+  messageKey: BillingActionErrorKey
+  /** 模板占位符参数（如 429 的秒数）。 */
+  messageParams?: Readonly<Record<string, unknown>>
   /** 仅 429 有：按服务端要求倒计时，而不是自己猜退避。 */
   retryAfterSeconds: number | null
   /** 409 的细分原因（其余 code 为 null）。 */
@@ -43,7 +85,10 @@ export interface BillingActionError {
 /** 结算后的短提示。`level` 与文案一起产生 —— 样式不再靠 `includes('较慢')` 猜。 */
 export interface BillingNotice {
   level: 'success' | 'warn'
+  /** 中文兜底文案（字典 zh 真值；UI 用 messageKey 按当前语言渲染）。 */
   message: string
+  /** 文案的字典 key（`studio.ui`）。 */
+  messageKey: BillingNoticeKey
 }
 
 export interface BillingState {
@@ -136,11 +181,11 @@ function onSnapshotSettled(view: BillingSnapshot): void {
   const waitingFor = pollContext
   if (waitingFor === null) return
   if (view.pending_checkout == null) {
-    finishPolling('支付结果已确认')
+    finishPolling('billingNoticePaymentConfirmed')
     return
   }
   if (waitingFor.kind === 'portal' && subscriptionKeyOf(view) !== waitingFor.key) {
-    finishPolling('订阅状态已更新')
+    finishPolling('billingNoticeSubscriptionUpdated')
   }
 }
 
@@ -173,7 +218,7 @@ function schedulePollTick(immediate: boolean): void {
     pollTimer = null
     if (pollContext === null) return
     if (Date.now() > pollDeadline) {
-      finishPolling('支付结果确认较慢，请稍后手动刷新', 'warn')
+      finishPolling('billingNoticePollingSlow', 'warn')
       return
     }
     // 轮询必须 force：TTL 内读缓存等于自己骗自己。
@@ -183,7 +228,7 @@ function schedulePollTick(immediate: boolean): void {
   }, immediate ? 0 : PENDING_POLL_MS)
 }
 
-function finishPolling(message: string, level: BillingNotice['level'] = 'success'): void {
+function finishPolling(messageKey: BillingNoticeKey, level: BillingNotice['level'] = 'success'): void {
   if (pollTimer !== null) {
     clearTimeout(pollTimer)
     pollTimer = null
@@ -194,7 +239,7 @@ function finishPolling(message: string, level: BillingNotice['level'] = 'success
   if (!wasPolling) return
   // 支付/管理回来的最后一件事：让余额层也刷新（到账、扣费都可能在这次变化里）。
   refreshCreditsBridge()
-  emit({ notice: { level, message } })
+  emit({ notice: { level, message: billingTextOf(messageKey), messageKey } })
 }
 
 /** 面板关闭时停轮询（组件卸载调用；不停的话关掉页面还在打接口）。 */
@@ -363,14 +408,16 @@ function actionErrorOf(
   kind: BillingProductKind | null,
   code: string | null,
 ): BillingActionError {
-  const fallback: BillingActionError = {
+  const fallback = (messageKey: BillingActionErrorKey, extra: Partial<BillingActionError> = {}): BillingActionError => ({
     code: 'unknown',
-    message: '操作失败，请稍后重试。',
+    message: billingTextOf(messageKey),
+    messageKey,
     retryAfterSeconds: null,
     conflictReason: null,
-  }
+    ...extra,
+  })
   if (!(cause instanceof StudioApiError)) {
-    return { ...fallback, code: 'transport_error', message: '无法连接支付服务，请检查网络后重试。' }
+    return fallback('billingErrorTransport', { code: 'transport_error' })
   }
   const status = cause.status
   const serverCode = cause.code ?? `http_${status}`
@@ -380,7 +427,7 @@ function actionErrorOf(
     emit({ retryNotBefore: Date.now() + seconds * 1000 })
   }
   if (serverCode === 'portal_unavailable') {
-    return { ...fallback, code: serverCode, message: '当前订阅不支持在线管理，请联系客服。' }
+    return fallback('billingErrorPortalUnavailable', { code: serverCode })
   }
   if (serverCode === 'conflict' || status === 409) {
     const reason = classifyCheckoutConflict(cause.message)
@@ -393,51 +440,55 @@ function actionErrorOf(
     if (reason === 'not_purchasable') void refreshBilling(true)
     return {
       code: serverCode,
-      message: conflictMessage(reason),
+      message: billingTextOf(conflictErrorKey(reason)),
+      messageKey: conflictErrorKey(reason),
       retryAfterSeconds: retry,
       conflictReason: reason,
     }
   }
   if (status === 401 || serverCode === 'unauthenticated') {
-    return { ...fallback, code: 'unauthenticated', message: '登录状态已失效，请重新登录后重试。' }
+    return fallback('billingErrorUnauthenticated', { code: 'unauthenticated' })
   }
   if (serverCode === 'permission_denied') {
-    return { ...fallback, code: serverCode, message: '账号当前不可用，请联系客服。' }
+    return fallback('billingErrorPermissionDenied', { code: serverCode })
   }
   if (serverCode === 'forbidden' || status === 403) {
-    return { ...fallback, code: 'forbidden', message: '请求被本地拦截，请重启应用后重试。' }
+    return fallback('billingErrorForbidden', { code: 'forbidden' })
   }
   if (serverCode === 'invalid_argument' || status === 400) {
-    return { ...fallback, code: serverCode, message: '商品信息已更新，请刷新后重试。' }
+    return fallback('billingErrorInvalidArgument', { code: serverCode })
   }
   if (serverCode === 'not_found' || status === 404) {
-    return { ...fallback, code: serverCode, message: '该商品已下架，请刷新后重试。' }
+    return fallback('billingErrorNotFound', { code: serverCode })
   }
   if (serverCode === 'rate_limited' || status === 429) {
+    const seconds = retry ?? 30
     return {
       code: 'rate_limited',
-      message: `请求过于频繁，请 ${retry ?? 30} 秒后再试。`,
+      message: billingTextOf('billingErrorRateLimited', { seconds }),
+      messageKey: 'billingErrorRateLimited',
+      messageParams: { seconds },
       retryAfterSeconds: retry,
       conflictReason: null,
     }
   }
   if (serverCode === 'unavailable' || status === 503) {
-    return { ...fallback, code: 'unavailable', message: '支付服务暂时不可用，请稍后重试。' }
+    return fallback('billingErrorUnavailable', { code: 'unavailable' })
   }
   if (serverCode === 'invalid_response' || status === 502) {
-    return { ...fallback, code: 'invalid_response', message: '支付返回异常，请稍后重试。' }
+    return fallback('billingErrorInvalidResponse', { code: 'invalid_response' })
   }
-  return { ...fallback, code: serverCode }
+  return fallback('billingErrorUnknown', { code: serverCode })
 }
 
-function conflictMessage(reason: CheckoutConflictReason): string {
+function conflictErrorKey(reason: CheckoutConflictReason): BillingActionErrorKey {
   switch (reason) {
-    case 'pending': return '你已有一笔待支付的订单，请先完成支付。'
-    case 'expired': return '上一笔订单已失效，请重新购买。'
-    case 'idem_mismatch': return '订单信息已变化，请重试。'
-    case 'subscribed': return '当前账号已有生效中的订阅，请先在「管理订阅」里调整。'
-    case 'not_purchasable': return '该商品暂不可购买。'
-    default: return '下单失败，请稍后重试。'
+    case 'pending': return 'billingConflictPending'
+    case 'expired': return 'billingConflictExpired'
+    case 'idem_mismatch': return 'billingConflictIdemMismatch'
+    case 'subscribed': return 'billingConflictSubscribed'
+    case 'not_purchasable': return 'billingConflictNotPurchasable'
+    default: return 'billingConflictDefault'
   }
 }
 

@@ -4,7 +4,7 @@ import type { CanvasBox } from '../../canvas-view.js'
 import { nodeActionAnchor } from '../../canvas-view.js'
 import { isSegmentReviewMedia, nodeActionSlots } from '../../node-action-slots.js'
 import { retryActionFor } from '../../canvas-actions.js'
-import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
+import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { useStudioUi } from '../studio-locale.js'
 
 /** Props for the node action bar (the small toolbar floating next to the node). */
@@ -114,7 +114,7 @@ export function NodeActionBar(props: NodeActionBarProps) {
   // CV-505：按钮的判据与文案同源 —— 槽位由 node-action-slots 判（内部走
   // retryActionFor），文案由 failure-action 给（`CS-GEN-212` 带「会计费」）。
   const retryAction = retryActionFor(node)
-  const retryCopy = isRetryAction(retryAction) ? RETRY_ACTION_COPY[retryAction] : null
+  const retryKeys = isRetryAction(retryAction) ? RETRY_ACTION_KEYS[retryAction] : null
 
   // 自身尺寸无从预知（按钮数目随节点类型变），先量再放。用 layout effect 而不是
   // effect：量完立刻同步重渲染，用户看不到「摆错位置的一帧」。
@@ -148,14 +148,14 @@ export function NodeActionBar(props: NodeActionBarProps) {
       // 右键不外传：外层的空白菜单（新建节点 / 粘贴 / 适配）与这里的语境无关。
       onContextMenu={event => { event.stopPropagation() }}
     >
-      {slots.includes('retry') && retryCopy !== null && (
+      {slots.includes('retry') && retryKeys !== null && (
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title={retryCopy.title}
+          title={t(retryKeys.title)}
           onClick={() => { onRetry?.(node.id) }}
         >
-          {retryCopy.bar}
+          {t(retryKeys.bar)}
         </button>
       )}
       {slots.includes('edit') && (

@@ -1,8 +1,8 @@
 import { forwardRef } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { canDownloadNode, isStoryboardReviewCard, retryActionFor } from '../../canvas-actions.js'
-import { clipboardPlanOf } from '../../clipboard-copy.js'
-import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
+import { CLIPBOARD_LABEL_KEYS, clipboardPlanOf } from '../../clipboard-copy.js'
+import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { promptFieldsOf } from '../../node-params.js'
 import { useStudioUi } from '../studio-locale.js'
 
@@ -112,7 +112,7 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
       {item(t('contextCopy'), () => { onCopy(node.id) })}
       {/* CV-198：紧挨着就地克隆的「复制」——标签自带「到剪贴板」说清区别。
           视频 / 音频走「下载资产」（剪贴板塞 mp4 不可预测），所以这里没有它们。 */}
-      {clipboardPlan !== null && item(clipboardPlan.label, () => { onCopyToClipboard(node.id) })}
+      {clipboardPlan !== null && item(t(CLIPBOARD_LABEL_KEYS[clipboardPlan.payload]), () => { onCopyToClipboard(node.id) })}
       {item(t('contextDetails'), () => { onOpenDetail(node.id) })}
       {(() => {
         // REQ-004 / R-P2-01：右键目标在多选集合里且选中 >1 → 批量引用全部选中。
@@ -154,7 +154,7 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
       {/* 判据与就近工具条同源（CV-505 起是 `retryActionFor`）：既问**能不能重放**
           （音频 / 四视图 / 抽帧那 8 个节点从前都显示这个入口，点下去落进图片分支），
           也问**该不该让用户点**（余额不足 / 缺配置 / 终态不给重试）。 */}
-      {!storyboardCard && isRetryAction(retryAction) && item(RETRY_ACTION_COPY[retryAction].menu, () => { onRetry(node.id) })}
+      {!storyboardCard && isRetryAction(retryAction) && item(t(RETRY_ACTION_KEYS[retryAction].menu), () => { onRetry(node.id) })}
       {!storyboardCard && promptFieldsOf(node).length > 0 && !node.isLoading && item(t('contextEditPrompt'), () => { onEditPrompt(node.id) })}
       {item(t('delete'), () => { onDelete(node.id) }, true)}
     </div>

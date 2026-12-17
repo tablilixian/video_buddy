@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { INSTRUMENTAL_LYRICS, AUDIO_COMPOSITION_HINTS, AUDIO_COMPOSITION_LABELS } from '../../contracts/canvas.js'
 import { retryActionFor } from '../../canvas-actions.js'
-import { RETRY_ACTION_COPY, isRetryAction } from '../../failure-action.js'
+import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
 import { quantizeTime } from '../../canvas-time.js'
 import { generationParamsOf } from '../../node-params.js'
@@ -415,8 +415,8 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
      画布上没有可执行入口，就渲染成不可点文本 —— 一个「点了必然再失败（或再扣费）」
      的按钮比没有按钮更坏。健康节点（无 error）同样过这张表，答案自然是 `retry`。 */
   const failureAction = retryActionFor(node)
-  const retryCopy = node.error !== undefined && isRetryAction(failureAction)
-    ? RETRY_ACTION_COPY[failureAction]
+  const retryKeys = node.error !== undefined && isRetryAction(failureAction)
+    ? RETRY_ACTION_KEYS[failureAction]
     : null
   /** 脚部读数：声明值来自契约（node-presentation），实测值来自媒体元素。 */
   const declaredReadings = declaredReadingsOf(node)
@@ -695,15 +695,15 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               自带「会计费」，D4 只做提示不做确认框）；其余动作在这里是纯文本 +
               原文悬停 —— 主行动由轮末动作条 / 右键菜单承担。 */}
           {node.error !== undefined
-            ? (retryCopy !== null
+            ? (retryKeys !== null
               ? (
                 <button
                   type="button"
                   className="csNodeHeadAlert"
-                  title={`${node.error}\n${retryCopy.title}`}
+                  title={`${node.error}\n${t(retryKeys.title)}`}
                   onClick={() => { onRetry(node.id) }}
                 >
-                  {t('nodeFailBadge', { badge: retryCopy.badge })}
+                  {t('nodeFailBadge', { badge: t(retryKeys.badge) })}
                 </button>
               )
               : <span className="csNodeHeadAlert" title={node.error}>{t('nodeFailTitle', { error: node.error })}</span>)

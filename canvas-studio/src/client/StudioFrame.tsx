@@ -64,7 +64,7 @@ import type { AudioTimeline } from '../audio-timeline.js'
 import { assetDownloadName, canDownloadNode, shouldKeepMenuOpen, isGenerationEdge } from '../canvas-actions.js'
 import { screenToWorld } from './canvas/canvas-math.js'
 import { errorToastText } from './error-toast.js'
-import { useStudioBilling } from './studio-locale.js'
+import { studioUiT, useStudioBilling } from './studio-locale.js'
 import { storyboardZoomHref } from '../storyboard-zoom.js'
 // CV-234：错误可见性开关（设置页「诊断」）→ 本进程内的模块级标志。
 // `error-system.ts` 是 Host / Client 两侧共用的模块，客户端这份实例只由下面那条
@@ -72,7 +72,7 @@ import { storyboardZoomHref } from '../storyboard-zoom.js'
 // routeError）读的都是同一个标志。
 import { setErrorVisibility } from '../error-system.js'
 // CV-198：剪贴板链路。判定/文案在 src 根（可单测），浏览器环境在 client 侧唯一实现。
-import { clipboardResultMessage, copyNodeToClipboard, copyTextToClipboard } from '../clipboard-copy.js'
+import { clipboardResultModel, copyNodeToClipboard, copyTextToClipboard, formatClipboardResult } from '../clipboard-copy.js'
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { toggleRetire, isDeprecatedNode, isShotClip } from '../shot-versions.js'
 import { aspectTierOf, frameSizeOf, mediaBoxOffTier, tierFrameSizeOf } from '../canvas-aspect.js'
@@ -1669,7 +1669,7 @@ export function StudioFrame(props: StudioFrameProps) {
     void copyTextToClipboard(token, clipboardEnv()).then((result) => {
       pushToast(result.ok
         ? `已复制 ${picked.length} 个引用标记：${token}\n在右侧聊天框粘贴，并补充说明。`
-        : clipboardResultMessage(result))
+        : formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
   const handleReferenceToChat = (node: StudioCanvasNode): void => {
@@ -1699,7 +1699,7 @@ export function StudioFrame(props: StudioFrameProps) {
     void copyTextToClipboard(token, clipboardEnv()).then((result) => {
       pushToast(result.ok
         ? `已复制引用标记：${token}\n在右侧聊天框粘贴，并补充说明（如「用这张角色图生成分镜」）。`
-        : clipboardResultMessage(result))
+        : formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
   /**
@@ -1736,7 +1736,7 @@ export function StudioFrame(props: StudioFrameProps) {
         void copyTextToClipboard(token, clipboardEnv()).then((result) => {
           pushToast(result.ok
             ? `已复制技能提示词：${token}\n粘贴到聊天框并补充说明后发送。`
-            : clipboardResultMessage(result))
+            : formatClipboardResult(clipboardResultModel(result), studioUiT()))
         })
       }
     }
@@ -1767,7 +1767,7 @@ export function StudioFrame(props: StudioFrameProps) {
    */
   const handleCopyToClipboard = (node: StudioCanvasNode): void => {
     void copyNodeToClipboard(node, clipboardEnv()).then((result) => {
-      pushToast(clipboardResultMessage(result))
+      pushToast(formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
   /**

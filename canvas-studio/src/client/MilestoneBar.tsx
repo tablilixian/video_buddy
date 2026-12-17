@@ -21,7 +21,7 @@ import { useEffect, useState, type CSSProperties, type ReactElement } from 'reac
 import { formatClock, milestoneState, type MilestoneState } from '../milestone-clock.js'
 import { useStudioUi } from './studio-locale.js'
 // F3：上一轮工具失败的归因回执（只在本内部件展示；用户可见结论并入 F4）。
-import { failureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
+import { failureSummaryModel, formatFailureSummaryNote, type TurnFailureSummary } from '../turn-failure-summary.js'
 
 /** 独立开关；`canvas-studio.dev` 也认，省得自测时开两个键。 */
 const ENABLE_KEY = 'canvas-studio.milestone'
@@ -80,7 +80,8 @@ export function MilestoneBar({ workflow, failureSummary }: MilestoneBarProps): R
     firstDraftAt: workflow?.firstDraftAt,
   })
   // F3：上一轮失败归因单独一行；时钟未起算（还没落故事板）时也照常展示。
-  const note = failureSummary === undefined ? '' : failureSummaryNote(failureSummary)
+  const noteModel = failureSummary === undefined ? null : failureSummaryModel(failureSummary)
+  const note = noteModel === null ? '' : formatFailureSummaryNote(noteModel, t)
   if (!state.visible && note.length === 0) return null
 
   const suffix = state.phase === 'overdue'

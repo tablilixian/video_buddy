@@ -141,7 +141,9 @@ export function UserCard(props: UserCardProps): ReactElement {
   //   signedIn  → 真用户：昵称 / 邮箱 / UID 全部来自会话；
   //   signedOut → 用户条整体换成「登录 / 注册」按钮，不渲染面板；
   //   其余（auth === undefined，自托管未配置账号体系）→ 只说事实，不冒充某个人。
-  const displayName = signedIn ? auth!.user!.name : t('accountLocal')
+  const displayName = signedIn
+    ? (auth!.user!.isDefaultName === true ? t('authDefaultUserName') : auth!.user!.name)
+    : t('accountLocal')
   const [open, setOpen] = useState(false)
   // CV-069 修复：面板 position:fixed（.csProjects overflow-y:auto 会裁剪
   // absolute 子元素——此前面板被裁 + 点击失效），坐标按用户条实测位置计算。

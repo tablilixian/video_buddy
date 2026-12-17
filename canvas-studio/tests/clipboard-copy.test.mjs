@@ -258,10 +258,10 @@ test('接线：浏览器环境用的是 ClipboardItem + canvas.toBlob(PNG)，没
   assert.match(source, /typeof navigator\.clipboard\.writeText === 'function'/)
 })
 
-test('接线：右键菜单按计划渲染复制项，文案取自计划（不另写一份措辞）', () => {
+test('接线：右键菜单按计划渲染复制项，文案取自计划（字典 key，不另写一份措辞）', () => {
   const source = readSource('../src/client/canvas/CanvasContextMenu.tsx')
   assert.match(source, /clipboardPlanOf\(node\)/)
-  assert.match(source, /clipboardPlan !== null && item\(clipboardPlan\.label/)
+  assert.match(source, /clipboardPlan !== null && item\(t\(CLIPBOARD_LABEL_KEYS\[clipboardPlan\.payload\]\)/)
   assert.match(source, /onCopyToClipboard\(id: string\): void/)
   // 就地克隆的「复制」必须留在原地 —— 两者是不同动作，不能合并（注释里写清了）。
   assert.match(source, /item\(t\('contextCopy'\), \(\) => \{ onCopy\(node\.id\) \}\)/)
@@ -271,7 +271,7 @@ test('接线：StudioFrame 出 toast，抽屉按钮三态反馈（失败不再�
   const frame = readSource('../src/client/StudioFrame.tsx')
   assert.match(frame, /const handleCopyToClipboard = \(node: StudioCanvasNode\): void => \{/)
   assert.match(frame, /copyNodeToClipboard\(node, clipboardEnv\(\)\)/)
-  assert.match(frame, /pushToast\(clipboardResultMessage\(result\)\)/)
+  assert.match(frame, /pushToast\(formatClipboardResult\(clipboardResultModel\(result\), studioUiT\(\)\)\)/)
   assert.match(frame, /onCopyToClipboard=\{id => \{/)
   // 三处降级复制（@ref 引用 / 技能提示词 / R-P2-01 批量引用）都必须走同一口径 —— 不许回到 `.catch(() => {})`。
   assert.equal((frame.match(/copyTextToClipboard\(token, clipboardEnv\(\)\)/g) ?? []).length, 3)

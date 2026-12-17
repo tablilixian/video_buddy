@@ -49,19 +49,47 @@ export function turnNoticeActions(summary: TurnFailureSummary): readonly TurnNot
   return actions.slice(0, 2)
 }
 
-/** 没有专门入口时的兜底指引；不需要用户处理 / 已有按钮时返回空串。 */
-export function turnNoticeHint(summary: TurnFailureSummary): string {
-  if (summary.needsUser === 0) return ''
-  if (turnNoticeActions(summary).length > 0) return ''
+/** 动作按钮文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type TurnNoticeActionLabelKey =
+  | 'turnActionLogin'
+  | 'turnActionBilling'
+  | 'turnActionSettings'
+  | 'turnActionLibrary'
+
+export const TURN_NOTICE_ACTION_LABEL_KEYS: Readonly<Record<TurnNoticeActionKind, TurnNoticeActionLabelKey>> = {
+  login: 'turnActionLogin',
+  billing: 'turnActionBilling',
+  settings: 'turnActionSettings',
+  library: 'turnActionLibrary',
+}
+
+export function turnNoticeActionLabelKey(kind: TurnNoticeActionKind): TurnNoticeActionLabelKey {
+  return TURN_NOTICE_ACTION_LABEL_KEYS[kind]
+}
+
+/** 兜底指引的字典 key（`studio.ui`）；null = 不渲染该行。 */
+export type TurnNoticeHintKey = 'turnHintRetry' | 'turnHintAskAgent' | 'turnHintTranscript'
+
+export function turnNoticeHintKey(summary: TurnFailureSummary): TurnNoticeHintKey | null {
+  if (summary.needsUser === 0) return null
+  if (turnNoticeActions(summary).length > 0) return null
   // N6：兜底文案必须按**动作表**生成。改造前这里硬编码「可在画布红卡上点『重试』」，
   // 而 `CS-GEN-210` / `CS-NODE-001` 的码表处置是 `ask-agent`（红卡上根本没有重试
   // 按钮）—— 那句话在 D1 落地后就变成了假话，恰好是本批要消灭的那类欺骗。
   const actions = summary.userCodes.map((code) => failureActionOf(code))
-  if (actions.some((action) => isRetryAction(action))) {
-    return '可在画布红卡上点「重试」，或补齐素材后让 AI 继续。'
+  if (actions.some((action) => isRetryAction(action))) return 'turnHintRetry'
+  if (actions.includes('ask-agent')) return 'turnHintAskAgent'
+  return 'turnHintTranscript'
+}
+
+/** 没有专门入口时的兜底指引（中文真值，供纯函数测试 / 兜底）；不需要用户处理 / 已有按钮时返回空串。 */
+export function turnNoticeHint(summary: TurnFailureSummary): string {
+  const key = turnNoticeHintKey(summary)
+  if (key === null) return ''
+  const zh: Record<TurnNoticeHintKey, string> = {
+    turnHintRetry: '可在画布红卡上点「重试」，或补齐素材后让 AI 继续。',
+    turnHintAskAgent: '可在画布上右键节点「引用到对话」，让 AI 继续处理。',
+    turnHintTranscript: '详见会话转录。',
   }
-  if (actions.includes('ask-agent')) {
-    return '可在画布上右键节点「引用到对话」，让 AI 继续处理。'
-  }
-  return '详见会话转录。'
+  return zh[key]
 }

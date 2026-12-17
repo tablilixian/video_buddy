@@ -50,6 +50,14 @@ export const CLIPBOARD_LABELS: Readonly<Record<ClipboardPayload, string>> = {
   image: '复制图片到剪贴板',
 }
 
+/** 菜单项文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type ClipboardLabelKey = 'clipboardCopyTextLabel' | 'clipboardCopyImageLabel'
+
+export const CLIPBOARD_LABEL_KEYS: Readonly<Record<ClipboardPayload, ClipboardLabelKey>> = {
+  text: 'clipboardCopyTextLabel',
+  image: 'clipboardCopyImageLabel',
+}
+
 /** 成功提示里的名词。 */
 export const CLIPBOARD_NOUNS: Readonly<Record<ClipboardPayload, string>> = {
   text: '文字',
@@ -249,4 +257,60 @@ export function clipboardResultMessage(result: ClipboardResult): string {
     default:
       return `写入剪贴板失败${detail}。可改用「下载资产」。`
   }
+}
+
+/** 结果文案的字典 key（`studio.ui`）—— UI 按当前语言渲染。 */
+export type ClipboardResultKey =
+  | 'clipboardCopiedText'
+  | 'clipboardCopiedImage'
+  | 'clipboardCopiedContent'
+  | 'clipboardEmpty'
+  | 'clipboardNoApi'
+  | 'clipboardNotAllowed'
+  | 'clipboardFetchFailed'
+  | 'clipboardEncodeFailed'
+  | 'clipboardWriteFailed'
+
+export interface ClipboardResultModel {
+  readonly key: ClipboardResultKey
+  /** 排障用的原始错误（只在 fetch/encode/write 失败时出现）。 */
+  readonly detail?: string
+}
+
+/** 结果 → 结构化文案模型（唯一判定，UI 用 formatClipboardResult 按语言渲染）。 */
+export function clipboardResultModel(result: ClipboardResult): ClipboardResultModel {
+  if (result.ok) {
+    if (result.payload === 'text') return { key: 'clipboardCopiedText' }
+    if (result.payload === 'image') return { key: 'clipboardCopiedImage' }
+    return { key: 'clipboardCopiedContent' }
+  }
+  const detail = result.detail === undefined || result.detail.length === 0 ? undefined : result.detail
+  const withDetail = (key: ClipboardResultKey): ClipboardResultModel =>
+    (detail === undefined ? { key } : { key, detail })
+  switch (result.failure) {
+    case 'empty': return { key: 'clipboardEmpty' }
+    case 'no-api': return { key: 'clipboardNoApi' }
+    case 'not-allowed': return { key: 'clipboardNotAllowed' }
+    case 'fetch': return withDetail('clipboardFetchFailed')
+    case 'encode': return withDetail('clipboardEncodeFailed')
+    default: return withDetail('clipboardWriteFailed')
+  }
+}
+
+const CLIPBOARD_DETAIL_KEYS: ReadonlySet<ClipboardResultKey> = new Set([
+  'clipboardFetchFailed',
+  'clipboardEncodeFailed',
+  'clipboardWriteFailed',
+])
+
+export type ClipboardResultTranslate = (
+  key: ClipboardResultKey | 'clipboardDetailParen',
+  params?: Record<string, unknown>,
+) => string
+
+/** 按当前语言渲染结果文案（组件侧消费；t 来自 useStudioUi）。 */
+export function formatClipboardResult(model: ClipboardResultModel, t: ClipboardResultTranslate): string {
+  if (!CLIPBOARD_DETAIL_KEYS.has(model.key)) return t(model.key)
+  const detail = model.detail === undefined ? '' : t('clipboardDetailParen', { detail: model.detail })
+  return t(model.key, { detail })
 }

@@ -758,21 +758,20 @@ const RESIDUAL_CHINESE_WHITELIST = {
   'src/turn-notice.ts': 'logic',
   'src/turn-failure-summary.ts': 'logic',
   'src/clipboard-copy.ts': 'logic',
-  // ── P6b：错误 / 状态机链路（其余待迁文件）──
+  // ── P6b 待迁：错误 / 状态机链路（开发者诊断与自动测试文案）──
   'src/client/experiment-runner.ts': 'p6b',
   'src/client/index.ts': 'p6b',
   'src/client/remotion-render.ts': 'p6b',
-  // ── P6c：内容目录展示层 ──
-  'src/client/project-store.ts': 'p6c',
-  'src/client/reference-source.ts': 'p6c',
-  'src/client/remotion-font-inject.ts': 'p6c',
-  'src/visual-styles.ts': 'p6c',
-  'src/voice-dims.ts': 'p6c',
-  'src/camera-moves.ts': 'p6c',
+  // ── P6c：展示元数据已双语化；保留中文真值 / 内容词表 / 诊断日志 ──
+  'src/client/reference-source.ts': 'logic',
+  'src/client/remotion-font-inject.ts': 'logic',
+  'src/visual-styles.ts': 'logic',
+  'src/voice-dims.ts': 'logic',
+  'src/camera-moves.ts': 'logic',
   'src/skill-catalog.ts': 'p6c',
   'src/style-conflicts.ts': 'p6c',
   'src/conflict-report.ts': 'p6c',
-  'src/tool-presentation.ts': 'p6c',
+  'src/tool-presentation.ts': 'logic',
 }
 
 /** 代码层（剥注释后）是否含中文。 */
@@ -1087,4 +1086,23 @@ test('P6c：工具行 / 资产历史标签按语言渲染（中文真值保留�
   assert.match(TOOL_PRES, /export function presentationTitleOf\(/)
   assert.match(TOOL_PRES, /export function toolLabelOf\(/)
   assert.match(TOOL_ROW, /presentationTitleOf\(toolName, snapshot\.active\) \?\? nameOfBlock\(block, toolName\)/)
+})
+
+test('P6c：默认节点标题与输入框引用分组按当前语言生成', () => {
+  const PROJ = read('../src/client/project-store.ts')
+  assert.match(PROJ, /function nodeTitleOf\(/)
+  assert.match(PROJ, /function fallbackTitleOf\(/)
+  assert.match(PROJ, /t\('newStickyTitle'\)/)
+  assert.match(PROJ, /studioUiT\(\)\('newIdeaTitle'\)/)
+  assert.match(PROJ, /fallbackTitleOf\(title, 'localAssetDefaultTitle'\)/)
+  assert.match(PROJ, /studioUiT\(\)\('frameTitle', \{ index: String\(i \+ 1\)\.padStart\(2, '0'\), time: frame\.time\.toFixed\(1\) \}\)/)
+  assert.match(PROJ, /studioUiT\(\)\('styleSummaryTitle',/)
+
+  const REF = read('../src/client/reference-source.ts')
+  assert.match(REF, /studioUiT\(\)\(ASSET_KIND_KEYS\[asset\.kind\]\)/)
+  assert.match(REF, /studioUiT\(\)\(LIB_CATEGORY_KEYS\[asset\.category\]\)/)
+  assert.match(REF, /studioUiT\(\)\('refCandidateHintSkill'\)/)
+  assert.match(REF, /section: assetSectionLabel\(\)/)
+  assert.match(REF, /section: libSectionLabel\(\)/)
+  assert.match(REF, /section: skillSectionLabel\(\)/)
 })

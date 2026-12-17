@@ -31,6 +31,7 @@ import type { StudioCaptureAsset } from '../asset-capture.js'
 // CV-217：历史遗留的占位文案 / 占位剧本节点判定（模型「先占位后回填」的产物，
 // 内容整篇是「占位」二字）。载入清洗时一并丢弃，用户不必手动删。
 import { isStubTextNode } from '../text-guard.js'
+import { studioUiT } from './studio-locale.js'
 import type { StudioProject, StudioProjectGroup, StudioWorkflow } from '../contracts/project.js'
 import type { LibraryAsset } from '../contracts/asset-library.js'
 // REQ-005 v1.3：首页规格草稿类型（受控控件 ProjectSpecChips 的草稿形状；type-only
@@ -65,11 +66,20 @@ const NODE_SIZE: Readonly<Record<StudioCanvasNodeKind, { width: number; height: 
   group: { width: 320, height: 220 },
 }
 
-/** Default titles for manually added annotation nodes. */
-const NODE_TITLES: Readonly<Record<'sticky' | 'text' | 'prompt', string>> = {
-  sticky: '便签',
-  text: '文本',
-  prompt: '提示',
+/** Default titles for manually added annotation nodes（按当前语言）。 */
+function nodeTitleOf(kind: 'sticky' | 'text' | 'prompt'): string {
+  const t = studioUiT()
+  if (kind === 'sticky') return t('kindSticky')
+  if (kind === 'text') return t('kindText')
+  return t('kindPrompt')
+}
+
+/** 外部传入标题为空时的兜底标题（按当前语言）。 */
+function fallbackTitleOf(
+  title: string | undefined,
+  key: 'localAssetDefaultTitle' | 'localAudioDefaultTitle' | 'localTextDefaultTitle' | 'defaultReferenceVideoTitle',
+): string {
+  return typeof title === 'string' && title.length > 0 ? title : studioUiT()(key)
 }
 
 /**
@@ -1208,7 +1218,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const group: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'group',
-          title: '分组',
+          title: studioUiT()('kindGroup'),
           ...box,
           createdAt: Date.now(),
           origin: 'manual',
@@ -1340,18 +1350,19 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         draft.history = history.history
         draft.historyIndex = history.historyIndex
         const size = NODE_SIZE[kind]
+        const t = studioUiT()
         const defaults: Partial<StudioCanvasNode> = kind === 'sticky'
-          ? { text: '新便签' }
+          ? { text: t('newStickyTitle') }
           : kind === 'text'
-            ? { text: '新文本' }
-            : { text: '新提示' }
+            ? { text: t('newTextTitle') }
+            : { text: t('newPromptTitle') }
         // CV-016：右键空白处新建时落在光标处（左上角对齐光标）；工具栏新建走
         // 共享落点入口（CV-184 起不再本地算格子）。
         const position = at ?? deriveNodePlacement(existing, [], size.width, size.height)
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind,
-          title: NODE_TITLES[kind],
+          title: nodeTitleOf(kind),
           x: position.x,
           y: position.y,
           width: size.width,
@@ -1375,7 +1386,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'text',
-          title: '创意',
+          title: studioUiT()('newIdeaTitle'),
           text,
           // 创意是叙事锚点：固定落在画布原点区域（后续生成的节点在其右侧流动）。
           x: PLACEMENT_GRID.origin,
@@ -1412,7 +1423,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'image',
-          title: typeof title === 'string' && title.length > 0 ? title : '本地素材',
+          title: fallbackTitleOf(title, 'localAssetDefaultTitle'),
           url,
           ...(typeof filename === 'string' && filename.length > 0 ? { filename } : {}),
           ...(isReference ? { isReference: true } : {}),
@@ -1453,7 +1464,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'audio',
-          title: typeof title === 'string' && title.length > 0 ? title : '本地音频',
+          title: fallbackTitleOf(title, 'localAudioDefaultTitle'),
           url,
           ...(typeof filename === 'string' && filename.length > 0 ? { filename } : {}),
           x: position.x,
@@ -1487,7 +1498,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'text',
-          title: typeof title === 'string' && title.length > 0 ? title : '本地文本',
+          title: fallbackTitleOf(title, 'localTextDefaultTitle'),
           url,
           ...(body.length > 0 ? { text: body } : {}),
           x: position.x,
@@ -1518,7 +1529,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const node: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'video',
-          title: typeof asset.title === 'string' && asset.title.length > 0 ? asset.title : '参考视频',
+          title: fallbackTitleOf(asset.title, 'defaultReferenceVideoTitle'),
           url: asset.url,
           x: position.x,
           y: position.y,
@@ -1588,7 +1599,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           return {
             id: newNodeId(),
             kind: 'image',
-            title: `帧 ${String(i + 1).padStart(2, '0')} @${frame.time.toFixed(1)}s`,
+            title: studioUiT()('frameTitle', { index: String(i + 1).padStart(2, '0'), time: frame.time.toFixed(1) }),
             url: frame.url,
             filename: frame.filename,
             isReference: true,
@@ -1619,7 +1630,9 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         const stickyNode: StudioCanvasNode = {
           id: newNodeId(),
           kind: 'sticky',
-          title: `风格归纳 · ${payload.name.length > 0 ? payload.name : '参考视频'}`,
+          title: studioUiT()('styleSummaryTitle', {
+          name: payload.name.length > 0 ? payload.name : studioUiT()('defaultReferenceVideoTitle'),
+        }),
           text: payload.summary,
           x: stickyPosition.x,
           y: stickyPosition.y,

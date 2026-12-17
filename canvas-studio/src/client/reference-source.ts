@@ -15,12 +15,13 @@
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { AssetHandle } from '../reference-handle.js'
-import { ASSET_KIND_LABEL, filterAssetHandles, filterLibraryAssets, truncateLabel } from '../reference-handle.js'
+import { ASSET_KIND_KEYS, filterAssetHandles, filterLibraryAssets, truncateLabel } from '../reference-handle.js'
 import { formatRefToken } from '../reference-token.js'
 import type { SkillRefEntry } from '../skill-chip.js'
 import { filterSkillEntries, formatSkillToken, skillChipLabel } from '../skill-chip.js'
 import type { LibraryAsset } from '../contracts/asset-library.js'
-import { LIB_CATEGORY_LABELS } from '../contracts/asset-library.js'
+import { LIB_CATEGORY_KEYS } from '../contracts/asset-library.js'
+import { studioUiT } from './studio-locale.js'
 
 /**
  * 触发源名字（occurrence 的 source，也是提交时序列化器的路由键）。
@@ -34,14 +35,14 @@ export const CANVAS_SKILL_SOURCE = 'canvas-skill'
 /** REQ-001：全局资产库触发源名字（同上：路由键，勿动）。 */
 export const LIB_ASSET_SOURCE = 'lib-asset'
 
-/** 候选分组标题（与上游「文件 / 会话」区分）。 */
-const ASSET_SECTION = '画布素材'
+/** 候选分组标题（与上游「文件 / 会话」区分；按当前语言）。 */
+const assetSectionLabel = (): string => studioUiT()('refSectionCanvasAssets')
 
-/** 技能候选分组标题。 */
-const SKILL_SECTION = '技能'
+/** 技能候选分组标题（按当前语言）。 */
+const skillSectionLabel = (): string => studioUiT()('refSectionSkills')
 
-/** REQ-001：资产库候选分组标题（中文名——`showGroupTitle:false` 时由候选项自带）。 */
-const LIB_SECTION = '资产库'
+/** REQ-001：资产库候选分组标题（`showGroupTitle:false` 时由候选项自带；按当前语言）。 */
+const libSectionLabel = (): string => studioUiT()('refSectionLibrary')
 
 /** 输入框 DOM 查询（与 StudioFrame 现有注入路径同一选择器）。 */
 const COMPOSER_INPUT_SELECTOR =
@@ -125,8 +126,8 @@ export function registerCanvasAssetSource(
         const description = asset.title === '' ? undefined : truncateLabel(asset.title, 24)
         return {
           name: asset.handle,
-          hint: ASSET_KIND_LABEL[asset.kind],
-          section: ASSET_SECTION,
+          hint: studioUiT()(ASSET_KIND_KEYS[asset.kind]),
+          section: assetSectionLabel(),
           value: asset.nodeId,
           // exactOptionalPropertyTypes：无标题时整体不挂该字段，不写 undefined。
           ...(description === undefined ? {} : { description }),
@@ -225,7 +226,7 @@ export function registerCanvasAssetSourceWhenReady(
   ctx: ClientContext,
   deps: CanvasAssetSourceDeps,
 ): void {
-  registerSourceWhenReady(ctx, LOG, ASSET_SECTION, (scope) => registerCanvasAssetSource(scope, deps))
+  registerSourceWhenReady(ctx, LOG, assetSectionLabel(), (scope) => registerCanvasAssetSource(scope, deps))
 }
 
 /** REQ-001：`@` 资产库源的依赖（由 apply 世界注入）。 */
@@ -270,8 +271,8 @@ export function registerLibAssetSource(
         return {
           // 候选显示名 = 资产名；value 才是身份（`lib:<id>`），显示与身份解耦。
           name: asset.name,
-          hint: LIB_CATEGORY_LABELS[asset.category],
-          section: LIB_SECTION,
+          hint: studioUiT()(LIB_CATEGORY_KEYS[asset.category]),
+          section: libSectionLabel(),
           value: `lib:${asset.id}`,
           ...(description === undefined ? {} : { description }),
         }
@@ -309,7 +310,7 @@ export function registerLibAssetSourceWhenReady(
   ctx: ClientContext,
   deps: LibAssetSourceDeps,
 ): void {
-  registerSourceWhenReady(ctx, LIB_LOG, LIB_SECTION, (scope) => registerLibAssetSource(scope, deps))
+  registerSourceWhenReady(ctx, LIB_LOG, libSectionLabel(), (scope) => registerLibAssetSource(scope, deps))
 }
 
 /** `/` 技能源的依赖（由 apply 世界注入）。 */
@@ -344,8 +345,8 @@ export function registerCanvasSkillSource(
     async candidates(_session: unknown, { query }: CandidateRequestLike) {
       return filterSkillEntries(deps.skills(), query).slice(0, 30).map((skill) => ({
         name: skill.title,
-        hint: '技能',
-        section: SKILL_SECTION,
+        hint: studioUiT()('refCandidateHintSkill'),
+        section: skillSectionLabel(),
         value: skill.name,
         ...(skill.summary === undefined ? {} : { description: truncateLabel(skill.summary, 30) }),
       }))
@@ -382,7 +383,7 @@ export function registerCanvasSkillSourceWhenReady(
   ctx: ClientContext,
   deps: CanvasSkillSourceDeps,
 ): void {
-  registerSourceWhenReady(ctx, SKILL_LOG, SKILL_SECTION, (scope) => registerCanvasSkillSource(scope, deps))
+  registerSourceWhenReady(ctx, SKILL_LOG, skillSectionLabel(), (scope) => registerCanvasSkillSource(scope, deps))
 }
 
 /** 读取作曲框光标（草稿坐标）；拿不到时返回 null，由调用方追加到末尾。 */

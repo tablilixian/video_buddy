@@ -49,10 +49,16 @@ export const FFMPEG_DEFAULT_BASE_URL
  * Minimum wall-clock time a real `<binary> -version` run must take.
  *
  * A stub, a skipped call, or a "resolved path is null" shortcut returns in well
- * under a millisecond; the real binary prints its full configuration in tens of
+ * under a millisecond; the real binary prints its full configuration in a few
  * milliseconds. A guard that only checks a return value cannot tell the two apart.
+ *
+ * 2026-12-17 修：原阈值 5ms 在 Apple Silicon 暖页缓存下会误报 —— 静态 ffmpeg
+ * `-version` 经 Node spawnSync 实测 2.6~4.8ms（本机连续 6 次 ffmpeg:dev 失败 2 次），
+ * 导致启动脚本第 2.1 步随机打印「校验未完成」告警、打包前校验也可能偶发失败。
+ * 真实进程 spawn 的下限远高于 1ms（实测最低 2.6ms），阈值降到 1ms 仍能拦住
+ * 返回 0ms 的桩/跳过路径，同时不再受暖缓存影响。
  */
-export const FFMPEG_MIN_EXECUTION_MS = 5
+export const FFMPEG_MIN_EXECUTION_MS = 1
 
 /**
  * Configure flag that turns an FFmpeg build into an unredistributable one.

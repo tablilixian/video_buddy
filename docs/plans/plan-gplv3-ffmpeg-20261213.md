@@ -512,3 +512,65 @@ GitHub Actions 的干净工作区不会出现这一污染。流程/打包脚本�
 11. **freetype 的 zlib**：`--with-zlib` 让 `freetype2.pc` 带 `Requires.private: zlib`，pkgconf
     连 `--cflags` 都会解析私有依赖 → 隔离 `PKG_CONFIG_LIBDIR` 下直接「Package 'zlib' not found」。
     WOFF 用不上，关掉；链系统 `libz` 还会踩坏「无非系统动态库」的断言。
+
+---
+
+## 12. 2026-12-17 补丁：恢复 PNG 编解码（zlib 1.3.1）+ 能力守卫
+
+**根因**：自建 GPLv3 构建（release `ffmpeg-6.0-gpl3`）configure 带 `--disable-autodetect`
+且只显式启用 5 个外部库，没有 `--enable-zlib`；`build-unix.sh` 又给 freetype 传了
+`--with-zlib=no`、给 harfbuzz 传了 `-Dzlib=disabled`。FFmpeg 的 `png`/`apng` 编解码依赖
+zlib，被编译期裁掉，导致产物 `-encoders` / `-decoders` 均无 `png`/`apng`/`zlib`，出 PNG
+报 `Default encoder for format image2 (codec png) is probably disabled`，读 PNG 报
+`Decoder (codec png) not found`。同根因影响：`web-native/attach-asset.ts`（poster）、
+`video-style.ts`（拆帧）、`video-frames.ts`（末帧）、`video-qc.ts`、`shot-frames.ts`、
+`image-crop.ts` / `image-matting.ts`（含 alpha PNG）、`providers/reference.ts`（PNG 源图
+降采样静默回退）。
+
+**改动**：
+
+- `scripts/ffmpeg/sources.env`：新增 `ZLIB_VERSION=1.3.1` 与 `SHA256_ZLIB`
+  （`9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23`，本机从
+  zlib.net/fossils 官方 tarball 实测校验）。
+- `build-unix.sh`：新增 `build_zlib()`（zlib.net 主源 + GitHub `madler/zlib` release
+  镜像兜底；`./configure --prefix="$PREFIX" --static` 只产 `libz.a`，不把共享库放进
+  prefix；若 tarball 未装 `zlib.pc` 则写一份确定内容兜底）；`preflight_pkg_config`
+  列表加 `zlib`；ffmpeg configure 加 `--enable-zlib`。freetype `--with-zlib=no` 与
+  harfbuzz `-Dzlib=disabled` 保持不动，避免改它们的 `.pc` 依赖图；静态链接继续通过
+  `assert_no_foreign_runtime`（不链系统 libz）。
+- `build-windows.sh`：`install_packages` 显式加 `mingw-w64-x86_64-zlib`（`pacman -Q`
+  记录同步）；pkg-config 检查列表加 `zlib`；configure 加 `--enable-zlib`；
+  `LINK_EXTRALIBS` 末尾补 `-lz`。
+- `verify-artifact.mjs`：`REQUIRED_ENCODERS` += `png`/`mjpeg`/`rawvideo`；新增
+  `REQUIRED_DECODERS` = `png`/`mjpeg`/`rawvideo`/`h264`/`aac`/`mp3`/`webp`；
+  `REQUIRED_MUXERS` += `image2`；`REQUIRED_FILTERS` += `drawtext`/`subtitles`/`tile`/
+  `showinfo`；新增真跑自检：用产物二进制 `lavfi color → png` 再 `png → mjpeg` 往返，
+  校验 PNG/JPEG 魔数，临时目录退出清理（名单之外硬兜 zlib 链接问题）。
+- `docs/legal/ffmpeg-source-offer.md`：补 zlib 依赖、源码地址/版本、`--enable-zlib`
+  flag，并注明构建仅在 GitHub Actions 执行。
+
+**构建与 pin**：改动提交 `18134bbd14` 推送 `dev` 后，以新 tag `ffmpeg-6.0-gpl3.1`
+（tag push 命中 workflow 的 `push.tags: ffmpeg-*`）触发 run `50011951236`
+（https://github.com/tablilixian/video_buddy/actions/runs/50011951236），四腿全绿，
+`publish` 产出 release `ffmpeg-6.0-gpl3.1` 共 12 个附件（4 `.gz` + 4 `.LICENSE` +
+4 `pins-*.json`）。`scripts/ffmpeg-bundle.ts` 的 `FFMPEG_BUNDLE_TAG` /
+`FFMPEG_TARGETS` 已整体重钉，`THIRD_PARTY_NOTICES.md` 同步刷新。
+
+**B 项代码加固（commit `897fad33d1`）**：无 alpha 抽帧统一 `.jpg` + 显式
+`-c:v mjpeg -q:v 2`（`web-native/attach-asset.ts` poster/frames、`video-style.ts`、
+`video-frames.ts`、`video-qc.ts`、`shot-frames.ts`，同步改测试断言与 Drama 上传类型）；
+`image-crop.ts`/`image-matting.ts` 保留 PNG（依赖本次恢复）；`providers/reference.ts`
+降采样失败改为可观测（`onFallback` 回调，默认 `console.warn`，仍回退原字节不阻断生成）；
+`tests/ffmpeg-bundled.test.mjs` 新增随包 ffmpeg 能力守卫（能定位到随包二进制时必跑
+`-encoders` 断言 `png`/`mjpeg`/`rawvideo` + PNG 往返，找不到则 skip）；`generate.ts`
+的 `promoteAssetFile` 整包 `readFile` 处补 TODO（留待流式化）。
+
+**偏差记录**：
+
+- 未跑 `allow_unpinned=true` 的引导轮：zlib 官方 tarball 摘要已在本机实测确认，直接
+  填入 `sources.env` 后一次构建通过；workflow 未改动，`main` 与 `dev` 的
+  `.github/workflows/ffmpeg-build.yml` 保持逐字节一致。
+- 本机无 GitHub API 写权限凭据（`gh` 未安装、keychain token 不可非交互读取），触发
+  方式由 `workflow_dispatch` 改为推送 tag `ffmpeg-6.0-gpl3.1`（workflow 原生支持的
+  `push.tags` 触发路径，`publish` job 条件同样命中），其余输入语义等价于
+  `only=all` / `publish=true` / 指定 tag。

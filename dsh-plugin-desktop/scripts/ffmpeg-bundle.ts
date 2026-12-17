@@ -39,7 +39,7 @@ import { gunzipSync } from 'node:zlib'
 export const FFMPEG_BUNDLE_VERSION = '6.0'
 
 /** Release tag hosting the built binaries; every checksum below belongs to this tag. */
-export const FFMPEG_BUNDLE_TAG = 'ffmpeg-6.0-gpl3'
+export const FFMPEG_BUNDLE_TAG = 'ffmpeg-6.0-gpl3.1'
 
 /** Default binary host. Override with `FFMPEG_BINARIES_URL` for mirrors or air-gapped builds. */
 export const FFMPEG_DEFAULT_BASE_URL
@@ -89,7 +89,7 @@ export interface FfmpegTarget {
  * Every redistributed binary, pinned by content hash.
  *
  * Sizes and hashes come from the artifacts built by `.github/workflows/ffmpeg-build.yml`
- * for release `ffmpeg-6.0-gpl3`. Re-pinning (a new build) means updating all four columns
+ * for release `ffmpeg-6.0-gpl3.1`. Re-pinning (a new build) means updating all four columns
  * at once; `fetchFfmpegBundle` fails loud on any mismatch instead of shipping unknown bytes.
  */
 export const FFMPEG_TARGETS = {
@@ -98,44 +98,44 @@ export const FFMPEG_TARGETS = {
     binary: 'ffmpeg',
     architecture: 'mach-o:arm64',
     archive: 'ffmpeg-darwin-arm64.gz',
-    archiveSha256: '30131a6f7311e64bce2cf882f425c8cb8fb55efbe45a5cca9aedf7fc7260f886',
+    archiveSha256: '3749359039eef5fdf959a81e29a8ccea42f6465a26fd1df1622c88e468e11ecd',
     license: 'darwin-arm64.LICENSE',
     licenseSha256: 'd78ab215598960bb8a1ff5c92715ff7a11e5f50337af7122f0ed8776187c6f40',
-    binaryBytes: 23_741_352,
-    binarySha256: '46304f5d7ae187af1e6c0b61e1ddc8afbd4a20294ba69930a78ed4ddfcab2b2d',
+    binaryBytes: 23_978_216,
+    binarySha256: 'c5a0bab158d2fac8be2a066b20fbbb42ca6650462765227dea52555717d22b18',
   },
   'darwin-x64': {
     key: 'darwin-x64',
     binary: 'ffmpeg',
     architecture: 'mach-o:x64',
     archive: 'ffmpeg-darwin-x64.gz',
-    archiveSha256: 'da3b67b303bfdf96267c34f3562b8b23916907e09025c721e8746f496e3db056',
+    archiveSha256: 'fc0dd62d79cea29efd556a68812892855140857c7b525d6ff2f9f4c9d334b65e',
     license: 'darwin-x64.LICENSE',
     licenseSha256: 'd78ab215598960bb8a1ff5c92715ff7a11e5f50337af7122f0ed8776187c6f40',
-    binaryBytes: 28_859_112,
-    binarySha256: 'a5fe044bf6c698954acaf8da1f15763c5c841a542ddc1be8c1eef6e3b32e39fd',
+    binaryBytes: 29_131_616,
+    binarySha256: '04511b42277ff5386ee2d7930dcb8d2abd5ce06d81155b4e721353170f03d7a6',
   },
   'win32-x64': {
     key: 'win32-x64',
     binary: 'ffmpeg.exe',
     architecture: 'pe:x64',
     archive: 'ffmpeg-win32-x64.gz',
-    archiveSha256: 'b8c2c9dc76fadebe543cad196eccc4bf4b09582f3c5ec12c1303f6b81fc1ff8e',
+    archiveSha256: 'e4e04cb2c43914c22f1c562bd67376b3941296b2fe8bae04d423840ea43df058',
     license: 'win32-x64.LICENSE',
     licenseSha256: 'd78ab215598960bb8a1ff5c92715ff7a11e5f50337af7122f0ed8776187c6f40',
-    binaryBytes: 30_614_016,
-    binarySha256: '5b7801615442ca409941275628bae05ead90773e8399ac011f51248abbb52ea4',
+    binaryBytes: 30_811_136,
+    binarySha256: '0f0c0cea0165fa1578e9aee1ba7660f3d336240ecbe255f104ce13abad7243d3',
   },
   'linux-x64': {
     key: 'linux-x64',
     binary: 'ffmpeg',
     architecture: 'elf:x64',
     archive: 'ffmpeg-linux-x64.gz',
-    archiveSha256: 'ced5eef3d5b8e92e8d026d5cbbaa0c246836ef64c354e5ef8ccb7bd72e34c490',
+    archiveSha256: '2e8435f21cc69864d085888fa58ffd5524b671e38b72487f4e37748ff03d76db',
     license: 'linux-x64.LICENSE',
     licenseSha256: 'd78ab215598960bb8a1ff5c92715ff7a11e5f50337af7122f0ed8776187c6f40',
-    binaryBytes: 28_318_896,
-    binarySha256: 'd2e02ea00364aa419d4f8eeee9a6ad9811165158287ff7f202035642b0cb279f',
+    binaryBytes: 28_576_944,
+    binarySha256: '10c83350aef822036ed3c95dc8cf16f1bdcbf12961fc255bab8f3353e1b1424b',
   },
 } as const satisfies Readonly<Record<string, FfmpegTarget>>
 

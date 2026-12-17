@@ -27,6 +27,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { StudioCanvasNode } from '../../contracts/canvas.js'
 import { deleteStudioAssetHistory, getStudioAssetHistory, pruneRetiredStudioAssets } from '../api.js'
 import type { AssetHistoryEntry } from '../api.js'
+import { toolLabelOf } from '../../tool-presentation.js'
 import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 export interface HistoryDrawerProps {
@@ -76,8 +77,18 @@ function extBadge(file: string): string {
   return (ext.length > 0 ? ext : '?').toUpperCase()
 }
 
+/**
+ * 条目标题按当前语言渲染：Host 落库的 `entry.label` 是中文真值，展示时用
+ * `toolLabelOf(entry.tool, lang)` 取当前语言；表外工具回退落库真值。
+ */
+function entryLabelOf(entry: AssetHistoryEntry, lang: string): string {
+  if (entry.tool === '') return entry.label
+  const localized = toolLabelOf(entry.tool, lang)
+  return localized === entry.tool ? entry.label : localized
+}
+
 export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasReloaded }: HistoryDrawerProps) {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const [entries, setEntries] = useState<AssetHistoryEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -279,6 +290,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
             const url = `/canvas-studio/assets/${projectId}/${entry.file}`
             const confirming = confirmFile === entry.file
             const mainAction = nodeId !== null ? t('histLocate') : t('histPreview')
+            const label = entryLabelOf(entry, snapshot.active)
             return (
               <div key={entry.file} className="csHistCard">
                 <button
@@ -295,7 +307,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
                   {entry.kind === 'video'
                     ? <video src={url} preload="metadata" muted />
                     : entry.kind === 'image'
-                      ? <img src={url} alt={entry.label} loading="lazy" />
+                      ? <img src={url} alt={label} loading="lazy" />
                       : entry.kind === 'audio'
                         ? (
                           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -314,7 +326,7 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
                 </button>
                 <div className="csHistMeta">
                   <span className={`csHistBadge csHistBadge-${state}`}>{t(STATE_KEY[state])}</span>
-                  <p className="csHistLabel">{entry.label}</p>
+                  <p className="csHistLabel">{label}</p>
                   <p className="csHistWhen">{formatWhen(entry.createdAt)}{formatSize(entry.size) !== '' ? ` · ${formatSize(entry.size)}` : ''}</p>
                 </div>
                 {confirming ? (
@@ -349,13 +361,13 @@ export function HistoryDrawer({ projectId, nodes, onClose, onLocate, onCanvasRel
       {previewFile !== null && (
         <div className="csHistLightbox" onClick={() => { setPreviewFile(null) }}>
           <div className="csHistLightboxBar">
-            <span>{previewFile.label} · {formatWhen(previewFile.createdAt)}</span>
+            <span>{entryLabelOf(previewFile, snapshot.active)} · {formatWhen(previewFile.createdAt)}</span>
             <button type="button" className="csHistClose" onClick={() => { setPreviewFile(null) }} aria-label={t('histClosePreview')}>✕</button>
           </div>
           {previewFile.kind === 'video'
             ? <video src={previewUrl} controls autoPlay muted onClick={(event) => { event.stopPropagation() }} />
             : previewFile.kind === 'image'
-              ? <img src={previewUrl} alt={previewFile.label} onClick={(event) => { event.stopPropagation() }} />
+              ? <img src={previewUrl} alt={entryLabelOf(previewFile, snapshot.active)} onClick={(event) => { event.stopPropagation() }} />
               : previewFile.kind === 'audio'
                 ? <audio src={previewUrl} controls autoPlay onClick={(event) => { event.stopPropagation() }} />
                 : <p className="csHistEmpty" onClick={(event) => { event.stopPropagation() }}>{t('histUnsupportedPreview')}</p>}

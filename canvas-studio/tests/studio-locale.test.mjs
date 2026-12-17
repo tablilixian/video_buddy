@@ -1004,7 +1004,7 @@ test('P6a：labels 消费点全部按当前语言渲染，不再直出中文常�
 })
 
 test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', () => {
-  assert.match(FRAME, /const \{ t \} = useStudioUi\(\)/, 'StudioFrame 必须订阅 studio.ui')
+  assert.match(FRAME, /const \{ t, snapshot \} = useStudioUi\(\)/, 'StudioFrame 必须订阅 studio.ui')
   assert.match(FRAME, /WORKFLOW_STAGE_KEYS/)
   assert.doesNotMatch(FRAME, /WORKFLOW_STAGE_LABELS/, '阶段展示名不得再直接使用中文常量')
   assert.match(FRAME, /t\('workflowStageTitle', \{/)
@@ -1086,6 +1086,10 @@ test('P6c：工具行 / 资产历史标签按语言渲染（中文真值保留�
   assert.match(TOOL_PRES, /export function presentationTitleOf\(/)
   assert.match(TOOL_PRES, /export function toolLabelOf\(/)
   assert.match(TOOL_ROW, /presentationTitleOf\(toolName, snapshot\.active\) \?\? nameOfBlock\(block, toolName\)/)
+
+  const HIST = read('../src/client/canvas/HistoryDrawer.tsx')
+  assert.match(HIST, /toolLabelOf\(entry\.tool, lang\)/)
+  assert.match(HIST, /entryLabelOf\(entry, snapshot\.active\)/)
 })
 
 test('P6c：默认节点标题与输入框引用分组按当前语言生成', () => {
@@ -1105,4 +1109,30 @@ test('P6c：默认节点标题与输入框引用分组按当前语言生成', ()
   assert.match(REF, /section: assetSectionLabel\(\)/)
   assert.match(REF, /section: libSectionLabel\(\)/)
   assert.match(REF, /section: skillSectionLabel\(\)/)
+})
+
+test('P6c：技能广场 / 卡片 / chip 标题与摘要按语言渲染（中文真值保留）', () => {
+  const CATALOG = read('../src/skill-catalog.ts')
+  assert.match(CATALOG, /const SKILL_TITLE_EN:/)
+  assert.match(CATALOG, /const SKILL_SUMMARY_EN:/)
+  assert.match(CATALOG, /export function skillDisplayTitle\(/)
+  assert.match(CATALOG, /export function skillDisplaySummary\(/)
+  assert.match(CATALOG, /return SKILL_TITLE_EN\[entry\.name\] \?\? entry\.title/)
+  assert.match(CATALOG, /return SKILL_SUMMARY_EN\[entry\.name\] \?\? entry\.summary/)
+
+  const CARD = read('../src/client/SkillCard.tsx')
+  const MARKET = read('../src/client/SkillMarket.tsx')
+  const CHIPS = read('../src/client/ActiveSkillChips.tsx')
+  const PREVIEW = read('../src/client/AssetChipPreview.tsx')
+  const REF = read('../src/client/reference-source.ts')
+  assert.match(CARD, /skillDisplayTitle\(entry, snapshot\.active\)/)
+  assert.match(CARD, /skillDisplaySummary\(entry, snapshot\.active\)/)
+  assert.match(MARKET, /skillDisplayTitle\(entry, snapshot\.active\)\.toLowerCase\(\)\.includes\(q\)/)
+  assert.match(MARKET, /skillDisplayTitle\(detailEntry, snapshot\.active\)/)
+  assert.match(MARKET, /skillDisplaySummary\(detailEntry, snapshot\.active\)/)
+  assert.match(CHIPS, /skillDisplayTitle\(entry, snapshot\.active\)/)
+  assert.match(PREVIEW, /skillDisplayTitle\(skill, snapshot\.active\)/)
+  assert.match(REF, /skillDisplayTitle\(skill, lang\)/)
+  assert.match(REF, /skillChipLabel\(displayTitle\)/)
+  assert.match(REF, /formatSkillToken\(skill\.name, skill\.title\)/, '模型侧 token 用中文真值')
 })

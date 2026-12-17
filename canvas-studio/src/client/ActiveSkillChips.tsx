@@ -6,7 +6,7 @@
  * 隐藏整行（调用方条件渲染，本组件不做空态占位）。
  */
 import type { ReactElement } from 'react'
-import { getSkillEntry } from '../skill-catalog.js'
+import { getSkillEntry, skillDisplayTitle } from '../skill-catalog.js'
 import { useStudioUi } from './studio-locale.js'
 
 export interface ActiveSkillChipsProps {
@@ -19,20 +19,21 @@ export interface ActiveSkillChipsProps {
 /** work 态工作流条下方一行：已装载技能 chips。 */
 export function ActiveSkillChips(props: ActiveSkillChipsProps): ReactElement {
   const { skills, onRemove } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   return (
     <div className="csSkillChips" role="group" aria-label={t('skillsLoadedAria')}>
       <span className="csSkillChipsLabel">{t('skillsLoaded')}</span>
       {skills.map(name => {
         const entry = getSkillEntry(name)
+        const label = entry === null ? name : skillDisplayTitle(entry, snapshot.active)
         return (
           <span className="csSkillChip" key={name}>
-            <span className="csSkillChipName">{entry?.title ?? name}</span>
+            <span className="csSkillChipName">{label}</span>
             <button
               type="button"
               className="csSkillChipRemove"
-              title={t('skillsUnloadTitle', { name: entry?.title ?? name })}
-              aria-label={t('skillsUnloadAria', { name: entry?.title ?? name })}
+              title={t('skillsUnloadTitle', { name: label })}
+              aria-label={t('skillsUnloadAria', { name: label })}
               onClick={() => { onRemove(name) }}
             >
               ×

@@ -13,9 +13,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { AssetHandle } from '../reference-handle.js'
 import { ASSET_KIND_KEYS, findAssetByChipText, truncateLabel } from '../reference-handle.js'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
+import { skillDisplaySummary, skillDisplayTitle } from '../skill-catalog.js'
 import { findSkillByChipLabel } from '../skill-chip.js'
 import { SkillIcon } from './SkillIcon.js'
-import { useStudioUi } from './studio-locale.js'
+import { useStudioUi, getStudioLocaleSnapshot } from './studio-locale.js'
 
 /**
  * 素材 chip 的选择器，两种都收：
@@ -54,7 +55,7 @@ export interface AssetChipPreviewProps {
  * 不做条件渲染换容器（避免 composer 重挂载）。
  */
 export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewProps) {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const [hover, setHover] = useState<HoverState | null>(null)
   // 回调里读最新素材表，避免因依赖变化反复重建监听。
   const assetsRef = useRef(assets)
@@ -79,6 +80,15 @@ export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewPro
         if (asset !== undefined) return { kind: 'asset', asset, top: rect.top, left: rect.left }
         const skill = findSkillByChipLabel(skillsRef.current, label) as SkillCatalogEntry | undefined
         if (skill !== undefined) return { kind: 'skill', skill, top: rect.top, left: rect.left }
+        // chip 显示名按当前语言（⚡EN 标题）时，用本地化标题再匹配一次。
+        const lang = getStudioLocaleSnapshot().active
+        const localized = skillsRef.current.map(entry => ({
+          name: entry.name,
+          title: skillDisplayTitle(entry, lang),
+          ...(entry.summary === undefined ? {} : { summary: skillDisplaySummary(entry, lang) }),
+        }))
+        const hit = findSkillByChipLabel(localized, label) as SkillCatalogEntry | undefined
+        if (hit !== undefined) return { kind: 'skill', skill: hit, top: rect.top, left: rect.left }
       }
       return null
     }
@@ -124,9 +134,9 @@ export function AssetChipPreview({ assets, skills, onOpen }: AssetChipPreviewPro
         <div className="csChipPreviewSkill">
           <SkillIcon id={skill.icon} size={22} />
           <div className="csChipPreviewSkillBody">
-            <div className="csChipPreviewTitle">{skill.title}</div>
+            <div className="csChipPreviewTitle">{skillDisplayTitle(skill, snapshot.active)}</div>
             {skill.summary !== undefined && (
-              <div className="csChipPreviewSummary">{truncateLabel(skill.summary, 60)}</div>
+              <div className="csChipPreviewSummary">{truncateLabel(skillDisplaySummary(skill, snapshot.active), 60)}</div>
             )}
           </div>
         </div>

@@ -743,6 +743,90 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
 /** 广场展示顺序（只管顺序，不管内容 —— 内容在 platform.yaml）。 */
 const CATALOG_ORDER: readonly string[] = BUNDLED_CATALOG.map((entry) => entry.name)
 
+// ── i18n（P6c）：中文标题/摘要保留为 `platform.yaml` 真值；展示层按语言取英文 ──
+
+const SKILL_TITLE_EN: Readonly<Record<string, string>> = {
+  'hyperframes-mechanics': 'HTML motion mechanics handbook',
+  'mv-production': 'MV production',
+  'explainer-format-director': 'Explainer orchestration',
+  'brand-format-director': 'Brand video orchestration',
+  'product-format-director': 'Product demo orchestration',
+  'social-ad-format-director': 'Social ad orchestration',
+  'data-viz-format-director': 'Data-viz orchestration',
+  'drama-format-director': 'Short drama orchestration',
+  'canvas-studio-creation': 'Canvas creation master guide',
+  'code-driven-explainer': 'Code-driven explainer film',
+  'drama-episode-executor': 'Short drama episode playbook',
+  'viral-remake': 'Viral remake',
+  'h3-prompt-writing': 'H3 video prompts',
+  'krea2-turbo-writing': 'Krea2 text-to-image prompts',
+  'krea2-edit-writing': 'Krea2 image-to-image prompts',
+  'music-prompt-writing': 'Music generation prompts',
+  'voiceover-writing': 'Voice-over prompts',
+  'brand-promo-video-generator': 'Brand promo film',
+  'minimalist-product-ad-generator': 'Minimalist product ad',
+  'bible-story-director': 'Bible story screenplay',
+  '3d-animation-short-generator': '3D animated short',
+  'co-op-game-intro-generator': 'Co-op game intro',
+  'handdrawn-live-video-generator': 'Hand-drawn glowing animation',
+  'oriental-mythic-visual-director': 'Oriental mythic visual director',
+  'paper-collage-explainer-generator': 'Paper collage explainer',
+  'papercraft-stop-motion-explainer': 'Papercraft stop-motion explainer',
+  'direct-street-interview-video': 'Street interview live action',
+  'stage-startle-to-truce-encounter': 'Startle-to-truce encounter',
+  'music-video-subtitle-generator': 'MV lyric subtitles',
+  'cinematic-moves': 'Cinematic camera moves',
+  'action-scene-director': 'Action scene director',
+  'effect-test-runner': 'Effect test runner',
+}
+
+const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
+  'hyperframes-mechanics': 'Mechanism notes for per-shot HTML: shot structure, motion beats, type geometry, and a routing table to the 9 upstream read-only archives.',
+  'mv-production': 'One song + a set of assets → music short video: lyric phrasing, timeline, per-line visuals, beat cuts, synced subtitles.',
+  'explainer-format-director': 'L2 orchestration shell for explainer videos: targeted three questions + pipeline routing to the explainer executor.',
+  'brand-format-director': 'L2 orchestration shell for brand videos: asset reality check + pipeline routing to the brand executor.',
+  'product-format-director': 'L2 orchestration shell for product videos: targeted three questions + pipeline routing, unifying minimal product ads and product walkthroughs.',
+  'social-ad-format-director': 'L2 orchestration shell for social ads: 3-second hook discipline + three pipeline routes (beat quick-cut / viral remake / live action) + multi-aspect delivery.',
+  'data-viz-format-director': 'Data visualization L2 orchestration shell: data source targeting + chart selection criteria, routed to the code-driven-explainer chart pipeline.',
+  'drama-format-director': 'L2 orchestration shell for short dramas: genre targeting + series setup and episode positioning, routed to the drama episode playbook.',
+  'canvas-studio-creation': 'Requirement clarification → storyboard finalization → keyframe gate → final cut: the standard workflow and default spec for all creation.',
+  'code-driven-explainer': 'Assemble assets, subtitle cards, and transitions into an explainer short with a code timeline and sentence-level subtitle alignment.',
+  'drama-episode-executor': 'General short drama episode playbook: episode structure / beat density / character budget / episodic flow discipline (recap injection and wrap-up logging).',
+  'viral-remake': 'Given a reference video: shot-by-shot rhythm and structure breakdown → manifest track mapping → comparison cut → swap assets/copy for batch spin-offs.',
+  'h3-prompt-writing': 'MiniMax H3 structured prompting: T2VA / I2VA / FL2VA / L2VA / Ref2VA generation modes.',
+  'krea2-turbo-writing': 'Nine-part text-to-image structure, positive rewriting without negative prompts, plus lighting and text-rendering vocabulary.',
+  'krea2-edit-writing': 'Instruction-style four-part structure (operation + target + spec + keep clause), multi-reference role split (up to 4 images), step-by-step chained edits.',
+  'music-prompt-writing': 'Music audio writing: Caption / Lyrics rules, tag dictionary, duration limits (Yue2 workflow, metadata params retired).',
+  'voiceover-writing': 'Seven-dimension voice design (language/gender/age/tone/emotion/pace/dialect), duration control, voice cloning, and film integration boundaries.',
+  'brand-promo-video-generator': 'Give a logo, product image, or website link; confirm duration and auto-produce a brand promo film.',
+  'minimalist-product-ad-generator': 'Extract selling points from product images for minimalist, high-end storyboards, great for e-commerce hero videos and product launches.',
+  'bible-story-director': 'Give a Bible story or character name and break it into a nine-part storyboard: sources, research, beats, narration, shot list.',
+  '3d-animation-short-generator': 'Stylized 3D short film: story idea → character/scene cards → standardized storyboard, end to end.',
+  'co-op-game-intro-generator': 'Two-player co-op game menu and intro animation: lock two-player identity cues, confirm with a keyframe first, then expand into a full film.',
+  'handdrawn-live-video-generator': 'Hand-drawn glowing animation blended with live-action space — surreal short videos with a crayon and chalk texture.',
+  'oriental-mythic-visual-director': 'Eastern motifs and traditional patterns translated into natural order — cinematic, painterly, realistic mythic visuals.',
+  'paper-collage-explainer-generator': 'Halftone-dot paper collage animation for explainer shorts on knowledge points, opinions, and abstract topics.',
+  'papercraft-stop-motion-explainer': 'Handmade papercraft stop-motion animation with tactile texture for science, education, and general knowledge content.',
+  'direct-street-interview-video': 'Natural street interview / walk-and-talk mechanics: first-person handheld follow, short dialogue, and documentary street parallax energy.',
+  'stage-startle-to-truce-encounter': 'Calm observation → impossible closeness → readable scare → restrained truce: a short encounter mechanic ending in non-lethal tension.',
+  'music-video-subtitle-generator': 'Lyric typography for AI music videos and mood shorts: music + lyrics + direction → beat-synced subtitle film.',
+  'cinematic-moves': '50 scenario-based camera-move prompts + a universal formula + reverse prompts, for choosing camera plans during storyboarding.',
+  'action-scene-director': 'Four iron rules for action choreography (timing segmentation / causal chain / environmental feedback / asset lock) + three visual asset modes, designed for martial arts, combat, and chase scenes.',
+  'effect-test-runner': 'Under hands-off mode, auto-runs the full creation flow with fixed cases, collects parameters and outputs, and produces a consistency test report.',
+}
+
+/** 技能卡片标题（按语言）：表内内置条目取英文，用户上传 / 表外条目回退自身标题。 */
+export function skillDisplayTitle(entry: Pick<SkillCatalogEntry, 'name' | 'title'>, lang: string): string {
+  if (lang !== 'en') return entry.title
+  return SKILL_TITLE_EN[entry.name] ?? entry.title
+}
+
+/** 技能卡片摘要（按语言）：表内内置条目取英文，用户上传 / 表外条目回退自身摘要。 */
+export function skillDisplaySummary(entry: Pick<SkillCatalogEntry, 'name' | 'summary'>, lang: string): string {
+  if (lang !== 'en') return entry.summary
+  return SKILL_SUMMARY_EN[entry.name] ?? entry.summary
+}
+
 const diskCatalog = readCatalogFromDisk()
 
 /**

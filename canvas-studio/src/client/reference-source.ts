@@ -21,7 +21,8 @@ import type { SkillRefEntry } from '../skill-chip.js'
 import { filterSkillEntries, formatSkillToken, skillChipLabel } from '../skill-chip.js'
 import type { LibraryAsset } from '../contracts/asset-library.js'
 import { LIB_CATEGORY_KEYS } from '../contracts/asset-library.js'
-import { studioUiT } from './studio-locale.js'
+import { skillDisplaySummary, skillDisplayTitle } from '../skill-catalog.js'
+import { getStudioLocaleSnapshot, studioUiT } from './studio-locale.js'
 
 /**
  * 触发源名字（occurrence 的 source，也是提交时序列化器的路由键）。
@@ -326,6 +327,18 @@ function skillTitleOf(skills: readonly SkillRefEntry[], ref: string): string {
   return skills.find((skill) => skill.name === ref)?.title ?? ref
 }
 
+/** 展示用技能条目：标题/摘要按当前语言（内置目录有英文表；用户技能回退自身文案）。 */
+function localizedSkillRef(skill: SkillRefEntry): SkillRefEntry {
+  const lang = getStudioLocaleSnapshot().active
+  return {
+    ...skill,
+    title: skillDisplayTitle(skill, lang),
+    ...(skill.summary === undefined
+      ? {}
+      : { summary: skillDisplaySummary({ name: skill.name, summary: skill.summary }, lang) }),
+  }
+}
+
 /**
  * CV-124：注册 `/` 技能源——输入框行首打 `/` 弹出技能候选，选中插入 chip
  * （显示 `⚡短标题`，提交时序列化成 `使用技能「标题」（name）：`，与「使用」
@@ -343,24 +356,34 @@ export function registerCanvasSkillSource(
     name: CANVAS_SKILL_SOURCE,
     showGroupTitle: false,
     async candidates(_session: unknown, { query }: CandidateRequestLike) {
-      return filterSkillEntries(deps.skills(), query).slice(0, 30).map((skill) => ({
-        name: skill.title,
-        hint: studioUiT()('refCandidateHintSkill'),
-        section: skillSectionLabel(),
-        value: skill.name,
-        ...(skill.summary === undefined ? {} : { description: truncateLabel(skill.summary, 30) }),
-      }))
+      const all = deps.skills()
+      const localized = all.map(localizedSkillRef)
+      const matched = new Set([
+        ...filterSkillEntries(all, query).map((skill) => skill.name),
+        ...filterSkillEntries(localized, query).map((skill) => skill.name),
+      ])
+      return all.filter((skill) => matched.has(skill.name)).slice(0, 30).map((skill) => {
+        const display = localizedSkillRef(skill)
+        return {
+          name: display.title,
+          hint: studioUiT()('refCandidateHintSkill'),
+          section: skillSectionLabel(),
+          value: skill.name,
+          ...(display.summary === undefined ? {} : { description: truncateLabel(display.summary, 30) }),
+        }
+      })
     },
     onPick({ candidate }: { readonly candidate: MenuCandidate }) {
       const name = candidate.value
       if (name === undefined) return undefined
       const title = skillTitleOf(deps.skills(), name)
+      const displayTitle = skillDisplayTitle({ name, title }, getStudioLocaleSnapshot().active)
       return {
         insert: {
           source: CANVAS_SKILL_SOURCE,
           ref: name,
           // ⚡ 占上游 chip 渲染的图标位（appearance 省略 → label[0] 当字形）。
-          label: skillChipLabel(title),
+          label: skillChipLabel(displayTitle),
           clipboardText: formatSkillToken(name, title),
         },
       }
@@ -463,10 +486,11 @@ export function insertSkillChip(
   sessionId: string | undefined,
   skill: SkillRefEntry,
 ): boolean {
+  const displayTitle = skillDisplayTitle(skill, getStudioLocaleSnapshot().active)
   return insertOccurrence(ctx, sessionId, {
     source: CANVAS_SKILL_SOURCE,
     ref: skill.name,
-    label: skillChipLabel(skill.title),
+    label: skillChipLabel(displayTitle),
     clipboardText: formatSkillToken(skill.name, skill.title),
   })
 }

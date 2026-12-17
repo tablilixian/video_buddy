@@ -283,7 +283,7 @@ import { getAuthState, initAuthStore, installAuthVisibilityPush, requireSignIn, 
 import { CanvasEmptyHint } from './brand/States.js'
 // CV-065：技能广场元数据（featured / 分类 / 图标 / 色相）。放 src/ 根目录是
 // 为了单测能直连编译产物（Host tsconfig 排除 src/client/**）。
-import { recommendedSkills, VISIBLE_CATALOG } from '../skill-catalog.js'
+import { recommendedSkills, skillDisplayTitle, VISIBLE_CATALOG } from '../skill-catalog.js'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
 import { formatSkillToken } from '../skill-chip.js'
 // DD-10：首屏「开拍前条」的模型 —— 与输入区读数带同一个判定入口（零新判定）。
@@ -471,7 +471,7 @@ export function StudioFrame(props: StudioFrameProps) {
   // P2：订阅语言 revision —— 订阅状态胶囊在用户卡/余额卡里由 billing-copy 取词，
   // 不订阅的话语言切换后这张卡要等到下一次无关的 store 更新才会换文案。
   useStudioBilling()
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const projects = useStudio(store => store.projects)
   // REQ-037/CV-407：暂存清单（项目内复用首页 lobbyStash 机制——附件发送时只暂存
   // 不落卡，「落进画布」按钮消费它；首页态的展示与消费在 LobbyStashBar）。
@@ -1743,8 +1743,9 @@ export function StudioFrame(props: StudioFrameProps) {
     setSkillMarketOpen(false)
     // CV-124：优先插**真 chip**（`⚡短标题`，整体可删；与 `/` 菜单选中同一产物）。
     // 管线不可用 / 无会话时降级为纯文本注入（CV-065 原行为）。
+    const displayTitle = skillDisplayTitle(entry, snapshot.active)
     if (insertSkillChip(entry.name)) {
-      pushToast(t('toastSkillFilled', { title: entry.title }))
+      pushToast(t('toastSkillFilled', { title: displayTitle }))
     } else {
       const token = formatSkillToken(entry.name, entry.title)
       // REQ-005 v1.3（变体 A）：lobby 态宿主对话卡恢复可见（v1.2 的 CSS 隐藏已撤），
@@ -1754,7 +1755,7 @@ export function StudioFrame(props: StudioFrameProps) {
         '.csConversation textarea, .csConversation [contenteditable="true"], .csConversation input[type="text"]',
       )
       if (input instanceof HTMLElement && insertReferenceToken(input, token)) {
-        pushToast(t('toastSkillPromptFilled', { title: entry.title }))
+        pushToast(t('toastSkillPromptFilled', { title: displayTitle }))
       } else {
         // CV-198：同上，降级复制的结果必须报出来（成功与失败各有各的文案）。
         void copyTextToClipboard(token, clipboardEnv()).then((result) => {

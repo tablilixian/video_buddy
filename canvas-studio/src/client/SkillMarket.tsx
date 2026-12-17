@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
   VISIBLE_CATALOG, SKILL_CATEGORY_IDS, SKILL_CATEGORY_KEYS, getSkillEntry,
+  skillDisplaySummary, skillDisplayTitle,
 } from '../skill-catalog.js'
 import type { SkillCatalogEntry, SkillCategoryId } from '../skill-catalog.js'
 import type { UserSkillsPayload } from '../contracts/skill.js'
@@ -94,7 +95,7 @@ export interface SkillMarketProps {
 
 /** 技能广场。 */
 export function SkillMarket(props: SkillMarketProps): ReactElement {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const { onClose, onActivate, activeSkills = [], onDeactivate, projectId = null } = props
   const [active, setActive] = useState<SkillCategoryId | typeof ALL>(ALL)
   const [view, setView] = useState<MarketView>('discover')
@@ -147,13 +148,15 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
     return base.filter(({ entry }) => {
       if (entry.hidden === true) return false
       if (q.length > 0
+        && !skillDisplayTitle(entry, snapshot.active).toLowerCase().includes(q)
+        && !skillDisplaySummary(entry, snapshot.active).toLowerCase().includes(q)
         && !entry.title.toLowerCase().includes(q)
         && !entry.summary.toLowerCase().includes(q)
         && !entry.name.toLowerCase().includes(q)) return false
       if (onlyInactive && !mineLoaded && activeSkills.includes(entry.name)) return false
       return true
     })
-  }, [base, query, onlyInactive, mineLoaded, activeSkills])
+  }, [base, query, onlyInactive, mineLoaded, activeSkills, snapshot.active])
 
   /** 分类角标：内置可见条目 + 用户条目一起数（否则用户条目会让计数对不上）。 */
   const counts = useMemo(() => {
@@ -339,7 +342,9 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
                     return (
                       <div className="csSkillMineRow" key={name}>
                         <SkillIcon id={entry?.icon ?? mine?.icon ?? 'puzzle'} size={18} />
-                        <span className="csSkillMineTitle">{entry?.title ?? mine?.title ?? name}</span>
+                        <span className="csSkillMineTitle">
+                          {entry !== null ? skillDisplayTitle(entry, snapshot.active) : (mine?.title ?? name)}
+                        </span>
                         <span className="csSkillMineName">{name}</span>
                         <button
                           type="button"
@@ -421,7 +426,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
             className="csSkillDetail"
             role="dialog"
             aria-modal="true"
-            aria-label={detailEntry.title}
+            aria-label={skillDisplayTitle(detailEntry, snapshot.active)}
             onClick={event => { event.stopPropagation() }}
           >
             <div className="csSkillDetailThumb" style={{ background: `linear-gradient(135deg, hsl(${detailEntry.hue} 70% 56%), hsl(${(detailEntry.hue + 42) % 360} 62% 42%))` }}>
@@ -438,13 +443,13 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
             </div>
             <div className="csSkillDetailBody">
               <h3 className="csSkillDetailTitle">
-                {detailEntry.title}
+                {skillDisplayTitle(detailEntry, snapshot.active)}
                 {detailEntry.h3 === true && <span className="csSkillH3">H3</span>}
                 {detailEntry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillMarketPreviewTitle')}>{t('skillMarketPreview')}</span>}
                 {detailItem !== null && <span className="csSkillSource csSkillSourceMine">{t('skillMarketMineBadge')}</span>}
               </h3>
               <span className="csSkillDetailCategory">{t(SKILL_CATEGORY_KEYS[detailEntry.category])}</span>
-              <p className="csSkillDetailSummary">{detailEntry.summary}</p>
+              <p className="csSkillDetailSummary">{skillDisplaySummary(detailEntry, snapshot.active)}</p>
               <code className="csSkillDetailName">{detailEntry.name}</code>
               {/* CV-332：「我传了为什么没用」的答案就在这里。 */}
               {detailItem !== null && <SkillStatusBadge item={detailItem} />}

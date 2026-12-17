@@ -15,7 +15,7 @@
  */
 import type { ReactElement } from 'react'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
-import { SKILL_CATEGORY_KEYS } from '../skill-catalog.js'
+import { SKILL_CATEGORY_KEYS, skillDisplaySummary, skillDisplayTitle } from '../skill-catalog.js'
 import type { SkillListItem, SkillOrigin } from '../contracts/skill.js'
 import { SkillIcon } from './SkillIcon.js'
 import { SkillStatusBadge } from './SkillStatusBadge.js'
@@ -50,7 +50,7 @@ function thumbStyle(hue: number): Record<string, string> {
 /** 单张技能卡：缩略图（默认动态演示）+ hover 操作菜单 + 标题 + 说明 + 分类 chip + 使用按钮。 */
 export function SkillCard(props: SkillCardProps): ReactElement {
   const { entry, onActivate, onDetail, origin, statusItem, onDelete } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   // CV-070：有 demo 就**默认显示**动图（不依赖 hover）；hover 由 CSS 叠加菜单。
   const showDemo = entry.demo !== undefined
   return (
@@ -107,8 +107,8 @@ export function SkillCard(props: SkillCardProps): ReactElement {
         </div>
       </div>
       <div className="csSkillBody">
-        <h3 className="csSkillTitle">{entry.title}</h3>
-        <p className="csSkillSummary">{entry.summary}</p>
+        <h3 className="csSkillTitle">{skillDisplayTitle(entry, snapshot.active)}</h3>
+        <p className="csSkillSummary">{skillDisplaySummary(entry, snapshot.active)}</p>
         <div className="csSkillFoot">
           <span className="csSkillCategory">{t(SKILL_CATEGORY_KEYS[entry.category])}</span>
           {statusItem !== undefined && <SkillStatusBadge item={statusItem} compact />}

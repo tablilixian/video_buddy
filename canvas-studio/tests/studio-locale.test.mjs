@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 
 function read(rel) {
   return readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -704,4 +704,131 @@ test('P5c：时间/状态纯函数保留中文真值，同时产出供 UI 按语
     assert.match(src, /contextUnnamedProject/, `${name} 空项目名走字典`)
     assert.match(src, /contextShotsCount/, `${name} 建议镜数走字典`)
   }
+})
+
+// ===== P6d：残余中文白名单守卫（棘轮）=====
+// 扫描范围 = src/client 全部 .ts/.tsx + 若干共享展示模块。代码层（剥注释后）仍有中文的
+// 文件必须登记在白名单里并标注类别：
+//   dict  —— 中文真值字典 / 文案源，切换语言后永不清理；
+//   logic —— 数据模式 / 双语检索词 / CSS content / 日志 / 品牌意象（非页面文案，保留）；
+//   p6a/b/c —— 尚待迁移的展示文案（迁移完成后删条目；条目还在但文件已无中文即判红）。
+// 新文件写死中文未登记会直接失败，防止后续再往组件里塞中文。
+const CLIENT_ROOT = new URL('../src/client/', import.meta.url)
+
+const SHARED_DISPLAY_MODULES = [
+  '../src/failure-action.ts',
+  '../src/turn-notice.ts',
+  '../src/turn-failure-summary.ts',
+  '../src/clipboard-copy.ts',
+  '../src/visual-styles.ts',
+  '../src/voice-dims.ts',
+  '../src/camera-moves.ts',
+  '../src/skill-catalog.ts',
+  '../src/style-conflicts.ts',
+  '../src/conflict-report.ts',
+  '../src/tool-presentation.ts',
+  '../src/brand-copy.ts',
+]
+
+const RESIDUAL_WHITELIST_CATEGORIES = new Set(['dict', 'logic', 'p6a', 'p6b', 'p6c'])
+
+const RESIDUAL_CHINESE_WHITELIST = {
+  // ── 中文真值字典 / 文案源 ──
+  'src/client/studio-locale-dicts.ts': 'dict',
+  'src/client/studio-state-dicts.ts': 'dict',
+  'src/client/studio-error-dicts.ts': 'dict',
+  'src/client/studio-billing-dicts.ts': 'dict',
+  'src/client/studio-ui-dicts.ts': 'dict',
+  'src/brand-copy.ts': 'dict',
+  // ── 非页面文案（正则 / 双语判据 / 品牌意象 / 搜索词 / CSS）──
+  'src/client/AutoTestPanel.tsx': 'logic',
+  'src/client/LobbySpecRow.tsx': 'logic',
+  'src/client/ProjectList.tsx': 'logic',
+  'src/client/brand/States.tsx': 'logic',
+  'src/client/canvas/CanvasTimeline.tsx': 'logic',
+  'src/client/settings-field-meta.ts': 'logic',
+  'src/client/styles.ts': 'logic',
+  // ── P6a：核心容器与 labels ──
+  'src/client/StudioFrame.tsx': 'p6a',
+  'src/client/UserCard.tsx': 'p6a',
+  'src/client/question-capture.tsx': 'p6a',
+  'src/client/canvas/labels.ts': 'p6a',
+  // ── P6b：错误 / 状态机链路 ──
+  'src/client/auth/auth-store.ts': 'p6b',
+  'src/client/billing-store.ts': 'p6b',
+  'src/client/experiment-runner.ts': 'p6b',
+  'src/client/index.ts': 'p6b',
+  'src/client/remotion-render.ts': 'p6b',
+  'src/failure-action.ts': 'p6b',
+  'src/turn-notice.ts': 'p6b',
+  'src/turn-failure-summary.ts': 'p6b',
+  'src/clipboard-copy.ts': 'p6b',
+  // ── P6c：内容目录展示层 ──
+  'src/client/project-store.ts': 'p6c',
+  'src/client/reference-source.ts': 'p6c',
+  'src/client/remotion-font-inject.ts': 'p6c',
+  'src/visual-styles.ts': 'p6c',
+  'src/voice-dims.ts': 'p6c',
+  'src/camera-moves.ts': 'p6c',
+  'src/skill-catalog.ts': 'p6c',
+  'src/style-conflicts.ts': 'p6c',
+  'src/conflict-report.ts': 'p6c',
+  'src/tool-presentation.ts': 'p6c',
+}
+
+/** 代码层（剥注释后）是否含中文。 */
+function hasChineseCode(src) {
+  return /[\u4e00-\u9fa5]/.test(stripComments(src))
+}
+
+/** 扫描 src/client 与共享展示模块，返回「代码层含中文」的相对路径集合。 */
+function scanResidualChinese() {
+  const found = new Set()
+  const walk = (dirUrl, prefix) => {
+    for (const entry of readdirSync(dirUrl, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+      const rel = prefix + entry.name
+      if (entry.isDirectory()) {
+        walk(new URL(`${entry.name}/`, dirUrl), `${rel}/`)
+        continue
+      }
+      if (!/\.(?:ts|tsx)$/.test(entry.name) || entry.name.endsWith('.d.ts')) continue
+      const key = `src/client/${rel}`
+      if (hasChineseCode(read(`../${key}`))) found.add(key)
+    }
+  }
+  walk(CLIENT_ROOT, '')
+  for (const rel of SHARED_DISPLAY_MODULES) {
+    if (hasChineseCode(read(rel))) found.add(rel.replace(/^\.\.\//, ''))
+  }
+  return found
+}
+
+test('P6d：残余中文扫描器能识别代码层中文并忽略注释', () => {
+  assert.equal(hasChineseCode("// 中文注释\nconst a = 1"), false, '行注释不算残留')
+  assert.equal(hasChineseCode("/* 块注释 */\nexport const a = 1"), false, '块注释不算残留')
+  assert.equal(hasChineseCode("export const a = '中文'"), true, '字符串里的中文必须被扫出')
+  assert.equal(hasChineseCode('const t = `中文模板`'), true, '模板里的中文必须被扫出')
+  for (const [file, category] of Object.entries(RESIDUAL_CHINESE_WHITELIST)) {
+    assert.ok(RESIDUAL_WHITELIST_CATEGORIES.has(category),
+      `${file} 的白名单类别 ${category} 非法（只能是 dict/logic/p6a/p6b/p6c）`)
+  }
+})
+
+test('P6d：代码层残留中文必须登记白名单（新文件写死中文即红）', () => {
+  const found = scanResidualChinese()
+  const unregistered = [...found].filter(file => !(file in RESIDUAL_CHINESE_WHITELIST)).sort()
+  assert.deepEqual(unregistered, [],
+    ['以下文件出现未登记的代码层中文 —— 请迁到双语字典，或按类别登记到白名单：',
+      ...unregistered.map(file => `  - ${file}`)].join('\n'))
+})
+
+test('P6d：白名单条目必须仍含中文（迁移完即删，防僵尸豁免）', () => {
+  const found = scanResidualChinese()
+  const stale = Object.keys(RESIDUAL_CHINESE_WHITELIST)
+    .filter(file => !found.has(file))
+    .sort()
+  assert.deepEqual(stale, [],
+    ['以下白名单条目已无代码层中文（或文件不存在）—— 请从白名单删除：',
+      ...stale.map(file => `  - ${file}`)].join('\n'))
 })

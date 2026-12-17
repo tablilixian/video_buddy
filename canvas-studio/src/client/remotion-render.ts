@@ -312,7 +312,7 @@ export async function renderManifestOnWeb(
   // 且用**校正后**的 manifest（`probedManifest` 只改 video 时长，与文字无关，但口径要一致）。
   // 只读、不阻塞：量不出来就不报（`auditTextFit` 从不抛），耗时并入 prepareMs 的胶水段。
   const textFit = auditTextFit(probedManifest, width, height)
-  const textFitNotes = textFitWarnings(textFit)
+  const textFitNotes = textFitWarnings(textFit, getStudioLocaleSnapshot().active)
   const capabilityStartedAt = Date.now()
   const capability: CanRenderMediaOnWebResult = await canRenderMediaOnWeb({ container: 'mp4', videoCodec: 'h264', width, height })
   const prepareCapabilityMs = Date.now() - capabilityStartedAt
@@ -472,7 +472,7 @@ export async function renderSpotFramesOnWeb(
   // 自检行在迭代期失效，模型退回逐张 read_image（真机实测 3 次探针 3 次 ⚪、9 张图）。
   // `auditTextFit` 是纯函数（同一份字形预算，不渲染），与整片渲染是同口径而非第二套判断。
   const textFit = auditTextFit(manifest, width, height)
-  const textFitNotes = textFitWarnings(textFit)
+  const textFitNotes = textFitWarnings(textFit, getStudioLocaleSnapshot().active)
   const capability: CanRenderMediaOnWebResult = await canRenderMediaOnWeb({ container: 'mp4', videoCodec: 'h264', width, height })
   if (!capability.canRender) {
     const detail = capability.issues.map((issue: CanRenderIssue) => issue.message).join(isEnglishUi() ? '; ' : '；')

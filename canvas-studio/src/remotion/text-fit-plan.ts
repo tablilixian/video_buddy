@@ -447,7 +447,9 @@ export function textFitOverflowWarning(
   id: string,
   plan: Pick<TextFitPlan, 'variant' | 'fontPx' | 'baseFontPx' | 'maxLines' | 'lines' | 'atMinFont' | 'maxWidthPx'>
     & Partial<Pick<TextFitPlan, 'heightLimited' | 'boxHeightPx'>>,
+  lang = 'zh',
 ): string {
+  if (lang === 'en') return textFitOverflowWarningEn(id, plan)
   const over = plan.lines.length - plan.maxLines
   const chars = suggestedMaxChars(plan)
   // R11：盒高也参与预算时，把「盒子有多高」写进结论 —— 只说「加大该轨 box」，
@@ -471,6 +473,39 @@ export function textFitOverflowWarning(
     + `成片会裁掉多出的 ${over} 行${heightNote} —— 请把文案压到 ${chars} 字以内，或加大该轨 box（当前可用宽 ${Math.round(plan.maxWidthPx)}px）。`
 }
 
+/** 英文轨 id 定位：与中文 `《id》` 等价，空 id 不留前缀。 */
+function labelOfEn(id: string): string {
+  return id.length === 0 ? '' : `"${id}" `
+}
+
+/** 英文版溢出警告：与上面中文分支逐条语义对齐（可执行建议一条不丢）。 */
+function textFitOverflowWarningEn(
+  id: string,
+  plan: Pick<TextFitPlan, 'variant' | 'fontPx' | 'baseFontPx' | 'maxLines' | 'lines' | 'atMinFont' | 'maxWidthPx'>
+    & Partial<Pick<TextFitPlan, 'heightLimited' | 'boxHeightPx'>>,
+): string {
+  const over = plan.lines.length - plan.maxLines
+  const chars = suggestedMaxChars(plan)
+  const label = labelOfEn(id)
+  const heightNote = plan.heightLimited === true && plan.boxHeightPx !== undefined
+    ? ` (box height is only ${plan.boxHeightPx}px, which already capped font size and line count)`
+    : ''
+  if (plan.variant === 'caption') {
+    return `${label}caption wraps to ${plan.lines.length} lines (soft limit ${plan.maxLines}) — no clipping, but it reaches the bottom edge; split into sentences of no more than ${chars} characters.`
+  }
+  if (plan.variant === 'dataCard') {
+    return `${label}data-card title wraps to ${plan.lines.length} lines at ${Math.round(plan.maxWidthPx)}px available width, `
+      + `but the card's design height allows only ${Math.max(1, plan.maxLines)} lines ⇒ ${over} extra line(s) will be clipped top and bottom; `
+      + `shorten the title to ${chars} characters, or increase this track's box height.`
+  }
+  if (plan.atMinFont) {
+    return `${label}text is already at the minimum font size ${pxText(plan.fontPx)} (base ${pxText(plan.baseFontPx)}) but still exceeds ${plan.maxLines} lines; `
+      + `${over} extra line(s) will be clipped${heightNote} — shorten the copy to ${chars} characters, or enlarge this track's box (available width ${Math.round(plan.maxWidthPx)}px).`
+  }
+  return `${label}text does not fit: even at ${pxText(plan.fontPx)} (base ${pxText(plan.baseFontPx)}) it is ${plan.lines.length} lines > the ${plan.maxLines}-line cap; `
+    + `${over} extra line(s) will be clipped${heightNote} — shorten the copy to ${chars} characters, or enlarge this track's box (available width ${Math.round(plan.maxWidthPx)}px).`
+}
+
 /**
  * 盒高压低预算的提示文案（R11，2026-11-16）。
  *
@@ -481,7 +516,14 @@ export function textFitOverflowWarning(
 export function textFitHeightLimitWarning(
   id: string,
   plan: Pick<TextFitPlan, 'variant' | 'fontPx' | 'baseFontPx' | 'boxHeightPx'>,
+  lang = 'zh',
 ): string {
+  if (lang === 'en') {
+    const box = plan.boxHeightPx === undefined ? 'unknown' : `${plan.boxHeightPx}px`
+    return `${labelOfEn(id)}box height is only ${box}: font size was reduced from ${pxText(plan.baseFontPx)} to ${pxText(plan.fontPx)} to fit — `
+      + 'portrait layouts or side-by-side cells squash the box through cell projection; to keep the font size, increase this cell\'s box'
+      + ' (raise that cell\'s `cell.h` in the spec, or reduce the number of cells on screen).'
+  }
   const box = plan.boxHeightPx === undefined ? '未知' : `${plan.boxHeightPx}px`
   return `${labelOf(id)}盒高只有 ${box}：字号从 ${pxText(plan.baseFontPx)} 压到 ${pxText(plan.fontPx)} 才放得下 —— `
     + '竖屏 / 多单元并置时格位投影会把 box 压扁；要保持字号请加高该单元的 box'
@@ -507,12 +549,12 @@ export function textCardCapacityWarnings(input: {
   /** RQ-02（REQ-038）：字距与组件/体检同一份（度量三处同源）。 */
   letterSpacingPx?: number | undefined
   letterSpacingEm?: number | undefined
-}): string[] {
+}, lang = 'zh'): string[] {
   try {
     const plan = planTextFit(input)
-    if (plan.overflow) return [textFitOverflowWarning(input.id ?? '', plan)]
+    if (plan.overflow) return [textFitOverflowWarning(input.id ?? '', plan, lang)]
     // R11：不裁字但被盒高压过 ⇒ 也要说一句（作者以为字会更大）。
-    if (plan.heightLimited) return [textFitHeightLimitWarning(input.id ?? '', plan)]
+    if (plan.heightLimited) return [textFitHeightLimitWarning(input.id ?? '', plan, lang)]
     return []
   } catch {
     // 静态合同是「锦上添花」：算不出来就当没有，绝不因为它让校验崩掉。

@@ -180,3 +180,24 @@ test('fontFamilyStack：随包族带 sans-serif 兜底；自定义族仍保留�
   const custom = fontFamilyStack('My Sans')
   assert.match(custom, /^"My Sans", "Noto Sans SC", sans-serif$/u)
 })
+
+// ── P6c-8：字体回退告警按语言输出（中文真值保留，英文界面不残留中文）────────────────
+test('P6c-8：resolveFonts 的回退告警英文分支无中文、中文真值保留', () => {
+  // 路径一：fonts[] 声明未随包且无 src（族名用英文，隔离出「文案层」是否残留中文）。
+  const declared = resolveFonts(manifestWith({ fonts: [{ family: 'Acme Serif' }] }), 'en')
+  assert.equal(declared.warnings.length, 1)
+  assert.match(declared.warnings[0], /"Acme Serif" is not bundled/)
+  assert.match(declared.warnings[0], /fell back to the bundled Chinese font/)
+  assert.doesNotMatch(declared.warnings[0], /[\u4e00-\u9fa5]/, '英文回退告警不得残留中文（族名是数据，用英文族名隔离）')
+
+  // 路径二：fontFamily 缺省族未随包。
+  const fallback = resolveFonts(manifestWith({ fontFamily: 'My Serif' }), 'en')
+  assert.equal(fallback.warnings.length, 1)
+  assert.match(fallback.warnings[0], /Default font family "My Serif" is neither bundled/)
+  assert.doesNotMatch(fallback.warnings[0], /[\u4e00-\u9fa5]/)
+
+  // 中文真值逐字保留（默认 zh，Host / 既有测试零影响）。
+  const zh = resolveFonts(manifestWith({ fonts: [{ family: '思源宋体' }] }))
+  assert.match(zh.warnings[0], /未随包/)
+  assert.match(zh.warnings[0], /回退随包中文字体/)
+})

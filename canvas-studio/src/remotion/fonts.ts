@@ -90,8 +90,9 @@ function bundledEntries(): ResolvedFontEntry[] {
  *   2. `global.fontFamily` 缺省族名：随包 / 已在上面解析出的族 → 用它；否则 warning + 回落随包。
  *   3. 最终用随包族时，注入随包的两个面 ⇒ **离线必出片**。
  */
-export function resolveFonts(manifest: CompositionManifest): ResolvedFonts {
+export function resolveFonts(manifest: CompositionManifest, lang = 'zh'): ResolvedFonts {
   const warnings: string[] = []
+  const english = lang === 'en'
   const declared = manifest.global?.fonts ?? []
   const entries: ResolvedFontEntry[] = []
   /** 同一族只报一次 —— `fonts[]` 与 `fontFamily` 常指同一族，重复告警只会淹没真问题。 */
@@ -107,10 +108,10 @@ export function resolveFonts(manifest: CompositionManifest): ResolvedFonts {
     }
     if (warnedFamilies.has(family)) continue
     warnedFamilies.add(family)
-    warnings.push(
-      `字体「${family}」未随包，且本版未启用字体下载链（devdoc §8.3 第 2 条为非 MVP 外部前置），`
-      + `已回退随包中文字体「${BUNDLED_FONT_FAMILY}」。`,
-    )
+    warnings.push(english
+      ? `Font "${family}" is not bundled and this build has no font download chain; fell back to the bundled Chinese font "${BUNDLED_FONT_FAMILY}".`
+      : `字体「${family}」未随包，且本版未启用字体下载链（devdoc §8.3 第 2 条为非 MVP 外部前置），`
+        + `已回退随包中文字体「${BUNDLED_FONT_FAMILY}」。`)
   }
 
   const requestedRaw = manifest.global?.fontFamily
@@ -124,9 +125,9 @@ export function resolveFonts(manifest: CompositionManifest): ResolvedFonts {
       defaultFamily = requested
     } else if (!warnedFamilies.has(requested)) {
       warnedFamilies.add(requested)
-      warnings.push(
-        `缺省字体族「${requested}」既未随包也未提供同源 src，已回退随包中文字体「${BUNDLED_FONT_FAMILY}」。`,
-      )
+      warnings.push(english
+        ? `Default font family "${requested}" is neither bundled nor provided with a same-origin src; fell back to the bundled Chinese font "${BUNDLED_FONT_FAMILY}".`
+        : `缺省字体族「${requested}」既未随包也未提供同源 src，已回退随包中文字体「${BUNDLED_FONT_FAMILY}」。`)
     }
   }
 

@@ -1207,3 +1207,38 @@ test('P6c：队列提示 / 合成前预检 / 节点字数读数按语言渲染�
   assert.match(NODE, /declaredReadingsOf\(node, snapshot\.active\)/)
   assert.match(NODE, /const \{ t, snapshot \} = useStudioUi\(\)/)
 })
+
+test('P6c：remotion 文字容量体检 warnings 按当前语言（英文界面不残留中文）', () => {
+  const PLAN = read('../src/remotion/text-fit-plan.ts')
+  const AUDIT = read('../src/remotion/text-fit-audit.ts')
+  const FONTS = read('../src/remotion/fonts.ts')
+  const RENDER = read('../src/client/remotion-render.ts')
+  const FONT_INJECT = read('../src/client/remotion-font-inject.ts')
+
+  // 纯函数保留中文真值：中文分支逐字仍在，默认 zh（Host / 测试零影响）。
+  assert.match(PLAN, /export function textFitOverflowWarning\([\s\S]*?lang = 'zh'/)
+  assert.match(PLAN, /export function textFitHeightLimitWarning\([\s\S]*?lang = 'zh'/)
+  assert.match(PLAN, /if \(lang === 'en'\) return textFitOverflowWarningEn\(id, plan\)/)
+  assert.match(PLAN, /function textFitOverflowWarningEn\(/, '必须提供英文溢出文案分支')
+  assert.match(PLAN, /shorten the copy to \$\{chars\} characters/, '英文分支必须保留「改短到 N 字」可执行建议')
+  assert.match(PLAN, /box height is only \$\{box\}/, '英文盒高提示要与中文逐条对齐')
+  assert.match(PLAN, /export function textCardCapacityWarnings\([\s\S]*?\}, lang = 'zh'\)/,
+    '静态合同函数也要透传 lang（默认 zh 不影响 Host 调用）')
+  assert.match(PLAN, /textFitOverflowWarning\(input\.id \?\? '', plan, lang\)/)
+  assert.match(PLAN, /textFitHeightLimitWarning\(input\.id \?\? '', plan, lang\)/)
+
+  assert.match(AUDIT, /export function textFitWarnings\(entries: readonly TextFitReportEntry\[\], lang = 'zh'\)/)
+  assert.match(AUDIT, /textFitOverflowWarning\(entry\.id, entry, lang\)/)
+  assert.match(AUDIT, /textFitHeightLimitWarning\(entry\.id, entry, lang\)/)
+  assert.match(AUDIT, /\$\{rest\} more text track\(s\) will also be clipped \(full list in report\.textFit\)\./)
+  assert.match(AUDIT, /\$\{rest\} more text track\(s\) had their font size reduced to avoid clipping/)
+
+  // fonts.ts 两条回退告警随 lang 输出英文。
+  assert.match(FONTS, /export function resolveFonts\(manifest: CompositionManifest, lang = 'zh'\)/)
+  assert.match(FONTS, /Font "\$\{family\}" is not bundled/)
+  assert.match(FONTS, /Default font family "\$\{requested\}" is neither bundled/)
+
+  // 客户端两个调用点把当前界面语言传下去（英文界面不残留中文）。
+  assert.match(RENDER, /textFitWarnings\(textFit, getStudioLocaleSnapshot\(\)\.active\)/)
+  assert.match(FONT_INJECT, /resolveFonts\(manifest, getStudioLocaleSnapshot\(\)\.active\)/)
+})

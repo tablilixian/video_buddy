@@ -28,6 +28,8 @@ import {
   CAPTION_SOFT_MAX_LINES,
   planTextFit,
   suggestedMaxChars,
+  textFitOverflowWarning,
+  textFitHeightLimitWarning,
   TITLE_BASE_FONT_PX,
   TITLE_MAX_LINES,
 } from '../lib/remotion/text-fit-plan.js'
@@ -406,4 +408,43 @@ test('0B-4：subtitle 的容量判据跟盒子走（同一句话，大盒不告�
   assert.equal(big.warnings.filter((warning) => warning.includes('《s》')).length, 0, big.warnings.join(' / '))
   assert.ok(small.warnings.some((warning) => warning.includes('《s》')), `小盒子必须告警，实际：${small.warnings.join(' / ')}`)
   assert.equal(small.ok, true)
+})
+
+// ── P6c-8：文案按语言输出（中文真值保留，英文界面不残留中文）─────────────────────
+test('P6c-8：textFitOverflowWarning / textFitHeightLimitWarning 英文分支无中文且保留可执行建议', () => {
+  const overflowPlan = planTextFit({ variant: 'title', text: TITLE_OVERFLOW, ...CANVAS })
+  assert.equal(overflowPlan.overflow, true, '前提：确实构造出一个溢出 plan')
+  const zh = textFitOverflowWarning('t1', overflowPlan)
+  const en = textFitOverflowWarning('t1', overflowPlan, 'en')
+  assert.match(zh, /字以内|裁掉|改|压到|加大/, '中文真值仍带可执行建议')
+  assert.match(en, /"t1"/, '英文用引号定位轨 id')
+  assert.match(en, /characters|clip|box|enlarge|shorten/, '英文保留可执行建议')
+  assert.doesNotMatch(en, /[\u4e00-\u9fa5]/, '英文溢出告警不得残留中文')
+
+  const heightPlan = { variant: 'title', fontPx: 40, baseFontPx: 84, boxHeightPx: 138 }
+  const zhH = textFitHeightLimitWarning('h1', heightPlan)
+  const enH = textFitHeightLimitWarning('h1', heightPlan, 'en')
+  assert.match(zhH, /盒高只有/, '中文真值保留')
+  assert.match(enH, /box height is only 138px/, '英文盒高告警')
+  assert.doesNotMatch(enH, /[\u4e00-\u9fa5]/, '英文盒高告警不得残留中文')
+  const enUnknown = textFitHeightLimitWarning('h2', { variant: 'title', fontPx: 40, baseFontPx: 84 }, 'en')
+  assert.match(enUnknown, /box height is only unknown/, '英文盒高缺省写 unknown')
+  assert.doesNotMatch(enUnknown, /[\u4e00-\u9fa5]/)
+})
+
+test('P6c-8：textFitWarnings 英文分支计数文案无中文，中文分支真值不变', () => {
+  const text = '这是一段非常非常长的标题文字用来强制触发溢出告警因为行数上限只有两行所以一定会溢出再多加一些字确保超过七条限制 lesion'
+  const entries = Array.from({ length: MAX_TEXT_FIT_WARNINGS + 2 }, (_, i) => {
+    const plan = planTextFit({ variant: 'title', text, ...CANVAS })
+    return {
+      id: `t${i}`, variant: plan.variant, fontPx: plan.fontPx, baseFontPx: plan.baseFontPx,
+      maxLines: plan.maxLines, lines: plan.lines, overflow: true, atMinFont: plan.atMinFont,
+      maxWidthPx: plan.maxWidthPx, heightLimited: false,
+    }
+  })
+  const zh = textFitWarnings(entries)
+  const en = textFitWarnings(entries, 'en')
+  assert.ok(zh.some(w => /另有 \d+ 条文字轨也会被裁/.test(w)), '中文计数真值保留')
+  assert.ok(en.some(w => /\d+ more text track\(s\) will also be clipped/.test(w)), '英文计数文案')
+  assert.ok(en.every(w => !/[\u4e00-\u9fa5]/.test(w)), '英文 warnings 全无中文')
 })

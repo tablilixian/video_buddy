@@ -39,7 +39,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  * （字体面未就绪 / manifest 里声明了未随包字体），由调用方并入渲染结果。
  */
 export async function applyManifestFonts(manifest: CompositionManifest): Promise<string[]> {
-  const fonts = resolveFonts(manifest)
+  const fonts = resolveFonts(manifest, getStudioLocaleSnapshot().active)
   const warnings = [...fonts.warnings]
   if (fonts.entries.length === 0 || typeof document === 'undefined') return warnings
 

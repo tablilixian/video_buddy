@@ -157,14 +157,16 @@ function positiveOr(...values: (number | undefined)[]): number {
  * 有溢出才出告警；超过 `MAX_TEXT_FIT_WARNINGS` 条时折成一行计数（逐条措辞不该吃掉
  * 上下文预算，完整清单在 `report.textFit`）。不溢出的轨不出任何噪音。
  */
-export function textFitWarnings(entries: readonly TextFitReportEntry[]): string[] {
+export function textFitWarnings(entries: readonly TextFitReportEntry[], lang = 'zh'): string[] {
   const warnings: string[] = []
   const overflowing = entries.filter((entry) => entry.overflow)
   if (overflowing.length > 0) {
     const shown = overflowing.slice(0, MAX_TEXT_FIT_WARNINGS)
-    for (const entry of shown) warnings.push(textFitOverflowWarning(entry.id, entry))
+    for (const entry of shown) warnings.push(textFitOverflowWarning(entry.id, entry, lang))
     const rest = overflowing.length - shown.length
-    if (rest > 0) warnings.push(`另有 ${rest} 条文字轨也会被裁（完整清单见 report.textFit）。`)
+    if (rest > 0) warnings.push(lang === 'en'
+      ? `${rest} more text track(s) will also be clipped (full list in report.textFit).`
+      : `另有 ${rest} 条文字轨也会被裁（完整清单见 report.textFit）。`)
   }
   // R11（2026-11-16）：**不裁字但被盒高压小**的也要说一句 —— 竖屏 + 格位投影下
   // 这是常态（box.h 只有个位数百分比），不说清楚会被当成「渲染坏了」。
@@ -172,9 +174,11 @@ export function textFitWarnings(entries: readonly TextFitReportEntry[]): string[
   const compressed = entries.filter((entry) => entry.heightLimited && !entry.overflow)
   if (compressed.length > 0) {
     const shown = compressed.slice(0, MAX_TEXT_FIT_HEIGHT_WARNINGS)
-    for (const entry of shown) warnings.push(textFitHeightLimitWarning(entry.id, entry))
+    for (const entry of shown) warnings.push(textFitHeightLimitWarning(entry.id, entry, lang))
     const rest = compressed.length - shown.length
-    if (rest > 0) warnings.push(`另有 ${rest} 条文字轨为避免裁字被压小了字号（完整清单见 report.textFit）。`)
+    if (rest > 0) warnings.push(lang === 'en'
+      ? `${rest} more text track(s) had their font size reduced to avoid clipping (full list in report.textFit).`
+      : `另有 ${rest} 条文字轨为避免裁字被压小了字号（完整清单见 report.textFit）。`)
   }
   return warnings
 }

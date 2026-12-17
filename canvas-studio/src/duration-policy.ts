@@ -12,7 +12,7 @@
  * | 时间基准 | **镜时长**（一知识点一镜），TTS 实测可回写镜长 | **生成单元时长**（H3 单段 5–15s，故事板 shot 为叙事拍，`segments` 拆段） |
  * | 镜时长区间 | 建议 2–20s（钩子/转场卡可 1.5–3s） | 单段 5–15s；短拍 <5s 并入相邻同场景镜或作为节拍写进 prompt |
  * | 长镜头 | 不受 15s 限制 | 10–15s 允许，>10s 必须在故事板写 `longShotReason` |
- * | 旁白对齐 | 镜长 → 文字 → TTS；合成后实测在 ±15% 且 ≤20s 内**自动回写镜长** | 文字向镜长看齐（重生成贵）：写稿字数 ≤ `镜长 × 4.5 字/秒 × 0.9`，超窗在合成前拒 |
+ * | 旁白对齐 | **audio-first（2026-12-17）**：旁白实测是时长权威，镜长 = 实测 + 尾长（0.7s）自动写回；估算语速 5.0 字/秒 | 文字向镜长看齐（重生成贵）：写稿字数 ≤ `镜长 × 4.5 字/秒 × 0.9`，超窗在合成前拒 |
  * | 估算语速 | 5 字/秒（运行时优先实测 4.1–6.9） | 4.5 字/秒（保守，优先实测） |
  *
  * ## 本模块只放纯函数
@@ -46,13 +46,21 @@ export interface DurationPolicy {
   readonly narrationToleranceRatio: number
   /** 单句旁白建议字数上限。 */
   readonly maxNarrationCharsPerLine: number
-  /** 代码路线 TTS 实测回写：相对偏差上限。 */
+  /** 代码路线 TTS 实测回写：相对偏差上限（仅旧「文字向镜长看齐」兜底路径用；audio-first 不再按偏差拦截）。 */
   readonly writebackMaxDeltaRatio: number
-  /** 代码路线 TTS 实测回写：回写后的镜长上限（秒）。 */
+  /** 代码路线 TTS 实测回写：回写后的镜长上限（秒；audio-first 下为软上限，超出只告警不拦截）。 */
   readonly writebackMaxSec: number
+  /**
+   * 时长权威（2026-12-17 audio-first）：
+   * - `'audio'`：旁白实测是时长权威 —— 镜长 = 实测 + `tailSec`，合成后自动写回故事板与镜页声明；
+   * - `'planned'`：镜长是权威，文字向它看齐（生成路线，重生成成本高）。
+   */
+  readonly durationAuthority: 'audio' | 'planned'
+  /** audio-first：旁白实测之后追加的静音尾长（秒），给换气/收尾留白。`planned` 路线为 0。 */
+  readonly tailSec: number
 }
 
-/** 代码路线（web-native / remotion / mixed）：时间基准是镜，一知识点一镜。 */
+/** 代码路线（web-native / remotion / mixed）：audio-first —— 旁白实测定镜长。 */
 export const CODE_DURATION_POLICY: DurationPolicy = {
   route: 'code',
   label: '代码路线',
@@ -67,6 +75,8 @@ export const CODE_DURATION_POLICY: DurationPolicy = {
   maxNarrationCharsPerLine: 18,
   writebackMaxDeltaRatio: 0.15,
   writebackMaxSec: 20,
+  durationAuthority: 'audio',
+  tailSec: 0.7,
 }
 
 /** 生成路线（H3 / video_generate / video_composite）：硬下限 5s（fal 通道），硬上限 15s。 */
@@ -84,6 +94,17 @@ export const GENERATION_DURATION_POLICY: DurationPolicy = {
   maxNarrationCharsPerLine: 18,
   writebackMaxDeltaRatio: 0, // 生成路线不自动回写镜长（重生成成本高，文字向镜长看齐）
   writebackMaxSec: 15,
+  durationAuthority: 'planned',
+  tailSec: 0,
+}
+
+/**
+ * audio-first 开关（`CANVAS_STUDIO_AUDIO_FIRST`，默认开；`0` / `false` / `off` 关闭）。
+ * 关闭后代码路线退回旧行为：±15% 且 ≤20s 才回写、旁白向镜长看齐、密度按窗口利用率判。
+ */
+export function audioFirstEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const raw = (env.CANVAS_STUDIO_AUDIO_FIRST ?? '').trim().toLowerCase()
+  return !(raw === '0' || raw === 'false' || raw === 'off')
 }
 
 /**
@@ -97,8 +118,34 @@ export function durationRouteOf(route: string | undefined | null): DurationRoute
   return 'generation'
 }
 
-export function resolveDurationPolicy(route: string | undefined | null): DurationPolicy {
-  return durationRouteOf(route) === 'code' ? CODE_DURATION_POLICY : GENERATION_DURATION_POLICY
+export function resolveDurationPolicy(
+  route: string | undefined | null,
+  audioFirst: boolean = audioFirstEnabled(),
+): DurationPolicy {
+  if (durationRouteOf(route) !== 'code') return GENERATION_DURATION_POLICY
+  if (audioFirst) return CODE_DURATION_POLICY
+  // 开关关闭：退回旧代码路线（镜长权威、±15% 才回写、旁白向镜长看齐）
+  return { ...CODE_DURATION_POLICY, durationAuthority: 'planned', tailSec: 0 }
+}
+
+/**
+ * audio-first：旁白实测时长 → 镜长（纯函数）。
+ *
+ * 代码路线（`durationAuthority === 'audio'`）：`镜长 = 实测 + tailSec`，按帧向上取整
+ * （避免旁白比画面多出零点几帧被截尾）。生成路线（`planned`）返回 `undefined` ——
+ * 由「文字向镜长看齐」的旧路径处理，行为不变。
+ */
+export function resolveShotDurationFromAudio(
+  audioSec: number,
+  policy: DurationPolicy,
+  fps = 30,
+): number | undefined {
+  if (policy.durationAuthority !== 'audio') return undefined
+  if (!(audioSec > 0)) return undefined
+  const raw = audioSec + Math.max(0, policy.tailSec)
+  if (!(fps > 0)) return Number(raw.toFixed(2))
+  const frames = Math.ceil(raw * fps - 1e-6)
+  return Number((frames / fps).toFixed(2))
 }
 
 /** 旁白单句估算时长（秒）。`speed` 为全片统一倍率（缺省 1）。 */
@@ -260,6 +307,8 @@ export function durationWarningsForStoryboard(
     const shot = shotOfNarrationLine(line, shots)
     if (shot === undefined) continue
     if (!(shot.duration > 0)) continue
+    // audio-first：镜长由 TTS 实测 + 尾长决定，写故事板阶段不再拿「估算字数 vs 镜窗口」互相卡。
+    if (policy.durationAuthority === 'audio') continue
     const verdict = judgeNarrationLineWindow({ text: line.text, windowSec: shot.duration, policy })
     if (verdict.tier !== 'ok') {
       const pct = Math.round(verdict.ratio * 100)
@@ -305,6 +354,17 @@ export function storyboardNarrationAlignment(
     const linked = linesByShot.get(shot.id)
     if (linked === undefined || linked.length === 0 || !(shot.duration > 0)) continue
     for (const line of linked) {
+      if (policy.durationAuthority === 'audio') {
+        // audio-first：镜长估算仅作预览；TTS 合成后按实测 + 尾长自动确定。
+        const chars = line.text.trim().length
+        const estimateSec = estimateLineSeconds(line.text, policy)
+        const expectedShot = resolveShotDurationFromAudio(estimateSec, policy) ?? estimateSec + policy.tailSec
+        out.push(
+          `· ${shot.id} 镜 ${shot.duration.toFixed(1)}s（估算）· 旁白 ${line.id} ${String(chars)} 字 ≈ ${estimateSec.toFixed(1)}s（${String(policy.narrationCps)} 字/秒）`
+          + ` → 预计镜长 ${expectedShot.toFixed(1)}s（实测 + ${policy.tailSec.toFixed(1)}s 尾；TTS 后按实测确定）`,
+        )
+        continue
+      }
       const verdict = judgeNarrationLineWindow({ text: line.text, windowSec: shot.duration, policy })
       const margin = Number((shot.duration - verdict.estimateSec).toFixed(1))
       const head = `· ${shot.id} 镜 ${shot.duration.toFixed(1)}s · 旁白 ${line.id} ${String(verdict.chars)} 字 ≈ ${verdict.estimateSec.toFixed(1)}s（${String(policy.narrationCps)} 字/秒）`
@@ -352,6 +412,26 @@ export function judgeNarrationWindows(input: {
   readonly speed?: number | undefined
 }): NarrationWindowsVerdict {
   const warnings: string[] = []
+  if (input.policy.durationAuthority === 'audio') {
+    // audio-first（2026-12-17）：镜长随实测走，不再拿「估算字数 vs 镜窗口」拦截/提示；
+    // 只留单句长度合理性提示（过短知识点薄 / 过长字幕放不下），绝不拒收。
+    input.lines.forEach((line, index) => {
+      const chars = line.text.trim().length
+      if (chars === 0) return
+      const shotLabel = line.shotId === undefined || line.shotId === '' ? `第 ${String(index + 1)} 段` : `第 ${String(index + 1)} 段（镜 ${line.shotId}）`
+      if (chars > 60) {
+        warnings.push(
+          `⚠ 时长：${shotLabel} 旁白 ${String(chars)} 字偏长（>60 字）—— 字幕一行放不下、单镜偏长，建议拆成 2 句/2 镜；`
+          + 'audio-first 下镜长按实测自动确定，本次不拦截。',
+        )
+      } else if (chars < 8) {
+        warnings.push(
+          `⚠ 时长：${shotLabel} 旁白仅 ${String(chars)} 字，知识点太薄 —— 确认是钩子/转场再保留，否则补足机制点（建议每镜 ≥30 字）。`,
+        )
+      }
+    })
+    return { rejectMessage: null, warnings }
+  }
   const blocking: string[] = []
   input.lines.forEach((line, index) => {
     const windowSec = line.windowSec
@@ -463,6 +543,60 @@ export function planShotDurationWriteback(
       continue
     }
     updates.push({ shotId: entry.shotId, plannedSec: entry.plannedSec, actualSec: entry.actualSec })
+  }
+  return { updates, notes, warnings }
+}
+
+// ───────────────────────────── audio-first：旁白实测 → 镜长 ─────────────────────────────
+
+export interface ShotAudioDurationEntry {
+  readonly shotId: string
+  readonly plannedSec: number
+  /** TTS ffprobe 实测时长（秒）；同一镜多段时为各段之和。 */
+  readonly audioSec: number
+}
+
+/**
+ * audio-first（代码路线）：按旁白实测决定镜长（纯函数）。
+ *
+ * 与旧 `planShotDurationWriteback` 的本质差别：**不再按偏差 ±15% 拦截**。
+ * 音频是事实 —— 实测 7.9s 的旁白配了 8.0s 的镜，新镜长就是 7.9 + 0.7 = 8.6s；
+ * 实测 24s 也照样写回（只告警建议拆镜），绝不留下「故事板说 8s、音频 24s」的分叉。
+ * 只有过短（<1.5s）与超软上限（>20s）给保护性告警。
+ */
+export function planShotDurationFromAudio(
+  entries: readonly ShotAudioDurationEntry[],
+  policy: DurationPolicy,
+  fps = 30,
+): ShotDurationWritebackPlan {
+  const updates: { shotId: string; plannedSec: number; actualSec: number }[] = []
+  const notes: string[] = []
+  const warnings: string[] = []
+  if (policy.durationAuthority !== 'audio') return { updates, notes, warnings }
+  const softMinSec = 1.5
+  for (const entry of entries) {
+    if (!(entry.audioSec > 0)) continue
+    const nextSec = resolveShotDurationFromAudio(entry.audioSec, policy, fps)
+    if (nextSec === undefined) continue
+    if (nextSec < softMinSec) {
+      warnings.push(
+        `镜 ${entry.shotId} 旁白实测 ${entry.audioSec.toFixed(2)}s + ${policy.tailSec.toFixed(1)}s 尾 = ${nextSec.toFixed(2)}s，`
+        + `低于建议下限 ${softMinSec.toFixed(1)}s：确认是短钩子/转场卡，否则补充内容或并镜（仍按实测写回）。`,
+      )
+    }
+    if (nextSec > policy.writebackMaxSec) {
+      warnings.push(
+        `镜 ${entry.shotId} 旁白实测 ${entry.audioSec.toFixed(2)}s + ${policy.tailSec.toFixed(1)}s 尾 = ${nextSec.toFixed(2)}s，`
+        + `超过软上限 ${String(policy.writebackMaxSec)}s：已按实测写回（音频是事实）；建议拆成多镜或删稿重配。`,
+      )
+    }
+    if (Math.abs(nextSec - entry.plannedSec) < 0.05) {
+      notes.push(
+        `时长对齐：镜 ${entry.shotId} 旁白实测 ${entry.audioSec.toFixed(2)}s + ${policy.tailSec.toFixed(1)}s = ${nextSec.toFixed(2)}s ≈ 计划 ${entry.plannedSec.toFixed(2)}s，无需改镜长。`,
+      )
+      continue
+    }
+    updates.push({ shotId: entry.shotId, plannedSec: entry.plannedSec, actualSec: nextSec })
   }
   return { updates, notes, warnings }
 }

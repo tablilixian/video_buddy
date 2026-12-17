@@ -4,14 +4,20 @@
  * 只做「代码路线」：web-native / remotion 重渲近乎免费，镜长可以向旁白实测看齐；
  * 生成路线不自动回写（重生成贵，是文字向镜长看齐）。
  *
- * 回写边界由 `planShotDurationWriteback` 决定：实测落在 [2s, 20s] 且偏差 ≤±15% 才写回；
- * 超出范围只记 warning，不动故事板（避免把长旁白硬塞进短镜，或把短旁白拉成空镜）。
+ * 2026-12-17 audio-first：代码路线改为「旁白实测 + 尾长 = 镜长」**无条件写回**
+ * （`planShotDurationFromAudio`），只对过短 / 超软上限告警；`CANVAS_STUDIO_AUDIO_FIRST=0`
+ * 关闭开关时退回旧路径（`planShotDurationWriteback`：实测落在 [2s, 20s] 且偏差 ≤±15% 才写回）。
  */
 import type { ProjectRegistry } from './projects.js'
 import { loadStoryboard, updateStoryboardOrFail } from './storyboard-store.js'
 import { updateShotSecondsDeclaration } from './web-native/workspace.js'
 import { shotIdOfSbRef } from './web-native/card-pointer.js'
-import { planShotDurationWriteback, type DurationPolicy } from './duration-policy.js'
+import {
+  planShotDurationFromAudio,
+  planShotDurationWriteback,
+  type DurationPolicy,
+  type ShotDurationWritebackPlan,
+} from './duration-policy.js'
 
 export interface NarrationDurationWritebackInput {
   readonly registry: ProjectRegistry
@@ -23,6 +29,8 @@ export interface NarrationDurationWritebackInput {
   /** `tts_narration` 的 clips（取实测 duration）。 */
   readonly clips: readonly { readonly duration: number }[]
   readonly policy: DurationPolicy
+  /** 帧率（audio-first 镜长按帧向上取整；缺省 30）。 */
+  readonly fps?: number
 }
 
 export interface NarrationDurationWritebackOutcome {
@@ -35,9 +43,9 @@ export async function applyNarrationDurationWriteback(
 ): Promise<NarrationDurationWritebackOutcome> {
   const notes: string[] = []
   const warnings: string[] = []
-  if (input.policy.route !== 'code' || input.policy.writebackMaxDeltaRatio <= 0) {
-    return { notes, warnings }
-  }
+  const audioFirst = input.policy.route === 'code' && input.policy.durationAuthority === 'audio'
+  if (input.policy.route !== 'code') return { notes, warnings }
+  if (!audioFirst && input.policy.writebackMaxDeltaRatio <= 0) return { notes, warnings }
   if (input.lineRefs.length === 0) return { notes, warnings }
 
   let document
@@ -89,23 +97,37 @@ export async function applyNarrationDurationWriteback(
     indices.push(index)
     lineIndicesByShot.set(shotId, indices)
   })
+  if (actualByShot.size === 0) return { notes, warnings }
 
-  const entries = [...actualByShot.entries()]
-    .map(([shotId, actualSec]) => ({
-      shotId,
-      plannedSec: shotById.get(shotId)?.duration ?? 0,
-      actualSec,
-    }))
-    .filter((entry) => entry.plannedSec > 0)
-  if (entries.length === 0) return { notes, warnings }
-
-  const plan = planShotDurationWriteback(entries, input.policy)
+  const fps = input.fps !== undefined && input.fps > 0 ? input.fps : 30
+  let plan: ShotDurationWritebackPlan
+  if (audioFirst) {
+    // audio-first：旁白实测是时长权威 —— 镜长 = 实测 + 尾长，无条件写回（只告警不拦截）。
+    plan = planShotDurationFromAudio(
+      [...actualByShot.entries()].map(([shotId, audioSec]) => ({
+        shotId,
+        plannedSec: shotById.get(shotId)?.duration ?? 0,
+        audioSec,
+      })),
+      input.policy,
+      fps,
+    )
+  } else {
+    const entries = [...actualByShot.entries()]
+      .map(([shotId, actualSec]) => ({
+        shotId,
+        plannedSec: shotById.get(shotId)?.duration ?? 0,
+        actualSec,
+      }))
+      .filter((entry) => entry.plannedSec > 0)
+    if (entries.length === 0) return { notes, warnings }
+    plan = planShotDurationWriteback(entries, input.policy)
+  }
   notes.push(...plan.notes)
   warnings.push(...plan.warnings)
   if (plan.updates.length === 0) return { notes, warnings }
 
   const updateByShot = new Map(plan.updates.map((update) => [update.shotId, update]))
-  const fpsDefault = 30
 
   // 1) 写回故事板（活副本 + landed.amendments 留痕；landed 快照不动）。
   try {
@@ -120,7 +142,7 @@ export async function applyNarrationDurationWriteback(
           return {
             ...shot,
             duration,
-            frames: Math.round(duration * fpsDefault),
+            frames: Math.round(duration * fps),
           }
         }),
       }))
@@ -140,6 +162,10 @@ export async function applyNarrationDurationWriteback(
         return { ...line, duration: Number(actual.toFixed(2)) }
       })
       const amendmentLines = plan.updates.map((update) => {
+        const audioSec = actualByShot.get(update.shotId) ?? 0
+        if (audioFirst) {
+          return `镜 ${update.shotId} 镜长按旁白实测确定：计划 ${update.plannedSec.toFixed(2)}s → 音频 ${audioSec.toFixed(2)}s + 尾 ${input.policy.tailSec.toFixed(1)}s = ${update.actualSec.toFixed(2)}s（audio-first 自动）`
+        }
         const pct = Math.round((Math.abs(update.actualSec - update.plannedSec) / update.plannedSec) * 100)
         return `镜 ${update.shotId} 镜长按旁白实测回写：${update.plannedSec.toFixed(1)}s → ${update.actualSec.toFixed(2)}s（偏差 ${String(pct)}%，CV-526 自动）`
       })
@@ -166,7 +192,10 @@ export async function applyNarrationDurationWriteback(
   // 2) 同步 web-native 镜页的 data-shot-seconds（源文件 mtime 变化 ⇒ 拼片时自动重渲该镜）。
   const projectDir = input.registry.projectDir(input.projectId)
   for (const update of plan.updates) {
-    const pct = Math.round((Math.abs(update.actualSec - update.plannedSec) / update.plannedSec) * 100)
+    const audioSec = actualByShot.get(update.shotId) ?? 0
+    const pct = update.plannedSec > 0
+      ? Math.round((Math.abs(update.actualSec - update.plannedSec) / update.plannedSec) * 100)
+      : 0
     let pageNote = '镜页 data-shot-seconds 已同步（重渲/拼片会自动按新时长）'
     try {
       const page = await updateShotSecondsDeclaration({
@@ -184,9 +213,34 @@ export async function applyNarrationDurationWriteback(
       pageNote = `镜页同步失败（${reason}）`
       warnings.push(`时长回写：镜 ${update.shotId} 的 web-native 镜页同步失败：${reason}`)
     }
-    notes.push(
-      `时长回写：镜 ${update.shotId} 镜长 ${update.plannedSec.toFixed(1)}s → ${update.actualSec.toFixed(2)}s（旁白实测偏差 ${String(pct)}%，≤${String(input.policy.writebackMaxSec)}s）—— ${pageNote}；旁白句 duration 已同步。`,
-    )
+    if (audioFirst) {
+      notes.push(
+        `时长写回（audio-first）：镜 ${update.shotId} 镜长 ${update.plannedSec.toFixed(2)}s → ${update.actualSec.toFixed(2)}s`
+        + `（音频 ${audioSec.toFixed(2)}s + 尾 ${input.policy.tailSec.toFixed(1)}s）—— ${pageNote}；旁白句 duration 已同步。`,
+      )
+    } else {
+      notes.push(
+        `时长回写：镜 ${update.shotId} 镜长 ${update.plannedSec.toFixed(1)}s → ${update.actualSec.toFixed(2)}s（旁白实测偏差 ${String(pct)}%，≤${String(input.policy.writebackMaxSec)}s）—— ${pageNote}；旁白句 duration 已同步。`,
+      )
+    }
+  }
+
+  // 3) audio-first：总时长按实测重算，与目标偏差 >10% 时提示（只警告，交付前由用户/模型决定是否调稿）。
+  if (audioFirst) {
+    const target = document.meta.targetDuration
+    if (target > 0) {
+      const nextTotal = shots.reduce((sum, shot) => {
+        const update = updateByShot.get(shot.id)
+        return sum + (update === undefined ? shot.duration : update.actualSec)
+      }, 0)
+      const drift = Math.abs(nextTotal - target) / target
+      if (drift > 0.1) {
+        warnings.push(
+          `总时长按旁白实测为 ${nextTotal.toFixed(1)}s，与目标 ${target.toFixed(1)}s 偏差 ${String(Math.round(drift * 100))}%`
+          + '（audio-first：镜长由旁白决定）—— 如需贴近目标，删/补旁白或拆并镜后重配；确认可接受则忽略本条。',
+        )
+      }
+    }
   }
   return { notes, warnings }
 }

@@ -138,7 +138,7 @@ test('CV-526 旁白窗口判定：ok / tight（>90%）/ over（>115%）；建议
   assert.equal(narrationCharCap(10, CODE_DURATION_POLICY), 45)
 })
 
-test('CV-526 故事板校验：旁白超窗提示带修法；代码路线带「自动回写」提示，生成路线带「合成前拒收」', () => {
+test('CV-526 故事板校验：生成路线旁白超窗带修法与「合成前拒收」；代码路线 audio-first 不再拿估算字数卡镜窗口', () => {
   const base = {
     targetDuration: 10,
     shots: [shot('S1-Sh1', 5, { narrationRef: 'V1' })],
@@ -150,28 +150,42 @@ test('CV-526 故事板校验：旁白超窗提示带修法；代码路线带「�
   assert.ok(genWarnings.includes('生成路线超窗会在 TTS 合成前拒收'), genWarnings)
   assert.ok(genWarnings.includes('删到约'), genWarnings)
 
+  // audio-first（2026-12-17）：代码路线镜长由 TTS 实测 + 尾长决定，写故事板时不再报「旁白超窗」
   const codeWarnings = validateForSeed(gen, { route: 'web-native' }).warnings.join('\n')
-  assert.ok(codeWarnings.includes('自动回写'), codeWarnings)
+  assert.ok(!codeWarnings.includes('旁白 V1（40 字）估算'), codeWarnings)
+  assert.ok(!codeWarnings.includes('自动回写'), codeWarnings)
 })
 
-test('CV-526 故事板校验：旁白声明 duration 与镜时长不一致提示；对齐时零时长告警', () => {
+test('CV-526 故事板校验：旁白声明 duration 与镜时长不一致提示（生成路线/旧代码路线）；audio-first 不提示', () => {
   const mismatch = docWith({
     targetDuration: 10,
     shots: [shot('S1-Sh1', 10, { narrationRef: 'V1' })],
     lines: [{ id: 'V1', text: '字'.repeat(25), duration: 2, shotRef: 'S1-Sh1' }],
   })
-  const warnings = durationWarningsForStoryboard(mismatch.sections, { route: 'web-native' })
-  assert.ok(warnings.some((line) => line.includes('声明 duration 2.0s 与所属镜 S1-Sh1 的 10.0s 不一致')), warnings.join('\n'))
+  // 生成路线保持原行为
+  const genWarnings = durationWarningsForStoryboard(mismatch.sections, { route: 'canvas' })
+  assert.ok(genWarnings.some((line) => line.includes('声明 duration 2.0s 与所属镜 S1-Sh1 的 10.0s 不一致')), genWarnings.join('\n'))
+  // 代码路线 audio-first：§03 duration 只是估算，TTS 后会被实测覆盖，不报不一致
+  assert.deepEqual(durationWarningsForStoryboard(mismatch.sections, { route: 'web-native' }), [])
+  // 关闭开关退回旧代码路线：仍提示不一致
+  const previous = process.env.CANVAS_STUDIO_AUDIO_FIRST
+  process.env.CANVAS_STUDIO_AUDIO_FIRST = '0'
+  try {
+    const legacy = durationWarningsForStoryboard(mismatch.sections, { route: 'web-native' })
+    assert.ok(legacy.some((line) => line.includes('声明 duration 2.0s 与所属镜 S1-Sh1 的 10.0s 不一致')), legacy.join('\n'))
+  } finally {
+    if (previous === undefined) delete process.env.CANVAS_STUDIO_AUDIO_FIRST
+    else process.env.CANVAS_STUDIO_AUDIO_FIRST = previous
+  }
   const aligned = docWith({
     targetDuration: 10,
     shots: [shot('S1-Sh1', 10, { narrationRef: 'V1' })],
     lines: [{ id: 'V1', text: '字'.repeat(25), duration: 10, shotRef: 'S1-Sh1' }],
   })
-  assert.deepEqual(durationWarningsForStoryboard(aligned.sections, { route: 'web-native' }), [])
   assert.deepEqual(durationWarningsForStoryboard(aligned.sections, { route: 'canvas' }), [])
 })
 
-test('CV-526 回执对齐表：逐镜给出字数 / 估算 / 余量与超窗修法', () => {
+test('CV-526 回执对齐表：生成路线给余量/超窗修法；代码路线 audio-first 给「预计镜长（实测 + 尾长）」', () => {
   const aligned = docWith({
     targetDuration: 10,
     shots: [shot('S1-Sh1', 8, { narrationRef: 'V1' })],
@@ -179,7 +193,8 @@ test('CV-526 回执对齐表：逐镜给出字数 / 估算 / 余量与超窗修�
   })
   const lines = storyboardNarrationAlignment(aligned.sections, 'web-native')
   assert.equal(lines.length, 1)
-  assert.match(lines[0], /S1-Sh1 镜 8\.0s · 旁白 V1 25 字 ≈ 5\.0s（5 字\/秒） · 余量 \+3\.0s/u)
+  // audio-first：25 字 ≈ 5.0s → 预计镜长 5.0 + 0.7 = 5.7s（按 30fps 取整 5.7）
+  assert.match(lines[0], /S1-Sh1 镜 8\.0s（估算）· 旁白 V1 25 字 ≈ 5\.0s（5 字\/秒） → 预计镜长 5\.7s（实测 \+ 0\.7s 尾；TTS 后按实测确定）/u)
   const over = docWith({
     targetDuration: 10,
     shots: [shot('S1-Sh1', 4, { narrationRef: 'V1' })],
@@ -191,7 +206,7 @@ test('CV-526 回执对齐表：逐镜给出字数 / 估算 / 余量与超窗修�
   assert.match(overLines[0], /speed≈/u)
 })
 
-test('CV-526 TTS 逐镜预检：生成路线超窗拒收文案，代码路线只警告不拒收', () => {
+test('CV-526 TTS 逐镜预检：生成路线超窗拒收；代码路线 audio-first 不按窗口拦截，只给单句长度提示', () => {
   const lines = [{ text: '字'.repeat(60), windowSec: 10, shotId: 'S1-Sh1' }]
   const gen = judgeNarrationWindows({ lines, policy: GENERATION_DURATION_POLICY })
   assert.ok(gen.rejectMessage !== null)
@@ -199,9 +214,22 @@ test('CV-526 TTS 逐镜预检：生成路线超窗拒收文案，代码路线只
   assert.match(gen.rejectMessage, /删到约 40 字/u)
   assert.match(gen.rejectMessage, /speed≥/u)
   assert.match(gen.rejectMessage, /不要改用 tts_voiceover/u)
+
+  // 代码路线 audio-first：60 字不拦截也不报超窗（只对 >60 字 / <8 字给长度提示）
   const code = judgeNarrationWindows({ lines, policy: CODE_DURATION_POLICY })
   assert.equal(code.rejectMessage, null, '代码路线不拦截 TTS（实测回写）')
-  assert.ok(code.warnings.some((line) => line.includes('代码路线不拦截') && line.includes('自动回写')), code.warnings.join('\n'))
+  assert.deepEqual(code.warnings, [])
+  const longLine = judgeNarrationWindows({ lines: [{ text: '字'.repeat(70), windowSec: 10, shotId: 'S1-Sh1' }], policy: CODE_DURATION_POLICY })
+  assert.equal(longLine.rejectMessage, null)
+  assert.ok(longLine.warnings.some((line) => line.includes('偏长') && line.includes('不拦截')), longLine.warnings.join('\n'))
+  const thinLine = judgeNarrationWindows({ lines: [{ text: '字'.repeat(5), windowSec: 10, shotId: 'S1-Sh1' }], policy: CODE_DURATION_POLICY })
+  assert.ok(thinLine.warnings.some((line) => line.includes('知识点太薄')), thinLine.warnings.join('\n'))
+
+  // 关闭开关：退回旧代码路线（只警告不拒收，带「自动回写」提示）
+  const legacy = judgeNarrationWindows({ lines, policy: resolveDurationPolicy('web-native', false) })
+  assert.equal(legacy.rejectMessage, null)
+  assert.ok(legacy.warnings.some((line) => line.includes('代码路线不拦截') && line.includes('自动回写')), legacy.warnings.join('\n'))
+
   // 没写 shotRef / 没有镜时长：跳过逐镜判定
   const skipped = judgeNarrationWindows({ lines: [{ text: '字'.repeat(60) }], policy: GENERATION_DURATION_POLICY })
   assert.equal(skipped.rejectMessage, null)
@@ -302,14 +330,19 @@ test('CV-526 代码路线端到端回写：故事板镜长 / 旁白 duration / �
       clips: [{ duration: 7.4 }],
       policy: CODE_DURATION_POLICY,
     })
-    assert.ok(outcome.notes.some((line) => line.includes('S1-Sh1 镜长 8.0s → 7.40s')), outcome.notes.join('\n'))
+    // audio-first：镜长 = 音频实测 7.4 + 尾 0.7 = 8.1（按 30fps 帧对齐：8.1s = 243 帧）
+    assert.ok(outcome.notes.some((line) => line.includes('S1-Sh1 镜长 8.00s → 8.10s')), outcome.notes.join('\n'))
+    assert.ok(outcome.notes.some((line) => line.includes('音频 7.40s + 尾 0.7s')), outcome.notes.join('\n'))
     assert.deepEqual(outcome.warnings, [])
     const saved = JSON.parse(readFileSync(join(dir, 'storyboard.json'), 'utf8'))
     const updatedShot = saved.sections['04_storyboard'].scenes[0].shots[0]
-    assert.equal(updatedShot.duration, 7.4)
-    assert.equal(updatedShot.frames, 222)
+    assert.equal(updatedShot.duration, 8.1)
+    assert.equal(updatedShot.frames, 243)
     assert.equal(saved.sections['03_narration'].lines[0].duration, 7.4)
-    assert.match(readFileSync(join(shotDir, 'index.html'), 'utf8'), /data-shot-seconds="7\.4"/u)
+    assert.match(readFileSync(join(shotDir, 'index.html'), 'utf8'), /data-shot-seconds="8\.1"/u)
+    // amendments 留痕
+    const amendments = saved.landed?.amendments ?? []
+    assert.equal(amendments.length, 0, '未落地时 landed 为 null，不写 amendments')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

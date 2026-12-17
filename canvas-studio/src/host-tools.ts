@@ -3793,8 +3793,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
-        + '**逐镜窗口预检（CV-526）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线不拦截，合成后实测在 ±15% 且 ≤20s 内会自动回写故事板镜长与镜页 `data-shot-seconds`（超出只告警）。'
-        + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
+        + '**逐镜窗口预检（CV-526 / audio-first 2026-12-17）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线 audio-first **不按镜窗口拦截**，合成后按实测时长 + 尾长（0.7s）**无条件回写故事板镜长与镜页 `data-shot-seconds`**（只对过短/超 20s 告警）——所以代码路线请先把 §03 旁白定稿（每镜 ≥30 字、讲清机制点），再调本工具出音频，镜长会自己跟上。'
+        + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按总时长预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
+        + '**本地兜底（PR0 2026-12-17）**：远端语音合成失败（网络/生成/归档类，如 CS-GEN-210）时宿主会自动切本地 TTS（本地 edge 服务优先、macOS say 兜底），产物照常落盘并标 `localTts`，回执给明确警告；**不要用 bash 自己调 TTS 服务绕过本工具**（会丢绑镜/回写/缓存）。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '**返回结构（契约，免查源码）**：`{ clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }], voiceOver: [{ src, startFrame }], totalFrames, anchorNodeId, warnings, … }` —— **没有 `path` 字段**。'
         + '每段音频的本地绝对路径 = `<项目目录>/assets/<clips[i].nodeId>.mp3`（`nodeId` 即回执表格「节点」列 = 画布音频节点 id）；'
@@ -3811,7 +3812,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               text: { type: 'string' as const, required: true, description: '这一段的台词（要念的话）。不能为空串' },
               gapSeconds: { type: 'number' as const, description: `可选：这一段**之前**的间隔（秒），覆盖全局 gapSeconds。负数 = 与上一段重叠。缺省 ${DEFAULT_VOICE_GAP_SECONDS}` },
               instructPrompt: { type: 'string' as const, description: '可选：这一段单独的声音设计（**一般不要写**——逐段改写会让音色漂移；只在「这一句是耳语」这类真需要时用）' },
-              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须逐段写**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后），也才会做逐镜窗口时长预检（生成路线超窗 15% 合成前拒收；代码路线实测 ±15% 且 ≤20s 内自动回写镜长）；只有整片通铺、不属于任何一镜的旁白才不写' },
+              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须逐段写**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后），也才会做逐镜窗口时长预检与实测镜长回写（代码路线 audio-first：合成后镜长 = 实测 + 0.7s 自动回写；生成路线：超窗 15% 合成前拒收）' },
             },
           },
           description: `按顺序要念的段（1–${MAX_NARRATION_LINES} 段）。每段一个对象；顺序即时间顺序。拆段按语义断句（一句一口气），不要把一段话切成词组`,
@@ -3982,7 +3983,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           lines: a.lines.map((line, index) => ({ text: line.text, shotRef: lineShotRefs[index] ?? '' })),
         })
         narration.warnings.push(...textWriteback.notes, ...textWriteback.warnings)
-        // CV-526：代码路线按 TTS ffprobe 实测回写镜长（±15% 且 ≤20s 内；故事板 + web-native 镜页声明）。
+        // CV-526：代码路线按 TTS ffprobe 实测回写镜长（audio-first：实测 + 尾长无条件写回；
+        // 开关关闭时退回 ±15% 且 ≤20s 才写回。故事板 + web-native 镜页声明）。
         if (durationPolicy.route === 'code' && lineShotIds.some((shotId) => shotId !== undefined)) {
           const writeback = await applyNarrationDurationWriteback({
             registry,
@@ -3991,6 +3993,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             lineCardIds: lineShotRefs.map((ref) => shotRefMap.get(ref)),
             clips: narration.clips,
             policy: durationPolicy,
+            fps: a.fps,
           })
           narration.warnings.push(...writeback.notes, ...writeback.warnings)
         }
@@ -4826,7 +4829,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
-        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；**主拍不写 `backup` 或写 `backup:false`**——主拍占银幕时间并落分镜卡；只有同一镜的备选拍法才标 `backup:true`（不占银幕时间、不落分镜卡）；**不要把主拍标成 backup，更不要全片都是 backup**（全 backup 落地会得到 0 张分镜卡，后续按镜出片/配音全部找不到卡，且会被校验阻断）；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，镜长建议 2–20s（钩子/转场卡 1.5–3s），旁白按「镜长 × 5 字/秒 × 0.9」写、合成后实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
+        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；**主拍不写 `backup` 或写 `backup:false`**——主拍占银幕时间并落分镜卡；只有同一镜的备选拍法才标 `backup:true`（不占银幕时间、不落分镜卡）；**不要把主拍标成 backup，更不要全片都是 backup**（全 backup 落地会得到 0 张分镜卡，后续按镜出片/配音全部找不到卡，且会被校验阻断）；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526 / audio-first 2026-12-17，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，**旁白实测是时长权威**——写故事板时镜长先按「旁白字数 ÷ 5.0 字/秒 + 0.7s 尾」估算占位（2–20s，钩子/转场卡 1.5–3s），TTS 合成后按实测 + 0.7s 尾**无条件自动写回**镜长（故事板 + 镜页 `data-shot-seconds`）；小知识点就用短镜，不硬撑时长，但每镜旁白要 ≥30 字讲清机制点；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
         + '\n- characters：[{"id":"C1","label":"ROLE A","name":"苏婉","tags":["女","26岁"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"英文冻结主体段","negativePrompt":"…"}}]（profile 人读；gen 机读、要落画布，**lockedPrompt 必填**）'
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
@@ -5128,10 +5131,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               : `落地阻断项 ${String(blockers.length)} 条（不影响落盘，但落地前必须补）：${blockers.join('；')}`,
             ...(autoLandText === undefined ? [] : [autoLandText]),
             ...(alignmentLines.length === 0 ? [] : [
-              `⏱ 时长对齐（${durationPolicy.label}；旁白 vs 镜窗口）\n${alignmentLines.join('\n')}`,
+              durationPolicy.durationAuthority === 'audio'
+                ? `⏱ 时长估算（${durationPolicy.label} · audio-first：旁白实测定镜长；下表仅估算预览，TTS 后按实测 + ${durationPolicy.tailSec.toFixed(1)}s 尾自动写回）\n${alignmentLines.join('\n')}`
+                : `⏱ 时长对齐（${durationPolicy.label}；旁白 vs 镜窗口）\n${alignmentLines.join('\n')}`,
             ]),
             ...(durationNotes.length === 0 ? [] : [
-              `⏱ 时长校验 ${String(durationNotes.length)} 条（只提示、不阻断；按「删到 N 字 / 改 speed / 加长镜长」一次改对，**不要反复自评改写**）：${durationNotes.join('；')}`,
+              `⏱ 时长校验 ${String(durationNotes.length)} 条（只提示、不阻断；按提示一次改对，**不要反复自评改写**）：${durationNotes.join('；')}`,
             ]),
             ...(coverageLines.length === 0 ? [] : [
               `📊 信息覆盖表（确定性计数；交付前把这表补齐——可以一次补多镜，不必反复自评）\n${coverageLines.join('\n')}`,

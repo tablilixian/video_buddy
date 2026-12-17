@@ -153,6 +153,33 @@ export async function assertShotIdInStoryboard(
   if (!verdict.ok) throwError('CS-WEB-004', { detail: verdict.note })
 }
 
+/**
+ * audio-first（PR1 2026-12-17）：读故事板该镜当前时长。
+ *
+ * TTS 实测回写后，故事板 `shot.duration` 是镜长的权威值（音频 + 尾长）；
+ * `web_write_shot_html` 缺省 `shotSeconds` 时优先用它，避免模型按旧估算写页面声明。
+ */
+async function storyboardShotDurationOf(
+  deps: { readonly registry: WebNativeToolDeps['registry'] },
+  projectId: string,
+  shotId: string,
+): Promise<number | undefined> {
+  try {
+    const registry = deps.registry as unknown as { storyboardFile?: unknown }
+    if (typeof registry.storyboardFile !== 'function') return undefined
+    const loaded = await loadStoryboard(deps.registry, projectId)
+    if (loaded.status !== 'ok') return undefined
+    for (const scene of loaded.document.sections['04_storyboard'].scenes) {
+      for (const shot of scene.shots) {
+        if (typeof shot.id === 'string' && shot.id.trim() === shotId && shot.duration > 0) return shot.duration
+      }
+    }
+    return undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function defineWebNativeTools(deps: WebNativeToolDeps) {
   return [
     defineTool({
@@ -190,7 +217,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ],
           description: '可选：与页面 `data-bind` 一一对应的变量表（只放字符串/数字/布尔；嵌套对象按 a.b 路径绑定）。传对象或它的 JSON 字符串都行（字符串会自动解析）',
         },
-        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒）。缺省读页面 data-shot-seconds —— 两者都没有则后续渲染会拒' },
+        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒）。缺省优先取故事板该镜当前时长（audio-first：TTS 实测回写后的权威值），再退页面 data-shot-seconds —— 两者都没有则后续渲染会拒' },
         width: { type: 'number' as const, description: '可选：目标画幅宽（与 height 成对给；缺省用页面 data-canvas）' },
         height: { type: 'number' as const, description: '可选：目标画幅高' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
@@ -221,6 +248,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const budget = judgeRewriteBudget(await readMetrics(projectDir), shotId)
         const script = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
         const dataJson = normalizeObjectContainerParam('dataJson', a.dataJson, '{ "键": "值" }')
+        // audio-first（PR1）：显式 shotSeconds 优先；缺省取故事板当前镜长（TTS 实测回写后的权威值）。
+        const explicitSeconds = parseShotSeconds(a.shotSeconds, 'shotSeconds')
+        const storyboardSeconds = await storyboardShotDurationOf(deps, projectId, shotId)
+        const effectiveSeconds = explicitSeconds ?? storyboardSeconds
         const result = await writeShot({
           projectDir,
           projectId,
@@ -229,9 +260,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           html,
           ...(script === undefined ? {} : { script }),
           ...(dataJson === undefined ? {} : { data: dataJson }),
-          ...(parseShotSeconds(a.shotSeconds, 'shotSeconds') === undefined
-            ? {}
-            : { shotSeconds: parseShotSeconds(a.shotSeconds, 'shotSeconds') as number }),
+          ...(effectiveSeconds === undefined ? {} : { shotSeconds: effectiveSeconds }),
           ...(canvas === undefined ? {} : { canvas }),
           ...(a.fps === undefined ? {} : { fps: Number(a.fps) }),
         })
@@ -250,6 +279,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + `${result.scriptBytes === 0 ? '' : ` · 内联脚本 ${String(result.scriptBytes)}B`}）`,
         ]
         if (result.bindings !== undefined) lines.push(result.bindings.note)
+        // audio-first：镜时长与故事板（TTS 实测回写后的权威值）对齐提示。
+        if (storyboardSeconds !== undefined) {
+          if (explicitSeconds === undefined) {
+            lines.push(`⏱ 镜时长缺省取故事板当前镜长 ${storyboardSeconds.toFixed(2)}s（audio-first：TTS 实测回写值；页面 data-shot-seconds 请与之一致）。`)
+          } else if (Math.abs(explicitSeconds - storyboardSeconds) > 0.1) {
+            lines.push(`⚠ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板镜长 ${storyboardSeconds.toFixed(2)}s（TTS 实测回写后的权威值）不一致：确认是否故意；否则请改回 ${storyboardSeconds.toFixed(2)}s 或先同步故事板。`)
+          }
+        }
         // 3D 脚本镜的改稿闭环：WN-10 的错误要连「怎么改」一起回，不能只报规则 id。
         // 这样 agent 拿到回执就知道改 script 参数重传，而不是去改 html 里的 <script>。
         const scriptFailed = result.preflight.results.some(

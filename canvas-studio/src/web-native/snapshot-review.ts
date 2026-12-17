@@ -181,19 +181,25 @@ export function pickLargeSampleIndices(count: number): number[] {
   return [...new Set(picks)]
 }
 
-/** 单帧抽取 argv：`-ss` 放 `-i` 前（快，且现代 ffmpeg 会解码到目标帧）。 */
+/**
+ * 单帧抽取 argv：`-ss` 放 `-i` 前（快，且现代 ffmpeg 会解码到目标帧）。
+ *
+ * **显式 `-c:v mjpeg`，不依赖扩展名自动选编码器**：随包 ffmpeg 没编入 PNG 编码器
+ * （无 zlib），旧实现写 `.png` 时自动选 `png` 编码器会直接 exit 1，导致真机
+ * 14/14 镜抽帧评审全失败。输出统一 JPEG（`.jpg`），mjpeg 是随包构建的必备编码器。
+ */
 export function extractFrameArgs(sourcePath: string, timeSec: number, outPath: string): string[] {
   return [
     '-y', '-hide_banner', '-loglevel', 'error',
     '-ss', timeSec.toFixed(3),
     '-i', sourcePath,
     '-frames:v', '1',
-    '-q:v', '2',
+    '-c:v', 'mjpeg', '-q:v', '2',
     outPath,
   ]
 }
 
-/** 拼版图 argv：图片序列 → `tile` 网格 → 单张 PNG。`cellWidth` 缺省 360（大格图传 960）。 */
+/** 拼版图 argv：JPEG 图片序列 → `tile` 网格 → 单张 JPEG。`cellWidth` 缺省 360（大格图传 960）。 */
 export function montageArgs(
   framePattern: string,
   outPath: string,
@@ -211,6 +217,8 @@ export function montageArgs(
     '-i', framePattern,
     '-vf', filter,
     '-frames:v', '1',
+    // 同 extractFrameArgs：显式 mjpeg，绝不回落到 PNG 编码器。
+    '-c:v', 'mjpeg', '-q:v', '2',
     outPath,
   ]
 }
@@ -218,7 +226,7 @@ export function montageArgs(
 export interface SnapshotReviewOptions {
   /** 成片路径（镜 mp4）。 */
   readonly sourcePath: string
-  /** 拼版图输出路径（`<project>/build/web-native/<shotId>-snapshot.png`）。 */
+  /** 拼版图输出路径（`<project>/build/web-native/<shotId>-snapshot.jpg`；必须是 `.jpg`/`.jpeg`）。 */
   readonly outPath: string
   readonly durationSec: number
   readonly beatCount?: number | undefined
@@ -267,16 +275,31 @@ export async function reviewShotSnapshot(options: SnapshotReviewOptions): Promis
     let cursor = 0
     let extracted = 0
     const errors: string[] = []
+    /** 抽一帧：**以文件是否真的落盘判成功**（ffmpeg 在 seek 越过片尾时可能 exit 0 但不出文件）。 */
+    const extractAt = async (timeSec: number, out: string): Promise<{ ok: boolean; error: string }> => {
+      const run = await runFfmpeg(ffmpegPath, extractFrameArgs(options.sourcePath, timeSec, out), 30_000)
+      if (run.code === 0 && existsSync(out)) return { ok: true, error: '' }
+      return {
+        ok: false,
+        error: run.stderr.trim().split('\n').pop() ?? (run.code === 0 ? '未产出帧（seek 超出片尾或解码无输出）' : '抽帧失败'),
+      }
+    }
     await Promise.all(Array.from({ length: concurrency }, async () => {
       for (;;) {
         const index = cursor
         cursor += 1
         const sample = samples[index]
         if (sample === undefined) return
-        const out = join(workDir, `f-${String(index + 1).padStart(2, '0')}.png`)
-        const run = await runFfmpeg(ffmpegPath, extractFrameArgs(options.sourcePath, sample.timeSec, out), 30_000)
-        if (run.code !== 0) {
-          errors.push(`${sample.timeSec.toFixed(2)}s: ${run.stderr.trim().split('\n').pop() ?? '抽帧失败'}`)
+        const out = join(workDir, `f-${String(index + 1).padStart(2, '0')}.jpg`)
+        let result = await extractAt(sample.timeSec, out)
+        // 出点样本被钳到 `duration - 0.001`，输入 seek 到片尾之后会解不出帧；
+        // 退 0.2s 重试一次（覆盖常见 fps 的一帧以上），保住镜尾那一格。
+        if (!result.ok && sample.timeSec >= options.durationSec - 0.25 && sample.timeSec > 0.2) {
+          await rm(out, { force: true }).catch(() => undefined)
+          result = await extractAt(Math.max(0, sample.timeSec - 0.2), out)
+        }
+        if (!result.ok) {
+          errors.push(`${sample.timeSec.toFixed(2)}s: ${result.error}`)
           continue
         }
         extracted += 1
@@ -296,7 +319,7 @@ export async function reviewShotSnapshot(options: SnapshotReviewOptions): Promis
     await mkdir(dirname(options.outPath), { recursive: true })
     const run = await runFfmpeg(
       ffmpegPath,
-      montageArgs(join(workDir, 'f-%02d.png'), options.outPath, grid),
+      montageArgs(join(workDir, 'f-%02d.jpg'), options.outPath, grid),
       60_000,
     )
     if (run.code !== 0) {
@@ -319,17 +342,17 @@ export async function reviewShotSnapshot(options: SnapshotReviewOptions): Promis
       await mkdir(largeDir, { recursive: true })
       let copied = 0
       for (const index of pickLargeSampleIndices(samples.length)) {
-        const source = join(workDir, `f-${String(index + 1).padStart(2, '0')}.png`)
+        const source = join(workDir, `f-${String(index + 1).padStart(2, '0')}.jpg`)
         if (!existsSync(source)) continue
         copied += 1
-        await copyFile(source, join(largeDir, `f-${String(copied).padStart(2, '0')}.png`))
+        await copyFile(source, join(largeDir, `f-${String(copied).padStart(2, '0')}.jpg`))
       }
       if (copied >= 2) {
         const shape = { columns: LARGE_COLUMNS, rows: Math.ceil(copied / LARGE_COLUMNS) }
         await mkdir(dirname(options.largeOutPath), { recursive: true })
         const largeRun = await runFfmpeg(
           ffmpegPath,
-          montageArgs(join(largeDir, 'f-%02d.png'), options.largeOutPath, shape, LARGE_CELL_WIDTH_PX),
+          montageArgs(join(largeDir, 'f-%02d.jpg'), options.largeOutPath, shape, LARGE_CELL_WIDTH_PX),
           60_000,
         )
         if (largeRun.code === 0) {
@@ -384,7 +407,11 @@ export function snapshotReviewNote(review: SnapshotReview): string {
 
 /** 把评审结论写进同目录的 `snapshot.json`（供交付卡与后续人审）。 */
 export async function writeSnapshotManifest(outPath: string, review: SnapshotReview): Promise<string> {
-  const sidecar = outPath.replace(/\.png$/u, '.json')
+  // 评审图已改 JPEG（`.jpg`），旧 `.png` 也要能正确落旁车；按最后一个路径分隔符后
+  // 的扩展名剥离，无扩展名则直接追加 `.json`。
+  const dot = outPath.lastIndexOf('.')
+  const slash = Math.max(outPath.lastIndexOf('/'), outPath.lastIndexOf('\\'))
+  const sidecar = `${dot > slash ? outPath.slice(0, dot) : outPath}.json`
   await writeFileAtomic(
     sidecar,
     `${JSON.stringify({ ...review, generatedAt: new Date().toISOString() }, null, 2)}\n`,

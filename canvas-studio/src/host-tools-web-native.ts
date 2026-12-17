@@ -46,7 +46,7 @@ import {
 } from './web-native/metrics.js'
 import { judgeShotCardPointer } from './web-native/card-pointer.js'
 import {
-  cutTimesOf, judgeFrameCoverage, measureCoverageAtTime, measureCoverageOfPng, MIN_SUBJECT_COVERAGE,
+  cutTimesOf, judgeFrameCoverage, measureCoverageAtTime, measureCoverageOfPng, summarizeCutCoverage,
 } from './web-native/frame-coverage.js'
 import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
@@ -500,9 +500,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         // T-33：抽帧评审（§5.4）。只出拼版图，不做自动阈值 —— WN 判「能不能渲」，
         // 好不好看靠人眼一次扫完。失败不断链：渲染已经成功，图出不来只是少一个入口。
-        const snapshotPath = join(outDir, `${shotId}-snapshot.png`)
+        const snapshotPath = join(outDir, `${shotId}-snapshot.jpg`)
         // CV-502 · N4：大格图（2×2 @960px）与手机口径小图各司其职。
-        const largeSnapshotPath = join(outDir, `${shotId}-snapshot-large.png`)
+        const largeSnapshotPath = join(outDir, `${shotId}-snapshot-large.jpg`)
         const beatCount = countBeats(back?.html ?? '')
         if (outcome.receipt !== undefined && withSnapshot) {
           const review = await reviewShotSnapshot({
@@ -980,14 +980,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             }
             return values.length === 0 ? undefined : Math.min(...values)
           }))
-          const blank = measured
-            .map((coverage, index) => ({ coverage, cut: cuts[index] ?? 0 }))
-            .filter((entry) => entry.coverage !== undefined && entry.coverage < MIN_SUBJECT_COVERAGE)
-          lines.push(blank.length === 0
-            ? `**切点自检**：${String(cuts.length)} 个切点有效像素均 ≥ ${String(MIN_SUBJECT_COVERAGE * 100)}%（全部通过）`
-            : `⚠ **切点自检**：${String(cuts.length)} 个切点中 ${String(blank.length)} 个压黑（< ${String(MIN_SUBJECT_COVERAGE * 100)}%）：`
-              + blank.map((entry) => `${entry.cut.toFixed(1)}s ${((entry.coverage ?? 0) * 100).toFixed(1)}%`).join(' / ')
-              + ' —— 若这些是**有意黑场**可忽略；否则检查切点两侧镜页的首帧/末帧是否用了 `opacity:0` 或长 delay 入场。')
+          // 未测到（undefined）单独计数，不能静默过滤后仍报「全部通过」（假绿）。
+          lines.push(summarizeCutCoverage(cuts, measured).note)
         }
         // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
         const hasAudioSource = typeof a.narrationPath === 'string'

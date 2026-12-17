@@ -60,9 +60,11 @@ export function measureCoverage(
   const values: number[][] = []
   for (let row = 0; row < rows; row += 1) {
     const line: number[] = []
-    const y = Math.min(height - 1, Math.round(((row + 0.5) * height) / rows))
+    // 取每格中心像素：用 floor 而不是 round —— 输入已经是 96×54 时 round(0.5)=1
+    // 会跳过第 0 行/列并重复末行/列（rawvideo 缩略帧正是 96×54）。
+    const y = Math.min(height - 1, Math.floor(((row + 0.5) * height) / rows))
     for (let col = 0; col < cols; col += 1) {
-      const x = Math.min(width - 1, Math.round(((col + 0.5) * width) / cols))
+      const x = Math.min(width - 1, Math.floor(((col + 0.5) * width) / cols))
       const at = (y * width + x) * 4
       line.push(0.299 * (rgba[at] ?? 0) + 0.587 * (rgba[at + 1] ?? 0) + 0.114 * (rgba[at + 2] ?? 0))
     }
@@ -115,6 +117,11 @@ export function judgeFrameCoverage(coverage: FrameCoverage, label = '首帧'): C
 
 /**
  * 从视频抽一帧算占比。失败返回 undefined（判据是旁证，不该让拼片/渲染失败）。
+ *
+ * **不经过任何图像编解码器**：随包 ffmpeg 没编入 PNG 编码器（无 zlib），旧实现
+ * 抽 `.png` 会在真机全部静默失败（切点自检于是拿不到任何数据，曾被误报成
+ * 「全部通过」）。这里让 ffmpeg 缩到判据口径 96×54 后直接吐 rawvideo RGBA
+ * （rawvideo 是内置 muxer，无需编码器），再走同一个 `measureCoverage`。
  */
 export async function measureCoverageAtTime(
   sourcePath: string,
@@ -124,17 +131,29 @@ export async function measureCoverageAtTime(
 ): Promise<FrameCoverage | undefined> {
   const dir = await mkdtemp(join(tmpdir(), 'wn-coverage-'))
   try {
-    const outPath = join(dir, 'frame.png')
+    const outPath = join(dir, 'frame.rgba')
     const run = await runFfmpeg(ffmpegPath, [
       '-y', '-hide_banner', '-loglevel', 'error',
       // `-ss` 放 `-i` 前：4K 片逐切点判不需要逐帧精确到毫秒，快一个数量级。
       '-ss', Math.max(0, timeSec).toFixed(3),
       '-i', sourcePath,
       '-frames:v', '1',
+      '-vf', `scale=${String(COVERAGE_COLS)}:${String(COVERAGE_ROWS)}:flags=area`,
+      '-pix_fmt', 'rgba',
+      '-f', 'rawvideo',
       outPath,
     ], 30_000)
     if (run.code !== 0) return undefined
-    return measureCoverageOfPng(await readFile(outPath), options)
+    const raw = await readFile(outPath)
+    const expected = COVERAGE_COLS * COVERAGE_ROWS * 4
+    if (raw.length !== expected) return undefined
+    return measureCoverage({
+      width: COVERAGE_COLS,
+      height: COVERAGE_ROWS,
+      rgba: new Uint8Array(raw),
+      bitDepth: 8,
+      colorType: 6,
+    }, options)
   } catch {
     return undefined
   } finally {
@@ -152,4 +171,73 @@ export function cutTimesOf(durations: readonly number[]): number[] {
   }
   cuts.pop()
   return cuts
+}
+
+/** 一个切点的汇总：`undefined` = 两帧都没测到（抽帧失败），**不能算通过**。 */
+export interface CutCoverageSummary {
+  readonly total: number
+  readonly measured: number
+  readonly unmeasured: number
+  readonly blank: readonly { readonly cut: number; readonly coverage: number }[]
+  /** 全部切点都测到且无压黑。 */
+  readonly ok: boolean
+  /** 回执那一行（未全过时带 ⚠ 前缀）。 */
+  readonly note: string
+}
+
+/**
+ * 汇总切点自检（纯函数）。
+ *
+ * 真机教训：旧实现把所有 `undefined`（抽帧失败）过滤掉后仍打印「全部通过」——
+ * 假绿比告警更坏。这里把「未测到」单独计数并明确判 `ok:false`，文案里直说
+ * 「不能算通过」，不让人把环境/解码失败当成画面没问题。
+ */
+export function summarizeCutCoverage(
+  cuts: readonly number[],
+  measured: readonly (number | undefined)[],
+  options: { readonly minCoverage?: number } = {},
+): CutCoverageSummary {
+  const minCoverage = options.minCoverage ?? MIN_SUBJECT_COVERAGE
+  const total = cuts.length
+  const entries = cuts.map((cut, index) => ({ cut, coverage: measured[index] }))
+  const known = entries.filter((entry): entry is { cut: number; coverage: number } => entry.coverage !== undefined)
+  const unmeasured = total - known.length
+  const blank = known.filter((entry) => entry.coverage < minCoverage)
+  const percent = String(minCoverage * 100)
+  const blankText = blank.map((entry) => `${entry.cut.toFixed(1)}s ${(entry.coverage * 100).toFixed(1)}%`).join(' / ')
+
+  if (unmeasured > 0) {
+    const parts: string[] = []
+    if (blank.length > 0) parts.push(`另有 ${String(blank.length)} 个压黑（< ${percent}%）：${blankText}`)
+    else if (known.length > 0) parts.push(`其余 ${String(known.length)} 个有效像素均 ≥ ${percent}%`)
+    return {
+      total,
+      measured: known.length,
+      unmeasured,
+      blank,
+      ok: false,
+      note: `⚠ **切点自检**：${String(total)} 个切点中 ${String(unmeasured)} 个未测到（抽帧失败，不能算通过）`
+        + `${parts.length === 0 ? '' : `；${parts.join('；')}`}`
+        + ' —— 未测到的切点请先确认 ffmpeg 可用且成片可解码，不要把未测到当成通过。',
+    }
+  }
+  if (blank.length > 0) {
+    return {
+      total,
+      measured: known.length,
+      unmeasured: 0,
+      blank,
+      ok: false,
+      note: `⚠ **切点自检**：${String(total)} 个切点中 ${String(blank.length)} 个压黑（< ${percent}%）：${blankText}`
+        + ' —— 若这些是**有意黑场**可忽略；否则检查切点两侧镜页的首帧/末帧是否用了 `opacity:0` 或长 delay 入场。',
+    }
+  }
+  return {
+    total,
+    measured: known.length,
+    unmeasured: 0,
+    blank,
+    ok: true,
+    note: `**切点自检**：${String(total)} 个切点有效像素均 ≥ ${percent}%（全部通过）`,
+  }
 }

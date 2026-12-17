@@ -29,6 +29,7 @@ import {
   chmodSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,10 +37,13 @@ import { basename, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 
 /** Encoders the product invokes by name. */
-const REQUIRED_ENCODERS = ['libx264', 'aac', 'libmp3lame']
+const REQUIRED_ENCODERS = ['libx264', 'aac', 'libmp3lame', 'png', 'mjpeg', 'rawvideo']
+
+/** Decoders the product relies on for inputs and round-trips. */
+const REQUIRED_DECODERS = ['png', 'mjpeg', 'rawvideo', 'h264', 'aac', 'mp3', 'webp']
 
 /** Muxers the product writes. */
-const REQUIRED_MUXERS = ['mp4', 'matroska', 'wav']
+const REQUIRED_MUXERS = ['mp4', 'matroska', 'wav', 'image2']
 
 /** Filters referenced by the render, compose, subtitle, and audio paths. */
 const REQUIRED_FILTERS = [
@@ -56,6 +60,7 @@ const REQUIRED_FILTERS = [
   'colorkey',
   'concat',
   'crop',
+  'drawtext',
   'ebur128',
   'eq',
   'fade',
@@ -69,7 +74,10 @@ const REQUIRED_FILTERS = [
   'pad',
   'reverse',
   'scale',
+  'showinfo',
   'silencedetect',
+  'subtitles',
+  'tile',
   'trim',
 ]
 
@@ -212,6 +220,13 @@ const architecture = binaryArchitecture(binary)
 // The artifact has to be runnable on the machine that built it; that is the
 // only way to prove the feature set actually compiled in.
 const workDir = mkdtempSync(join(tmpdir(), 'ffmpeg-verify-'))
+// Clean up on every exit path, including fail() below.
+process.on('exit', () => {
+  try {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+  catch {}
+})
 const binaryPath = join(workDir, binaryName)
 writeFileSync(binaryPath, binary)
 chmodSync(binaryPath, 0o755)
@@ -243,6 +258,10 @@ const encoders = listingNames(runBinary(binaryPath, ['-hide_banner', '-encoders'
 const missingEncoders = REQUIRED_ENCODERS.filter(name => !encoders.has(name))
 if (missingEncoders.length > 0) fail(`missing encoders: ${missingEncoders.join(', ')}`)
 
+const decoders = listingNames(runBinary(binaryPath, ['-hide_banner', '-decoders']))
+const missingDecoders = REQUIRED_DECODERS.filter(name => !decoders.has(name))
+if (missingDecoders.length > 0) fail(`missing decoders: ${missingDecoders.join(', ')}`)
+
 const muxers = listingNames(runBinary(binaryPath, ['-hide_banner', '-muxers']))
 const missingMuxers = REQUIRED_MUXERS.filter(name => !muxers.has(name))
 if (missingMuxers.length > 0) fail(`missing muxers: ${missingMuxers.join(', ')}`)
@@ -250,6 +269,42 @@ if (missingMuxers.length > 0) fail(`missing muxers: ${missingMuxers.join(', ')}`
 const filters = listingNames(runBinary(binaryPath, ['-hide_banner', '-filters']))
 const missingFilters = REQUIRED_FILTERS.filter(name => !filters.has(name))
 if (missingFilters.length > 0) fail(`missing filters: ${missingFilters.join(', ')}`)
+
+// Actually exercise the PNG codec path (lavfi color → PNG → decode PNG → MJPEG).
+// A listing entry can be compiled in while the zlib link is broken or the
+// encoder is a stub; producing real bytes and decoding them back is the hard
+// gate that catches that.
+function verifyPngRoundTrip() {
+  const pngPath = join(workDir, 'roundtrip.png')
+  const jpegPath = join(workDir, 'roundtrip.jpg')
+  try {
+    runBinary(binaryPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=red:s=16x16:r=25:d=0.2',
+      '-frames:v', '1', '-c:v', 'png', pngPath,
+    ])
+    runBinary(binaryPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', pngPath, '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2', jpegPath,
+    ])
+  }
+  catch (error) {
+    const stderr = error && typeof error === 'object' && 'stderr' in error
+      ? String(error.stderr).trim().slice(0, 400)
+      : ''
+    fail(`PNG round-trip failed (zlib linkage?): ${stderr || String(error)}`)
+  }
+  const png = readFileSync(pngPath)
+  if (png.length < 8 || png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(4) !== 0x0d0a1a0a) {
+    fail('PNG round-trip did not produce a valid PNG file')
+  }
+  const jpeg = readFileSync(jpegPath)
+  if (jpeg.length < 2 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
+    fail('PNG round-trip did not produce a valid JPEG file')
+  }
+}
+
+verifyPngRoundTrip()
 
 let licenseText
 try {
@@ -293,7 +348,8 @@ else {
   process.stdout.write(
     `verify-artifact: ${options.key} ok\n`
     + `  ffmpeg ${version} · ${architecture} · ${String(binary.length)} bytes\n`
-    + `  ${String(encoders.size)} encoders · ${String(muxers.size)} muxers · ${String(filters.size)} filters\n`
+    + `  ${String(encoders.size)} encoders · ${String(decoders.size)} decoders`
+    + ` · ${String(muxers.size)} muxers · ${String(filters.size)} filters\n`
     + `  pins written to ${pinsPath}\n`,
   )
 }

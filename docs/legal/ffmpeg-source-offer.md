@@ -46,9 +46,9 @@
 
 补丁是 ffmpeg.org 的 6.0 tarball 与产物实际源码之间**唯一的**差异。`patches/*.patch` 四个平台都打；`patches/win32/*.patch` 只给 Windows 腿——它只改 `ffbuild/library.mak` 的归档方式（`ar @文件` 代替把几百个目标文件名写在命令行上），不改任何被编译的源码，理由是 macOS 自带的 GNU make 3.81 没有它需要的 `$(file ...)`。每个补丁文件开头写明来自哪个上游 commit（若来自上游）、为什么需要它。
 
-CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 release 附件发布。
+CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 release 附件发布。**构建只在 GitHub Actions 上执行**，本地不跑构建脚本。
 
-依赖全部静态编译进二进制（x264、lame、libass、freetype、fribidi、fontconfig、expat、harfbuzz、libunibreak），因此使用者的机器不需要安装任何库。构建脚本会断言二进制除系统 C 库之外没有其他动态依赖。
+依赖全部静态编译进二进制（x264、lame、libass、freetype、fribidi、fontconfig、expat、harfbuzz、libunibreak、zlib），因此使用者的机器不需要安装任何库。ffmpeg configure 启用 `--enable-gpl --enable-version3 --enable-zlib`：`--enable-zlib` 提供 PNG/APNG 编解码能力（静态链接 `libz.a`，不依赖系统 `libz`）；freetype 与 harfbuzz 仍显式关闭 zlib，以免它们的 `.pc` 依赖图牵入隔离的 `PKG_CONFIG_LIBDIR` 之外。构建脚本会断言二进制除系统 C 库之外没有其他动态依赖。
 
 ## 4. 对应源码（GPLv3 §6）
 
@@ -65,10 +65,11 @@ CI：`.github/workflows/ffmpeg-build.yml`，四个平台矩阵，产物作为 re
 | libass | https://github.com/libass/libass/releases | `LIBASS_VERSION` |
 | harfbuzz | https://github.com/harfbuzz/harfbuzz/releases | `HARFBUZZ_VERSION` |
 | libunibreak | https://github.com/adah1972/libunibreak/releases | `LIBUNIBREAK_VERSION` |
+| zlib | https://zlib.net/fossils/zlib-1.3.1.tar.gz（镜像 https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz） | `ZLIB_VERSION`（1.3.1） |
 
 精确版本与每个归档的 SHA-256 以 `dsh-plugin-desktop/scripts/ffmpeg/sources.env` 为准；构建脚本会在下载后逐个校验。
 
-Windows 构建使用 MSYS2 的 mingw-w64 静态包，其源码获取方式见 https://www.msys2.org/docs/package-management/（`mingw-w64-x86_64-x264`、`-lame`、`-libass`、`-freetype`、`-fontconfig`、`-harfbuzz`、`-libunibreak`）。
+Windows 构建使用 MSYS2 的 mingw-w64 静态包，其源码获取方式见 https://www.msys2.org/docs/package-management/（`mingw-w64-x86_64-x264`、`-lame`、`-libass`、`-freetype`、`-fontconfig`、`-harfbuzz`、`-libunibreak`、`-zlib`）。
 
 ## 5. 二进制本身的校验值
 
@@ -98,3 +99,5 @@ licenseSha256  随包 LICENSE 的 SHA-256
 3. 不带该开关再跑一次，确认全部校验通过；
 4. 把四个 `pins-<key>.json` 的值抄进 `ffmpeg-bundle.ts` 的 `FFMPEG_TARGETS`；
 5. 刷新 notices（`yarn workspace dsh-plugin-desktop verify:notices`）并提交。
+
+以上构建与产物验收只在 GitHub Actions 的 `ffmpeg` workflow 上执行，不在本地跑 `build-unix.sh` / `build-windows.sh` / `ffmpeg:fetch`。

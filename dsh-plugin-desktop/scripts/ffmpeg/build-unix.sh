@@ -30,6 +30,7 @@ FRIBIDI_VERSION="${FRIBIDI_VERSION:-1.0.13}"
 EXPAT_VERSION="${EXPAT_VERSION:-2.5.0}"
 FONTCONFIG_VERSION="${FONTCONFIG_VERSION:-2.14.2}"
 LIBASS_VERSION="${LIBASS_VERSION:-0.17.1}"
+ZLIB_VERSION="${ZLIB_VERSION:-1.3.1}"
 
 KEY=""
 OUT=""
@@ -233,6 +234,50 @@ build_expat() {
   )
 }
 
+build_zlib() {
+  local dir="$SRC/zlib-$ZLIB_VERSION"
+  if [ ! -d "$dir" ]; then
+    # zlib.net is the canonical source; the GitHub release asset is the same
+    # tarball and serves as a fallback when zlib.net is slow or unreachable.
+    fetch zlib "https://zlib.net/fossils/zlib-$ZLIB_VERSION.tar.gz" "$DL/zlib.tar.gz" \
+      "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz"
+    tar -xzf "$DL/zlib.tar.gz" -C "$SRC"
+  fi
+  [ -f "$PREFIX/lib/libz.a" ] && return
+  log "build zlib $ZLIB_VERSION"
+  (
+    cd "$dir"
+    # `--static` builds only libz.a. A shared libz in $PREFIX would win the
+    # linker's `-L$PREFIX/lib -lz` lookup and turn into a foreign dylib that
+    # `assert_no_foreign_runtime` rejects (and that would not exist on a user
+    # machine anyway).
+    ./configure --prefix="$PREFIX" --static
+    make -j"$JOBS"
+    make install
+  )
+  # zlib 1.3.1 installs zlib.pc itself; keep a deterministic fallback so a
+  # tarball that stops shipping it still resolves under the isolated
+  # PKG_CONFIG_LIBDIR instead of failing ffmpeg's configure.
+  if [ ! -f "$PREFIX/lib/pkgconfig/zlib.pc" ]; then
+    mkdir -p "$PREFIX/lib/pkgconfig"
+    cat > "$PREFIX/lib/pkgconfig/zlib.pc" <<EOF
+prefix=$PREFIX
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+sharedlibdir=\${libdir}
+includedir=\${prefix}/include
+
+Name: zlib
+Description: zlib compression library
+Version: $ZLIB_VERSION
+
+Requires:
+Libs: -L\${libdir} -lz
+Cflags: -I\${includedir}
+EOF
+  fi
+}
+
 build_freetype() {
   local dir="$SRC/freetype-$FREETYPE_VERSION"
   if [ ! -d "$dir" ]; then
@@ -430,6 +475,7 @@ build_ffmpeg() {
       --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
       --disable-autodetect \
       --enable-gpl --enable-version3 \
+      --enable-zlib \
       --enable-libx264 \
       --enable-libmp3lame \
       --enable-libass \
@@ -464,7 +510,7 @@ preflight_pkg_config() {
   local pkg version
   pc() { PKG_CONFIG_LIBDIR="$PKG_DIRS" pkg-config "$@"; }
 
-  for pkg in x264 libass harfbuzz fribidi freetype2 fontconfig libunibreak; do
+  for pkg in x264 libass harfbuzz fribidi freetype2 fontconfig libunibreak zlib; do
     if version="$(pc --modversion "$pkg" 2>/dev/null)"; then
       printf '  ok      %-12s %-8s %s\n' "$pkg" "$version" \
         "$(pc --libs --static "$pkg" 2>/dev/null | tr -s ' \n' ' ')"
@@ -593,6 +639,7 @@ esac
 build_x264
 build_lame
 build_expat
+build_zlib
 build_freetype
 build_harfbuzz
 build_fribidi

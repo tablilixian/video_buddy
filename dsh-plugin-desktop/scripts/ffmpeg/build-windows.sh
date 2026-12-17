@@ -85,6 +85,7 @@ install_packages \
   mingw-w64-x86_64-freetype \
   mingw-w64-x86_64-fontconfig \
   mingw-w64-x86_64-expat \
+  mingw-w64-x86_64-zlib \
   mingw-w64-x86_64-gettext-runtime \
   mingw-w64-x86_64-pcre2 \
   mingw-w64-x86_64-graphite2 \
@@ -100,6 +101,7 @@ log "installed versions"
 pacman -Q mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils mingw-w64-x86_64-libass \
   mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-freetype mingw-w64-x86_64-fontconfig \
   mingw-w64-x86_64-glib2 mingw-w64-x86_64-x264 mingw-w64-x86_64-lame \
+  mingw-w64-x86_64-zlib \
   mingw-w64-x86_64-gettext-runtime mingw-w64-x86_64-libiconv 2>&1 || true
 
 SOURCES_FILE="$(dirname "$0")/sources.env"
@@ -157,7 +159,7 @@ log "check the static pkg-config graph"
 # easy to hit. Name what pkg-config actually resolves instead. Non-fatal:
 # configure is still the authority, and the module names here must be the
 # .pc names (`x264`), not ffmpeg's `--enable-libx264` spelling.
-for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264; do
+for pkg in libass harfbuzz fribidi freetype2 fontconfig libunibreak x264 zlib; do
   if version="$(pkg-config --modversion "$pkg" 2>/dev/null)"; then
     printf '  ok      %-12s %s\n' "$pkg" "$version"
   else
@@ -281,7 +283,10 @@ PROBE_LIBS="$(pkg-config --libs --static libass fontconfig freetype2 x264)"
 #              link line and is already consumed by the time libintl.a is read.
 #   -lstdc++   libharfbuzz.a and libgraphite2.a are C++ and harfbuzz.pc does not
 #              carry -lstdc++.
-LINK_EXTRALIBS="-lmpg123 -lshlwapi -liconv -lstdc++"
+#   -lz        zlib is linked statically via pkg-config for ffmpeg's PNG/APNG
+#              support; repeating it at the tail guarantees it resolves after
+#              every archive that may call into it.
+LINK_EXTRALIBS="-lmpg123 -lshlwapi -liconv -lstdc++ -lz"
 # shellcheck disable=SC2086 # both strings are flag lists and must word-split
 probe_static_link() {
   "$MINGW_ROOT/bin/gcc" -c $PROBE_CFLAGS -I"$INC" -o "$PROBE/probe.o" "$PROBE/probe.c" \
@@ -327,6 +332,7 @@ log "build ffmpeg $FFMPEG_VERSION"
     --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
     --disable-autodetect \
     --enable-gpl --enable-version3 \
+    --enable-zlib \
     --enable-libx264 \
     --enable-libmp3lame \
     --enable-libass \

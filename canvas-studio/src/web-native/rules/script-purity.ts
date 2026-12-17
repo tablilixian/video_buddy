@@ -6,7 +6,8 @@
  *   ② 双发 ack：正则分不出 `parent.postMessage(...)` 是在 runtime 里还是作者脚本里；
  *   ③ renderer 参数漂移：`antialias:true` / `setPixelRatio(devicePixelRatio)` 会掉位级确定性，
  *      而它们藏在对象字面量与调用实参里，字符串匹配只会大面积误报。
- * TypeScript 6.0.3 compiler API 已在本包，parse 的是 JS 脚本文本，零运行时依赖注入。
+ * TypeScript 6.0.3 compiler API 仅在开发环境可用；打包产物里不分发编译器，
+ * 此时 WN-10 降级跳过，绝不在启动期抛 ERR_MODULE_NOT_FOUND。
  *
  * 规则只在 `data-wn-three` 镜生效：非 3D 镜的作者脚本（纯 CSS 动画页可能有少量 <script>）
  * 不受新规则约束——零回归优先。
@@ -14,9 +15,27 @@
  * 职责边界：随机源 / 时间驱动仍归 WN-02（正则够用且判据已稳）；本规则只抓 WN-02 判不出的
  * 「接口契约」类违规，避免同一条违规在回执里报两遍。
  */
-import ts from 'typescript'
+import { createRequire } from 'node:module'
+import type * as TypeScript from 'typescript'
 import type { PreflightRule, RuleOutcome } from '../preflight.js'
 import type { HtmlDocument } from '../document.js'
+
+const requireTypeScript = createRequire(import.meta.url)
+let cachedTypeScript: typeof TypeScript | undefined
+let typescriptLoaded = false
+
+/** Load the compiler API lazily: dev builds have it, packaged runtimes do not. */
+function getTypeScript(): typeof TypeScript | undefined {
+  if (!typescriptLoaded) {
+    typescriptLoaded = true
+    try {
+      cachedTypeScript = requireTypeScript('typescript') as typeof TypeScript
+    } catch {
+      cachedTypeScript = undefined
+    }
+  }
+  return cachedTypeScript
+}
 
 export interface PurityViolation {
   readonly kind: string
@@ -29,7 +48,9 @@ const THREE_SCENE_ATTR = 'data-wn-three'
 /** 作者脚本必须暴露的入口。runtime 只认这个，作者碰时间轴/发 ack 都是越界。 */
 const RENDER_ENTRY = '__wn3d'
 
-const isPropertyNamed = (node: ts.Node, name: string): boolean => {
+const isPropertyNamed = (node: TypeScript.Node, name: string): boolean => {
+  const ts = getTypeScript()
+  if (ts === undefined) return false
   if (ts.isPropertyAccessExpression(node)) {
     return node.name.text === name
   }
@@ -42,13 +63,15 @@ const isPropertyNamed = (node: ts.Node, name: string): boolean => {
 
 /** 扫一段作者脚本，返回接口契约违规。纯函数，不改输入。 */
 export function analyzeScriptPurity(code: string): PurityViolation[] {
+  const ts = getTypeScript()
+  if (ts === undefined) return []
   const source = ts.createSourceFile('scene.js', code, ts.ScriptTarget.ES2020, true, ts.ScriptKind.JS)
   const hits: PurityViolation[] = []
   const add = (kind: string, message: string): void => {
     if (!hits.some((hit) => hit.kind === kind)) hits.push({ kind, message })
   }
 
-  const visit = (node: ts.Node): void => {
+  const visit = (node: TypeScript.Node): void => {
     // ① 时间轴双写：任何对 *.currentTime 的赋值/自增，或调用 document.getAnimations 后改时间。
     //    runtime 独占动画时间轴；作者再写一次 → 两处 currentTime 打架，driftMs 校验失效。
     if (ts.isBinaryExpression(node)
@@ -118,6 +141,9 @@ export const WN_10_RULE: PreflightRule = {
     const doc: HtmlDocument = context.doc
     if (!new RegExp(`\\b${THREE_SCENE_ATTR}\\b(?:\\s*=|\s*>|\\s/)`, 'u').test(doc.html)) {
       return { ok: true, detail: '非 3D 镜，脚本契约不适用' }
+    }
+    if (getTypeScript() === undefined) {
+      return { ok: true, detail: 'WN-10 skipped: TypeScript compiler unavailable in this runtime' }
     }
     const hits: PurityViolation[] = []
     for (const block of doc.scripts) {

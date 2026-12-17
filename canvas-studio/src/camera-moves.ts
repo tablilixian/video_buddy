@@ -67,22 +67,38 @@ export interface FilmPace {
   readonly segs: number
   /** 提示文案（逐字取演示）。 */
   readonly tip: string
+  /** 英文提示文案（展示层用；与中文 tip 同义）。 */
+  readonly tipEn: string
 }
 
 /** 自动档单列常量：越界回退锚点（也是「删键 = 自动」的判空语义锚）。 */
-const PACE_AUTO: FilmPace = { name: '自动', en: 'Auto', segs: 0, tip: '由画面内容自行决定剪辑点' }
+const PACE_AUTO: FilmPace = {
+  name: '自动',
+  en: 'Auto',
+  segs: 0,
+  tip: '由画面内容自行决定剪辑点',
+  tipEn: 'Let the footage content decide the cut points',
+}
 
 export const FILM_PACES: readonly FilmPace[] = [
   PACE_AUTO,
-  { name: '一镜到底', en: 'Single shot', segs: 1, tip: '单镜头到底，全程不切' },
-  { name: '舒缓', en: 'Calm', segs: 3, tip: '长镜头为主，慢切留白' },
-  { name: '动感', en: 'Dynamic', segs: 8, tip: '常规快切，节奏推进' },
-  { name: '凌厉碎剪', en: 'Chaotic', segs: 12, tip: '极短镜头密集剪切' },
+  { name: '一镜到底', en: 'Single shot', segs: 1, tip: '单镜头到底，全程不切', tipEn: 'One continuous shot without cuts' },
+  { name: '舒缓', en: 'Calm', segs: 3, tip: '长镜头为主，慢切留白', tipEn: 'Long takes with slow cuts and room to breathe' },
+  { name: '动感', en: 'Dynamic', segs: 8, tip: '常规快切，节奏推进', tipEn: 'Regular quick cuts that build momentum' },
+  { name: '凌厉碎剪', en: 'Chaotic', segs: 12, tip: '极短镜头密集剪切', tipEn: 'Very short shots with dense cutting' },
 ]
 
 /** 越界回退到自动档（下标来自 UI 游标恒在界内；防御手改数据/异常输入）。 */
 export function filmPaceAt(index: number): FilmPace {
   return FILM_PACES[index] ?? PACE_AUTO
+}
+
+export function filmPaceLabel(pace: FilmPace, lang: string): string {
+  return lang === 'en' ? pace.en : pace.name
+}
+
+export function filmPaceTip(pace: FilmPace, lang: string): string {
+  return lang === 'en' && pace.tipEn !== '' ? pace.tipEn : pace.tip
 }
 
 /**

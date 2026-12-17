@@ -100,7 +100,7 @@ test('REQ-031 面板结构：双 Tab 固定高度 + 荧光绿浮标 + 置灰偏�
   // 节奏 = 与运镜同一个网格、同一套卡面（尺寸不另立参数），不再是轮播大卡。
   assert.match(panel, /className="csMvGrid"/, '节奏必须用网格体例（与运镜同一个 .csMvGrid）')
   assert.match(panel, /entry\.segs > 0 && \(/, '自动档（segs=0）不得渲染指示条')
-  assert.match(panel, /csMvNm">\{useEn \? entry\.en : entry\.name\}/, '卡名必须显示档名（英文界面用 en）')
+  assert.match(panel, /csMvNm">\{filmPaceLabel\(entry, snapshot\.active\)\}/, '卡名必须显示档名（英文界面用 en）')
   assert.doesNotMatch(panel, /csPcTrack|csPcStage|csPcVal|csPcCard|csPcAr/, '旧轮播结构必须删干净（否则两套实现并存）')
   // 面板固定高度（演示注释：切换时弹层尺寸零变化）。
   assert.match(styles, /\.csFilmBody \{ height: 466px/, '双 Tab 必须共用固定高度')

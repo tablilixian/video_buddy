@@ -8,12 +8,12 @@ import { deleteEditorDraft, getEditorDraft, setEditorDraft } from '../../editor-
 import { CHROME_CARD_WIDTH, CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.js'
 import { CHROME_GAP, chromeScaleOf } from '../../canvas-view.js'
 import { FILM_PACES, filmPaceAt, pacingPrefixOf, parseCameraMoves, type CameraMove } from '../../camera-moves.js'
-import { AUDIO_FNS, DIMS, LAYER_ORDER, LAYERS, audioFnName, audioFnToolName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
+import { AUDIO_FNS, DIMS, LAYER_ORDER, audioFnDisplayName, audioFnToolName, audioLayerDisplayName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
 import { generationParamOf, isReplayable, parseGenerationParams, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withCategorySources, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
 import { RESOLUTION_DISPLAY, resolutionDisplay, resolutionDisplaysFor, resolutionUpgradeTargets } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
 import type { ResolutionId } from '../../resolution-tiers.js'
-import { styleIdOfPrefix, visualStyleOf } from '../../visual-styles.js'
+import { styleDisplayNameOf, styleIdOfPrefix } from '../../visual-styles.js'
 import { FilmSetupPanel, type FilmTab } from './FilmSetupPanel.js'
 import { CreditChip, CreditChipButton } from './CreditChip.js'
 import type { CreditQuoteParams } from '../../contracts/account.js'
@@ -366,7 +366,7 @@ const IMAGE_RESOLUTION_DISPLAY = resolutionDisplaysFor('image')
 type VideoMode = 'fl' | 'omni'
 
 export function NodeInputCard(props: NodeInputCardProps) {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onToast, onUploadMedia, onClose } = props
   const form: InputCardForm = props.form ?? 'image'
   const isVideo = form === 'video'
@@ -797,7 +797,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const switchAudioFn = (next: AudioFn): void => {
     if (next === audio.fn) return
     setOpenPop(null)
-    commitAudio({ ...audio, fn: next }, t('vinToastFn', { name: audioFnName(next) }))
+    commitAudio({ ...audio, fn: next }, t('vinToastFn', { name: audioFnDisplayName(next, snapshot.active) }))
   }
   /** 清空（演示 btnClear）：music 清描述+歌词；其余清词条+描述+正文。 */
   const clearAudio = (): void => {
@@ -1031,7 +1031,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
    * **但注入照旧**（`stylePrefix` 字段原样保留，老节点继续用旧文本出图，不清理）。
    */
   const styleId = promptValueOf(node, 'styleId') || styleIdOfPrefix(stylePrefix) || ''
-  const styleLabel = (styleId === '' ? undefined : visualStyleOf(styleId))?.name ?? t('detailParamStyle')
+  const styleLabel = (styleId === '' ? undefined : styleDisplayNameOf(styleId, snapshot.active)) ?? t('detailParamStyle')
   /** 选风格：写 id（身份）+ 文本快照（注入），无风格则两个键都清掉。 */
   const selectStyle = (style: { id: string; prefix: string } | undefined): void => {
     if (style === undefined) {
@@ -1967,7 +1967,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 onClick={() => { togglePop('fn') }}
               >
                 <span className="csAudioFnIcon">{CUBE_ICON}</span>
-                <span>{audioFnName(audio.fn)}</span>
+                <span>{audioFnDisplayName(audio.fn, snapshot.active)}</span>
                 <svg className="csAudioFnCaret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
               </button>
               {openPop === 'fn' && (
@@ -1980,7 +1980,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       role="menuitemradio"
                       aria-checked={item.k === audio.fn}
                       onClick={() => { switchAudioFn(item.k) }}
-                    >{item.n}</button>
+                    >{audioFnDisplayName(item.k, snapshot.active)}</button>
                   ))}
                 </div>
               )}
@@ -2041,10 +2041,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
                           + (has ? ' csAudioLayerPillHas' : '')
                         }
                         aria-expanded={open}
-                        title={t('vinLayerLibTitle', { name: LAYERS[layer as AudioLayer].name })}
+                        title={t('vinLayerLibTitle', { name: audioLayerDisplayName(layer as AudioLayer, snapshot.active) })}
                         onClick={() => { setOpenPop(open ? null : `layer:${layer}`) }}
                       >
-                        {LAYERS[layer as AudioLayer].name} <span className="csInputPillCaret">▾</span>
+                        {audioLayerDisplayName(layer as AudioLayer, snapshot.active)} <span className="csInputPillCaret">▾</span>
                       </button>
                       {open && (
                         <VoiceLayerPop

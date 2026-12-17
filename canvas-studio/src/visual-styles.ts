@@ -188,3 +188,43 @@ export function stylesInCategory(category: string | undefined): readonly VisualS
     ? VISUAL_STYLES
     : VISUAL_STYLES.filter(s => s.category === category)
 }
+
+// ── i18n（P6c）：中文真值保留在上方给测试 / prompt 注入；展示层按语言取英文名 ──
+
+/** 分类展示名的英文表（中文 category 值是数据身份，不翻译身份，只翻展示）。 */
+export const STYLE_CATEGORY_EN: Readonly<Record<string, string>> = {
+  通用媒介: 'Universal media',
+  摄影调性: 'Photography & tone',
+  题材: 'Genre',
+  绘画: 'Painting',
+}
+
+/** 风格展示名的英文表（keyed by id）。 */
+export const VISUAL_STYLE_NAMES_EN: Readonly<Record<string, string>> = {
+  cinematic: 'Cinematic',
+  'anime-cel': 'Anime illustration',
+  realistic: 'Realistic photography',
+  'ink-wash': 'Chinese ink wash',
+  'cyber-neon': 'Cyber neon',
+  'film-grain': 'Film grain',
+  'dark-fantasy': 'Dark fantasy',
+  'ancient-costume': 'Period costume',
+  'retro-era': 'Retro era',
+  'urban-daily': 'Urban everyday',
+  'oil-painting': 'Oil painting',
+  'pencil-sketch': 'Pencil sketch',
+}
+
+export function styleCategoryDisplayName(category: string, lang: string): string {
+  return lang === 'en' ? STYLE_CATEGORY_EN[category] ?? category : category
+}
+
+export function visualStyleDisplayName(style: VisualStyle, lang: string): string {
+  return lang === 'en' ? VISUAL_STYLE_NAMES_EN[style.id] ?? style.name : style.name
+}
+
+/** 风格 id → 展示名（未知 id 回落 undefined，由调用方决定兜底文案）。 */
+export function styleDisplayNameOf(styleId: string, lang: string): string | undefined {
+  const style = visualStyleOf(styleId)
+  return style === undefined ? undefined : visualStyleDisplayName(style, lang)
+}

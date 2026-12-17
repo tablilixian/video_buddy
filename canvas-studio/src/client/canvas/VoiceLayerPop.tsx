@@ -1,4 +1,4 @@
-import { layerDims, type AudioDim, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
+import { audioDimDisplayName, layerDims, type AudioDim, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
 import { useStudioUi } from '../studio-locale.js'
 
 /**
@@ -63,7 +63,7 @@ function slideIndex(d: AudioDim, sel: VoiceSel): number {
 /** 单个维度的控件（seg / grid / slide 三选一）。 */
 function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string, word: string): void; onSlide(key: string, stop: string | null): void }) {
   const { dim, sel, onChoose, onSlide } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const cur = sel[dim.k] ?? []
   const full = dim.mode === 'many' && cur.length >= (dim.max ?? 3)
 
@@ -86,7 +86,7 @@ function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string,
           max={max}
           step={1}
           value={shown}
-          aria-label={dim.n}
+          aria-label={audioDimDisplayName(dim, snapshot.active)}
           style={{ ['--p' as string]: `${max === 0 ? 0 : (shown / max) * 100}%` }}
           onChange={event => {
             const stop = stops[Number(event.target.value)]
@@ -145,7 +145,7 @@ function DimControl(props: { dim: AudioDim; sel: VoiceSel; onChoose(key: string,
  */
 export function VoiceLayerPop(props: VoiceLayerPopProps) {
   const { layer, sel, onChoose, onSlide, onClear, onClose } = props
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const dot = LAYER_DOT[layer]
   return (
     <div className="csAudioLayerPop" role="dialog" aria-label={t('voiceLayerAria', { layer })}>
@@ -164,7 +164,7 @@ export function VoiceLayerPop(props: VoiceLayerPopProps) {
             <div key={d.k}>
               {i > 0 && <div className="csAudioPanelDv" />}
               <h4 className="csAudioPanelH4">
-                {d.n}
+                {audioDimDisplayName(d, snapshot.active)}
                 {d.star === true && <StarIcon title={t('voiceStarTitle')} />}
                 {many && <span className="csAudioPanelCnt">{t('voiceSelectedCount', { count: (sel[d.k] ?? []).length, max: d.max ?? 3 })}</span>}
               </h4>

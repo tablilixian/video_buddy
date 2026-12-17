@@ -27,7 +27,7 @@
  * 因此可直接在 `scripts/probe` 里挂载做像素级预览。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { CAMERA_MOVES, FILM_PACES } from '../../camera-moves.js'
+import { CAMERA_MOVES, FILM_PACES, filmPaceLabel } from '../../camera-moves.js'
 import { VISUAL_STYLES } from '../../visual-styles.js'
 import type { BriefLook, NativeBrief } from '../../native-brief.js'
 import { DEFAULT_RIG, rigParts, rigSummary } from '../../camera-rig.js'
@@ -35,6 +35,7 @@ import { FilmSetupPanel, type FilmTab } from './FilmSetupPanel.js'
 import { RigPicker } from './RigPicker.js'
 import { StylePicker } from './StylePicker.js'
 import { useStudioUi, type StudioUiTranslate } from '../studio-locale.js'
+import { visualStyleDisplayName } from '../../visual-styles.js'
 
 /** 母语段（段名不带英文——用户不需要知道 `subject_definitions` 这类键名）。 */
 const NATIVE_FIELDS = [
@@ -106,8 +107,8 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
 
   const styleLabel = useMemo(() => {
     const found = VISUAL_STYLES.find(candidate => candidate.id === brief.look.styleId)
-    return found === undefined ? t('briefStyleFallback') : found.name
-  }, [brief.look.styleId, t])
+    return found === undefined ? t('briefStyleFallback') : visualStyleDisplayName(found, snapshot.active)
+  }, [brief.look.styleId, snapshot.active, t])
 
   // chip 文案与底栏前缀通道共用同一份摘要规则（短轴优先 + 截断 + 计数）——
   // 改造前两边各写一份，措辞与取舍迟早漂开。
@@ -131,8 +132,8 @@ export function BriefEditor(props: BriefEditorProps): ReturnType<typeof import('
 
   const paceLabel = useMemo(() => {
     const found = FILM_PACES.find(pace => pace.en === brief.look.pace)
-    return found === undefined ? t('briefPaceFallback') : (useEn ? found.en : found.name)
-  }, [brief.look.pace, t, useEn])
+    return found === undefined ? t('briefPaceFallback') : filmPaceLabel(found, snapshot.active)
+  }, [brief.look.pace, snapshot.active, t])
 
   /** 母语编辑：本地草稿 → 失焦才提交（与真组件「编辑不触发」纪律一致）。 */
   const commitField = (key: NativeKey): void => {

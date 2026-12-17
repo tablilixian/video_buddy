@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   NO_STYLE_ID,
   STYLE_CATEGORIES,
+  styleCategoryDisplayName,
   stylesInCategory,
+  visualStyleDisplayName,
   type VisualStyle,
 } from '../../visual-styles.js'
 import { useStudioUi } from '../studio-locale.js'
@@ -31,7 +33,7 @@ export interface StylePickerProps {
  * 「四处必须同改」漂移的形状，真图版另起一轮。
  */
 export function StylePicker(props: StylePickerProps) {
-  const { t } = useStudioUi()
+  const { t, snapshot } = useStudioUi()
   const { selectedId, onSelect, onClose } = props
   const [category, setCategory] = useState<string>(ALL_CATEGORY)
   const tabsRef = useRef<HTMLSpanElement>(null)
@@ -66,7 +68,7 @@ export function StylePicker(props: StylePickerProps) {
             className={tab === category ? 'csStyleTab csStyleTabOn' : 'csStyleTab'}
             onClick={() => { setCategory(tab) }}
           >
-            {tab === ALL_CATEGORY ? t('styleAllCategory') : tab}
+            {tab === ALL_CATEGORY ? t('styleAllCategory') : styleCategoryDisplayName(tab, snapshot.active)}
           </button>
         ))}
       </span>
@@ -83,7 +85,7 @@ export function StylePicker(props: StylePickerProps) {
           {list.map(style => (
             <StyleCard
               key={style.id}
-              name={style.name}
+              name={visualStyleDisplayName(style, snapshot.active)}
               swatch={style.swatch}
               selected={selectedId === style.id}
               onClick={() => { onSelect(style) }}

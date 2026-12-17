@@ -1,4 +1,4 @@
-import { CAMERA_MOVES, FILM_PACES, filmPaceAt, type CameraMove } from '../../camera-moves.js'
+import { CAMERA_MOVES, FILM_PACES, filmPaceLabel, filmPaceTip, filmPaceAt, type CameraMove } from '../../camera-moves.js'
 import { useStudioUi } from '../studio-locale.js'
 
 /** 影片设置面板的双 Tab（演示 film-seg：运镜多选有序 / 节奏单选）。 */
@@ -111,7 +111,7 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
                     className={on ? 'csMvCard on' : 'csMvCard'}
                     key={entry.en}
                     aria-pressed={on}
-                    title={`${useEn ? entry.en : entry.name} · ${entry.tip}`}
+                    title={`${filmPaceLabel(entry, snapshot.active)} · ${filmPaceTip(entry, snapshot.active)}`}
                     onClick={() => { onPaceChange(index) }}
                   >
                     <span className="csMvPh">
@@ -129,7 +129,7 @@ export function FilmSetupPanel(props: FilmSetupPanelProps) {
                         </span>
                       )}
                     </span>
-                    <span className="csMvNm">{useEn ? entry.en : entry.name}</span>
+                    <span className="csMvNm">{filmPaceLabel(entry, snapshot.active)}</span>
                   </button>
                 )
               })}

@@ -212,7 +212,7 @@ test('REQ-032 audio 参数：整体重建写回（不 spread 旧键）+ 双分�
 test('REQ-032 audio 交互：fn 切换/清空/歌词确定走 toast，文本域 blur 才落参数', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
   // fn 切换：toast 报所切功能 + 参数原子重写（switchAudioFn 调 commitAudio）。
-  assert.match(card, /commitAudio\(\{ \.\.\.audio, fn: next \}, t\('vinToastFn', \{ name: audioFnName\(next\) \}\)\)/, 'fn 切换必须 toast + 整体重写')
+  assert.match(card, /commitAudio\(\{ \.\.\.audio, fn: next \}, t\('vinToastFn', \{ name: audioFnDisplayName\(next, snapshot\.active\) \}\)\)/, 'fn 切换必须 toast + 整体重写')
   // 清空双分支文案。
   assert.match(card, /commitAudio\(\{ \.\.\.audio, free: '', lyrics: '', lyricsOn: false \}, t\('vinToastClearedMusic'\)\)/, 'music 清空必须含歌词')
   assert.match(card, /commitAudio\(\{ \.\.\.audio, sel: \{\}, free: '', body: '' \}, t\('vinToastClearedSpeech'\)\)/, 'voice/design 清空必须含词条+正文')

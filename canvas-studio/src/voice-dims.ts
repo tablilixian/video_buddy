@@ -217,3 +217,54 @@ export function assetFileFromUrl(url: string): string {
     return segment
   }
 }
+
+// ── i18n（P6c）：词条（words / stops）是注入模型的内容真值，保持中文；这里只翻展示元数据 ──
+
+const AUDIO_FN_EN: Readonly<Record<AudioFn, string>> = {
+  voice: 'Voice generation',
+  design: 'Voice design',
+  music: 'Music generation',
+}
+
+const LAYER_NAME_EN: Readonly<Record<AudioLayer, string>> = {
+  L1: 'Identity',
+  L2: 'Language',
+  L3: 'Acoustics',
+  L4: 'Context',
+}
+
+const DIM_NAME_EN: Readonly<Record<string, string>> = {
+  gender: 'Gender',
+  age: 'Age range',
+  texture: 'Vocal texture',
+  persona: 'Persona',
+  pitch: 'Pitch',
+  tail: 'Ending',
+  pace: 'Pacing',
+  volume: 'Volume',
+  power: 'Power',
+  clarity: 'Clarity / flow',
+  tone: 'Accent',
+  emotion: 'Emotion',
+  style: 'Tone / personality',
+  body: 'Body state',
+  scene: 'Scene',
+  noise: 'Background noise',
+  lang: 'Language',
+  dialect: 'Chinese dialect',
+}
+
+export function audioFnDisplayName(fn: AudioFn, lang: string): string {
+  if (lang !== 'en') return audioFnName(fn)
+  return AUDIO_FN_EN[fn] ?? audioFnName(fn)
+}
+
+export function audioLayerDisplayName(layer: AudioLayer, lang: string): string {
+  if (lang !== 'en') return LAYERS[layer].name
+  return LAYER_NAME_EN[layer] ?? LAYERS[layer].name
+}
+
+export function audioDimDisplayName(dim: AudioDim, lang: string): string {
+  if (lang !== 'en') return dim.n
+  return DIM_NAME_EN[dim.k] ?? dim.n
+}

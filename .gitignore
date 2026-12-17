@@ -51,3 +51,4 @@ canvas-studio/build/
 
 # UI 复刻线的成片拆解素材（关键帧截图 + 切片 + 配音；~3.1MB，本地取证用，非产品产物）
 docs/ui-replica-assets/
+/.workbuddy-ai

@@ -11,7 +11,7 @@
  * ## 三种视频模式（确定性优先）
  *
  * - `copy`（缺省）：`ffmpeg -c copy -an` 去音轨后复制进镜目录，页面 `<video muted>` 逐帧 seek；
- * - `poster`：抽一帧 PNG 当静态图（零运行时风险，配 CSS 动画即可）；
+ * - `poster`：抽一帧 JPEG 当静态图（零运行时风险，配 CSS 动画即可）；
  * - `frames`：导出帧序列（`f_0001.jpg…`），页面用 `steps()` / `<img>` 序列播放。
  *
  * 音频不入镜页（WN-09：页面发声不会进成片，音轨唯一来源是 `web_render_timeline` 的 mux）。
@@ -281,7 +281,7 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
     }
   }
   if (mode === 'poster') {
-    const outName = normalizeAssetTargetName(options.name === undefined ? undefined : stripExt(options.name), '.png', `${fallbackBase}-poster`)
+    const outName = normalizeAssetTargetName(options.name === undefined ? undefined : stripExt(options.name), '.jpg', `${fallbackBase}-poster`)
     const outPath = join(assetsDir, outName)
     const duration = probe.duration > 0 ? probe.duration : 0
     const rawAt = typeof options.atSec === 'number' && Number.isFinite(options.atSec) && options.atSec >= 0 ? options.atSec : 0
@@ -293,6 +293,7 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
       '-ss', at.toFixed(3), '-i', sourcePath,
       '-frames:v', '1',
       ...(vf === undefined ? [] : ['-vf', vf]),
+      '-c:v', 'mjpeg', '-q:v', '2',
       outPath,
     ], options.signal, '视频抽帧（poster）')
     const probeOut = await probeMediaInfo(outPath, ffmpegPath)
@@ -332,7 +333,7 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
     '-i', sourcePath,
     '-vf', vf,
     '-frames:v', String(maxFrames),
-    '-q:v', '2',
+    '-c:v', 'mjpeg', '-q:v', '2',
     '-start_number', '1',
     join(framesDir, 'f_%04d.jpg'),
   ], options.signal, '视频抽帧序列（frames）')

@@ -271,14 +271,25 @@ test('降采样：ffmpeg 可用时输出 image/jpeg，参数含长边 1024 与 q
   assert.ok(args.includes('-q:v') && args.includes('5'))
 })
 
-test('降采样失败 / ffmpeg 缺失时回退原始字节（不阻断生成）', async () => {
+test('降采样失败 / ffmpeg 缺失时回退原始字节（不阻断生成），且失败原因可观测', async () => {
   const failing = await writeFakeFfmpeg('fail', '', 1)
-  // ① 显式替身非零退出 → 回退
-  const uri = await withFfmpeg(failing, () => toFalDataUri({ bytes: new Uint8Array([1, 2]), ext: 'png' }))
+  // ① 显式替身非零退出 → 回退，并通过 onFallback 暴露原因
+  const reasons = []
+  const uri = await withFfmpeg(failing, () => toFalDataUri(
+    { bytes: new Uint8Array([1, 2]), ext: 'png' },
+    { onFallback: (reason) => reasons.push(reason) },
+  ))
   assert.equal(uri, 'data:image/png;base64,AQI=')
+  assert.equal(reasons.length, 1, '降采样失败应回调 onFallback')
+  assert.match(reasons[0], /ffmpeg exit 1/u)
   // ② 环境变量指向不存在的路径 → resolveFfmpegPath 抛错 → 同样回退
-  const uri2 = await withFfmpeg('/nonexistent/ffmpeg-binary', () => toFalDataUri({ bytes: new Uint8Array([3]), ext: 'webp' }))
+  const reasons2 = []
+  const uri2 = await withFfmpeg('/nonexistent/ffmpeg-binary', () => toFalDataUri(
+    { bytes: new Uint8Array([3]), ext: 'webp' },
+    { onFallback: (reason) => reasons2.push(reason) },
+  ))
   assert.equal(uri2, 'data:image/webp;base64,Aw==')
+  assert.equal(reasons2.length, 1, 'ffmpeg 缺失也应回调 onFallback')
 })
 
 test('逃生阀（纯函数）：单张超 2MB / 合计超 12MB 抛明确中文错误', () => {

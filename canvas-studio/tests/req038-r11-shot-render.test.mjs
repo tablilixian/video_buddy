@@ -100,7 +100,7 @@ function deps(project, overrides = {}) {
     },
     sampleFrame: async ({ artifact }) => {
       state.sampled.push(artifact.id)
-      return { url: `/canvas-studio/assets/p/qc-${artifact.id}.png` }
+      return { url: `/canvas-studio/assets/p/qc-${artifact.id}.jpg` }
     },
     loadSpec: () => null,
     ...overrides,

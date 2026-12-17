@@ -1409,6 +1409,9 @@ export async function promoteAssetFile(
       const cached = await lookupCachedAssetId(registry, projectId, assetFile)
       if (cached !== null) return cached
     }
+    // TODO(P1-2 遗留): 这里仍把整份资产 readFile 进内存再上传；512MB 视频会整包
+    // 占堆。后续参考 `saveLocalAssetFromFile` / `receiveUploadToTemp` 的流式思路，
+    // 让上传层接受文件路径并边读边传，避免整包 Buffer。
     let bytes: Buffer
     try {
       bytes = await readFile(rootPath)

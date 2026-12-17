@@ -89,16 +89,16 @@ test('extractLastFrame：抽末帧落盘 + 回传 filename + 落 frame 参考节
       ffmpegPath: fakeFfmpeg,
       upload: async (bytes) => {
         uploadedBytes = bytes.length
-        return 'last-frame.png'
+        return 'last-frame.jpg'
       },
     })
 
-    assert.equal(result.filename, 'last-frame.png', 'filename 应来自上传实现')
+    assert.equal(result.filename, 'last-frame.jpg', 'filename 应来自上传实现')
     assert.ok(uploadedBytes > 0, '帧图字节应已上传')
     assert.equal(result.duration, 5, '时长来自 ffmpeg 探测')
     assert.equal(result.width, 1280)
     assert.equal(result.height, 720)
-    assert.match(result.url, new RegExp(`^/canvas-studio/assets/${project.id}/[0-9a-f-]+\\.png$`))
+    assert.match(result.url, new RegExp(`^/canvas-studio/assets/${project.id}/[0-9a-f-]+\\.jpg$`))
 
     // 帧图文件确实落在项目 assets 目录
     const file = result.url.split('/').at(-1)
@@ -139,7 +139,7 @@ test('extractLastFrame：源视频文件不存在时早报错且不落节点', a
     const before = (await registry.readCanvas(project.id)).nodes.length
     await assert.rejects(
       extractLastFrame(registry, project.id, `/canvas-studio/assets/${project.id}/nope.mp4`, {
-        upload: async () => 'x.png',
+        upload: async () => 'x.jpg',
       }),
       /视频文件不存在/,
     )

@@ -54,10 +54,16 @@ export const FAL_MAX_TOTAL_REFERENCE_BYTES = 12 * 1024 * 1024
 export interface FalDataUriOptions {
   readonly ffmpegPath?: string
   readonly signal?: AbortSignal
+  /** 降采样失败、回退原始字节时的观测回调（默认 console.warn；不阻断生成）。 */
+  readonly onFallback?: (reason: string) => void
 }
 
+type DownsampleOutcome =
+  | { readonly bytes: Uint8Array }
+  | { readonly reason: string }
+
 /**
- * 用 ffmpeg 把参考图压成「长边 ≤1024 的 JPEG」，返回字节；失败返回 undefined。
+ * 用 ffmpeg 把参考图压成「长边 ≤1024 的 JPEG」；失败返回原因。
  *
  * 用 `scale=w:h:force_original_aspect_ratio=decrease` 一处表达「长边受限且保持
  * 比例」，避免 `if(gt(a,1)…)` 那种需要转义逗号的写法（横竖屏都正确）。
@@ -65,7 +71,7 @@ export interface FalDataUriOptions {
 async function downsampleWithFfmpeg(
   asset: { bytes: Uint8Array; ext: string },
   options: FalDataUriOptions,
-): Promise<Uint8Array | undefined> {
+): Promise<DownsampleOutcome> {
   let tempDir: string | undefined
   try {
     const ffmpeg = resolveFfmpegPath(options.ffmpegPath)
@@ -81,6 +87,8 @@ async function downsampleWithFfmpeg(
         inputPath,
         '-vf',
         `scale=${FAL_MAX_EDGE}:${FAL_MAX_EDGE}:force_original_aspect_ratio=decrease`,
+        '-c:v',
+        'mjpeg',
         '-q:v',
         String(FAL_JPEG_QV),
         outputPath,
@@ -88,11 +96,14 @@ async function downsampleWithFfmpeg(
       FFMPEG_TIMEOUT_MS,
       options.signal,
     )
-    if (result.code !== 0 || !existsSync(outputPath)) return undefined
-    return new Uint8Array(await readFile(outputPath))
-  } catch {
+    if (result.code !== 0 || !existsSync(outputPath)) {
+      const detail = result.stderr.trim().split('\n').at(-1) ?? ''
+      return { reason: `ffmpeg exit ${String(result.code)}${detail === '' ? '' : `: ${detail.slice(0, 200)}`}` }
+    }
+    return { bytes: new Uint8Array(await readFile(outputPath)) }
+  } catch (cause) {
     // ffmpeg 不可用 / 解码失败 / 被取消：回退原始字节（体积校验交给逃生阀）。
-    return undefined
+    return { reason: cause instanceof Error ? cause.message : String(cause) }
   } finally {
     if (tempDir !== undefined) await rm(tempDir, { recursive: true, force: true }).catch(() => {})
   }
@@ -110,9 +121,13 @@ export async function toFalDataUri(
   options: FalDataUriOptions = {},
 ): Promise<string> {
   const downsampled = await downsampleWithFfmpeg(asset, options)
-  if (downsampled !== undefined) {
-    return `data:image/jpeg;base64,${Buffer.from(downsampled).toString('base64')}`
+  if ('bytes' in downsampled) {
+    return `data:image/jpeg;base64,${Buffer.from(downsampled.bytes).toString('base64')}`
   }
+  const notify = options.onFallback ?? ((reason: string) => {
+    console.warn(`[fal-reference] 参考图降采样失败，回退原始字节（ext=${asset.ext}）：${reason}`)
+  })
+  notify(downsampled.reason)
   const mime = MIME_BY_EXT[asset.ext] ?? 'image/png'
   return `data:${mime};base64,${Buffer.from(asset.bytes).toString('base64')}`
 }

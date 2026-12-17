@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -129,7 +129,7 @@ test('runVideoShotQc：抽帧→逐帧 QC→聚合，结论定位回源视频节
     const result = await runVideoShotQc(nodes, fakeRegistry(dir), 'p1', 'node-v1', {
       expect: '女主穿红色外套',
       ffmpegPath: fakeFfmpegScript(dir),
-      upload: async (bytes) => `qc-frame-${bytes.length}-${qcInputs.length}.png`,
+      upload: async (bytes) => `qc-frame-${bytes.length}-${qcInputs.length}.jpg`,
       analyze: async (filename) => {
         qcInputs.push(filename)
         return '{"verdict":"FAIL","drifts":["外套是蓝色的"],"reason":"颜色不符"}'
@@ -141,6 +141,9 @@ test('runVideoShotQc：抽帧→逐帧 QC→聚合，结论定位回源视频节
     assert.equal(result.nodeId, 'node-v1', '结论要能定位回源视频节点')
     assert.ok(result.drifts.every((d) => d.startsWith('帧')), '漂移项要带帧号前缀')
     assert.ok(result.frames.map((f) => f.seek).includes(7.95), '末帧要内缩 0.05s')
+    const written = readdirSync(dir)
+    assert.equal(written.filter((name) => name.endsWith('.jpg')).length, 3, '抽帧应落 3 个 JPEG')
+    assert.equal(written.filter((name) => name.endsWith('.png')).length, 0, '无 alpha 抽帧不应再产 PNG')
 
     const record = buildVideoQcRecord(
       { verdict: result.verdict, drifts: result.drifts, reason: result.reason },
@@ -161,7 +164,7 @@ test('runVideoShotQc：视频文件不存在 → 可执行中文报错（句柄�
       () => runVideoShotQc(nodes, fakeRegistry(dir), 'p1', 'node-v1', {
         expect: 'x',
         ffmpegPath: '/bin/echo',
-        upload: async () => 'x.png',
+        upload: async () => 'x.jpg',
         analyze: async () => '{"verdict":"PASS","drifts":[],"reason":"ok"}',
       }),
       /视频文件不存在/,

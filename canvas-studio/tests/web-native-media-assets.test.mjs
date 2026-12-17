@@ -116,8 +116,10 @@ test('R4 视频搬运：copy 去音轨 / poster 抽帧 / frames 帧序列（真 
   })
   assert.equal(poster.kind, 'image')
   assert.equal(poster.mode, 'poster')
-  assert.match(poster.relativePath, /^\.\/assets\/.+\.png$/u)
+  assert.match(poster.relativePath, /^\.\/assets\/.+\.jpg$/u)
   assert.ok(existsSync(poster.absolutePath))
+  const posterBytes = await readFile(poster.absolutePath)
+  assert.ok(posterBytes.length > 2 && posterBytes[0] === 0xff && posterBytes[1] === 0xd8, 'poster 应产出合法 JPEG')
 
   const frames = await attachShotAsset({
     projectDir, projectId, shotId: 'S1-Sh1', sourcePath: clip, videoMode: 'frames', frameFps: 5, maxFrames: 20,

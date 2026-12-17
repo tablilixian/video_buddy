@@ -289,12 +289,12 @@ async function runFramePipeline(
     const probe = await runFfmpeg(ffmpegPath, ['-i', inputPath], FFMPEG_TIMEOUT_MS, signal)
     const duration = parseFfmpegDuration(probe.stderr)
 
-    // 3) 逐帧抽取 PNG 并上传 Drama 拿 filename —— 后续生成工具直接可用。
+    // 3) 逐帧抽取 JPEG 并上传 Drama 拿 filename —— 后续生成工具直接可用。
     const times = planFrameTimes(duration, options)
     const frames: VideoFrameImport[] = []
     for (const time of times) {
       const frameId = newAssetId()
-      const frameFile = `${frameId}.png`
+      const frameFile = `${frameId}.jpg`
       const framePath = join(directory, frameFile)
       const extraction = await runFfmpeg(ffmpegPath, [
         '-ss',
@@ -303,8 +303,10 @@ async function runFramePipeline(
         inputPath,
         '-frames:v',
         '1',
+        '-c:v',
+        'mjpeg',
         '-q:v',
-        '3',
+        '2',
         '-y',
         framePath,
       ], FFMPEG_TIMEOUT_MS, signal)
@@ -316,7 +318,7 @@ async function runFramePipeline(
         throwError('CS-USER-ERR', { message: '参考视频抽帧失败（@' + time.toFixed(1) + 's）：ffmpeg 正常退出但未产出帧图，请检查视频文件' })
       }
       writtenFiles.push(frameFile)
-      const filename = await uploadBytesToDrama(await readFile(framePath), 'png', signal)
+      const filename = await uploadBytesToDrama(await readFile(framePath), 'jpg', signal)
       frames.push({ url: `/canvas-studio/assets/${projectId}/${frameFile}`, filename, time })
     }
 

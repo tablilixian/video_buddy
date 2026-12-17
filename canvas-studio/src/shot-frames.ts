@@ -60,23 +60,24 @@ export async function sampleSegmentFrame(options: SegmentFrameOptions): Promise<
   let workDir: string | null = null
   try {
     workDir = await mkdtemp(join(tmpdir(), 'cs-seg-frame-'))
-    const pngPath = join(workDir, `${options.artifact.id}.png`)
+    const jpgPath = join(workDir, `${options.artifact.id}.jpg`)
     const result = await runFfmpeg(
       resolveFfmpegPath(),
       [
         '-ss', segmentFrameSeekSec(options.artifact, options.fps).toFixed(3),
         '-i', options.file,
         '-frames:v', '1',
+        '-c:v', 'mjpeg',
         '-q:v', '2',
-        '-y', pngPath,
+        '-y', jpgPath,
       ],
       FFMPEG_TIMEOUT_MS,
       options.signal,
     )
-    if (result.code !== 0 || !existsSync(pngPath)) return null
-    const bytes = await readFile(pngPath)
+    if (result.code !== 0 || !existsSync(jpgPath)) return null
+    const bytes = await readFile(jpgPath)
     if (bytes.length === 0) return null
-    const saved = await saveLocalAssetBytes(options.registry, options.projectId, `qc-${options.artifact.id}.png`, bytes)
+    const saved = await saveLocalAssetBytes(options.registry, options.projectId, `qc-${options.artifact.id}.jpg`, bytes)
     return { url: saved.url }
   } catch {
     return null

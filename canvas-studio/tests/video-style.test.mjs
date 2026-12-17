@@ -96,7 +96,7 @@ test('resolveFfmpegPath：env/静态包/PATH 全部落空时报可操作错误',
 const FAKE_FFMPEG = [
   '#!/bin/sh',
   '# 测试替身 ffmpeg：',
-  '# - 带 -ss 视为抽帧调用：向最后一个参数（输出路径）写最小 PNG；',
+  '# - 带 -ss 视为抽帧调用：向最后一个参数（输出路径）写最小 JPEG；',
   '# - 否则视为探测调用（ffmpeg -i）：stderr 打印 Duration 并以 1 退出（与真实行为一致）。',
   'IS_EXTRACT=0',
   'for arg in "$@"; do',
@@ -280,10 +280,11 @@ test('splitVideoAsset：对**已有资产**抽帧 + 归纳，且原视频必须�
     assert.deepEqual(result.frames.map((frame) => frame.time), [0, 2, 4])
     for (const frame of result.frames) {
       assert.ok(frame.url.startsWith(`/canvas-studio/assets/${project.id}/`), '帧 URL 应为同源相对路径')
+      assert.match(frame.url, /\.jpg$/u, '抽帧应落 JPEG')
       assert.match(frame.filename, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u)
       const file = frame.url.split('/').at(-1)
       const bytes = await readFile(join(registry.assetsDir(project.id), file))
-      assert.ok(bytes.length > 0, '帧 PNG 应已写入 assets')
+      assert.ok(bytes.length > 0, '帧 JPEG 应已写入 assets')
     }
     // 风格归纳正文：头部 + 逐帧观察 + 末尾 5 项 tokens 段；≤4 帧时全部送 VLM。
     assert.match(result.summary, /【参考视频风格归纳】参考片\.mov · 3 帧 · 时长 5\.0s/)

@@ -155,14 +155,14 @@ export async function runVideoShotQc(
   // 2) 逐帧抽取 → 上传 → 逐帧质检。
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
-  const upload = options.upload ?? ((bytes: Uint8Array, sig?: AbortSignal) => uploadBytesToDrama(bytes, 'png', sig))
+  const upload = options.upload ?? ((bytes: Uint8Array, sig?: AbortSignal) => uploadBytesToDrama(bytes, 'jpg', sig))
   const frames: FrameQcOutcome[] = []
   for (const seek of seeks) {
     const frameId = newAssetId()
-    const framePath = join(directory, `${frameId}.png`)
+    const framePath = join(directory, `${frameId}.jpg`)
     const extraction = await runFfmpeg(
       ffmpegPath,
-      ['-ss', seek.toFixed(2), '-i', inputPath, '-frames:v', '1', '-q:v', '2', '-y', framePath],
+      ['-ss', seek.toFixed(2), '-i', inputPath, '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2', '-y', framePath],
       FFMPEG_TIMEOUT_MS,
       options.signal,
     )

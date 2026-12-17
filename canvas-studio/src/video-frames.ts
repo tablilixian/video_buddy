@@ -117,11 +117,11 @@ export async function extractLastFrame(
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
   const frameId = newAssetId()
-  const frameFile = `${frameId}.png`
+  const frameFile = `${frameId}.jpg`
   const framePath = join(directory, frameFile)
   const extraction = await runFfmpeg(
     ffmpegPath,
-    ['-ss', planLastFrameSeek(duration).toFixed(2), '-i', inputPath, '-frames:v', '1', '-q:v', '2', '-y', framePath],
+    ['-ss', planLastFrameSeek(duration).toFixed(2), '-i', inputPath, '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2', '-y', framePath],
     FFMPEG_TIMEOUT_MS,
     signal,
   )
@@ -134,7 +134,7 @@ export async function extractLastFrame(
   }
 
   // 3) 回传 Drama 取 filename —— 下游 video_generate / video_composite 直接可用。
-  const upload = options.upload ?? ((bytes: Uint8Array, sig?: AbortSignal) => uploadBytesToDrama(bytes, 'png', sig))
+  const upload = options.upload ?? ((bytes: Uint8Array, sig?: AbortSignal) => uploadBytesToDrama(bytes, 'jpg', sig))
   const filename = await upload(new Uint8Array(await readFile(framePath)), signal)
 
   // 4) 落画布节点：标记为 frame 参考（进参考托盘，可用 @ref 引用），血缘指向源视频。

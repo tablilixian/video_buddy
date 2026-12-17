@@ -85,13 +85,16 @@ write_storyboard({
 - 放手跑模式：阻断项清零且 `awaitingLanding:true` ⇒ Host **自动落地**（画布出现分镜卡）。
 - 逐步确认模式：等用户在覆盖层点「确认落地」，**不要重试**。
 - 阻断项常见来源：`assets` 里有 `status:"pending"`、总时长与 `meta.targetDuration` 不符、分镜缺 `promptEn`/`acceptance`、旁白缺 `shotRef`。
-- **内容密度体检**（知识型，确定性 warning、**不阻断落地**）：回执单列「内容密度体检 N 条」+ **「信息覆盖表」**（逐镜字数 / 窗口 / 建议区间 / 利用率 / 因果句、要点词面落点、模板编号与名称一致性），点名到节（`§00` 缺 `memoryPoint`/`structure`/`keyPoints`、`§03` 逐镜窗口利用率低于 60% 或全片旁白字数/因果句不足、`§04` 缺 `acceptance`）。这只是确定性代码计数：按覆盖表把缺的镜一次补齐再交付（可一次补多镜），不要读回全文反复自评；好不好由覆盖层用户裁决。
+- **内容密度体检**（按路线两套口径，确定性计数）：回执单列「内容密度体检 N 条」+ **「信息覆盖表」**，点名到节。
+  - **代码路线（audio-first 2026-12-17）**：按预计镜长（字数 ÷ 5.0 字/秒 + 0.7s 尾）逐镜给出「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys · 因果句 N ← 偏薄（需 ≥30 字，还差 N 字）」；判据 = 每镜 ≥30 字、整片 ≥4.0 字/秒、每镜 ≥1 句因果/转折、要点词面覆盖 ≥35%。**§03 薄旁白（<30 字且计划镜长 ≥4s）进阻断项、阻断落地**（按「还差 N 字」一次补齐，可多镜一起补）；计划镜长 <4s 的短钩子/转场镜只提示不阻断；§00 骨架（`memoryPoint`/`structure`/`keyPoints`）与 §04 `acceptance` 仅知识型片检查、只提示不阻断。
+  - **生成路线 / 开关回退（窗口口径）**：逐镜「字数 / 窗口 / 建议区间 / 利用率 / 因果句」、要点词面覆盖 ≥25%、全片 ≥2 字/秒；全部只提示不阻断。
+  - 这只是确定性代码计数：按覆盖表把缺的镜一次补齐再交付（可一次补多镜），不要读回全文反复自评；好不好由覆盖层用户裁决。
 
 ---
 
 ## 2 阶段二 · web-native 逐镜 HTML（仅 `route=web-native`）
 
-链路（CV-529）：`write_storyboard`（已落地）→ `web_write_shot_html` → `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→（§3 配音/配乐）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 封面与评审大图；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
+链路（CV-529 + audio-first 2026-12-17）：`write_storyboard`（已落地）→ **`tts_narration` 旁白先行（逐段 `shotRef` 合成，实测时长自动写回故事板镜长/帧数/§03 `duration`）** → `web_write_shot_html`（缺省取故事板当前镜长）→ `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→ `music_generation`（BGM）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 封面与评审大图；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
 
 ### 2.1 `web_write_shot_html`
 
@@ -101,7 +104,7 @@ write_storyboard({
 | `html` | 是 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2 |
 | `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
 | `script` | 否 | 仅 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }` |
-| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（缺省读页面 `data-canvas` / `data-shot-seconds` / 30fps） |
+| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；显式传入且与故事板差 >0.1s 会告警；帧率缺省 30fps） |
 
 - 落点：`<项目目录>/web-native/<shotId>/index.html`（+ `data.json`、自动生成 `tokens.css` 与随包字体）。
 - 返回：`text`（预检逐条 + 绑定摘要 + 下一步）。**预检不过也会写入**：按回执点名的 WN 规则改 HTML 再写一次。
@@ -169,6 +172,10 @@ write_storyboard({
 - **先定稿再合成**：合成前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把台词一次定稿；
   估超会被预检拒收（**0 额度**，回执告诉「最多约 N 字」），按它改完再一次合成。
   **不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）。
+  - **代码路线 audio-first（默认）**：不按镜窗口拦截；只对 >60 字（偏长，不拦截）与 <8 字（知识点太薄）提示。
+    **带 `shotRef` 合成后按实测秒数 + 0.7s 尾长（按 `fps` 帧向上取整）无条件自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`，并同步镜页 `data-shot-seconds`；回执给写回明细（计划 → 实测 + 尾）与 amendments；过短 <1.5s / 过长 >20s 只告警。**因此代码路线应在 `web_write_shot_html` 之前先跑本工具**（W0 旁白先行），再用回写后的镜长写页面。
+  - **生成路线 / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按镜窗口预检，超窗 15% 合成前拒收；实测 ±15% 且 ≤20s 内才回写。
+  - **本地 TTS 兜底（2026-12-17）**：远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS（先 edge 本地 OpenAI 兼容服务 `CANVAS_STUDIO_LOCAL_TTS_URL`，再 macOS `say`），回执带 warnings 与 `localTts` 标记；账单类错误（CS-BILL-*）不兜底、直接报错。**不要用 bash 自己调 TTS / say / edge-tts 绕过本工具**（那样不走额度、缓存与写回）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
 
 ### 3.2 `music_generation`（可选 BGM）

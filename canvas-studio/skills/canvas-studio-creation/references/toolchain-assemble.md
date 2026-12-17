@@ -35,16 +35,17 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 
 **混排成片（§2.3 / 决策 D=A）**：同一支片可以逐镜路由（视觉风格镜 web-native、数据讲解镜 Remotion），硬边界 = **同 fps + 同画幅 + 硬切**；跨 fps / 跨画幅由消费端点名拒跑，不做隐式重采样。装配路径：web-native 镜 mp4 用 `attach_canvas_asset` 带 `shotRefs` 入分镜托盘 → 拼装层（`compose_video` / manifest video 轨）统一拼；**只有纯 web-native 片**才用 `web_render_timeline`（画面轨 `concat -c copy` 零重编码；音轨、响度校正与交付卡在它自己的 mux 阶段加）。转场不归镜内，`xfade` 在拼装层另立 CV。
 
-### web-native 标准流程（CV-529：逐镜产物 + 整片交付）
+### web-native 标准流程（CV-529 + audio-first 2026-12-17：旁白先行 + 逐镜产物 + 整片交付）
 
 按顺序走，不要跳步：
 
-1. **`web_write_shot_html`** 逐镜写 HTML / `dataJson`（覆盖写同一 `shotId`；按回执 WN 规则改到预检无 error）。
-2. **`web_preview_open`** 三帧预览（0 / 中 / 末）确认构图（不产 mp4、不耗时、免计次）。
-3. **`web_render_shot({ shotId, quality: "high" })`** 逐镜定稿渲染（**必做，不可跳过**）：产出 `build/web-native/<shotId>.mp4` + 画布节点 + 绑分镜卡（分镜托盘可见）+ 版本链 + 首帧封面 + 抽帧评审大图。
-4. **`tts_narration`**（逐段 `shotRef`，先按镜窗口定稿）→ **`music_generation`**（BGM 按成片目标时长生成，不短于成片；超长会由 mux 自动截到成片长度并告警，要保留原曲尾部衰减则先用 `cut_audio` 裁到成片时长）。
-5. **`web_render_timeline`** 一次拼片：复用已渲镜（不重渲）、`concat -c copy` 零重编码、就地混音 + 响度校正 + 写 `deliver/final.mp4` 与 `card.json` + 自动落成片节点。
-6. **收尾**：只对 `deliver/final.mp4` 调一次 `media_probe`；`write_note` 落交付卡 + 1–3 行回复。
+1. **`tts_narration`（W0 旁白先行）**：逐段带 `shotRef` 一次定稿合成（代码路线不按镜窗口拦截，每镜 ≥30 字、整片 ≥4.0 字/秒；只对 >60 字偏长与 <8 字太薄提示）；合成后按实测秒数 + 0.7s 尾长按帧向上取整**自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`。远端失败会自动切本地 TTS 兜底（回执带 warnings）。
+2. **`web_write_shot_html`** 逐镜写 HTML / `dataJson`（覆盖写同一 `shotId`；`shotSeconds` 缺省取故事板当前镜长（TTS 回写后的权威值），显式传且与故事板差 >0.1s 会告警；按回执 WN 规则改到预检无 error）。
+3. **`web_preview_open`** 三帧预览（0 / 中 / 末）确认构图（不产 mp4、不耗时、免计次）。
+4. **`web_render_shot({ shotId, quality: "high" })`** 逐镜定稿渲染（**必做，不可跳过**）：产出 `build/web-native/<shotId>.mp4` + 画布节点 + 绑分镜卡（分镜托盘可见）+ 版本链 + 首帧封面 + 抽帧评审大图。
+5. **`music_generation`**（W4 BGM：按成片实测总时长生成，不短于成片；超长会由 mux 自动截到成片长度并告警，要保留原曲尾部衰减则先用 `cut_audio` 裁到成片时长）。
+6. **`web_render_timeline`** 一次拼片：复用已渲镜（不重渲）、`concat -c copy` 零重编码、就地混音 + 响度校正 + 写 `deliver/final.mp4` 与 `card.json` + 自动落成片节点。
+7. **收尾**：只对 `deliver/final.mp4` 调一次 `media_probe`；`write_note` 落交付卡 + 1–3 行回复。
 
 **分工边界（为什么第 3 步不能省）**：
 

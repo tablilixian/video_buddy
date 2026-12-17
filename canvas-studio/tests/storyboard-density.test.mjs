@@ -146,7 +146,7 @@ test('内容密度体检：旁白未关联镜时按全片分镜窗口提示利�
   assert.ok(compact.some((line) => /要点 1「水里溶着空气」/u.test(line)))
 })
 
-test('内容密度体检（集成）：validateForSeed 按路线语速判逐镜窗口利用率，只 warning 不阻断', () => {
+test('内容密度体检（集成）：代码路线 audio-first 按文本侧指标判；生成路线仍按路线语速判窗口利用率', () => {
   const sections = {
     ...emptyStoryboardSections(),
     '00_creative': {
@@ -160,11 +160,25 @@ test('内容密度体检（集成）：validateForSeed 按路线语速判逐镜�
     '04_storyboard': { scenes: [{ id: 'S1', title: '铸造', shots: [{ id: 'S1-Sh1', duration: 16, frames: 480, camera: '缓慢推近', visual: '分段铸造', audio: '炉火', narrationRef: 'V1', promptEn: 'casting', backup: false, acceptance: ['七段铜身标注清楚'] }] }] },
   }
   const doc = createStoryboard({ projectId: 'p1', title: '正定大佛', meta: { genre: '科普短片', targetDuration: 16, aspect: '9:16' }, sections })
+  // 代码路线 audio-first：不按 16s 窗口卡（镜长由音频定），改判每镜字数 / 因果句 / 整片字/秒
   const web = validateForSeed(doc, { route: 'web-native' })
   assert.deepEqual([...web.blockers], [], '密度提示不得阻断')
-  assert.ok(web.warnings.some((w) => w.startsWith('[内容密度]') && /镜 S1-Sh1（16\.0s）旁白 \d+ 字，窗口约 72 字/u.test(w)), '代码路线 16s 窗口 72 字')
+  assert.ok(!web.warnings.some((w) => w.includes('窗口约 72 字')), 'audio-first 不再按 16s 窗口报')
+  assert.ok(web.warnings.some((w) => w.startsWith('[内容密度]') && /S1-Sh1/u.test(w) && /缺因果\/转折句/u.test(w)), '33 字达标但缺因果/转折句要被点名')
+  assert.ok(!web.warnings.some((w) => w.startsWith('[内容密度]') && /低于每镜建议下限 30 字/u.test(w)), '33 字 ≥ 30 不应判薄')
   const canvas = validateForSeed(doc, { route: 'canvas' })
   assert.ok(canvas.warnings.some((w) => /窗口约 65 字/u.test(w)), '生成路线语速 4.5 时 16s 窗口 65 字')
+
+  // 关闭开关：代码路线退回旧窗口口径（5 字/秒 × 0.9 → 72 字）
+  const previous = process.env.CANVAS_STUDIO_AUDIO_FIRST
+  process.env.CANVAS_STUDIO_AUDIO_FIRST = '0'
+  try {
+    const legacy = validateForSeed(doc, { route: 'web-native' })
+    assert.ok(legacy.warnings.some((w) => w.startsWith('[内容密度]') && /镜 S1-Sh1（16\.0s）旁白 \d+ 字，窗口约 72 字/u.test(w)), '旧口径：代码路线 16s 窗口 72 字')
+  } finally {
+    if (previous === undefined) delete process.env.CANVAS_STUDIO_AUDIO_FIRST
+    else process.env.CANVAS_STUDIO_AUDIO_FIRST = previous
+  }
 })
 
 test('内容密度体检：T4 信息覆盖表给层间转折句计数（只计数不告警）', () => {

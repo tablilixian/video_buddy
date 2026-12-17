@@ -1025,6 +1025,8 @@ export function storyboardDensityInput(document: StoryboardDocument, route?: str
     shots,
     charsPerSecond: policy.narrationCps,
     windowRatio: policy.narrationWindowRatio,
+    durationAuthority: policy.durationAuthority,
+    tailSec: policy.tailSec,
   }
 }
 

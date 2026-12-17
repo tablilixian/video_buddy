@@ -4,7 +4,7 @@
 - 读分册**必须用绝对路径**（路径里要带 `/skills/` 段，如 `…/skills/canvas-studio-creation/references/toolchain-shots.md`）；裸 `references/` 或项目内同名目录会被算成非分册调用，吃掉阶段预算。
 - 唯一权威链：本册（步骤级）→ `references/toolchain.md`（阶段级）→ `references/toolchain-*.md`（工具参数）→ `references/tool-contracts.md`（字段级）→ `references/quick-reference.md`（症状）。
 - 阶段预算（代码硬闸）：S1 故事板期（交付前 3 次 / 分册 12 次 / 墙钟 300s，从会话首个工具调用起算）→ S2 素材与逐镜期（产出闸 3 / 总闸 12 / 分册 8）→ S3 声音与文案期（3 / 8 / 8）→ S4 合成交付期（3 / 10 / 8）→ S5 质检期（2 / 3 / 4）。交付物成功即解锁产出闸；下游不卡墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。预算耗尽可调 `ask_user_choice` 申请加额（每阶段一次 +4 次），回执末行回显余额。
-- 时长口径（CV-526）：代码路线（web-native/remotion/mixed）一知识点一镜 2–20s，旁白按 `镜长 × 5 字/秒 × 0.9` 写、TTS 实测 ±15% 且 ≤20s 内自动回写镜长；生成路线（canvas/H3）生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。
+- 时长口径（CV-526 · audio-first 2026-12-17，按路线）：**代码路线（web-native/remotion/mixed）**一知识点一镜，写故事板时镜长是**估算占位**（旁白按目标时长分配、每镜 ≥30 字），落地后**先合成旁白**（`tts_narration` 逐段 `shotRef`），按实测秒数 + 0.7s 尾长、按 fps 帧向上取整**无条件自动写回**镜长（同步 §03 旁白句 `duration`、`shot.frames`、镜页 `data-shot-seconds`，不再有 ±15% 拦截；过短 <1.5s / 过长 >20s 只告警）；`write_storyboard` 回执的「⏱ 时长估算」仅预览；`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径。**生成路线（canvas/H3）**生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收，实测 ±15% 且 ≤20s 自动回写；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`），账单类错误不兜。
 
 ## 主链：11 步（编号沿用总纲）
 
@@ -27,15 +27,16 @@
 
 ## web-native 分支（`route=web-native` 或逐镜走 HTML 时，替换第 4–10 步的逐镜生成/合成）
 
-> **标准链路（CV-529）**：`W1 写 HTML → W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 声音（旁白先定稿 → BGM）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、封面与评审大图只由 `web_render_shot` 产生；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
+> **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef 合成 → 实测时长自动写回镜长）→ W1 写 HTML（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM（旁白已定稿）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白、再按回写后的镜长写页面（`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长；显式传了且与故事板差 >0.1s 会告警）。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、封面与评审大图只由 `web_render_shot` 产生；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
 
 | 步 | 产出物 | 主用工具 | 本步该读的分册（相对 skill 根） | 门禁 | 完成信号 | 阶段 |
 |---|---|---|---|---|---|---|
-| W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2 | 已落地；shotId 逐字等于故事板镜号 | 预检回执 + WN 通过 | S2 |
+| W0 旁白先行 | 旁白节点 + 实测时长写回故事板 | `tts_narration` | `references/tool-contracts.md` §3 · `references/audio-first.md` §六 | 已落地；逐段带 `shotRef`；旁白按每镜 ≥30 字定稿（一次定稿，不先合短稿再扩写） | 节点回执 + 镜长写回（实测 + 0.7s 尾） | S3 |
+| W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2 | 已落地；shotId 逐字等于故事板镜号；W0 已回写镜长（缺省自动取故事板镜长） | 预检回执 + WN 通过 | S2 |
 | W2 三帧预览 | 预览确认（用户看构图） | `web_preview_open` | `references/tool-contracts.md` §2 | 该镜 HTML 已写 | 预览回执（免计次） | S2 |
 | W3 定稿渲染（必做） | 该镜 mp4 + 画布节点（绑分镜卡，进分镜托盘）+ 版本链 + 封面/评审大图 | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high）；**不可跳过**（跳过 ⇒ 托盘无片段、无版本链） | 渲染回执 + 评审拼版图 + 已绑分镜托盘 | S2 |
-| W4 声音 | 旁白 / BGM 节点 | `tts_narration` · `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白先定稿再合成；BGM 按成片时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
+| W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
 | W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | 只对 `deliver/final.mp4` 探一次（不逐个探中间件） | 探针回执 | S4 |
 
-> 知识型走两条链（主链或 web-native）时，§00 的 `memoryPoint` / `structure` / `keyPoints` 与 §03 旁白密度按 `references/screenplay.md` 的「内容密度硬指标」执行；`write_storyboard` 回执的「内容密度体检」只提示、不阻断，缺项顺手补一轮即可。
+> 知识型走两条链（主链或 web-native）时，§00 的 `memoryPoint` / `structure` / `keyPoints` 与 §03 旁白密度按 `references/screenplay.md` 的「内容密度硬指标」执行。**audio-first 口径（代码路线）**：`write_storyboard` 回执的「内容密度体检」+「信息覆盖表」按预计镜长（字数 ÷ 5.0 字/秒 + 0.7s 尾）逐镜给出「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys / 因果句 / 偏薄（需 ≥30 字，还差 N 字）」；**§03 薄旁白（每镜 <30 字且计划镜长 ≥4s）阻断落地**，按「还差 N 字」一次补齐（可多镜一起补）；计划镜长 <4s 的短钩子/转场镜只提示不阻断；§00 骨架 / T1–T6 / §04 `acceptance` 只对知识型片提示、不阻断。生成路线仍按旧窗口口径只提示不阻断。

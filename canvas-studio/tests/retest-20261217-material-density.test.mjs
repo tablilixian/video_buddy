@@ -87,24 +87,24 @@ function knowledgeDoc(text) {
   return createStoryboard({ projectId: 'p1', title: '正定大佛', meta: { genre: '科普短片', targetDuration: 16, aspect: '9:16' }, sections })
 }
 
-test('2026-12-17 密度落地闸：薄镜进 blockers 只在 enforceDensity 时（默认仍只 warning）', () => {
+test('2026-12-17 密度落地闸（audio-first）：薄镜进 blockers 只在 enforceDensity 时（默认仍只 warning）', () => {
   const thin = knowledgeDoc(THIN_TEXT)
   const lenient = validateForSeed(thin, { route: 'web-native' })
   assert.ok(!lenient.blockers.some((line) => /旁白过薄/u.test(line)), '默认不阻断')
-  assert.ok(lenient.warnings.some((line) => /S1-Sh1/u.test(line) && /利用率/u.test(line)), 'warning 仍点名薄镜')
+  assert.ok(lenient.warnings.some((line) => /S1-Sh1/u.test(line) && /低于每镜建议下限 30 字/u.test(line)), 'warning 仍点名薄镜')
 
   const strict = validateForSeed(thin, { route: 'web-native', enforceDensity: true })
   const denseBlockers = strict.blockers.filter((line) => /§03 旁白过薄/u.test(line))
   assert.equal(denseBlockers.length, 1, '薄镜应进落地阻断项')
   assert.match(denseBlockers[0], /S1-Sh1/u)
-  assert.match(denseBlockers[0], /利用率 \d+%，需 ≥60%/u)
-  assert.match(denseBlockers[0], /至少再补 \d+ 字/u)
+  assert.match(denseBlockers[0], /现有 28 字（≈ 音频 5\.6s → 预计镜长 6\.3s）/u)
+  assert.match(denseBlockers[0], /每镜至少 30 字（还差 2 字）/u)
 
   const rich = knowledgeDoc(RICH_TEXT)
   const richStrict = validateForSeed(rich, { route: 'web-native', enforceDensity: true })
   assert.ok(!richStrict.blockers.some((line) => /旁白过薄/u.test(line)), '补足后不再阻断')
 
-  // 非知识型：report 为空 → 永不出密度阻断
+  // 非知识型（未命中知识关键词）：audio-first 不再被关键词门放行 —— 薄旁白照样检查
   const story = createStoryboard({
     projectId: 'p1', title: '悬疑', meta: { genre: '民国悬疑', targetDuration: 16, aspect: '9:16' },
     sections: {
@@ -113,8 +113,31 @@ test('2026-12-17 密度落地闸：薄镜进 blockers 只在 enforceDensity 时�
       '04_storyboard': { scenes: [{ id: 'S1', title: '雨夜', shots: [{ id: 'S1-Sh1', duration: 16, frames: 480, visual: '雨夜长街', audio: '雨声', narrationRef: 'V1', promptEn: 'rain', acceptance: ['雨丝可见'] }] }] },
     },
   })
-  assert.deepEqual(densityLandingBlockers(knowledgeDensityReport(knowledgeDenseInput(story))), [])
-  assert.ok(!validateForSeed(story, { route: 'web-native', enforceDensity: true }).blockers.some((line) => /旁白过薄/u.test(line)))
+  // 关键词门只留 §00 骨架/结构模板提示：非知识型片不再报「缺 T1–T6 结构」，但 §03 字数照样判
+  const storyStrict = validateForSeed(story, { route: 'web-native', enforceDensity: true })
+  assert.ok(!storyStrict.warnings.some((line) => /缺 structure/u.test(line)), '非知识型片不强制 T1–T6 结构模板')
+  assert.ok(storyStrict.blockers.some((line) => /§03 旁白过薄/u.test(line) && /S1-Sh1/u.test(line)), '非知识型片薄旁白也要拦')
+  const storyRich = knowledgeDoc(RICH_TEXT)
+  assert.deepEqual(
+    densityLandingBlockers(knowledgeDensityReport({ ...knowledgeDenseInput(storyRich), durationAuthority: 'audio' })),
+    [],
+    '补足后非知识型/知识型都不阻断',
+  )
+
+  // 关闭开关：退回旧窗口利用率口径（含旧的非知识型关键词门）
+  const previous = process.env.CANVAS_STUDIO_AUDIO_FIRST
+  process.env.CANVAS_STUDIO_AUDIO_FIRST = '0'
+  try {
+    const legacyStrict = validateForSeed(thin, { route: 'web-native', enforceDensity: true })
+    const legacyBlockers = legacyStrict.blockers.filter((line) => /§03 旁白过薄/u.test(line))
+    assert.equal(legacyBlockers.length, 1)
+    assert.match(legacyBlockers[0], /利用率 \d+%，需 ≥60%/u)
+    assert.match(legacyBlockers[0], /至少再补 \d+ 字/u)
+    assert.deepEqual(densityLandingBlockers(knowledgeDensityReport(knowledgeDenseInput(story))), [])
+  } finally {
+    if (previous === undefined) delete process.env.CANVAS_STUDIO_AUDIO_FIRST
+    else process.env.CANVAS_STUDIO_AUDIO_FIRST = previous
+  }
 })
 
 function knowledgeDenseInput(doc) {

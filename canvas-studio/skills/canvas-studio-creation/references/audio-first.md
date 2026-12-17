@@ -65,3 +65,18 @@
 1. 结果文本「音轨装配（N 段）」摘要：每段起止与分镜预期一致？
 2. `warnings` 有无「无原生音轨」「已自动补静音」「未探到时长」——每条都要么处置、要么向用户说明；
 3. 音轨构成（native+bgm / bgm+voiceOver / none…）与设计一致 —— `none` 而你以为是 `native+bgm` 说明 clipIds 选错或 BGM 节点失效。
+
+## 六、旁白优先主流程（代码路线 audio-first，2026-12-17）
+
+> 适用于 **web-native / remotion / mixed**（`durationAuthority: 'audio'`）；生成路线（canvas/H3）
+> 仍走旧口径（`durationAuthority: 'planned'`，文字向镜长看齐）。开关：`CANVAS_STUDIO_AUDIO_FIRST=0` 回退旧窗口口径。
+
+**顺序**：故事板（镜长估算占位）→ 落地 → **`tts_narration` 旁白先行（W0）** → 实测时长自动写回 → 写 HTML / 预览 / 逐镜渲染（W1–W3）→ BGM（W4）→ `web_render_timeline`（W5）→ `media_probe`（W6）。
+
+1. **写故事板时镜长只是估算**：旁白按目标时长分配到各镜，**每镜 ≥30 字**（短钩子/转场镜计划镜长 <4s 豁免）、**整片 ≥4.0 字/秒**、**每镜 ≥1 句因果/转折**、`keyPoints` 词面覆盖 ≥35%；回执「⏱ 时长估算」逐镜给「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys」，仅预览。**§03 薄旁白（<30 字且计划镜长 ≥4s）阻断落地**，按「还差 N 字」补齐。
+2. **落地后立刻 `tts_narration`（逐段 `shotRef`）**：代码路线不按镜窗口拦截（只对 >60 字偏长、<8 字太薄提示），一次定稿合成；远端 TTS 失败会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`，账单类错误不兜），回执带 warnings。
+3. **镜长自动写回**：每镜 `实测秒数 + 0.7s 尾长`、按 `fps` 帧向上取整（`ceil((audioSec + 0.7) × fps) / fps`），**无条件写回**故事板 `shot.duration` / `shot.frames`、§03 旁白句 `duration`、镜页 `data-shot-seconds`，并在回执 amendments / notes 里记录「计划 X → 实测 + 尾 = Y」；过短 <1.5s 或过长 >20s 只告警，总时长按实测重算、与目标偏差 >10% 告警。同镜多段旁白按镜求和后再加一次尾长。
+4. **下游按权威镜长走**：`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长（显式传入且与故事板差 >0.1s 会告警）；页面 `data-shot-seconds` 与动画时长按回写后的镜长写，避免「按旧估算镜长做完再改重渲」。
+5. **BGM 与拼片**：BGM 按成片实测总时长（各镜回写后之和）生成；`web_render_timeline` 用 `narrations: [{ path, shotId }]` 按各镜起点落位。
+
+**回退与分流**：`CANVAS_STUDIO_AUDIO_FIRST=0`（或 `false` / `off`）时，代码路线回到旧窗口口径（旁白按 `镜长 × 5 字/秒 × 0.9` 写、`tts_narration` 超窗预检拒收、实测 ±15% 且 ≤20s 才回写、密度按窗口利用率 60% 体检）；生成路线任何情况下都不走 audio-first。

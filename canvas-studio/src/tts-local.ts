@@ -33,6 +33,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveFfmpegPath, runFfmpeg } from './ffmpeg-run.js'
+import { makeCanvasError } from './error-system.js'
+
+/** 单个本地兜底引擎的失败（走统一错误码 CS-GEN-213，只用于汇总/日志）。 */
+function localTtsFailure(reason: string): Error {
+  return makeCanvasError('CS-GEN-213', { reason })
+}
 
 export type LocalTtsMode = 'auto' | 'off' | 'edge' | 'say'
 export type LocalTtsEngine = 'edge' | 'say'
@@ -141,15 +147,15 @@ export async function runEdgeLocalSpeech(
     signal: combinedSignal(config.timeoutMs, signal),
   })
   if (!response.ok) {
-    throw new Error(`edge TTS HTTP ${String(response.status)}（${config.edgeUrl}）`)
+    throw localTtsFailure(`edge TTS HTTP ${String(response.status)}（${config.edgeUrl}）`)
   }
   const contentType = response.headers.get('content-type') ?? ''
   if (contentType !== '' && !contentType.includes('audio') && !contentType.includes('octet-stream')) {
-    throw new Error(`edge TTS 返回非音频内容（content-type=${contentType}）`)
+    throw localTtsFailure(`edge TTS 返回非音频内容（content-type=${contentType}）`)
   }
   const bytes = Buffer.from(await response.arrayBuffer())
   if (bytes.length < MIN_AUDIO_BYTES) {
-    throw new Error(`edge TTS 返回内容过短（${String(bytes.length)} 字节，${config.edgeUrl}）`)
+    throw localTtsFailure(`edge TTS 返回内容过短（${String(bytes.length)} 字节，${config.edgeUrl}）`)
   }
   return bytes
 }
@@ -170,23 +176,23 @@ function runSayToAiff(text: string, config: LocalTtsConfig, outPath: string, sig
     }
     const onAbort = (): void => {
       child.kill('SIGKILL')
-      finish(() => rejectPromise(new Error('say 被中断')))
+      finish(() => rejectPromise(localTtsFailure('say 被中断')))
     }
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
-      finish(() => rejectPromise(new Error(`say 执行超时（${Math.round(config.timeoutMs / 1000)}s）`)))
+      finish(() => rejectPromise(localTtsFailure(`say 执行超时（${Math.round(config.timeoutMs / 1000)}s）`)))
     }, config.timeoutMs)
     signal?.addEventListener('abort', onAbort, { once: true })
     child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < 4096) stderr += String(chunk)
     })
     child.on('error', (cause) => {
-      finish(() => rejectPromise(new Error(`say 启动失败: ${cause instanceof Error ? cause.message : String(cause)}`)))
+      finish(() => rejectPromise(localTtsFailure(`say 启动失败: ${cause instanceof Error ? cause.message : String(cause)}`)))
     })
     child.on('close', (code) => {
       finish(() => {
         if (code === 0) resolvePromise()
-        else rejectPromise(new Error(`say 退出码 ${String(code ?? -1)}${stderr.trim() === '' ? '' : `：${stderr.trim().slice(0, 200)}`}`))
+        else rejectPromise(localTtsFailure(`say 退出码 ${String(code ?? -1)}${stderr.trim() === '' ? '' : `：${stderr.trim().slice(0, 200)}`}`))
       })
     })
   })
@@ -211,11 +217,11 @@ export async function runSayLocalSpeech(
       signal,
     )
     if (result.code !== 0) {
-      throw new Error(`say 产物转 mp3 失败（ffmpeg 退出码 ${String(result.code)}）`)
+      throw localTtsFailure(`say 产物转 mp3 失败（ffmpeg 退出码 ${String(result.code)}）`)
     }
     const bytes = await readFile(mp3)
     if (bytes.length < MIN_AUDIO_BYTES) {
-      throw new Error(`say 产物过短（${String(bytes.length)} 字节）`)
+      throw localTtsFailure(`say 产物过短（${String(bytes.length)} 字节）`)
     }
     return bytes
   } finally {

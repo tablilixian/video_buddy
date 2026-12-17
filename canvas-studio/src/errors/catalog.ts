@@ -1249,6 +1249,19 @@ const SPECS: CanvasErrorSpec[] = [
     recoveryHint: '后端自己放弃的任务不要原地重试：先减负（参考图 4→2、duration 降到 5s、必要时换 video_generate 单首帧通道）；反复出现按 generation id 反馈 DramaServer。',
   },
   {
+    // PR0 本地 TTS 兜底（audio-first 2026-12-17）：单个本地引擎（edge 本地服务 / macOS say）
+    // 失败原因。逐引擎记录后由 synthesizeLocalSpeech 汇总，不直接面用户；兜底全部失败时
+    // generateSpeech 仍抛原始远端错误（并附本地失败原因）。
+    code: 'CS-GEN-213',
+    module: 'GEN',
+    severity: 'S3',
+    audience: ['agent', 'developer'],
+    recoverability: 'auto',
+    channel: 'log',
+    userMessage: '本地 TTS 兜底引擎失败：{reason}',
+    devMessage: 'local TTS fallback engine failed: {reason}',
+  },
+  {
     // quote 硬闸（迁移 B4，拍板 ⑤）：预估积分 > 可用余额 → 提交前拦截。
     code: 'CS-BILL-002',
     module: 'BILL',

@@ -64,16 +64,26 @@ function orDash(value: string): string {
 }
 
 /** 节 id / 标题（顺序即 tab 序，与契约 §4.2 的九节一致）。 */
-export const STORYBOARD_SECTION_TABS: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
-  { id: 's0', label: '00 创意理解' },
-  { id: 's1', label: '01 素材与事实' },
-  { id: 's2', label: '02 视觉规范' },
-  { id: 's3', label: '03 旁白设计' },
-  { id: 's4', label: '04 分镜脚本' },
-  { id: 's5', label: '05 角色设定' },
-  { id: 's6', label: '06 声音设计' },
-  { id: 's7', label: '07 素材清单' },
-  { id: 's8', label: '08 硬约束' },
+/**
+ * 九节 tab 的双语标签。
+ *
+ * `label`（中文）是**模型回执真值** —— `host-tools.ts` 写故事板后的「保留本节」
+ * 清单直接取它，必须逐字保留；英文界面只由 `labelEn` 提供，绝不回写本字段。
+ */
+export const STORYBOARD_SECTION_TABS: ReadonlyArray<{
+  readonly id: string
+  readonly label: string
+  readonly labelEn: string
+}> = [
+  { id: 's0', label: '00 创意理解', labelEn: '00 Creative understanding' },
+  { id: 's1', label: '01 素材与事实', labelEn: '01 Sources and facts' },
+  { id: 's2', label: '02 视觉规范', labelEn: '02 Visual specification' },
+  { id: 's3', label: '03 旁白设计', labelEn: '03 Narration design' },
+  { id: 's4', label: '04 分镜脚本', labelEn: '04 Storyboard script' },
+  { id: 's5', label: '05 角色设定', labelEn: '05 Character design' },
+  { id: 's6', label: '06 声音设计', labelEn: '06 Sound design' },
+  { id: 's7', label: '07 素材清单', labelEn: '07 Asset list' },
+  { id: 's8', label: '08 硬约束', labelEn: '08 Hard constraints' },
 ]
 
 /**
@@ -136,9 +146,30 @@ export function summarizeStoryboard(sections: StoryboardSections): StoryboardSum
   }
 }
 
-/** tab 上只显示中文名（编号已在节标题出现，这里再写一遍就是噪音）。 */
+/** 故事板渲染语言。默认 zh —— 不传 lang 的调用方（Host / 测试）逐字拿到中文真值。 */
+export type StoryboardLang = 'zh' | 'en'
+
+/**
+ * 界面骨架文案按语言取。中文是唯一事实源，英文只在这里并列给出；
+ * 不给 lang（或给 'zh'）时返回中文，保证既有测试与模型回执逐字不变。
+ */
+function sbText(lang: StoryboardLang | undefined, zh: string, en: string): string {
+  return lang === 'en' ? en : zh
+}
+
+/** tab 上只显示节名（编号已在节标题出现，这里再写一遍就是噪音）。 */
 function tabText(label: string): string {
   return label.replace(/^\d+\s+/u, '')
+}
+
+/** 九节 tab 的可见文案（按语言选中文真值 / 英文并列值）。 */
+function sectionTabText(tab: { readonly label: string; readonly labelEn: string }, lang: StoryboardLang | undefined): string {
+  return tabText(sbText(lang, tab.label, tab.labelEn))
+}
+
+/** 节标题（与 tab 同源，剥掉编号）；缺省下标返回空串，不抛错。 */
+function sectionTitle(index: number, lang: StoryboardLang | undefined): string {
+  return sectionTabText(STORYBOARD_SECTION_TABS[index] ?? { label: '', labelEn: '' }, lang)
 }
 
 /**
@@ -662,6 +693,12 @@ export interface StoryboardRenderOptions {
    * **可选且默认 `dark`**：不传时渲染结果与旧行为逐字节一致（测试钉住）。
    */
   readonly theme?: 'light' | 'dark'
+  /**
+   * 渲染语言（`zh` / `en`，缺省 `zh`）。只切换**界面骨架**文案（tab / 参数条 /
+   * 进度条 / 节标题 / 文档语言标记）；agent 与用户写入的正文保持原语言逐字不动。
+   * 不传时渲染结果与旧行为逐字节一致（测试钉住）。
+   */
+  readonly lang?: StoryboardLang | undefined
 }
 
 /** 取要渲染的 `sections`：指定版本 → 该版快照；否则活副本。 */
@@ -972,22 +1009,23 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
     diffCountBySection.set(entry.section, (diffCountBySection.get(entry.section) ?? 0) + 1)
   }
   const filledCount = filled.filter(Boolean).length
+  const lang = options.lang
   const versionLabel = options.version ?? '活副本'
   const theme = options.theme ?? 'dark'
   const aspect = aspectRatioCss(document.meta.aspect)
   const badge = options.landedVersion === undefined
-    ? `<span class="doc-badge">故事板 · ${escapeHtml(versionLabel)}</span>`
-    : `<span class="doc-badge on">已落地 ${escapeHtml(options.landedVersion)} · 只读回看</span>`
+    ? `<span class="doc-badge">${sbText(lang, '故事板', 'STORYBOARD')} · ${escapeHtml(versionLabel)}</span>`
+    : `<span class="doc-badge on">${sbText(lang, '已落地', 'Landed')} ${escapeHtml(options.landedVersion)} · ${sbText(lang, '只读回看', 'read-only')}</span>`
 
   // 「参考素材」派生节（REQ-037 延伸）：tab 插在 §00 之后、不带编号。
   // 它不是契约节 —— 不进 sectionFilled / SECTION_GUIDE / diff 计数（差异仍记在 §07），
   // 点亮判据独立：§07 里有 source=user 的未放弃条目就算已填充。
   const userRefs = userReferenceAssets(sections)
-  const refTab = `<a class="tab${userRefs.length > 0 ? ' on' : ' miss'}" href="#ref">参考素材<span class="tab-user">用户</span></a>`
+  const refTab = `<a class="tab${userRefs.length > 0 ? ' on' : ' miss'}" href="#ref">${sbText(lang, '参考素材', 'References')}<span class="tab-user">${sbText(lang, '用户', 'user')}</span></a>`
   const tabs = STORYBOARD_SECTION_TABS.map((tab, index) => {
     const count = diffCountBySection.get(tab.id) ?? 0
     const badge = count === 0 ? '' : `<span class="badge">▲${String(count)}</span>`
-    return `<a class="tab${filled[index] === true ? ' on' : ' miss'}" href="#${tab.id}">${escapeHtml(tabText(tab.label))}${badge}</a>`
+    return `<a class="tab${filled[index] === true ? ' on' : ' miss'}" href="#${tab.id}">${escapeHtml(sectionTabText(tab, lang))}${badge}</a>`
   }).reduce<string[]>((acc, html, index) => {
     if (index === 1) acc.push(refTab)
     acc.push(html)
@@ -1010,25 +1048,25 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
   const durationNote = summary.shots === 0
     ? ''
     : `<span class="chip">Σ shot <b>${num(summary.shotDuration)}s</b></span>
-       <span class="chip">目标 <b>${num(document.meta.targetDuration)}s</b></span>
-       <span class="chip">旁白 <b>${num(summary.narrationDuration)}s</b></span>${
-         summary.backups === 0 ? '' : `<span class="chip">备份拍 <b>${String(summary.backups)}</b></span>`
+       <span class="chip">${sbText(lang, '目标', 'Target')} <b>${num(document.meta.targetDuration)}s</b></span>
+       <span class="chip">${sbText(lang, '旁白', 'Narration')} <b>${num(summary.narrationDuration)}s</b></span>${
+         summary.backups === 0 ? '' : `<span class="chip">${sbText(lang, '备份拍', 'Backup takes')} <b>${String(summary.backups)}</b></span>`
        }`
 
-  const about = `<details class="about"><summary>技术说明与各节写法</summary>
+  const about = `<details class="about"><summary>${sbText(lang, '技术说明与各节写法', 'Technical notes and section guide')}</summary>
     <div class="about-body">
       <p>这是全片规划的<b>唯一事实源</b>。画布顶条「拍摄定稿」里审阅它，确认后点「确认落地」才会把内容拆成画布节点供生成工具消费。机器事实以 <span class="mono-key">storyboard.json</span> 为准，本页只是渲染视图（Host 的 <span class="mono-key">render()</span> 纯函数生成 · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · 已落地'}）。</p>
-      <ul>${SECTION_GUIDE.map((note, index) => `<li><b>${escapeHtml(tabText(STORYBOARD_SECTION_TABS[index]?.label ?? ''))}</b> —— ${escapeHtml(note)}</li>`).join('')}</ul>
+      <ul>${SECTION_GUIDE.map((note, index) => `<li><b>${escapeHtml(sectionTabText(STORYBOARD_SECTION_TABS[index] ?? { label: '', labelEn: '' }, lang))}</b> —— ${escapeHtml(note)}</li>`).join('')}</ul>
     </div>
   </details>`
 
   return `<!doctype html>
-<html lang="zh-CN" data-theme="${theme}">
+<html lang="${sbText(lang, 'zh-CN', 'en')}" data-theme="${theme}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="${theme}" />
-<title>${escapeHtml(document.title)} · 故事板</title>
+<title>${escapeHtml(document.title)} · ${sbText(lang, '故事板', 'Storyboard')}</title>
 <style>${STYLE}</style>
 </head>
 <body style="--shot-ar:${aspect}">
@@ -1038,31 +1076,35 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
   <span class="vchip">${escapeHtml(versionLabel)}</span>
 </div>
 <div class="doc">
-  <div class="eyebrow">故事板 · STORYBOARD</div>
+  <div class="eyebrow">${sbText(lang, '故事板 · STORYBOARD', 'STORYBOARD')}</div>
   <h1>${escapeHtml(document.title)}<span class="metrics">${
-    summary.scenes === 0 ? '尚未成形' : `${String(summary.scenes)} 分镜 · ${String(summary.shots)} shot`
+    summary.scenes === 0
+      ? sbText(lang, '尚未成形', 'Not yet formed')
+      : `${String(summary.scenes)} ${sbText(lang, '分镜', 'scenes')} · ${String(summary.shots)} shot`
   }</span></h1>
 ${filledCount === 0 ? `
   <div class="waitbanner">
-    <b>等待创意填充</b>
+    <b>${sbText(lang, '等待创意填充', 'Waiting for creative content')}</b>
     <p>骨架已建好。agent 会随对话推进逐节写入创意理解、视觉规范、分镜脚本等内容 —— 上方进度条与各节标签会一节一节点亮。生成的效果图也会自动挂到对应分镜上。</p>
   </div>
 ` : ''}
   <div class="chips">
-    <span class="chip">画幅 <b>${orDash(document.meta.aspect)}</b></span>
-    <span class="chip">题材 <b>${orDash(document.meta.genre)}</b></span>
-    <span class="chip">分镜 <b>${String(summary.scenes)}</b></span>
+    <span class="chip">${sbText(lang, '画幅', 'Aspect')} <b>${orDash(document.meta.aspect)}</b></span>
+    <span class="chip">${sbText(lang, '题材', 'Genre')} <b>${orDash(document.meta.genre)}</b></span>
+    <span class="chip">${sbText(lang, '分镜', 'Scenes')} <b>${String(summary.scenes)}</b></span>
     <span class="chip">shot <b>${String(summary.shots)}</b></span>
-    <span class="chip">角色 <b>${String(summary.characters)}</b></span>
-    <span class="chip">硬约束 <b>${String(summary.constraints)}</b></span>
+    <span class="chip">${sbText(lang, '角色', 'Characters')} <b>${String(summary.characters)}</b></span>
+    <span class="chip">${sbText(lang, '硬约束', 'Constraints')} <b>${String(summary.constraints)}</b></span>
     ${durationNote}
   </div>
 
   <div class="progress">
-    <span class="pct">已填充 <b>${String(filledCount)} / 9</b> 节</span>
+    <span class="pct">${sbText(lang, '已填充', 'Filled')} <b>${String(filledCount)} / 9</b> ${sbText(lang, '节', 'sections')}</span>
     <span class="dotbar"><i style="width:${String(Math.round(filledCount / 9 * 100))}%"></i></span>
     <span class="pct">${
-      filledCount === 9 ? '内容已齐' : `还差 ${String(9 - filledCount)} 节`
+      filledCount === 9
+        ? sbText(lang, '内容已齐', 'All sections filled')
+        : `${lang === 'en' ? '' : '还差 '}${String(9 - filledCount)}${sbText(lang, ' 节', ' sections left')}`
     }</span>
   </div>
 
@@ -1070,38 +1112,44 @@ ${filledCount === 0 ? `
 
   <nav class="tabs">${tabs}</nav>
 
-  <section class="sheet" id="s0"><div class="sec-eyebrow">00</div><h2>创意理解</h2>
-    <p class="sub">一句话意图 + 季节 / 时间 / 地域前提 —— 它决定后面所有环节的用词。</p>${renderSourceIdea(options.sourceIdea)}${renderCreative(sections, ctx)}</section>
+  <section class="sheet" id="s0"><div class="sec-eyebrow">00</div><h2>${sectionTitle(0, lang)}</h2>
+    <p class="sub">${sbText(lang, '一句话意图 + 季节 / 时间 / 地域前提 —— 它决定后面所有环节的用词。', 'One-line intent + season / time / region premise — it drives the wording of every downstream section.')}</p>${renderSourceIdea(options.sourceIdea)}${renderCreative(sections, ctx)}</section>
 
-  <section class="sheet" id="ref"><div class="sec-eyebrow">参考素材 · 用户上传</div><h2>参考素材</h2>
-    <p class="sub">你在对话里上传的参考附件（§07 中 source=user 的条目，派生视图）：图片点开看大图，视频 / 音频直接播放，文字展开阅读。agent 生成与待备的素材不在这里 —— 见 <a href="#s7">§07 素材清单</a>。</p>${renderUserReferences(sections, ctx, options.mediaUrl, options.textFor, options.canvasNodeIds)}</section>
+  <section class="sheet" id="ref"><div class="sec-eyebrow">${sbText(lang, '参考素材 · 用户上传', 'References · user uploads')}</div><h2>${sbText(lang, '参考素材', 'References')}</h2>
+    <p class="sub">${lang === 'en'
+      ? 'Reference attachments you uploaded in the conversation (derived view of source=user entries in §07): click images to enlarge, play video / audio inline, expand text to read. Agent-generated and pending assets are not here — see <a href="#s7">§07 Asset list</a>.'
+      : '你在对话里上传的参考附件（§07 中 source=user 的条目，派生视图）：图片点开看大图，视频 / 音频直接播放，文字展开阅读。agent 生成与待备的素材不在这里 —— 见 <a href="#s7">§07 素材清单</a>。'}</p>${renderUserReferences(sections, ctx, options.mediaUrl, options.textFor, options.canvasNodeIds)}</section>
 
-  <section class="sheet" id="s1"><div class="sec-eyebrow">01</div><h2>素材与事实</h2>
-    <p class="sub">搜索核实来的事实锚点，每条带来源；搜不到的标「待核实」，<b>落地时会被丢弃</b>。</p>${renderFacts(sections, ctx)}</section>
+  <section class="sheet" id="s1"><div class="sec-eyebrow">01</div><h2>${sectionTitle(1, lang)}</h2>
+    <p class="sub">${lang === 'en'
+      ? 'Fact anchors verified by search, each with a source; unverifiable ones are marked "to verify" and <b>dropped at landing</b>.'
+      : '搜索核实来的事实锚点，每条带来源；搜不到的标「待核实」，<b>落地时会被丢弃</b>。'}</p>${renderFacts(sections, ctx)}</section>
 
-  <section class="sheet" id="s2"><div class="sec-eyebrow">02</div><h2>视觉规范</h2>
-    <p class="sub">5 项 tokens 会冻结成 Look 卡，此后每一镜的提示词都以它开头逐字节复用。</p>${renderVisual(sections, ctx, options.mediaUrl)}</section>
+  <section class="sheet" id="s2"><div class="sec-eyebrow">02</div><h2>${sectionTitle(2, lang)}</h2>
+    <p class="sub">${sbText(lang, '5 项 tokens 会冻结成 Look 卡，此后每一镜的提示词都以它开头逐字节复用。', 'The 5 tokens freeze into a Look card; every shot prompt afterwards starts with them byte-for-byte.')}</p>${renderVisual(sections, ctx, options.mediaUrl)}</section>
 
-  <section class="sheet" id="s3"><div class="sec-eyebrow">03</div><h2>旁白设计</h2>
-    <p class="sub">旁白只在这里写一次，分镜按句号引用。</p>${renderNarration(sections, ctx)}</section>
+  <section class="sheet" id="s3"><div class="sec-eyebrow">03</div><h2>${sectionTitle(3, lang)}</h2>
+    <p class="sub">${sbText(lang, '旁白只在这里写一次，分镜按句号引用。', 'Narration is written once here; shots reference it by sentence.')}</p>${renderNarration(sections, ctx)}</section>
 
-  <section class="sheet" id="s4"><div class="sec-eyebrow">04</div><h2>分镜脚本</h2>
-    <p class="sub">导演视图：按镜号、起镜时点、时长、画面、运镜、旁白、声音排列。同镜可多拍一条互为备份，备份拍不计入片长。</p>${renderScenes(sections, ctx, options.mediaUrl, aspect, document.meta.targetDuration)}</section>
+  <section class="sheet" id="s4"><div class="sec-eyebrow">04</div><h2>${sectionTitle(4, lang)}</h2>
+    <p class="sub">${sbText(lang, '导演视图：按镜号、起镜时点、时长、画面、运镜、旁白、声音排列。同镜可多拍一条互为备份，备份拍不计入片长。', 'Director view: ordered by shot number, in-point, duration, visuals, camera move, narration, and sound. Extra takes of the same shot are backups and do not count toward runtime.')}</p>${renderScenes(sections, ctx, options.mediaUrl, aspect, document.meta.targetDuration)}</section>
 
-  <section class="sheet" id="s5"><div class="sec-eyebrow">05</div><h2>角色设定</h2>
-    <p class="sub">人读描述与机读生成锚点分离：前者只上这份文档，后者落画布供逐镜复用。</p>${renderCharacters(sections, ctx)}</section>
+  <section class="sheet" id="s5"><div class="sec-eyebrow">05</div><h2>${sectionTitle(5, lang)}</h2>
+    <p class="sub">${sbText(lang, '人读描述与机读生成锚点分离：前者只上这份文档，后者落画布供逐镜复用。', 'Human-readable descriptions and machine-readable generation anchors are separate: the former stays in this document, the latter lands on canvas for per-shot reuse.')}</p>${renderCharacters(sections, ctx)}</section>
 
-  <section class="sheet" id="s6"><div class="sec-eyebrow">06</div><h2>声音设计</h2>
-    <p class="sub">声音不是「配个 BGM」，而是一份预算表：响度、侧链避让、音效点都要写清。</p>${renderSound(sections, ctx)}</section>
+  <section class="sheet" id="s6"><div class="sec-eyebrow">06</div><h2>${sectionTitle(6, lang)}</h2>
+    <p class="sub">${sbText(lang, '声音不是「配个 BGM」，而是一份预算表：响度、侧链避让、音效点都要写清。', 'Sound is not just "add a BGM" but a budget: loudness, side-chain ducking, and SFX cues must all be specified.')}</p>${renderSound(sections, ctx)}</section>
 
-  <section class="sheet" id="s7"><div class="sec-eyebrow">07</div><h2>素材清单</h2>
-    <p class="sub">需要上传 / 搜集的素材。<b>只存引用不存副本</b>，落地时只校验引用有效性。</p>${renderAssets(sections, ctx, options.mediaUrl, options.canvasNodeIds)}</section>
+  <section class="sheet" id="s7"><div class="sec-eyebrow">07</div><h2>${sectionTitle(7, lang)}</h2>
+    <p class="sub">${lang === 'en'
+      ? 'Assets to upload or collect. References only, no copies; landing validates reference validity only.'
+      : '需要上传 / 搜集的素材。<b>只存引用不存副本</b>，落地时只校验引用有效性。'}</p>${renderAssets(sections, ctx, options.mediaUrl, options.canvasNodeIds)}</section>
 
-  <section class="sheet" id="s8"><div class="sec-eyebrow">08</div><h2>硬约束</h2>
-    <p class="sub">可执行的生成纪律。落地后每一条都会注入 system prompt，逐次生成都必须遵守。</p>${renderConstraints(sections, ctx)}</section>
+  <section class="sheet" id="s8"><div class="sec-eyebrow">08</div><h2>${sectionTitle(8, lang)}</h2>
+    <p class="sub">${sbText(lang, '可执行的生成纪律。落地后每一条都会注入 system prompt，逐次生成都必须遵守。', 'Actionable generation discipline. Every clause is injected into the system prompt after landing and must be followed on every generation.')}</p>${renderConstraints(sections, ctx)}</section>
 
   <footer>
-    <span>故事板 · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · 已落地'}</span>
+    <span>${sbText(lang, '故事板', 'STORYBOARD')} · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : sbText(lang, ' · 已落地', ' · Landed')}</span>
     ${about}
   </footer>
 </div>

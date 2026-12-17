@@ -1242,3 +1242,26 @@ test('P6c：remotion 文字容量体检 warnings 按当前语言（英文界面�
   assert.match(RENDER, /textFitWarnings\(textFit, getStudioLocaleSnapshot\(\)\.active\)/)
   assert.match(FONT_INJECT, /resolveFonts\(manifest, getStudioLocaleSnapshot\(\)\.active\)/)
 })
+
+test('P6c-9：首页药丸 / 脚注伪元素按语言输出，故事板骨架随 iframe lang', () => {
+  const STYLES = read('../src/client/styles.ts')
+  const LOCALE = read('../src/client/studio-locale.ts')
+  const FRAME = read('../src/client/StudioFrame.tsx')
+  const ROUTES = read('../src/routes.ts')
+
+  // CSS 伪元素读不到 React 的 t：中文规则保留 + <html data-cs-locale> 英文分支。
+  assert.match(STYLES, /content: '开始创作';/)
+  assert.match(STYLES, /html\[data-cs-locale='en'\][\s\S]*?content: 'Start creating'/)
+  assert.match(STYLES, /content: 'Enter 提交 · Shift \+ Enter 换行';/)
+  assert.match(STYLES, /html\[data-cs-locale='en'\][\s\S]*?content: 'Enter to submit · Shift \+ Enter for a new line'/)
+
+  // 唯一 DOM 写入点在 StudioFrame：随 snapshot.active 变化写 <html data-cs-locale>，
+  // DD-08 守卫要求 .tsx 里真有这个字面量，不能塞进「宿主注入」白名单绕过。
+  assert.match(FRAME, /document\.documentElement\.setAttribute\('data-cs-locale', snapshot\.active === 'en' \? 'en' : 'zh'\)/)
+  assert.match(FRAME, /\}, \[snapshot\.active\]\)/)
+  assert.doesNotMatch(LOCALE, /data-cs-locale/, 'locale 桥接层不重复写 DOM，单一写入点')
+
+  // iframe src 带 lang，路由只认 en（其余一律中文真值）。
+  assert.match(FRAME, /&lang=\$\{snapshot\.active === 'en' \? 'en' : 'zh'\}/)
+  assert.match(ROUTES, /lang: requestUrl\.searchParams\.get\('lang'\) === 'en' \? 'en' : undefined/)
+})

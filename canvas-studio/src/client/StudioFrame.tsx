@@ -472,6 +472,11 @@ export function StudioFrame(props: StudioFrameProps) {
   // 不订阅的话语言切换后这张卡要等到下一次无关的 store 更新才会换文案。
   useStudioBilling()
   const { t, snapshot } = useStudioUi()
+  // 首页「开始创作」药丸与快捷键脚注画在宿主输入框的 CSS 伪元素上，读不到 React 的 t。
+  // 把 active locale 写到 <html>，让 styles.ts 的 [data-cs-locale='en'] 分支按语言出文案。
+  useEffect(() => {
+    document.documentElement.setAttribute('data-cs-locale', snapshot.active === 'en' ? 'en' : 'zh')
+  }, [snapshot.active])
   const projects = useStudio(store => store.projects)
   // REQ-037/CV-407：暂存清单（项目内复用首页 lobbyStash 机制——附件发送时只暂存
   // 不落卡，「落进画布」按钮消费它；首页态的展示与消费在 LobbyStashBar）。
@@ -3121,7 +3126,8 @@ export function StudioFrame(props: StudioFrameProps) {
                 + `?rev=${String(storyboardRev)}`
                 + (sbVersion === undefined ? '' : `&version=${encodeURIComponent(sbVersion)}`)
                 + (sbCompareFrom === undefined ? '' : `&from=${encodeURIComponent(sbCompareFrom)}`)
-                + `&theme=${sbLight ? 'light' : 'dark'}`}
+                + `&theme=${sbLight ? 'light' : 'dark'}`
+                + `&lang=${snapshot.active === 'en' ? 'en' : 'zh'}`}
               style={SC.frame}
               onLoad={() => { attachSbZoomCapture() }}
             />

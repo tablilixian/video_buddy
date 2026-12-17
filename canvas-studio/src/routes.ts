@@ -2442,6 +2442,8 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
                 sourceIdea: await storyboardSourceIdea(registry, projectId),
                 // 阶段五：跟随宿主浅色 / 深色。
                 theme,
+                // 中英双语：iframe src 带 ?lang=en 时只切界面骨架文案；正文数据不动。
+                lang: requestUrl.searchParams.get('lang') === 'en' ? 'en' : undefined,
               })
         } else if (load.status === 'corrupt') {
           html = renderStoryboardCorrupt(project.name, load.backup, theme)

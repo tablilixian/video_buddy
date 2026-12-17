@@ -8868,6 +8868,11 @@ button.csNodeHeadAlert:hover {
   letter-spacing: 0.02em;
 }
 
+/* 伪元素读不到 React 的 t —— 文案随 <html data-cs-locale> 切换（studio-locale.ts 同步）。 */
+html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data-cs-send]::after {
+  content: 'Start creating';
+}
+
 /* ---- hero 态卡片正下方的快捷键脚注（验收拍板） ----
  *
  * 「Enter 提交 · Shift + Enter 换行」是宿主输入框的**既有行为**（InputBar 对
@@ -8878,6 +8883,18 @@ button.csNodeHeadAlert:hover {
  * 底部留白（composerHero padding-bottom）正好放下这行，不被滚动容器裁掉。 */
 .csChat [data-phase='hero'] [data-composer-card]::after {
   content: 'Enter 提交 · Shift + Enter 换行';
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  font-size: var(--cs-fs-xs, 11px);
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::after {
+  content: 'Enter to submit · Shift + Enter for a new line';
   position: absolute;
   top: calc(100% + 6px);
   right: 0;

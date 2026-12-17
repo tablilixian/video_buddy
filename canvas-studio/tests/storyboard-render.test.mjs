@@ -18,6 +18,7 @@ import {
   renderStoryboardPlaceholder,
   renderStoryboardCorrupt,
   summarizeStoryboard,
+  STORYBOARD_SECTION_TABS,
 } from '../lib/storyboard-render.js'
 import { createStoryboard, emptyStoryboardSections } from '../lib/contracts/storyboard.js'
 
@@ -304,4 +305,45 @@ test('CV-296 sourceIdea：用户原话渲染进 §00，转义、不计完成度'
   // 省略 sourceIdea → 不渲染该块（与旧行为一致）。
   assert.ok(!renderStoryboard(docWith(sectionsWith())).includes('你的原始创意'))
   assert.ok(!renderStoryboard(docWith(sectionsWith()), { sourceIdea: '   ' }).includes('你的原始创意'), '纯空白 = 未传')
+})
+
+// ── P6c-9：故事板界面骨架双语（中文真值保留，英文本地化）────────────────────────────
+test('P6c-9：不传 lang 逐字节沿用中文；英文只切骨架，正文数据不动', () => {
+  const doc = docWith(sectionsWith({
+    '04_storyboard': {
+      scenes: [{
+        id: 'S1', title: '开场',
+        shots: [{ id: 'S1-Sh1', duration: 2.5, frames: 60, camera: 'Push in', visual: 'v', audio: 'a', backup: false }],
+      }],
+    },
+  }))
+  const zh = renderStoryboard(doc)
+  assert.equal(zh, renderStoryboard(doc, { lang: 'zh' }), '默认 = 显式 zh，中文逐字节不变')
+
+  const en = renderStoryboard(doc, { lang: 'en' })
+  assert.match(en, /<html lang="en"/, '文档语言标记随 lang 走')
+  assert.ok(en.includes('STORYBOARD'), '顶栏 / eyebrow 英文化')
+  assert.ok(en.includes('Aspect <b>16:9</b>'), '元数据栏 label 英文化')
+  assert.ok(en.includes('Genre <b>民国悬疑</b>'), '题材值是数据，保留中文')
+  assert.ok(en.includes('Characters <b>0</b>') && en.includes('Constraints <b>0</b>'))
+  assert.ok(en.includes('Target <b>30.0s</b>') && en.includes('Narration <b>0.0s</b>'))
+  assert.ok(en.includes('Filled <b>1 / 9</b> sections'), '完成度进度条英文化')
+  assert.match(en, /Creative understanding/, 'tab 与节标题英文化')
+  assert.ok(!en.includes('<h2>创意理解</h2>'), '英文界面不得残留中文节标题')
+  assert.ok(en.includes('《雨夜来信》'), '作品标题是数据，不翻译')
+  assert.ok(en.includes('开场'), 'agent 写入的正文是数据，不翻译')
+  // 说明行也按语言走，中文模式仍逐字保留。
+  assert.ok(zh.includes('一句话意图 + 季节 / 时间 / 地域前提'), '中文说明行真值保留')
+  assert.ok(en.includes('One-line intent + season / time / region premise'), '英文说明行')
+})
+
+test('P6c-9：tab label 中文真值保留给模型回执，英文只走 labelEn', () => {
+  assert.deepEqual(
+    STORYBOARD_SECTION_TABS.map(tab => tab.label),
+    ['00 创意理解', '01 素材与事实', '02 视觉规范', '03 旁白设计', '04 分镜脚本',
+      '05 角色设定', '06 声音设计', '07 素材清单', '08 硬约束'],
+    '模型回执取的 label 必须逐字保留',
+  )
+  assert.ok(STORYBOARD_SECTION_TABS.every(tab => /^\d{2} [A-Z]/.test(tab.labelEn)),
+    '英文 label 带编号，tabText 剥编号后与节标题同源')
 })

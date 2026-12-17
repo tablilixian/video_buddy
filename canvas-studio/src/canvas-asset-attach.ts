@@ -18,14 +18,15 @@
  * ## 判据（复刻 CV-459 `storyboard-user-refs.ts` 的「Host 确定性登记」范式）
  *
  * 登记是 Host 行为，不是模型行为：扩展名分类（`classifyFile`，唯一来源）+ 魔数复核
- * （防 `.png` 里装 mp4）→ `saveLocalAssetBytes`（唯一落盘入口，进资产历史）→
- * `appendCanvasNode`（`writeCanvas` 写口家族的追加面，**入队 + merge-protect**）→
+ * （防 `.png` 里装 mp4）→ `saveLocalAssetFromFile`（唯一落盘入口的文件版，流式
+ * 复制、进资产历史）→ `appendCanvasNode`（`writeCanvas` 写口家族的追加面，**入队 +
+ * merge-protect**）→
  * `tool/result` 触发客户端 `reloadCanvas`（工具名登记在 `asset-capture.ts` 的
  * `WORKFLOW_TOOLS`，漏登记 = 落盘了画布不刷新，CV-130 同款坑）。
  *
  * 模型只负责「补语义」（标题 / 时长 / 是不是参考素材），不再负责「保证写进去」。
  */
-import { open, readFile, stat } from 'node:fs/promises'
+import { open, stat } from 'node:fs/promises'
 import { basename, isAbsolute } from 'node:path'
 import { DEFAULT_NODE_SIZE, frameSizeOf } from './canvas-aspect.js'
 import { deriveNodePlacement } from './canvas-placement.js'
@@ -33,7 +34,7 @@ import { newAssetId } from './config.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { throwError } from './error-system.js'
 import { probeMediaInfo, type MediaInfo } from './ffmpeg-run.js'
-import { attachShotGroup, saveLocalAssetBytes } from './generate.js'
+import { attachShotGroup, saveLocalAssetFromFile } from './generate.js'
 import { MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS, classifyFile, type MediaKind } from './media-extension.js'
 import type { ProjectRegistry } from './projects.js'
 import { resolveAssetPathIn } from './asset-path.js'
@@ -270,8 +271,9 @@ export async function attachCanvasAsset(
     )
   }
 
-  const bytes = await readFile(source)
-  const saved = await saveLocalAssetBytes(registry, projectId, file, bytes)
+  // P1-2：文件版落盘（直接复制源文件，不把 512MB 成片整包读进内存）；大小已在
+  // 上面按 MEDIA_UPLOAD_LIMITS 校验过。
+  const saved = await saveLocalAssetFromFile(registry, projectId, file, source)
 
   // 时长 / 尺寸：入参优先（模型刚探测过时省一次 ffmpeg），否则实测。
   // `probeMediaInfo` 绝不抛错，测不到就返回 0 ⇒ 按「未知」落节点，不阻断登记。

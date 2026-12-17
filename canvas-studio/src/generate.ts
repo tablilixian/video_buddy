@@ -5,8 +5,8 @@
  * 返回 webServer 托管的 URL。浏览器侧工具经 `/canvas-studio/generate` 路由
  * 调用本模块，规避渲染进程的 CORS 限制。
  */
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { constants as fsConstants, existsSync } from 'node:fs'
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isAbsolute, join, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1518,6 +1518,29 @@ export async function saveLocalAsset(
 }
 
 /**
+ * 本地资产落盘的公共前置：项目存在 + 白名单分类 + 落盘目录与后缀（bytes / file
+ * 两条入口共用，防口径漂移）。**不建目录、不取文件名**——内容校验（空文件等）
+ * 由调用方先做完再落盘。
+ */
+async function resolveLocalAssetTarget(
+  registry: ProjectRegistry,
+  projectId: string,
+  name: string,
+): Promise<{ directory: string; ext: string }> {
+  const project = (await registry.list()).find((entry) => entry.id === projectId)
+  if (!project) throwError('CS-PROJ-001', { id: projectId })
+  const kind = classifyFile(name)
+  if (kind === null) {
+    throwError('CS-USER-ERR', {
+      message: `不支持的文件类型：${name}（仅支持图片 / 视频 / 音频 / 文本）`,
+      detail: 'unknown extension',
+    })
+  }
+  // classifyFile 已确认在白名单内；extensionOf 输出小写含点，去掉点作落盘后缀。
+  return { directory: registry.assetsDir(projectId), ext: extensionOf(name).slice(1) }
+}
+
+/**
  * 原始字节快速段（CV-241 Step 2 `/upload-media`）：与 `saveLocalAsset` 同一套
  * 白名单 + 落盘，只是不经 base64 —— octet-stream 直传避免 4/3 膨胀与
  * `readJson` 的 16MB JSON 天花板。同样**不 promote**。
@@ -1528,28 +1551,56 @@ export async function saveLocalAssetBytes(
   name: string,
   bytes: Uint8Array,
 ): Promise<{ url: string; assetFile: string }> {
-  const project = (await registry.list()).find((entry) => entry.id === projectId)
-  if (!project) throwError('CS-PROJ-001', { id: projectId })
-  const kind = classifyFile(name)
-  if (kind === null) {
-    throwError('CS-USER-ERR', {
-      message: `不支持的文件类型：${name}（仅支持图片 / 视频 / 音频 / 文本）`,
-      detail: 'unknown extension',
-    })
-  }
+  const { directory, ext } = await resolveLocalAssetTarget(registry, projectId, name)
   if (bytes.length === 0) {
     throwError('CS-USER-ERR', { message: '上传内容为空，请重新选择文件', detail: 'empty body' })
   }
-  // classifyFile 已确认在白名单内；extensionOf 输出小写含点，去掉点作落盘后缀。
-  const ext = extensionOf(name).slice(1)
 
   const assetId = newAssetId()
   const file = `${assetId}.${ext}`
-  const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, file), bytes)
   // CV-246：上传产物入历史账（失败不阻断上传主流程）。
   await recordAssetHistory(registry, projectId, { file, tool: 'upload', size: bytes.length }).catch(() => {})
+  return { url: `/canvas-studio/assets/${projectId}/${file}`, assetFile: file }
+}
+
+/**
+ * 文件流式落盘段（P1-2）：与 `saveLocalAssetBytes` 同一套项目/白名单/命名/
+ * 资产历史，但从源文件直接复制，不把整文件读进内存（512MB 成片登记不再瞬时
+ * 占 ~1GB）。支持 CoW 的文件系统上 `COPYFILE_FICLONE` 为克隆（零额外磁盘
+ * 拷贝），不支持时自动回落普通复制。源文件保持不动，由调用方负责清理。
+ */
+export async function saveLocalAssetFromFile(
+  registry: ProjectRegistry,
+  projectId: string,
+  name: string,
+  sourcePath: string,
+): Promise<{ url: string; assetFile: string }> {
+  const { directory, ext } = await resolveLocalAssetTarget(registry, projectId, name)
+  const info = await stat(sourcePath).catch(() => null)
+  if (info === null) {
+    throwError('CS-USER-ERR', { message: `源文件不存在或不可读：${sourcePath}`, detail: 'source stat failed' })
+  }
+  if (!info.isFile()) {
+    throwError('CS-USER-ERR', { message: `源路径不是普通文件：${sourcePath}`, detail: 'not a regular file' })
+  }
+  if (info.size === 0) {
+    throwError('CS-USER-ERR', { message: '上传内容为空，请重新选择文件', detail: 'empty source' })
+  }
+
+  const assetId = newAssetId()
+  const file = `${assetId}.${ext}`
+  const target = join(directory, file)
+  await mkdir(directory, { recursive: true })
+  try {
+    await copyFile(sourcePath, target, fsConstants.COPYFILE_FICLONE)
+  } catch (cause) {
+    await rm(target, { force: true }).catch(() => undefined)
+    throw cause
+  }
+  // CV-246：上传产物入历史账（失败不阻断上传主流程）；size 取源文件 stat 真值。
+  await recordAssetHistory(registry, projectId, { file, tool: 'upload', size: info.size }).catch(() => {})
   return { url: `/canvas-studio/assets/${projectId}/${file}`, assetFile: file }
 }
 

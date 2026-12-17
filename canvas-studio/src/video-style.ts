@@ -20,8 +20,8 @@
  * enableScripts: false，ffmpeg-static 的 postinstall 二进制下载会被跳过，
  * 此时自动回退系统 ffmpeg；两者都不可用时抛可操作的中文错误。
  */
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { constants as fsConstants, existsSync } from 'node:fs'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ProjectRegistry } from './projects.js'
 import { newAssetId } from './config.js'
@@ -174,14 +174,63 @@ export async function importVideoAsset(
   const project = (await registry.list()).find((entry) => entry.id === projectId)
   if (!project) throwError('CS-PROJ-001', { id: projectId })
   if (bytes.length === 0) throwError('CS-USER-ERR', { message: '视频内容为空，请重新选择文件' })
-  const ext = /\.(mp4|mov|m4v|webm|avi|mkv)$/iu.exec(name)?.[0]?.slice(1).toLowerCase() ?? 'mp4'
+  const ext = videoExtOf(name)
 
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
   const videoFile = `${newAssetId()}.${ext}`
   const inputPath = join(directory, videoFile)
   await writeFile(inputPath, bytes)
+  return probeImportedVideo(projectId, videoFile, inputPath, options, signal)
+}
 
+/**
+ * 文件流式导入（P1-2）：与 `importVideoAsset` 同口径（只落盘 + 探时长，不抽帧、
+ * 不预上传 Drama），但从源文件复制而不是接收整包字节数组 —— HTTP 上传先流式
+ * 落临时文件再走这里，512MB 视频不再整包进内存。支持 CoW 时克隆零拷贝。
+ */
+export async function importVideoAssetFromFile(
+  registry: ProjectRegistry,
+  projectId: string,
+  name: string,
+  sourcePath: string,
+  options: VideoStyleOptions = {},
+  signal?: AbortSignal,
+): Promise<VideoImportResult> {
+  const project = (await registry.list()).find((entry) => entry.id === projectId)
+  if (!project) throwError('CS-PROJ-001', { id: projectId })
+  const info = await stat(sourcePath).catch(() => null)
+  if (info === null) throwError('CS-USER-ERR', { message: `视频源文件不存在或不可读：${sourcePath}`, detail: 'source stat failed' })
+  if (!info.isFile()) throwError('CS-USER-ERR', { message: `视频源路径不是普通文件：${sourcePath}`, detail: 'not a regular file' })
+  if (info.size === 0) throwError('CS-USER-ERR', { message: '视频内容为空，请重新选择文件' })
+  const ext = videoExtOf(name)
+
+  const directory = registry.assetsDir(projectId)
+  await mkdir(directory, { recursive: true })
+  const videoFile = `${newAssetId()}.${ext}`
+  const inputPath = join(directory, videoFile)
+  try {
+    await copyFile(sourcePath, inputPath, fsConstants.COPYFILE_FICLONE)
+  } catch (cause) {
+    await rm(inputPath, { force: true }).catch(() => undefined)
+    throw cause
+  }
+  return probeImportedVideo(projectId, videoFile, inputPath, options, signal)
+}
+
+/** 上传名 → 视频扩展名（白名单外回落 mp4，与旧行为一致）。 */
+function videoExtOf(name: string): string {
+  return /\.(mp4|mov|m4v|webm|avi|mkv)$/iu.exec(name)?.[0]?.slice(1).toLowerCase() ?? 'mp4'
+}
+
+/** 落盘后的收尾：探时长（失败留 0，不拦上传）+ 组同源 URL。 */
+async function probeImportedVideo(
+  projectId: string,
+  videoFile: string,
+  inputPath: string,
+  options: VideoStyleOptions,
+  signal?: AbortSignal,
+): Promise<VideoImportResult> {
   let duration = 0
   try {
     const probe = await runFfmpeg(resolveFfmpegPath(options.ffmpegPath), ['-i', inputPath], FFMPEG_TIMEOUT_MS, signal)

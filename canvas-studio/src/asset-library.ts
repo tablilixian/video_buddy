@@ -18,7 +18,8 @@
  * （方案 §3.4，Step 3 落地）；本模块只负责「存、取、拷入、usage 回写」。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { constants as fsConstants, createReadStream } from 'node:fs'
+import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join, resolve, sep } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
@@ -26,7 +27,7 @@ import type { ProjectRegistry } from './projects.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { AssetLibraryDocument, LibAnchorRef, LibCategory, LibMedia, LibraryAsset, LibraryUsageRef } from './contracts/asset-library.js'
 import { LIBRARY_SCHEMA_VERSION, isLibCategory, isLibraryAsset } from './contracts/asset-library.js'
-import { classifyFile } from './media-extension.js'
+import { classifyFile, type MediaKind } from './media-extension.js'
 import { throwError } from './error-system.js'
 import { isAssetFileName, resolveAssetPathIn } from './asset-path.js'
 import './errors/catalog.js'
@@ -119,6 +120,13 @@ function cleanEntries(values: readonly string[] | undefined): string[] {
 /** 文件内容 SHA-256（hex）：物化去重的比对键（方案 §3.4-3）。 */
 function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
+}
+
+/** 流式计算文件 SHA-256（大文件上传不整包读进内存）。 */
+async function sha256OfFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
 }
 
 /**
@@ -378,13 +386,19 @@ export class AssetLibrary {
   }
 
   /**
-   * 上传一份媒体进已有条目（`POST /library/:id/media`，octet-stream 原始字节）：
-   * 文件名落 `m_<n>.<ext>`（n 取现有媒体序号最大值 +1，PATCH 删过条目也不会覆写
-   * 旧文件），SHA-256 落 contentHash。资产库不收 text（方案 §8-I：LibMedia 只覆盖
-   * image/video/audio），未知扩展同样拒绝。写文件失败 / 注册表写失败都不留半截
-   * 媒体：新文件路径只在两者都成功后才对内存可见，失败即清。
+   * 追加一份媒体的公共前置（`addMedia` / `addMediaFromFile` 共用）：类型校验
+   * （库只收 image/video/audio，不收 text）+ 序号续接 + 目标路径。**不建目录、
+   * 不写盘**。
    */
-  async addMedia(id: string, name: string, bytes: Uint8Array, label?: string): Promise<LibraryAsset> {
+  private async mediaTargetOf(id: string, name: string): Promise<{
+    kind: Exclude<MediaKind, 'text'>
+    file: string
+    dir: string
+    target: string
+    assets: LibraryAsset[]
+    index: number
+    current: LibraryAsset
+  }> {
     const kind = classifyFile(name)
     if (kind === null || kind === 'text') {
       throwError('CS-USER-ERR', { message: `不支持的文件类型：${name}（资产库仅收图片 / 视频 / 音频）` })
@@ -403,21 +417,68 @@ export class AssetLibrary {
     }, 0)
     const file = `m_${nextIndex}${ext}`
     const dir = this.assetDir(id)
-    const target = join(dir, file)
-    await mkdir(dir, { recursive: true, mode: 0o700 })
+    return { kind, file, dir, target: join(dir, file), assets, index, current }
+  }
+
+  /**
+   * 上传一份媒体进已有条目（`POST /library/:id/media`，octet-stream 原始字节）：
+   * 文件名落 `m_<n>.<ext>`（n 取现有媒体序号最大值 +1，PATCH 删过条目也不会覆写
+   * 旧文件），SHA-256 落 contentHash。资产库不收 text（方案 §8-I：LibMedia 只覆盖
+   * image/video/audio），未知扩展同样拒绝。写文件失败 / 注册表写失败都不留半截
+   * 媒体：新文件路径只在两者都成功后才对内存可见，失败即清。
+   */
+  async addMedia(id: string, name: string, bytes: Uint8Array, label?: string): Promise<LibraryAsset> {
+    const slot = await this.mediaTargetOf(id, name)
+    await mkdir(slot.dir, { recursive: true, mode: 0o700 })
     try {
-      await writeFile(target, bytes, { mode: 0o600 })
+      await writeFile(slot.target, bytes, { mode: 0o600 })
       const media: LibMedia[] = [
-        ...current.media,
-        { file, kind, ...(label !== undefined ? { label } : {}), contentHash: sha256(bytes) },
+        ...slot.current.media,
+        { file: slot.file, kind: slot.kind, ...(label !== undefined ? { label } : {}), contentHash: sha256(bytes) },
       ]
-      const updated: LibraryAsset = { ...current, media, updatedAt: Date.now() }
-      assets[index] = updated
-      await this.commit(assets)
+      const updated: LibraryAsset = { ...slot.current, media, updatedAt: Date.now() }
+      slot.assets[slot.index] = updated
+      await this.commit(slot.assets)
       return updated
     } catch (cause) {
       // 注册表写失败：清掉刚落的字节（m_<n> 是本次新取的序号，删除不影响存量）。
-      await rm(target, { force: true }).catch(() => {})
+      await rm(slot.target, { force: true }).catch(() => {})
+      throw cause
+    }
+  }
+
+  /**
+   * 文件版上传（P1-2）：与 `addMedia` 同一套命名 / 校验 / contentHash，但从源文件
+   * 复制而不是接收整包字节 —— HTTP 上传先流式落临时文件再走这里，内存不随文件
+   * 大小增长；contentHash 也流式算，不 readFile 整文件。
+   */
+  async addMediaFromFile(id: string, name: string, sourcePath: string, label?: string): Promise<LibraryAsset> {
+    const slot = await this.mediaTargetOf(id, name)
+    const info = await stat(sourcePath).catch(() => null)
+    if (info === null) {
+      throwError('CS-USER-ERR', { message: `上传源文件不存在或不可读：${sourcePath}`, detail: 'source stat failed' })
+    }
+    if (!info.isFile()) {
+      throwError('CS-USER-ERR', { message: `上传源路径不是普通文件：${sourcePath}`, detail: 'not a regular file' })
+    }
+    if (info.size === 0) {
+      throwError('CS-USER-ERR', { message: '上传内容为空，请重新选择文件', detail: 'empty source' })
+    }
+    await mkdir(slot.dir, { recursive: true, mode: 0o700 })
+    try {
+      await copyFile(sourcePath, slot.target, fsConstants.COPYFILE_FICLONE)
+      await chmod(slot.target, 0o600).catch(() => undefined)
+      const media: LibMedia[] = [
+        ...slot.current.media,
+        { file: slot.file, kind: slot.kind, ...(label !== undefined ? { label } : {}), contentHash: await sha256OfFile(slot.target) },
+      ]
+      const updated: LibraryAsset = { ...slot.current, media, updatedAt: Date.now() }
+      slot.assets[slot.index] = updated
+      await this.commit(slot.assets)
+      return updated
+    } catch (cause) {
+      // 哈希 / 注册表写失败：清掉刚落的字节（m_<n> 是本次新取的序号，删除不影响存量）。
+      await rm(slot.target, { force: true }).catch(() => {})
       throw cause
     }
   }

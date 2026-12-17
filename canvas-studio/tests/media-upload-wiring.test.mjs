@@ -54,7 +54,7 @@ test('上传只落视频节点：路由与 handler 都不再抽帧', () => {
   assert.ok(uploadRoute.length > 0, '上传路由必须存在')
   assert.ok(splitRoute.length > 0, '拆分路由必须存在')
   // ① 各走各的入口
-  assert.match(uploadRoute, /importVideoAsset\(/, '上传路由必须调 importVideoAsset')
+  assert.match(uploadRoute, /importVideoAsset(?:FromFile)?\(/, '上传路由必须调 importVideoAsset（文件流式版 importVideoAssetFromFile）')
   assert.doesNotMatch(uploadRoute, /splitVideoAsset\(/, '上传路由不得抽帧 —— 抽帧挪到了拆分路由')
   assert.doesNotMatch(uploadRoute, /frames:/, '上传响应不得带帧列表')
   assert.match(splitRoute, /splitVideoAsset\(/, '拆分路由必须调 splitVideoAsset')

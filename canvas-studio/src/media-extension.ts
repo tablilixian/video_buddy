@@ -35,15 +35,20 @@ export const MEDIA_EXTENSIONS: Readonly<Record<MediaKind, readonly string[]>> = 
 }
 
 /**
- * 分类型上传限额（原始字节；Q2 拍板）。image 与旧 `MAX_BODY_BYTES` 数值一致
- * 但按**原始字节**计（base64 膨胀消失后实际可用变大）；video 走独立
- * `/upload-video`（128MB），此表作文档与 Step 2 新端点校验同源。
+ * 分类型上传限额（原始字节；Q2 拍板，2026-12-17 video 放宽到 512MB）。
+ *
+ * image 与旧 `MAX_BODY_BYTES` 数值一致但按**原始字节**计（base64 膨胀消失后
+ * 实际可用变大）；video 走独立 `/upload-video`，此表作文档与上传/登记端点
+ * 校验同源（路由 `MAX_VIDEO_BODY_BYTES` 直接引用本表，不另抄字面量）。
+ *
+ * 512MB 覆盖 4K 成片直挂画布（真机 4K 138MB 曾被 128MB 挡下）；所有大文件
+ * 路径（HTTP 上传 / 本地登记）一律流式落盘或文件复制，不把整包读进内存。
  */
 export const MEDIA_UPLOAD_LIMITS: Readonly<Record<MediaKind, number>> = {
   image: 16 * 1024 * 1024,
   audio: 32 * 1024 * 1024,
   text: 5 * 1024 * 1024,
-  video: 128 * 1024 * 1024,
+  video: 512 * 1024 * 1024,
 }
 
 /** 四类的中文标签（错误文案 / toast 用，不散写死字符串）。 */

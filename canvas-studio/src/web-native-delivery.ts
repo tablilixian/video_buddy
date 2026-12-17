@@ -22,11 +22,10 @@
  * 完好。沿用 compose 的 D4 纪律：回一行告警，不改判成片。
  */
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { ProjectRegistry } from './projects.js'
 import { resolveAssetPathIn } from './asset-path.js'
-import { saveLocalAssetBytes } from './generate.js'
+import { saveLocalAssetFromFile } from './generate.js'
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 import { probeLoudness } from './ffmpeg-run.js'
 import { deliveryReceiptLines, writeDeliverable, type DeliverableResult } from './deliverable.js'
@@ -90,9 +89,9 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
       nodeId = attached.nodeId
     } catch (cause) {
       // 落画布失败不能毁掉已拼好的成片：回退到旧的「只发布资产、不建节点」路径。
+      // P1-2：仍走文件复制（不 readFile 整包，4K/512MB 成片不占内存）。
       notes.push(`⚠ 成片自动落画布失败（成片交付不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
-      const bytes = await readFile(input.filmPath)
-      saved = await saveLocalAssetBytes(input.registry, input.projectId, basename(input.filmPath), bytes)
+      saved = await saveLocalAssetFromFile(input.registry, input.projectId, basename(input.filmPath), input.filmPath)
     }
     const sourceFile = resolveAssetPathIn(input.registry.assetsDir(input.projectId), saved.assetFile)
     // 响度闸与 render_composition / compose_video 同一判据（probe 绝不抛，测不到按未测得记）。

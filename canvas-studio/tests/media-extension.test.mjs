@@ -68,7 +68,7 @@ test('CV-241 MEDIA_UPLOAD_LIMITS：Q2 拍板数值（原始字节）', () => {
   assert.equal(MEDIA_UPLOAD_LIMITS.image, 16 * 1024 * 1024, 'image 16MB')
   assert.equal(MEDIA_UPLOAD_LIMITS.audio, 32 * 1024 * 1024, 'audio 32MB')
   assert.equal(MEDIA_UPLOAD_LIMITS.text, 5 * 1024 * 1024, 'text 5MB')
-  assert.equal(MEDIA_UPLOAD_LIMITS.video, 128 * 1024 * 1024, 'video 128MB（与 /upload-video 同源）')
+  assert.equal(MEDIA_UPLOAD_LIMITS.video, 512 * 1024 * 1024, 'video 512MB（与 /upload-video 同源；4K 成片直挂画布）')
 })
 
 test('CV-241 mediaAcceptAttribute：四类白名单并集（工具栏 accept）', () => {

@@ -23,7 +23,7 @@ import type { AssetLibrary, LibraryMediaSource, LibraryUpdatePatch } from './ass
 import { collectNodeMediaSources } from './asset-library.js'
 import type { LibAnchorRef, LibCategory, LibMedia } from './contracts/asset-library.js'
 import { isLibCategory } from './contracts/asset-library.js'
-import { generateAsset, maxVideoSecondsNow, promoteAssetFile, saveLocalAsset, saveLocalAssetBytes, handlesOfAssetFile, unlinkValuesInPromptJson, type GenerateParams } from './generate.js'
+import { generateAsset, maxVideoSecondsNow, promoteAssetFile, saveLocalAsset, saveLocalAssetFromFile, handlesOfAssetFile, unlinkValuesInPromptJson, type GenerateParams } from './generate.js'
 // REQ-043（CV-521）：重写口的两个依赖 —— `briefOfParams` 判「这个节点有没有母语意图」，
 // `rewriteVideoBrief` 是唯一的重写实现（路由与将来的工具通道共用）。
 import { briefOfParams } from './native-brief.js'
@@ -38,6 +38,7 @@ import { loadAssetHistory, markHistoryDeleted } from './asset-history.js'
 import { ASSET_TRASH_DIR } from './config.js'
 import { resolveRefFilenames } from './reference-resolve.js'
 import { MAX_RESOLVE_REFS, type ResolveRefItem } from './contracts/reference.js'
+import { receiveUploadToTemp } from './upload-body.js'
 import { classifyFile, MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS } from './media-extension.js'
 import { generateQueueSnapshot } from './generate-queue.js'
 // P1 登录闭环（Supabase OAuth PKCE）：loopback 回调服务 + 会话中转缓存。
@@ -54,7 +55,7 @@ import { refreshBilling, billingView, createBillingCheckout, createBillingPortal
 import { activeResumeJobCount } from './video-jobs.js'
 import { probeWaveformEnvelope } from './waveform-host.js'
 import { parseProviderParam } from './providers/selection.js'
-import { importVideoAsset, splitVideoAsset } from './video-style.js'
+import { importVideoAssetFromFile, splitVideoAsset } from './video-style.js'
 import { composeStudioVideo } from './compose.js'
 import { cancelRenderJob, claimRenderJobFor, commitRenderJob, failRenderHostJobs, listRenderJobViews, recordRenderSample, reportRenderJobProgress, type RenderExecutor, type RenderJobReport } from './remotion/render-job.js'
 import { sanitizeTextFitEntries } from './remotion/text-fit-audit.js'
@@ -409,8 +410,8 @@ let lastRenderHostWarnedState: 'unsupported' | 'error' | undefined
 /** 页面 bundle 与 routes.js 同级（tsdown 的第二个 entry 产出 `lib/render-host.js`）。 */
 const RENDER_HOST_BUNDLE_FILE = resolve(dirname(fileURLToPath(import.meta.url)), 'render-host.js')
 const MAX_BODY_BYTES = 16 * 1024 * 1024
-/** 参考视频上限：短参考片为主，128MB 已远超风格采样所需（上传与拆分共用）。 */
-const MAX_VIDEO_BODY_BYTES = 128 * 1024 * 1024
+/** 参考视频上限：与 MEDIA_UPLOAD_LIMITS.video 同源（512MB；4K 成片直传不再被 128MB 挡下）。 */
+const MAX_VIDEO_BODY_BYTES = MEDIA_UPLOAD_LIMITS.video
 /** REQ-034 · B3：CSR 成片回写上限（30s@720p h264 通常 <30MB；给到 256MB 留余量）。 */
 const MAX_RENDER_BODY_BYTES = 256 * 1024 * 1024
 const MAX_CANVAS_NODES = 2000
@@ -1842,9 +1843,13 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
               })
               return
             }
-            const bytes = await readRawBody(req, controller.signal, limit)
-            const asset = await library.addMedia(id, name, bytes, label)
-            if (!controller.signal.aborted && !res.destroyed) sendJson(res, 200, { asset })
+            const upload = await receiveUploadToTemp(req, controller.signal, limit)
+            try {
+              const asset = await library.addMediaFromFile(id, name, upload.path, label)
+              if (!controller.signal.aborted && !res.destroyed) sendJson(res, 200, { asset })
+            } finally {
+              await upload.cleanup()
+            }
           } catch (cause) {
             if (!controller.signal.aborted && !res.destroyed) {
               const message = cause instanceof Error ? cause.message : String(cause)
@@ -3034,11 +3039,16 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           })
           return
         }
-        const bytes = await readRawBody(req, controller.signal, limit)
-        // 快速段只落盘；Drama 提升由消费侧惰性兜底（§5.4）——此处禁止 promote。
-        const result = await saveLocalAssetBytes(registry, projectId, name, bytes)
-        if (!controller.signal.aborted && !res.destroyed) {
-          sendJson(res, 200, { url: result.url, assetFile: result.assetFile })
+        // P1-2：流式落临时文件再登记（512MB 视频不整包进内存）。
+        const upload = await receiveUploadToTemp(req, controller.signal, limit)
+        try {
+          // 快速段只落盘；Drama 提升由消费侧惰性兜底（§5.4）——此处禁止 promote。
+          const result = await saveLocalAssetFromFile(registry, projectId, name, upload.path)
+          if (!controller.signal.aborted && !res.destroyed) {
+            sendJson(res, 200, { url: result.url, assetFile: result.assetFile })
+          }
+        } finally {
+          await upload.cleanup()
         }
       } catch (cause) {
         if (!controller.signal.aborted && !res.destroyed) {
@@ -3292,16 +3302,21 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           sendJson(res, 400, { error: '缺少 projectId' })
           return
         }
-        const bytes = await readRawBody(req, controller.signal, MAX_VIDEO_BODY_BYTES)
-        const result = await importVideoAsset(registry, projectId, name, bytes, {}, controller.signal)
-        if (!controller.signal.aborted && !res.destroyed) {
-          // 只回两样事实（2026-09-22）：落盘 url 与时长。Drama 句柄**刻意不在这里拿**
-          // —— 那是整段视频的远端上传，会挡住节点与首帧出现；句柄改由 @ref 首次引用
-          // 时惰性提升（resolveRefFilenames）。
-          sendJson(res, 200, {
-            videoUrl: result.videoUrl,
-            duration: result.duration,
-          })
+        // P1-2：流式落临时文件再导入（512MB 视频不整包进内存）。
+        const upload = await receiveUploadToTemp(req, controller.signal, MAX_VIDEO_BODY_BYTES)
+        try {
+          const result = await importVideoAssetFromFile(registry, projectId, name, upload.path, {}, controller.signal)
+          if (!controller.signal.aborted && !res.destroyed) {
+            // 只回两样事实（2026-09-22）：落盘 url 与时长。Drama 句柄**刻意不在这里拿**
+            // —— 那是整段视频的远端上传，会挡住节点与首帧出现；句柄改由 @ref 首次引用
+            // 时惰性提升（resolveRefFilenames）。
+            sendJson(res, 200, {
+              videoUrl: result.videoUrl,
+              duration: result.duration,
+            })
+          }
+        } finally {
+          await upload.cleanup()
         }
       } catch (cause) {
         if (!controller.signal.aborted && !res.destroyed) {

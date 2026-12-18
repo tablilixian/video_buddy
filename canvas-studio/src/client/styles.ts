@@ -1270,7 +1270,7 @@ const STUDIO_STYLES = `
   flex: 1 1 auto;
 }
 .csUserBarName {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
   overflow: hidden;
@@ -1278,7 +1278,7 @@ const STUDIO_STYLES = `
   white-space: nowrap;
 }
 .csUserBarSub {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--dsw-alias-label-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1348,8 +1348,8 @@ const STUDIO_STYLES = `
 .csUserPanel {
   position: fixed;
   z-index: 90;
-  /* 字号整体提一档后略放宽，避免账号邮箱 / 积分数字被挤成省略号。 */
-  width: 300px;
+  /* 字号收敛一档后仍留足横向空间，避免账号邮箱 / 积分数字被挤成省略号。 */
+  width: 290px;
   max-height: min(680px, 86vh);
   overflow-y: auto;
   padding: 14px;
@@ -1377,7 +1377,7 @@ const STUDIO_STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.35;
   color: var(--dsw-alias-label-primary);
@@ -1408,7 +1408,7 @@ const STUDIO_STYLES = `
   padding: 7px 6px;
 }
 .csUserRowLabel {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
@@ -1486,7 +1486,7 @@ const STUDIO_STYLES = `
 /* 用户弹层里的外观子页：亮暗模式 + 多语言（品牌配色不进来）。 */
 .csUserBack {
   padding-left: 2px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary);
 }
@@ -1500,7 +1500,7 @@ const STUDIO_STYLES = `
   padding: 7px 12px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 9px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
   background: transparent;
@@ -1541,7 +1541,7 @@ const STUDIO_STYLES = `
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--dsw-alias-label-secondary);
 }
 .csCreditsPlan {
@@ -1564,16 +1564,16 @@ const STUDIO_STYLES = `
 }
 .csUserPanel .csCreditsVal {
   margin-left: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
 }
 .csUserPanel .csCreditsUpgrade,
 .csUserPanel .csCreditsBuy {
   width: auto;
-  height: 32px;
+  height: 30px;
   padding: 0 12px;
   border-radius: var(--cs-radius-md, 9px);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }

@@ -305,7 +305,7 @@ export function UserCard(props: UserCardProps): ReactElement {
             <>
               {/* 参考图布局：头像居中，下面只放账号标识（邮箱）；UID 不再露出。 */}
               <div className="csUserHead">
-                {signedIn ? <LetterAvatar name={displayName} size={52} /> : <GuestAvatar size={52} />}
+                {signedIn ? <LetterAvatar name={displayName} size={48} /> : <GuestAvatar size={48} />}
                 <span className="csUserAccount">
                   {signedIn ? (auth!.user!.email ?? displayName) : tState('localHint')}
                 </span>

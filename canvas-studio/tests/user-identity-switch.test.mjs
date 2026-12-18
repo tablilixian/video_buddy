@@ -134,10 +134,10 @@ test('用户弹层：字号 / 字重提档，账号区、套餐区与功能区�
   const end = STYLES.indexOf('.csLobbyGreet')
   assert.ok(start !== -1 && end > start, '必须能定位到用户弹层的样式段')
   const panelStyles = STYLES.slice(start, end)
-  assert.match(panelStyles, /\.csUserAccount \{[\s\S]*?font-size: 17px;[\s\S]*?font-weight: 700/,
-    '账号邮箱必须放大加粗，不能继续用 13px / 600')
-  assert.match(panelStyles, /\.csUserRowLabel \{[\s\S]*?font-size: 15px;[\s\S]*?font-weight: 600/,
-    '功能行文字必须放大加粗，保证小窗下也读得清')
+  assert.match(panelStyles, /\.csUserAccount \{[\s\S]*?font-size: 15px;[\s\S]*?font-weight: 700/,
+    '账号邮箱保持 15px / 700：比原始 13px 清晰，又不过分放大')
+  assert.match(panelStyles, /\.csUserRowLabel \{[\s\S]*?font-size: 14px;[\s\S]*?font-weight: 600/,
+    '功能行文字保持 14px / 600：收敛一档后仍比原始 12px 清楚')
   assert.match(panelStyles, /\.csCreditsBalanceRow \{[\s\S]*?border: 1px solid var\(--dsw-alias-border-l2\)/,
     '积分行必须有独立卡片边界，不能和套餐行黏在一起')
   assert.match(panelStyles, /\.csUserGroup \{[\s\S]*?border-top: 1px solid var\(--dsw-alias-border-l2\)/,

@@ -23,10 +23,10 @@
  * ## 为什么触发器不写 `aria-haspopup="menu"`
  *
  * styles.ts 的 CV-259 规则 `.csChat [data-phase="hero"] button[aria-haspopup="menu"]`
- * 会把 hero 态卡片内**所有**菜单触发器 `display:none`（藏宿主的两个下拉用），
- * 白名单只放回了宿主模型座椅。我们的 chip 就渲染在那张卡里 —— 写了该属性就会被
- * 误杀。故只用 `aria-expanded` + `aria-controls` 表达展开态（缺 haspopup 的语义
- * 损失小于整个入口消失），等宿主那条规则消失后再补齐。
+ * 会把 hero 态卡片内**所有**菜单触发器 `display:none`（藏宿主的模型座椅与两个下拉
+ * 用）。我们的 chip 就渲染在那张卡里 —— 写了该属性就会被误杀。故只用
+ * `aria-expanded` + `aria-controls` 表达展开态（缺 haspopup 的语义损失小于整个
+ * 入口消失），等宿主那条规则消失后再补齐。
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import { useStudioUi } from './studio-locale.js'

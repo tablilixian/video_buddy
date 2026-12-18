@@ -166,57 +166,32 @@ const STUDIO_STYLES = `
  * 保留不动：lobby / lobby-pending 态工具栏与工作流条让位（下一组规则）—— 两种
  * 首页形态都没有画布可操作。 */
 
-/* ==================== REQ-005 v1.3 + CV-259：隐藏宿主 hero 态的两个下拉 ====================
+/* ==================== REQ-005 v1.3 + CV-259：隐藏宿主 hero 态的三个下拉 ====================
  *
- * 「示例项目 ▾」（WorkspaceChip，EmptyHero.tsx）与「标准模式 ▾」（AgentPresetSeat
- * 的 anchor button）都与左栏项目列表 / 我们的「执行模式」语义重复，产品拍板只藏
- * 不改上游。两者都是 CSS Modules 哈希类名（选不中），但共享稳定的行为属性：
- * button + aria-haspopup="menu"，且 heroWorkspaceRow 只在 hero 态渲染
- * （ConversationRoot.tsx:163）。宿主根节点的 data-phase（hero/active/settling）
- * 是稳定钩子 —— 用它收作用域，work 态的命令菜单（aria-haspopup="listbox"，不同
- * 值）与设置页都不受影响。
+ * 「示例项目 ▾」（WorkspaceChip，EmptyHero.tsx）、「标准模式 ▾」（AgentPresetSeat
+ * 的 anchor button）与宿主输入栏尾部的 LLM 模型座椅（conversation.input.model，
+ * ModelSelect.tsx 的 trigger）都是 button + aria-haspopup="menu"，且都在 hero 态
+ * 渲染（heroWorkspaceRow 只在 hero 态渲染，见 ConversationRoot.tsx:163）。三者都是
+ * CSS Modules 哈希类名（选不中），但共享稳定的行为属性；宿主根节点的 data-phase
+ * （hero/active/settling）是稳定钩子 —— 用它收作用域，work 态的命令菜单
+ * （aria-haspopup="listbox"，不同值）与设置页都不受影响。
  *
- * ⚠️ CV-259 修正（原「真机确认项③」已应验）：hero 态卡片内确实有**第三枚**
- * button[aria-haspopup="menu"] —— 宿主输入栏尾部的模型座椅 conversation.input.model
- * （InputBar.tsx:794 的 renderSlot；ModelSelect.tsx:226 的 trigger），它同样命中
- * 上面那条通用隐藏，表现就是「首页/hero 态没有模型选择」。这枚是产品要保留的控件，
- * 故按**槽锚点白名单**放回：[data-slot="…"] 是 ui-renderer 在每个槽渲染点挂的
- * 稳定锚（scoped-slots.tsx:676 SlotOutlet，style=display:contents），与哈希类名
- * 无关，也不受上游改名影响。
- *
- * display 显式写成上游 .trigger 的值（ModelSelect.module.css:10 display:flex）：
- * 被 !important 隐藏后只能靠同等 !important + 更高特异度还原（本条 (0,4,1) >
- * 通用条 (0,3,1)）；revert / unset 都会退回 UA 的 inline-block，chip 的 gap 与
- * 垂直居中会散。若上游改了 .trigger 的 display，改这一行的值即可。
- *
- * ⚠️ REQ-028（2026-10-06）一度反转模型座椅白名单：交互演示把首页输入卡的工具行
- *    定义为「规格 chips（左）+ 执行模式 + 开始创作（右）」，没有 LLM 模型座椅 ——
- *    白名单按后拍板删除，hero 态整槽隐藏。
- *
- * ⚠️⚠️ 2026-10-11 二次反转（恢复，当前口径）：真机截图量测推翻了「折两行」
- *    的顾虑 —— 卡内宽约 790px，左组三 chips 约 330px + 右组（模式 + 座椅 + 发送）
- *    约 360px，一行装得下（座椅触发器 120–155px，长名有 max-width + 省略号兜底；
- *    宿主 .tools 本就 flex-wrap + margin-left:auto，窄窗优雅折行不重叠）。
- *    首页缺 LLM 模型选择被拍板为缺陷，恢复 CV-259 白名单（规则在下方通配条之后）；
- *    命令菜单 / 权限选择两枚维持隐藏（见下一组）。守卫见
- *    tests/visual-tokens.test.mjs 的「CV-259 守卫（二次反转）」段。 */
+ * 沿革（模型座椅三度反转）：
+ * - CV-259：发现模型座椅是 hero 卡片内第三枚 button[aria-haspopup="menu"]，曾被
+ *   通配条一起藏掉；当时按 [data-slot="conversation.input.model"] 槽锚白名单放回。
+ * - REQ-028（2026-10-06）：删白名单、整槽隐藏（演示工具行没有 LLM 模型座椅）。
+ * - 2026-10-11 二次反转：恢复白名单（首页缺 LLM 模型选择被拍板为缺陷）。
+ * - ⚠️ 2026-12-18 三次反转（当前口径）：产品拍板首页输入卡工具行只保留「规格 chips
+ *   （左）+ 执行模式 + 开始创作（右）」，**模型选择入口隐藏** —— 白名单删除，
+ *   模型座椅与另两个下拉一起由下方通配条隐藏；work 态不受影响（仅 hero 相位收作用域）。
+ *   守卫见 tests/visual-tokens.test.mjs 的「CV-259 守卫（三次反转）」段。 */
 .csChat [data-phase="hero"] button[aria-haspopup="menu"] {
   display: none !important;
 }
 
-/* CV-259 白名单（2026-10-11 二次反转恢复）：模型座椅按槽锚放回，只豁免这一枚。
- * display 显式写成上游 .trigger 的值（ModelSelect.module.css:10 display:flex）：
- * 被通配 !important 隐藏后只能靠同等 !important + 更高特异度还原（本条 (0,4,1) >
- * 通配条 (0,3,1)）；revert / unset 都会退回 UA 的 inline-block，chip 的 gap 与
- * 垂直居中会散。若上游改了 .trigger 的 display，改这一行的值即可。 */
-.csChat [data-phase="hero"] [data-slot="conversation.input.model"] button[aria-haspopup="menu"] {
-  display: flex !important;
-}
-
-/* REQ-028 验收截图反馈（2026-10-06；2026-10-11 座椅移出本组）：hero 态藏宿主
- * 工具行的两枚通用控件。演示的工具行没有宿主自带的命令菜单 / 权限选择，且挤得
- * 工具行折成两行（截图实证）。两枚各自有稳定锚，收在 hero 相位内 —— work 态
- * 一律不动（LLM 座椅也已按上方白名单放回，见 2026-10-11 二次反转说明）：
+/* REQ-028 验收截图反馈（2026-10-06）：hero 态藏宿主工具行的两枚通用控件。
+ * 演示的工具行没有宿主自带的命令菜单 / 权限选择，且挤得工具行折成两行（截图实证）。
+ * 两枚各自有稳定锚，收在 hero 相位内 —— work 态一律不动：
  * ① 「+」命令菜单：卡内唯一的 button[aria-haspopup="listbox"]（ContextMeter 的
  *    触发器是 "dialog"、模型座椅是 "menu"、我们的 chip 不写 haspopup）；
  * ② 权限选择（Workspace Write）：Menu 触发器无 haspopup，锚 = aria-label 模板

@@ -858,23 +858,22 @@ test('DD-08 守卫：styles.ts 用的每个 [data-*] / [aria-*] 属性都必须�
 })
 
 /* ---------------------------------------------------------------------------
- * CV-259：hero 态「模型选择」的槽锚点放回，三层缺一层就静默退回原状。
+ * CV-259：hero 态「模型选择」的隐藏（2026-12-18 三次反转，当前口径）。
  *
- * 事故：REQ-005 v1.3 用一条**通配**规则
+ * 沿革：REQ-005 v1.3 用一条**通配**规则
  *   .csChat [data-phase="hero"] button[aria-haspopup="menu"] { display:none }
- * 藏宿主 hero 态的「示例项目 ▾」与「标准模式 ▾」。当时源码注释里就留了
- * 「⚠️ 真机确认 hero 态卡片内没有第三枚 button[aria-haspopup="menu"]」——
- * 真机上就是有：宿主输入栏尾部的模型座椅 conversation.input.model 同样是
- * button[aria-haspopup="menu"]，被一起藏掉，表现为**首页根本没有模型选择**。
- * 修法不是放弃通配（WorkspaceChip 没有稳定钩子），而是按 [data-slot="…"] 槽锚
- * 把模型座椅白名单放回。
+ * 藏宿主 hero 态的「示例项目 ▾」与「标准模式 ▾」。真机上还有第三枚 —— 宿主输入栏
+ * 尾部的模型座椅 conversation.input.model（同样是 button + aria-haspopup="menu"），
+ * 被一起藏掉。CV-259 按 [data-slot="…"] 槽锚把座椅白名单放回；REQ-028 删过；
+ * 2026-10-11 二次反转又放回；**2026-12-18 三次反转**：产品拍板首页输入卡工具行只
+ * 保留「规格 chips（左）+ 执行模式 + 开始创作（右）」，模型选择入口隐藏 —— 白名单
+ * 删除，模型座椅由通配条直接隐藏，work 态不受影响。
  *
- * 三层各防一种「改回去也无感」：
- *   ① 上游照旧 —— 座椅真的由输入栏渲染，且触发器真的是 button + aria-haspopup=
- *      "menu"。上游换个元素或换个槽键，白名单就变成死规则（DD-08 同款静默失败）。
- *   ② 两条规则都在 —— 有人清 CSS 时把白名单当重复规则删掉。
- *   ③ 白名单特异度真的**高于**通配条，且写在它后面 —— 两条都带 !important，
- *      平手时比特异度；写了个 (0,3,1) 的「白名单」等于没写。
+ * 本守卫各防一种「改回去也无感」：
+ *   ① 通配条被删或丢 !important —— 模型座椅 / WorkspaceChip / AgentPreset 漏回首页。
+ *   ② 白名单复活 —— 模型座椅再次静默显示（或与通配条两条 !important 打架）。
+ *   ③ 上游照旧 —— 座椅真的由输入栏渲染，且触发器真的是 button + aria-haspopup=
+ *      "menu"；上游换元素或换属性，通配条就收不到它（DD-08 同款静默失败）。
  * ------------------------------------------------------------------------- */
 
 /** 上游 client 包的相对定位（submodule 未就绪时返回 null，不假绿）。 */
@@ -887,56 +886,32 @@ const readHost = (rel) => {
   }
 }
 
-/** 极简特异度：返回 [类+属性个数, 元素名个数]（属性值里的点先剥掉，否则会被当类）。 */
-const colBAndC = (selector) => {
-  const attrs = (selector.match(/\[[^\]]*\]/g) ?? []).length
-  const bare = selector.replace(/\[[^\]]*\]/g, '')
-  const classes = (bare.match(/\./g) ?? []).length
-  const elements = (bare.match(/(?:^|[\s>+~])[a-z][\w-]*/g) ?? []).length
-  return [classes + attrs, elements]
-}
-
-test('CV-259 守卫（2026-10-11 二次反转）：hero 模型座椅白名单在位，其余 hero 隐藏规则齐备', () => {
-  // 沿革：CV-259 白名单 → REQ-028（2026-10-06）反转成整槽隐藏 → 2026-10-11 二次
-  // 反转恢复白名单：真机量测卡内宽约 790px，左组 chips 约 330px + 右组含座椅约
-  // 360px，一行装得下（座椅触发器 120–155px，长名 max-width + 省略号兜底；宿主
-  // .tools 本就 flex-wrap + margin-left:auto，窄窗优雅折行）—— 首页缺 LLM 模型
-  // 选择被拍板为缺陷。本守卫各防一种「改回去也无感」：
-  //   ① 通配条被删（WorkspaceChip / AgentPreset 漏回首页）；
-  //   ② 白名单被当重复规则清掉（座椅再次静默消失）；
-  //   ③ 白名单特异度不够或写在通配条之前（两条 !important 平手/落败 = 没放回）；
-  //   ④ 整槽隐藏诈尸（与白名单两条 !important 打架）；
-  //   ⑤ 上游槽键/触发器形态变了（白名单成死规则 —— DD-08 同款静默失败）。
+test('CV-259 守卫（2026-12-18 三次反转）：hero 模型选择入口隐藏，其余 hero 隐藏规则齐备', () => {
+  // 当前口径：首页输入卡工具行只有「规格 chips（左）+ 执行模式 + 开始创作（右）」，
+  // 宿主 LLM 模型座椅不再显示（白名单已删），由通配条统一隐藏。
   const code = codeOnly(STYLES_SRC)
   const HIDE_MENU = '.csChat [data-phase="hero"] button[aria-haspopup="menu"]'
   const HIDE_SEAT = '.csChat [data-phase="hero"] [data-slot="conversation.input.model"]'
+  const SHOW_SEAT = '.csChat [data-phase="hero"] [data-slot="conversation.input.model"] button[aria-haspopup="menu"]'
   const HIDE_ADD = '.csChat [data-phase="hero"] [data-composer-card] button[aria-haspopup="listbox"]'
   const HIDE_ACCESS = '.csChat [data-phase="hero"] [data-composer-card] button[aria-label^="访问模式，当前"]'
   const HIDE_ACCESS_EN = '.csChat [data-phase="hero"] [data-composer-card] button[aria-label^="Access mode"]'
-  const SHOW = '.csChat [data-phase="hero"] [data-slot="conversation.input.model"] button[aria-haspopup="menu"]'
 
-  // ① 通配隐藏仍在（WorkspaceChip / AgentPreset 还靠它藏）。
+  // ① 通配隐藏仍在且带 !important（模型座椅 / WorkspaceChip / AgentPreset 还靠它藏）。
   assert.match(ruleBody(STYLES_SRC, HIDE_MENU), /display:\s*none\s*!important/,
-    `${HIDE_MENU} 必须仍然 display:none !important —— 否则「示例项目 ▾」「标准模式 ▾」会漏回首页`)
-  // ② 两枚 REQ-028 hero 隐藏仍在（命令菜单 / 权限选择；座椅已移出隐藏组）。
+    `${HIDE_MENU} 必须仍然 display:none !important —— 否则模型座椅、「示例项目 ▾」「标准模式 ▾」会漏回首页`)
+  // ② 两枚 REQ-028 hero 隐藏仍在（命令菜单 / 权限选择）。
   for (const sel of [HIDE_ADD, HIDE_ACCESS, HIDE_ACCESS_EN]) {
     assert.match(ruleBody(STYLES_SRC, sel), /display:\s*none\s*!important/,
       `${sel} 必须在位 —— 演示的工具行没有这两枚宿主通用控件（验收截图实证）`)
   }
-  // ③ 模型座椅白名单在位 + 特异度高于通配条 + 写在通配条之后。
-  assert.match(ruleBody(STYLES_SRC, SHOW), /display:\s*flex\s*!important/,
-    'CV-259 白名单必须放回且 display:flex !important（值 = 上游 .trigger，见 styles.ts 说明）')
-  const [showB, showC] = colBAndC(SHOW)
-  const [menuB, menuC] = colBAndC(HIDE_MENU)
-  assert.ok(showB > menuB || (showB === menuB && showC > menuC),
-    `白名单特异度 (${showB},${showC}) 必须高于通配条 (${menuB},${menuC}) —— 否则压不过 display:none !important`)
-  assert.ok(code.indexOf(HIDE_MENU + ' {') < code.indexOf(SHOW + ' {'),
-    '白名单必须写在通配条之后 —— 同重要性下靠源码顺序兜底，写前面等于没写')
-  // ④ REQ-028 的整槽隐藏不得诈尸：留着 = 与白名单两条 !important 打架的假规则。
+  // ③ 模型座椅白名单不得复活：整槽隐藏 / display:flex 白名单都会与通配条打架或把座椅放回。
   assert.ok(!code.includes(HIDE_SEAT + ' {'),
-    'REQ-028 的模型座椅整槽隐藏已随 2026-10-11 二次反转删除 —— 复活它 = 两条 !important 互相打架')
+    '模型座椅整槽隐藏规则是旧口径 —— 当前口径由通配条统一隐藏，不要再加一条')
+  assert.ok(!code.includes(SHOW_SEAT + ' {'),
+    'CV-259 模型座椅白名单已于 2026-12-18 三次反转删除 —— 复活它 = 首页模型选择入口漏回')
 
-  // ⑤ 上游照旧：白名单锚的宿主事实仍在（锚变了白名单就是死规则 —— DD-08 同款静默失败）。
+  // ④ 上游照旧：通配条命中模型座椅的前提仍在（形态变了隐藏就是死规则 —— DD-08 同款静默失败）。
   const inputBar = readHost('ui-conversation/src/client/skeleton/InputBar.tsx')
   const modelSelect = readHost('ui-model-selection/src/client/ModelSelect.tsx')
   const permissionSelect = readHost('ui-conversation/src/client/skeleton/PermissionSelect.tsx')
@@ -946,9 +921,9 @@ test('CV-259 守卫（2026-10-11 二次反转）：hero 模型座椅白名单在
     return
   }
   assert.match(inputBar, /renderSlot\('conversation\.input\.model'/,
-    '上游输入栏必须仍渲染 conversation.input.model 槽 —— 槽键变了座椅白名单就是死规则')
+    '上游输入栏必须仍渲染 conversation.input.model 槽 —— 槽键变了隐藏锚就是死规则')
   assert.match(modelSelect, /aria-haspopup="menu"/,
-    '上游模型座椅触发器必须仍是 button + aria-haspopup="menu" —— 形态变了白名单就是死规则')
+    '上游模型座椅触发器必须仍是 button + aria-haspopup="menu" —— 形态变了通配条就藏不住它')
   assert.match(inputBar, /aria-haspopup="listbox"/,
     '上游「+」命令钮必须仍是 aria-haspopup="listbox"（ContextMeter 是 dialog、座椅是 menu）—— 值变了隐藏锚就是死规则')
   assert.match(permissionSelect, /aria-label=\{t\('input\.accessMode'/,

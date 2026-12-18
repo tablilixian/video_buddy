@@ -3502,3 +3502,16 @@
 - **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn check` 全绿，`test:smoke` **5425 项 / 通过 5424 / 失败 0**（1 skipped，基线外新增 0）。新增守卫：`tests/preset-scope.test.mjs`（**12 条**：借得到 / 归还 / 幂等 / 租约无释放入口 / 借不到 / 换下一个 preset / **取服务抛错不外溢** / **归还抛错不外溢** / **真 Cordis 上下文下 `ctx.get` 取得到、而 `ctx.agentPresets` 必抛 `without inject`** —— 这条正是首版 500 的照妖镜，普通对象假件测不出来）、`tests/preset-scope-visibility.test.mjs`（**2 条端到端**：起真 Cordis 上下文，把上游**真的** `SkillRegistry` 与**真的** `FileSystemSkillProvider` 挂进一个 scope（= preset 层），用临时 `DSH_HOME` 夹具 —— 不带 scope 时该技能查无此名（Host 判 `missing`，红角标的来源），带上 scope 时它在目录里且来源 `user-dsh`（Host 判 `found`/`idle`，角标变黄/绿）—— 把「scope 到底管不管用」从推断变成实证）、`tests/skill-chip-insert.test.mjs`（3 条：入口形状不得回退成「按内置目录反查」）、`tests/user-skills.test.mjs` 补 1 条（scope 必须透传给 snapshot）。
 - **涉及文件**：`src/client/{contracts,index}.ts`、`src/client/StudioFrame.tsx`、`src/preset-scope.ts`（新）、`src/user-skills.ts`、`src/routes.ts`、`tests/{preset-scope,preset-scope-visibility,skill-chip-insert,user-skills}.test.mjs`。
 - **待验收**：导入一个用户技能 → 广场角标应从「未进入模型列表」变为「未装载」/「已生效」；点「使用」应插出 `⚡<中文标题>` chip（对话在跑时也插得进去）；chip 提交后 agent 仍按该技能执行。
+
+#### CV-533 · 2026-12-18 技能卡片角标：藏掉「未装载」
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **现象**：2026-12-18 用户真机反馈（CV-532 修完、角标从「未进入模型列表」变黄之后）：「这个标记也先隐藏吧，这里面容易让用户不好理解」—— 指技能卡片右下角那个「⚠️ 未装载」。
+- **根因（不是判定错，是**这个态被放到了放不下解释的位置**）**：卡片上的角标只有**标记 + 三个字、没有解释正文**，而「未装载」的真实含义是「模型能看到它，但**本项目还没装载**，点「使用」即可」—— 用户在卡片上只能读成「技能没生效」。同一条目在**详情卡**里是有解释正文的（CV-332 写明「我传了为什么没用」的答案就在那里），所以状态本身没错，错的是**它出现在没有解释的地方**。
+- **修法**：
+  1. 卡片（compact）不再渲染「未装载」这一态；**其余四态一律照旧** ——「有冲突」必须留着（否则用户永远不知道自己被同名条目顶掉）、「扫描中」必须留着（否则导入后的短暂窗口看起来像「什么都没发生」）、「未进列表」留着（真失败，红字提示去改 frontmatter）、「已生效」留着（好消息）。**详情卡不藏**（那里有正文，是回答「我传了为什么没用」的地方）。
+  2. 顺带把判定收口成**唯一实现**：新增 `classifyStatus(item)`，标签、样式类、卡片可见性三处都从它派生（此前标签与样式类各判一次，改一处漏一处就会两套说法）；视图与样式改用 `Record<SkillStatusKind, …>` 映射 —— 联合类型新增形态时这两张表**编译不过**，不会被一个 `default` 悄悄兜成另一种文案。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn check` 全绿，`test:smoke` **5429 项 / 通过 5428 / 失败 0**（1 skipped，基线外新增 0）。新增守卫 `tests/skill-status-badge.test.mjs`（4 条：compact 下「未装载」不渲染 / 只藏这一态且其余四态仍在 / 详情卡仍渲染完整状态条 / 判定只有一处）。
+- **涉及文件**：`src/client/SkillStatusBadge.tsx`、`tests/skill-status-badge.test.mjs`。
+- **待验收**：广场 → 我的技能 → 卡片上不再有「⚠️ 未装载」（其余状态角标照旧）；点开该条目看详情 → 仍能看到完整状态条与解释正文。

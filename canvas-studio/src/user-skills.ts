@@ -34,6 +34,8 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import type { Dirent } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+// CV-532：scope key 是上游的 opaque 对象，类型从 dsh-scope 取（已是本包依赖）。
+import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { SkillCategoryId, SkillIconId } from './skill-catalog.js'
 import { SKILL_CATEGORY_IDS, SKILL_ICON_IDS } from './skill-catalog.js'
 import type { SkillListItem, SkillEffectiveStatus, SkillCatalogState } from './contracts/skill.js'
@@ -56,7 +58,7 @@ const INCOMING_PREFIX = '.incoming-'
 
 /** `ctx.skills` 的最小读面（窄接口：可注入假实现单测，不依赖上游类型）。 */
 export interface SkillCatalogReader {
-  snapshot(options: { cwd?: string }): Promise<{
+  snapshot(options: { cwd?: string; scope?: ScopeKey | undefined }): Promise<{
     readonly skills: readonly {
       readonly name: string
       readonly description: string
@@ -77,6 +79,14 @@ export interface ProjectRosterReader {
 export interface ListUserSkillsOptions {
   /** 会话 cwd（= `registry.dirOf(projectId)`）；缺省则不判项目级冲突。 */
   readonly cwd?: string | undefined
+  /**
+   * CV-532：查看用的 scope（会话 preset 的 scope key）。
+   *
+   * 不传就只读上游的**全局层** —— 而用户技能的扫描者（`skill-filesystem`
+   * provider）挂在 preset 层里，于是磁盘上有、快照里没有 → 角标误判成
+   * 「未进入模型列表」。带上它，读到的层链 = 全局层 + preset 层，与模型一致。
+   */
+  readonly scope?: ScopeKey | undefined
   /** 本项目已装载的 skill 名单（判 `active` 用）；缺省空表。 */
   readonly loaded?: readonly string[]
   /** 内置条目数（随 payload 返回，UI 显示「官方 N · 我的 M」）。 */
@@ -175,7 +185,11 @@ export async function listUserSkills(
 
   let catalog: Awaited<ReturnType<SkillCatalogReader['snapshot']>> = { skills: [], complete: true }
   try {
-    catalog = await reader.snapshot(options.cwd === undefined ? {} : { cwd: options.cwd })
+    // CV-532：scope 一起带上（没有就退回到只读全局层的旧行为）。
+    catalog = await reader.snapshot({
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+    })
   } catch {
     // 发现失败不等于「没有」：complete=false 让 UI 显示「扫描中」而不是「导入失败」。
     catalog = { skills: [], complete: false }

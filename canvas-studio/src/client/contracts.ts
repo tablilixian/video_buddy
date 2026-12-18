@@ -18,6 +18,8 @@ import type { AutoTestScenario } from '../auto-test-scenarios.js'
 // REQ-028：草稿类型与映射真值搬进 src/lobby-spec.ts（两侧共用，可真 import 单测）。
 import type { LobbySpecDraft } from '../lobby-spec.js'
 import type { ResolutionId } from '../resolution-tiers.js'
+// CV-532：「使用」按钮要能插**用户导入**的技能 chip → 入参是技能条目本身。
+import type { SkillRefEntry } from '../skill-chip.js'
 
 /** 某 settings 命名空间的响应式作用域（dsh 0.2.1 `ctx.configForms`，canvas-studio 客户端用）。 */
 export interface CanvasStudioSettingsScope {
@@ -218,10 +220,15 @@ export interface StudioProjectListInjected {
   insertAssetChip(nodeId: string): boolean
   /**
    * CV-124：把技能插成输入框里的**真引用 chip**（`/` 菜单 /「使用」按钮同一
-   * 产物，显示 `⚡短标题`，整体可删）。管线不可用 / 无会话 / 技能不在目录时
-   * 返回 false，调用方降级为纯文本提示词注入。
+   * 产物，显示 `⚡短标题`，整体可删）。管线不可用 / 无会话时返回 false，
+   * 调用方降级为纯文本提示词注入。
+   *
+   * ⚠️ CV-532：参数是**技能条目本身**，不是注册名。此前实现按名去内置目录
+   * （`VISIBLE_CATALOG`）反查，而**用户导入的技能不在内置目录里** → 必然
+   * miss → 真 chip 插不进去，「使用」按钮只剩纯文本降级（运行中输入框 inert
+   * 时连降级也写不进去，用户侧观感就是「点了没反应」）。
    */
-  insertSkillChip(name: string): boolean
+  insertSkillChip(skill: SkillRefEntry): boolean
   /**
    * REQ-001：把库资产插成输入框里的**真引用 chip**（`@` 选中 / 详情抽屉「引用到
    * 对话」同一产物，显示资产名，序列化 `@ref[lib:<id>]`）。管线不可用 / 无会话 /

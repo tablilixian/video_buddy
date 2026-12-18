@@ -3485,3 +3485,19 @@
 - **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn test:smoke` **5407 项 / 通过 5406 / 失败 0**（1 skipped，基线外新增 0）。
 - **涉及文件**：`src/client/SkillMarket.tsx`。
 - **待验收**：打开技能广场 → 点「我的技能」，左侧全部/分类页签与顶部搜索保持可见且仅「我的技能」高亮；点任一分类回到发现视图并正确筛选；点「已装载」再点「全部」也能正常返回。
+
+#### CV-532 · 2026-12-18 用户导入技能：「使用」插不进 chip + 角标误判「未进入模型列表」
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **现象**：2026-12-18 用户真机导入两个用户技能后反馈三件事：① 广场卡片角标显示「未进入模型列表」；② 点卡片上的「使用」，聊天框里什么都没插进去；③ 但同一批技能，agent 在会话里 `skill(name="wuxia-duel-choreography")` **能正常加载并按它产出回合表**（用户截图：加载技能 ✓ 0s、读取分册 ✓、产出「0.0-1.5s 试探 …」回合表）。
+- **根因（两处，都在宿主侧，与模型无关）**：
+  1. **「使用」按钮查错了目录**：`src/client/index.ts` 的 `insertSkillChipForName` 按注册名去 `VISIBLE_CATALOG`（= 内置目录，来自各 `skills/*/platform.yaml`）反查，而**用户导入的技能不在内置目录里** → 必然 miss → 真 chip 插不进去；剩下的纯文本降级路径（`StudioFrame.handleActivateSkill`）要往宿主 `.csConversation` 输入框写，而**对话在跑时输入框是 inert 的** → 写不进去 → 最终落到剪贴板分支，用户观感就是「点了没反应」。
+  2. **角标读错了层**：用户技能的扫描者是 `skill-filesystem` provider，它**只挂在会话 preset 的 scope 层**（桌面层 `cordis.patch.yml` 的 `preset-canvas`；0.2.1 起宿主层的同名行被 `dsh-web-app` 禁用）。而上游 `ctx.skills.snapshot({ cwd })` **不传 scope 时只读全局层**（`packages/skill/skill/src/index.ts`：scope 省略 = global layer alone）→ 磁盘上有这条技能（广场卡片出现），快照里查无此名 → Host 判 `missing` → 红角标。**模型侧不受影响**：会话的 agent scope 以 preset scope 为父（`bindScopeParent`），读到的层链含 preset 层，所以技能一直可用（真机已证）。
+- **修法**：
+  1. `insertSkillChip` 的入参由**注册名**改为**技能条目本身**（`SkillRefEntry`）：`client/contracts.ts` 契约收窄、`client/index.ts` 去掉内置目录反查、`client/StudioFrame.tsx` 调用点传 `entry`。广场里的用户条目本来就带齐 `name/title/summary`（`SkillMarket.toCatalogEntry`）—— 数据没缺，只是被「查内置目录」挡了一道。
+  2. 新增 `src/preset-scope.ts`：向 `ctx.agentPresets` 借一个 preset 的 scope key（`acquireScope` 是租约，`release` 必须归还上游计数），`src/routes.ts` 的技能列表接口带上它读快照；**借不到（preset 未挂载 / 旧运行时无此服务）就退回旧的全局层读法**，绝不因此让接口失败。
+  3. 用户技能包补 `title` frontmatter 字段（上游对未知键忽略；Host 用它做卡片与 chip 标题），此前回落成注册名，chip 会显示成 `⚡wuxia-duel-choreography`。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn check` 全绿，`test:smoke` **5418 项 / 通过 5417 / 失败 0**（1 skipped，基线外新增 0）。新增守卫：`tests/preset-scope.test.mjs`（7 条：借得到 / 归还 / 幂等 / 借不到 / 换下一个 preset）、`tests/skill-chip-insert.test.mjs`（3 条：入口形状不得回退成「按内置目录反查」）、`tests/user-skills.test.mjs` 补 1 条（scope 必须透传给 snapshot）。
+- **涉及文件**：`src/client/{contracts,index}.ts`、`src/client/StudioFrame.tsx`、`src/preset-scope.ts`（新）、`src/user-skills.ts`、`src/routes.ts`、`tests/{preset-scope,skill-chip-insert,user-skills}.test.mjs`。
+- **待验收**：导入一个用户技能 → 广场角标应从「未进入模型列表」变为「未装载」/「已生效」；点「使用」应插出 `⚡<中文标题>` chip（对话在跑时也插得进去）；chip 提交后 agent 仍按该技能执行。

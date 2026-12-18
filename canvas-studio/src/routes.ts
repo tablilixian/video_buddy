@@ -91,6 +91,8 @@ import {
   countProjectsLoadingSkill, emptySkillTrash, listUserSkills, skillNameOfSlug,
   trashUserSkill, writeUserSkill,
 } from './user-skills.js'
+// CV-532：借会话 preset 的 scope 读技能快照（用户技能在 preset 层里）。
+import { acquirePresetScope } from './preset-scope.js'
 import type { DeleteSkillResult, EmptyTrashResult, ImportSkillResult } from './contracts/skill.js'
 import './errors/catalog.js'
 
@@ -2691,12 +2693,21 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
               cwd = undefined
             }
           }
-          const payload = await listUserSkills(ctx.skills, {
-            ...(cwd === undefined ? {} : { cwd }),
-            loaded,
-            builtinCount: VISIBLE_CATALOG.length,
-          })
-          if (!res.destroyed) sendJson(res, 200, payload)
+          // CV-532：借 preset 的 scope 再读快照 —— 用户技能的扫描者挂在 preset 层里，
+          // 不带 scope 就只读全局层 → 磁盘上有、快照里查无此名 → 角标误判「未进入模型列表」。
+          // 借不到（preset 未挂载 / 旧运行时）就按旧行为读全局层，绝不因此报错。
+          const lease = await acquirePresetScope(ctx)
+          try {
+            const payload = await listUserSkills(ctx.skills, {
+              ...(cwd === undefined ? {} : { cwd }),
+              ...(lease === null ? {} : { scope: lease.key }),
+              loaded,
+              builtinCount: VISIBLE_CATALOG.length,
+            })
+            if (!res.destroyed) sendJson(res, 200, payload)
+          } finally {
+            await lease?.release()
+          }
         } catch (cause) {
           if (!res.destroyed) sendRouteFailure(res, cause, 500, '技能列表加载失败，请稍后重试。')
         }

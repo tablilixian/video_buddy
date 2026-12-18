@@ -1746,7 +1746,9 @@ export function StudioFrame(props: StudioFrameProps) {
     // CV-124：优先插**真 chip**（`⚡短标题`，整体可删；与 `/` 菜单选中同一产物）。
     // 管线不可用 / 无会话时降级为纯文本注入（CV-065 原行为）。
     const displayTitle = skillDisplayTitle(entry, snapshot.active)
-    if (insertSkillChip(entry.name)) {
+    // CV-532：传条目本身，不再传注册名 —— 用户导入的技能不在内置目录里，
+    // 按名反查会 miss，真 chip 就插不进去。
+    if (insertSkillChip(entry)) {
       pushToast(t('toastSkillFilled', { title: displayTitle }))
     } else {
       const token = formatSkillToken(entry.name, entry.title)

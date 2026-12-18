@@ -70,6 +70,8 @@ import { formatRefToken, uniqueTitle } from '../reference-token.js'
 import { buildAssetHandles } from '../reference-handle.js'
 import type { AssetHandle } from '../reference-handle.js'
 import { insertAssetChip, insertSkillChip, registerCanvasAssetSourceWhenReady, registerCanvasSkillSourceWhenReady, registerLibAssetSourceWhenReady, insertLibChip } from './reference-source.js'
+// CV-532：入参是技能条目本身（用户导入的技能不在内置目录里，不能按名反查）。
+import type { SkillRefEntry } from '../skill-chip.js'
 import { VISIBLE_CATALOG } from '../skill-catalog.js'
 import { runExperiment6 as runExperiment6Impl, type ExperimentDeps } from './experiment-runner.js'
 import { bytesToBase64 } from '../encoding.js'
@@ -835,11 +837,15 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     skills: () => VISIBLE_CATALOG,
     sessionId: currentSessionId,
   })
-  const insertSkillChipForName = (name: string): boolean => {
-    const skill = VISIBLE_CATALOG.find((item) => item.name === name)
-    if (skill === undefined) return false
-    return insertSkillChip(ctx, currentSessionId(), skill)
-  }
+  /**
+   * CV-532：按**条目**插 chip，不再按注册名反查内置目录。
+   *
+   * 此前按名去 `VISIBLE_CATALOG`（= 内置目录）里找，用户导入的技能不在其中
+   * → 必然 miss → 「使用」按钮插不进真 chip。广场里用户条目的 `name/title/summary`
+   * 本来就齐（`SkillMarket.toCatalogEntry`），直接透传即可。
+   */
+  const insertSkillChipEntry = (skill: SkillRefEntry): boolean =>
+    insertSkillChip(ctx, currentSessionId(), skill)
 
   // CV-023 创意捕获（方案 A）：项目会话第一条真人消息自动落为「创意」文本
   // 节点（画布叙事锚点）。幂等去重在 addBriefNode（每项目至多一个
@@ -3312,7 +3318,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           // CV-114：把素材插成聊天输入框里的真 chip（不可用时降级纯文本）。
           insertAssetChip: insertAssetChipForNode,
           // CV-124：把技能插成聊天输入框里的真 chip（同上降级策略）。
-          insertSkillChip: insertSkillChipForName,
+          insertSkillChip: insertSkillChipEntry,
           insertLibChip: insertLibChipForId,
           // 主题分区复用桌面 dsh-client-ui-theme 运行时（切换全局浅色/深色/跟随系统）。
           theme: ctx.theme,

@@ -205,6 +205,25 @@ test('CV-332：catalog 里没有且 complete:true → missing（真的没进目�
   assert.equal(item.status, 'idle')
 })
 
+test('CV-532：scope 透传给 snapshot —— 不带 scope 时上游只读全局层，用户技能查无此名', async () => {
+  // 真机形态：用户技能的扫描者挂在会话 preset 的 scope 层里；上游 snapshot 不传
+  // scope 就只读全局层 → 磁盘上有、快照里没有 → 角标误判「未进入模型列表」。
+  const slug = 'scoped-skill'
+  await ensureSkill(slug)
+  const seen = []
+  const scopedReader = {
+    snapshot: async (options) => {
+      seen.push(options)
+      return { skills: [userDsh(slug)], complete: true }
+    },
+  }
+  const scope = { id: 'preset-canvas' }
+  const view = await listUserSkills(scopedReader, { scope })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].scope, scope, 'scope 没被透传给 snapshot —— 上游只能读全局层，用户技能永远判 missing')
+  assert.equal(view.items.find(i => i.name === slug).catalogState, 'found')
+})
+
 test('CV-332：catalog 里没有但 complete:false → unknown，**不许**显示成 missing', async () => {
   // 这是「导入后头 200ms」的真实形态：Chokidar 还没扫完。当成 missing 就是一次假警报。
   await ensureSkill('found-skill')

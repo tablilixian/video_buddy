@@ -22,12 +22,36 @@
  * 窄接口（不引上游类型的服务面）：`@deepseek-ai/dsh-agent-preset-registry`
  * 不在本包依赖里，写死它的类型会制造一条编译期依赖；这里只声明用到的两个方法，
  * 与 `user-skills.ts` 里 `SkillCatalogReader` 的窄接口写法同一口径。
+ *
+ * ## ⚠️ 为什么读服务必须用 `ctx.get('agentPresets')`，不能写 `ctx.agentPresets`
+ *
+ * Cordis 的服务属性读取**不是**「取不到就返回 undefined」，而是**抛错**：
+ * 插件没在 `inject` 里声明过的服务，直接读 `ctx.agentPresets` 会抛
+ * `cannot get property "agentPresets" without inject`
+ * （上游 `vendor/cordis/src/reflect.ts` 的 proxy get 陷阱）。画布插件的 `inject`
+ * 是 `['webServer','tools','skills','settings','systemPrompt']` —— 不含它，
+ * 于是这条读取在真机上恒抛错，技能列表接口 500，用户技能整片消失
+ * （2026-12-18 真机事故：本模块的第一版就是这么写的）。
+ *
+ * 上游给**可选服务**的钦定读法是 `ctx.get(name)`（走全局 isolate-keyed store，
+ * 不要求 inject）：见上游事故复盘 0001「根因 #2」的修复；上游自己的
+ * `agent-preset-registry/src/index.ts` 也写 `parent.get('agentPresets')`。
+ *
+ * 为什么不干脆把 `agentPresets` 加进插件的 `inject`？因为 `inject` 的语义是
+ * **等这个服务到位才激活插件**：宿主一旦不提供它（老运行时、非桌面宿主、
+ * registry 被禁用），canvas-studio 会整个不激活 —— 代价远大于「角标少一层
+ * 精度」，而且等于把一个可选依赖变成硬依赖。
  */
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 
 /** 上游 `agentPresets` 服务用到的最小面（其余成员一律不碰）。 */
 interface AgentPresetsNarrow {
   acquireScope(id?: string): Promise<{ readonly key: ScopeKey }>
+}
+
+/** Cordis 上下文的最小读面：`ctx.get(name)` 是上游钦定的**可选服务**读法。 */
+interface ServiceLookup {
+  get(name: string): unknown
 }
 
 /** 借到的 scope 租约。 */
@@ -56,15 +80,42 @@ async function releaseUpstreamLease(lease: unknown): Promise<void> {
 }
 
 /**
+ * 从插件上下文里取 `agentPresets` 服务。
+ *
+ * **全程不抛错**：读不到 / 不是服务 / 读的过程中抛错，一律当「没有这个服务」。
+ * 这个函数是「借 scope」这条链路上唯一的外部依赖入口，它抛错就等于把
+ * 技能列表接口打成 500 —— 那正是 2026-12-18 真机事故的形态。
+ *
+ * @param ctx - 插件的 Cordis 上下文。
+ * @returns 服务实例；拿不到返回 `undefined`。
+ */
+function readAgentPresets(ctx: unknown): AgentPresetsNarrow | undefined {
+  if (ctx === null || typeof ctx !== 'object') return undefined
+  const lookup = ctx as Partial<ServiceLookup>
+  if (typeof lookup.get !== 'function') return undefined
+  let service: unknown
+  try {
+    service = lookup.get('agentPresets')
+  } catch {
+    return undefined
+  }
+  if (service === null || typeof service !== 'object') return undefined
+  const presets = service as Partial<AgentPresetsNarrow>
+  return typeof presets.acquireScope === 'function' ? (presets as AgentPresetsNarrow) : undefined
+}
+
+/**
  * 借一个 preset 的 scope。
  *
- * @param ctx - 插件的 Cordis 上下文（`ctx.agentPresets` 缺失时返回 null）。
+ * **本函数不抛错**：任何一步失败都退化成「借不到」，由调用方按旧行为继续。
+ *
+ * @param ctx - 插件的 Cordis 上下文。
  * @param ids - 依次尝试的 preset id；都不行则再试宿主默认 preset。
  * @returns 租约；拿不到返回 `null`（调用方按旧行为继续）。
  */
 export async function acquirePresetScope(ctx: unknown, ids: readonly string[] = ['canvas']): Promise<PresetScopeLease | null> {
-  const presets = (ctx as { agentPresets?: AgentPresetsNarrow }).agentPresets
-  if (presets === undefined || typeof presets.acquireScope !== 'function') return null
+  const presets = readAgentPresets(ctx)
+  if (presets === undefined) return null
   for (const id of [...ids, undefined]) {
     try {
       const lease = await presets.acquireScope(id)
@@ -74,7 +125,12 @@ export async function acquirePresetScope(ctx: unknown, ids: readonly string[] = 
         release: async (): Promise<void> => {
           if (released) return
           released = true
-          await releaseUpstreamLease(lease)
+          try {
+            await releaseUpstreamLease(lease)
+          } catch {
+            // 归还失败（上游计数没减）不该连带把调用方的正常流程炸掉：
+            // 路由的 finally 里抛出去 = 列表接口 500 = 用户技能整片消失。
+          }
         },
       }
     } catch {

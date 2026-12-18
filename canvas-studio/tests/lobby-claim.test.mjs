@@ -269,6 +269,19 @@ test('规格选择器 v2：必须挂宿主卡工具行双槽且 lobby 态条件�
   assert.match(specRow, /data-cs-send/, '锚属性名必须落源码（styles.ts 的重塑规则以它为选择器）')
 })
 
+test('2026-12-18：首页生成模型选择入口隐藏（只保留 H3，数据层预留位不动）', () => {
+  // 路由目前只接通 MiniMax H3，另两档 SeedDance 是预留位 —— 只剩一个选项的下拉没有
+  // 选择意义，产品拍板整个模型 chip 隐藏（不保留「敬请期待」占位）。草稿字段
+  // spec.model 与默认值 h3 保留，未来恢复只需还原这一枚 chip。
+  const specRow = readSource('../src/client/LobbySpecRow.tsx')
+  assert.doesNotMatch(specRow, /lobbyModelChipLabel/, '模型 chip 的无障碍标签必须已移除')
+  assert.doesNotMatch(specRow, /LOBBY_MODELS\.map/, '模型三选菜单不得再渲染')
+  assert.doesNotMatch(specRow, /<ModelGlyph/, '模型 chip 图标已随入口隐藏移除')
+  const lobbySpec = readSource('../src/lobby-spec.ts')
+  assert.match(lobbySpec, /DEFAULT_LOBBY_MODEL: LobbyModelId = 'h3'/, '默认模型仍为 H3（认领链路不写 plan 模型字段）')
+  assert.match(lobbySpec, /LOBBY_MODELS[\s\S]*?'seeddance-2\.0'[\s\S]*?'seeddance-2\.5'/, '模型三选数据保留（未来恢复用）')
+})
+
 /* ---------------------------------------------------------------------------
  * CV-260：启动清扫把「当月首页落点」当垃圾删掉，首页掉回 inert 冷启动态。
  *

@@ -4,12 +4,14 @@
  * ## 形态（1:1 复刻演示 video-agent-inputbox.html 的工具行）
  *
  * v1.3 的规格行是 dock 上的一行 chip 摊开组（ProjectSpecChips）；REQ-028 重塑为
- * 演示形态：所有选择项收进**卡片工具行**里的三枚 chip（左组）+ 一枚模式 chip
+ * 演示形态：所有选择项收进**卡片工具行**里的 chip（左组）+ 一枚模式 chip
  * （右组），点开都是统一规格的气泡弹出框（组件见 LobbyPopover.tsx）：
  *
  * - 左组挂 `conversation.input.left`（宿主卡工具行左端，+ / 权限选择之后）：
- *   「MiniMax H3 ▾」（生成模型三选）、「16:9 · 720P ▾」（画幅 + 分辨率合并入口，
- *   同一面板两段两份独立状态）、「15s ▾」（时长三态互不锁定）。
+ *   「16:9 · 720P ▾」（画幅 + 分辨率合并入口，同一面板两段两份独立状态）、
+ *   「15s ▾」（时长三态互不锁定）。生成模型 chip 自 2026-12-18 起隐藏（路由只接通
+ *   MiniMax H3，另两档 SeedDance 是预留位；默认值仍是 h3，草稿字段与数据表保留在
+ *   `lobby-spec.ts`，恢复时只需还原这一枚 chip）。
  * - 右组挂 `conversation.input.right`（宿主卡工具行右端、宿主模型座椅 / 发送钮
  *   之前）：「● 自动执行 ▾」（绿点 / 琥珀点读模式；菜单只写模式名，差异写脚注
  *   与 hover 气泡）。
@@ -42,11 +44,9 @@ import { studioUiT, useStudioUi } from './studio-locale.js'
 import {
   LOBBY_ASPECTS,
   LOBBY_DURATION_PRESETS,
-  LOBBY_MODELS,
   LOBBY_MODE_COPY_KEYS,
   durationChipOf,
   formatChipLabel,
-  lobbyModelLabel,
   RESOLUTION_DISPLAY,
   resolutionDisplay,
 } from '../lobby-spec.js'
@@ -68,16 +68,6 @@ function Caret(): ReactElement {
   return (
     <svg className="csLobbyCaret" width={9} height={9} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden>
       <path d="M5 9l7 7 7-7" />
-    </svg>
-  )
-}
-
-/** 模型 chip 图标（13px 透镜/十字圆，演示同款）。 */
-function ModelGlyph(): ReactElement {
-  return (
-    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-      <circle cx={12} cy={12} r={8.5} />
-      <path d="M12 3.5v17M3.5 12h17" opacity={0.5} />
     </svg>
   )
 }
@@ -122,7 +112,7 @@ export function tagSendButton(frame: Element | null): (() => void) | null {
 }
 
 /**
- * 左组三枚规格 chip（挂 `conversation.input.left`）。
+ * 左组规格 chip（挂 `conversation.input.left`；画幅+分辨率、时长两枚）。
  *
  * 进首页按设置页「默认执行模式」对齐一次（CV-196）：只对齐没动过模式的草稿。
  * 依赖里带 spec 引用 —— 用户改画幅/时长会走 setSpec 产生新引用，重跑时若模式
@@ -180,35 +170,6 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
   const durationText = durationChip.kind === 'text' ? durationChip.text : t(durationChip.key)
   return (
     <div ref={rootRef} className="csLobbySpecChips">
-      {/* 模型三选（单选面板，选中即关）。SeedDance 两档是路由预留位：选中值
-          只活在本草稿里，不落 plan（见 lobby-spec.ts 文件头）。 */}
-      <LobbySel
-        chipLabel={t('lobbyModelChipLabel', { model: lobbyModelLabel(spec.model) })}
-        popWidth={226}
-        chip={(
-          <>
-            <ModelGlyph />
-            <span className="csLobbyChipLb">{lobbyModelLabel(spec.model)}</span>
-            <Caret />
-          </>
-        )}
-      >
-        {close => (
-          <>
-            <LobbyPopHead>{t('lobbyModelHead')}</LobbyPopHead>
-            {LOBBY_MODELS.map(model => (
-              <LobbyMenuItem
-                key={model.id}
-                label={model.label}
-                {...(model.metaKey !== undefined ? { meta: t(model.metaKey) } : {})}
-                selected={spec.model === model.id}
-                onSelect={() => { patch({ model: model.id }); close() }}
-              />
-            ))}
-          </>
-        )}
-      </LobbySel>
-
       {/* 画幅 + 分辨率合并入口（演示 chip 读数「16:9 · 720P」+ 比例小矩形）。
           合并的是入口不是状态：同一面板两段、两份独立字段，改比例不动档位。
           多字段面板，选中后保持展开。

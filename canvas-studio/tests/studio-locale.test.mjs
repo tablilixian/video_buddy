@@ -625,8 +625,10 @@ test('P5b：首页规格数据（画幅/模型/时长/模式）与阶段名的�
   // 组件按 key 取文案。
   assert.match(SETTINGS_MODAL, /useStudioUi\(\)/)
   assert.match(read('../src/client/LobbySpecRow.tsx'), /durationChipOf\(spec\)/)
-  assert.match(read('../src/client/LobbySpecRow.tsx'), /t\(model\.metaKey\)/)
   assert.match(read('../src/client/LobbySpecRow.tsx'), /t\(aspect\.labelKey\)/)
+  // 2026-12-18：生成模型 chip 隐藏（路由只接通 H3），组件不再渲染模型三选面板。
+  assert.doesNotMatch(read('../src/client/LobbySpecRow.tsx'), /lobbyModelChipLabel/,
+    '首页生成模型 chip 已隐藏 —— 恢复时同步更新本断言')
   assert.match(read('../src/client/LobbySpecRow.tsx'), /LOBBY_MODE_COPY_KEYS/)
   // 阶段名：六段 key 与中文真值同序；组件用本地化 labelKey / stage key 渲染。
   assert.match(WORKFLOW_STAGE, /WORKFLOW_STAGE_KEYS = \[[\s\S]*?'stageScript'[\s\S]*?'stageFilm'/)

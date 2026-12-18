@@ -11,7 +11,7 @@ summary: "从产品图提炼卖点，极简高质感分镜，适合电商主图�
 category: "marketing"
 icon: "megaphone"
 hue: 30
-featured: false
+featured: true
 demo: "minimalist-product-ad-generator.gif"
 h3: true
 role: "knowledge"

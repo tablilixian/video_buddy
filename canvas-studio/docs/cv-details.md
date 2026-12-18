@@ -3456,3 +3456,18 @@
 - **验证**：`tsc --noEmit` ×3 + `tsdown` + `tsc -p tsconfig.json`（emit lib）+ `verify-client-loader` 全绿；`node scripts/run-smoke.mjs` **5275/5275 通过、0 失败**（基线外新增 0）。
 - **涉及文件**：`skills/canvas-studio-creation/SKILL.md`、`skills/canvas-studio-creation/references/{step-cards,toolchain-assemble,tool-contracts,web-native-authoring,quick-reference,toolchain-voice,intent-card}.md`、`src/web-native/mux.ts`、`src/host-tools-web-native.ts`、`src/host-tools-subtitle.ts`、`src/stage-budget.ts`、`src/source-read-policy.ts`、`scripts/benchmark-creation.mjs`、`tests/cv-529-fixes.test.mjs`（新）、`tests/subtitle-burn.test.mjs`、`docs/{STATUS,changelog,cv-details,canvas-ux-backlog}.md`。
 - **待验收**：重跑 web-native 用例 —— ① 会话里逐镜调过 `web_render_shot`（画布出现逐镜视频节点、`sourceIds` 指向分镜卡、分镜托盘有片段、版本链有记录、封面/评审拼版图存在）；② 之后 `web_render_timeline` 复用已渲镜（不重渲）并落成片节点与 `deliver/final.mp4` + `card.json`；③ 超长 BGM 被自动截到成片长度且回执有告警、`card.json` 时长 = 目标时长；④ `subtitle_burn` 传节点 id 一次烧录成功并产生血缘；⑤ 4 镜生成路线第 4 次 `video_generate` 不再撞 3/3。修复后 skill 文档口径已同步为「超长 BGM 自动截断 + 混后复测时长」。
+
+#### CV-530 · 2026-12-18 技能广场 UI 收口：GIF 官方技能置顶官方精选、去「试跑」角标、无 GIF 技能隐藏展示
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **触发**：2026-12-18 用户截图反馈 —— 技能广场 24 个官方技能平铺，带 GIF 的官方技能没有集中置顶；多张卡片右上角带「试跑」角标；希望先把没有 GIF 的官方技能从广场 UI 隐藏，但保留其能力。
+- **改动**：
+  1. **数据层（单一事实源 `skills/<name>/platform.yaml`）**：10 个带 `demo` GIF 的官方技能（brand-promo-video-generator / minimalist-product-ad-generator / 3d-animation-short-generator / co-op-game-intro-generator / handdrawn-live-video-generator / paper-collage-explainer-generator / papercraft-stop-motion-explainer / direct-street-interview-video / stage-startle-to-truce-encounter / music-video-subtitle-generator）全部 `featured: true`，使广场「官方精选」分区收齐全部 GIF 技能；其余 14 个无 GIF 官方技能标 `hidden: true`（cinematic-moves / action-scene-director 同时由 `featured: true` 改回 `false`，满足 C4 约束）。隐藏只影响展示：`SKILL_CATALOG` / `getSkillEntry` / 项目激活与对话调用链路均保留，SKILL.md 与 role/slot/handoff 未动。
+  2. **快照同步**：`src/skill-catalog.ts` 的 `BUNDLED_CATALOG` 与上述 platform.yaml 逐字段同步（`tests/skill-platform-meta.test.mjs` 守卫）。
+  3. **UI 去角标**：`src/client/SkillCard.tsx` 不再渲染右上角「试跑」角标；`src/client/SkillMarket.tsx` 详情弹窗不再渲染内联「试跑」角标；`stage: 'preview'` 数据与字典 key 保留，仅去掉展示。
+  4. **结果**：技能广场默认「全部」视图只在「官方精选」标题下展示 10 张带 GIF 的官方技能卡；无 GIF 官方技能不再出现在广场 / 分类计数 / lobby 推荐横滚（`VISIBLE_CATALOG` 为 10 条），但仍可通过已装载清单、项目激活与名称调用使用。
+- **测试**：`tests/skill-catalog.test.mjs` 新增 2 条（可见集合 = 带 GIF 官方技能且全部 featured；卡片/详情源码不含 `csSkillPreviewBadge`），并修正 `recommendedSkills` 默认 limit=8 小于 featured 数时的断言（取全量验证前缀顺序，并断言默认返回 8 条）。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn test:smoke` **5407 项 / 通过 5406 / 失败 0**（1 skipped，基线外新增 0）。
+- **涉及文件**：`skills/*/platform.yaml`（24 份）、`src/skill-catalog.ts`、`src/client/SkillCard.tsx`、`src/client/SkillMarket.tsx`、`tests/skill-catalog.test.mjs`。
+- **待验收**：打开技能广场确认 ① 仅展示 10 个带 GIF 技能且位于「官方精选」下；② 卡片右上角与详情均无「试跑」；③ 在项目中激活/对话调用被隐藏技能（如 viral-remake / cinematic-moves）仍可用。

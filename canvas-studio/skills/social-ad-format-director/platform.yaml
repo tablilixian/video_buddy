@@ -12,6 +12,7 @@ category: "format"
 icon: "megaphone"
 hue: 0
 featured: false
+hidden: true
 # 试跑期：新编排壳先以试跑身份上线（广场可见时 UI 标「试跑」角标，CV-118）。
 stage: "preview"
 # 编排型（规定「走哪条下游链路」的决策型分支），不是知识型；不进能力槽位绑定表，slot 用 general。

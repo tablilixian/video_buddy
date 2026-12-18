@@ -11,7 +11,7 @@ summary: "自然街拍/边走边聊机制：第一人称手持跟随、短对白
 category: "style"
 icon: "film"
 hue: 96
-featured: false
+featured: true
 demo: "direct-street-interview-video.gif"
 h3: true
 role: "knowledge"

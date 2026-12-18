@@ -11,7 +11,7 @@ summary: "手绘发光动画与实拍空间融合，蜡笔粉笔质感的超现�
 category: "style"
 icon: "film"
 hue: 44
-featured: false
+featured: true
 demo: "handdrawn-live-video-generator.gif"
 h3: true
 role: "knowledge"

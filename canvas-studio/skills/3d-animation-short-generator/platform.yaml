@@ -11,7 +11,7 @@ summary: "风格化 3D 短片：故事创意 → 角色/场景卡 → 标准化�
 category: "style"
 icon: "film"
 hue: 275
-featured: false
+featured: true
 demo: "3d-animation-short-generator.gif"
 h3: true
 role: "knowledge"

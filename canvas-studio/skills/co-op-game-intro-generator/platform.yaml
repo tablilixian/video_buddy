@@ -11,7 +11,7 @@ summary: "双人合作游戏菜单与开场动画：锁定双人身份线索，�
 category: "style"
 icon: "film"
 hue: 148
-featured: false
+featured: true
 demo: "co-op-game-intro-generator.gif"
 h3: true
 role: "knowledge"

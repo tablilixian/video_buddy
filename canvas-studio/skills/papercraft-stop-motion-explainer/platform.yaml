@@ -11,7 +11,7 @@ summary: "手工纸艺定格动画，用 tactile 质感讲解科学、教育与�
 category: "style"
 icon: "film"
 hue: 330
-featured: false
+featured: true
 demo: "papercraft-stop-motion-explainer.gif"
 h3: true
 role: "knowledge"

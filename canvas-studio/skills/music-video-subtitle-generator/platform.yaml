@@ -11,7 +11,7 @@ summary: "AI MV 与情绪短片的歌词字体排版：音乐 + 歌词 + 方向 
 category: "audio"
 icon: "music"
 hue: 300
-featured: false
+featured: true
 demo: "music-video-subtitle-generator.gif"
 h3: true
 role: "knowledge"

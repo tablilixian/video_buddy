@@ -68,9 +68,8 @@ export function SkillCard(props: SkillCardProps): ReactElement {
         )}
         {/* CV-076：H3 能力角标（真实信息，非装饰）。 */}
         {entry.h3 === true && <span className="csSkillH3" title={t('skillH3Title')}>H3</span>}
-        {/* CV-118 语义修订（2026-09-09）：试跑期技能上广场带「试跑」角标（右上角）。 */}
-        {entry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillPreviewBadgeTitle')}>{t('skillPreviewBadge')}</span>}
-        {/* CV-332：来源角标放**左下** —— H3 在左上、试跑在右上，左下零碰撞
+        {/* 2026-12-18：广场卡片不再渲染右上角「试跑」角标（stage 数据保留，仅去掉展示）。 */}
+        {/* CV-332：来源角标放**左下** —— H3 在左上，左下零碰撞
             （效果图里做过矩形相交断言 + 反向对照）。 */}
         {origin !== undefined && (
           <span className={origin === 'user' ? 'csSkillSource csSkillSourceMine' : 'csSkillSource'}>

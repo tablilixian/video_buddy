@@ -12,6 +12,7 @@ category: "style"
 icon: "film"
 hue: 28
 featured: false
+hidden: true
 stage: "preview"
 role: "knowledge"
 # CV-321b 起本 skill 交出工作流（简报→大纲→角色卡→分镜→出图→出片→成片），

@@ -445,7 +445,6 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               <h3 className="csSkillDetailTitle">
                 {skillDisplayTitle(detailEntry, snapshot.active)}
                 {detailEntry.h3 === true && <span className="csSkillH3">H3</span>}
-                {detailEntry.stage === 'preview' && <span className="csSkillPreviewBadge" title={t('skillMarketPreviewTitle')}>{t('skillMarketPreview')}</span>}
                 {detailItem !== null && <span className="csSkillSource csSkillSourceMine">{t('skillMarketMineBadge')}</span>}
               </h3>
               <span className="csSkillDetailCategory">{t(SKILL_CATEGORY_KEYS[detailEntry.category])}</span>

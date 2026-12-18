@@ -410,6 +410,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'compass',
     hue: 180,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -420,6 +421,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'compass',
     hue: 330,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -430,6 +432,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'compass',
     hue: 24,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -440,6 +443,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'megaphone',
     hue: 0,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -450,6 +454,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'compass',
     hue: 205,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -460,6 +465,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 300,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   // ---- 创作规范 ----
@@ -483,6 +489,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 210,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   // 六大体裁路线 3.2：通用短剧单集执行手册（知识型，与题材导演叠加使用）。
@@ -494,6 +501,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 300,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   // CV-391（REQ-036 R-1）：爆款复刻编排 —— 参考视频拆解 → manifest 轨道映射 → 对照验收 → 批量换装。
@@ -506,6 +514,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 168,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   // ---- 提示词技术 ----
@@ -587,7 +596,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'marketing',
     icon: 'megaphone',
     hue: 30,
-    featured: false,
+    featured: true,
     demo: 'minimalist-product-ad-generator.gif',
     h3: true,
   },
@@ -603,6 +612,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 200,
     featured: false,
+    hidden: true,
     stage: 'preview',
   },
   {
@@ -612,7 +622,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 275,
-    featured: false,
+    featured: true,
     demo: '3d-animation-short-generator.gif',
     h3: true,
   },
@@ -623,7 +633,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 148,
-    featured: false,
+    featured: true,
     demo: 'co-op-game-intro-generator.gif',
     h3: true,
   },
@@ -634,7 +644,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 44,
-    featured: false,
+    featured: true,
     demo: 'handdrawn-live-video-generator.gif',
     h3: true,
   },
@@ -646,6 +656,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'film',
     hue: 28,
     featured: false,
+    hidden: true,
     // CV-101 初期「试跑期不上广场」的两个理由（无上游 demo GIF、风格追问未接入）
     // 已分别被 CV-116 降级占位与 CV-109 预设表扩容消解——2026-09-09 用户拍板放开。
     // CV-118：stage 'preview' = 试跑期（生命周期维度，与可见性独立）；卡片/弹窗
@@ -659,7 +670,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 20,
-    featured: false,
+    featured: true,
     demo: 'paper-collage-explainer-generator.gif',
     h3: true,
   },
@@ -670,7 +681,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 330,
-    featured: false,
+    featured: true,
     demo: 'papercraft-stop-motion-explainer.gif',
     h3: true,
   },
@@ -681,7 +692,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 96,
-    featured: false,
+    featured: true,
     demo: 'direct-street-interview-video.gif',
     h3: true,
   },
@@ -692,7 +703,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 8,
-    featured: false,
+    featured: true,
     demo: 'stage-startle-to-truce-encounter.gif',
     h3: true,
   },
@@ -704,7 +715,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'audio',
     icon: 'music',
     hue: 300,
-    featured: false,
+    featured: true,
     demo: 'music-video-subtitle-generator.gif',
     h3: true,
   },
@@ -716,7 +727,8 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'prompting',
     icon: 'film',
     hue: 180,
-    featured: true,
+    featured: false,
+    hidden: true,
   },
   // ---- 动作场景 ----
   {
@@ -726,7 +738,8 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     category: 'style',
     icon: 'film',
     hue: 350,
-    featured: true,
+    featured: false,
+    hidden: true,
   },
   // ---- 未分类（内部工具）----
   {
@@ -737,6 +750,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     icon: 'puzzle',
     hue: 150,
     featured: false,
+    hidden: true,
   },
 ]
 

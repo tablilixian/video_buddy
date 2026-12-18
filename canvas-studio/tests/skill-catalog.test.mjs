@@ -89,14 +89,46 @@ test('recommendedSkills：在可见条目中 featured 优先、去重、limit �
   const featured = VISIBLE_CATALOG.filter(entry => entry.featured)
   assert.ok(featured.length > 0, '至少要有一个广场可见的 featured 条目')
 
-  const picked = recommendedSkills()
+  const picked = recommendedSkills(999)
   assert.equal(new Set(picked.map(e => e.name)).size, picked.length, '推荐列表不能重复')
-  // 前缀必须是全部广场可见 featured（且顺序与 catalog 一致）
+  // 前缀必须是全部广场可见 featured（且顺序与 catalog 一致）；默认 limit=8，故此处取全量验证
   assert.deepEqual(picked.slice(0, featured.length).map(e => e.name), featured.map(e => e.name))
+  assert.equal(recommendedSkills().length, Math.min(8, VISIBLE_CATALOG.length))
 
   assert.equal(recommendedSkills(3).length, Math.min(3, VISIBLE_CATALOG.length))
   assert.equal(recommendedSkills(0).length, 0)
   assert.ok(recommendedSkills(999).length <= VISIBLE_CATALOG.length)
+})
+
+test('2026-12-18：广场只展示带 GIF 的官方技能，且全部归入官方精选（隐藏不影响能力）', () => {
+  // 广场可见集合 = 带 demo GIF 的官方技能集合；每条都必须 featured（官方精选分区）。
+  const withDemo = SKILL_CATALOG.filter(entry => entry.demo !== undefined)
+  assert.deepEqual(
+    VISIBLE_CATALOG.map(entry => entry.name),
+    withDemo.map(entry => entry.name),
+    '广场可见集合必须等于带 GIF 的官方技能集合（无 GIF 的官方技能先隐藏展示）',
+  )
+  for (const entry of VISIBLE_CATALOG) {
+    assert.ok(entry.demo !== undefined, `广场可见技能必须有 demo GIF：${entry.name}`)
+    assert.equal(entry.featured, true, `广场可见技能必须归入官方精选（featured:true）：${entry.name}`)
+  }
+  // 隐藏只影响展示：无 GIF 技能仍在 SKILL_CATALOG / getSkillEntry 中，能力不删。
+  for (const name of ['viral-remake', 'cinematic-moves', 'action-scene-director', 'effect-test-runner']) {
+    const entry = getSkillEntry(name)
+    assert.ok(entry !== null, `隐藏技能仍必须可查：${name}`)
+    assert.equal(entry.hidden, true, `${name} 应标记 hidden:true`)
+  }
+})
+
+test('2026-12-18：广场卡片与详情不再渲染「试跑」角标（stage 数据保留）', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { join, dirname } = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  for (const rel of ['src/client/SkillCard.tsx', 'src/client/SkillMarket.tsx']) {
+    const source = readFileSync(join(root, rel), 'utf8')
+    assert.doesNotMatch(source, /csSkillPreviewBadge/, `${rel} 不应再渲染「试跑」角标`)
+  }
 })
 
 /** 总纲分册（骨架里的细则指针指向它们）。layout-recipes.md 为 2026-10-26 布局配方新增；style-library.md 为 2026-10-27 风格库扩展层新增（CV-374）。 */

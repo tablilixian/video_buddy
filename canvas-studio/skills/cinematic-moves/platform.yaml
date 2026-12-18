@@ -11,6 +11,7 @@ summary: "50套场景化运镜prompt + 万能公式组合 + 反向prompt，用�
 category: "prompting"
 icon: "film"
 hue: 180
-featured: true
+featured: false
+hidden: true
 role: "knowledge"
 slot: "camera-language"

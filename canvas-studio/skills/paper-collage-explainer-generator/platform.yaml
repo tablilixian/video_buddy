@@ -11,7 +11,7 @@ summary: "半调网点纸拼贴动画，讲知识点、观点与抽象话题的�
 category: "style"
 icon: "film"
 hue: 20
-featured: false
+featured: true
 demo: "paper-collage-explainer-generator.gif"
 h3: true
 role: "knowledge"

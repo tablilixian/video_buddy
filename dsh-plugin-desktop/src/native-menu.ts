@@ -126,15 +126,16 @@ export function macApplicationMenuTemplate(
 ): MenuItemConstructorOptions[] {
   const label = LABELS[locale]
   const nativeAdditions = additions.length === 0
-    ? [{ type: 'separator' as const }]
-    : [{ type: 'separator' as const }, ...additions, { type: 'separator' as const }]
+    ? []
+    : [{ type: 'separator' as const }, ...additions]
   return [
     {
       label: appName,
       submenu: [
         { label: `${label.about} ${appName}`, role: 'about' },
         ...nativeAdditions,
-        { label: label.services, role: 'services' },
+        // 2026-12-18：「服务」菜单项先隐藏（保留标签与 role 定义，恢复时取消注释）。
+        // { label: label.services, role: 'services' },
         { type: 'separator' },
         { label: `${label.hide} ${appName}`, role: 'hide' },
         { label: label.hideOthers, role: 'hideOthers' },

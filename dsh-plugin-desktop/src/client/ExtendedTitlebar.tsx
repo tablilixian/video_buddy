@@ -169,7 +169,7 @@ export function DesktopModeControl({
 }
 
 /** Horizontal frame surface; the unrelated upstream content starts below it. */
-export function DesktopFrameTitlebar({ api, environment, setMode, t }: DesktopFrameTitlebarProps) {
+export function DesktopFrameTitlebar({ api, environment, t }: DesktopFrameTitlebarProps) {
   return createPortal((
     <header
       className="dshDesktopFrameTitlebar"
@@ -181,12 +181,14 @@ export function DesktopFrameTitlebar({ api, environment, setMode, t }: DesktopFr
         {/* CV-060：产品名统一为 VideoBuddy（原硬编码 DSH Desktop）。 */}
         <span className="dshDesktopFrameProduct">VideoBuddy</span>
         <DesktopVersionControl version={environment.version} checkForUpdates={api.checkForUpdates} t={t} />
-        <DesktopModeControl
+        {/* 2026-12-18：顶部「兼容模式」页签先隐藏（保留组件与调用代码；恢复时取消注释，
+            并把 setMode 加回上方参数解构）。 */}
+        {/* <DesktopModeControl
           mode={environment.mode}
           setMode={setMode}
           restart={api.restart}
           t={t}
-        />
+        /> */}
       </div>
       <div className="dshDesktopFrameActions">
         <DesktopNativeActions api={api} t={t} placement="titlebar" />

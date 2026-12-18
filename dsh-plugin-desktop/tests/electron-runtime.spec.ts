@@ -1555,7 +1555,7 @@ describe('Electron desktop runtime', () => {
       label?: string
       submenu?: Array<{ label?: string, submenu?: unknown }>
     }>).find(item => item.label === 'DSH Desktop')
-    expect(application?.submenu).toEqual(expect.arrayContaining([
+    expect(application?.submenu).not.toEqual(expect.arrayContaining([
       expect.objectContaining({ label: 'Profile: desktop' }),
     ]))
 

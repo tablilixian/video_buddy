@@ -296,15 +296,15 @@ describe('Desktop native action presentation', () => {
     expect(markup).toContain('aria-label="Developer options"')
   })
 
-  it('keeps only the restart action in the acceptance-build title bar by default', () => {
+  it('hides all title bar actions by default in the acceptance build', () => {
     const markup = renderToStaticMarkup(createElement(DesktopNativeActions, {
       api,
       t,
       placement: 'titlebar',
     }))
 
-    expect(markup.match(/dshDesktopTitlebarIconButton/g)).toHaveLength(1)
-    expect(markup).toContain('aria-label="Restart options"')
+    expect(markup.match(/dshDesktopTitlebarIconButton/g)).toBeNull()
+    expect(markup).not.toContain('aria-label="Restart options"')
     expect(markup).not.toContain('aria-label="Open DSH Terminal"')
     expect(markup).not.toContain('aria-label="Developer options"')
   })

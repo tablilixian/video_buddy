@@ -1623,6 +1623,11 @@ const STUDIO_STYLES = `
   cursor: default;
 }
 
+/* 灵感页签临时隐藏（保留 DOM，仅不显示）。 */
+.csRailMenuItem[hidden] {
+  display: none;
+}
+
 /* 余额卡（CV-358 起接真实数据源 /v1/credits/balance；REQ-030 ③ 的「纯展示
    占位」时代结束）。余额：可用 + 冻结行、固定 4 位小数、无总额度分母。
    「升级套餐」仍然长期 disabled（商业化入口未接）。 */

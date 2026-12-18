@@ -2575,7 +2575,9 @@ export function StudioFrame(props: StudioFrameProps) {
                 不可点）；技能 / 资产 = 既有浮层的纯增量入口（CV-065 SkillMarket /
                 REQ-001 AssetLibraryPage，lobby / work 共用）。 */}
             <nav className="csRailMenu" aria-label={t('railMenuAria')}>
-              <div className="csRailMenuItem" aria-disabled="true" title={t('railComingSoon')}>
+              {/* 2026-12-18：灵感页签先隐藏（保留代码与占位语义，仅加 hidden 不可见），
+                  后续需要时去掉 hidden 即可恢复。 */}
+              <div className="csRailMenuItem" aria-disabled="true" title={t('railComingSoon')} hidden>
                 <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                   <path d="M10 2.5 11.6 7l4.4 1.6-4.4 1.6L10 14.7 8.4 10.2 4 8.6 8.4 7 10 2.5Z" />
                   <path d="M15.8 12.6l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" opacity=".7" />

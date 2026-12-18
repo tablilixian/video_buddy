@@ -997,6 +997,12 @@ async function start(): Promise<void> {
 
 async function run(): Promise<void> {
   app.setName(PRODUCT_NAME)
+  // 2026-12-18：关于面板统一显示产品版本（此前开发态默认显示 Electron 运行时版本 43.4.0）。
+  app.setAboutPanelOptions({
+    applicationName: PRODUCT_NAME,
+    applicationVersion: desktopProductVersion(),
+    version: desktopProductVersion(),
+  })
   if (process.argv.includes('--export-diagnostics')) {
     try {
       await app.whenReady()

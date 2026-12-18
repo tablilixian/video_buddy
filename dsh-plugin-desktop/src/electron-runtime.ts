@@ -854,6 +854,10 @@ export class ElectronDesktopRuntime implements DesktopRuntime {
 
   /** Keep the app menu renderer-free by reusing trusted native tray contributions. */
   private buildApplicationMenuItems(): Electron.MenuItemConstructorOptions[] {
+    // 2026-12-18：应用菜单里的「打开 DSH 终端 / 导出诊断信息 / Profile」先隐藏
+    // （托盘菜单不受影响）。恢复时去掉下面这行 return [] 即可。
+    return []
+    /*
     const tools = this.contributedTrayItems('tools')
     const profiles = this.contributedTrayItems('profiles')
     const items: Electron.MenuItemConstructorOptions[] = []
@@ -861,5 +865,6 @@ export class ElectronDesktopRuntime implements DesktopRuntime {
     if (tools.length > 0 && profiles.length > 0) items.push({ type: 'separator' })
     if (profiles.length > 0) items.push(...profiles)
     return items
+    */
   }
 }

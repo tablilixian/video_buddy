@@ -6,13 +6,13 @@ import type { DesktopSettingsApi } from './desktop-settings-api.ts'
 import type { DesktopSettingsLocaleKey } from './desktop-settings-locales.ts'
 
 /**
- * 验收版临时收口：titlebar 默认只保留「重启选项」（测试/恢复时用）。
- * 终端与开发者工具入口暂不展示；完整能力仍由可选 prop 提供（测试显式全开验证），
- * 恢复时改这里的默认值即可。settings 页不受此开关影响。
+ * 验收版临时收口：titlebar 默认不展示任何图标动作（终端 / 重启 / 开发者工具均隐藏）。
+ * 完整能力仍由可选 prop 提供（测试显式全开验证），恢复时改这里的默认值即可。
+ * settings 页不受此开关影响。
  */
 const DEFAULT_TITLEBAR_ACTIONS = {
   terminal: false,
-  restart: true,
+  restart: false,
   developer: false,
 } as const
 

@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { DRAFT_LANDING_PREFIX, cwdBelongsToProject, isDraftLandingDir, routeStudioSend } from '../lib/lobby-route.js'
+import { DRAFT_LANDING_PREFIX, cwdBelongsToProject, isClaimableCwd, isDraftLandingDir, routeStudioSend } from '../lib/lobby-route.js'
 
 const PROJECTS = ['/home/u/projects/星空', '/home/u/projects/城市夜景']
 const DRAFT = '/home/u/projects/.draft-202610-22113327'
@@ -68,8 +68,33 @@ test('routeStudioSend：首页意图优先（homePinned）—— 即便 cwd 还�
   assert.equal(routeStudioSend({ homePinned: true, cwd: DRAFT, projectDirs: PROJECTS }), 'claim')
 })
 
+test('isClaimableCwd：只有项目目录与 draft 落点可认领，外部工作区不可', () => {
+  assert.equal(isClaimableCwd(DRAFT, PROJECTS), true)
+  assert.equal(isClaimableCwd('/home/u/projects/星空', PROJECTS), true)
+  assert.equal(isClaimableCwd('/home/u/projects/星空/assets', PROJECTS), true)
+  // 2026-12-18 真机首句撞 400 的元凶：harness 默认工作区 cwd 非空但不在项目根内。
+  assert.equal(isClaimableCwd('/Users/wl/Documents/deepseek-harness/default-workspace', PROJECTS), false,
+    'harness 默认工作区不可认领 —— Host 归属校验必 400')
+  assert.equal(isClaimableCwd('/home/u/Downloads', []), false)
+  assert.equal(isClaimableCwd(undefined, PROJECTS), false)
+  assert.equal(isClaimableCwd('', PROJECTS), false)
+})
+
 test('routeStudioSend：既不属于项目也不是落点 → native（外部工作区不硬认领）', () => {
   assert.equal(routeStudioSend({ homePinned: false, cwd: '/home/u/Downloads', projectDirs: PROJECTS }), 'native')
+})
+
+test('routeStudioSend：首页意图 + 外部工作区 → undetermined（不再拿它认领撞 400）', () => {
+  // 新用户首句时 current 还是 harness 默认工作区、落点会话未切成 current。
+  // 此前 homePinned 无条件 claim → 400 错误卡片；现在判 undetermined，调用方
+  // 继续等落点会话就位（waitForSessionCwd 的 claimableOnly 判据）后重判。
+  const external = '/Users/wl/Documents/deepseek-harness/default-workspace'
+  assert.equal(routeStudioSend({ homePinned: true, cwd: external, projectDirs: PROJECTS }), 'undetermined',
+    '外部工作区不是可认领目录，必须显式 undetermined 让调用方等落点')
+  assert.equal(routeStudioSend({ homePinned: true, cwd: '/home/u/Downloads', projectDirs: [] }), 'undetermined')
+  // 项目列表为空时 draft 落点仍可认领（首句现场）—— 不能被上面的守卫误伤。
+  assert.equal(routeStudioSend({ homePinned: true, cwd: DRAFT, projectDirs: [] }), 'claim',
+    'draft 落点在空项目列表下仍必须认领')
 })
 
 test('routeStudioSend：落点目录一旦被登记成项目 → native（改名失败回退路径）', () => {

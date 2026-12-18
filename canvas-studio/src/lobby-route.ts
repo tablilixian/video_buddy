@@ -56,6 +56,18 @@ export function cwdBelongsToProject(cwd: string, projectDirs: readonly string[])
 }
 
 /**
+ * `cwd` 是否是「可以拿去认领」的目录：canvas-studio 的项目目录或 draft 落点。
+ *
+ * 与 Host 侧 `createClaimingDir` 的归属校验同一口径——它只认 projects 根内的目录。
+ * 外部工作区（harness default-workspace、用户自己的 Downloads 等）认领必被 400，
+ * 所以首页首句在切到 draft 落点之前，不能拿它去认领。
+ */
+export function isClaimableCwd(cwd: string | undefined, projectDirs: readonly string[]): boolean {
+  if (cwd === undefined || cwd === '') return false
+  return cwdBelongsToProject(cwd, projectDirs) || isDraftLandingDir(cwd)
+}
+
+/**
  * 决定一条用户消息的发送路径。
  *
  * @param input.homePinned - 用户是否明确停在首页（品牌区回首页 / 启动窗口）。停在
@@ -72,8 +84,19 @@ export function routeStudioSend(input: {
   // cwd 未就位 = 判不出来。放在最前：没有 cwd 时连「首页意图」都无法落到具体目录上
   //（认领必须用会话 cwd），只能让调用方去等或明确报错。
   if (cwd === undefined || cwd === '') return 'undetermined'
-  if (homePinned) return 'claim'
-  if (cwdBelongsToProject(cwd, projectDirs)) return 'native'
+  if (cwdBelongsToProject(cwd, projectDirs)) {
+    // 首页意图优先（CV-299）：cwd 落在某个项目里、但用户明确停在首页时仍要认领，
+    // 这里的 cwd 一定在项目根内，Host 的 createClaimingDir 归属校验过得去。
+    return homePinned ? 'claim' : 'native'
+  }
+  if (homePinned) {
+    // 2026-12-18 真机：新用户首句时草稿落点会话还没切成 current，harness 的
+    // default-workspace 占着 current。若照旧无条件 claim，就拿外部目录去认领，
+    // Host 归属校验直接 400 → 错误卡片「项目保存位置可能已变更」，而重试其实
+    // 会成功（自愈重建落点）。外部工作区不是可认领目录，判 undetermined 让
+    // 调用方等落点会话就位，别让用户撞一次必败的认领。
+    return isClaimableCwd(cwd, projectDirs) ? 'claim' : 'undetermined'
+  }
   if (isDraftLandingDir(cwd)) return 'claim'
   // 既不属于任何项目、也不是首页落点（外部工作区 / 用户自己的目录）：按老规矩放行，
   // 认领会因为「目录不在项目根内」被 Host 拒，没必要让用户先撞一次失败。

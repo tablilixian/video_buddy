@@ -93,7 +93,23 @@ test('Client：落点幂等 + 强制重建 + 两条触发路径必须都在', ()
   assert.match(INDEX, /if \(current !== undefined && current\.cwd === dir\) return/,
     '落点必须幂等短路（订阅反复触发零成本）')
   assert.match(INDEX, /ctx\.workspaces\.create\(\{ path: dir \}\)/, '落点必须绑 draft workspace')
-  assert.match(INDEX, /ctx\.uiWorkspace\.startSession\(workspace\.workspaceId\)/, '落点必须起会话（宿主卡活跃的前提）')
+  // 2026-12-18 真机事故：`startSession()` 在当前 harness 每次都新建会话，且每次
+  // beginNavigation() 都 abort 上一次导航 —— 订阅/落点正反馈在 25s 建了 1062 个
+  // 空白会话，输入框被反复拆掉、current 永远回不到 draft 目录（首句只能判
+  // undetermined 报错）。落点改用 connectWorkspace + openSession：前者复用 blank
+  // （必要时新建），后者同步提交 current，两者都可 await。
+  assert.match(INDEX, /await ctx\.uiWorkspace\.connectWorkspace\(workspace\.workspaceId\)/,
+    '落点必须 connectWorkspace 拿会话（复用 blank / 必要时新建），不能用 startSession')
+  assert.match(INDEX, /ctx\.uiWorkspace\.openSession\(sessionId\)/,
+    '落点必须 openSession 把 draft 会话提交成 current（宿主卡活跃 + 首句认领可判定）')
+  const landingAt = INDEX.indexOf('const ensureDraftLanding = (force = false)')
+  const landingNextAt = INDEX.indexOf('const maybeDraftLanding', landingAt)
+  assert.ok(landingAt !== -1 && landingNextAt > landingAt, '落点函数与守卫必须存在')
+  const landingBody = INDEX.slice(landingAt, landingNextAt)
+  assert.doesNotMatch(landingBody, /uiWorkspace\.startSession\(/,
+    '落点不得再调 startSession：新建会话风暴会冲掉用户输入并让首句永远判不出路由')
+  assert.match(landingBody, /draftSessionId/,
+    '落点必须记住本次运行的 draft 会话 id，后续只 open 不新建')
   assert.match(INDEX, /const maybeDraftLanding = /, '启动订阅路径的落点守卫必须存在')
   assert.match(INDEX, /void ensureDraftLanding\(\)\s*\n\s*\}/, 'goHome 必须触发落点')
   assert.match(INDEX, /getSnapshot\(\)\.phase !== 'ready'\) return/,
@@ -114,18 +130,31 @@ test('Client：sendSession 路由（数据判定 → 认领 → 错位重建 →
   // 一旦不是 ready，旧门禁就退化成「放行原生发送」，首句落进 `.draft-*` 目录后
   // 永远不成项目（侧栏一直「还没有项目」、agent 画布工具全报「未绑定任何项目」、
   // 布局停在首页）。规则本身是纯函数，行为断言在 tests/lobby-route.test.mjs。
-  assert.match(INDEX, /import \{ routeStudioSend \} from '\.\.\/lobby-route\.js'/,
-    '路由判定必须走纯函数模块 —— 判据要能单测，不能只活在 sendSession 的 if 里')
+  assert.match(INDEX, /import \{ isClaimableCwd, routeStudioSend \} from '\.\.\/lobby-route\.js'/,
+    '路由判定 + 「可认领目录」判据必须走纯函数模块 —— 判据要能单测，不能只活在 sendSession 的 if 里')
   assert.match(INDEX, /const route = routeStudioSend\(\{ homePinned, cwd, projectDirs \}\)/,
     '必须按「cwd 归属 + 首页意图」判定路由')
   assert.match(INDEX, /const ROUTE_WAIT_MS = \d+/,
     '等待上限必须是具名常量（可读、可调，别散落魔数）')
-  assert.match(INDEX, /const waitForSessionCwd = async \(\): Promise<string \| undefined> => \{/,
-    '必须等「会话 cwd」就位（不是等 phase）—— 认领要用它')
+  assert.match(INDEX, /const waitForSessionCwd = async \(\s*claimableOnly: \(cwd: string\) => boolean = \(\) => true,\s*\): Promise<string \| undefined> => \{/,
+    '必须等「会话 cwd」就位（不是等 phase），且支持「只收可认领目录」判据 —— 认领要用它')
   assert.match(INDEX, /const cwd = currentSessionOf\(sessionSvc\.list\.getSnapshot\(\)\)\?\.cwd/,
     '等待的判据必须是数据：当前会话 cwd')
+  assert.match(INDEX, /if \(cwd !== undefined && cwd !== '' && claimableOnly\(cwd\)\) return cwd/,
+    '等待必须应用判据：外部工作区 cwd 非空也不能放行（否则首句认领撞 400）')
   assert.match(INDEX, /if \(Date\.now\(\) >= deadline\) return undefined[\s\S]{0,120}setTimeout\(resolve, ROUTE_POLL_MS\)/,
     '等待必须是有界轮询：到点返回 undefined，否则按固定间隔轮询（不忙等、不无限等）')
+  // 2026-12-18 真机首句撞 400 的接线闸：首页路径必须把「可认领」判据传进等待，
+  // 且判据读取必须在等待之前（否则拿不到 projectDirs 做归属判定）。
+  const waitCallAt = INDEX.indexOf('const cwd = await waitForSessionCwd(')
+  const routeCallAt2 = INDEX.indexOf('const route = routeStudioSend(')
+  assert.ok(waitCallAt !== -1 && routeCallAt2 > waitCallAt,
+    '等待必须在路由判定之前（拿到的是判据筛过的 cwd）')
+  const homePinnedAt = INDEX.indexOf('const homePinned = storeInstance.getSnapshot().homePinned')
+  assert.ok(homePinnedAt !== -1 && homePinnedAt < waitCallAt,
+    'homePinned 必须在等待之前读——首页路径要据此决定用「可认领」判据')
+  assert.match(INDEX, /homePinned \? \(candidate\) => isClaimableCwd\(candidate, projectDirs\) : undefined/,
+    '首页路径必须只等可认领目录（项目目录 / draft 落点），外部工作区继续轮询等落点')
   // 判不出来时必须**显式**处置：静默放行正是「首句永不成项目」的原路径。
   const undeterminedAt = INDEX.indexOf("if (route === 'undetermined')")
   const claimAt2 = INDEX.indexOf("if (route === 'claim')")

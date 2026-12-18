@@ -73,6 +73,33 @@
     fetch: true
     searchTimeoutMs: 60000
 
+# ── 唯一 LLM：DramaServer 网关 ───────────────────────────────────────────────
+# 官方 base bundle 的出厂默认是 deepseek-official / deepseek-flash（要
+# DEEPSEEK_API_KEY），但本产品只有一个 LLM 服务 = DramaServer 网关：登录态
+# 自动轮换 token、模型目录来自 /v1/models。新用户在设置页把这唯一一项也藏了，
+# 所以默认 selection 必须直接落在网关上，否则 install→首聊必报缺 key。
+# 这里覆盖 base 的同名 config（整体替换语义，同 repeat-tool-reminder 先例）。
+# provider 用路由 id（gateway.ts 的 GATEWAY_ROUTE_NAME），不是 settings 命名空间。
+- id: agent-default-model
+  config:
+    provider: canvas-studio-gateway
+    model: deepseek-flash
+
+# 上面唯一 LLM 的另一半：把 base bundle 声明的另两条 DeepSeek LLM 路由禁掉。
+# 留着它们不会自动消失——settings 里一旦有 profile 就把路由注册进来，而
+# deepseek-official 只认 DEEPSEEK_API_KEY（与登录账号的 Credits 是两条不互通的
+# 鉴权通道），新用户一旦落到它上面就报 MISSING_CREDENTIAL。禁在 profile 层，
+# agent / 会话 header 都拿不到这两条路由，从源头断掉「非 drama 的 LLM」。
+# 只禁这两条 LLM 路由，不碰别的：
+# - web 搜索的 `deepseek-official` 是 web-search-deepseek 自己的搜索 provider
+#   （独立插件、独立 settings 命名空间），不受影响；
+# - 登录平台 dsh-deepseek-account-platform 保留 —— DramaServer 登录态由
+#   canvas-studio 的 auth-session 管，禁用它可能弄坏登录 UI，且不解决任何 LLM 问题。
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+
 # 2026-10-22: the two entries below never activate in this shell, and their
 # mere presence blocks EVERY profile-patch write (settings user-layer writes go
 # through ConfigEditor.reconcile, whose post-recompose check fails on ANY

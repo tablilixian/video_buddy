@@ -56,7 +56,7 @@ import { HeroBrandMark } from './brand/HeroBrandMark.js'
 import { StudioLayoutController } from './layout-controller.js'
 // 0.2.1：当前会话 / 最近会话的唯一取数口径（选择状态在 0.2.1 已无公开 API）。
 import { currentSession as currentSessionOf, currentSessionId as currentSessionIdOf, recentSession as recentSessionOf } from './current-session.js'
-import { routeStudioSend } from '../lobby-route.js'
+import { isClaimableCwd, routeStudioSend } from '../lobby-route.js'
 import { detachCallerSignal } from '../send-signal.js'
 import { frameSizeOf } from '../canvas-aspect.js'
 import { isReplayable, withPromptField } from '../node-params.js'
@@ -1227,11 +1227,21 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
        */
       const ROUTE_WAIT_MS = 8000
       const ROUTE_POLL_MS = 100
-      const waitForSessionCwd = async (): Promise<string | undefined> => {
+      /**
+       * @param claimableOnly - 首页路径专用。新用户首句时 draft 落点会话还没切成
+       *   current，harness 的 default-workspace 占着 current 且 cwd 非空 —— 若照单
+       *   非空就返回，routeStudioSend 会拿外部目录去认领，Host 归属校验 400。传 true
+       *   后只认「可认领目录」（项目目录 / draft 落点），落到外部工作区时继续轮询等
+       *   ensureDraftLanding 把落点会话切成 current；超时返回 undefined → 显式
+       *   undetermined（报错保草稿），绝不再撞一次必败的认领。
+       */
+      const waitForSessionCwd = async (
+        claimableOnly: (cwd: string) => boolean = () => true,
+      ): Promise<string | undefined> => {
         const deadline = Date.now() + ROUTE_WAIT_MS
         for (;;) {
           const cwd = currentSessionOf(sessionSvc.list.getSnapshot())?.cwd
-          if (cwd !== undefined && cwd !== '') return cwd
+          if (cwd !== undefined && cwd !== '' && claimableOnly(cwd)) return cwd
           if (Date.now() >= deadline) return undefined
           await new Promise((resolve) => { setTimeout(resolve, ROUTE_POLL_MS) })
         }
@@ -1246,9 +1256,15 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         if (!requireSignIn()) return { kind: 'error' }
         // 路由判定按**数据**（会话 cwd 的归属）而不是基线 phase —— phase 在真机上并
         // 不可靠，判错一次就是「首句永远成不了项目」。规则见 src/lobby-route.ts。
-        const cwd = await waitForSessionCwd()
         const projectDirs = storeInstance.getSnapshot().projects.map((entry) => entry.dir)
         const homePinned = storeInstance.getSnapshot().homePinned
+        // 首页路径只等「可认领」的 cwd：启动瞬间 current 还是 harness 的 default-workspace
+        //（cwd 非空但不在 projects 根内），照旧放行会拿它认领撞 400。这里等到
+        // ensureDraftLanding 把 draft 落点会话切成 current（通常几百毫秒），超时则
+        // 返回 undefined → undetermined 显式保草稿，不再让用户撞必败的认领。
+        const cwd = await waitForSessionCwd(
+          homePinned ? (candidate) => isClaimableCwd(candidate, projectDirs) : undefined,
+        )
         const route = routeStudioSend({ homePinned, cwd, projectDirs })
         // 每次发送留一行路由决策：真机上客户端日志此前完全不可见，判定错在哪一环
         //（cwd 归属 / 首页意图 / 基线未就位）只能靠猜。
@@ -1417,14 +1433,25 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   /**
    * 本次运行是否已成功绑过一次落点（CV-260）。
    *
-   * 首个落点**不看短路**，一定重跑 workspace.create + startSession：宿主把会话
-   * 踢出 workspace membership 之后，会话的 cwd 只剩空串，chipTitle 变 undefined，
-   * 首页就卡在 inert 的「选择一个工作区开始」；此时即便目录被 mkdir 重建，会话也
-   * 不会自己回到 membership 里 —— 只有重新绑一次才救得回来。两个调用都幂等
-   * （workspace 按 path 复用、startSession 复用该工作区的 blank 会话），
-   * 代价约等于零；此后的订阅重复触发仍走原短路，保持「零成本」。
+   * 首个落点**不看短路**，一定重跑 workspace.create + connectWorkspace/openSession：
+   * 宿主把会话踢出 workspace membership 之后，会话的 cwd 只剩空串，chipTitle 变
+   * undefined，首页就卡在 inert 的「选择一个工作区开始」；此时即便目录被 mkdir
+   * 重建，会话也不会自己回到 membership 里 —— 只有重新绑一次才救得回来。
+   * workspace 按 path 复用，会话由 draftSessionId / blank 复用兜底，代价约等于零；
+   * 此后的订阅重复触发走短路，保持「零成本」。
    */
   let landedThisRun = false
+  /**
+   * 本次运行绑过的 draft 会话 id（2026-12-18 真机会话风暴修复）。
+   *
+   * `uiWorkspace.startSession()` 在当前 harness 里**每次都 `sessions.create`**（不复用
+   * blank），且每次 `beginNavigation()` 都会 abort 上一次导航。订阅 → 落点 →
+   * startSession → 新会话 → 订阅 构成正反馈：真机 25 秒建了 1062 个空白会话，
+   * 输入框被反复拆掉（用户文字消失），current 始终没切到 draft 目录，首句
+   * 等 8s 后只能判 `undetermined` 报「会话工作区还没准备好」。记住 id 后只 open
+   * 不新建，从源头掐断风暴。
+   */
+  let draftSessionId: SessionSummary['id'] | undefined
   /**
    * @param force - 认领失败（draft 目录被别的窗口认领成项目）后的强制重建：
    *   跳过「当前会话已绑目录」短路，重新向 Host 要目录（已认领的会被顺延成
@@ -1443,9 +1470,21 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         }
         // workspace.create 按 path 幂等复用既有注册（openProject 同款）。
         const workspace = await ctx.workspaces.create({ path: dir })
-        // 切到 draft 工作区会话：startSession 会复用该工作区的 blank 会话（回首页
-        // 来回切换不会堆积空会话），没有才新建。fire-and-forget（openProject 同款）。
-        ctx.uiWorkspace.startSession(workspace.workspaceId)
+        // 强制重建（换根 / 认领失败）时旧会话的 cwd 已失效，不能复用。
+        if (force) draftSessionId = undefined
+        const knownId = draftSessionId
+        const known = knownId === undefined
+          ? undefined
+          : sessionSvc.list.getSnapshot().byId[knownId]
+        const reusable = !force && knownId !== undefined && known !== undefined && known.cwd === dir
+        // connectWorkspace 走 createInWorkspace（复用 blank / 必要时新建），且**不**
+        // 调 beginNavigation；openSession 直接 replaceMain 提交 current。两步都可
+        // await —— 返回时 current.cwd 已指向 draft 目录，首句认领不再扑空。
+        const sessionId = reusable && knownId !== undefined
+          ? knownId
+          : await ctx.uiWorkspace.connectWorkspace(workspace.workspaceId)
+        draftSessionId = sessionId
+        ctx.uiWorkspace.openSession(sessionId)
         landedThisRun = true
       } catch (cause) {
         // 落点失败 = 首页宿主卡只剩 inert 占位（不崩、不阻塞回首页动作本身），

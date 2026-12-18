@@ -303,6 +303,20 @@ try {
     if (row === undefined) throw new Error(`profile recomposition removed the ${id} row instead of disabling it`)
     if (row.disabled !== true) throw new Error(`profile recomposition re-enabled ${id}`)
   }
+
+  // 唯一 LLM：出厂默认必须是 DramaServer 网关，另两条 DeepSeek LLM 路由必须禁用。
+  // 反向变异（把 provider 改回 deepseek-official / 恢复任一条路由）都应在这里变红。
+  const defaultModelRow = liveRows.get('agent-default-model')
+  if (defaultModelRow === undefined) throw new Error('profile recomposition dropped agent-default-model')
+  const defaultModelConfig = defaultModelRow.config
+  if (defaultModelConfig?.provider !== 'canvas-studio-gateway' || defaultModelConfig?.model !== 'deepseek-flash') {
+    throw new Error(`agent-default-model is not the DramaServer gateway: ${JSON.stringify(defaultModelConfig)}`)
+  }
+  for (const id of ['llm-deepseek', 'llm-deepseek-account']) {
+    const row = liveRows.get(id)
+    if (row === undefined) throw new Error(`profile recomposition dropped the ${id} row`)
+    if (row.disabled !== true) throw new Error(`non-drama LLM route ${id} must stay disabled`)
+  }
 } finally {
   await ctx?.fiber.dispose()
   releasePackageResolver?.()

@@ -7,7 +7,8 @@
  * - 套餐 / 积分卡从左侧栏搬进弹层（同一个 CreditsCard，不再两处显示）；
  * - 面板内恢复「设置」行，底部账户条不再挂齿轮（未登录态仍保留独立齿轮，
  *   否则没有面板可点）；
- * - 设置页的「外观」页签迁到面板内，只保留亮暗模式 + 多语言，品牌配色不进来；
+ * - 面板内「外观」行不再展开内联子页，点击直接跳进设置弹窗的外观页签
+ *   （亮暗模式在设置里统一修改，同一项不两处可改）；
  * - 未接入项（记忆 / 外部接入 / 教程 / 更新日志）全部隐藏 —— 不摆不能点的入口。
  *
  * 三态各有明确来源：signed-in 取真用户；signed-out 用户条换成登录按钮；
@@ -16,13 +17,13 @@
  *
  * 关闭语义复用 CV-037 教训：window pointerdown 命中卡片/面板内部时放行；Escape 关闭。
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { useStudioState, useStudioUi, setStudioLocale, useStudioLocale } from './studio-locale.js'
+import { useStudioState, useStudioUi } from './studio-locale.js'
 import type { AccountCreditsView } from '../contracts/account.js'
 import { signOutAuth, type AuthState } from './auth/auth-store.js'
 import { CreditsCard } from './CreditsCard.js'
+import type { SettingsTab } from './settings-field-meta.js'
 
 /**
  * 弹层底边与用户条顶部的间距。
@@ -33,8 +34,8 @@ import { CreditsCard } from './CreditsCard.js'
 const USER_PANEL_GAP = 16
 
 export interface UserCardProps {
-  /** 打开 Canvas Studio 设置弹窗（面板内「设置」行）。 */
-  onOpenSettings(): void
+  /** 打开 Canvas Studio 设置弹窗；可指定落到某个页签（面板内「外观」行传 'look'）。 */
+  onOpenSettings(tab?: SettingsTab): void
   /** 登录态快照（undefined = Supabase 未配置 ⇒ 走「本地模式」中性文案）。 */
   auth?: AuthState | undefined
   /** 打开登录弹窗（未登录态点「登录」按钮）。 */
@@ -53,8 +54,6 @@ export interface UserCardProps {
   onOpenBilling?(): void
   /** 打开积分包购买区（当前与订阅页同页）。 */
   onBuyCredits?(): void
-  /** 宿主主题运行时（外观面板的亮暗模式切换）。 */
-  theme: ThemeRuntime
 }
 
 /** 齿轮图标：未登录态独立入口 / 已登录态面板内「设置」行共用同一个 SVG。 */
@@ -148,7 +147,7 @@ export function GuestAvatar(props: { size?: number }): ReactElement {
 }
 
 export function UserCard(props: UserCardProps): ReactElement {
-  const { onOpenSettings, auth, onOpenLogin, theme } = props
+  const { onOpenSettings, auth, onOpenLogin } = props
   const { t: tState } = useStudioState()
   const { t } = useStudioUi()
   const signedIn = auth?.status === 'signed-in' && auth.user !== null
@@ -159,7 +158,6 @@ export function UserCard(props: UserCardProps): ReactElement {
     : tState('accountLocal')
 
   const [open, setOpen] = useState(false)
-  const [appearanceOpen, setAppearanceOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const [panelPos, setPanelPos] = useState<{ left: number; bottom: number } | null>(null)
 
@@ -190,8 +188,6 @@ export function UserCard(props: UserCardProps): ReactElement {
       window.removeEventListener('scroll', recompute, true)
     }
   }, [open])
-  useEffect(() => { if (!open) setAppearanceOpen(false) }, [open])
-
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent): void => {
@@ -208,35 +204,6 @@ export function UserCard(props: UserCardProps): ReactElement {
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [open])
-
-  // ── 外观：亮暗模式（ThemeRuntime）+ 多语言（LocaleRuntime）──
-  // ThemeRuntime 不暴露 subscribe，沿用设置页原有做法：setTheme 同步 publish，
-  // onClick 后强制重渲染，并用 rAF 兜宿主异步刷 body 的 race。
-  const subscribe = useMemo(() => (listener: () => void) => {
-    void listener
-    return () => { /* ThemeRuntime 不暴露订阅；由 onClick 的 forceTick 驱动 */ }
-  }, [])
-  const getSnapshot = useMemo(() => () => theme.getTheme(), [theme])
-  const themeSnap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const [, forceTick] = useState(0)
-  const selectTheme = (id: string): void => {
-    theme.setTheme(id)
-    forceTick((n) => n + 1)
-    requestAnimationFrame(() => { forceTick((n) => n + 1) })
-  }
-  const themeLabel = (id: string): string => {
-    if (id === 'light') return t('setThemeLight')
-    if (id === 'dark') return t('setThemeDark')
-    if (id === 'system') return t('setThemeSystem')
-    return id
-  }
-  const themeOptions = [
-    ...themeSnap.themes.map(definition => ({ id: definition.id, label: themeLabel(definition.id) })),
-    { id: 'system', label: t('setThemeSystem') },
-  ]
-  const activeTheme = themeSnap.preference === 'system' ? 'system' : themeSnap.active.id
-  const { snapshot: localeSnapshot } = useStudioLocale()
-  const localeOptions = localeSnapshot.locales.map(definition => ({ id: definition.id, label: definition.label }))
 
   const openBilling = props.onOpenBilling ?? (() => {})
   const buyCredits = props.onBuyCredits ?? openBilling
@@ -267,92 +234,58 @@ export function UserCard(props: UserCardProps): ReactElement {
             bottom: panelPos?.bottom ?? 24,
           }}
         >
-          {appearanceOpen ? (
-            <>
-              <button type="button" className="csUserEntry csUserBack" onClick={() => setAppearanceOpen(false)}>
-                <span className="csUserRowLabel">‹ {t('userAppearanceLabel')}</span>
+          {/* 参考图布局：头像居中，下面只放账号标识（邮箱）；UID 不再露出。 */}
+          <div className="csUserHead">
+              {signedIn ? <LetterAvatar name={displayName} size={48} /> : <GuestAvatar size={48} />}
+              <span className="csUserAccount">
+                {signedIn ? (auth!.user!.email ?? displayName) : tState('localHint')}
+              </span>
+            </div>
+            {/* 套餐 / 积分卡：从左侧栏搬入，整卡只在登录态面板里出现。 */}
+            {signedIn && (
+              <CreditsCard
+                view={props.creditsView ?? null}
+                signedIn={signedIn}
+                localMode={false}
+                loading={props.creditsLoading ?? false}
+                failure={props.creditsFailure ?? null}
+                planName={props.planName}
+                onRefresh={refreshCredits}
+                onSignIn={() => { setOpen(false); onOpenLogin?.() }}
+                onOpenBilling={openBilling}
+                onBuyCredits={buyCredits}
+              />
+            )}
+            <div className="csUserGroup">
+              <button
+                type="button"
+                className="csUserEntry"
+                onClick={() => { setOpen(false); onOpenSettings() }}
+              >
+                <span className="csUserEntryLeft"><span className="csUserEntryIcon"><GearGlyph /></span><span className="csUserRowLabel">{t('setNavTitle')}</span></span>
+                <span className="csUserChevron">›</span>
               </button>
-              <div className="csUserGroup">
-                <span className="csUserGroupLabel">{t('userThemeModeLabel')}</span>
-                <div className="csUserAppearanceOptions">
-                  {themeOptions.map(option => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={activeTheme === option.id ? 'csUserAppearanceBtn csUserAppearanceActive' : 'csUserAppearanceBtn'}
-                      onClick={() => { selectTheme(option.id) }}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="csUserGroupLabel">{t('userLanguageLabel')}</span>
-                <div className="csUserAppearanceOptions">
-                  {localeOptions.map(option => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={localeSnapshot.active === option.id ? 'csUserAppearanceBtn csUserAppearanceActive' : 'csUserAppearanceBtn'}
-                      onClick={() => { setStudioLocale(option.id) }}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* 参考图布局：头像居中，下面只放账号标识（邮箱）；UID 不再露出。 */}
-              <div className="csUserHead">
-                {signedIn ? <LetterAvatar name={displayName} size={48} /> : <GuestAvatar size={48} />}
-                <span className="csUserAccount">
-                  {signedIn ? (auth!.user!.email ?? displayName) : tState('localHint')}
-                </span>
-              </div>
-              {/* 套餐 / 积分卡：从左侧栏搬入，整卡只在登录态面板里出现。 */}
-              {signedIn && (
-                <CreditsCard
-                  view={props.creditsView ?? null}
-                  signedIn={signedIn}
-                  localMode={false}
-                  loading={props.creditsLoading ?? false}
-                  failure={props.creditsFailure ?? null}
-                  planName={props.planName}
-                  onRefresh={refreshCredits}
-                  onSignIn={() => { setOpen(false); onOpenLogin?.() }}
-                  onOpenBilling={openBilling}
-                  onBuyCredits={buyCredits}
-                />
-              )}
+              <button
+                type="button"
+                className="csUserEntry"
+                onClick={() => { setOpen(false); onOpenSettings('look') }}
+              >
+                <span className="csUserEntryLeft"><span className="csUserEntryIcon"><AppearanceGlyph /></span><span className="csUserRowLabel">{t('userAppearanceLabel')}</span></span>
+                <span className="csUserChevron">›</span>
+              </button>
+            </div>
+            {signedIn && (
               <div className="csUserGroup">
                 <button
                   type="button"
-                  className="csUserEntry"
-                  onClick={() => { setOpen(false); onOpenSettings() }}
+                  className="csUserEntry csUserSignout"
+                  onClick={() => { setOpen(false); void signOutAuth() }}
                 >
-                  <span className="csUserEntryLeft"><span className="csUserEntryIcon"><GearGlyph /></span><span className="csUserRowLabel">{t('setNavTitle')}</span></span>
-                  <span className="csUserChevron">›</span>
-                </button>
-                <button type="button" className="csUserEntry" onClick={() => { setAppearanceOpen(true) }}>
-                  <span className="csUserEntryLeft"><span className="csUserEntryIcon"><AppearanceGlyph /></span><span className="csUserRowLabel">{t('userAppearanceLabel')}</span></span>
+                  <span className="csUserEntryLeft"><span className="csUserEntryIcon"><SignoutGlyph /></span><span className="csUserRowLabel">{t('userSignOut')}</span></span>
                   <span className="csUserChevron">›</span>
                 </button>
               </div>
-              {signedIn && (
-                <div className="csUserGroup">
-                  <button
-                    type="button"
-                    className="csUserEntry csUserSignout"
-                    onClick={() => { setOpen(false); void signOutAuth() }}
-                  >
-                    <span className="csUserEntryLeft"><span className="csUserEntryIcon"><SignoutGlyph /></span><span className="csUserRowLabel">{t('userSignOut')}</span></span>
-                    <span className="csUserChevron">›</span>
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+            )}
         </div>
       )}
       {!signedOut && (

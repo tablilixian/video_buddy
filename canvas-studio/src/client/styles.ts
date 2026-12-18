@@ -1483,38 +1483,6 @@ const STUDIO_STYLES = `
   border-top: 1px solid var(--dsw-alias-border-l2);
   border-radius: 0 0 8px 8px;
 }
-/* 用户弹层里的外观子页：亮暗模式 + 多语言（品牌配色不进来）。 */
-.csUserBack {
-  padding-left: 2px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-secondary);
-}
-.csUserAppearanceOptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 2px 8px 10px;
-}
-.csUserAppearanceBtn {
-  padding: 7px 12px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
-  background: transparent;
-  cursor: pointer;
-}
-.csUserAppearanceBtn:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-.csUserAppearanceActive {
-  border-color: var(--cs-accent, var(--dsw-alias-border-l2));
-  color: var(--cs-accent, var(--dsw-alias-label-primary));
-  font-weight: 600;
-}
-
 /* 弹层内的套餐 / 积分卡（参考 2026-12-18 交互稿）：灰底套餐行 + 白底积分行。 */
 .csUserPanel .csCredits {
   display: flex;
@@ -6174,13 +6142,14 @@ button.csNodeHeadAlert:hover {
 }
 
 .csSettingsModal {
-  width: 800px;
-  height: min(800px, calc(100vh - 48px));
+  width: 940px;
+  height: min(740px, calc(100vh - 48px));
   max-width: calc(100vw - 48px);
   display: flex;
-  border-radius: 24px;
+  border-radius: 20px;
   overflow: hidden;
-  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--cs-line);
+  background: var(--cs-canvas-bg-l1, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-primary);
   box-shadow: var(--dsw-shadow-lv3);
 }
@@ -6209,56 +6178,134 @@ button.csNodeHeadAlert:hover {
   overflow: hidden;
 }
 
-/* ---- Nav rail (left sidebar) ---- */
+/* ---- Nav rail (left sidebar): search + grouped items ---- */
 .csNav {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  width: 188px;
-  padding: 22px 12px 0;
+  gap: 16px;
+  width: 236px;
+  padding: 20px 14px 18px;
   box-sizing: border-box;
+  background: transparent;
 }
 
-.csNavTitle {
-  padding: 0 12px;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
+.csNavSearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.csNavSearchIcon {
+  position: absolute;
+  left: 11px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary);
+  pointer-events: none;
+}
+
+.csNavSearchInput {
+  font: inherit;
+  font-size: 13px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px 0 32px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
   color: var(--dsw-alias-label-primary);
+  outline: none;
+  transition: background var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
 }
 
-.csNavList {
+.csNavSearchInput::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.csNavSearchInput:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent);
+}
+
+.csNavSearchInput:focus {
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  border-color: var(--cs-line-hi);
+}
+
+.csNavGroups {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 18px;
+  overflow-y: auto;
+}
+
+.csNavGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.csNavGroupLabel {
+  padding: 0 10px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .csNavCell {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 9px 16px 9px 12px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 10px;
   box-sizing: border-box;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   cursor: pointer;
   font-family: inherit;
   font-size: 14px;
-  line-height: 22px;
+  line-height: 20px;
   font-weight: 400;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
   text-align: left;
+  transition: background var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
 }
 
 .csNavCell:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent);
+  color: var(--dsw-alias-label-primary);
 }
 
 .csNavCellActive {
-  background: var(--dsw-alias-interactive-bg-active);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.csNavCellActive:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);
+}
+
+.csNavIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
+.csNavIcon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .csNavLabel {
@@ -6280,21 +6327,11 @@ button.csNodeHeadAlert:hover {
 .csContentHeader {
   flex: none;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  height: 54px;
-  padding: 20px 14px 8px 10px;
-  box-sizing: border-box;
-}
-
-.csContentActions {
-  min-width: 0;
-  display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-left: auto;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 22px 20px 12px 32px;
+  box-sizing: border-box;
 }
 
 .csClose {
@@ -6323,11 +6360,11 @@ button.csNodeHeadAlert:hover {
 .csContentOptions {
   flex: 1;
   min-height: 0;
-  padding: 0 24px 24px;
+  padding: 0 32px 28px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 /* ---- 弹窗标题栏（视频 / 音频 / 图片三个播放弹窗共用） ----
@@ -6540,6 +6577,300 @@ button.csNodeHeadAlert:hover {
   border-color: var(--dsw-alias-interactive-bg-active);
 }
 
+/* ---- 设置弹窗内容材料（2026-12-18 视觉重排：白色分组卡片 + 左右分栏行） ---- */
+.csSetGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.csSetGroupTitle {
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.csSetCard {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--cs-line);
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  overflow: hidden;
+}
+
+.csSetRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 20px;
+  box-sizing: border-box;
+}
+
+.csSetRow + .csSetRow {
+  border-top: 1px solid var(--cs-line);
+}
+
+.csSetRowInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.csSetRowTitleLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.csSetRowTitle {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.csSetRowDesc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.csSetRowControl {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 60%;
+}
+
+.csSetRowBlock {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.csSetRowBlock .csSetRowControl {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.csSetRowFocused {
+  background: var(--dsw-alias-state-error-bg, color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent));
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-error-primary);
+}
+
+.csSetSelectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 156px;
+}
+
+.csSetSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  height: 36px;
+  width: 100%;
+  padding: 0 32px 0 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--cs-line-hi);
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  outline: none;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    box-shadow var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+
+.csSetSelect:hover {
+  border-color: color-mix(in srgb, var(--cs-accent) 45%, var(--cs-line-hi));
+}
+
+.csSetSelect:focus-visible {
+  border-color: var(--cs-accent);
+  box-shadow: 0 0 0 3px var(--cs-accent-soft);
+}
+
+.csSetSelectCaret {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--dsw-alias-label-tertiary);
+  border-bottom: 1.5px solid var(--dsw-alias-label-tertiary);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+.csSetInput {
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  height: 36px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--cs-line-hi);
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  outline: none;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    box-shadow var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+
+.csSetInput:hover {
+  border-color: color-mix(in srgb, var(--cs-accent) 45%, var(--cs-line-hi));
+}
+
+.csSetInput:focus {
+  border-color: var(--cs-accent);
+  box-shadow: 0 0 0 3px var(--cs-accent-soft);
+}
+
+.csSetInput::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.csSetInputNum {
+  width: 96px;
+}
+
+.csSetBtn {
+  font: inherit;
+  font-size: 13px;
+  height: 36px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--cs-line-hi);
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+
+.csSetBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, var(--cs-node, var(--dsw-alias-bg-layer-2)));
+  border-color: color-mix(in srgb, var(--cs-accent) 35%, var(--cs-line-hi));
+}
+
+.csSetBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.csSetBtnSm {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.csSetGhostBtn {
+  font: inherit;
+  font-size: 12px;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+
+.csSetGhostBtn:hover {
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+}
+
+.csSetPathRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.csSetPathInput {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.csSetSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  border: 1px solid var(--cs-line);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent);
+}
+
+.csSetSegBtn {
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    box-shadow var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+
+.csSetSegBtn:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.csSetSegBtnActive {
+  background: var(--cs-node, var(--dsw-alias-bg-layer-2));
+  border-color: var(--cs-line-hi);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent);
+}
+
+.csSetSegBtnActive:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.csSetEmpty {
+  margin: 0;
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* ==================== REQ-028：首页规格选择器 v2 的弹出框材料 ====================
  *
  * 原「新建规格材料」（CV-182 chip 组 .csChoiceRow / .csChoice* 与 .csCreateNote）
@@ -6651,17 +6982,10 @@ button.csNodeHeadAlert:hover {
 }
 
 /* ============================================================
-   设置页重排（2026-12-14）：唯一入口 + 6 分区 + 元数据驱动角标
+   设置页重排（2026-12-14 / 视觉重排 2026-12-18）：元数据驱动角标 + 卡片行
    ============================================================ */
 
-/* 导航副标题（"Canvas Studio 唯一设置入口"）与分区命中数。 */
-.csNavSub {
-  padding: 0 12px;
-  margin-top: -10px;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-}
+/* 分区命中数（仅搜索时出现）。 */
 .csNavCount {
   flex: none;
   font-size: 11px;
@@ -6669,82 +6993,38 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 内容区标题（分区名 + 一行说明）。 */
-.csContentTitle {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
+/* 内容区页面标题（分区名）。 */
 .csContentHeading {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
   color: var(--dsw-alias-label-primary);
-}
-.csContentSub {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-}
-/* 标题栏高度随搜索框自适应（原 54px 固定高度会裁掉输入框）。 */
-.csContentHeader {
-  height: auto;
-  min-height: 54px;
-  align-items: center;
-  padding: 14px 14px 10px 22px;
-}
-
-/* 搜索框：23 项平铺 7 区，找字段靠滚 —— 搜索是最省事的解法。 */
-.csSearchInput {
-  font: inherit;
-  font-size: 13px;
-  width: 200px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
-}
-.csSearchInput:focus {
-  outline: none;
-  border-color: var(--dsw-alias-interactive-bg-active);
-}
-
-/* 字段头：标题 + 状态角标（角标文案由 settings-field-meta.ts 驱动）。 */
-.csFieldHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* 状态角标四态：生效 / 条件生效 / 当前用不上 / 高级。 */
 .csStatusBadge {
   font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 6px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 5px;
   border: 1px solid var(--dsw-alias-border-l2);
   white-space: nowrap;
   color: var(--dsw-alias-label-tertiary);
 }
 .csStatusBadge-live {
   color: var(--dsw-alias-state-success-primary);
-  border-color: var(--dsw-alias-state-success-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
 }
 .csStatusBadge-cond {
   color: var(--cs-accent);
-  border-color: var(--cs-accent);
+  border-color: color-mix(in srgb, var(--cs-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--cs-accent) 8%, transparent);
 }
 .csStatusBadge-legacy {
   color: var(--cs-gold);
-  border-color: var(--cs-gold);
-}
-
-/* 深链定位命中的一行：红框 + 浅底。 */
-.csFieldFocused {
-  outline: 1px solid var(--dsw-alias-state-error-primary);
-  outline-offset: -1px;
-  background: var(--dsw-alias-state-error-bg, transparent);
+  border-color: color-mix(in srgb, var(--cs-gold) 40%, transparent);
+  background: color-mix(in srgb, var(--cs-gold) 8%, transparent);
 }
 
 /* 顶部排查横幅（错误卡跳进来时）。 */
@@ -6752,15 +7032,15 @@ button.csNodeHeadAlert:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
-  margin-bottom: 4px;
-  border-radius: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
   border: 1px solid var(--dsw-alias-state-error-border);
+  background: var(--dsw-alias-state-error-bg, transparent);
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-primary);
 }
-.csFocusBanner .csFieldButton {
+.csFocusBanner .csSetGhostBtn {
   flex: 0 0 auto;
   margin-left: auto;
 }
@@ -6879,31 +7159,6 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 次要按钮（恢复默认 / 清除 / 知道了）。 */
-.csFieldButtonGhost {
-  padding: 5px 10px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
-  border-color: transparent;
-}
-.csFieldButtonGhost:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-/* 存储目录信息块。 */
-.csStorageInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.csStorageInfo code {
-  font-size: 12px;
-  color: var(--dsw-alias-label-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 
 /* ---- Model settings panel (provider-aware, complete) ---- */

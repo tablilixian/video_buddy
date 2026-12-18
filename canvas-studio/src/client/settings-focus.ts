@@ -26,18 +26,16 @@ export interface SettingsFocus {
  * 错误码 → 定位目标。
  *
  * 只收「处置动作确实是改设置」的错误码：
- * - `CS-PROV-001`：fal 密钥没配 ⇒ 去「连接与凭据」填 fal 密钥；
  * - `CS-PROV-011 / CS-PROV-012`：没有可用供应商 ⇒ 去「创作默认值」看默认供应商。
+ *
+ * 2026-12-18 移除 `CS-PROV-001`（fal 密钥没配）的定位：fal 密钥配置已转由后台
+ * 管理，前端「连接与凭据」分区撤下，跳过去无处可填 ⇒ 这条错误不再带深链，
+ * 只按错误系统动作打开设置（落到默认「通用」页）。
  *
  * 余额不足（`CS-BILL-001/002`）**不定位** —— 它的处置是充值（订阅页），
  * 不是改设置；把它带进设置页是误导。探针额度（`CS-RENDER-PROBE`）同理。
  */
 const FOCUS_BY_CODE: Readonly<Record<string, SettingsFocus>> = {
-  'CS-PROV-001': {
-    tab: 'conn',
-    fieldId: 'falApiKey',
-    messageKey: 'setFocusProv001',
-  },
   'CS-PROV-011': {
     tab: 'create',
     fieldId: 'defaultVideoProvider',

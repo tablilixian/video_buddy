@@ -82,17 +82,24 @@ test('bridge：暴露 setStudioLocale 供设置页切换（数据驱动）', () 
     '切换必须走到 LocaleRuntime.setLocale（持久化 + revision 通知）')
 })
 
-test('用户弹层：外观入口有数据驱动的语言切换控件（设置页外观页签已移除）', () => {
+test('2026-12-18：语言切换留在设置「通用」页（用户面板只留主题）', () => {
   const userCard = read('../src/client/UserCard.tsx')
   const modal = read('../src/client/SettingsModal.tsx')
   const meta = read('../src/client/settings-field-meta.ts')
-  assert.match(userCard, /useStudioLocale\(\)/, '用户弹层必须订阅 locale 快照')
-  assert.match(userCard, /localeOptions = localeSnapshot\.locales\.map/,
-    '语言选项必须从 snapshot.locales 数据驱动，不写死 zh/en（新增语言自动出现）')
-  assert.match(userCard, /setStudioLocale\(option\.id\)/, '点击必须走统一切换入口')
-  assert.match(userCard, /setStudioLocale, useStudioLocale/, '必须接 bridge')
-  assert.doesNotMatch(modal, /activeTab === 'look'/, '设置弹窗不得再渲染外观页签')
-  assert.doesNotMatch(meta, /\{ id: 'look'/, '外观页签不得留在设置导航里')
+  // 用户面板只留主题，语言控件（含统一切换入口）全部撤下。
+  assert.doesNotMatch(userCard, /useStudioLocale\(\)/, '用户弹层不再订阅 locale 快照')
+  assert.doesNotMatch(userCard, /localeOptions/u, '语言选项不得再出现在用户面板')
+  assert.doesNotMatch(userCard, /setStudioLocale/u, '用户面板不得再有语言切换入口')
+  assert.doesNotMatch(userCard, /theme\.setTheme/u, '主题切换不再内联在用户面板（改由设置外观页签承载）')
+  // 设置弹窗：语言为可切换下拉（数据来自 locale 快照，走统一 bridge）。
+  assert.match(modal, /useStudioLocale\(\)/, '通用页读当前语言走 locale 快照')
+  assert.match(modal, /localeSnapshot\.locales\.map/u, '语言选项必须从快照数据驱动')
+  assert.match(modal, /setStudioLocale\(next\)/u, '选择后走统一 bridge 切换')
+  assert.match(modal, /setTabGeneralLabel/u, '语言控件挂在通用页')
+  assert.doesNotMatch(modal, /aria-readonly/u, '语言控件不得退回只读标记')
+  // 外观页签回归：用户面板「外观」行跳转到这里，亮暗模式在此修改。
+  assert.match(modal, /activeTab === 'look'/, '设置弹窗必须渲染外观页签')
+  assert.match(meta, /\{ id: 'look'/, '外观页签必须在设置导航里')
 })
 
 test('LobbyHero：订阅 locale hook，问候/按钮/tagline 走字典', () => {
@@ -500,9 +507,10 @@ test('P5a：SettingsModal 走 t() 渲染字段标题/提示/规划项/导航', (
   assert.match(SETTINGS_MODAL, /useStudioUi\(\)/, '设置弹窗必须订阅 studio.ui 语言')
   assert.match(SETTINGS_MODAL, /SETTINGS_FIELD_LABEL_KEYS/, '字段标题必须按 key 取')
   assert.match(SETTINGS_MODAL, /SETTINGS_FIELD_HINT_KEYS/, '字段提示必须按 key 取')
-  assert.match(SETTINGS_MODAL, /SETTINGS_PLANNED_NOTE_KEYS/, '规划项说明必须按 key 取')
+  // 2026-12-18：规划项清单随「高级与诊断」分区撤下，不再走字典 key 渲染。
+  assert.doesNotMatch(SETTINGS_MODAL, /SETTINGS_PLANNED_NOTE_KEYS/, '规划项清单不得重挂回界面')
   assert.match(SETTINGS_MODAL, /t\([^\n]*labelKey/, '导航主标题走 labelKey')
-  assert.match(SETTINGS_MODAL, /t\([^\n]*subKey/, '导航副标题走 subKey')
+  assert.match(SETTINGS_MODAL, /t\(group\.labelKey\)/, '导航分组标题走 labelKey')
 })
 
 // ===== P5b：剩余低风险静态文案（模式口径 / 设置定位 / 剪贴板 / 暂存 / 里程碑）=====
@@ -540,9 +548,11 @@ test('P5b：模式文案走 MODE_COPY_KEYS / modeShortKey，不写死中文', ()
 
 test('P5b：设置定位 / 暂存 / API / 剪贴板错误走字典 key', () => {
   assert.match(SETTINGS_FOCUS, /messageKey\?: StudioUiKey/, '定位横幅携带字典 key')
-  for (const key of ['setFocusProv001', 'setFocusProv011', 'setFocusProv012']) {
+  // 2026-12-18：CS-PROV-001（fal 密钥）转后台管理，深链与横幅一并撤下。
+  for (const key of ['setFocusProv011', 'setFocusProv012']) {
     assert.match(SETTINGS_FOCUS, new RegExp(`messageKey: '${key}'`), `${key} 必须登记`)
   }
+  assert.doesNotMatch(SETTINGS_FOCUS, /setFocusProv001/u)
   assert.match(SETTINGS_MODAL, /t\(banner\.messageKey \?\? 'setFocusBannerFallback'\)/,
     '横幅按当前语言渲染 messageKey')
   assert.match(LOBBY_STASH, /MEDIA_KIND_KEY/, '暂存超限类别名走字典 key 映射')
@@ -944,7 +954,7 @@ test('P6b：组件按当前语言渲染动作 / 结论 / 剪贴板 / 登录 / �
   assert.match(P6B_BILLING_PAGE, /t\(state\.actionError\.messageKey, state\.actionError\.messageParams\)/)
   assert.match(P6B_BILLING_PAGE, /t\(state\.notice\.messageKey\)/)
   assert.doesNotMatch(stripComments(P6B_BILLING_PAGE), /state\.actionError\.message\b/, '不得直出中文兜底文案')
-  assert.match(P6B_SETTINGS, /formatClipboardResult\(clipboardResultModel\(result\), t\)/)
+  // 设置弹窗的存储目录块已隐藏，剪贴板文案收口由 StudioFrame 覆盖。
   assert.match(FRAME, /formatClipboardResult\(clipboardResultModel\(result\), studioUiT\(\)\)/)
 })
 
@@ -1022,8 +1032,9 @@ test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', (
   assert.match(P6A_USER_CARD, /t\('userSignInLabel'\)/)
   assert.match(P6A_USER_CARD, /t\('setNavTitle'\)/)
   assert.match(P6A_USER_CARD, /t\('userAppearanceLabel'\)/)
-  assert.match(P6A_USER_CARD, /t\('userThemeModeLabel'\)/)
-  assert.match(P6A_USER_CARD, /t\('userLanguageLabel'\)/)
+  // 外观设置已收进设置弹窗外观页签：用户面板不再内联主题选项与语言控件。
+  assert.doesNotMatch(P6A_USER_CARD, /userThemeModeLabel/)
+  assert.doesNotMatch(P6A_USER_CARD, /t\('userLanguageLabel'\)/)
 
   assert.match(P6A_QUESTION, /const \{ t \} = useStudioUi\(\)/)
   assert.match(P6A_QUESTION, /t\('intentChangeTitle', \{ label: field\.label \}\)/)

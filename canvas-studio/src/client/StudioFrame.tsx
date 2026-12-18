@@ -2639,7 +2639,7 @@ export function StudioFrame(props: StudioFrameProps) {
             {/* CV-069 / CV-070：左栏底部用户卡（三态常驻）。套餐 / 积分卡、设置入口、
                 外观切换都已收进这张卡的弹层；账户条本身完整露出。 */}
             <UserCard
-              onOpenSettings={() => { setSettingsFocus(undefined); setSettingsOpen(true) }}
+              onOpenSettings={(tab) => { setSettingsFocus(tab === undefined ? undefined : { tab }); setSettingsOpen(true) }}
               auth={auth.status === 'unconfigured' ? undefined : auth}
               onOpenLogin={() => { setLoginOpen(true) }}
               creditsView={creditsState.view}
@@ -2649,7 +2649,6 @@ export function StudioFrame(props: StudioFrameProps) {
               planName={billingPlanName}
               onOpenBilling={openBilling}
               onBuyCredits={openBilling}
-              theme={theme}
             />
           </>
         )}
@@ -3381,6 +3380,8 @@ export function StudioFrame(props: StudioFrameProps) {
           getCredentials={getCredentials}
           getModelApi={getModelApi}
           getDirectoryPicker={getDirectoryPicker}
+          theme={theme}
+          subscribeTheme={subscribeTheme}
           focus={settingsFocus}
           onClose={() => { setSettingsOpen(false); setSettingsFocus(undefined) }}
         />

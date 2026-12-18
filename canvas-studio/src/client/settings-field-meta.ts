@@ -32,8 +32,14 @@ import {
   DEFAULT_WORKFLOW_MODE,
 } from '../settings-shared.js'
 
-/** 设置弹窗的分区。画布就是这个 app 的全部界面 ⇒ 设置面只有这一张。 */
-export type SettingsTab = 'conn' | 'create' | 'store' | 'adv'
+/**
+ * 设置弹窗的分区。画布就是这个 app 的全部界面 ⇒ 设置面只有这一张。
+ *
+ * 2026-12-18 收敛为三个：通用（默认）/ 外观（亮暗模式，用户面板「外观」行跳转目标）/
+ * 创作默认值。连接与凭据 / 存储 / 高级与诊断三个分区撤下（配置转由后台管理，
+ * 前端只留只读标记）。
+ */
+export type SettingsTab = 'general' | 'look' | 'create'
 
 /**
  * 分区定义（左侧导航）。
@@ -42,10 +48,18 @@ export type SettingsTab = 'conn' | 'create' | 'store' | 'adv'
  * 界面渲染走 `labelKey` / `subKey` + `useStudioUi().t()`，随语言切换。
  */
 export const SETTINGS_TABS: readonly { id: SettingsTab; label: string; sub: string; labelKey: StudioUiKey; subKey: StudioUiKey }[] = [
-  { id: 'conn', label: uiZh.setTabConnLabel, sub: uiZh.setTabConnSub, labelKey: 'setTabConnLabel', subKey: 'setTabConnSub' },
+  { id: 'general', label: uiZh.setTabGeneralLabel, sub: uiZh.setTabGeneralSub, labelKey: 'setTabGeneralLabel', subKey: 'setTabGeneralSub' },
+  { id: 'look', label: uiZh.setTabLookLabel, sub: uiZh.setTabLookSub, labelKey: 'setTabLookLabel', subKey: 'setTabLookSub' },
   { id: 'create', label: uiZh.setTabCreateLabel, sub: uiZh.setTabCreateSub, labelKey: 'setTabCreateLabel', subKey: 'setTabCreateSub' },
-  { id: 'store', label: uiZh.setTabStoreLabel, sub: uiZh.setTabStoreSub, labelKey: 'setTabStoreLabel', subKey: 'setTabStoreSub' },
-  { id: 'adv', label: uiZh.setTabAdvLabel, sub: uiZh.setTabAdvSub, labelKey: 'setTabAdvLabel', subKey: 'setTabAdvSub' },
+]
+
+/**
+ * 左侧导航分组（2026-12-18 视觉重排）：分区按用途归组，组名走字典 key。
+ * 只有两个分区，仍保留分组是为了与参考稿的「分组标题 + 导航项」层次一致。
+ */
+export const SETTINGS_NAV_GROUPS: readonly { id: string; labelKey: StudioUiKey; tabs: readonly SettingsTab[] }[] = [
+  { id: 'settings', labelKey: 'setNavGroupSettings', tabs: ['general', 'look'] },
+  { id: 'creation', labelKey: 'setNavGroupCreation', tabs: ['create'] },
 ]
 
 /**
@@ -86,18 +100,16 @@ export const SETTINGS_FIELD_STATUS: Readonly<Record<string, SettingsFieldStatus>
   plannedItems: 'adv',
 }
 
-/** 每个分区包含的字段键（顺序即界面顺序）。用于导航计数与搜索过滤。 */
+/**
+ * 每个分区包含的字段键（顺序即界面顺序）。用于导航计数与搜索过滤。
+ *
+ * 「通用」里 language / assetDir 可编辑（语言走统一 locale bridge，存储路径走
+ * DraftField + 原生目录选择器）；存储目录诊断块（storageInfo）已从界面隐藏。
+ * 「外观」只放亮暗模式（theme），是用户面板「外观」行的跳转目标。
+ */
 export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]>> = {
-  conn: [
-    'connectionStatus',
-    'dramaApiBase',
-    'dramaApiKey',
-    'falApiKey',
-    'gatewayCredential',
-    'businessApiBase',
-    'supabaseUrl',
-    'supabasePublishableKey',
-  ],
+  general: ['language', 'assetDir'],
+  look: ['theme'],
   create: [
     'defaultAspectRatio',
     'defaultVideoResolution',
@@ -107,8 +119,6 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
     'workflowMode',
     'maxParallel',
   ],
-  store: ['assetDir', 'storageInfo'],
-  adv: ['errorVisibility', 'testMode', 'hitlStoryboard', 'plannedItems'],
 }
 
 /** 字段标题 → 字典 key（界面渲染用；`SETTINGS_FIELD_LABELS` 保留中文真值）。 */
@@ -179,6 +189,7 @@ export const SETTINGS_FIELD_HINT_KEYS: Readonly<Record<string, StudioUiKey>> = {
   workflowMode: 'setFieldWorkflowModeHint',
   maxParallel: 'setFieldMaxParallelHint',
   theme: 'setFieldThemeHint',
+  language: 'setFieldLanguageHint',
   brandPreset: 'setFieldBrandPresetHint',
   assetDir: 'setFieldAssetDirHint',
   storageInfo: 'setFieldStorageInfoHint',

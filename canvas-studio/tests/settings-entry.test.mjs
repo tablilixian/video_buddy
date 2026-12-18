@@ -46,8 +46,8 @@ test('设置入口唯一：已登录态齿轮收进面板「设置」行，未�
   assert.match(userCard, /<GearGlyph \/>[\s\S]{0,120}t\('setNavTitle'\)/u, '面板内「设置」行必须接齿轮图标')
   assert.match(userCard, /t\('userAppearanceLabel'\)/u, '外观入口必须在用户面板里')
   assert.doesNotMatch(userCard, /user(Memory|Tutorial|Changelog|External)Label/u, '未接入项不得出现在面板里')
-  assert.doesNotMatch(meta, /\{ id: 'look'/u, '设置页不得重新挂回外观页签')
-  assert.doesNotMatch(modal, /activeTab === 'look'/u, '设置弹窗不得重挂外观分区')
+  assert.match(meta, /\{ id: 'look'/u, '外观页签必须留在设置导航里（用户面板「外观」行的跳转目标）')
+  assert.match(modal, /activeTab === 'look'/u, '设置弹窗必须渲染外观分区')
 })
 
 test('状态角标由字段元数据驱动，界面里不手写角标文案', () => {
@@ -85,12 +85,14 @@ test('没有消费方的字段从界面撤下，但字段仍留在 schema 里', 
   }
 })
 
-test('生效但没入口的字段已露出：业务面 / 登录配置可编辑，网关凭据可见状态', () => {
+test('2026-12-18：连接/密钥字段从界面撤下，但 schema 保留旧配置可读', () => {
   const modal = stripComments(read('SettingsModal.tsx'))
-  assert.match(modal, /scope\.set\('businessApiBase'/u)
-  assert.match(modal, /scope\.set\('supabaseUrl'/u)
-  assert.match(modal, /scope\.set\('supabasePublishableKey'/u)
-  assert.match(modal, /GATEWAY_CREDENTIAL_REF/u)
+  const schema = stripComments(readSrc('host-config.ts'))
+  for (const key of ['businessApiBase', 'supabaseUrl', 'supabasePublishableKey', 'dramaApiKey', 'falApiKey']) {
+    assert.doesNotMatch(modal, new RegExp(`scope\\.set\\('${key}'`, 'u'), `${key} 不该再有编辑入口`)
+    assert.match(schema, new RegExp(`${key}:`, 'u'), `${key} 必须留在 schema（旧配置读得出来）`)
+  }
+  assert.doesNotMatch(modal, /GATEWAY_CREDENTIAL_REF/u)
 })
 
 test('出厂默认值单一来源：schema 与「恢复默认」都读 settings-shared', () => {
@@ -121,10 +123,67 @@ test('唯一 LLM：设置页不提供「模型与 AI」页签，用户无处改�
 
 test('深链定位：错误卡「去设置」带错误码跳进同一个设置面', () => {
   const focus = stripComments(read('settings-focus.ts'))
-  assert.match(focus, /CS-PROV-001/u)
-  assert.match(focus, /tab: 'conn'/u)
-  assert.match(focus, /fieldId: 'falApiKey'/u)
+  assert.match(focus, /CS-PROV-011/u)
+  assert.match(focus, /tab: 'create'/u)
+  assert.match(focus, /fieldId: 'defaultVideoProvider'/u)
+  // 2026-12-18：fal 密钥转后台管理，连接与凭据撤下 ⇒ CS-PROV-001 不再带深链。
+  assert.doesNotMatch(focus, /CS-PROV-001/u)
+  assert.doesNotMatch(focus, /tab: 'conn'/u)
   assert.match(stripComments(read('ProjectList.tsx')), /onOpenSettings\(code\?: string\)/u)
   assert.match(stripComments(read('SettingsModal.tsx')), /focus\?: SettingsFocus/u)
   assert.match(stripComments(read('StudioFrame.tsx')), /settingsFocusForCode/u)
+})
+
+test('2026-12-18 设置面收敛为通用+外观+创作默认值：语言与存储路径可改，连接/存储/诊断分区撤下', () => {
+  const modal = stripComments(read('SettingsModal.tsx'))
+  const meta = stripComments(read('settings-field-meta.ts'))
+  // 分区类型只剩三个：通用 / 外观 / 创作默认值；通用置顶且为默认。
+  assert.match(meta, /type SettingsTab = 'general' \| 'look' \| 'create'/u)
+  assert.match(meta, /\{ id: 'general'/u)
+  assert.match(meta, /\{ id: 'look'/u)
+  assert.doesNotMatch(meta, /\{ id: 'conn'/u)
+  assert.doesNotMatch(meta, /\{ id: 'store'/u)
+  assert.doesNotMatch(meta, /\{ id: 'adv'/u)
+  // 默认页签 = 通用；旧 conn 页签不得复活。
+  assert.match(modal, /focus\?\.tab \?\? 'general'/u)
+  assert.doesNotMatch(modal, /activeTab === 'conn'/u)
+  assert.doesNotMatch(modal, /activeTab === 'store'/u)
+  assert.doesNotMatch(modal, /activeTab === 'adv'/u)
+  // 副标题（"Canvas Studio 唯一设置入口"）已隐藏。
+  assert.doesNotMatch(modal, /csNavSub/u)
+  // 语言可切换（数据来自 locale 快照，走统一 bridge）；不得退回只读标记。
+  assert.match(modal, /setStudioLocale\(next\)/u)
+  assert.match(modal, /localeSnapshot\.locales\.map/u)
+  assert.doesNotMatch(modal, /aria-readonly/u)
+  // 存储路径可编辑（DraftField 失焦提交 + 原生目录选择器）。
+  assert.match(modal, /getDirectoryPicker\(\)/u)
+  assert.match(modal, /<DraftField/u)
+  assert.match(modal, /scope\.set\('assetDir'/u)
+  // 存储目录诊断块从界面隐藏（不渲染、不参与搜索计数）。
+  assert.doesNotMatch(modal, /StorageInfoBlock|csStorageInfo|storageInfo/u)
+  assert.doesNotMatch(meta, /general: \[[^\]]*storageInfo/u)
+  // 视觉重排：搜索框在左侧导航，内容用分组白色卡片。
+  assert.match(modal, /csNavSearchInput/u)
+  assert.match(modal, /csSetCard/u)
+  // 用户面板不再内联主题切换，语言控件撤下；「外观」行跳设置外观页签。
+  const userCard = stripComments(read('UserCard.tsx'))
+  assert.doesNotMatch(userCard, /theme\.setTheme/u)
+  assert.match(userCard, /onOpenSettings\('look'\)/u)
+  assert.doesNotMatch(userCard, /setStudioLocale/u)
+  assert.doesNotMatch(userCard, /localeOptions/u)
+})
+
+test('用户面板「外观」行跳进设置外观页签，外观页承载亮暗模式', () => {
+  const modal = stripComments(read('SettingsModal.tsx'))
+  const frame = stripComments(read('StudioFrame.tsx'))
+  const meta = stripComments(read('settings-field-meta.ts'))
+  // 外观页签存在并挂 theme 字段。
+  assert.match(meta, /look: \['theme'\]/u)
+  assert.match(modal, /function LookSection/u)
+  assert.match(modal, /theme\.setTheme\(option\.id\)/u)
+  assert.match(modal, /subscribeTheme/u)
+  // StudioFrame 把 theme / subscribeTheme 传给设置弹窗，并把 tab 转成定位目标。
+  assert.match(frame, /<SettingsModal[\s\S]{0,400}theme=\{theme\}/u)
+  assert.match(frame, /<SettingsModal[\s\S]{0,400}subscribeTheme=\{subscribeTheme\}/u)
+  assert.match(frame, /setSettingsFocus\(tab === undefined \? undefined : \{ tab \}\)/u)
 })

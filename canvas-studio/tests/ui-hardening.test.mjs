@@ -79,17 +79,17 @@ test('UI-09 / UI-06：toast 层级接令牌且高于全屏覆盖层', () => {
 })
 
 test('UI-04：强语义文本配置走 DraftField 失焦提交，不再即键即存', () => {
-  // 2026-12-14 设置页重排：`exportDir`（导出目录）已从界面撤下 —— 它没有消费方
-  // （成片固定落项目 assets 根），「能改但没反应」的设置点一律从界面拿掉。
-  // **字段仍留在 schema 里**（旧配置读得出来），所以断言范围收窄到仍在界面上的
-  // 强语义字段，并额外守住「撤下 ≠ 删字段」这条边界。
-  for (const key of ['dramaApiBase', 'assetDir']) {
-    assert.match(read('SettingsModal.tsx'), new RegExp(`<DraftField[\\s\\S]{0,240}${key}`, 'u'), key)
-  }
+  // 2026-12-18：资产库位置（assetDir）恢复为设置「通用」页可编辑，走 DraftField
+  // 失焦提交；dramaApiBase 等连接分区字段仍撤下（字段留在 schema）。
+  assert.match(read('SettingsModal.tsx'), /<DraftField[\s\S]{0,240}assetDir/u)
+  assert.match(read('SettingsModal.tsx'), /scope\.set\('assetDir'/u)
+  assert.doesNotMatch(read('SettingsModal.tsx'), /<DraftField[\s\S]{0,240}dramaApiBase/u)
   assert.match(read('FirstRunSettings.tsx'), /<DraftField/u)
   assert.doesNotMatch(read('SettingsModal.tsx'), /const onBase =/u)
-  // 撤下的字段仍在 schema 里（旧配置读得出来），只是不再摆到界面上。
-  assert.match(readSrc('host-config.ts'), /exportDir: z\.string\(\)\.default/u)
+  // 撤下 ≠ 删字段：旧配置读得出来。
+  for (const key of ['exportDir', 'dramaApiBase', 'assetDir']) {
+    assert.match(readSrc('host-config.ts'), new RegExp(`${key}: z\\.string`, 'u'), `${key} 必须留在 schema`)
+  }
   assert.match(read('settings-field-meta.ts'), /'exportDir'/u)
 })
 

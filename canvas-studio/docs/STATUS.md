@@ -3,7 +3,7 @@
 > **这是唯一事实来源。** 需求 / 缺陷 / 优化点的当前状态一律以本文件为准。
 > 其它文档（backlog、分析报告、设计稿）只保留**技术细节与决策过程**，状态一律引用本文件。
 >
-> **最近更新：2026-12-18（CV-532：用户导入技能的两处宿主侧断链 —— ①「使用」按钮插不进聊天框：`insertSkillChip` 按注册名去**内置目录**反查，用户技能不在其中 → 真 chip 必 miss，降级路径又要求宿主输入框可编辑（对话在跑时 inert）→ 观感「点了没反应」；改为**直接传技能条目**。②「未进入模型列表」红角标是**误报**：用户技能的扫描者挂在会话 preset 的 scope 层，而上游 `snapshot({cwd})` 不带 scope 时只读全局层 → 磁盘上有、快照里查无此名；改为**借 preset scope** 读快照（借不到就退回旧行为）。**首版落码真机即 500（用户技能整片消失）**：Cordis 读未 inject 的服务属性是**抛错**而不是返回 undefined ⇒ 改用上游钦定的可选服务读法 `ctx.get('agentPresets')` 取注册表，并补「真 Cordis 上下文」守卫（preset-scope 12 条）。真机已证 agent 侧一直可用该技能；typecheck/build/verify:loader + smoke 5423 项 0 红，待验收）**
+> **最近更新：2026-12-18（CV-532：用户导入技能的两处宿主侧断链 —— ①「使用」按钮插不进聊天框：`insertSkillChip` 按注册名去**内置目录**反查，用户技能不在其中 → 真 chip 必 miss，降级路径又要求宿主输入框可编辑（对话在跑时 inert）→ 观感「点了没反应」；改为**直接传技能条目**。②「未进入模型列表」红角标是**误报**：用户技能的扫描者挂在会话 preset 的 scope 层，而上游 `snapshot({cwd})` 不带 scope 时只读全局层 → 磁盘上有、快照里查无此名；改为**借 preset scope** 读快照（借不到就退回旧行为）。**首版落码真机即 500（用户技能整片消失）**：Cordis 读未 inject 的服务属性是**抛错**而不是返回 undefined ⇒ 改用上游钦定的可选服务读法 `ctx.get('agentPresets')` 取注册表，并补「真 Cordis 上下文」守卫（preset-scope 12 条 + 端到端可见性 2 条）。真机已证 agent 侧一直可用该技能；typecheck/build/verify:loader + smoke 5425 项 0 红，待验收）**
 > **上一条：2026-12-18（CV-531：修复点击「我的技能」后左侧全部/分类页签消失 —— 全部与分类页签改为常驻导航，切到我的技能/已装载仍保留；点击任一页签回到发现视图并切换筛选（单一选中态）；搜索框与「仅显示未装载」在我的技能视图同步保留；typecheck/build/verify:loader + smoke 5407 项 0 红，待验收）**
 > **上一条：2026-12-16（CV-529：web-native 标准链路整理并同步 skill —— 逐镜 `web_render_shot`（必做：出该镜 mp4 + 落画布节点绑分镜卡进托盘 + 版本链 + 封面/评审图）→ 声音定稿 → `web_render_timeline` 一次拼片混音交付（不落逐镜节点、不绑托盘）；BGM 不短于也不长于成片（超长先 `cut_audio` 裁到成片时长）；改动分册：step-cards / toolchain-assemble / tool-contracts / web-native-authoring / quick-reference / toolchain-voice / intent-card / SKILL.md。续修验收复盘 4 个 P1：mux 超长 BGM 自动截断 + 混后复测时长（修复 39s BGM 把 30s 片拖成 39.008s 却报通过）、`subtitle_burn` 裸节点 id 按节点解析、S2 交付物补 `video_generate`、`cd .../skills` 末段守卫放行；smoke 5275/5275。待验收）**
 > **上一条：2026-12-16（CV-528：画布失败节点治理 —— 用户拍板「完全不要红框」：① agent 自动生成的占位节点（`pending-*`）失败直接清理（`onToolError` / 超时兜底改 `removePendingByRunId`，事件面记 `suppressed/agent-auto`），不在画布留红框；② 用户自己操作的现有节点（点重试失败）保留红卡提示（`red-shown` 事件改记于此）；③ 下一轮对话开始时清（store 新增 `clearFailedPlaceholders`：只移除残留的 agent 失败占位，用户自己操作的红卡保留不清；并清上一轮失败汇总条）；新增纯函数 `src/node-failure-cleanup.ts`，待验收）**
@@ -492,7 +492,7 @@
 | CV-529 | **已实现·待验收** | **P1** | web-native 标准链路 + 4 项 P1 修复（skill 同步） |
 | CV-530 | **已修复·待验收** | **P2** | 技能广场：GIF 技能置顶官方精选、去试跑、隐藏无图 |
 | CV-531 | **已修复·待验收** | **P2** | 我的技能页签消失：全部/分类改为常驻导航 |
-| CV-532 | **已修复·待验收** | **P1** | 用户技能：使用按钮插不进 chip + 角标误判未进模型列表（含首版 500 回退修复） |
+| CV-532 | **已修复·待验收** | **P1** | 用户技能：使用插不进 chip + 角标误判未进模型列表（首版 500 已修） |
 
 | CV-338 | **已修复·待验收** | **P1** | orbit/draw 语义原语契约与校验 |
 | CV-339 | **已修复·待验收** | **P2** | 语义原语组件接线与 skill 同步 |

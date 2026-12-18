@@ -762,6 +762,14 @@ function asLibMediaArray(value: unknown): LibMedia[] | undefined {
 }
 
 /**
+ * CV-532：preset scope 借不到时是否已经记过日志（只记**状态翻转**，不刷屏）。
+ *
+ * 技能列表接口被前端每 3 秒轮询一次；借不到 scope 时每次都记一条 warn 等于
+ * 每 3 秒刷一行，而真正的信息量只有「从能借到 → 借不到」这一次翻转。
+ */
+let presetScopeBorrowBroken = false
+
+/**
  * Register the canvas-studio project, generation, and asset routes.
  * @param ctx - active Host context (webServer service injected).
  * @param registry - the project registry this plugin owns.
@@ -2697,6 +2705,17 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           // 不带 scope 就只读全局层 → 磁盘上有、快照里查无此名 → 角标误判「未进入模型列表」。
           // 借不到（preset 未挂载 / 旧运行时）就按旧行为读全局层，绝不因此报错。
           const lease = await acquirePresetScope(ctx)
+          if (lease === null) {
+            // 借不到 scope = 快照只读全局层 = 用户技能会被判「未进入模型列表」（红角标）。
+            // 这件事在界面上**看不出来**（只是一个红标），所以必须在这里留痕，
+            // 否则下一次排查只能重新推一遍「是不是 frontmatter 的问题」。
+            if (!presetScopeBorrowBroken) {
+              presetScopeBorrowBroken = true
+              ctx.logger.warn('[canvas-studio] 借不到 preset scope：技能快照退回全局层读法，用户技能会显示「未进入模型列表」（宿主未提供 agentPresets 服务，或 preset 未挂载/已损坏）')
+            }
+          } else if (presetScopeBorrowBroken) {
+            presetScopeBorrowBroken = false
+          }
           try {
             const payload = await listUserSkills(ctx.skills, {
               ...(cwd === undefined ? {} : { cwd }),

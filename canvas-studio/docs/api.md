@@ -1,8 +1,8 @@
 # DramaServer 业务 API 对接文档（canvas-studio 视角）
 
 > **版本:** 1.1.0（迁移 B1–B4 落地 2026-11-22；2026-11-23 产物下载换代）
-> **背景:** 生成后端从旧 Drama Backend（`http://117.50.108.73:8082`，`/api/v1/generate/*` 同步单任务）
-> 整体迁移到 **DramaServer 业务 API**（`businessApiBase` 默认 `http://117.50.108.73`，`/v1/*` 全异步）。
+> **背景:** 生成后端从旧 Drama Backend（旧地址 `http://117.50.108.73:8082`，`/api/v1/generate/*` 同步单任务）
+> 整体迁移到 **DramaServer 业务 API**（`businessApiBase` 默认 `https://api.reels.playsout.com`，`/v1/*` 全异步）。
 > 旧端口已彻底废弃（拍板 ①），旧契约全文存档于 [api-legacy-8082.md](./api-legacy-8082.md)（仅历史参考）。
 > 后端接口的**权威定义**在后台发放的《DramaServer 业务 API》api(12).md —— 本仓留档
 > [api-probe/generation-migration-20261122/dramaserver-api-12-reference.md](./api-probe/generation-migration-20261122/dramaserver-api-12-reference.md)；
@@ -13,7 +13,7 @@
 
 ## 1. 基址与鉴权
 
-- **基址**：设置项 `businessApiBase`（默认 `http://117.50.108.73`）。生成、素材上传、报价、
+- **基址**：设置项 `businessApiBase`（默认 `https://api.reels.playsout.com`）。生成、素材上传、报价、
   管理面（auth/sync · models · credits · billing）与 LLM 网关（`/v1/llm`）**同源**。
 - **鉴权**：全部 `/v1/*` 请求带 `Authorization: Bearer <Supabase access token>`。渲染层持有会话
   （supabase-js PKCE），Host 被动缓存、每请求现取；401 → CS-AUTH-001（客户端静默刷新重推 → 弹登录窗）。

@@ -5,7 +5,7 @@
  * 随生成后端 8082 退役；新通道 = 三段式 `POST /v1/assets/presign` → `PUT upload_url`
  * → `POST /v1/assets/complete`（返回 **asset_id**）。本文件把这条通路的四件事锁死：
  *
- * 1. 路由：presign / complete 打 businessApiBase（默认 `http://117.50.108.73`）的
+ * 1. 路由：presign / complete 打 businessApiBase（默认 `https://api.reels.playsout.com`）的
  *    `/v1/assets/*`；PUT 打 presign 返回的 upload_url（https）。
  * 2. 请求形态：presign filename 走唯一安全名（只含 [A-Za-z0-9._-]）；PUT 只带
  *    presign.headers（不带任何鉴权头——多余头可能破坏对象存储签名）。
@@ -21,7 +21,7 @@ import assert from 'node:assert/strict'
 import { uploadBytesToDrama } from '../lib/generate.js'
 import { CanvasStudioError } from '../lib/error-system.js'
 
-const BASE = 'http://117.50.108.73'
+const BASE = 'https://api.reels.playsout.com'
 
 /** 三段式桩：记录全部请求；presignId 可控，PUT/complete 行为按用例覆盖。 */
 function stubThreeStage(opts = {}) {

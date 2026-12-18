@@ -312,7 +312,7 @@ const SEC = {
   conn:{ title:'连接与凭据', sub:'后端地址 · 登录态 · 密钥 · 自检', items:[
     { id:'conn-status', type:'card', status:'live', label:'连接状态',
       hint:'每一项都是<b>真实</b>的连通性判断：点「连接自检」逐项验。<b>注：自检属 P2，本批未实现</b>，此处为动效示意。网关令牌是真正在用的 LLM 凭据（随登录态自动轮换），<b>不是</b>「Drama API Key」。' },
-    { id:'dramaBase', status:'live', label:'Drama API 基址', ctrl:'text', value:'http://117.50.108.73:8082',
+    { id:'dramaBase', status:'live', label:'Drama API 基址', ctrl:'text', value:'https://api.reels.playsout.com',
       hint:'<b>生效范围</b>：所有 Drama 生成请求的 URL（提交 / 轮询 / health）。<b>优先级</b>：唯一来源，填错则生成全线失败。' },
     { id:'dramaKey', status:'legacy', label:'Drama API Key', ctrl:'cred', value:'', ref:'CANVAS_STUDIO_DRAMA_API_KEY', state:'未配置',
       hint:'<b>当前用不上</b>：Drama 请求的鉴权走<b>登录会话 Bearer</b>，后端目前不做服务端 key 校验 ⇒ 留空不影响生成。只有后端开启 key 校验时才需要填。' },
@@ -392,7 +392,7 @@ const PLANNED = [
 ];
 
 const BRANDS = [['cine','电影紫','#6c5ce7'],['sunset','落日橙','#e08a3c'],['forest','雾林绿','#3fa87a'],['ink','石墨灰','#5a6072']];
-const DEFAULTS = { dramaBase:'http://117.50.108.73:8082', aspect:'16:9', videoRes:'480p', imageRes:'720p', provider:'drama',
+const DEFAULTS = { dramaBase:'https://api.reels.playsout.com', aspect:'16:9', videoRes:'480p', imageRes:'720p', provider:'drama',
   maxSec:'15', mode:'confirm', parallel:'1', assetDir:'', errVis:'off', testMode:'off' };
 const state = Object.assign({}, DEFAULTS);
 let cur = 'conn', showPlanned = false, query = '', focusId = null, focusMsg = null, focusSec = 'conn';
@@ -410,8 +410,8 @@ function ctrlHtml(it){
   if (it.type==='card') return `
     <div class="card">
       <div class="ct"><span>后端连通性</span><span class="sp"></span><button class="mini" data-act="selfcheck">连接自检（示意 · P2 未实现）</button></div>
-      <div class="strow"><span class="nm">Drama 生成端点</span><span class="vl">http://117.50.108.73:8082</span><span class="vv wait" id="vv-drama">未检查</span></div>
-      <div class="strow"><span class="nm">业务面（登录/计费）</span><span class="vl">http://117.50.108.73</span><span class="vv ok" id="vv-biz">已启用</span></div>
+      <div class="strow"><span class="nm">Drama 生成端点</span><span class="vl">https://api.reels.playsout.com</span><span class="vv wait" id="vv-drama">未检查</span></div>
+      <div class="strow"><span class="nm">业务面（登录/计费）</span><span class="vl">https://api.reels.playsout.com</span><span class="vv ok" id="vv-biz">已启用</span></div>
       <div class="strow"><span class="nm">登录（Supabase）</span><span class="vl">rotkecckjazdfujgacvb.supabase.co</span><span class="vv ok" id="vv-login">已启用</span></div>
       <div class="strow" id="row-gw"><span class="nm">网关凭据</span><span class="vl"><code>CANVAS_STUDIO_GATEWAY_TOKEN</code> · 随登录态自动轮换</span><span class="vv ok" id="vv-gw">已就绪</span></div>
       <div id="checkOut"></div>
@@ -434,7 +434,7 @@ function ctrlHtml(it){
   if (it.type==='adv') return `
     <details class="adv"><summary>展开：业务 API 基址 / Supabase 登录配置</summary><div class="inner">
       <div><div class="row"><span class="label">业务 API 基址</span>${badge('adv')}<span class="sp"></span></div>
-        <input type="text" value="http://117.50.108.73" data-set="businessBase" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">
+        <input type="text" value="https://api.reels.playsout.com" data-set="businessBase" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">
         <div class="hint" style="margin-top:5px"><b>生效范围</b>：管理面（登录 / 余额 / 计费 / 模型目录）+ 素材上传与生成同源。<b>清空 = 管理面整体降级关闭</b>（余额卡不渲染、登录入口隐藏）。</div></div>
       <div><div class="row"><span class="label">Supabase URL</span>${badge('adv')}<span class="sp"></span></div>
         <input type="text" value="https://rotkecckjazdfujgacvb.supabase.co" data-set="supabaseUrl" style="width:340px;background:var(--vb-bg);border:1px solid var(--vb-line2);border-radius:8px;color:var(--vb-text);padding:6px 9px;margin-top:5px">

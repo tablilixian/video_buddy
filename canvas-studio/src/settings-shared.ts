@@ -10,15 +10,15 @@
  * `tsconfig.client.json` 的 include 里显式追加本文件）。
  */
 
-/** Drama Backend API 基址默认值（WL 自架后端）。 */
-export const DEFAULT_DRAMA_API_BASE = 'http://117.50.108.73:8082'
+/** Drama Backend API 基址默认值（统一走 HTTPS API 域名）。 */
+export const DEFAULT_DRAMA_API_BASE = 'https://api.reels.playsout.com'
 
 /**
  * DramaServer 业务 API 基址默认值（管理面 auth/sync · models · credits +
- * /v1/llm 网关；与生成后端同机不同端口）。
+ * /v1/llm 网关；生成、上传、报价与管理面同源）。
  * **清空 = 管理面整体降级关闭**（同 supabaseUrl 空 = 隐藏登录的既有语义）。
  */
-export const DEFAULT_BUSINESS_API_BASE = 'http://117.50.108.73'
+export const DEFAULT_BUSINESS_API_BASE = 'https://api.reels.playsout.com'
 
 /** Drama Backend API Key 的默认凭据引用（值不落明文，经 credentials 解析）。 */
 export const DEFAULT_DRAMA_API_KEY_REF = 'CANVAS_STUDIO_DRAMA_API_KEY'

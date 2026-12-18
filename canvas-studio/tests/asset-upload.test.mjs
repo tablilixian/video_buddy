@@ -226,7 +226,7 @@ test('扩展名 → 类别 / MIME：白名单齐全，未知类别拒绝', () =>
 
 // ── generate.ts 装配层（global fetch 桩，走默认 businessApiBase）─────────────
 
-const BASE = 'http://117.50.108.73'
+const BASE = 'https://api.reels.playsout.com'
 
 function stubBusiness(calls) {
   let lastAsset = null

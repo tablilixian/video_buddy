@@ -19,6 +19,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   absoluteTimeOf,
@@ -254,4 +255,35 @@ test('P5c：状态展示 key 与中文真值一一对应，结构化读数可本
   const running = badgeTimeModelOf({ state: 'running', since: NOW_MS - 65_000 }, NOW)
   assert.deepEqual(running, { kind: 'clock', text: '01:05' })
   assert.equal(badgeTimeOf({ state: 'done', since: new Date(2026, 10, 16, 9, 0).getTime() }, NOW), '1 小时前')
+})
+
+test('run 结算桥：turn/end 必须优先沿用 turn/start 捕获的项目归属', () => {
+  // 宿主可能在回合结束前把会话踢出 workspace membership，结束时 cwd 已空。
+  // 若 turn/end 再拿 cwd 重查项目，lastRun 会永远停在 running（左栏计时不停）。
+  const src = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
+  assert.match(src, /turnProjectBySession/,
+    '必须按会话 id 缓存轮初解析出的项目归属')
+  assert.match(src, /const pending = key === undefined \? undefined : turnProjectBySession\.get\(key\)/,
+    'turn/end 必须取出轮初的 pending projectId')
+  assert.match(src, /let projectId = pending === undefined \? null : await pending/,
+    'turn/end 结算必须优先用轮初捕获的项目，而不是结束时的 cwd')
+  assert.match(src, /if \(projectId === null\) projectId = await resolveTurnProject\(cwd\)/,
+    '只有轮初没捕获到时才退回结束时 cwd（进程中途启动等）')
+  assert.match(src, /turnProjectBySession\.delete\(key\)/,
+    '结算后必须释放会话映射，避免长驻进程泄漏')
+})
+
+test('会话已结束：早于结束时刻的落盘 running 不再继续计时，新轮次不受影响', () => {
+  const staleRun = project({ lastRun: { status: 'running', startedAt: NOW_MS - 6 * 60_000 } })
+  assert.equal(
+    status(staleRun, { projectId: 'p-1', running: false, since: NOW_MS - 18_000 }),
+    'idle',
+    '聊天已显示完成、落盘 running 却是上一轮遗留时，徽标必须停表',
+  )
+  const freshRun = project({ lastRun: { status: 'running', startedAt: NOW_MS - 5_000 } })
+  assert.equal(
+    status(freshRun, { projectId: 'p-1', running: false, since: NOW_MS - 60_000 }),
+    'running',
+    '新一轮的 running 起点晚于上次结束时刻，仍必须正常点亮',
+  )
 })

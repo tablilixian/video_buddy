@@ -161,6 +161,17 @@ export function projectStatusOf(project: StudioProject, now: Date, activity?: Se
   if (activity !== undefined && activity !== null && activity.projectId === project.id && activity.running) {
     return { state: 'running', since: activity.since }
   }
+  // 读侧兜底（2026-12-18）：会话已明确结束，但落盘 lastRun 还是更早的 running
+  // （turn/end 结算失败 / 进程重启前的旧记录）→ 不再让它继续跳秒。新轮次的
+  // running 起点晚于上次结束时刻，不受此规则影响。
+  if (activity !== undefined && activity !== null && activity.projectId === project.id && !activity.running) {
+    const pendingRun = lastRunOf(project)
+    if (pendingRun?.status === 'running'
+      && pendingRun.startedAt !== undefined
+      && pendingRun.startedAt < activity.since) {
+      return { state: 'idle', since: pendingRun.startedAt }
+    }
+  }
   const lastRun = lastRunOf(project)
   if (lastRun !== null) {
     const endedAt = lastRun.endedAt ?? lastRun.startedAt

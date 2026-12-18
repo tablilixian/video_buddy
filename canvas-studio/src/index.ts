@@ -507,13 +507,30 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // 生成结算 / updateWorkflow 等；setLastRun 刻意不刷 updatedAt，见 projects.ts）。
   // 零修改的 completed 与 aborted/interrupted/blocked 一律落 stopped（空闲）——
   // 把闲聊轮次落成 done 会让徽标谎报「刚刚完成」。
+  //
+  // 2026-12-18：turn/end **不能再拿结束时的 cwd 重查项目**。宿主可能在回合结束前
+  // 把会话踢出 workspace membership（首页 draft 落点已有同一教训），此时
+  // header.cwd 变空/失效，resolveProjectId 抛错被吞 → lastRun 永远停在 running，
+  // 左栏徽标继续计时（聊天已显示「已完成」）。轮初按会话 id 捕获项目归属，轮末
+  // 优先用它结算；没捕获到（进程中途启动等）才退回结束时的 cwd。
+  const turnProjectBySession = new Map<string, Promise<string | null>>()
+  const resolveTurnProject = (cwd: string | undefined): Promise<string | null> =>
+    resolveProjectId(registry, cwd).catch(() => null)
+  const turnSessionKey = (session: { header?: { id?: unknown } }): string | undefined => {
+    const id = session.header?.id
+    return typeof id === 'string' && id !== '' ? id : undefined
+  }
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/start' && event.type !== 'turn/end') return
     const cwd = session.header.cwd
     if (event.type === 'turn/start') {
+      const pending = resolveTurnProject(cwd)
+      const key = turnSessionKey(session)
+      if (key !== undefined) turnProjectBySession.set(key, pending)
       void (async () => {
         try {
-          const projectId = await resolveProjectId(registry, cwd)
+          const projectId = await pending
+          if (projectId === null) return
           await registry.setLastRun(projectId, { status: 'running', startedAt: Date.now() })
         } catch {
           // 首页态 / 非项目 cwd（resolveProjectId 抛）属正常路径，静默 —— 徽标
@@ -524,9 +541,15 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     }
     // turn/end：reason 在窄化作用域里先取成 const（闭包内不依赖事件的判别窄化）。
     const reason = event.data.reason
+    const key = turnSessionKey(session)
+    const pending = key === undefined ? undefined : turnProjectBySession.get(key)
+    if (key !== undefined) turnProjectBySession.delete(key)
     void (async () => {
       try {
-        const projectId = await resolveProjectId(registry, cwd)
+        // 轮末优先用轮初捕获的归属；cwd 被清空 / 改名时仍能结算。
+        let projectId = pending === undefined ? null : await pending
+        if (projectId === null) projectId = await resolveTurnProject(cwd)
+        if (projectId === null) return
         const kind = reason.kind
         const record = await registry.getProject(projectId)
         const startedAt = record?.lastRun?.status === 'running' && typeof record.lastRun.startedAt === 'number'

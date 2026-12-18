@@ -7001,7 +7001,7 @@ button.csNodeHeadAlert:hover {
   color: var(--dsw-alias-label-primary);
 }
 
-/* 状态角标四态：生效 / 条件生效 / 当前用不上 / 高级。 */
+/* 状态角标三态：条件生效 / 当前用不上 / 高级（「生效」为默认态，不渲染角标）。 */
 .csStatusBadge {
   font-size: 11px;
   line-height: 16px;
@@ -7010,11 +7010,6 @@ button.csNodeHeadAlert:hover {
   border: 1px solid var(--dsw-alias-border-l2);
   white-space: nowrap;
   color: var(--dsw-alias-label-tertiary);
-}
-.csStatusBadge-live {
-  color: var(--dsw-alias-state-success-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
 }
 .csStatusBadge-cond {
   color: var(--cs-accent);

@@ -158,7 +158,8 @@ function FieldShell(props: {
       <div className="csSetRowInfo">
         <div className="csSetRowTitleLine">
           <span className="csSetRowTitle">{label}</span>
-          {status !== undefined && <StatusBadge status={status} />}
+          {/* 「生效」是默认态，不挂角标；只有条件生效 / 当前用不上 / 高级才提示。 */}
+          {status !== undefined && status !== 'live' && <StatusBadge status={status} />}
         </div>
         {hint !== undefined && <p className="csSetRowDesc">{hint}</p>}
       </div>

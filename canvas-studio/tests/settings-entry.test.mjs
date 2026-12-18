@@ -58,6 +58,9 @@ test('状态角标由字段元数据驱动，界面里不手写角标文案', ()
     assert.doesNotMatch(modal, new RegExp(`>${label}<`, 'u'), `界面里不该手写角标文案「${label}」`)
   }
   assert.match(meta, /type SettingsFieldStatus = 'live' \| 'cond' \| 'legacy' \| 'adv'/u)
+  // 2026-12-18：默认「生效」态不再挂绿色角标（设置所有页面统一去掉）；只提示非默认态。
+  assert.match(modal, /status !== 'live'/u, '生效角标必须从界面去掉')
+  assert.doesNotMatch(read('styles.ts'), /\.csStatusBadge-live\b/u, '生效角标的绿色样式应一并移除')
   assert.match(meta, /SETTINGS_FIELD_STATUS: Readonly<Record<string, SettingsFieldStatus>>/u)
   for (const status of ['live', 'cond', 'legacy', 'adv']) {
     assert.match(meta, new RegExp(`: '${status}',`, 'u'), `状态表里应有 '${status}' 这一态`)

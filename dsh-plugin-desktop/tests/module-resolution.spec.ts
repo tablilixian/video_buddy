@@ -173,11 +173,13 @@ describe('installProfilePackageResolver', () => {
   it('falls back to Desktop installation packages for a Profile plugin dependency', () => {
     const profileBaseUrl = 'file:///C:/Users/test/profile/package.json'
     const profilePluginUrl = 'file:///C:/Users/test/profile/node_modules/dsh-free-search/lib/index.js'
-    const desktopDependencyUrl = 'file:///Applications/DSH.app/Contents/Resources/app.asar.unpacked/node_modules/@deepseek-ai/dsh-settings/lib/index.js'
+    const desktopDependencyUrl = 'file:///Applications/DSH.app/Contents/Resources/app.asar/node_modules/@deepseek-ai/dsh-settings/lib/index.js'
     installProfilePackageResolver(profileBaseUrl)
     const nextResolve = vi.fn((specifier: string, context: { parentURL?: string }) => {
       if (specifier === 'dsh-free-search' && context.parentURL === profileBaseUrl) return { url: profilePluginUrl }
-      if (specifier === '@deepseek-ai/dsh-settings' && context.parentURL?.endsWith('/lib/index.js')) {
+      if (specifier === '@deepseek-ai/dsh-settings'
+        && context.parentURL?.endsWith('/lib/index.js')
+        && context.parentURL !== profilePluginUrl) {
         return { url: desktopDependencyUrl }
       }
       throw missing(specifier, context.parentURL)
@@ -188,6 +190,13 @@ describe('installProfilePackageResolver', () => {
       .toEqual({ url: profilePluginUrl })
     expect(harness.resolve?.('@deepseek-ai/dsh-settings', { parentURL: profilePluginUrl }, nextResolve))
       .toEqual({ url: desktopDependencyUrl })
+    const desktopAnchorCall = nextResolve.mock.calls.find(([specifier, context]) => (
+      specifier === '@deepseek-ai/dsh-settings'
+      && context.parentURL !== profilePluginUrl
+      && context.parentURL !== profileBaseUrl
+    ))
+    expect(desktopAnchorCall?.[1].parentURL).toMatch(/\/lib\/index\.js$/u)
+    expect(desktopAnchorCall?.[1].parentURL).not.toContain('app.asar.unpacked')
   })
 
   it('keeps the original failure when neither the Profile nor Desktop provides the dependency', () => {

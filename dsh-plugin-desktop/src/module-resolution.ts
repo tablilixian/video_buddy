@@ -2,8 +2,7 @@
 
 import Module, { registerHooks } from 'node:module'
 import { dirname } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { unpackedAsarPath } from './packaged-runtime-path.ts'
+import { fileURLToPath } from 'node:url'
 import {
   findOverlayPackage,
   packageNameFromSpecifier,
@@ -11,12 +10,12 @@ import {
 } from './package-overlay.ts'
 
 const LOADER_ENTRY_URL = import.meta.resolve('@deepseek-ai/cordis-plugin-loader')
-const DESKTOP_ENTRY_URL = pathToFileURL(
-  unpackedAsarPath(fileURLToPath(new URL('../lib/index.js', import.meta.url))),
-).href
-const DESKTOP_PACKAGE_URL = pathToFileURL(
-  unpackedAsarPath(fileURLToPath(new URL('../package.json', import.meta.url))),
-).href
+// Keep resolution anchors in the same ASAR URL space as main.ts's static import
+// graph. Rewriting them to app.asar.unpacked gives Electron two module URLs for
+// one source file, so modules with process-wide state (dsh-app-boot) split into
+// duplicate instances and profile reconciliation fails.
+const DESKTOP_ENTRY_URL = new URL('../lib/index.js', import.meta.url).href
+const DESKTOP_PACKAGE_URL = new URL('../package.json', import.meta.url).href
 
 interface CommonJsModuleResolver {
   _resolveFilename(

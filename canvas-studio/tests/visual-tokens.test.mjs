@@ -1381,8 +1381,9 @@ const LOBBY_POPOVER_SRC = codeOnly(readFileSync(new URL('../src/client/LobbyPopo
 const LOBBY_SPEC_ROW_SRC = codeOnly(readFileSync(new URL('../src/client/LobbySpecRow.tsx', import.meta.url), 'utf8'))
 const LOBBY_STASH_BAR_SRC = codeOnly(readFileSync(new URL('../src/client/LobbyStashBar.tsx', import.meta.url), 'utf8'))
 const STUDIO_FRAME_SRC = codeOnly(readFileSync(new URL('../src/client/StudioFrame.tsx', import.meta.url), 'utf8'))
-// CV-358：余额卡从 StudioFrame 内联 JSX 抽出成组件（接真实数据源后状态变多）。
+// CV-358：余额卡从 StudioFrame 内联 JSX 抽出成组件；2026-12-18 收进用户弹层。
 const CREDITS_CARD_SRC = codeOnly(readFileSync(new URL('../src/client/CreditsCard.tsx', import.meta.url), 'utf8'))
+const USER_CARD_SRC = codeOnly(readFileSync(new URL('../src/client/UserCard.tsx', import.meta.url), 'utf8'))
 
 /** 播放弹窗（`.csModalHeader` / `.csModalClose` 的真实消费者）。 */
 const MEDIA_MODAL_FILES = [
@@ -1470,8 +1471,9 @@ test('REQ-030 守卫：左栏重排（拍板 ①A ②A ③A ④C）——骨架�
   //    （商业化后端未接），以及不得再出现假分母 —— 后端没有总额度字段，那个
   //    1000 是当年的前端常量。格式化口径（固定 4 位小数、不抹零）由
   //    tests/account-format.test.mjs 行为断言，不在这里盯源码字面量。
-  assert.match(STUDIO_FRAME_SRC, /<CreditsCard/, 'StudioFrame 必须挂 CreditsCard（卡体已抽出，不再内联 JSX）')
-  assert.match(STUDIO_FRAME_SRC, /creditsState\.view/, '余额卡必须吃 Host 视图（creditsState.view），不得平行再存一份')
+  assert.match(USER_CARD_SRC, /<CreditsCard/, 'CreditsCard 已收进用户弹层（UserCard 挂载，不再内联 JSX）')
+  assert.match(STUDIO_FRAME_SRC, /creditsView=\{creditsState\.view\}/,
+    '余额卡必须吃 Host 视图（creditsState.view），不得平行再存一份')
   assert.match(CREDITS_CARD_SRC, /csCreditsUpgrade/, 'CreditsCard 必须渲染「升级套餐」')
   // 2026-11-02 口径反转：订阅/积分包已接通，按钮从「长期 disabled 占位」变成真实入口。
   // 反向守卫保留 —— 再置灰（或干脆不挂 onClick）就等于把已做好的入口藏起来。

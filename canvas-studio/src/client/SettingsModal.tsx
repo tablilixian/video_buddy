@@ -3,15 +3,13 @@
  *
  * ## 这个 app 只有一个设置入口（2026-12-14 重排）
  *
- * 画布就是这个 app 展示出来的全部功能 ⇒ 设置**只有一张脸**：左下角齿轮 →
- * 本弹窗。同一项配置**不允许在两处都能改**（旧版的主题在用户面板里还有一份
- * 切换，用户改一处、另一处显示旧值，分不清哪个是准的）。
+ * 画布就是这个 app 展示出来的全部功能 ⇒ 设置**只有一张脸**：用户面板内「设置」行
+ * → 本弹窗。同一项配置**不允许在两处都能改**：外观（亮暗模式 + 多语言）已于
+ * 2026-12-18 迁到用户面板，本弹窗不再保留「外观」页签。
  *
- * 分区从 7 个重排为 6 个：
+ * 分区从 7 个重排为 4 个：
  * - 连接与凭据（后端地址 / 登录态 / 密钥 + 连接状态）
- * - 模型与 AI（画布就是 app，模型是 app 的大脑 ⇒ 独立成区，不藏进「高级」）
  * - 创作默认值（用户最常改的都在这）
- * - 外观（app 级外观：主题 + 品牌配色）
  * - 存储（资产库位置 + 存储目录信息）
  * - 高级与诊断（排障开关 + 规划中项）
  *
@@ -33,22 +31,16 @@ import {
   useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactElement, type ReactNode,
 } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { BRAND_PRESETS, BRAND_PRESET_IDS, type BrandPresetId } from '../brand.js'
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi, CanvasStudioSettingsScope } from './contracts.js'
-import { applyBrandPreset } from './brand-inject.js'
 import { MODE_COPY_KEYS } from './ModeSwitch.js'
-import { ModelSettingsPanel } from './ModelSettingsPanel.js'
 import { fetchStudioStorageInfo, type StudioStorageInfo } from './api.js'
 import { clipboardResultModel, copyTextToClipboard, formatClipboardResult } from '../clipboard-copy.js'
 import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '../resolution-display.js'
 import { clipboardEnv } from './canvas/clipboard-env.js'
 import { throwError } from '../error-system.js'
 import '../errors/catalog.js'
-// P0 国际化：外观分区的语言切换控件（数据驱动读 LocaleSnapshot.locales）。
-import { setStudioLocale, useStudioLocale } from './studio-locale.js'
-import { studioUiT, useStudioUi } from './studio-locale.js'
+import { useStudioUi } from './studio-locale.js'
 import {
   SETTINGS_FIELD_DEFAULTS,
   SETTINGS_FIELD_HINT_KEYS,
@@ -76,8 +68,6 @@ export interface SettingsModalProps {
   getModelApi: () => CanvasStudioModelApi | undefined
   /** 惰性取桌面原生目录选择器（资产库位置用）；dsh workspaces 服务未就绪时返回 undefined。 */
   getDirectoryPicker: () => { pick: () => Promise<string | null> } | undefined
-  /** 桌面主题运行时（外观分区用，切换全局浅色/深色/跟随系统）。 */
-  theme: ThemeRuntime
   /**
    * 深链定位目标：画布错误卡的「去设置」按钮带上下文跳进来时用
    * （落到相关分区 + 高亮那一行 + 顶部排查横幅）。没有则 undefined。
@@ -92,15 +82,6 @@ function useScope<T>(scope: ConfigForm<T>) {
   const subscribe = useMemo(() => (listener: () => void) => scope.subscribe(listener), [scope])
   const snapshot = useMemo(() => () => scope.getSnapshot(), [scope])
   return useSyncExternalStore(subscribe, snapshot)
-}
-
-/** 主题 id → 当前语言标签。 */
-function themeLabel(id: string): string {
-  const t = studioUiT()
-  if (id === 'light') return t('setThemeLight')
-  if (id === 'dark') return t('setThemeDark')
-  if (id === 'system') return t('setThemeSystem')
-  return id
 }
 
 /** 状态角标：文案由元数据决定（`SETTINGS_FIELD_STATUS`），不在 JSX 里手写。 */
@@ -471,23 +452,6 @@ function ConnectionSection(props: {
   )
 }
 
-/** 模型与 AI 分区：自实现的 provider 感知面板（见 ModelSettingsPanel）。 */
-function ModelSection(props: {
-  settingsScope: CanvasStudioSettingsScope
-  getModelApi: () => CanvasStudioModelApi | undefined
-  query: string
-  focusFieldId: string | undefined
-}): ReactElement {
-  const { settingsScope, getModelApi, query, focusFieldId } = props
-  const show = useFieldFilter(query)
-  if (!show('defaultModel')) return <></>
-  return (
-    <FieldShell fieldKey="defaultModel" focused={focusFieldId === 'defaultModel'}>
-      <ModelSettingsPanel settingsScope={settingsScope} getModelApi={getModelApi} />
-    </FieldShell>
-  )
-}
-
 /** 创作默认值分区：用户最常改的默认值都在这一屏。 */
 function CreationSection(props: {
   settingsScope: CanvasStudioSettingsScope
@@ -636,126 +600,6 @@ function CreationSection(props: {
               onChange={(event: ChangeEvent<HTMLInputElement>) => onParallel(event.target.value)}
             />
             <ResetButton fieldKey="maxParallel" onReset={(v) => { void scope.set('maxParallel', Number(v)) }} />
-          </div>
-        </FieldShell>
-      )}
-    </>
-  )
-}
-
-/** 外观分区：app 级外观。主题是它**唯一**的修改位置。 */
-function AppearanceSection(props: {
-  settingsScope: CanvasStudioSettingsScope
-  theme: ThemeRuntime
-  query: string
-  focusFieldId: string | undefined
-}): ReactElement {
-  const { t } = useStudioUi()
-  const { settingsScope, theme, query, focusFieldId } = props
-  const scope = useMemo(
-    () => settingsScope.get<CanvasStudioConfig>('canvas-studio'),
-    [settingsScope],
-  )
-  const snapshot = useScope(scope)
-  const value = snapshot.value
-  const show = useFieldFilter(query)
-
-  // 用 useSyncExternalStore 让 React 每次渲染都拿最新 snapshot。
-  // dsh 的 ThemeRuntime 不暴露 subscribe，但 setTheme 是同步的：
-  //   内部 this.preference = id → this.publish() → this.snapshot 重建 → ctx.emit('theme/change')。
-  // getSnapshot 每次返回最新 this.snapshot，配合 onClick 后 setSnap 强制触发重渲染。
-  // 另在 rAF 兜底再读一次，兼容 dsh layout 在 theme/change 之后异步刷 body[data-ds-dark-theme] 的 race。
-  const subscribe = useMemo(() => (listener: () => void) => {
-    void listener
-    return () => { /* ThemeRuntime 不暴露订阅；状态由 onClick 同步 setSnap 驱动 */ }
-  }, [])
-  const getSnapshot = useMemo(() => () => theme.getTheme(), [theme])
-  const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const [, forceTick] = useState(0)
-
-  const select = (id: string): void => {
-    theme.setTheme(id)
-    forceTick((n) => n + 1)
-    requestAnimationFrame(() => { forceTick((n) => n + 1) })
-  }
-  const options = [
-    ...snap.themes.map((definition) => ({ id: definition.id, label: themeLabel(definition.id) })),
-    { id: 'system', label: t('setThemeSystem') },
-  ]
-  const activeId = snap.preference === 'system' ? 'system' : snap.active.id
-
-  const onBrand = (id: BrandPresetId): void => {
-    applyBrandPreset(id)
-    void scope.set('brandPreset', id)
-  }
-
-  // P0 国际化：语言选项数据驱动 —— 从 LocaleSnapshot.locales 读，label 是各语言
-  // 自述名（中文 / English）。新增语言只要注册进 LocaleRuntime 就自动出现，无需改这里。
-  const { snapshot: localeSnapshot } = useStudioLocale()
-  const localeOptions = localeSnapshot.locales.map(def => ({ id: def.id, label: def.label }))
-  const activeLocale = localeSnapshot.active
-
-  if (value === undefined) return <div className="csField">{t('firstRunLoading')}</div>
-
-  return (
-    <>
-      {show('theme') && (
-        <FieldShell fieldKey="theme" focused={focusFieldId === 'theme'}>
-          <div className="csThemeOptions">
-            {options.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={activeId === opt.id ? 'csThemeOption csThemeOptionActive' : 'csThemeOption'}
-                onClick={() => { select(opt.id) }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <p className="csFieldHint">{t('setThemeCurrent', { theme: themeLabel(activeId), scheme: snap.active.colorScheme === 'dark' ? t('setThemeDark') : t('setThemeLight') })}</p>
-        </FieldShell>
-      )}
-
-      {/* P0 国际化：界面语言切换。选项数据驱动（localeSnapshot.locales），
-          切换走统一 setStudioLocale(id)；新增语言注册进 catalog 后此处自动多一项。 */}
-      {show('language') && localeOptions.length > 0 && (
-        <FieldShell fieldKey="language" focused={focusFieldId === 'language'}>
-          <div className="csThemeOptions">
-            {localeOptions.map(opt => (
-              <button
-                key={opt.id}
-                type="button"
-                className={activeLocale === opt.id ? 'csThemeOption csThemeOptionActive' : 'csThemeOption'}
-                onClick={() => { setStudioLocale(opt.id) }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <p className="csFieldHint">{t('setLanguageHint')}</p>
-        </FieldShell>
-      )}
-
-      {show('brandPreset') && (
-        <FieldShell fieldKey="brandPreset" focused={focusFieldId === 'brandPreset'}>
-          <div className="csBrandSwatches">
-            {BRAND_PRESET_IDS.map((id) => {
-              const preset = BRAND_PRESETS[id]
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  title={t(preset.descriptionKey)}
-                  aria-pressed={value.brandPreset === id}
-                  className={value.brandPreset === id ? 'csBrandSwatch csBrandSwatchActive' : 'csBrandSwatch'}
-                  onClick={() => { onBrand(id) }}
-                >
-                  <span className="csBrandSwatchChip" style={{ background: preset.accent }} aria-hidden="true" />
-                  <span className="csBrandSwatchName">{t(preset.labelKey)}</span>
-                </button>
-              )
-            })}
           </div>
         </FieldShell>
       )}
@@ -1010,7 +854,9 @@ function DiagnosticsSection(props: {
  */
 export function SettingsModal(props: SettingsModalProps): ReactElement {
   const { t } = useStudioUi()
-  const { settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, focus, onClose } = props
+  // getModelApi 契约保留（StudioFrame 仍在传），但「模型与 AI」页签已移除，
+  // 本组件不再消费它；LLM 唯一来源 = DramaServer 网关，见 dsh-plugin-desktop patch。
+  const { settingsScope, getCredentials, getDirectoryPicker, focus, onClose } = props
   const [activeTab, setActiveTab] = useState<SettingsTab>(focus?.tab ?? 'conn')
   const [query, setQuery] = useState('')
   const [banner, setBanner] = useState<SettingsFocus | undefined>(undefined)
@@ -1056,24 +902,9 @@ export function SettingsModal(props: SettingsModalProps): ReactElement {
         />
       )
     }
-    if (activeTab === 'model') {
-      return (
-        <ModelSection
-          settingsScope={settingsScope}
-          getModelApi={getModelApi}
-          query={query}
-          focusFieldId={focusFieldId}
-        />
-      )
-    }
     if (activeTab === 'create') {
       return (
         <CreationSection settingsScope={settingsScope} query={query} focusFieldId={focusFieldId} />
-      )
-    }
-    if (activeTab === 'look') {
-      return (
-        <AppearanceSection settingsScope={settingsScope} theme={theme} query={query} focusFieldId={focusFieldId} />
       )
     }
     if (activeTab === 'store') {

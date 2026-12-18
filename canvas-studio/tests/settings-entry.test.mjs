@@ -36,13 +36,18 @@ function stripComments(source) {
     .join('\n')
 }
 
-test('设置入口唯一：用户面板不再承载主题切换与「设置」行，齿轮常驻', () => {
+test('设置入口唯一：已登录态齿轮收进面板「设置」行，未登录态保留独立齿轮', () => {
   const userCard = stripComments(read('UserCard.tsx'))
-  assert.doesNotMatch(userCard, /csUserThemeBtn/u, '主题切换只能在设置页「外观」里改')
-  assert.doesNotMatch(userCard, /csUserSettings['"]/u, '面板内「设置」行与齿轮重复')
-  assert.match(userCard, /<SettingsGear/u, '齿轮组件必须在用户卡里出现')
-  assert.match(userCard, /csUserBarRow/u, '登录态下齿轮要常驻在用户条右侧')
-  assert.match(userCard, /<SettingsGear[\s\S]{0,120}onOpen/u)
+  const modal = stripComments(read('SettingsModal.tsx'))
+  const meta = stripComments(read('settings-field-meta.ts'))
+  assert.doesNotMatch(userCard, /csUserThemeBtn/u, '旧主题三态类名不得复活')
+  assert.match(userCard, /<SettingsGear/u, '未登录态仍需独立齿轮（没有面板可点）')
+  assert.match(userCard, /csUserBarRow/u, '用户条本身仍要渲染')
+  assert.match(userCard, /<GearGlyph \/>[\s\S]{0,120}t\('setNavTitle'\)/u, '面板内「设置」行必须接齿轮图标')
+  assert.match(userCard, /t\('userAppearanceLabel'\)/u, '外观入口必须在用户面板里')
+  assert.doesNotMatch(userCard, /user(Memory|Tutorial|Changelog|External)Label/u, '未接入项不得出现在面板里')
+  assert.doesNotMatch(meta, /\{ id: 'look'/u, '设置页不得重新挂回外观页签')
+  assert.doesNotMatch(modal, /activeTab === 'look'/u, '设置弹窗不得重挂外观分区')
 })
 
 test('状态角标由字段元数据驱动，界面里不手写角标文案', () => {
@@ -100,6 +105,18 @@ test('出厂默认值单一来源：schema 与「恢复默认」都读 settings-
   assert.match(shared, /DEFAULT_MAX_PARALLEL = 1/u)
   // 客户端的「恢复默认」也读同一份常量。
   assert.match(stripComments(read('settings-field-meta.ts')), /from '\.\.\/settings-shared\.js'/u)
+})
+
+test('唯一 LLM：设置页不提供「模型与 AI」页签，用户无处改写模型路由', () => {
+  const meta = stripComments(read('settings-field-meta.ts'))
+  const modal = stripComments(read('SettingsModal.tsx'))
+  // SettingsTab 联合类型与页签表都不再有 'model'。
+  assert.doesNotMatch(meta, /type SettingsTab = [^;]*'model'/u, 'SettingsTab 不得重新引入 model 页签')
+  assert.doesNotMatch(meta, /\{ id: 'model'/u, 'SETTINGS_TABS 不得重新挂回 model 页签')
+  assert.doesNotMatch(meta, /\bmodel: \['defaultModel'\]/u, '页签字段表不得重新挂回 model')
+  // 渲染层不得有 model 分支或 ModelSettingsPanel 消费。
+  assert.doesNotMatch(modal, /activeTab === 'model'/u, '设置弹窗不得再渲染模型页签')
+  assert.doesNotMatch(modal, /<ModelSettingsPanel/u, '设置弹窗不得再挂载 provider 编辑面板')
 })
 
 test('深链定位：错误卡「去设置」带错误码跳进同一个设置面', () => {

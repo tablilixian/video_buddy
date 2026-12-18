@@ -33,7 +33,7 @@ import {
 } from '../settings-shared.js'
 
 /** 设置弹窗的分区。画布就是这个 app 的全部界面 ⇒ 设置面只有这一张。 */
-export type SettingsTab = 'conn' | 'model' | 'create' | 'look' | 'store' | 'adv'
+export type SettingsTab = 'conn' | 'create' | 'store' | 'adv'
 
 /**
  * 分区定义（左侧导航）。
@@ -43,9 +43,7 @@ export type SettingsTab = 'conn' | 'model' | 'create' | 'look' | 'store' | 'adv'
  */
 export const SETTINGS_TABS: readonly { id: SettingsTab; label: string; sub: string; labelKey: StudioUiKey; subKey: StudioUiKey }[] = [
   { id: 'conn', label: uiZh.setTabConnLabel, sub: uiZh.setTabConnSub, labelKey: 'setTabConnLabel', subKey: 'setTabConnSub' },
-  { id: 'model', label: uiZh.setTabModelLabel, sub: uiZh.setTabModelSub, labelKey: 'setTabModelLabel', subKey: 'setTabModelSub' },
   { id: 'create', label: uiZh.setTabCreateLabel, sub: uiZh.setTabCreateSub, labelKey: 'setTabCreateLabel', subKey: 'setTabCreateSub' },
-  { id: 'look', label: uiZh.setTabLookLabel, sub: uiZh.setTabLookSub, labelKey: 'setTabLookLabel', subKey: 'setTabLookSub' },
   { id: 'store', label: uiZh.setTabStoreLabel, sub: uiZh.setTabStoreSub, labelKey: 'setTabStoreLabel', subKey: 'setTabStoreSub' },
   { id: 'adv', label: uiZh.setTabAdvLabel, sub: uiZh.setTabAdvSub, labelKey: 'setTabAdvLabel', subKey: 'setTabAdvSub' },
 ]
@@ -100,7 +98,6 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
     'supabaseUrl',
     'supabasePublishableKey',
   ],
-  model: ['defaultModel'],
   create: [
     'defaultAspectRatio',
     'defaultVideoResolution',
@@ -110,7 +107,6 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
     'workflowMode',
     'maxParallel',
   ],
-  look: ['theme', 'language', 'brandPreset'],
   store: ['assetDir', 'storageInfo'],
   adv: ['errorVisibility', 'testMode', 'hitlStoryboard', 'plannedItems'],
 }

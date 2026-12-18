@@ -100,15 +100,48 @@ test('用户卡：三态各有来源，未登录不渲染面板、未配置态�
   assert.doesNotMatch(USER_CARD, /\{signedOut && open/,
     '未登录态不得渲染面板 —— 用户条本身就是「登录 / 注册」入口，再开一个面板等于第二套入口，'
     + '而且那条面板此前正是拿假身份填头部的')
-  assert.match(USER_CARD, /signedIn \? t\('userUidValue', \{ id: auth!\.user!\.userId \}\) : tState\('localHint'\)/,
-    'UID 行只准两个来源：会话 UID（已登录）/ 本地化未配置说明 —— 不得有第三个（假 UID）')
-  // 2026-11-02：积分行改读真实余额，展示统一走 formatCredits（整数 + 截断）。
-  assert.match(USER_CARD, /✦ \{creditsText\}/,
-    '积分行必须渲染 creditsText（来自 credits-store 的真实余额，未登录显示「登录后查看」）')
-  assert.match(USER_CARD, /formatCredits\(/,
-    '积分必须走全项目唯一的 formatCredits（整数展示口径不能被绕过）')
+  assert.doesNotMatch(USER_CARD, /userUidValue/,
+    '弹层头部不再显示 UID，只保留头像 + 账号标识')
+  assert.match(USER_CARD, /className="csUserAccount"/,
+    '账号标识必须是弹层头部唯一文字行')
+  // 2026-12-18：套餐 / 积分卡搬进弹层（CreditsCard 仍读真实余额，格式口径在卡内收口）。
+  assert.match(USER_CARD, /<CreditsCard/, '弹层必须挂载 CreditsCard（左侧栏不再单独显示）')
+  assert.match(USER_CARD, /view=\{props\.creditsView \?\? null\}/,
+    '积分卡必须吃 StudioFrame 传下来的 Host 视图（creditsView）')
+  assert.match(USER_CARD, /planName=\{props\.planName\}/,
+    '套餐名必须来自 billing-store 快照，不得在用户卡里另写一份')
   assert.doesNotMatch(USER_CARD, /\b2600\b/,
     '用户卡不得再出现写死的余额数字')
+})
+
+test('用户面板定位：间距必须进入实际计算，测量函数不得被未绑定 ref 提前打断', () => {
+  const USER_CARD = codeOnly(readSource('../src/client/UserCard.tsx'))
+  assert.match(USER_CARD, /const USER_PANEL_GAP = \d+/,
+    '面板必须保留显式间距常量')
+  assert.match(USER_CARD, /window\.innerHeight - barRect\.top \+ USER_PANEL_GAP/,
+    'GAP 必须参与 bottom 计算 —— 写个常量但没进公式等于没改')
+  assert.doesNotMatch(USER_CARD, /USER_PANEL_LIFT/,
+    '不得再额外堆叠 LIFT：测量路径修好后它会把面板抬到离账户条悬空')
+  assert.match(USER_CARD, /querySelector<HTMLButtonElement>\('\.csUserBar'\)/,
+    '用户条锚点必须从 root 内实时取，避免 ref 未绑定时测量直接失效')
+  assert.doesNotMatch(USER_CARD, /\bbarRef\b/,
+    '不得再保留只声明不绑定的 barRef：它曾让 measure() 每次都提前 return')
+})
+
+test('用户弹层：字号 / 字重提档，账号区、套餐区与功能区各自有边界', () => {
+  const STYLES = readSource('../src/client/styles.ts')
+  const start = STYLES.indexOf('.csUserPanel {')
+  const end = STYLES.indexOf('.csLobbyGreet')
+  assert.ok(start !== -1 && end > start, '必须能定位到用户弹层的样式段')
+  const panelStyles = STYLES.slice(start, end)
+  assert.match(panelStyles, /\.csUserAccount \{[\s\S]*?font-size: 17px;[\s\S]*?font-weight: 700/,
+    '账号邮箱必须放大加粗，不能继续用 13px / 600')
+  assert.match(panelStyles, /\.csUserRowLabel \{[\s\S]*?font-size: 15px;[\s\S]*?font-weight: 600/,
+    '功能行文字必须放大加粗，保证小窗下也读得清')
+  assert.match(panelStyles, /\.csCreditsBalanceRow \{[\s\S]*?border: 1px solid var\(--dsw-alias-border-l2\)/,
+    '积分行必须有独立卡片边界，不能和套餐行黏在一起')
+  assert.match(panelStyles, /\.csUserGroup \{[\s\S]*?border-top: 1px solid var\(--dsw-alias-border-l2\)/,
+    '功能区之间必须有分隔线')
 })
 
 test('首屏问候：称呼只有两个来源（会话真名 / 中性称呼）', () => {

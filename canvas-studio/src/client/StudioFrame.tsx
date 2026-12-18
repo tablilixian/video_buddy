@@ -261,14 +261,12 @@ import { SkillMarket } from './SkillMarket.js'
 import { AssetLibraryPage, LibImportDialog } from './AssetLibrary.js'
 import { ActiveSkillChips } from './ActiveSkillChips.js'
 import { UserCard } from './UserCard.js'
-// CV-358：左栏余额卡（管理面 `/v1/credits/balance` 的真实数据）。
-import { CreditsCard } from './CreditsCard.js'
+// 套餐 / 积分卡已收进用户弹层（UserCard → CreditsCard），左侧栏不再单独挂卡。
 import { getCreditsState, refreshCredits, resetCredits, subscribeCredits, type CreditsState } from './credits-store.js'
 import { resetSpend } from './spend-store.js'
 import { resetLedger } from './ledger-store.js'
 // 订阅与积分（方案 20261102）：状态机在 billing-store，页面只读。
 import { BillingPage } from './BillingPage.js'
-import { statusLabel } from './billing-copy.js'
 import {
   clearBillingActionError, getBillingState, installBillingCreditsBridge, openPortal,
   refreshBilling, resetBillingStore, startCheckout, stopBillingPolling, subscribeBilling,
@@ -716,12 +714,11 @@ export function StudioFrame(props: StudioFrameProps) {
     setBillingOpen(true)
     void refreshBilling(true)
   }
-  // 用户菜单的订阅摘要：undefined = 还没读到（显示破折号）、null = 未订阅。
-  const billingSubscriptionLabel: string | null | undefined = billingState.view === null
+  // 弹层里的套餐 / 积分卡只需要套餐名（不带状态后缀），读 billing 快照。
+
+  const billingPlanName: string | null | undefined = billingState.view === null
     ? undefined
-    : (billingState.view.subscription === null
-      ? null
-      : `${billingState.view.subscription.plan_name} · ${statusLabel(billingState.view.subscription)}`)
+    : (billingState.view.subscription?.plan_name ?? null)
   // 清晰度继承（2026-10-27）：设置页的图片/视频默认档 —— 节点输入卡的 chip 要显示
   // **真实生效值**（「跟随项目 1080P」/「跟随默认 720P」），就必须拿到这一层。
   // 首帧是 `loading`，读到 `ready` 才写：否则把 undefined 当成「用户没配」，
@@ -2639,29 +2636,20 @@ export function StudioFrame(props: StudioFrameProps) {
                 sessionActivity={sessionActivity}
               />
             </div>
-            {/* CV-358：余额卡接真实数据源（`/v1/credits/balance`）。形态按拍板：
-                可用 + 冻结行、固定 4 位小数、**不伪造总额度分母**（后端无此字段）；
-                「升级套餐」继续置灰（商业化入口未接，与余额数据无关）。
-                未登录点它弹登录窗（与用户卡同一个窗，行为一致）。 */}
-            <CreditsCard
-              view={creditsState.view}
-              signedIn={auth.status === 'signed-in'}
-              localMode={auth.status === 'unconfigured'}
-              loading={creditsState.loading}
-              failure={creditsState.failure}
-              onRefresh={() => { void refreshCredits(true) }}
-              onSignIn={() => { setLoginOpen(true) }}
-              onOpenBilling={openBilling}
-            />
-            {/* CV-069 / CV-070：左栏底部用户卡（三态常驻；主题/设置接真实功能，
-                固定在侧栏底部不随项目列表滚动）。 */}
+            {/* CV-069 / CV-070：左栏底部用户卡（三态常驻）。套餐 / 积分卡、设置入口、
+                外观切换都已收进这张卡的弹层；账户条本身完整露出。 */}
             <UserCard
               onOpenSettings={() => { setSettingsFocus(undefined); setSettingsOpen(true) }}
               auth={auth.status === 'unconfigured' ? undefined : auth}
               onOpenLogin={() => { setLoginOpen(true) }}
-              creditsAvailable={creditsState.view?.balance?.available_balance ?? null}
-              subscriptionLabel={billingSubscriptionLabel}
+              creditsView={creditsState.view}
+              creditsLoading={creditsState.loading}
+              creditsFailure={creditsState.failure}
+              onRefreshCredits={() => { void refreshCredits(true) }}
+              planName={billingPlanName}
               onOpenBilling={openBilling}
+              onBuyCredits={openBilling}
+              theme={theme}
             />
           </>
         )}
@@ -3393,7 +3381,6 @@ export function StudioFrame(props: StudioFrameProps) {
           getCredentials={getCredentials}
           getModelApi={getModelApi}
           getDirectoryPicker={getDirectoryPicker}
-          theme={theme}
           focus={settingsFocus}
           onClose={() => { setSettingsOpen(false); setSettingsFocus(undefined) }}
         />

@@ -1270,16 +1270,16 @@ const STUDIO_STYLES = `
   flex: 1 1 auto;
 }
 .csUserBarName {
-  font-size: var(--cs-fs-md, 13px);
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .csUserBarSub {
-  font-size: var(--cs-fs-xs, 11px);
-  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1348,13 +1348,14 @@ const STUDIO_STYLES = `
 .csUserPanel {
   position: fixed;
   z-index: 90;
-  width: 260px;
-  max-height: min(480px, 72vh);
+  /* 字号整体提一档后略放宽，避免账号邮箱 / 积分数字被挤成省略号。 */
+  width: 300px;
+  max-height: min(680px, 86vh);
   overflow-y: auto;
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 12px;
   background: var(--dsw-alias-bg-base);
@@ -1363,9 +1364,23 @@ const STUDIO_STYLES = `
 }
 .csUserHead {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 4px 4px 10px;
+  padding: 14px 8px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+}
+.csUserAccount {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--dsw-alias-label-primary);
 }
 .csUserHeadMeta {
   display: flex;
@@ -1393,14 +1408,15 @@ const STUDIO_STYLES = `
   padding: 7px 6px;
 }
 .csUserRowLabel {
-  font-size: 12px;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 .csUserValue {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dsw-alias-label-secondary);
 }
 .csUserBadge {
@@ -1411,19 +1427,22 @@ const STUDIO_STYLES = `
   background: var(--dsw-alias-bg-layer-2);
 }
 .csUserChevron {
+  font-size: 18px;
+  font-weight: 600;
   color: var(--dsw-alias-label-tertiary);
 }
 .csUserGroup {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 6px;
-  padding-top: 8px;
+  margin-top: 4px;
+  padding: 8px 0 4px;
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .csUserGroupLabel {
-  padding: 0 6px 4px;
-  font-size: 10px;
+  padding: 0 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--dsw-alias-label-tertiary);
   letter-spacing: 0.05em;
 }
@@ -1433,9 +1452,9 @@ const STUDIO_STYLES = `
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 7px 6px;
+  padding: 10px 8px;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   cursor: pointer;
   text-align: left;
@@ -1446,6 +1465,17 @@ const STUDIO_STYLES = `
 .csUserEntry:disabled {
   cursor: default;
 }
+.csUserEntryLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.csUserEntryIcon {
+  display: inline-flex;
+  flex: 0 0 20px;
+  color: var(--dsw-alias-label-secondary);
+}
 .csUserSettings {
   margin-top: 6px;
   padding-top: 9px;
@@ -1453,28 +1483,108 @@ const STUDIO_STYLES = `
   border-top: 1px solid var(--dsw-alias-border-l2);
   border-radius: 0 0 8px 8px;
 }
-.csUserThemeRow {
-  display: flex;
-  gap: 6px;
-  padding: 2px 6px 6px;
+/* 用户弹层里的外观子页：亮暗模式 + 多语言（品牌配色不进来）。 */
+.csUserBack {
+  padding-left: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
 }
-.csUserThemeBtn {
-  flex: 1;
-  padding: 4px 8px;
+.csUserAppearanceOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 8px 10px;
+}
+.csUserAppearanceBtn {
+  padding: 7px 12px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
-  font-size: 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   cursor: pointer;
 }
-.csUserThemeBtn:hover {
+.csUserAppearanceBtn:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
-.csUserThemeActive {
+.csUserAppearanceActive {
   border-color: var(--cs-accent, var(--dsw-alias-border-l2));
   color: var(--cs-accent, var(--dsw-alias-label-primary));
   font-weight: 600;
+}
+
+/* 弹层内的套餐 / 积分卡（参考 2026-12-18 交互稿）：灰底套餐行 + 白底积分行。 */
+.csUserPanel .csCredits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+.csUserPanel .csCreditsRow {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 0;
+}
+.csCreditsPlanRow {
+  padding: 6px 8px 8px;
+}
+.csCreditsPlan,
+.csCreditsBalanceText {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csCreditsPlan {
+  font-weight: 700;
+  color: var(--dsw-alias-label-primary);
+}
+.csCreditsBalanceRow {
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+}
+.csCreditsBalanceBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.csUserPanel .csCreditsVal {
+  margin-left: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.csUserPanel .csCreditsUpgrade,
+.csUserPanel .csCreditsBuy {
+  width: auto;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--cs-radius-md, 9px);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.csUserPanel .csCreditsBuy {
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+.csUserPanel .csCreditsBuy:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 /* CV-088：Lobby 个性化问候（LobbyHero 品牌条内）。 */

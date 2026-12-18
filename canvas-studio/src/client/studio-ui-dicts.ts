@@ -169,6 +169,7 @@ export const zh = {
 
   // ── CreditsCard ──
   creditsUpgrade: '升级套餐',
+  creditsBuy: '购买积分',
   creditsUpgradeTitle: '查看订阅套餐与积分包',
   creditsSignedOutTitle: '登录后查看积分余额',
   creditsSignedOutValue: '登录后查看',
@@ -1746,6 +1747,10 @@ export const zh = {
   userViewSubscriptionPlan: '查看订阅套餐',
   userViewSubscriptionTitle: '登录后查看订阅',
   userSubscriptionLabel: '订阅',
+  userPlanLabel: '套餐',
+  userAppearanceLabel: '外观',
+  userThemeModeLabel: '亮暗模式',
+  userLanguageLabel: '多语言',
   userHelpLabel: '帮助',
   userMemoryTitle: '记忆管理尚未接入',
   userMemoryLabel: '记忆管理',
@@ -2090,6 +2095,7 @@ export const en: Record<StudioUiKey, string> = {
 
   // ── CreditsCard ──
   creditsUpgrade: 'Upgrade plan',
+  creditsBuy: 'Buy credits',
   creditsUpgradeTitle: 'View subscription plans and credit packs',
   creditsSignedOutTitle: 'Sign in to see your credit balance',
   creditsSignedOutValue: 'Sign in to view',
@@ -3666,6 +3672,10 @@ export const en: Record<StudioUiKey, string> = {
   userViewSubscriptionPlan: 'View subscription plans',
   userViewSubscriptionTitle: 'Sign in to view subscription',
   userSubscriptionLabel: 'Subscription',
+  userPlanLabel: 'Plan',
+  userAppearanceLabel: 'Appearance',
+  userThemeModeLabel: 'Light / dark mode',
+  userLanguageLabel: 'Languages',
   userHelpLabel: 'Help',
   userMemoryTitle: 'Memory management is not connected yet',
   userMemoryLabel: 'Memory management',

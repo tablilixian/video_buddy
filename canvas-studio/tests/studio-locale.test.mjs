@@ -82,16 +82,17 @@ test('bridge：暴露 setStudioLocale 供设置页切换（数据驱动）', () 
     '切换必须走到 LocaleRuntime.setLocale（持久化 + revision 通知）')
 })
 
-test('设置弹窗：外观分区有数据驱动的语言切换控件', () => {
+test('用户弹层：外观入口有数据驱动的语言切换控件（设置页外观页签已移除）', () => {
+  const userCard = read('../src/client/UserCard.tsx')
   const modal = read('../src/client/SettingsModal.tsx')
   const meta = read('../src/client/settings-field-meta.ts')
-  assert.match(modal, /useStudioLocale\(\)/, '外观分区必须订阅 locale 快照')
-  assert.match(modal, /localeSnapshot\.locales\.map/,
+  assert.match(userCard, /useStudioLocale\(\)/, '用户弹层必须订阅 locale 快照')
+  assert.match(userCard, /localeOptions = localeSnapshot\.locales\.map/,
     '语言选项必须从 snapshot.locales 数据驱动，不写死 zh/en（新增语言自动出现）')
-  assert.match(modal, /setStudioLocale\(opt\.id\)/, '点击必须走统一切换入口')
-  assert.match(modal, /import \{ setStudioLocale, useStudioLocale \}/, '必须接 bridge')
-  assert.match(meta, /look: \[[^\]]*'language'/, 'language 必须登记在外观分区字段表（计数/搜索）')
-  assert.match(meta, /language: 'setFieldLanguageLabel'/, '语言字段标签必须走字典 key')
+  assert.match(userCard, /setStudioLocale\(option\.id\)/, '点击必须走统一切换入口')
+  assert.match(userCard, /setStudioLocale, useStudioLocale/, '必须接 bridge')
+  assert.doesNotMatch(modal, /activeTab === 'look'/, '设置弹窗不得再渲染外观页签')
+  assert.doesNotMatch(meta, /\{ id: 'look'/, '外观页签不得留在设置导航里')
 })
 
 test('LobbyHero：订阅 locale hook，问候/按钮/tagline 走字典', () => {
@@ -1016,10 +1017,13 @@ test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', (
 
   assert.match(P6A_USER_CARD, /const \{ t: tState \} = useStudioState\(\)/)
   assert.match(P6A_USER_CARD, /const \{ t \} = useStudioUi\(\)/)
-  assert.match(P6A_USER_CARD, /t\('userUidValue', \{ id: auth!\.user!\.userId \}\)/)
+  assert.doesNotMatch(P6A_USER_CARD, /userUidValue/, '用户弹层不得再露出 UID')
+  assert.match(P6A_USER_CARD, /className="csUserAccount"/, '弹层头部只显示账号标识')
   assert.match(P6A_USER_CARD, /t\('userSignInLabel'\)/)
   assert.match(P6A_USER_CARD, /t\('setNavTitle'\)/)
-  assert.match(P6A_USER_CARD, /subscriptionSubtle \? 'csUserSubtle' : 'csUserPlan'/)
+  assert.match(P6A_USER_CARD, /t\('userAppearanceLabel'\)/)
+  assert.match(P6A_USER_CARD, /t\('userThemeModeLabel'\)/)
+  assert.match(P6A_USER_CARD, /t\('userLanguageLabel'\)/)
 
   assert.match(P6A_QUESTION, /const \{ t \} = useStudioUi\(\)/)
   assert.match(P6A_QUESTION, /t\('intentChangeTitle', \{ label: field\.label \}\)/)

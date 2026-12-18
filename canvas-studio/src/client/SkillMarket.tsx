@@ -239,7 +239,7 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
           {userItems.length > 0 && t('skillMarketMineCount', { count: userItems.length })}
         </span>
         <span className="csSkillMarketSpacer" />
-        {view === 'discover' && (
+        {view !== 'loaded' && (
           <input
             type="search"
             className="csSkillSearch"
@@ -305,22 +305,22 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
             <span>{t('skillMarketUploaded')}</span>
             <span className="csSkillRailCount">{userItems.length}</span>
           </button>
-          {view === 'discover' && (
-            <button
-              type="button"
-              className={active === ALL ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
-              onClick={() => { setActive(ALL) }}
-            >
-              <span>{t('skillMarketAll')}</span>
-              <span className="csSkillRailCount">{merged.length}</span>
-            </button>
-          )}
-          {view === 'discover' && SKILL_CATEGORY_IDS.filter(id => counts[id] > 0).map(id => (
+          {/* 2026-12-18（CV-531）：全部 / 分类是常驻导航页签 —— 切到「我的技能」或「已装载」
+              时不再整组消失；点击任一页签回到发现视图并切换对应筛选（单一选中态）。 */}
+          <button
+            type="button"
+            className={view === 'discover' && active === ALL ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
+            onClick={() => { setView('discover'); setActive(ALL) }}
+          >
+            <span>{t('skillMarketAll')}</span>
+            <span className="csSkillRailCount">{merged.length}</span>
+          </button>
+          {SKILL_CATEGORY_IDS.filter(id => counts[id] > 0).map(id => (
             <button
               key={id}
               type="button"
-              className={active === id ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
-              onClick={() => { setActive(id) }}
+              className={view === 'discover' && active === id ? 'csSkillRailItem csSkillRailActive' : 'csSkillRailItem'}
+              onClick={() => { setView('discover'); setActive(id) }}
             >
               <span>{t(SKILL_CATEGORY_KEYS[id])}</span>
               <span className="csSkillRailCount">{counts[id]}</span>
@@ -364,16 +364,14 @@ export function SkillMarket(props: SkillMarketProps): ReactElement {
               {mineUploaded && userState?.complete === false && (
                 <p className="csSkillImportNote">{t('skillMarketRefreshing')}</p>
               )}
-              {view === 'discover' && (
-                <label className="csSkillOnlyInactive">
-                  <input
-                    type="checkbox"
-                    checked={onlyInactive}
-                    onChange={event => { setOnlyInactive(event.target.checked) }}
-                  />
-                  {t('skillMarketOnlyInactive')}
-                </label>
-              )}
+              <label className="csSkillOnlyInactive">
+                <input
+                  type="checkbox"
+                  checked={onlyInactive}
+                  onChange={event => { setOnlyInactive(event.target.checked) }}
+                />
+                {t('skillMarketOnlyInactive')}
+              </label>
               {entries.length === 0 ? (
                 mineUploaded
                   ? (

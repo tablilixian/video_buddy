@@ -3471,3 +3471,17 @@
 - **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn test:smoke` **5407 项 / 通过 5406 / 失败 0**（1 skipped，基线外新增 0）。
 - **涉及文件**：`skills/*/platform.yaml`（24 份）、`src/skill-catalog.ts`、`src/client/SkillCard.tsx`、`src/client/SkillMarket.tsx`、`tests/skill-catalog.test.mjs`。
 - **待验收**：打开技能广场确认 ① 仅展示 10 个带 GIF 技能且位于「官方精选」下；② 卡片右上角与详情均无「试跑」；③ 在项目中激活/对话调用被隐藏技能（如 viral-remake / cinematic-moves）仍可用。
+
+#### CV-531 · 2026-12-18 修复点击「我的技能」后左侧全部/分类页签消失（常驻导航）
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **现象**：2026-12-18 用户截图反馈 —— 技能广场点击左侧「我的技能」后，下方「全部 / 营销广告 / 视频风格 / 字幕配乐」整组页签消失，左侧只剩「已装载 / 我的技能」，中间搜索框与「仅显示未装载」也一并消失。
+- **根因**：`src/client/SkillMarket.tsx` 把「我的技能」实现为与「发现」互斥的顶层视图（`view='uploaded'`），而左侧「全部」与分类页签、搜索框、仅显示未装载均被 `view === 'discover'` 条件包住；切到 `uploaded`（或 `loaded`）后这些导航元素被整组卸载，属于视图切换条件过窄，不是数据缺失。
+- **修法**：
+  1. 「全部」与分类页签改为常驻渲染，不再依赖 `view === 'discover'`；选中态统一为 `view === 'discover' && active === ...`（单一选中态，避免「我的技能」与「全部」同时高亮）。
+  2. 点击「全部」/任一分类时同步 `setView('discover')` + `setActive(...)`，从「我的技能」「已装载」点分类可直接回到发现视图并筛选。
+  3. 搜索框与「仅显示未装载」在非「已装载」视图（发现 + 我的技能）均保留，我的技能视图下同样可搜索/过滤。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn test:smoke` **5407 项 / 通过 5406 / 失败 0**（1 skipped，基线外新增 0）。
+- **涉及文件**：`src/client/SkillMarket.tsx`。
+- **待验收**：打开技能广场 → 点「我的技能」，左侧全部/分类页签与顶部搜索保持可见且仅「我的技能」高亮；点任一分类回到发现视图并正确筛选；点「已装载」再点「全部」也能正常返回。

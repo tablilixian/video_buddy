@@ -58,7 +58,8 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // web_preview_open（web-native 四工具）—— 57 → 61 / 关模板 56 → 60。
 // 2026-12-05：+list_voice_templates（真人音色模板发现）—— 61 → 62 / 关模板 60 → 61。
 // 2026-12-16（R3/R4）：+download_image / +web_attach_shot_asset —— 62 → 64 / 关模板 61 → 63。
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 64 : 63
+// 2026-12-19：+extend_stage_budget（用户明确要求继续时直接追加阶段额度）—— 64 → 65 / 关模板 63 → 64。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 65 : 64
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -75,6 +76,8 @@ const EXPECTED_TOOL_NAMES = [
   'confirm_intent_card',
   'compose_video',
   'cut_audio',
+  // 2026-12-19：按用户明确要求追加阶段额度（每阶段一次 +4，控制类不计次）。
+  'extend_stage_budget',
   'extract_last_frame',
   'image2vl',
   // 复刻提效批二：拼贴/精灵图裁切（把「模型自写 52 次 PIL 脚本」收回平台）。

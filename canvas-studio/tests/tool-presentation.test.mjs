@@ -19,7 +19,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   TOOL_PRESENTATION, TOOLVIEW_KEYS, labelOfTool, presentationOf, presentationTitleOf, toolLabelOf,
-  durationSeconds, errorSummaryOf, stateOfBlock, summaryOf,
+  durationSeconds, errorSummaryOf, isAgentOnlyFailure, stateOfBlock, summaryOf,
 } from '../lib/tool-presentation.js'
 import { createStudioTools } from '../lib/host-tools.js'
 import { createPlaceholderTools } from '../lib/skills/placeholder-tools.js'
@@ -146,6 +146,24 @@ test('REQ-008：状态四态与错误首行提取', () => {
     errorSummaryOf({ kind: 'tool-result', isError: true, content: [], error: { name: 'ToolErr', code: 'boom' } }),
     'ToolErr: boom',
   )
+})
+
+test('2026-12-19：agent-only / AI 可自愈拒收在对话流降级为中性灰行（不画红）', () => {
+  // CS-AGENT-FIX / CS-TOOL-PARAMS 等 catalog 里 audience 不含 user 的码 ⇒ 灰行
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: true, error: { name: 'CanvasStudioError', code: 'CS-AGENT-FIX' } }), true)
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: true, error: { name: 'CanvasStudioError', code: 'CS-TOOL-PARAMS' } }), true)
+  // 用户可见的真失败（余额 / 网络 / 超时）保持红色
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: true, error: { name: 'CanvasStudioError', code: 'CS-BILL-001' } }), false)
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: true, error: { name: 'CanvasStudioError', code: 'CS-RENDER-TIMEOUT' } }), false)
+  // 未登记 / 非本系统码 / 成功块 / 运行中块一律不灰（宁可多显示真错误）
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: true, error: { name: 'x', code: 'boom' } }), false)
+  assert.equal(isAgentOnlyFailure({ kind: 'tool-result', isError: false, error: { name: 'x', code: 'CS-AGENT-FIX' } }), false)
+  assert.equal(isAgentOnlyFailure({ callId: 'c' }), false)
+
+  // 追加额度工具：B 档 + 摘要带用户原话（授权记录）
+  assert.equal(presentationOf('extend_stage_budget')?.tier, 'B')
+  assert.equal(presentationTitleOf('extend_stage_budget', 'en'), 'Extend quota')
+  assert.equal(summaryOf('extend_stage_budget', JSON.stringify({ userQuote: '继续搜索' })), '按你的要求「继续搜索」')
 })
 
 test('REQ-008：注册键表无重复（重复键会在 slots.register 抛错）', () => {

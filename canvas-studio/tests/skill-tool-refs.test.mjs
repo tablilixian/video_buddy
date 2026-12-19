@@ -63,7 +63,7 @@ const SKILLS_DIR = join(ROOT, 'skills')
 // 展开注册，名字只在该文件源文本出现；漏列会让 voiceover-writing 的引用被误判成幽灵。
 // 2026-12-10：补 host-tools-subtitle.ts —— `subtitle_burn` 转正（原占位）后名字只在该
 // 文件源文本出现；漏列会让 toolchain.md / style-presets.md 里的正确引用被误判成幽灵。
-const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-voice.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'host-tools-web-media.ts', 'host-tools-subtitle.ts', 'skills/placeholder-tools.ts']
+const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-voice.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-budget.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'host-tools-web-media.ts', 'host-tools-subtitle.ts', 'skills/placeholder-tools.ts']
 
 /**
  * 扫 `skills/**` 收集候选文件。
@@ -492,7 +492,11 @@ test('零视频模型分流③：clarification.md §入口分流 第 6 条给出
 // ─────────────────────────────────────────────────────────────────────────
 
 /** 反向豁免：**只登记「确属本仓工具、但有意不进 skill 层」的名字**，按理由分组。 */
-const REVERSE_EXEMPT = new Map(Object.entries({}))
+const REVERSE_EXEMPT = new Map(Object.entries({
+  // 2026-12-19：阶段预算控制类工具 —— 由预算拒收回执（stage-budget.ts 的 exhaustedHint）
+  // 在撞墙那一刻点名，不写进 skill 主流程（否则等于鼓励模型提前申请额度）。
+  'budget-control': ['extend_stage_budget'],
+}))
 
 test('CV-404：注册面每个工具必须在 skills/ 出现 ≥1 次（工具加了 skill 没更 = 红）', () => {
   const texts = collectFiles(SKILLS_DIR).map(f => ({

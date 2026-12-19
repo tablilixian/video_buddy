@@ -3515,3 +3515,17 @@
 - **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`corepack yarn check` 全绿，`test:smoke` **5429 项 / 通过 5428 / 失败 0**（1 skipped，基线外新增 0）。新增守卫 `tests/skill-status-badge.test.mjs`（4 条：compact 下「未装载」不渲染 / 只藏这一态且其余四态仍在 / 详情卡仍渲染完整状态条 / 判定只有一处）。
 - **涉及文件**：`src/client/SkillStatusBadge.tsx`、`tests/skill-status-badge.test.mjs`。
 - **待验收**：广场 → 我的技能 → 卡片上不再有「⚠️ 未装载」（其余状态角标照旧）；点开该条目看详情 → 仍能看到完整状态条与解释正文。
+
+#### CV-534 · 2026-12-19 对话流灰行 + 用户明确要求继续时直接追加阶段额度
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **现象**：阶段预算 / 读分册上限等拒收是写给模型的操作手册（`⛔ 故事板阶段（S1）读分册 / 加载 skill 已达上限（12 次）…`、`· 阶段预算：…`、`· 合法出路：先调用 ask_user_choice…`），经 `pre-execute` deny 被框架包成 `Error: …`，对话流 `ToolCallRow` 只看 `isError` 就画红并整段展示 —— 用户看了也解决不了。同时用户即使说「继续搜索」「继续读取」，也没有对应的加额通道（只能等 agent 弹 `ask_user_choice` 二次确认卡）。
+- **修法（用户拍板四条：灰行 / agent 判意图 / +4 / 知情权）**：
+  1. **展示层灰行**：`tool-presentation.ts` 新增 `isAgentOnlyFailure(block)` —— 成功/运行中块为 false；失败块看 `error.code` 是否 `isStudioErrorCode` 且 `!codeIsUserFacing(code)`（`CS-AGENT-FIX` / `CS-TOOL-PARAMS` / `CS-PARAM-003` / `CS-USER-002` 等 `audience` 不含 user 的拒收）。`ToolCallRow` 命中后按中性灰行渲染（`csToolRowAdjusted`，摘要「已自动调整，继续执行」/ 英文 `Adjusted automatically, continuing`，`data-state="adjusted"`，可展开看原文，详情键「详情」/`Details`），不画红；余额 / 网络 / 超时 / 生成失败等真失败保持红色。
+  2. **加额通道（agent 判意图直接加，不再强制 `ask_user_choice`）**：`stage-budget.ts` 新增 `noteRealUserMessage`（`index.ts` 监听 `session/event` 的 `user/message` 且 `source.kind === 'user'`，按 `session.header.id` 记录最近 8 条真人消息、每条截 4000 字）与 `extendStageBudgetOnUserRequest(sessionKey, userQuote)`；新控制类工具 `extend_stage_budget({ userQuote })`（`host-tools-budget.ts`，加入 `CONTROL_TOOLS`，撞墙时仍放行且不计次）。判定顺序：无状态/未确认意图卡 → 拒；本阶段已追加过 → 拒（每阶段一次，与 `ask_user_choice` 通道共用机会）；额度未打满 → 拒；`userQuote` 为空 / 不是上次加额之后真人消息里的**逐字原话** → 拒（提示改用 `ask_user_choice`）。通过则本阶段 +4（`STAGE_UNLOCK_BONUS`；S1 墙钟超时同时重置墙钟），记录 `lastExtendAt` 使旧授权不能跨阶段复用。核对失败抛 `CS-AGENT-FIX`（对话流灰行）。
+  3. **知情权**：成功回执写明「已按用户要求为本阶段（…）追加 4 次额度（当前上限 N 次；依据用户原话：「…」）」；工具行 B 档标题「追加额度」/ 英文 `Extend quota`，摘要「按你的要求「…」」；预算拒收回执「合法出路」改为双通道说明（用户已明确要求继续 → 调 `extend_stage_budget` 并逐字引用；用户未表态 → 调 `ask_user_choice`）。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`test:smoke` **5437 项 / 通过 5436 / 失败 0**（1 skipped，基线外新增 0）。新增守卫 `tests/stage-budget-extension.test.mjs`（未打满/未进流程拒收且不消耗机会；`userQuote` 必须逐字出现在真人消息；成功 +4 与每阶段一次；旧授权不跨阶段；S1 墙钟重置；`ask_user_choice` 通道解锁后不可再用；撞墙仍放行且不计次；工具执行回执与 `CS-AGENT-FIX`；接线守卫）与 `tests/tool-presentation.test.mjs` 新增用例（`isAgentOnlyFailure` 真/假表；`extend_stage_budget` 展示档位与摘要）。
+- **涉及文件**：`src/stage-budget.ts`、`src/host-tools-budget.ts`（新）、`src/host-tools.ts`、`src/index.ts`、`src/param-guard.ts`、`src/tool-presentation.ts`、`src/client/ToolCallRow.tsx`、`src/client/styles.ts`、`src/client/studio-ui-dicts.ts`、`tests/{stage-budget-extension,tool-presentation,tool-registry,skill-tool-refs}.test.mjs`、`docs/{canvas-studio-tools,changelog}.md`。
+- **待验收**：对话流里预算拒收显示为灰行且可展开；用户说「继续搜索」后 agent 调 `extend_stage_budget` 追加 4 次并回显原话；用户未表态时仍走 `ask_user_choice`。
+

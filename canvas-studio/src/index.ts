@@ -43,6 +43,7 @@ import {
 // 统一错误系统：Host 入口是「注册一次即全局生效」的唯一登记点（设计文档 §9）。
 import { resolveDevModeFromProcess, setDevMode, setErrorVisibility } from './error-system.js'
 import { registerBashCommandPolicy } from './bash-command-policy.js'
+import { noteRealUserMessage } from './stage-budget.js'
 import { registerStudioToolErrorBoundary, wrapStudioToolDefinition } from './tool-error-boundary.js'
 // 骨架优先出片（2026-11-05）：里程碑时钟 —— 「故事板落地后 20 分钟内必须有一条成片」
 // 的可见性来源。每次 canvas 工具返回都会带一行 T+ / 剩余分钟 / 当前最佳版本。
@@ -466,6 +467,23 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   //   ① 落 `build/NEXT.md`（磁盘事实，压缩不会丢）；
   //   ② 下一轮第一次工具返回挂一行提醒（模型一定会读到的地方）。
   // 为什么不 steer：计划在模型脑子里，宿主逼它写会改变 turn 语义，且只能真机验、失败没法回滚。
+  // 2026-12-19：记录真人用户消息，供 `extend_stage_budget` 核对用户原话（授权证据）。
+  // 只认 `source.kind === 'user'`（与 client/brief-capture.ts 同口径），合成注入不算。
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'user/message') return
+    const message = (event.data ?? {}) as {
+      source?: { kind?: string }
+      content?: ReadonlyArray<{ type?: string; text?: string }>
+    }
+    if (message.source?.kind !== 'user') return
+    const text = (message.content ?? [])
+      .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text as string)
+      .join('\n')
+      .trim()
+    if (text === '') return
+    noteRealUserMessage(session.header.id, text, Date.now())
+  })
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/end') return
     const key = session.header.cwd ?? ''

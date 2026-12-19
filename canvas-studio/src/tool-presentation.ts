@@ -19,6 +19,11 @@
  * `todo_write`（上游 TodoRow 已良好）。
  */
 
+// 2026-12-19：错误受众判定（对话流灰行）复用统一错误系统；显式引入 catalog 保证
+// 本模块单独被测试 / 客户端加载时注册表已就绪（未登记的码按用户可见处理）。
+import './errors/catalog.js'
+import { codeIsUserFacing, isStudioErrorCode } from './error-system.js'
+
 /** 三档：A 展示级 / B 流程级 / C 内部级。 */
 export type ToolTier = 'A' | 'B' | 'C'
 
@@ -125,6 +130,8 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   // 2026-12-05：真人音色模板发现（商业成片唯一合规的 refaudio 来源）。
   list_voice_templates: { tier: 'B', title: '查音色模板', icon: '音' },
   ask_user_choice: { tier: 'A', title: '向你提问', icon: '?' },
+  // 2026-12-19：按用户明确要求追加阶段额度（每阶段一次 +4）——用户可见的授权记录行。
+  extend_stage_budget: { tier: 'B', title: '追加额度', icon: '额' },
   // 阶段一一次性字段级意图卡（35→5 轮次预算）。
   confirm_intent_card: { tier: 'A', title: '核对意图卡', icon: '意' },
   // REQ-022：下面三个工具已下线（剧本门/分镜门随「拍摄定稿」删除）。
@@ -277,6 +284,11 @@ const SUMMARIZERS: Record<string, Summarizer> = {
     const base = str(args, 'question')
     return base === undefined ? undefined : clip(base, 40)
   },
+  // 2026-12-19：追加额度行的摘要 = 用户原话（授权记录，用户一眼能核对）。
+  extend_stage_budget: (args) => {
+    const quote = str(args, 'userQuote')
+    return quote === undefined ? undefined : `按你的要求「${clip(quote, 20)}」`
+  },
   qc_shot: (args) => {
     const expect = str(args, 'expect')
     return expect === undefined ? undefined : clip(expect, 30)
@@ -361,6 +373,25 @@ export function stateOfBlock(block: object): ToolRowState {
   const settled = block as { error?: { code?: string }; isError?: boolean }
   if (settled.error?.code === 'interrupted') return 'stopped'
   return settled.isError ? 'error' : 'ok'
+}
+
+/**
+ * 该失败块是否属于「仅 agent 可见 / AI 可自愈」的拒收（2026-12-19）。
+ *
+ * 统一错误系统早已按 `audience` / `recoverability` 区分受众（`CS-AGENT-FIX`、`CS-TOOL-PARAMS`、
+ * `CS-PARAM-003`、`CS-USER-002` 等 `audience` 不含 `user`），画布节点占位与轮末总结都按它
+ * 隐藏；但对话流工具行此前只看 `isError` 就画红，把写给模型的操作手册（阶段预算余额、
+ * "调用 ask_user_choice"、工具名…）直接露给用户。此判据把同一套受众规则接进对话流：
+ * 命中 ⇒ 工具行渲染为中性灰行（可展开看原文），不画红、不叫 `Error:`。
+ *
+ * 未登记码 / 非 canvas-studio 码一律返回 false（宁可多显示真错误，不静默吞掉）。
+ */
+export function isAgentOnlyFailure(block: object): boolean {
+  if (!('kind' in block)) return false
+  const settled = block as { isError?: boolean; error?: { code?: string } }
+  if (settled.isError !== true) return false
+  const code = settled.error?.code
+  return typeof code === 'string' && isStudioErrorCode(code) && !codeIsUserFacing(code)
 }
 
 /** settled 块的入参原文（call 被 history 截断时为 null）；running 块直接带 argsRaw。 */
@@ -503,6 +534,7 @@ const TOOL_TITLE_EN: Readonly<Record<string, string>> = {
   打开网页: 'Open webpage',
   打开网页预览: 'Open webpage preview',
   执行命令: 'Run command',
+  追加额度: 'Extend quota',
   批量配音排帧: 'Batch dubbing timing',
   抠透明底: 'Remove background',
   抽取末帧: 'Extract last frame',

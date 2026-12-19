@@ -146,6 +146,8 @@ import { defineVoiceTools } from './host-tools-voice.js'
 import { defineArtifactTools } from './host-tools-artifact.js'
 import { defineRemakeTools } from './host-tools-remake.js'
 import { defineDataTools } from './host-tools-data.js'
+// 2026-12-19：阶段预算控制工具（用户明确要求继续时直接加额，不再二次弹卡）。
+import { defineBudgetTools } from './host-tools-budget.js'
 import { defineSeriesTools } from './host-tools-series.js'
 // 2026-11-10 香水样本 P0-2：本地现成产物 → 画布节点（attach_canvas_asset）。
 // 与 upload_image 的分工写在该工具描述与 canvas-asset-attach.ts 头注。
@@ -5739,6 +5741,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     ...defineArtifactTools({ registry, resolveProjectId }),
     // 4.2（2026-11-04）：数据导入组外置到 host-tools-data.ts（纯文本解析，零后端槽位）。
     ...defineDataTools(),
+    // 2026-12-19：阶段预算控制工具（extend_stage_budget）。
+    ...defineBudgetTools(),
     // 3.1（2026-11-04）：短剧 episodic 组外置到 host-tools-series.ts（方案 docs/plans/短剧episodic方案-20261104.md）。
     ...defineSeriesTools({ registry, resolveProjectId, library }),
     defineTool({

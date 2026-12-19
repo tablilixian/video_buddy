@@ -51,9 +51,9 @@
 
 ## 工具总览
 
-注册给模型的工具**共 62 个** = **61 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。；CV-500/T-25（2026-12-01）57 → 61：web-native 四工具 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` / `web_preview_open`；2026-12-05 61 → 62：真人音色模板发现 `list_voice_templates`）。
+注册给模型的工具**共 65 个** = **64 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。；CV-500/T-25（2026-12-01）57 → 61：web-native 四工具 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` / `web_preview_open`；2026-12-05 61 → 62：真人音色模板发现 `list_voice_templates`；2026-12-16 R3/R4 62 → 64：`download_image`、`web_attach_shot_asset`；2026-12-19 CV-534 64 → 65：按用户明确要求追加阶段额度 `extend_stage_budget`）。
 
-### A. 后端生成 / 分析类（15 个）
+### A. 后端生成 / 分析类（16 个）
 
 | 工具名 | 产物 | 对应后端端点 | 备注 |
 |--------|------|------------|------|
@@ -84,7 +84,7 @@
 | `rerender_segment` | video | **单段重渲**（REQ-041 第 2 批，N1）：只把**这一屏**重渲并发布段产物（`deliver/segments/<id>.mp4` + `assets/seg-<id>.mp4` + 带声副本 `seg-<id>-voice.mp4`），其余段文件与 URL 一个不动。定位 `shotNodeId` / `segmentId` 二选一；**不改 spec**（改 spec 走 `patch_spec_section`）。结构性改动（拆屏 / 增删屏）不归它 |
 | `cut_audio` | audio | 本地 ffmpeg 裁切音频区间（BUG-002），产物落新音频节点 |
 
-### C. 画布 / 流程管控（15 个，不调后端）
+### C. 画布 / 流程管控（16 个，不调后端）
 
 | 工具名 | 用途 |
 |--------|------|
@@ -101,6 +101,7 @@
 | `list_voice_templates` | **真人音色模板发现**（2026-12-05，只读）：列 `docs/voice-templates/` 的 89 条 CC0 / Apache-2.0 真人样本（38 语言 × 性别 × 年龄；含印度次大陆 / 中东 / 高加索扩展），支持 `lang` / `gender` / `age` 过滤，回执带**绝对路径**与落地三步（`attach_canvas_asset` → `add_to_library` → `refaudio: "lib:<id>"`）。商业成片唯一合规的音色锚来源；Edge 合成音只供试听。实现层 `src/host-tools-voice.ts` + `src/voice-templates.ts` |
 | `add_to_library` | **画布节点入库**（P1-2，2026-10-26）：把音频 / 图片节点存成资产条目（媒体真拷贝进库目录）。音色锚的标准落地：`add_to_library(nodeId, category="voice", name="音色锚 · 女主")` → 之后 `refaudio: "lib:<id>"`。视频不能入库 |
 | `ask_user_choice` | 点选式提问卡片（人在回路） |
+| `extend_stage_budget` | **按用户明确要求追加阶段额度**（2026-12-19，控制类不计次）：阶段额度已打满且用户已明确表态要继续（如"继续搜索""继续读取"）时调用，`userQuote` 逐字引用用户最近消息里的原话（Host 对照真人消息核对，对不上拒收并提示改走 `ask_user_choice`）。成功后本阶段 +4 次（每阶段一次，与 `ask_user_choice` 通道共用机会；S1 墙钟超时同时重置墙钟）；工具行（B 档「追加额度」）带用户原话，作为用户授权记录 |
 | `confirm_intent_card` | **一次性字段级意图卡**（提速方案 B1）：阶段一 confirm 模式唯一一次打断。五段分区（explicit / inferred / conflict / needsUser / defaults）一次提交，答案以 JSON 字符串经既有 `answer` 路由回流。首屏只展开 needsUser / inferred，其余收进「已裁决明细」（显式与缺省只读、冲突可改）；`choice` 字段可传 1–8 条 `options`，客户端渲染成可点选 chip，点「改」后也能自由输入。auto 模式不弹卡不等待，直接返回默认值意图卡并要求把假设写进 `write_note`。细则见 `skills/canvas-studio-creation/references/intent-card.md` |
 | `submit_keyframes_for_approval` | 关键帧审批门禁 |
 
@@ -144,7 +145,7 @@
 | `snap_cuts_to_beats` | **卡点吸附**（CV-380，同上工厂）：读音频节点 `beats`（先跑 `analyze_beats`），把有序片段内部切点吸附到最近拍（±0.5 拍容差，超差不吸附并告警），返回逐切点偏移 —— 据此改各镜时长并**重算 `durationInFrames`**。`confidence < 0.5` 直接拒绝。实现层 `src/beat-analyze.ts` 的 `snapCutsToBeats` |
 | `list_recipes` | **片型配方清单 + 五判据**（配方正确用法 D1，2026-11-26）：结构起点三选一的「配方档」入口（模板档是 `list_templates`，两档都不行落自由编排）。`requirements` 按段数 / 素材 / 主题 / 表达力 / 互斥逐条给 ✅/❌ 与原因；0✅ 不得选配方，1✅ 自主选，≥2✅ 列给用户。通过判据的配方附 storyboard seed（bare 五节 + specSeed）。实现层 `src/host-tools-template.ts` 的 `defineRecipeTools` |
 
-### E. web-native 网页渲染（4 个，本地渲染，不调后端）
+### E. web-native 网页渲染（5 个，本地渲染，不调后端）
 
 | 工具名 | 用途 |
 |--------|------|

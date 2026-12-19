@@ -22,7 +22,7 @@ import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import {
-  argsRawOfBlock, durationSeconds, errorSummaryOf, formatDuration,
+  argsRawOfBlock, durationSeconds, errorSummaryOf, formatDuration, isAgentOnlyFailure,
   nameOfBlock, outputTextOf, presentationOf, presentationTitleOf, stateOfBlock, summaryOf,
 } from '../tool-presentation.js'
 import { useStudioUi } from './studio-locale.js'
@@ -45,30 +45,35 @@ export function ToolCallRow(props: ToolCallViewProps) {
   const tier = presentation?.tier ?? 'C'
   const title = presentationTitleOf(toolName, snapshot.active) ?? nameOfBlock(block, toolName)
   const state = stateOfBlock(block)
+  // 2026-12-19：agent-only / AI 可自愈的拒收（CS-AGENT-FIX 等）在对话流降级为中性灰行，
+  // 不画红、不显示写给模型的 `Error:` 原文；点开仍可读全文（知情权）。
+  const adjusted = state === 'error' && isAgentOnlyFailure(block)
   const argsRaw = argsRawOfBlock(block)
   const summary = argsRaw === null ? null : summaryOf(toolName, argsRaw)
-  const errorSummary = state === 'error' ? errorSummaryOf(block) : null
+  const errorSummary = state === 'error' && !adjusted ? errorSummaryOf(block) : null
   const duration = durationSeconds(block)
   const output = state === 'running' ? null : outputTextOf(block)
 
-  // 展开策略：C 档恒可展开（有料就行）；A/B 档只在 error / stopped 态展开
+  // 展开策略：C 档恒可展开（有料就行）；A/B 档只在 error / stopped / 已调整态展开
   // （成功行没有可读的详情诉求，保持一行不抢戏）。
   const expandable = tier === 'C'
     ? (argsRaw !== null || output !== null)
-    : (state === 'error' || state === 'stopped') && (output !== null || argsRaw !== null)
+    : (state === 'error' || state === 'stopped' || adjusted) && (output !== null || argsRaw !== null)
 
   const stateClass = state === 'running' ? ' csToolRowRunning'
-    : state === 'ok' ? ' csToolRowOk'
-      : state === 'error' ? ' csToolRowErr' : ' csToolRowStopped'
+    : adjusted ? ' csToolRowAdjusted'
+      : state === 'ok' ? ' csToolRowOk'
+        : state === 'error' ? ' csToolRowErr' : ' csToolRowStopped'
   const className = `csToolRow csToolRow${tier}${stateClass}`
   const toggle = (): void => { setOpen(!open) }
 
-  // 状态徽标：error 用错误首行替换摘要（永不隐藏、永不降级）。
-  const summaryText = errorSummary ?? summary
+  // 状态徽标：error 用错误首行替换摘要（永不隐藏、永不降级）；已调整态用中性说明。
+  const summaryText = adjusted ? t('toolAdjustedSummary') : (errorSummary ?? summary)
   const meta = state === 'running' ? t('toolStatusRunning')
     : state === 'stopped' ? t('toolStatusStopped')
-      : state === 'error' ? '✗'
-        : duration !== null ? `✓ ${formatDuration(duration)}` : '✓'
+      : adjusted ? '·'
+        : state === 'error' ? '✗'
+          : duration !== null ? `✓ ${formatDuration(duration)}` : '✓'
 
   const icon = presentation?.icon ?? '·'
   const pathValue = pathValueOf(argsRaw, presentation?.pathKey)
@@ -90,7 +95,7 @@ export function ToolCallRow(props: ToolCallViewProps) {
       )}
       {output !== null && (
         <div className="csToolRowSection">
-          <span className="csToolRowKey">{state === 'error' ? t('toolErrorKey') : t('toolResultKey')}</span>
+          <span className="csToolRowKey">{adjusted ? t('toolDetailKey') : state === 'error' ? t('toolErrorKey') : t('toolResultKey')}</span>
           <pre className="csToolRowPre">{output}</pre>
         </div>
       )}
@@ -100,7 +105,7 @@ export function ToolCallRow(props: ToolCallViewProps) {
   // C 档：极简灰字一行，整行按钮点开。
   if (tier === 'C') {
     return (
-      <div className={className} data-cs-tool-row data-tier="c" data-state={state}>
+      <div className={className} data-cs-tool-row data-tier="c" data-state={adjusted ? 'adjusted' : state}>
         <button
           type="button"
           className="csToolRowLine"
@@ -140,7 +145,7 @@ export function ToolCallRow(props: ToolCallViewProps) {
       className={className}
       data-cs-tool-row
       data-tier={tier.toLowerCase()}
-      data-state={state}
+      data-state={adjusted ? 'adjusted' : state}
       data-expandable={expandable || undefined}
       {...abExpandProps}
     >

@@ -35,6 +35,15 @@
  * - 计数只发生在后续守卫都放行之后（接线层顺序：源码禁读 → cd → CLI → 预算），被
  *   守卫拒绝的调用不再扣预算额度。
  *
+ * ## 用户明确要求继续时的直接加额（2026-12-19）
+ *
+ * 用户已明确表态要继续（如"继续搜索""继续读取"）时，不必再弹 `ask_user_choice` 卡：
+ * agent 判断意图后调用 `extend_stage_budget` 并逐字传入用户原话（`userQuote`），
+ * {@link extendStageBudgetOnUserRequest} 核对原话确实出现在最近一条真人用户消息
+ * （`noteRealUserMessage` 记录，来自 `session/event` 的 `user/message` + `source.kind='user'`）
+ * 后立即追加同额 {@link STAGE_UNLOCK_BONUS}；每阶段仍只一次，且只认「上次加额之后」
+ * 的用户消息（旧授权不能跨阶段复用）。用户未表态时仍走 `ask_user_choice` 询问。
+ *
  * 判定是纯状态机（按会话键隔离、仅驻内存；插件重载即重置），接线在
  * `bash-command-policy.ts` 的 `tools/pre-execute` / `tools/post-execute`。
  */
@@ -225,7 +234,7 @@ export function stageWebResearchRejectText(
     `⛔ ${info.name}阶段（${stage}）联网调研额度已用完（${String(effective.webResearch)} 次）。`,
     '已有检索结果直接用，**不要再换关键词反复 web_search / web_fetch**：',
     `· 交付物：${info.deliverables}`,
-    '· 如确有必要继续（如关键资料仍缺），调用 `ask_user_choice` 向用户说明并申请（每阶段一次，追加额度）。',
+    '· 如确有必要继续（如关键资料仍缺），按回执末尾「合法出路」申请追加额度（每阶段一次）。',
   ].join('\n')
 }
 
@@ -328,10 +337,10 @@ export interface StageBudgetVerdict {
 
 const ALLOW: StageBudgetVerdict = { block: false, reason: '' }
 
-/** 控制 / 免计次工具：不算预算，也不受预算拦截（交付 / 提问 / 便签 / 预览通道永远开着）。 */
+/** 控制 / 免计次工具：不算预算，也不受预算拦截（交付 / 提问 / 便签 / 预览 / 按用户要求追加额度永远开着）。 */
 const CONTROL_TOOLS = new Set([
   'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',
-  'submit_keyframes_for_approval', 'web_preview_open',
+  'submit_keyframes_for_approval', 'web_preview_open', 'extend_stage_budget',
 ])
 /** 读知识分册的工具（args 命中 skill 目录路径时计入知识读取预算，不占非分册调用预算）。 */
 const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'bash', 'shell'])
@@ -421,8 +430,9 @@ function exhaustedHint(
   }
   if (counter.bonus === 0) {
     lines.push(
-      `· 合法出路：如确有必要继续（如修复 / 验证被门禁卡住），先调用 \`ask_user_choice\` 向用户说明原因并申请；`
-      + `用户答复后本阶段自动追加 ${String(STAGE_UNLOCK_BONUS)} 次额度（非分册 / 分册 / 联网调研 / 交付前窗口同加，每阶段一次）。`,
+      `· 合法出路（每阶段一次，追加 ${String(STAGE_UNLOCK_BONUS)} 次额度；非分册 / 分册 / 联网调研 / 交付前窗口同加）：`,
+      '  - 若用户已明确要求继续（如"继续搜索""继续读取""再查一下"）：调用 `extend_stage_budget`，把用户最近消息里的原话逐字填进 `userQuote`（不要改写、翻译或编造），立即追加，无需再问用户；',
+      '  - 若用户尚未表态：调用 `ask_user_choice` 向用户说明原因并申请；用户答复后自动追加。',
     )
   } else {
     lines.push('· 本阶段加额机会已用完：请立刻调用本阶段交付物交付，或按回执说明修完 blocker 后交付。')
@@ -658,6 +668,58 @@ export interface StageUnlockOutcome {
   readonly limit: number
 }
 
+/** 当前阶段（S1 交付前恒为 S1；交付后取活跃阶段）。 */
+function currentStageOf(state: StageState): StageId {
+  return state.stages.S1.delivered ? state.activeStage : 'S1'
+}
+
+/** 当前阶段是否「确实打满」（非分册 / 分册 / 联网 / 交付前窗口任一触顶，或 S1 墙钟超时）。 */
+function isStageExhausted(state: StageState, stage: StageId, now: number): boolean {
+  const counter = state.stages[stage]
+  const base = STAGE_BUDGET_LIMITS[stage]
+  const callsExhausted = counter.nonKnowledge >= base.nonKnowledge
+  const readsExhausted = counter.knowledgeReads >= base.knowledgeReads
+  const webExhausted = counter.webResearch >= base.webResearch
+  const preExhausted = !counter.delivered && counter.preDelivery >= base.preDelivery
+  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  return callsExhausted || readsExhausted || webExhausted || preExhausted || wallExpired
+}
+
+/** 最近一次加额（任一通道）的时刻：只认此后的用户消息，旧授权不能跨阶段复用。 */
+const lastExtendAt = new Map<string, number>()
+
+/** 最近几条真人用户消息（`session/event` 的 `user/message` + `source.kind='user'`）。 */
+interface UserMessageRecord {
+  readonly text: string
+  readonly at: number
+}
+const userMessages = new Map<string, UserMessageRecord[]>()
+const MAX_RECENT_USER_MESSAGES = 8
+const MAX_USER_MESSAGE_CHARS = 4000
+
+/**
+ * 记录一条真人用户消息（由 `index.ts` 的 `session/event` 监听调用）。
+ *
+ * 只用于核对 `extend_stage_budget` 的 `userQuote` 是否确为用户原话——不参与预算计数，
+ * 也不改变阶段状态（会话尚未建态时也能记）。
+ */
+export function noteRealUserMessage(sessionKey: string | undefined, text: string, now: number = Date.now()): void {
+  const trimmed = text.trim()
+  if (trimmed === '') return
+  const key = keyOfSession(sessionKey)
+  const list = userMessages.get(key) ?? []
+  list.push({ text: trimmed.slice(0, MAX_USER_MESSAGE_CHARS), at: now })
+  if (list.length > MAX_RECENT_USER_MESSAGES) list.splice(0, list.length - MAX_RECENT_USER_MESSAGES)
+  userMessages.set(key, list)
+}
+
+/** 追加额度的实际生效（两条通道共用）：加额 + 墙钟超时则重置起点 + 记加额时刻。 */
+function grantStageBonus(state: StageState, stage: StageId, now: number, wallExpired: boolean): void {
+  const counter = state.stages[stage]
+  counter.bonus = STAGE_UNLOCK_BONUS
+  if (wallExpired) state.wallClockStartAt = now
+}
+
 /**
  * 用户通过 `ask_user_choice` 答复后的额度解锁（CV-525 第 7 条）。
  *
@@ -669,19 +731,83 @@ export function unlockStageBudget(sessionKey?: string, now: number = Date.now())
   const key = sessionKey !== undefined && sessionKey !== '' ? sessionKey : FALLBACK_KEY
   const state = states.get(key)
   if (state === undefined || !state.confirmed) return null
-  const s1 = state.stages.S1
-  const stage: StageId = s1.delivered ? state.activeStage : 'S1'
+  const stage = currentStageOf(state)
   const counter = state.stages[stage]
   const base = STAGE_BUDGET_LIMITS[stage]
-  const callsExhausted = counter.nonKnowledge >= base.nonKnowledge
-  const readsExhausted = counter.knowledgeReads >= base.knowledgeReads
-  const webExhausted = counter.webResearch >= base.webResearch
-  const preExhausted = !counter.delivered && counter.preDelivery >= base.preDelivery
   const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
-  if (counter.bonus !== 0 || !(callsExhausted || readsExhausted || webExhausted || preExhausted || wallExpired)) return null
-  counter.bonus = STAGE_UNLOCK_BONUS
-  if (wallExpired) state.wallClockStartAt = now
+  if (counter.bonus !== 0 || !isStageExhausted(state, stage, now)) return null
+  grantStageBonus(state, stage, now, wallExpired)
+  lastExtendAt.set(key, now)
   return { stage, bonus: STAGE_UNLOCK_BONUS, limit: base.nonKnowledge + counter.bonus }
+}
+
+/** `extend_stage_budget` 的结果：成功返回追加信息，失败返回给模型看的原因。 */
+export type StageExtendOutcome =
+  | {
+    readonly ok: true
+    readonly stage: StageId
+    readonly stageName: string
+    readonly bonus: number
+    readonly limit: number
+    /** 核对通过并展示给用户的用户原话（截短）。 */
+    readonly quote: string
+  }
+  | { readonly ok: false; readonly reason: string }
+
+/**
+ * 用户明确要求继续时的直接加额（`extend_stage_budget` 的判定主体）。
+ *
+ * 与 `unlockStageBudget` 的区别：不问用户（不弹 `ask_user_choice`），改由 **agent 判断
+ * 意图 + Host 核对证据**：`userQuote` 必须逐字出现在「上次加额之后」的真人用户消息里。
+ * 任一条不满足都返回 `ok:false`（由工具转成 CS-AGENT-FIX 拒收回执，对话流灰行），
+ * 且不消耗本阶段的一次机会（未打满 / 原话对不上时仍可改用 `ask_user_choice`）。
+ */
+export function extendStageBudgetOnUserRequest(
+  sessionKey: string | undefined,
+  userQuote: string,
+  now: number = Date.now(),
+): StageExtendOutcome {
+  const key = keyOfSession(sessionKey)
+  const state = states.get(key)
+  if (state === undefined || !state.confirmed) {
+    return { ok: false, reason: '当前尚未进入创作流程（意图卡未确认），阶段预算未生效，无需追加额度；请直接继续。' }
+  }
+  const stage = currentStageOf(state)
+  const counter = state.stages[stage]
+  const base = STAGE_BUDGET_LIMITS[stage]
+  if (counter.bonus !== 0) {
+    return { ok: false, reason: '本阶段已追加过额度（每阶段一次），不能再次追加；请直接推进本阶段交付物，或按回执说明修完 blocker 后交付。' }
+  }
+  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  if (!isStageExhausted(state, stage, now)) {
+    return { ok: false, reason: '本阶段额度尚未用完，无需追加；直接继续执行刚才的操作即可。' }
+  }
+  const quote = userQuote.trim()
+  if (quote === '') {
+    return { ok: false, reason: 'userQuote 不能为空：请逐字引用用户最近消息中明确要求继续的原话（如"继续搜索"）；若用户尚未表态，改用 `ask_user_choice` 询问用户。' }
+  }
+  const extendedAt = lastExtendAt.get(key)
+  const candidates = (userMessages.get(key) ?? []).filter((message) => extendedAt === undefined || message.at > extendedAt)
+  if (candidates.length === 0) {
+    return { ok: false, reason: '没有可核对的用户消息（或用户自上次加额后还没有新的表态）：请改用 `ask_user_choice` 向用户说明原因并询问是否继续。' }
+  }
+  if (!candidates.some((message) => message.text.includes(quote))) {
+    const shown = quote.length > 40 ? `${quote.slice(0, 40)}…` : quote
+    return {
+      ok: false,
+      reason: `userQuote「${shown}」不是用户最近消息里的原话：必须逐字引用（不要改写、翻译或编造）；若用户尚未明确要求继续，改用 \`ask_user_choice\` 询问用户。`,
+    }
+  }
+  grantStageBonus(state, stage, now, wallExpired)
+  lastExtendAt.set(key, now)
+  return {
+    ok: true,
+    stage,
+    stageName: STAGE_INFO[stage].name,
+    bonus: STAGE_UNLOCK_BONUS,
+    limit: base.nonKnowledge + counter.bonus,
+    quote: quote.length > 40 ? `${quote.slice(0, 40)}…` : quote,
+  }
 }
 
 /**
@@ -753,4 +879,6 @@ export function stageBudgetStagesSnapshot(sessionKey?: string): {
 export function resetStageBudgetForTests(): void {
   states.clear()
   pendingConfirmRollbacks.clear()
+  lastExtendAt.clear()
+  userMessages.clear()
 }

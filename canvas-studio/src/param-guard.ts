@@ -181,6 +181,9 @@ const PROSE_PARAMS: readonly string[] = [
   // CV-500：镜页 HTML 全文与成片文件名，都是模型自撰文本。
   'html',
   'outputName',
+  // 2026-12-19：extend_stage_budget 的用户原话引用（模型转抄的短句；是否确为用户原话由
+  // stage-budget.ts 对照最近真人消息核对，占位守卫只做「整串占位词」这一刀）。
+  'userQuote',
 ]
 
 /**

@@ -11400,6 +11400,17 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
 .csToolRowStopped .csToolRowSummary {
   text-decoration: line-through;
 }
+/* 已自动调整（agent-only 拒收，2026-12-19）：中性灰行 —— 不是失败、不画红，只告知
+   「已自行调整执行方式」；完整原文收在展开详情里。 */
+.csToolRowAdjusted {
+  border-color: var(--dsw-alias-border-l2, #e3e6ea);
+}
+.csToolRowAdjusted .csToolRowTitle,
+.csToolRowAdjusted .csToolRowSummary,
+.csToolRowAdjusted .csToolRowMeta,
+.csToolRowAdjusted .csToolRowIcon {
+  color: var(--dsw-alias-label-tertiary, #8a93a0);
+}
 /* 运行中：左缘扫光（C 档无卡片，同样生效在行容器上）。 */
 .csToolRowRunning::before {
   content: "";

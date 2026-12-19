@@ -1037,7 +1037,7 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
   const theme = options.theme ?? 'dark'
   const aspect = aspectRatioCss(document.meta.aspect)
   const badge = options.landedVersion === undefined
-    ? `<span class="doc-badge">${sbText(lang, '故事板', 'STORYBOARD')} · ${escapeHtml(versionLabel)}</span>`
+    ? `<span class="doc-badge">${sbText(lang, '故事板', 'STORYBOARD')}${options.version === undefined ? '' : ` · ${escapeHtml(versionLabel)}`}</span>`
     : `<span class="doc-badge on">${sbText(lang, '已落地', 'Landed')} ${escapeHtml(options.landedVersion)} · ${sbText(lang, '只读回看', 'read-only')}</span>`
 
   // 「参考素材」派生节（REQ-037 延伸）：tab 插在 §00 之后、不带编号。
@@ -1079,8 +1079,8 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
   const about = `<details class="about"><summary>${sbText(lang, '技术说明与各节写法', 'Technical notes and section guide')}</summary>
     <div class="about-body">
       <p>${lang === 'en'
-        ? `This is the <b>single source of truth</b> for the whole film. Review it in the canvas top bar under "Storyboard final"; content becomes canvas nodes for generation tools only after you confirm landing. Machine facts live in <span class="mono-key">storyboard.json</span>; this page is a render view (Host's <span class="mono-key">render()</span> pure function · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · Landed'}).`
-        : `这是全片规划的<b>唯一事实源</b>。画布顶条「拍摄定稿」里审阅它，确认后点「确认落地」才会把内容拆成画布节点供生成工具消费。机器事实以 <span class="mono-key">storyboard.json</span> 为准，本页只是渲染视图（Host 的 <span class="mono-key">render()</span> 纯函数生成 · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span> · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : ' · 已落地'}）。`}</p>
+        ? `This is the <b>single source of truth</b> for the whole film. Review it in the canvas top bar under "Storyboard final"; content becomes canvas nodes for generation tools only after you confirm landing. Machine facts live in <span class="mono-key">storyboard.json</span>; this page is a render view (Host's <span class="mono-key">render()</span> pure function · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span>${options.version === undefined ? '' : ` · ${escapeHtml(versionLabel)}`}${options.landedVersion === undefined ? '' : ' · Landed'}).`
+        : `这是全片规划的<b>唯一事实源</b>。画布顶条「拍摄定稿」里审阅它，确认后点「确认落地」才会把内容拆成画布节点供生成工具消费。机器事实以 <span class="mono-key">storyboard.json</span> 为准，本页只是渲染视图（Host 的 <span class="mono-key">render()</span> 纯函数生成 · <span class="mono-key">schemaVersion ${String(document.schemaVersion)}</span>${options.version === undefined ? '' : ` · ${escapeHtml(versionLabel)}`}${options.landedVersion === undefined ? '' : ' · 已落地'}）。`}</p>
       <ul>${SECTION_GUIDE.map((note, index) => `<li><b>${escapeHtml(sectionTabText(STORYBOARD_SECTION_TABS[index] ?? { label: '', labelEn: '' }, lang))}</b> —— ${escapeHtml(lang === 'en' ? SECTION_GUIDE_EN[index] ?? note : note)}</li>`).join('')}</ul>
     </div>
   </details>`
@@ -1098,7 +1098,7 @@ export function renderStoryboard(document: StoryboardDocument, options: Storyboa
 <div class="topbar">
   <div class="brand"><div class="logo">⛶</div>${escapeHtml(document.title)}${badge}</div>
   <span class="spacer"></span>
-  <span class="vchip">${escapeHtml(versionLabel)}</span>
+  ${options.version === undefined ? '' : `<span class="vchip">${escapeHtml(versionLabel)}</span>`}
 </div>
 <div class="doc">
   <div class="eyebrow">${sbText(lang, '故事板 · STORYBOARD', 'STORYBOARD')}</div>
@@ -1174,7 +1174,7 @@ ${filledCount === 0 ? `
     <p class="sub">${sbText(lang, '可执行的生成纪律。落地后每一条都会注入 system prompt，逐次生成都必须遵守。', 'Actionable generation discipline. Every clause is injected into the system prompt after landing and must be followed on every generation.')}</p>${renderConstraints(sections, ctx)}</section>
 
   <footer>
-    <span>${sbText(lang, '故事板', 'STORYBOARD')} · ${escapeHtml(versionLabel)}${options.landedVersion === undefined ? '' : sbText(lang, ' · 已落地', ' · Landed')}</span>
+    <span>${sbText(lang, '故事板', 'STORYBOARD')}${options.version === undefined ? '' : ` · ${escapeHtml(versionLabel)}`}${options.landedVersion === undefined ? '' : sbText(lang, ' · 已落地', ' · Landed')}</span>
     ${about}
   </footer>
 </div>

@@ -104,6 +104,10 @@ const BILLING_STYLES = `
   color: var(--cs-accent-contrast, #fff);
   font-weight: 600;
 }
+/* 主按钮悬停保持 accent 实底：通用 .csBillBtn:hover 的浅灰底配白字会读不清。 */
+.csBillBtnPrimary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--cs-accent, var(--dsw-alias-label-primary)), var(--cs-accent-strong, var(--cs-accent)));
+}
 
 /* ── 横幅：一条只表达一件事，优先级在组件里排好（不做堆叠滚动）──────────── */
 .csBillNotice {

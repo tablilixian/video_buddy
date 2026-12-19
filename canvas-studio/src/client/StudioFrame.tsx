@@ -64,7 +64,7 @@ import type { AudioTimeline } from '../audio-timeline.js'
 import { assetDownloadName, canDownloadNode, shouldKeepMenuOpen, isGenerationEdge } from '../canvas-actions.js'
 import { screenToWorld } from './canvas/canvas-math.js'
 import { errorToastText } from './error-toast.js'
-import { getStudioLocaleSnapshot, studioUiT, useStudioBilling, useStudioUi } from './studio-locale.js'
+import { getStudioLocaleSnapshot, studioUiT, useStudioBilling, useStudioLocale, useStudioUi } from './studio-locale.js'
 import { storyboardZoomHref } from '../storyboard-zoom.js'
 // CV-234：错误可见性开关（设置页「诊断」）→ 本进程内的模块级标志。
 // `error-system.ts` 是 Host / Client 两侧共用的模块，客户端这份实例只由下面那条
@@ -138,7 +138,7 @@ const SC = {
     justifyContent: 'space-between',
     padding: '8px 14px',
   },
-  actions: { display: 'flex', alignItems: 'center', gap: 8 },
+  actions: { display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   land: {
     padding: '4px 12px',
     fontSize: 12,
@@ -449,6 +449,12 @@ const LazyRenderPreviewOverlay = lazy(async () => {
   return { default: mod.RenderPreviewOverlay }
 })
 
+/**
+ * 2026-12-18：故事板版本管理入口（顶栏「活副本 ▾」与版本面板）先隐藏，
+ * 用户只看到当前活动故事板。底层版本机制保留；恢复时把开关改为 true 即可。
+ */
+const SHOW_STORYBOARD_VERSION_UI = false
+
 export function StudioFrame(props: StudioFrameProps) {
   const {
     renderSlot, useStudio, refreshProjects, openProject, deleteProject, persistCanvas,
@@ -470,6 +476,8 @@ export function StudioFrame(props: StudioFrameProps) {
   // 不订阅的话语言切换后这张卡要等到下一次无关的 store 更新才会换文案。
   useStudioBilling()
   const { t, snapshot } = useStudioUi()
+  // 品牌副名走 studio.common 字典：中文显示「创意工厂」，英文界面为空串（隐藏）。
+  const { t: commonT } = useStudioLocale()
   // 首页「开始创作」药丸与快捷键脚注画在宿主输入框的 CSS 伪元素上，读不到 React 的 t。
   // 把 active locale 写到 <html>，让 styles.ts 的 [data-cs-locale='en'] 分支按语言出文案。
   useEffect(() => {
@@ -2540,7 +2548,9 @@ export function StudioFrame(props: StudioFrameProps) {
                 <LogoMark size={22} />
                 <div className="csBrandMeta">
                   <span className="csBrandName">{BRAND.name}</span>
-                  <span className="csBrandSub">{BRAND.nameZh}</span>
+                  {commonT('brandNameZh') !== '' && (
+                    <span className="csBrandSub">{commonT('brandNameZh')}</span>
+                  )}
                 </div>
               </button>
               {/* DD-08 / R8：整栏显隐的控制常驻栏头（不放列表段头 —— 段头随列表滚动）。 */}
@@ -2930,20 +2940,22 @@ export function StudioFrame(props: StudioFrameProps) {
             style={{ ...(storyboardFull ? SC.full : SC.column), background: sbUi.bg }}
           >
             <div style={{ ...SC.head, borderBottom: '1px solid ' + sbUi.line }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !sbPanelOpen
-                  setSbPanelOpen(next)
-                  if (next) refreshStoryboardVersions()
-                }}
-                title={t('sbVersionTitle')}
-                style={SC.versionBtn}
-              >
-                {sbVersion === undefined ? t('sbLiveCopy') : sbVersion}
-                {sbCompareFrom === undefined ? '' : ' ⇄'}
-                {' ▾'}
-              </button>
+              {SHOW_STORYBOARD_VERSION_UI && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !sbPanelOpen
+                    setSbPanelOpen(next)
+                    if (next) refreshStoryboardVersions()
+                  }}
+                  title={t('sbVersionTitle')}
+                  style={SC.versionBtn}
+                >
+                  {sbVersion === undefined ? t('sbLiveCopy') : sbVersion}
+                  {sbCompareFrom === undefined ? '' : ' ⇄'}
+                  {' ▾'}
+                </button>
+              )}
               <span style={SC.actions}>
                 {!sbLanded && sbBlockers.length > 0 && (
                   <span
@@ -2961,6 +2973,9 @@ export function StudioFrame(props: StudioFrameProps) {
                 >
                   {storyboardFull ? t('sbCollapse') : t('sbExpand')}
                 </button>
+                {/* 2026-12-19：已定稿（落地完成）后隐藏「确认落地」，避免误点；
+                    「落了一半」仍保留按钮以便续做。 */}
+                {!(sbLanded && !sbLandedHalfway) && (
                 <button
                   type="button"
                   onClick={handleLand}
@@ -2982,6 +2997,7 @@ export function StudioFrame(props: StudioFrameProps) {
                         ? t('sbConfirmLand')
                         : t('sbLandVersion', { version: sbVersion })}
                 </button>
+                )}
                 {/* CV-296：故事板阶段（未落地）隐藏「关闭」—— 阶段一的一切都在覆盖层里，
                     关掉只会露出一张空画布，还会停掉自动弹（dismissed ref），让人误以为流程断了。
                     落地进 executing 后恢复：此时画布才是主工作面。
@@ -2992,7 +3008,7 @@ export function StudioFrame(props: StudioFrameProps) {
                 )}
               </span>
             </div>
-            {sbPanelOpen && (
+            {SHOW_STORYBOARD_VERSION_UI && sbPanelOpen && (
               <div style={{ ...SC.panel, background: sbUi.bg, borderBottom: '1px solid ' + sbUi.line }}>
                 <div style={SC.panelHead}>
                   {t('sbVersionHead', {

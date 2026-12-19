@@ -349,13 +349,15 @@ test('P6c-9：tab label 中文真值保留给模型回执，英文只走 labelEn
 })
 
 // ── P6c-11：渲染层 UI 骨架全量双语（表头/空态/状态标签/角标/读屏）───────────────────
-test('P6c-11：角标「活副本」按语言输出，版本名是数据不翻译', () => {
+test('P6c-11：活副本视图不显示版本标识，指定版本时角标按语言输出', () => {
   const doc = docWith(sectionsWith())
   const zh = renderStoryboard(doc)
   const en = renderStoryboard(doc, { lang: 'en' })
-  assert.ok(zh.includes('活副本'), '中文角标真值保留')
-  assert.ok(en.includes('Working copy'), '英文角标')
+  assert.ok(!zh.includes('活副本'), '活副本视图不再显示「活副本」字样')
+  assert.ok(!en.includes('Working copy'), '英文活副本视图不显示版本标识')
   assert.ok(!en.includes('活副本'), '英文界面不得残留中文角标')
+  assert.ok(renderStoryboard(doc, { version: 'v1' }).includes('故事板 · v1'), '中文指定版本角标真值保留')
+  assert.ok(renderStoryboard(doc, { version: 'v1', lang: 'en' }).includes('STORYBOARD · v1'), '英文指定版本角标')
 })
 
 test('P6c-11：表头 / 状态标签 / 字段 label / 读屏 alt 全英文化，正文数据不动', () => {

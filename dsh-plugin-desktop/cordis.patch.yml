@@ -62,6 +62,7 @@
     trustedHosts: []
 
 # Base bundle's defaults: deepseek-official search with keyless HTTP fetch.
+# 搜索实际由 preset-canvas 里的 dsh-free-search 在 runtime 接管为 ddg（见下）。
 - id: web
   config:
     searchProvider: deepseek-official
@@ -172,16 +173,24 @@
             name: '@deepseek-ai/dsh-skill-filesystem'
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-          # Canvas 的 web_search / web_fetch 由 @deepseek-ai/dsh-tool-web 提供，
-          # 搜索 provider 用 base bundle 默认的 deepseek-official。
-          # 2026-12-17：原先这里还挂了一个免 key 搜索插件，但该包已在 12-13
-          # 从依赖中移除，未随安装包分发，启动期会报 ERR_MODULE_NOT_FOUND
-          # 并拖垮 renderer boot，故不再引用。
+          # Canvas 的 web_search / web_fetch 由 @deepseek-ai/dsh-tool-web 提供。
+          # 搜索 provider 走免 key 的 dsh-free-search（ddg 等免费引擎；它会在
+          # runtime 把 base 默认的 deepseek-official 接管成自己的 provider，
+          # 所以这里不写死 searchProvider）。必须挂在 preset 子上下文：它
+          # inject 的 tools / systemPrompt 服务在 0.2.1+ 只存在于 preset 内，
+          # 挂 profile 根会永远 pending。包已在 dsh-plugin-desktop 依赖里声明，
+          # 随安装包分发（2026-12-17 缺包拖垮 boot 的教训，守卫见
+          # tests/cordis-patch.spec.ts）。
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: canvas-web-search-free
+            name: dsh-free-search
+            config:
+              disabledEngines: []
+              bingMarket: zh-CN
           - id: compaction
             name: cordis:group
             group: true

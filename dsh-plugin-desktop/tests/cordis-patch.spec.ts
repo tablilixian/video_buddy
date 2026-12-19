@@ -33,6 +33,25 @@ function collectPluginNames(value: unknown): string[] {
   return found
 }
 
+/** Find one loader entry by `id` anywhere in the patch tree. */
+function findEntryById(value: unknown, id: string): Record<string, unknown> | undefined {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findEntryById(item, id)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (value === null || typeof value !== 'object') return undefined
+  const entry = value as Record<string, unknown>
+  if (entry.id === id) return entry
+  for (const nested of Object.values(entry)) {
+    const found = findEntryById(nested, id)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 describe('cordis patch package references', () => {
   it('resolves every plugin package named by the patch', () => {
     const names = [...new Set(collectPluginNames(patch))]
@@ -52,8 +71,27 @@ describe('cordis patch package references', () => {
     expect(unresolved).toEqual([])
   })
 
-  it('does not reference the removed dsh-free-search plugin', () => {
-    expect(patchText).not.toContain('dsh-free-search')
+  it('mounts the keyless search plugin inside the canvas preset and ships it with the desktop package', () => {
+    const preset = findEntryById(patch, 'preset-canvas')
+    expect(preset).toBeDefined()
+    const config = preset?.config as Record<string, unknown> | undefined
+    const plugins = Array.isArray(config?.plugins) ? config.plugins : []
+    const freeSearch = plugins.find((entry) => {
+      const item = entry as Record<string, unknown>
+      return item.id === 'canvas-web-search-free' && item.name === 'dsh-free-search'
+    })
+    expect(freeSearch).toBeDefined()
+    // 挂在 profile 根会因缺 tools / systemPrompt 永远 pending：只允许出现在 preset 内。
+    const rootEntries = (patch as unknown[]).filter((entry) => {
+      const item = entry as Record<string, unknown>
+      return item.name === 'dsh-free-search'
+    })
+    expect(rootEntries).toEqual([])
+    // 包必须声明在 desktop 依赖里，安装包才会带上它（2026-12-17 缺包拖垮 renderer boot）。
+    const manifest = JSON.parse(readFileSync(new URL('package.json', packageRoot), 'utf8')) as {
+      dependencies?: Record<string, string>
+    }
+    expect(manifest.dependencies?.['dsh-free-search']).toBeTruthy()
   })
 
   it('keeps the TypeScript compiler API out of the packaged runtime import path', () => {

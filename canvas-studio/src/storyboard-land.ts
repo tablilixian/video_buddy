@@ -48,6 +48,7 @@ import { archive as archiveVersion, versionById } from './storyboard-history.js'
 import type { StoryboardFileRegistry } from './storyboard-store.js'
 import { loadStoryboardOrFail, updateStoryboardOrFail } from './storyboard-store.js'
 import { enforceAssetReadinessEnabled } from './storyboard-gate.js'
+import { primeStoryboardDisciplineCache } from './storyboard-discipline-prompt.js'
 import { throwError } from './error-system.js'
 // 本模块自己抛的用户可见错误码出自 catalog：按仓库惯例在**使用方**注册一次
 // （`param-guard.ts` 是唯一例外，那里方向必须单向）。不依赖入口模块的先手注册 ——
@@ -189,6 +190,28 @@ export async function landStoryboard(
   return resumeLanding(registry, projectId, document, canvas, state)
 }
 
+/**
+ * CV-535：落地成功（workflow 已推 executing）后**同步预热**「拍摄定稿纪律」缓存。
+ *
+ * 缓存按会话 cwd（= 项目目录）索引。落地后客户端会立刻唤醒 agent（`wakeAgent`），
+ * 第一回合 assemble 时如果缓存仍为空，provider 的异步兜底只能「下一轮生效」——
+ * 那一轮就看不到「已落地、阶段二已解锁」的纪律段。这里直接用本次落地的 `landed`
+ * 快照预热（不重读盘）；读项目失败一律吞掉 —— 落地本身已完成，不能因预热失败回滚。
+ */
+async function primeDisciplineAfterLanding(
+  registry: LandRegistry,
+  projectId: string,
+  document: StoryboardDocument,
+  landed: NonNullable<StoryboardDocument['landed']>,
+): Promise<void> {
+  try {
+    const project = await registry.getProject(projectId)
+    primeStoryboardDisciplineCache(project?.dir, { ...document, landed })
+  } catch {
+    /* 读项目失败按无可预热处理：落地已完成，不因此失败 */
+  }
+}
+
 /** 首落：校验 → 快照落盘（WAL）→ 写画布 → 推状态。 */
 async function landFirstTime(
   registry: LandRegistry,
@@ -226,6 +249,11 @@ async function landFirstTime(
   // `bindings` 刻意**不在这里**写 —— 它的真源是画布（见 `bindingsFrom`），而画布
   // 此刻还没写。分成两步的代价是可能留下「有 landed、没 bindings」的中间态，
   // 而那正是续做路径会自愈的一类（续做每次都按画布实况重建）。
+  const landedRecord: NonNullable<StoryboardDocument['landed']> = {
+    at: Date.now(),
+    sourceVersion: landedLabel,
+    sections: structuredClone(frozen),
+  }
   await updateStoryboardOrFail(registry, projectId, (current) => {
     // 复核必须在 mutate 里做（那才是盘上最新值）；不一致就**停手**，见 `sameSections`。
     if (frozenJson !== undefined && !sameSections(current.sections, frozenJson)) {
@@ -238,7 +266,7 @@ async function landFirstTime(
       versions: source === undefined
         ? archiveVersion(current.versions, current.sections, { kind: 'auto', label: '落地前固化' })
         : current.versions,
-      landed: { at: Date.now(), sourceVersion: landedLabel, sections: structuredClone(frozen) },
+      landed: landedRecord,
     }
   })
 
@@ -257,6 +285,8 @@ async function landFirstTime(
   // `landedAt` 与状态迁移同一次落盘：M1 里程碑的计时起点就是「画布可开工」这一刻，
   // 分两次写会留下「已退出 storyboarding、起点未知」的空窗，时钟就失去基准。
   await registry.updateWorkflow(projectId, { state: 'executing', landedAt: Date.now() })
+  // CV-535：先推状态、再预热纪律缓存（唤醒 agent 的第一回合就要读到「已落地」）。
+  await primeDisciplineAfterLanding(registry, projectId, document, landedRecord)
 
   return {
     shots: plan.shotNumbers.length,
@@ -302,6 +332,8 @@ async function resumeLanding(
       ...(workflow.landedAt === undefined ? { landedAt: Date.now() } : {}),
     })
   }
+  // CV-535：续做补完状态后同样预热纪律缓存（半落地期间缓存可能从未建立）。
+  await primeDisciplineAfterLanding(registry, projectId, document, landed)
 
   return {
     shots: plan.shotNumbers.length,

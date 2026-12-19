@@ -93,6 +93,29 @@ export function cachedStoryboardDisciplineText(cwd: string | undefined): string 
   return cache.get(cwd) ?? ''
 }
 
+/**
+ * CV-535（2026-12-19）：用**内存里已确认落地的故事板**直接预热缓存（不重读盘）。
+ *
+ * 为什么需要它：缓存只在 `agent/created` 预热，provider 的兜底是「发现没缓存就
+ * 异步刷新、下一轮生效」。落地前缓存是空的（未落地不注入）；用户点「确认落地」
+ * 后客户端会**立刻**唤醒 agent，第一回合 assemble 时缓存仍为空 ⇒ 那一轮的
+ * system prompt 里没有「已落地、阶段二已解锁」这段纪律（真机 #137/#147/#152 就
+ * 吃过「agent 不知道按钮已按过」的亏）。落地执行体在推完 workflow 后同步调用
+ * 本函数，让唤醒的第一回合就带上纪律（auto 模式自动落地同样覆盖）。
+ *
+ * @param cwd - 会话 cwd（= 项目目录）；空值直接跳过。
+ * @param document - 已落地的故事板文档；空 / 未落地 / 三节皆空时清掉该 cwd 的缓存。
+ */
+export function primeStoryboardDisciplineCache(
+  cwd: string | undefined,
+  document: StoryboardDocument | undefined,
+): void {
+  if (cwd === undefined || cwd === '') return
+  const text = storyboardDisciplineText(document)
+  if (text === '') cache.delete(cwd)
+  else cache.set(cwd, text)
+}
+
 /** 刷新某个 cwd 的纪律缓存（读盘失败按「无可注入」处理，不抛）。 */
 export async function refreshStoryboardDisciplineCache(
   registry: ProjectRegistry,
@@ -107,9 +130,7 @@ export async function refreshStoryboardDisciplineCache(
     }
     const load = await loadStoryboard(registry, project.id)
     // 损坏时按「无可注入」处理：纪律缺失不会让 agent 失控，而把损坏内容当纪律注入更糟。
-    const text = load.status === 'ok' ? storyboardDisciplineText(load.document) : ''
-    if (text === '') cache.delete(cwd)
-    else cache.set(cwd, text)
+    primeStoryboardDisciplineCache(cwd, load.status === 'ok' ? load.document : undefined)
   } catch {
     /* 读盘失败按无可注入处理 */
   }

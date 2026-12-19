@@ -1966,8 +1966,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   // conversation 服务按当前 scope 寻址，send 发到当前项目绑定的会话。
   // 发消息一律经 `sendChatText`（内含聊天登录闸）；取不到会话就静默 —— 用户仍可
   // 手动在对话框里发送。
-  const wakeAgent = (text: string): void => {
-    const sessionId = currentSessionIdOf(sessionSvc.list.getSnapshot())
+  const wakeAgent = (text: string, targetSessionId?: string): void => {
+    const sessionId = targetSessionId ?? currentSessionIdOf(sessionSvc.list.getSnapshot())
     if (sessionId === undefined) return
     void sendChatText(sessionId, text).catch(() => {})
   }
@@ -2002,14 +2002,40 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
    * 所以客户端只需要**重新拉两份真相**：画布（多了一批 seed 节点）与工作流
    * （state 已变）。两份都走既有通道（`reloadCanvasQueued` 排队避让保存、
    * `refreshWorkflow` 与审批动作同源），不新开刷新路径。
+   *
+   * CV-535（2026-12-19）：落地成功后**自动唤醒 agent 继续推进**（复用
+   * `confirmKeyframes` 那条 `wakeAgent` 通道）。此前 confirm 模式下
+   * `write_storyboard` 的 `concludeTurn()` 已硬停回合，落地后不唤醒 ⇒ 用户必须
+   * 手打一句「继续」才能往下走。
+   *
+   * 时序与归属：
+   * 1. **点击时先记下目标会话**：落地请求飞行中用户切走（换项目 / 换会话）就
+   *    不追发 —— 绝不把「继续」发到别的项目或别的会话。
+   * 2. **先等画布与工作流两份真相都刷新完再发**（与「先落状态、再 send」同原则），
+   *    保证 agent 醒来时第一次读到的就是 executing 态与已落的分镜卡。
+   * 3. **只在成功分支发**：失败（阻断项 / 校验不过）直接抛错，不唤醒。
+   * 4. `sendChatText` 走 `conversation.send`（`session.prompt(..., 'queue')`）：
+   *    会话此刻若还在跑，这条消息排队到当前回合结束后再起一轮，不打断。
+   * 5. 唤醒文案带明确状态（不是光秃秃的「继续」）—— 会话里会作为一条用户消息
+   *    出现（与关键帧确认的「继续」同形态），也告诉模型落地已完成、别再要确认。
    */
   const landStoryboard = async (
     projectId: string,
     version?: string,
   ): Promise<{ shots: number; nodes: number; assets: number; version: string; warnings: readonly string[]; resumed: boolean }> => {
+    const sessionAtClick = currentSessionIdOf(sessionSvc.list.getSnapshot())
     const result = await requestStoryboardLand(projectId, version)
     await reloadCanvasQueued(projectId)
     await refreshWorkflow(projectId)
+    // 归属复核：仍在同一项目、同一会话才唤醒（切走不追发）。
+    const stillOnProject = resolveActiveProjectId() === projectId
+    const currentSession = currentSessionIdOf(sessionSvc.list.getSnapshot())
+    if (stillOnProject && sessionAtClick !== undefined && currentSession === sessionAtClick) {
+      wakeAgent(
+        '故事板已确认落地，画布已生成分镜卡，请按已落地故事板直接继续后续制作（不要再要求用户确认落地）。',
+        sessionAtClick,
+      )
+    }
     return result
   }
 

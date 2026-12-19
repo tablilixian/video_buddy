@@ -3529,3 +3529,16 @@
 - **涉及文件**：`src/stage-budget.ts`、`src/host-tools-budget.ts`（新）、`src/host-tools.ts`、`src/index.ts`、`src/param-guard.ts`、`src/tool-presentation.ts`、`src/client/ToolCallRow.tsx`、`src/client/styles.ts`、`src/client/studio-ui-dicts.ts`、`tests/{stage-budget-extension,tool-presentation,tool-registry,skill-tool-refs}.test.mjs`、`docs/{canvas-studio-tools,changelog}.md`。
 - **待验收**：对话流里预算拒收显示为灰行且可展开；用户说「继续搜索」后 agent 调 `extend_stage_budget` 追加 4 次并回显原话；用户未表态时仍走 `ask_user_choice`。
 
+#### CV-535 · 2026-12-19 确认落地后自动唤醒 agent 继续推进 + 落地时预热纪律缓存
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **现象**：故事板完成后用户在画布顶条覆盖层点「确认落地」，画布上分镜卡已生成，但会话停住——必须再手动输入一句「继续」，agent 才继续下面的工作。
+- **根因**：confirm 模式下 `write_storyboard(awaitingLanding:true)` 阻断项清零时 Host 会 `exec.concludeTurn()` 硬停 agent 回合；用户点「确认落地」后客户端 `client/index.ts` 的 `landStoryboard` 只做了 `POST /storyboard/land` → `reloadCanvasQueued` → `refreshWorkflow`，**没有唤醒 agent**（对照 `confirmKeyframes` 确认关键帧后会调 `wakeAgent('继续')`）。另有一处隐患：`storyboard-discipline-prompt.ts` 的缓存只在 `agent/created` 预热，provider 兜底是「异步刷新、下一轮生效」，落地后立刻唤醒的第一回合 system prompt 里会缺「已落地、阶段二已解锁」纪律段（真机 #137/#147/#152 曾因此白等两轮）。
+- **修法**：
+  1. **客户端唤醒**（`src/client/index.ts`）：`wakeAgent(text, targetSessionId?)` 支持显式目标会话（仍经 `sendChatText`，不直调 `conversation.send`）；`landStoryboard` 点击时先记下 `sessionAtClick` → 请求成功 → `reloadCanvasQueued` → `refreshWorkflow` → 复核 `resolveActiveProjectId() === projectId` 且 `currentSession === sessionAtClick` 才发唤醒文案「故事板已确认落地，画布已生成分镜卡，请按已落地故事板直接继续后续制作（不要再要求用户确认落地）」；失败分支直接抛错不唤醒；切走项目/会话不追发。`conversation.send` 是 queue 模式，会话恰好还在跑时排队不打断。
+  2. **落地时预热纪律缓存**（`src/storyboard-discipline-prompt.ts` + `src/storyboard-land.ts`）：新增 `primeStoryboardDisciplineCache(cwd, document)`（不重读盘，document 为空时清缓存）；`landFirstTime` 与 `resumeLanding` 在推完 `executing` 后调用 `primeDisciplineAfterLanding` 用本次 `landed` 快照预热，读取项目失败一律吞掉不回滚落地（auto 模式自动落地同路径受益）。
+- **验证**：`corepack yarn typecheck`、`corepack yarn build`、`corepack yarn verify:loader` 全绿；`test:smoke` **5442 项 / 通过 5441 / 失败 0**（1 skipped，基线外新增 0）。新增守卫 `tests/cv-535-landing-wake.test.mjs`（5 条：首落预热缓存 / 续做补完状态后预热 / prime 空值清缓存 / 执行体首落与续做接线顺序 / 客户端唤醒时序与归属复核 + 失败不唤醒 + wakeAgent 目标会话参数）。
+- **涉及文件**：`src/client/index.ts`、`src/storyboard-discipline-prompt.ts`、`src/storyboard-land.ts`、`tests/cv-535-landing-wake.test.mjs`（新）、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收**：故事板完成后点「确认落地」→ 画布出现分镜卡、覆盖层关闭，会话自动出现一条「故事板已确认落地…」并继续产出，无需手打「继续」；切走项目后再回看不追发；落地失败（有阻断项）不唤醒。
+

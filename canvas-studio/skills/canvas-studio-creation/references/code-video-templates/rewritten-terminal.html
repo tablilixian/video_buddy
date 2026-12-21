@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>终端演示（通用重写模板）</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* 按结构重写的通用版式（canvas-studio 自写，不来自任何第三方样例）。
+     用途：讲「敲一条命令 / 看一段输出」的镜 —— 终端窗口 + 逐行出现的命令与输出。
+     注意：命令与输出用 div（不是 pre/code）——展示用代码块会被绑定检查遮掉，
+     data-bind 必须落在真正上屏的元素上。 */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --src-0: var(--wn-color-bg);
+    --src-1: var(--wn-color-bg-layer);
+    --src-2: var(--wn-color-accent);
+    --src-3: var(--wn-color-muted);
+    --src-4: var(--wn-color-fg);
+  }
+  .stage {
+    position: absolute; inset: 0;
+    padding: 84px 110px 72px;
+    animation: tm-push 8s var(--wn-ease) both;
+  }
+  @keyframes tm-push { from { transform: scale(1.04); } to { transform: scale(1); } }
+
+  .title {
+    margin: 0; font-family: var(--wn-font-display); font-size: 66px; font-weight: 700; line-height: 1.15;
+    animation: tm-rise .8s var(--wn-ease) .1s both;
+  }
+  .sub {
+    margin: 14px 0 0; font-size: 30px; color: var(--wn-color-muted);
+    animation: tm-rise .8s var(--wn-ease) .28s both;
+  }
+  @keyframes tm-rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+
+  .term {
+    position: absolute; left: 110px; right: 110px; top: 280px; bottom: 150px;
+    background: var(--wn-color-bg-layer);
+    border: 2px solid var(--wn-color-muted); border-radius: 16px;
+    overflow: hidden;
+    animation: tm-lift .9s var(--wn-ease) .4s both;
+  }
+  @keyframes tm-lift { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+
+  .bar {
+    position: absolute; left: 0; right: 0; top: 0; height: 64px;
+    display: flex; align-items: center; padding: 0 28px; gap: 14px;
+    background: rgba(127, 127, 127, .16);
+    border-bottom: 2px solid var(--wn-color-muted);
+  }
+  .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--wn-color-muted); }
+  .dot.on { background: var(--wn-color-accent); }
+  .term-title {
+    margin-left: 12px; font-size: 26px; color: var(--wn-color-muted);
+    animation: tm-fade .5s var(--wn-ease) .8s both;
+  }
+  @keyframes tm-fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .lines { position: absolute; left: 56px; right: 56px; top: 108px; bottom: 40px; }
+  .cmd {
+    font-family: var(--wn-font-display); font-size: 36px; font-weight: 700; color: var(--wn-color-fg);
+    animation: tm-typeIn .5s var(--wn-ease) both;
+  }
+  .cmd::before { content: "$ "; color: var(--wn-color-accent); }
+  .out {
+    margin: 12px 0 26px; font-size: 30px; line-height: 1.5; color: var(--wn-color-muted);
+    white-space: pre-wrap;
+    animation: tm-typeIn .5s var(--wn-ease) both;
+  }
+  .c1 { animation-delay: 1.1s; } .o1 { animation-delay: 1.5s; }
+  .c2 { animation-delay: 2.2s; } .o2 { animation-delay: 2.6s; }
+  .c3 { animation-delay: 3.3s; } .o3 { animation-delay: 3.7s; }
+  @keyframes tm-typeIn { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+
+  .caret {
+    display: inline-block; width: 20px; height: 34px; vertical-align: -6px;
+    background: var(--wn-color-accent);
+    animation: tm-blink 1.1s step-end infinite;
+  }
+  @keyframes tm-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+  .foot {
+    position: absolute; left: 110px; bottom: 72px; margin: 0;
+    font-size: 28px; color: var(--wn-color-muted);
+    animation: tm-rise .6s var(--wn-ease) 4.3s both;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="8" data-loop="true">
+  <div class="stage">
+    <h1 class="title" data-bind="term.title">___</h1>
+    <p class="sub" data-bind="term.subtitle">___</p>
+
+    <div class="term">
+      <div class="bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot on"></span>
+        <span class="term-title" data-bind="term.window">___</span>
+      </div>
+      <div class="lines">
+        <div class="cmd c1" data-bind="term.cmd1">___</div>
+        <div class="out o1" data-bind="term.out1">___</div>
+        <div class="cmd c2" data-bind="term.cmd2">___</div>
+        <div class="out o2" data-bind="term.out2">___</div>
+        <div class="cmd c3" data-bind="term.cmd3">___</div>
+        <div class="out o3" data-bind="term.out3">___</div>
+        <div class="cmd c4" data-bind="term.cmd4">___</div><span class="caret"></span>
+      </div>
+    </div>
+
+    <p class="foot" data-bind="term.note">___</p>
+  </div>
+</body>
+</html>

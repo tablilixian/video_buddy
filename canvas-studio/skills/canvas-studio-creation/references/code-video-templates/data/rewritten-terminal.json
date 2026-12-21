@@ -1,0 +1,13 @@
+{
+  "term.title": "一条命令看清依赖树",
+  "term.subtitle": "不用打开十个文件",
+  "term.window": "project — zsh",
+  "term.cmd1": "npm ls --depth=1",
+  "term.out1": "project@1.0.0 /Users/demo/project",
+  "term.cmd2": "npm ls react",
+  "term.out2": "├─ react@18.3.1",
+  "term.cmd3": "npm why react",
+  "term.out3": "found 2 packages depending on react",
+  "term.cmd4": "",
+  "term.note": "输出逐行出现，末尾光标停在提示符"
+}

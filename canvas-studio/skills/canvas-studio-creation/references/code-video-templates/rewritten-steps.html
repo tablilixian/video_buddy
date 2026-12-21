@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>步骤流程（通用重写模板）</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* 按结构重写的通用版式（canvas-studio 自写，不来自任何第三方样例）。
+     用途：讲「怎么做 / 几步走完」的镜 —— 三个编号步骤 + 连接箭头 + 每步一句说明。 */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --src-0: var(--wn-color-bg);
+    --src-1: var(--wn-color-bg-layer);
+    --src-2: var(--wn-color-accent);
+    --src-3: var(--wn-color-muted);
+    --src-4: var(--wn-color-fg);
+  }
+  .stage {
+    position: absolute; inset: 0;
+    padding: 92px 110px 76px;
+    animation: st-push 7s var(--wn-ease) both;
+  }
+  @keyframes st-push { from { transform: scale(1.04); } to { transform: scale(1); } }
+
+  .title {
+    margin: 0; font-family: var(--wn-font-display); font-size: 70px; font-weight: 700; line-height: 1.15;
+    animation: st-rise .8s var(--wn-ease) .1s both;
+  }
+  .sub {
+    margin: 16px 0 0; font-size: 32px; color: var(--wn-color-muted);
+    animation: st-rise .8s var(--wn-ease) .3s both;
+  }
+  @keyframes st-rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+
+  /* 三个步骤沿一条基线排开：容器不用 flex（flex 会再加一层排布，和 left 偏移叠成双倍位移，
+     第 3 步会被顶出画幅），改成绝对定位 + left 偏移，箭头同理。 */
+  .flow { position: absolute; left: 110px; right: 110px; top: 330px; height: 460px; }
+  .step { position: absolute; top: 0; width: 520px; }
+  .s1 { left: 0; }
+  .s2 { left: 640px; }
+  .s3 { left: 1280px; }
+
+  .num {
+    display: flex; align-items: center; justify-content: center;
+    width: 96px; height: 96px; border-radius: 50%;
+    background: var(--wn-color-accent); color: var(--wn-color-bg);
+    font-family: var(--wn-font-display); font-size: 52px; font-weight: 700;
+    animation: st-pop .7s var(--wn-ease) both;
+  }
+  .s1 .num { animation-delay: .4s; }
+  .s2 .num { animation-delay: .95s; }
+  .s3 .num { animation-delay: 1.5s; }
+  @keyframes st-pop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+
+  .head {
+    margin: 28px 0 0; font-family: var(--wn-font-display); font-size: 44px; font-weight: 700; line-height: 1.25;
+    animation: st-rise .7s var(--wn-ease) both;
+  }
+  .s1 .head { animation-delay: .6s; }
+  .s2 .head { animation-delay: 1.15s; }
+  .s3 .head { animation-delay: 1.7s; }
+
+  .detail {
+    margin: 18px 0 0; width: 460px; font-size: 30px; line-height: 1.55; color: var(--wn-color-muted);
+    animation: st-rise .7s var(--wn-ease) both;
+  }
+  .s1 .detail { animation-delay: .75s; }
+  .s2 .detail { animation-delay: 1.3s; }
+  .s3 .detail { animation-delay: 1.85s; }
+
+  .arrow {
+    position: absolute; top: 30px; width: 86px; height: 36px;
+    background: var(--wn-color-muted); opacity: .7;
+    transform-origin: left center;
+    animation: st-slide .6s var(--wn-ease) both;
+  }
+  .arrow::after {
+    content: ""; position: absolute; right: -2px; top: -14px;
+    border-left: 34px solid var(--wn-color-muted);
+    border-top: 32px solid transparent; border-bottom: 32px solid transparent;
+  }
+  /* 箭头只占两列之间的空档（520→640 / 1160→1280），别压到下一列的编号圆点上 */
+  .a1 { left: 520px; animation-delay: .85s; }
+  .a2 { left: 1160px; animation-delay: 1.4s; }
+  @keyframes st-slide { from { opacity: 0; transform: scaleX(0); } to { opacity: .7; transform: scaleX(1); } }
+
+  .foot {
+    position: absolute; left: 110px; bottom: 76px; margin: 0;
+    font-size: 28px; color: var(--wn-color-muted);
+    animation: st-rise .6s var(--wn-ease) 2.2s both;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="7">
+  <div class="stage">
+    <h1 class="title" data-bind="steps.title">___</h1>
+    <p class="sub" data-bind="steps.subtitle">___</p>
+
+    <div class="flow">
+      <div class="step s1">
+        <span class="num" data-bind="steps.step1.num">___</span>
+        <h2 class="head" data-bind="steps.step1.title">___</h2>
+        <p class="detail" data-bind="steps.step1.detail">___</p>
+      </div>
+      <div class="arrow a1"></div>
+
+      <div class="step s2">
+        <span class="num" data-bind="steps.step2.num">___</span>
+        <h2 class="head" data-bind="steps.step2.title">___</h2>
+        <p class="detail" data-bind="steps.step2.detail">___</p>
+      </div>
+      <div class="arrow a2"></div>
+
+      <div class="step s3">
+        <span class="num" data-bind="steps.step3.num">___</span>
+        <h2 class="head" data-bind="steps.step3.title">___</h2>
+        <p class="detail" data-bind="steps.step3.detail">___</p>
+      </div>
+    </div>
+
+    <p class="foot" data-bind="steps.note">___</p>
+  </div>
+</body>
+</html>

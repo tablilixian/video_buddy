@@ -43,7 +43,8 @@
         "起手帧"
       ],
       "motifs": [],
-      "sourcePage": "C01"
+      "sourcePage": "C01",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c02",
@@ -99,7 +100,8 @@
         "满屏斜纹",
         "三态字"
       ],
-      "sourcePage": "C02"
+      "sourcePage": "C02",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c03",
@@ -138,7 +140,8 @@
         "定格"
       ],
       "motifs": [],
-      "sourcePage": "C03"
+      "sourcePage": "C03",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c05",
@@ -176,7 +179,8 @@
         "版式参考"
       ],
       "motifs": [],
-      "sourcePage": "C05"
+      "sourcePage": "C05",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c06",
@@ -231,7 +235,8 @@
         "满屏斜纹",
         "逐字描边"
       ],
-      "sourcePage": "C06"
+      "sourcePage": "C06",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c07",
@@ -280,7 +285,8 @@
         "满屏斜纹",
         "圆环"
       ],
-      "sourcePage": "C07"
+      "sourcePage": "C07",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c08",
@@ -329,7 +335,8 @@
         "满屏斜纹",
         "三态字"
       ],
-      "sourcePage": "C08"
+      "sourcePage": "C08",
+      "origin": "translated"
     },
     {
       "name": "admuse-1502-6d70-c09",
@@ -372,7 +379,320 @@
         "满屏斜纹",
         "圆环"
       ],
-      "sourcePage": "C09"
+      "sourcePage": "C09",
+      "origin": "translated"
+    },
+    {
+      "name": "rewritten-chart-bar",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-chart-bar.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 6,
+      "fps": 30,
+      "layers": 23,
+      "droppedLayers": [],
+      "slots": [
+        "chart.title",
+        "chart.subtitle",
+        "chart.unit",
+        "chart.bar1.value",
+        "chart.bar1.label",
+        "chart.bar2.value",
+        "chart.bar2.label",
+        "chart.bar3.value",
+        "chart.bar3.label",
+        "chart.bar4.value",
+        "chart.bar4.label"
+      ],
+      "keyframes": 4,
+      "notes": [],
+      "position": [
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "chart",
+      "fullShot": true,
+      "scene": "标题 + 四根柱子（数值在上、类目在下）+ 基线与单位注脚；柱高用百分比写死，改占比改每根柱子的 height",
+      "useCase": "讲数据、占比、对比量级的镜（完整镜）",
+      "keywords": [
+        "数据",
+        "图表",
+        "柱状图",
+        "占比",
+        "统计",
+        "对比量级"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
+    },
+    {
+      "name": "rewritten-image-caption",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-image-caption.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 6,
+      "fps": 30,
+      "layers": 13,
+      "droppedLayers": [],
+      "slots": [
+        "figure.placeholder",
+        "figure.caption",
+        "figure.source",
+        "figure.title",
+        "figure.body",
+        "figure.point1",
+        "figure.point2",
+        "figure.note"
+      ],
+      "keyframes": 4,
+      "notes": [],
+      "position": [
+        "generic",
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "figure",
+      "fullShot": true,
+      "scene": "左侧纯 CSS 占位框（换成真实素材）+ 图注 + 出处，右侧标题 + 正文 + 两条要点",
+      "useCase": "有图有出处、图讲不清要靠文案的镜（完整镜）",
+      "keywords": [
+        "图注",
+        "出处",
+        "素材位",
+        "图文混排",
+        "配图",
+        "引用"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
+    },
+    {
+      "name": "rewritten-split-compare",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-split-compare.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 6,
+      "fps": 30,
+      "layers": 16,
+      "droppedLayers": [],
+      "slots": [
+        "compare.title",
+        "compare.note",
+        "compare.left.tag",
+        "compare.left.head",
+        "compare.left.line1",
+        "compare.left.line2",
+        "compare.left.line3",
+        "compare.right.tag",
+        "compare.right.head",
+        "compare.right.line1",
+        "compare.right.line2",
+        "compare.right.line3"
+      ],
+      "keyframes": 5,
+      "notes": [],
+      "position": [
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "compare",
+      "fullShot": true,
+      "scene": "左右两栏（标签 + 小标题 + 三条要点），右栏描边用强调色；底部一句结论",
+      "useCase": "之前 vs 之后、A 方案 vs B 方案、反面 vs 正面的镜（完整镜）",
+      "keywords": [
+        "对比",
+        "分屏",
+        "左右",
+        "方案比较",
+        "A/B",
+        "反例"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
+    },
+    {
+      "name": "rewritten-steps",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-steps.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 7,
+      "fps": 30,
+      "layers": 19,
+      "droppedLayers": [],
+      "slots": [
+        "steps.title",
+        "steps.subtitle",
+        "steps.note",
+        "steps.step1.num",
+        "steps.step1.title",
+        "steps.step1.detail",
+        "steps.step2.num",
+        "steps.step2.title",
+        "steps.step2.detail",
+        "steps.step3.num",
+        "steps.step3.title",
+        "steps.step3.detail"
+      ],
+      "keyframes": 4,
+      "notes": [],
+      "position": [
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "steps",
+      "fullShot": true,
+      "scene": "三个编号圆点 + 箭头连接，每步一行标题一行说明；底部口播提示",
+      "useCase": "讲「怎么做 / 几步走完」的镜（完整镜）",
+      "keywords": [
+        "步骤",
+        "流程",
+        "怎么做",
+        "编号",
+        "清单",
+        "路径"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
+    },
+    {
+      "name": "rewritten-terminal",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-terminal.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 8,
+      "fps": 30,
+      "layers": 19,
+      "droppedLayers": [],
+      "slots": [
+        "term.title",
+        "term.subtitle",
+        "term.window",
+        "term.note",
+        "term.cmd1",
+        "term.out1",
+        "term.cmd2",
+        "term.out2",
+        "term.cmd3",
+        "term.out3",
+        "term.cmd4"
+      ],
+      "keyframes": 6,
+      "notes": [],
+      "position": [
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "terminal",
+      "fullShot": true,
+      "scene": "终端窗口（标题栏三点 + 窗口名）+ 命令与输出逐行出现，末尾光标闪烁",
+      "useCase": "敲一条命令、看一段输出的镜（完整镜）",
+      "keywords": [
+        "终端",
+        "命令行",
+        "命令",
+        "输出",
+        "shell",
+        "演示"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
+    },
+    {
+      "name": "rewritten-timeline",
+      "origin": "rewritten",
+      "source": {
+        "repo": "canvas-studio（本仓自写）",
+        "sampleId": null,
+        "pageId": null,
+        "path": "skills/canvas-studio-creation/references/code-video-templates/rewritten-timeline.html",
+        "note": "按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 6,
+      "fps": 30,
+      "layers": 21,
+      "droppedLayers": [],
+      "slots": [
+        "timeline.title",
+        "timeline.subtitle",
+        "timeline.note",
+        "timeline.node1.time",
+        "timeline.node1.text",
+        "timeline.node2.time",
+        "timeline.node2.text",
+        "timeline.node3.time",
+        "timeline.node3.text",
+        "timeline.node4.time",
+        "timeline.node4.text"
+      ],
+      "keyframes": 4,
+      "notes": [],
+      "position": [
+        "mid"
+      ],
+      "strength": "弱",
+      "family": "timeline",
+      "fullShot": true,
+      "scene": "一条横轴 + 四个节点（时间在上、说明在下），轴从左向右生长、节点依次弹出",
+      "useCase": "讲先后顺序、阶段推进、编年史的镜（完整镜）",
+      "keywords": [
+        "时间线",
+        "编年",
+        "先后",
+        "阶段",
+        "节点",
+        "历史"
+      ],
+      "motifs": [],
+      "sourcePage": "自写"
     }
   ],
   "skipped": [
@@ -382,5 +702,5 @@
       "reason": "无文本层（data-bind 槽位为 0）；视频层无授权素材被丢弃后不具模板价值"
     }
   ],
-  "catalog": "catalog.json（人工选型元数据 SSOT；本 manifest 的 position/strength/family/slots/scene/useCase/keywords/motifs 字段由它合并而来）"
+  "catalog": "catalog.json（人工选型元数据 SSOT；本 manifest 的 position/strength/family/slots/scene/useCase/keywords/motifs 字段由它合并而来；origin=translated 为翻译产物，origin=rewritten 为本仓按结构重写的通用模板）"
 }

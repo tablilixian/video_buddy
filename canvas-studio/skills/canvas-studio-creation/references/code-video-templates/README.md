@@ -102,6 +102,33 @@ node canvas-studio/skills/canvas-studio-creation/tools/code-video-retime.mjs --h
 > 母题（巨字横穿 / 满屏斜纹 / 圆环 / 三态字 / 逐字描边）记在 `catalog.json` 的 `motifs`，
 > 整片配额由 `code-video-check.mjs` 自动核（见下）。
 
+## 选型表 · 重写模板（6 个，通用版式）
+
+> **和上面 8 个翻译模板的区别**：上面 8 个是 Admuse 声明式页的**机械翻译**（图层与时间轴来自源资产）；
+> 下面 6 个是**按结构重写**的通用模板——只取「这类科普画面该长什么样」的版式思路，
+> **HTML / CSS / 样例数据全部本仓自写**，不含任何第三方代码或素材（`manifest.json` 里 `origin: rewritten`）。
+>
+> **什么时候用**：画面要**图 / 表 / 时间线 / 分屏 / 步骤 / 终端**时——这几类版式翻译模板一个都没有，
+> 硬套文字模板就是「不硬套」纪律的破口（`code-video-planning.md` §0.2 第 7 条）。
+> 它们的动效强度一律「弱」：讲事实 / 数据的镜不该有片头式大动作（§0.2 第 3 条）。
+
+| # | 文件 | 来源 | 画幅 / 时长 | 图层 / 槽位 / 关键帧 | 画面与动效 | 适合场景 | 适合位置 | 动效强度 | 家族 | 完整镜 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 9 | `rewritten-chart-bar.html` | 自写 | 1920×1080 / 6s | 23 / chart.bar1.label、chart.bar1.value、chart.bar2.label、chart.bar2.value、chart.bar3.label、chart.bar3.value、chart.bar4.label、chart.bar4.value、chart.subtitle、chart.title、chart.unit / 4 | 标题 + 四根柱子（数值在上、类目在下）+ 基线与单位注脚；柱高用百分比写死，改占比改每根柱子的 height | 讲数据、占比、对比量级的镜（完整镜） | 中段 | 弱 | chart | 是 |
+| 10 | `rewritten-image-caption.html` | 自写 | 1920×1080 / 6s | 13 / figure.body、figure.caption、figure.note、figure.placeholder、figure.point1、figure.point2、figure.source、figure.title / 4 | 左侧纯 CSS 占位框（换成真实素材）+ 图注 + 出处，右侧标题 + 正文 + 两条要点 | 有图有出处、图讲不清要靠文案的镜（完整镜） | 通用 / 中段 | 弱 | figure | 是 |
+| 11 | `rewritten-split-compare.html` | 自写 | 1920×1080 / 6s | 16 / compare.left.head、compare.left.line1、compare.left.line2、compare.left.line3、compare.left.tag、compare.note、compare.right.head、compare.right.line1、compare.right.line2、compare.right.line3、compare.right.tag、compare.title / 5 | 左右两栏（标签 + 小标题 + 三条要点），右栏描边用强调色；底部一句结论 | 之前 vs 之后、A 方案 vs B 方案、反面 vs 正面的镜（完整镜） | 中段 | 弱 | compare | 是 |
+| 12 | `rewritten-steps.html` | 自写 | 1920×1080 / 7s | 19 / steps.note、steps.step1.detail、steps.step1.num、steps.step1.title、steps.step2.detail、steps.step2.num、steps.step2.title、steps.step3.detail、steps.step3.num、steps.step3.title、steps.subtitle、steps.title / 4 | 三个编号圆点 + 箭头连接，每步一行标题一行说明；底部口播提示 | 讲「怎么做 / 几步走完」的镜（完整镜） | 中段 | 弱 | steps | 是 |
+| 13 | `rewritten-terminal.html` | 自写 | 1920×1080 / 8s | 19 / term.cmd1、term.cmd2、term.cmd3、term.cmd4、term.note、term.out1、term.out2、term.out3、term.subtitle、term.title、term.window / 6 | 终端窗口（标题栏三点 + 窗口名）+ 命令与输出逐行出现，末尾光标闪烁 | 敲一条命令、看一段输出的镜（完整镜） | 中段 | 弱 | terminal | 是 |
+| 14 | `rewritten-timeline.html` | 自写 | 1920×1080 / 6s | 21 / timeline.node1.text、timeline.node1.time、timeline.node2.text、timeline.node2.time、timeline.node3.text、timeline.node3.time、timeline.node4.text、timeline.node4.time、timeline.note、timeline.subtitle、timeline.title / 4 | 一条横轴 + 四个节点（时间在上、说明在下），轴从左向右生长、节点依次弹出 | 讲先后顺序、阶段推进、编年史的镜（完整镜） | 中段 | 弱 | timeline | 是 |
+
+> **列义补充**：翻译模板的「图层」= 源页图层数；重写模板的「图层」= 页面里带 class 的元素数。
+> 重写模板的**素材位**（`rewritten-image-caption` 的左框）是纯 CSS 占位框，不引外部文件；
+> 换真图的写法见 `code-video-general.md`「素材接入」。
+> 折线图 / 进度条 / 引文对比块没有单独模板，配方在 `code-video-general.md` 里照抄。
+>
+> **改模板的排版纪律**：多元素横排用 flex / grid 均分，**别手写 `left` 偏移**——偏移算错元素就飞出画幅
+> （字被裁掉半个），而静态预检（WN 规则）看不出来，只能出帧量坐标才发现。
+
 > **整片使用纪律（选型表只回答「哪一镜最像」，整片怎么用看这里，细则见 `code-video-planning.md` §0）**：
 > 整片 ≤2 种模板（上限 3 种，主模板 ≥50% 镜）· 相邻镜不同模板 · 同一模板最多 2 镜 · 强母题（巨字横穿 / 满屏斜纹 / 圆环 / 三态字）每片各 ≤2 次且不连用 ·
 > 按「适合位置」列选（c02 不做中段数据镜、c08 不做中段、c01/c03/c05 不做完整镜）· 色板与字体整片写一次各镜对齐 ·

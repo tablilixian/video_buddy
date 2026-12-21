@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>分屏对比（通用重写模板）</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* 按结构重写的通用版式（canvas-studio 自写，不来自任何第三方样例）。
+     用途：讲「之前 vs 之后 / A 方案 vs B 方案 / 反面 vs 正面」的镜。 */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --src-0: var(--wn-color-bg);
+    --src-1: var(--wn-color-bg-layer);
+    --src-2: var(--wn-color-accent);
+    --src-3: var(--wn-color-muted);
+    --src-4: var(--wn-color-fg);
+  }
+  .stage {
+    position: absolute; inset: 0;
+    padding: 88px 110px 72px;
+    animation: sc-push 6s var(--wn-ease) both;
+  }
+  @keyframes sc-push { from { transform: scale(1.04); } to { transform: scale(1); } }
+
+  .title {
+    margin: 0; font-family: var(--wn-font-display); font-size: 70px; font-weight: 700; line-height: 1.15;
+    animation: sc-rise .8s var(--wn-ease) .1s both;
+  }
+  @keyframes sc-rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+
+  .panes { position: absolute; left: 110px; right: 110px; top: 250px; bottom: 190px; display: flex; gap: 56px; }
+  .pane {
+    flex: 1; position: relative; padding: 44px 48px;
+    background: var(--wn-color-bg-layer);
+    border: 2px solid var(--wn-color-muted); border-radius: 18px;
+    overflow: hidden;
+  }
+  .pane.left { animation: sc-slideL .9s var(--wn-ease) .35s both; }
+  .pane.right { animation: sc-slideR .9s var(--wn-ease) .5s both; }
+  @keyframes sc-slideL { from { opacity: 0; transform: translateX(-70px); } to { opacity: 1; transform: none; } }
+  @keyframes sc-slideR { from { opacity: 0; transform: translateX(70px); } to { opacity: 1; transform: none; } }
+  .pane.right { border-color: var(--wn-color-accent); }
+
+  .tag {
+    display: inline-block; padding: 8px 20px; border-radius: 999px;
+    font-size: 26px; letter-spacing: .06em; color: var(--wn-color-bg);
+    background: var(--wn-color-muted);
+    animation: sc-fade .5s var(--wn-ease) .8s both;
+  }
+  .pane.right .tag { background: var(--wn-color-accent); color: var(--wn-color-bg); }
+  @keyframes sc-fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .head {
+    margin: 26px 0 0; font-family: var(--wn-font-display); font-size: 50px; font-weight: 700; line-height: 1.2;
+    animation: sc-rise .7s var(--wn-ease) .95s both;
+  }
+  .line {
+    position: relative; margin: 30px 0 0; padding-left: 34px;
+    font-size: 32px; line-height: 1.55; color: var(--wn-color-fg);
+    animation: sc-rise .7s var(--wn-ease) both;
+  }
+  .line::before {
+    content: ""; position: absolute; left: 0; top: 16px; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--wn-color-muted);
+  }
+  .pane.right .line::before { background: var(--wn-color-accent); }
+  .l1 { animation-delay: 1.2s; }
+  .l2 { animation-delay: 1.45s; }
+  .l3 { animation-delay: 1.7s; }
+
+  .note {
+    position: absolute; left: 110px; right: 110px; bottom: 76px; margin: 0;
+    font-size: 30px; color: var(--wn-color-muted); text-align: center;
+    animation: sc-rise .6s var(--wn-ease) 2.1s both;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6">
+  <div class="stage">
+    <h1 class="title" data-bind="compare.title">___</h1>
+
+    <div class="panes">
+      <div class="pane left">
+        <span class="tag" data-bind="compare.left.tag">___</span>
+        <h2 class="head" data-bind="compare.left.head">___</h2>
+        <p class="line l1" data-bind="compare.left.line1">___</p>
+        <p class="line l2" data-bind="compare.left.line2">___</p>
+        <p class="line l3" data-bind="compare.left.line3">___</p>
+      </div>
+      <div class="pane right">
+        <span class="tag" data-bind="compare.right.tag">___</span>
+        <h2 class="head" data-bind="compare.right.head">___</h2>
+        <p class="line l1" data-bind="compare.right.line1">___</p>
+        <p class="line l2" data-bind="compare.right.line2">___</p>
+        <p class="line l3" data-bind="compare.right.line3">___</p>
+      </div>
+    </div>
+
+    <p class="note" data-bind="compare.note">___</p>
+  </div>
+</body>
+</html>

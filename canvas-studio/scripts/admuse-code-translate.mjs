@@ -718,6 +718,8 @@ async function main() {
   if (existsSync(manifestPath)) {
     const prev = JSON.parse(await readFile(manifestPath, 'utf8'))
     for (const entry of prev.templates ?? []) {
+      // 重写模板（origin: rewritten）是本仓自写资产，不是翻译器产物 —— 清库时不能删
+      if (entry.origin === 'rewritten') continue
       for (const rel of [`${entry.name}.html`, join('data', `${entry.name}.json`)]) {
         await rm(join(OUT, rel), { force: true })
       }
@@ -749,6 +751,7 @@ async function main() {
       ? result.manifest
       : {
           ...result.manifest,
+          origin: 'translated',
           position: picked.position,
           strength: picked.strength,
           family: picked.family,
@@ -761,6 +764,47 @@ async function main() {
         }
     templates.push(entry)
     console.log(`✓ ${name}  ${cfg.width}x${cfg.height} ${entry.duration}s  图层 ${entry.layers}  丢弃 ${entry.droppedLayers.length}  槽位 ${entry.slots.length}`)
+  }
+
+  // 重写模板（origin: rewritten）：本仓自写资产，不经翻译器，但同样登记进 manifest，
+  // 让「模板库有哪些、各自什么元数据」只有一个事实源。产物本身不在这里生成。
+  for (const picked of catalog.templates ?? []) {
+    if (picked.origin !== 'rewritten') continue
+    const htmlPath = join(OUT, picked.file)
+    if (!existsSync(htmlPath)) {
+      console.log(`↷ ${picked.name} 跳过：找不到产物 ${picked.file}`)
+      continue
+    }
+    const html = await readFile(htmlPath, 'utf8')
+    templates.push({
+      name: picked.name,
+      origin: 'rewritten',
+      source: {
+        repo: 'canvas-studio（本仓自写）',
+        sampleId: null,
+        pageId: null,
+        path: `skills/canvas-studio-creation/references/code-video-templates/${picked.file}`,
+        note: '按结构重写：只取通用科普版式的思路，HTML/CSS 与样例数据均为本仓自写，不含任何第三方代码或素材',
+      },
+      canvas: { width: 1920, height: 1080 },
+      duration: picked.duration,
+      fps: 30,
+      layers: picked.layers,
+      droppedLayers: [],
+      slots: picked.slots,
+      keyframes: (html.match(/@keyframes/gu) ?? []).length,
+      notes: [],
+      position: picked.position,
+      strength: picked.strength,
+      family: picked.family,
+      fullShot: picked.fullShot === true,
+      scene: picked.scene,
+      useCase: picked.useCase,
+      keywords: picked.keywords ?? [],
+      motifs: picked.motifs ?? [],
+      sourcePage: picked.sourcePage ?? null,
+    })
+    console.log(`✓ ${picked.name}  重写模板  ${picked.duration}s  槽位 ${picked.slots.length}`)
   }
 
   const manifest = {

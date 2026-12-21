@@ -1,0 +1,14 @@
+{
+  "compare.title": "两种做法，代价完全不同",
+  "compare.left.tag": "做法 A",
+  "compare.left.head": "先把代码写完再测",
+  "compare.left.line1": "改动集中，后期一次补齐",
+  "compare.left.line2": "前期几乎不写测试",
+  "compare.left.line3": "缺陷在最后一起暴露",
+  "compare.right.tag": "做法 B",
+  "compare.right.head": "边写边测",
+  "compare.right.line1": "每次提交都跑一遍",
+  "compare.right.line2": "测试随代码一起写",
+  "compare.right.line3": "缺陷在当次就被拦下",
+  "compare.note": "结论：把验证成本前移，总成本更低"
+}

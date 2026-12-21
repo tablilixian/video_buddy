@@ -188,6 +188,53 @@ async function captureFrames(cdp, shot, framesDir) {
   return { animationCount, files }
 }
 
+/**
+ * 版面体检：文字元素有没有被画幅裁掉。
+ *
+ * 为什么要有这道体检：2026-12-21 的重写模板第一版里，柱状图第 4 根柱子被 `left` 偏移顶出画幅
+ * （「73%」的右半截被切）、步骤流第 3 步因为「flex 排布 + 相对定位 left」双倍位移直接飞到画幅外——
+ * **静态预检全绿（error 0 / warning 0），人眼看图才发现**。预检是源码级判断，看不见布局。
+ *
+ * 这里在最后一帧（入场缩放已落定）量每个「自带文字」元素的 client rect，超出画幅即算失败。
+ * 只查文字元素：装饰块（基线、箭头）出画幅不一定是错，文字被裁一定是错。
+ */
+async function auditLayout(cdp) {
+  return await evaluate(cdp, `(() => {
+    const canvasW = window.innerWidth;
+    const canvasH = window.innerHeight;
+    const issues = [];
+    const describe = (el) => {
+      let tag = el.tagName.toLowerCase();
+      if (typeof el.className === 'string' && el.className.trim() !== '') {
+        tag += '.' + el.className.trim().split(/\\s+/u).join('.');
+      }
+      const text = (el.textContent || '').trim().replace(/\\s+/gu, ' ');
+      return tag + (text === '' ? '' : '「' + text.slice(0, 24) + '」');
+    };
+    document.querySelectorAll('*').forEach((el) => {
+      const hasText = Array.prototype.some.call(el.childNodes, (node) => node.nodeType === 3 && node.textContent.trim() !== '');
+      if (!hasText) return;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+      const over = [];
+      if (rect.left < -1) over.push('左溢出 ' + Math.round(-rect.left) + 'px');
+      if (rect.top < -1) over.push('上溢出 ' + Math.round(-rect.top) + 'px');
+      if (rect.right > canvasW + 1) over.push('右溢出 ' + Math.round(rect.right - canvasW) + 'px');
+      if (rect.bottom > canvasH + 1) over.push('下溢出 ' + Math.round(rect.bottom - canvasH) + 'px');
+      if (over.length > 0) {
+        issues.push({
+          element: describe(el),
+          detail: over.join(' · '),
+          rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom)],
+        });
+      }
+    });
+    return issues;
+  })()`)
+}
+
 async function captureSheet(cdp, shot, frames, sheetFile) {
   const cells = frames.map(({ file, at }, index) => `
     <figure>
@@ -234,13 +281,20 @@ async function main() {
   await cdp.ready
   await cdp.send('Page.enable')
   await cdp.send('Runtime.enable')
+  const layoutFailures = []
   try {
     for (const file of selected) {
       const shot = await prepareShot(file)
       const { animationCount, files: frames } = await captureFrames(cdp, shot, framesDir)
+      // 版面体检在最后一帧做（入场缩放已落定，量的是终态版面）
+      const issues = await auditLayout(cdp)
+      for (const issue of issues) {
+        layoutFailures.push(`${shot.name} → ${issue.element} ${issue.detail}（rect ${issue.rect.join(',')}）`)
+      }
       const sheetFile = join(OUT, `${shot.name}.jpg`)
       await captureSheet(cdp, shot, frames, sheetFile)
-      console.log(`✓ ${shot.name} · ${shot.width}×${shot.height} · ${shot.duration}s · 动画 ${animationCount} 条 · 绑定 ${shot.injected} 处 → ${sheetFile}`)
+      const mark = issues.length === 0 ? '✓' : '✗'
+      console.log(`${mark} ${shot.name} · ${shot.width}×${shot.height} · ${shot.duration}s · 动画 ${animationCount} 条 · 绑定 ${shot.injected} 处 · 版面问题 ${issues.length} 条 → ${sheetFile}`)
       await rm(shot.dir, { recursive: true, force: true })
     }
   } finally {
@@ -248,6 +302,14 @@ async function main() {
     child.kill('SIGTERM')
     await sleep(300)
     await rm(profile, { recursive: true, force: true })
+  }
+  if (layoutFailures.length > 0) {
+    console.error('')
+    console.error('版面体检失败（文字被画幅裁掉 / 元素飞出画幅）：')
+    for (const line of layoutFailures) console.error(`  · ${line}`)
+    console.error('')
+    console.error('修法：别用手写 left 偏移排版（偏移算错就飞出画幅），改用 flex 均分或网格；改完重跑本脚本。')
+    process.exitCode = 1
   }
 }
 

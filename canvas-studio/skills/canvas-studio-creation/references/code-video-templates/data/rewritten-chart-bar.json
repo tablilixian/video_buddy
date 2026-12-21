@@ -1,0 +1,13 @@
+{
+  "chart.title": "四段代码的耗时分布",
+  "chart.subtitle": "一次真实构建里，各阶段占了多少时间",
+  "chart.bar1.value": "62%",
+  "chart.bar1.label": "依赖解析",
+  "chart.bar2.value": "88%",
+  "chart.bar2.label": "编译",
+  "chart.bar3.value": "41%",
+  "chart.bar3.label": "类型检查",
+  "chart.bar4.value": "73%",
+  "chart.bar4.label": "打包",
+  "chart.unit": "单位：占总构建时间的百分比"
+}

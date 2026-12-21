@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>图文混排（通用重写模板）</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* 按结构重写的通用版式（canvas-studio 自写，不来自任何第三方样例）。
+     用途：讲「一张图 + 一段解释 / 图注 + 出处」的镜。
+     素材位说明：左侧方框是**纯 CSS 画的占位框**（不引外部文件，所以模板本身零缺失资产）。
+     要放真图时：把 .slot 换成图片元素，文件用 web_attach_shot_asset 落到镜目录，
+     写法见 code-video-general.md「素材接入」。 */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow: hidden; }
+  body {
+    width: 1920px; height: 1080px;
+    font-family: var(--wn-font-body);
+    color: var(--wn-color-fg);
+    background: var(--wn-color-bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  :root {
+    --src-0: var(--wn-color-bg);
+    --src-1: var(--wn-color-bg-layer);
+    --src-2: var(--wn-color-accent);
+    --src-3: var(--wn-color-muted);
+    --src-4: var(--wn-color-fg);
+  }
+  .stage {
+    position: absolute; inset: 0;
+    padding: 88px 110px 76px;
+    animation: ic-push 6s var(--wn-ease) both;
+  }
+  @keyframes ic-push { from { transform: scale(1.04); } to { transform: scale(1); } }
+
+  .grid { position: absolute; left: 110px; right: 110px; top: 210px; bottom: 170px; display: flex; gap: 64px; }
+  .left { width: 860px; }
+  .right { flex: 1; }
+
+  .slot {
+    position: relative; width: 860px; height: 560px;
+    border: 3px dashed var(--wn-color-muted); border-radius: 16px;
+    background:
+      linear-gradient(135deg, rgba(127, 127, 127, .16) 0%, rgba(127, 127, 127, .04) 100%),
+      var(--wn-color-bg-layer);
+    display: flex; align-items: center; justify-content: center;
+    animation: ic-lift .9s var(--wn-ease) .3s both;
+  }
+  @keyframes ic-lift { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: none; } }
+  .slot-label {
+    font-size: 30px; color: var(--wn-color-muted); letter-spacing: .04em;
+    animation: ic-fade .6s var(--wn-ease) .9s both;
+  }
+  @keyframes ic-fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .caption {
+    margin: 26px 0 0; font-size: 30px; line-height: 1.5; color: var(--wn-color-fg);
+    animation: ic-rise .7s var(--wn-ease) .8s both;
+  }
+  .source {
+    margin: 14px 0 0; font-size: 26px; color: var(--wn-color-muted);
+    animation: ic-rise .7s var(--wn-ease) 1s both;
+  }
+  @keyframes ic-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+
+  .title {
+    margin: 0; font-family: var(--wn-font-display); font-size: 60px; font-weight: 700; line-height: 1.2;
+    animation: ic-rise .8s var(--wn-ease) .15s both;
+  }
+  .body {
+    margin: 30px 0 0; font-size: 34px; line-height: 1.7; color: var(--wn-color-fg);
+    animation: ic-rise .8s var(--wn-ease) .45s both;
+  }
+  .point {
+    position: relative; margin: 22px 0 0; padding-left: 36px;
+    font-size: 30px; line-height: 1.55; color: var(--wn-color-muted);
+    animation: ic-rise .8s var(--wn-ease) both;
+  }
+  .point::before {
+    content: ""; position: absolute; left: 0; top: 15px; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--wn-color-accent);
+  }
+  .p1 { animation-delay: .75s; }
+  .p2 { animation-delay: 1s; }
+
+  .foot {
+    position: absolute; left: 110px; bottom: 76px; margin: 0;
+    font-size: 28px; color: var(--wn-color-muted);
+    animation: ic-rise .6s var(--wn-ease) 1.4s both;
+  }
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="6">
+  <div class="stage">
+    <div class="grid">
+      <div class="left">
+        <div class="slot">
+          <span class="slot-label" data-bind="figure.placeholder">___</span>
+        </div>
+        <p class="caption" data-bind="figure.caption">___</p>
+        <p class="source" data-bind="figure.source">___</p>
+      </div>
+
+      <div class="right">
+        <h1 class="title" data-bind="figure.title">___</h1>
+        <p class="body" data-bind="figure.body">___</p>
+        <p class="point p1" data-bind="figure.point1">___</p>
+        <p class="point p2" data-bind="figure.point2">___</p>
+      </div>
+    </div>
+
+    <p class="foot" data-bind="figure.note">___</p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "steps.title": "三步把构建时间压下来",
+  "steps.subtitle": "不改业务代码，只动构建链",
+  "steps.step1.num": "1",
+  "steps.step1.title": "先量，别先改",
+  "steps.step1.detail": "打开耗时报告，确认瓶颈真在编译",
+  "steps.step2.num": "2",
+  "steps.step2.title": "缓存能复用的",
+  "steps.step2.detail": "依赖解析与产物缓存切到远端共享",
+  "steps.step3.num": "3",
+  "steps.step3.title": "并行能并行的",
+  "steps.step3.detail": "按模块拆分任务，并行编译后合并",
+  "steps.note": "口播：顺序不能反，先量再改"
+}

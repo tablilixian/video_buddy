@@ -5,15 +5,21 @@
  * `PAGECFG`（`page.js` 引擎的图层 + keys 时间轴 + 状态机）机械翻译成
  * 「静态 DOM + CSS @keyframes + data-bind + data.json」，产物必须与源一一对应（manifest 可查）。
  *
+ * 同目录另有 6 份 `rewritten-*` 通用模板（图表/时间线/分屏/步骤/终端/图文）：
+ * **按结构重写**（版式思路来自通用科普画面，HTML/CSS 与数据全部本仓自写，不含第三方代码与素材），
+ * `manifest.json` 里 `origin: rewritten` 与翻译模板区分。它们同样必须过全规则预检——
+ * 「自己写的就不管」正是画质塌陷的开始（真机 2026-12-21 的四类硬伤都是自写页面出来的）。
+ *
  * ## 判什么
  *
- * 1. **齐全**：模板数在 5–10 之间，每份都有同名 `data/*.json` 样例数据，且 `manifest.json` 逐一登记来源。
+ * 1. **齐全**：翻译模板 5–10 份、重写模板 3–8 份，每份都有同名 `data/*.json` 样例数据，
+ *    且 `manifest.json` 逐一登记来源（翻译模板登记源页面，重写模板登记「本仓自写」）。
  * 2. **过闸**：每份配真实 `tokens.css`（`tokensCss()` 生成）与随包字体跑**全规则**预检，
- *    error 与 warning 均为 0 —— 翻译产物必须原样能跑。
+ *    error 与 warning 均为 0 —— 产物必须原样能跑。
  * 3. **绑定对齐**：`data-bind` 键集合 === 样例 JSON 键集合；`applyBindings` 后不残留 `___` 占位。
  * 4. **内容底线**：零 `<script>`、零系统字体名、零外链、零 `{{token}}` 残留、零音视频标签。
  * 5. **声明一致**：`data-canvas` / `data-shot-seconds` 可解析；含 `infinite` 动画的必须带 `data-loop="true"`；
- *    文件头必须标注翻译来源（`admuse-code-translate`）。
+ *    文件头必须标注来源（翻译的标 `admuse-code-translate`，重写的标「按结构重写」）。
  *
  * 运行：node --test tests/code-video-templates.test.mjs
  */
@@ -35,9 +41,18 @@ const DATA = join(TEMPLATES, 'data')
 const FONTS = join(PACKAGE_ROOT, 'assets', 'fonts')
 const MIN_TEMPLATES = 5
 const MAX_TEMPLATES = 10
+const MIN_REWRITTEN = 3
+const MAX_REWRITTEN = 8
 
 async function templateFiles() {
   return (await readdir(TEMPLATES)).filter((name) => name.endsWith('.html')).sort()
+}
+
+/** 翻译产物（Admuse 声明式页）与重写模板（通用版式）分开取。 */
+async function filesByOrigin(origin) {
+  const files = await templateFiles()
+  if (origin === 'translated') return files.filter((name) => !name.startsWith('rewritten-'))
+  return files.filter((name) => name.startsWith('rewritten-'))
 }
 
 function parseDeclarations(html, file) {
@@ -71,10 +86,10 @@ function bindKeysOf(html) {
 }
 
 test('代码视频翻译模板：数量在 5–10 之间，每份都有同名样例数据，manifest 逐一登记来源', async () => {
-  const files = await templateFiles()
+  const files = await filesByOrigin('translated')
   assert.ok(
     files.length >= MIN_TEMPLATES && files.length <= MAX_TEMPLATES,
-    `模板数应在 ${MIN_TEMPLATES}–${MAX_TEMPLATES} 之间，实际 ${files.length} 份`,
+    `翻译模板数应在 ${MIN_TEMPLATES}–${MAX_TEMPLATES} 之间，实际 ${files.length} 份`,
   )
   const dataFiles = new Set((await readdir(DATA)).filter((name) => name.endsWith('.json')))
   for (const file of files) {
@@ -89,24 +104,56 @@ test('代码视频翻译模板：数量在 5–10 之间，每份都有同名样
     assert.ok(names.has(name), `manifest.json 没登记 ${name}（翻译来源不可查）`)
   }
   for (const entry of manifest.templates ?? []) {
-    assert.ok(entry.source?.sampleId, `${entry.name} 缺 source.sampleId`)
-    assert.ok(entry.source?.pageId, `${entry.name} 缺 source.pageId`)
-    assert.ok(entry.source?.path?.includes('/code/'), `${entry.name} 的 source.path 应指向样例 code 目录`)
     assert.ok(Array.isArray(entry.droppedLayers), `${entry.name} 缺 droppedLayers 记录`)
     assert.ok(Array.isArray(entry.slots) && entry.slots.length > 0, `${entry.name} 缺 slots 记录`)
     assert.ok(Array.isArray(entry.position) && entry.position.length > 0, `${entry.name} 缺 position 记录`)
     assert.ok(['强', '中', '弱'].includes(entry.strength), `${entry.name} 的 strength 非法`)
     assert.ok(typeof entry.family === 'string' && entry.family.length > 0, `${entry.name} 缺 family 记录`)
+    if (entry.origin === 'rewritten') {
+      // 重写模板：来源是「本仓自写」，不得挂第三方样例路径
+      assert.ok(String(entry.source?.repo ?? '').includes('自写'), `${entry.name} 的 source.repo 应标明本仓自写`)
+      assert.equal(entry.source?.sampleId, null, `${entry.name} 不该有第三方 sampleId`)
+      continue
+    }
+    assert.equal(entry.origin, 'translated', `${entry.name} 的 origin 应为 translated`)
+    assert.ok(entry.source?.sampleId, `${entry.name} 缺 source.sampleId`)
+    assert.ok(entry.source?.pageId, `${entry.name} 缺 source.pageId`)
+    assert.ok(entry.source?.path?.includes('/code/'), `${entry.name} 的 source.path 应指向样例 code 目录`)
   }
   // 无文本层的页面（C04）必须记在 skipped 里，而不是悄悄消失。
   assert.ok((manifest.skipped ?? []).some((entry) => entry.pageId === 'C04'), 'C04 应记录在 manifest.skipped')
 })
 
-test('代码视频翻译模板：文件头标注翻译出处，且零手写复刻痕迹', async () => {
-  for (const file of await templateFiles()) {
+test('代码视频重写模板：数量在 3–8，每份都有样例数据，且 manifest 标 origin=rewritten（与翻译模板区分）', async () => {
+  const files = await filesByOrigin('rewritten')
+  assert.ok(
+    files.length >= MIN_REWRITTEN && files.length <= MAX_REWRITTEN,
+    `重写模板数应在 ${MIN_REWRITTEN}–${MAX_REWRITTEN} 之间，实际 ${files.length} 份`,
+  )
+  const dataFiles = new Set((await readdir(DATA)).filter((name) => name.endsWith('.json')))
+  const manifest = JSON.parse(await readFile(join(TEMPLATES, 'manifest.json'), 'utf8'))
+  for (const file of files) {
+    const name = file.replace(/\.html$/u, '')
+    assert.ok(dataFiles.has(`${name}.json`), `${file} 缺配套样例数据 data/${name}.json`)
+    const entry = (manifest.templates ?? []).find((item) => item.name === name)
+    assert.ok(entry !== undefined, `manifest.json 没登记 ${name}`)
+    assert.equal(entry.origin, 'rewritten', `${name} 的 origin 应为 rewritten`)
+    // 重写模板不得声称来自任何第三方样例
+    assert.ok(!String(entry.source?.path ?? '').includes('admuse'), `${name} 的 source.path 不该指向 Admuse 样例`)
+    assert.ok(!String(entry.source?.repo ?? '').includes('Tencent'), `${name} 的 source.repo 不该指向第三方仓库`)
+  }
+})
+
+test('代码视频模板：文件头标注来源（翻译的标翻译器，重写的标「按结构重写」）', async () => {
+  for (const file of await filesByOrigin('translated')) {
     const { html } = await preflightOf(file)
     assert.match(html, /由 scripts\/admuse-code-translate\.mjs 从 Admuse 声明式页面翻译生成/u, `${file} 缺翻译出处头注释`)
     assert.match(html, /源：admuse-video\/samples\/canvas\/vk-261204-1502-6d70\/code\/C\d+\/index\.html/u, `${file} 缺源页面路径`)
+  }
+  for (const file of await filesByOrigin('rewritten')) {
+    const { html } = await preflightOf(file)
+    assert.match(html, /按结构重写/u, `${file} 缺「按结构重写」头注释`)
+    assert.match(html, /不来自任何第三方样例/u, `${file} 缺自写声明`)
   }
 })
 
@@ -233,7 +280,8 @@ test('代码视频模板：catalog / manifest / README 选型表三处同源（P
   for (const [index, row] of tableRows.entries()) {
     const entry = catalogEntries[index]
     assert.ok(row[1] === `\`${entry.file}\``, `README 第 ${index + 1} 行文件与 catalog 不一致：${row[1]}`)
-    assert.ok(row[2] === `\`${entry.sourcePage}\``, `README 第 ${index + 1} 行源页面与 catalog 不一致：${row[2]}`)
+    const sourceCell = entry.origin === 'rewritten' ? entry.sourcePage : `\`${entry.sourcePage}\``
+    assert.ok(row[2] === sourceCell, `README 第 ${index + 1} 行源页面与 catalog 不一致：${row[2]}`)
     const slotsCell = row[4].split('/')[1].trim()
     assert.equal(slotsCell, [...entry.slots].sort().join('、'), `README 第 ${index + 1} 行槽位与 catalog 不一致`)
     const positionCell = row[7]

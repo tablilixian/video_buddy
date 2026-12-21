@@ -237,8 +237,9 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
         )}
       </LobbySel>
 
-      {/* 时长三态（预设 / 自定义 / 不锁定，互不锁定；多字段面板保持展开，
-          面板内不出现耗时预估）。 */}
+      {/* 时长三态（预设 / 自定义 / 不锁定，互不锁定；面板内不出现耗时预估）。
+          单选类面板：点预设秒数或「不锁定」选中即收起；只有「自定义」因要接着
+          键入秒数保持展开（Enter 提交后收起，点面板外 / Esc 同样关闭）。 */}
       <LobbySel
         chipLabel={t('lobbyDurationChipLabel', { value: durationText })}
         popWidth={268}
@@ -253,7 +254,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
           </>
         )}
       >
-        {() => (
+        {close => (
           <>
             <LobbyPopHead>{t('lobbyDurationHead')}</LobbyPopHead>
             {LOBBY_DURATION_PRESETS.map(seconds => (
@@ -261,13 +262,13 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
                 key={seconds}
                 label={t('lobbySeconds', { seconds })}
                 selected={spec.duration === String(seconds)}
-                onSelect={() => patch({ duration: String(seconds) })}
+                onSelect={() => { patch({ duration: String(seconds) }); close() }}
               />
             ))}
             <LobbyMenuItem
               label={t('lobbyDurationUnlocked')}
               selected={spec.duration === ''}
-              onSelect={() => patch({ duration: '' })}
+              onSelect={() => { patch({ duration: '' }); close() }}
             />
             <LobbyCustomRow
               selected={spec.duration === 'custom'}
@@ -279,6 +280,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
                 patch({ durationCustom: Number.isFinite(parsed) && parsed > 300 ? '300' : value })
               }}
               onPick={() => patch({ duration: 'custom' })}
+              onCommit={close}
             />
           </>
         )}

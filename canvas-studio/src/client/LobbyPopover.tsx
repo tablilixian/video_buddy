@@ -64,8 +64,8 @@ export interface LobbySelProps {
   readonly tip?: string
   /**
    * 面板内容（头 / 菜单 / 分隔 / 脚注，由调用方拼装）。收参数 `close`：
-   * 单选类面板（模型、执行模式、附件来源）选中即关，调 `close()`；
-   * 多字段面板（画幅+分辨率、时长）保持展开便于连续调，不理会即可。
+   * 单选类面板（模型、执行模式、时长预设、附件来源）选中即关，调 `close()`；
+   * 多字段面板（画幅+分辨率）保持展开便于连续调，不理会即可。
    */
   readonly children: (close: () => void) => ReactElement
 }
@@ -211,6 +211,8 @@ export interface LobbyCustomRowProps {
   onChange(value: string): void
   /** 点行（未选中时点行 = 选中并聚焦输入框）。 */
   onPick(): void
+  /** 输入框按 Enter 提交（收起面板；缺省只保持展开）。 */
+  onCommit?(): void
 }
 
 /**
@@ -220,7 +222,7 @@ export interface LobbyCustomRowProps {
  * 也不可 Tab 聚焦；点行才激活并聚焦。Enter 提交（blur 收敛）由输入框自理。
  */
 export function LobbyCustomRow(props: LobbyCustomRowProps): ReactElement {
-  const { selected, value, onChange, onPick } = props
+  const { selected, value, onChange, onPick, onCommit } = props
   const { t } = useStudioUi()
   const inputRef = useRef<HTMLInputElement>(null)
   // 选中那一刻聚焦并全选：点行 → 直接键入（演示 pickCustom 同款）。
@@ -265,6 +267,9 @@ export function LobbyCustomRow(props: LobbyCustomRowProps): ReactElement {
           value={value}
           disabled={!selected}
           onChange={(event) => { onChange(event.target.value) }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') { event.preventDefault(); onCommit?.() }
+          }}
         />
         <span className="csLobbyNumUnit">{t('lobbySecondsUnit')}</span>
       </span>

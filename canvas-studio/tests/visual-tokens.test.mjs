@@ -847,6 +847,18 @@ const HOST_INJECTED_DATA_ATTRS = new Set([
   // 2026-12-14：ui-sidebar-right 的 ExpandButton 写在会话卡右上角按钮上的布尔
   // 属性（ExpandButton.tsx:46）—— hero 态据此藏掉这枚多余的右栏开关。
   'data-sidebar-right-expand',
+  // 2026-12-21：ui-open-in-app 的 OpenTargetButton 写在拆分按钮上的种类标记
+  // （OpenTargetButton.tsx:133）—— 会话头部 utilities 槽里据此藏掉「用其他
+  // 应用打开」按钮，文件面板里的同款按钮不受影响。
+  'data-open-target',
+  // 2026-12-21：ui-chat 的 StatsPills 写在两个统计胶囊上的 id 标记
+  // （StatsPills.tsx:172/190，值 activity / usage）—— 输入卡下方隐藏宿主
+  // token / 性能读数，把 dock 行让给视频规格条。
+  'data-composer-stat',
+  // 2026-12-21：ui-conversation 的 InputBar 写在输入卡下方读数行上的钩子
+  // （InputBar.tsx:518）—— 用 `[data-composer-dock] > span` 锚定并隐藏上下文
+  // 占用环（dock 里唯一的直接 span 子节点）。
+  'data-composer-dock',
 ])
 
 /**
@@ -959,6 +971,44 @@ test('2026-12-14 验收收口守卫：hero 态藏上游右栏开关，且锚仍�
     '上游 ExpandButton 必须仍挂 data-sidebar-right-expand 布尔属性 —— 去掉后隐藏规则就是死选择器')
   assert.match(expandButton, /actions\.setExpanded\(/,
     '上游这枚按钮必须仍调 actions.setExpanded —— 变成别的控件后隐藏规则要重新拍板')
+})
+
+test('2026-12-21 守卫：会话头部「用其他应用打开」按钮隐藏，且锚仍是上游布尔属性', () => {
+  const HIDE_OPEN_IN_APP = '.csChat [data-slot="conversation.session.header.utilities"] [data-open-target]'
+  assert.match(ruleBody(STYLES_SRC, HIDE_OPEN_IN_APP), /display:\s*none\s*!important/,
+    `${HIDE_OPEN_IN_APP} 必须 display:none !important —— 否则头部「在访达中打开」拆分按钮漏回会话头`)
+  const openTarget = readHost('ui-open-in-app/src/client/OpenTargetButton.tsx')
+  if (openTarget === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(openTarget, /data-open-target=/, '上游 OpenTargetButton 必须仍挂 data-open-target —— 去掉后隐藏规则就是死选择器')
+  const session = readHost('ui-conversation/src/client/skeleton/ConversationSession.tsx')
+  if (session === null) return
+  assert.match(session, /renderSlot\('conversation\.session\.header\.utilities'/,
+    '上游会话头必须仍渲染 conversation.session.header.utilities 槽 —— 槽键变了规则就落空')
+})
+
+test('2026-12-21 守卫：隐藏输入卡下方宿主 token/性能读数，让位给视频规格条', () => {
+  const HIDE_STATS = '.csChat [data-composer-stat]'
+  const HIDE_METER = '.csChat [data-composer-dock] > span'
+  assert.match(ruleBody(STYLES_SRC, HIDE_STATS), /display:\s*none\s*!important/,
+    `${HIDE_STATS} 必须 display:none !important —— 否则活动/用量胶囊漏回 dock，挤掉视频规格条`)
+  assert.match(ruleBody(STYLES_SRC, HIDE_METER), /display:\s*none\s*!important/,
+    `${HIDE_METER} 必须 display:none !important —— 否则上下文占用环漏回 dock`)
+  const statsPills = readHost('ui-chat/src/client/chat/StatsPills.tsx')
+  if (statsPills !== null) {
+    assert.match(statsPills, /data-composer-stat=\{stat\}/,
+      '上游 StatsPills 必须仍挂 data-composer-stat —— 去掉后隐藏规则就是死选择器')
+  }
+  const inputBar = readHost('ui-conversation/src/client/skeleton/InputBar.tsx')
+  const meter = readHost('ui-conversation/src/client/skeleton/ContextMeter.tsx')
+  if (inputBar !== null) {
+    assert.match(inputBar, /data-composer-dock/, '上游 InputBar 必须仍挂 data-composer-dock')
+    assert.match(inputBar, /data-composer-dock>[\s\S]{0,500}<ContextMeter/,
+      'ContextMeter 必须仍是 dock 的直接子节点（与 data-slot 槽锚并列），否则 `> span` 落空')
+  }
+  if (meter !== null) {
+    assert.match(meter, /<span ref=\{rootRef\} className=\{css\.root\}>/,
+      'ContextMeter 根节点必须仍是 <span> —— 换成 div 后 `> span` 落空')
+  }
 })
 
 test('REQ-028 守卫：hero 快捷键脚注行 + 悬停预览方位（验收拍板后固化）', () => {

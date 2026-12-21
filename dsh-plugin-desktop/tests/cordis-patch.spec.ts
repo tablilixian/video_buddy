@@ -117,6 +117,19 @@ describe('cordis patch package references', () => {
     expect(config?.preference).toBe('dark')
   })
 
+  it('hides the developer-facing conversation header controls in the desktop layer', () => {
+    // 2026-12-21：默认关开发者工具（轨迹页签 / 代码差异 / 高级预设一并隐藏；
+    // 只剩 chat 视图时上游连整行页签都不渲染），并禁用 Session 日志导出插件
+    // （头部「…」菜单：下载 Session 日志 / 反馈）。
+    const settings = findEntryById(patch, 'ui-settings')
+    expect(settings).toBeDefined()
+    const config = settings?.config as Record<string, unknown> | undefined
+    expect(config?.enabled).toBe(false)
+    const logExport = findEntryById(patch, 'session-log-download')
+    expect(logExport).toBeDefined()
+    expect(logExport?.disabled).toBe(true)
+  })
+
   it('keeps the TypeScript compiler API out of the packaged runtime import path', () => {
     const source = readFileSync(
       new URL('../canvas-studio/src/web-native/rules/script-purity.ts', packageRoot),

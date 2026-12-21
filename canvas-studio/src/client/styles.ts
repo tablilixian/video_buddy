@@ -250,6 +250,33 @@ const STUDIO_STYLES = `
   display: none !important;
 }
 
+/* 2026-12-21：会话头部右上角的「在访达 / 其他应用中打开」拆分按钮（ui-open-in-app
+ * 的 OpenTargetButton，注册在 conversation.session.header.utilities 槽）一并隐藏。
+ * 产品定位里不需要把会话/项目目录交给外部应用。只藏头部这一个入口：规则双锚定
+ * 槽身份 data-slot="conversation.session.header.utilities"（ui-renderer 给每个
+ * 槽渲染点挂的锚，display:contents）与上游写在拆分按钮上的布尔属性
+ * data-open-target（OpenTargetButton.tsx:133），不碰哈希类名；文件面板里的同款
+ * 「用其他应用打开」按钮不受影响。work 态与 hero 态都收。 */
+.csChat [data-slot="conversation.session.header.utilities"] [data-open-target] {
+  display: none !important;
+}
+
+/* 2026-12-21：隐藏输入卡下方宿主自带的 token / 性能读数 —— 活动统计胶囊（gauge）、
+ * 用量/缓存命中胶囊（database）与上下文占用环（26% 圆环）。它们是面向开发者的
+ * 指标，占着 conversation.composer.dock 右半行，把本产品挂在同一槽里的视频规格条
+ * （ProjectContextBar：画幅 / 时长 / 镜数 / 剧本进度）挤到溢出裁切。两条都锚在
+ * 上游稳定钩子上，不碰哈希类名：
+ *   · 两个 stats 胶囊带 data-composer-stat="activity"|"usage"（StatsPills.tsx:172/190）；
+ *   · 上下文占用环没有 data 属性，但它是 InputBar 的 dock 里唯一的直接 <span> 子
+ *     元素（InputBar.tsx:524；另一个子节点是 data-slot 槽锚 <div>，display:contents）。
+ * 隐藏后 dock 只剩规格条，视频相关读数完整显示。 */
+.csChat [data-composer-stat] {
+  display: none !important;
+}
+.csChat [data-composer-dock] > span {
+  display: none !important;
+}
+
 /* ==================== CV-262：对话卡右缘的「幽灵滚动条」（第二轮收尾） ====================
  *
  * 宿主 .scrollBody（ConversationRoot.module.css:401-415）无条件写

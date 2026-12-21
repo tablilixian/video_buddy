@@ -31,7 +31,7 @@
 import { aspectTierOf } from './canvas-aspect.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import { isShotCard, AUDIO_NODE_HEIGHT } from './contracts/canvas.js'
-import { deriveShotSemantics, isAuxiliaryNode } from './canvas-view.js'
+import { deriveShotSemantics, isAgentReviewNode, isAuxiliaryNode } from './canvas-view.js'
 import { isDeprecatedNode } from './shot-versions.js'
 import { resolveSupersedeChainEnd } from './canvas-supersede-chain.js'
 
@@ -455,6 +455,8 @@ export function computeWaterfallLayout(
   // 折叠进链尾 stacks；retired → 直接隐藏；链尾不在场 → 保持可见（兜底不丢）。
   const participants = nodes.filter(node => {
     if (node.kind === 'group') return false
+    // 2026-12-21：agent 自检评审图（抽帧评审 / 评审大图）不进历程视图。
+    if (isAgentReviewNode(node)) return false
     if (hiddenIds?.has(node.id)) return false
     if (foldSuperseded && isDeprecatedNode(node)) {
       if (node.retired === true) return false

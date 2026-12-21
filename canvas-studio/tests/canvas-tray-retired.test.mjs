@@ -102,8 +102,8 @@ test('CV-511 纯函数层：作废判定共用 isDeprecatedNode（retired / supe
 })
 
 test('CV-511 接线：「整理托盘」按可见成员排，且全部作废时托盘不塌', () => {
-  assert.match(STORE_CODE, /const members = allMembers\.filter\(node => !isDeprecatedNode\(node\)\)/,
-    '整理托盘必须过滤作废成员 —— 此前取的是全部成员，点多少次都收不回来')
+  assert.match(STORE_CODE, /const members = allMembers\.filter\(node => !isDeprecatedNode\(node\) && !isAgentReviewNode\(node\)\)/,
+    '整理托盘必须过滤作废成员（以及 agent 自检评审图）—— 此前取的是全部成员，点多少次都收不回来')
   assert.match(STORE_CODE, /const allMembers = existing\.filter\(node => node\.parentId === groupId\)/,
     '必须先取全部成员（用来判「全部作废」）')
   assert.match(STORE_CODE, /if \(members\.length === 0\) return/,

@@ -323,7 +323,7 @@ web_write_shot_html({ shotId: "shot-03", html, dataJson })      ← 不传 shotS
 web_preview_open({ shotId: "shot-03", atFrame: 0 })            ← 开场帧：要素是否都在画幅内
 web_preview_open({ shotId: "shot-03", atFrame: 90 })           ← 中段帧：因果/几何是否成立
 web_preview_open({ shotId: "shot-03", atFrame: 170 })          ← 末段帧：动画是否撑到片尾
-web_render_shot({ shotId: "shot-03", quality: "high" })        ← 逐镜定稿（必做）：出该镜 mp4 + 落画布节点 + 绑分镜卡（托盘可见）+ 版本链 + 封面/评审拼版图
+web_render_shot({ shotId: "shot-03", quality: "high" })        ← 逐镜定稿（必做）：出该镜 mp4 + 落画布节点 + 绑分镜卡（托盘可见）+ 版本链 + 首帧封面（评审拼版图/评审大图只落盘、不落画布）
 # 每一镜都过一遍上面四步（W0 旁白先行 → W1 写 → W2 三帧预览 → W3 web_render_shot）→ BGM（§6）
 web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })  ← 一次拼片 + 混音 + 响度校正 + 写交付卡（复用 W3 已渲的镜，不重渲）
 ```

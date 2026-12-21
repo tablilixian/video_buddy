@@ -87,7 +87,7 @@ test('CV-177 契约：托盘几何只有一份实现 —— 两处调用方都�
   )
   // client：手动编组 + 整理 + 载入规范化。
   assert.match(
-    STORE_CODE, /import \{ groupBoxOf, healShotCardGeometry, isShotMaterialGroup, normalizeGroupBoxes, tidyGroupLayout \} from '\.\.\/canvas-view\.js'/,
+    STORE_CODE, /import \{[^}]*\bgroupBoxOf\b[^}]*\bhealShotCardGeometry\b[^}]*\bisShotMaterialGroup\b[^}]*\bnormalizeGroupBoxes\b[^}]*\btidyGroupLayout\b[^}]*\} from '\.\.\/canvas-view\.js'/,
     'project-store.ts 必须从 canvas-view 取这几件事（isShotMaterialGroup 是 A-10 的分镜组判别；healShotCardGeometry 是载入自愈）',
   )
   assert.match(STORE_CODE, /const box = groupBoxOf\(members\)/, 'groupSelected 必须调 groupBoxOf')

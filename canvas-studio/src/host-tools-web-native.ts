@@ -591,22 +591,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
               }
               if (snapshotNote !== undefined) {
-                const grid = await attachCanvasAsset(deps.registry, projectId, {
-                  path: snapshotPath,
-                  kind: 'image',
-                  title: `${shotId} 抽帧评审（${String(snapshotNote.extracted)} 格）`,
-                  shotRefs: [trayRef],
-                }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
-                lines.push(`抽帧拼版图已落卡：\`${grid.nodeId}\`（人眼判接缝与残影，机器不判质量）`)
+                // 2026-12-21 用户验收：抽帧评审拼版图 / 2×2 评审大图是 **agent 自检用** 的
+                // 伴随图，不再落成画布节点 —— 用户不需要在分镜托盘里看到它们。文件仍落盘
+                // （`build/web-native/<shotId>-snapshot*.jpg`），回执直接给磁盘路径，agent
+                // 照旧 `read_image(file_path=…)` 自查。
+                lines.push(`抽帧拼版图已出：\`${snapshotPath}\`（agent 自检用，不落画布；人眼判接缝与残影，机器不判质量）`)
                 // CV-502 · Q3：大格图看「要素是否可见 / 几何是否成立」，缩略图看不清不等于没问题。
                 if (snapshotNote.largeMontagePath !== undefined) {
-                  const large = await attachCanvasAsset(deps.registry, projectId, {
-                    path: largeSnapshotPath,
-                    kind: 'image',
-                    title: `${shotId} 评审大图（2×2）`,
-                    shotRefs: [trayRef],
-                  }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
-                  lines.push(`评审大图已落卡：\`${large.nodeId}\`（单格 960px，看原分辨率关键区）`)
+                  lines.push(`评审大图已出：\`${largeSnapshotPath}\`（单格 960px，看原分辨率关键区；agent 自检用，不落画布）`)
                 }
               }
             } catch (cause) {

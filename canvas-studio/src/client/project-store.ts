@@ -25,7 +25,7 @@ import { clampViewScale, computeArrangeLayout } from '../canvas-view.js'
 // 与 Host 侧、成片、占位各写各的；现在四处共用本模块。
 import { PLACEMENT_GRID, deriveNodePlacement, placeSequence } from '../canvas-placement.js'
 // CV-177：托盘几何 / 载入规范化 / 整理排版 —— 与 Host 侧 attachShotGroup 同一份纯函数。
-import { groupBoxOf, healShotCardGeometry, isShotMaterialGroup, normalizeGroupBoxes, tidyGroupLayout } from '../canvas-view.js'
+import { groupBoxOf, healShotCardGeometry, isAgentReviewNode, isShotMaterialGroup, normalizeGroupBoxes, tidyGroupLayout } from '../canvas-view.js'
 import { isDeprecatedNode } from '../shot-versions.js'
 import type { StudioCaptureAsset } from '../asset-capture.js'
 // CV-217：历史遗留的占位文案 / 占位剧本节点判定（模型「先占位后回填」的产物，
@@ -1278,7 +1278,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         // 作废成员的去处：**原地不动**（不排、不进框宽）。默认态根本看不见；用户
         // 真要翻历史时「各版本摊开」比「叠在一起」更好读。边界：全部成员都作废 ⇒
         // 直接不动这个托盘（框既不塌成空框，也不消失）。
-        const members = allMembers.filter(node => !isDeprecatedNode(node))
+        const members = allMembers.filter(node => !isDeprecatedNode(node) && !isAgentReviewNode(node))
         if (members.length === 0) return
         const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
         draft.history = history.history
@@ -1323,6 +1323,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           if (node.kind !== 'group') continue
           // CV-244：成员表同样只取可见成员——组框不跟着隐藏成员的旧坐标跑。
           const members = result.filter(n => n.parentId === node.id
+            && !isAgentReviewNode(n)
             && (visibleSet === undefined || visibleSet.has(n.id)))
           if (members.length === 0) continue
           // A-10：同「整理托盘」——分镜素材组走角色分列，其余网格。

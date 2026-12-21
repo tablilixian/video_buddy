@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
-import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, computeShotSegmentSlots, fitsViewport, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
+import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, computeShotSegmentSlots, fitsViewport, isAgentReviewNode, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
 import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
@@ -1312,6 +1312,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   const waterfallOn = view.waterfall === true
   const visibleNodes = useMemo(
     () => nodes.filter(node => node.visible !== false
+      // 2026-12-21：agent 自检评审图（抽帧评审 / 评审大图）永不展示给用户（存量也过滤）。
+      && !isAgentReviewNode(node)
       // REQ-040 B：历程模式**不在此过滤**废弃节点——它们要进布局函数参与版本
       // 堆栈折叠（foldSuperseded），折叠与否由 showDeprecated 开关决定
       // （关 = 折叠成角标，开 = 平铺回显旧行为）；自由画布维持 BUG-020 原口径。

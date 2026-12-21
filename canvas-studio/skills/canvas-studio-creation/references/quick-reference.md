@@ -28,7 +28,7 @@
 | `shards` | 整数 1–16，缺省 1（**默认关**）；≥2 才分片并行，不值得时自动回落单实例 | 拼接路径尚未真机验收，别为了"用了并行"而传 |
 | 响度口径 | 交付闸 −16 LUFS ±2 / 真峰 ≤−1.5 dBTP；`audio-compose` 装配音轨已内置 `loudnorm` 到同一口径 | **不要手工跑 ffmpeg 预降 dB**（真机为此浪费 20 分钟/9 步）；混完复测不达标再说 |
 | web-native 混音响度 | `web_render_timeline` 混完**先复测、再自动做输出增益校正、再复测**（回执三行：首混 / 校正量 / 复测）；混音目标 −16 ±1 LU / 真峰 −2 dBTP 是质量余量，判据与交付闸同口径 −1.5 dBTP（−2～−1.5 间只提示余量警告、不判失败） | **不要手写 ffmpeg 试 `bgmVolume`**：它改的是人声与 BGM 的**创作比例**，不是响度旋钮。校正后仍不达标 = 音源本身有问题（过轻 / 只有 BGM / 已削波），换音源或重配 TTS |
-| `web_render_shot` vs `web_render_timeline`（CV-529 标准链路） | **逐镜必做 `web_render_shot`**（出该镜 mp4 + 落画布节点 + 绑分镜卡进托盘 + 版本链 + 封面/评审图）→ 声音定稿 → **`web_render_timeline` 一次拼片混音交付**（复用已渲镜、不重渲、写 `deliver/final.mp4` + `card.json` + 成片节点）。同内核 `renderShot()`，质量无差；差别在托盘/版本链 vs 混音/交付卡 | **不要跳过 `web_render_shot` 直接 timeline**：timeline 不落逐镜节点、不绑托盘 ⇒ 分镜托盘没有片段；**不要先 timeline 再补 shot**：timeline 不写渲染指纹，后补会重渲该镜 |
+| `web_render_shot` vs `web_render_timeline`（CV-529 标准链路） | **逐镜必做 `web_render_shot`**（出该镜 mp4 + 落画布节点 + 绑分镜卡进托盘 + 版本链 + 首帧封面；评审拼版图/评审大图只落盘、回执给路径，不落画布）→ 声音定稿 → **`web_render_timeline` 一次拼片混音交付**（复用已渲镜、不重渲、写 `deliver/final.mp4` + `card.json` + 成片节点）。同内核 `renderShot()`，质量无差；差别在托盘/版本链 vs 混音/交付卡 | **不要跳过 `web_render_shot` 直接 timeline**：timeline 不落逐镜节点、不绑托盘 ⇒ 分镜托盘没有片段；**不要先 timeline 再补 shot**：timeline 不写渲染指纹，后补会重渲该镜 |
 | `bgmPath` 长度 | BGM 尽量与成片等长（各镜秒数之和）；**超长会被自动截到成片长度并告警**（淡出按成片末尾算），混完还会实测成片时长（CV-529 已修）；要保留原曲尾部衰减就先 `cut_audio` 裁到成片时长 | 修复前 39s BGM 把 30s 片拖成 39.008s 且回执仍报通过；现在看回执「时长」行与 warnings，偏差 >0.25s 进交付 blocker |
 
 ## 2. 症状 → 修法（真机踩过的坑，照抄即可）
@@ -60,4 +60,4 @@
 7. **阶段留痕**：每阶段 `write_note` + 1–3 行可见文本，不让用户只看滚动思考。
 8. **形容词换数字、默认值点名禁**：写 prompt 前过 `look.md` §12 的对照表和 `BANNED by default`，别让画面长成「暗底 + 发光 + 居中」。
 9. **大文档按节读（P2-1）**：读分册 / 参考文档先 `grep` 标题行拿行号，再 `read` 的 `offset` / `limit` 只读那一节（单次 ≤200 行且 ≤12,000 字符），不要整篇一次读完。读文档 / 命令类工具结果超过 12,000 字符会被工具层截断成「头 + 截断说明 + 尾」——看见截断说明就按节重读，不要重读整篇、更不要转去读源码。
-10. **web-native 逐镜必渲、整片只拼一次（CV-529）**：`web_write_shot_html` → 三帧 `web_preview_open` → 逐镜 `web_render_shot`（必做：进分镜托盘 / 版本链 / 封面评审图）→ 声音定稿 → `web_render_timeline` 一次拼片混音交付；跳过 `web_render_shot` ⇒ 托盘空，先 timeline 后 shot ⇒ 重渲；BGM 偏长会被自动截到成片长度并告警（要保留原曲尾部衰减先 `cut_audio`），混后复测时长。
+10. **web-native 逐镜必渲、整片只拼一次（CV-529）**：`web_write_shot_html` → 三帧 `web_preview_open` → 逐镜 `web_render_shot`（必做：进分镜托盘 / 版本链 / 首帧封面；评审图只落盘、不落画布）→ 声音定稿 → `web_render_timeline` 一次拼片混音交付；跳过 `web_render_shot` ⇒ 托盘空，先 timeline 后 shot ⇒ 重渲；BGM 偏长会被自动截到成片长度并告警（要保留原曲尾部衰减先 `cut_audio`），混后复测时长。

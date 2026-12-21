@@ -94,7 +94,7 @@ write_storyboard({
 
 ## 2 阶段二 · web-native 逐镜 HTML（仅 `route=web-native`）
 
-链路（CV-529 + audio-first 2026-12-17）：`write_storyboard`（已落地）→ **`tts_narration` 旁白先行（逐段 `shotRef` 合成，实测时长自动写回故事板镜长/帧数/§03 `duration`）** → `web_write_shot_html`（缺省取故事板当前镜长）→ `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→ `music_generation`（BGM）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 封面与评审大图；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
+链路（CV-529 + audio-first 2026-12-17）：`write_storyboard`（已落地）→ **`tts_narration` 旁白先行（逐段 `shotRef` 合成，实测时长自动写回故事板镜长/帧数/§03 `duration`）** → `web_write_shot_html`（缺省取故事板当前镜长）→ `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→ `music_generation`（BGM）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 首帧封面（抽帧评审拼版图/评审大图只落盘、不落画布）；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
 
 ### 2.1 `web_write_shot_html`
 
@@ -133,7 +133,7 @@ write_storyboard({
 - 若已渲过草稿镜：直接 `web_render_timeline({ shotIds, quality: "high" })` 会自动把草稿镜升级，不必逐镜再调 `web_render_shot high`。
 返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
-- **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面 + 抽帧评审拼版图；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
+- **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面（抽帧评审拼版图/评审大图只落盘给 agent 自查，不落画布）；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
 - **顺序**：逐镜 `web_render_shot` → 音频定稿 → `web_render_timeline`；不要反过来补 shot（timeline 不写渲染指纹，后补 `web_render_shot` 会重渲该镜）。
 
 ---

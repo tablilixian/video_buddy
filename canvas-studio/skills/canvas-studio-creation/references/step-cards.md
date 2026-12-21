@@ -27,14 +27,14 @@
 
 ## web-native 分支（`route=web-native` 或逐镜走 HTML 时，替换第 4–10 步的逐镜生成/合成）
 
-> **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef 合成 → 实测时长自动写回镜长）→ W1 写 HTML（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM（旁白已定稿）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白、再按回写后的镜长写页面（`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长；显式传了且与故事板差 >0.1s 会告警）。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、封面与评审大图只由 `web_render_shot` 产生；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
+> **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef 合成 → 实测时长自动写回镜长）→ W1 写 HTML（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM（旁白已定稿）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白、再按回写后的镜长写页面（`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长；显式传了且与故事板差 >0.1s 会告警）。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、首帧封面只由 `web_render_shot` 产生（抽帧评审拼版图/评审大图只落盘、不落画布，回执给路径）；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
 
 | 步 | 产出物 | 主用工具 | 本步该读的分册（相对 skill 根） | 门禁 | 完成信号 | 阶段 |
 |---|---|---|---|---|---|---|
 | W0 旁白先行 | 旁白节点 + 实测时长写回故事板 | `tts_narration` | `references/tool-contracts.md` §3 · `references/audio-first.md` §六 | 已落地；逐段带 `shotRef`；旁白按每镜 ≥30 字定稿（一次定稿，不先合短稿再扩写） | 节点回执 + 镜长写回（实测 + 0.7s 尾） | S3 |
 | W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2 | 已落地；shotId 逐字等于故事板镜号；W0 已回写镜长（缺省自动取故事板镜长） | 预检回执 + WN 通过 | S2 |
 | W2 三帧预览 | 预览确认（用户看构图） | `web_preview_open` | `references/tool-contracts.md` §2 | 该镜 HTML 已写 | 预览回执（免计次） | S2 |
-| W3 定稿渲染（必做） | 该镜 mp4 + 画布节点（绑分镜卡，进分镜托盘）+ 版本链 + 封面/评审大图 | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high）；**不可跳过**（跳过 ⇒ 托盘无片段、无版本链） | 渲染回执 + 评审拼版图 + 已绑分镜托盘 | S2 |
+| W3 定稿渲染（必做） | 该镜 mp4 + 画布节点（绑分镜卡，进分镜托盘）+ 版本链 + 首帧封面（评审图只落盘、不落画布） | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high）；**不可跳过**（跳过 ⇒ 托盘无片段、无版本链） | 渲染回执 + 评审拼版图 + 已绑分镜托盘 | S2 |
 | W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
 | W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | 只对 `deliver/final.mp4` 探一次（不逐个探中间件） | 探针回执 | S4 |

@@ -225,7 +225,9 @@ try {
   if (mountedSpec?.rendererAccessHeader !== BROWSER_ACCESS.rendererHeader) {
     throw new Error('assembled profile did not preserve the launcher browser capability')
   }
-  if (nativeThemeSource !== 'system') {
+  // 2026-12-21：桌面层 cordis.patch.yml 把 ui-theme.preference 默认钉为 dark
+  //（仅影响未手动选过主题的用户），未写主题的 smoke profile 因此应读到 dark。
+  if (nativeThemeSource !== 'dark') {
     throw new Error(`desktop plugin produced an unexpected native theme source: ${nativeThemeSource}`)
   }
   const desktopSettings = ctx.settings.describe().find(row => row.ns === 'desktop-shell')?.value

@@ -158,7 +158,7 @@
 | 口号 / CTA 四态切换（实心→斜纹→实心→描边）（2.3s 完整镜） | `code-video-templates/admuse-1502-6d70-c08.html`（C08） |
 | 结尾徽标：圆形弹入 + 圆环扩散 + 斜纹扫场（2.7s 完整镜） | `code-video-templates/admuse-1502-6d70-c09.html`（C09） |
 
-抄模板的三条纪律：
+抄模板的三条纪律（**选模板前先过 `code-video-planning.md` §0 的「整片母题表 + 模板配额」，不是每镜各挑一个最像的**）：
 
 - **只换文案与配色**：文案改 `data-bind` 对应值并同步改 `dataJson`；配色改文件头 `:root { --src-N }`；改版式才动 CSS。
 - **三样不能删**：`body` 上的 `data-canvas` / `data-shot-seconds`、每个 `data-bind` 的 `___` 占位、`href="tokens.css"`。

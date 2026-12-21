@@ -226,7 +226,10 @@ const STUDIO_STYLES = `
  *    前缀（locales.ts 'input.accessMode' = 「访问模式，当前：{name}」/ 英文取逗号前段
  *    "Access mode"—— host-boundary 红线①的选择器解析按 ASCII 逗号分段，值里带逗号会把
  *    选择器切成无 .cs 前缀的碎片而被拦，
- *    与发送钮锚同一套双语核验手法）。 */
+ *    与发送钮锚同一套双语核验手法）。
+ * 2026-12-21 补充：权限选择与模型座椅在 work 态也隐藏（走槽锚全局隐藏，见下方
+ * .csChat [data-slot="conversation.input.permission"] 一组规则），本段 hero
+ * 规则保留，两者不冲突。 */
 .csChat [data-phase="hero"] [data-composer-card] button[aria-haspopup="listbox"] {
   display: none !important;
 }
@@ -236,6 +239,20 @@ const STUDIO_STYLES = `
 }
 
 .csChat [data-phase="hero"] [data-composer-card] button[aria-label^="Access mode"] {
+  display: none !important;
+}
+
+/* 2026-12-21：work 态输入卡工具行也收掉权限选择器（盾牌 ▾：仅可查看 / 工作区内
+ * 修改 / 完全权限）与 LLM 模型座椅（DeepSeek Flash ▾）。产品里两者都固定走默认：
+ * 权限用宿主默认预设 workspace-write（工作区内修改），模型用 agent-default-model
+ * 配置钉死的 canvas-studio-gateway / deepseek-flash —— 用户不需要也不应切换。
+ * 锚用 ui-renderer 给每个槽渲染点挂的槽身份（single 槽，外层 div 是 display:contents，
+ * 这里用 !important 盖过内联样式），hero / work 两态一起收；hero 的既有通配条与
+ * aria-label 规则（CV-259 / REQ-028）保留不动。 */
+.csChat [data-slot="conversation.input.permission"] {
+  display: none !important;
+}
+.csChat [data-slot="conversation.input.model"] {
   display: none !important;
 }
 
@@ -274,6 +291,47 @@ const STUDIO_STYLES = `
   display: none !important;
 }
 .csChat [data-composer-dock] > span {
+  display: none !important;
+}
+
+/* 2026-12-21：隐藏助手消息底部操作行里的「分支」按钮（⑂ 在新对话中分支）与
+ * 「用量 68.6K tok」本轮用量胶囊，操作行只留复制 / 赞踩 / 时间。
+ * 两者都由上游 ui-chat 的 TurnTailNodeView 渲染在 MessageIconActions 行内：
+ *   · 轮尾根节点带 data-turn-tail（TurnTailNodeView.tsx:60），操作行带
+ *     data-clock="end"（MessageIconActions.tsx:83）—— 用户气泡是 clock="start"
+ *     且从不传 onBranch，作用域收在轮尾即可，不碰用户消息行；
+ *   · 分支按钮没有 data 属性，锚 = 上游 locale 的 aria-label 文案
+ *     （locale.ts 'message.branch' =「在新对话中分支」/「Branch into a new
+ *     conversation」，与权限选择器同一套双语核验手法；值里无 ASCII 逗号）；
+ *   · 本轮用量胶囊的触发器是行内唯一的 aria-haspopup="dialog"
+ *     （TurnUsagePanel.tsx:45），隐藏后只留时间与复制/赞踩。
+ * 两者都在轮尾行内，!important 盖过宿主样式。 */
+.csChat [data-turn-tail] [data-clock="end"] button[aria-label="在新对话中分支"] {
+  display: none !important;
+}
+.csChat [data-turn-tail] [data-clock="end"] button[aria-label="Branch into a new conversation"] {
+  display: none !important;
+}
+.csChat [data-turn-tail] [data-clock="end"] [aria-haspopup="dialog"] {
+  display: none !important;
+}
+
+/* 2026-12-21：「+」命令菜单只保留「添加」组（文件 / 反馈），整段隐藏「指令」组
+ * （压缩 / 权限 / 模型）。菜单由上游 ui-input-trigger 的 MenuView 渲染：
+ *   · 外壳挂 data-trigger-menu（MenuView.tsx:101），选项列表是 role="listbox"
+ *     （MenuView.tsx:132）；
+ *   · 分组标题是无 data 属性的 div role="presentation"（MenuView.tsx:159；
+ *     另一种 groupTitle 标题 div 带 data-source，见 MenuView.tsx:146，用
+ *     :not([data-source]) 排除）；
+ *   · 选项是紧随标题之后的 button[role="option"]（MenuView.tsx:162）。
+ * 分组标题没有文本/数据锚，只能按结构定位：命令源空查询固定两段（添加在前、
+ * 指令在后，presentation.ts SECTION_ROWS），所以第二个无 data-source 的标题
+ * div 及其后全部选项就是「指令」组。压缩命令已从 preset-canvas 移除、模型选择
+ * 插件已禁用，这里同时兜住仍留在宿主目录里的「权限」行。
+ * 注意：该规则只作用于「+」菜单的空查询视图；输入 / 过滤后的排名列表结构不同，
+ * 不在此规则覆盖范围。 */
+.csChat [data-trigger-menu] [role="listbox"] > div[role="presentation"]:not([data-source]):nth-of-type(2),
+.csChat [data-trigger-menu] [role="listbox"] > div[role="presentation"]:not([data-source]):nth-of-type(2) ~ button {
   display: none !important;
 }
 

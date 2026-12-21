@@ -117,6 +117,17 @@ describe('cordis patch package references', () => {
     expect(config?.preference).toBe('dark')
   })
 
+  it('pins the default model so the hidden composer model seat still resolves to the gateway model', () => {
+    // 2026-12-21：输入卡工具行隐藏了 LLM 模型座椅与权限选择器（canvas-studio 样式
+    // 按槽锚隐藏），默认值必须仍在 patch 里钉死：模型走唯一网关 deepseek-flash；
+    // 权限走宿主默认预设 workspace-write（工作区内修改）。
+    const model = findEntryById(patch, 'agent-default-model')
+    expect(model).toBeDefined()
+    const config = model?.config as Record<string, unknown> | undefined
+    expect(config?.provider).toBe('canvas-studio-gateway')
+    expect(config?.model).toBe('deepseek-flash')
+  })
+
   it('hides the developer-facing conversation header controls in the desktop layer', () => {
     // 2026-12-21：默认关开发者工具（轨迹页签 / 代码差异 / 高级预设一并隐藏；
     // 只剩 chat 视图时上游连整行页签都不渲染），并禁用 Session 日志导出插件
@@ -128,6 +139,41 @@ describe('cordis patch package references', () => {
     const logExport = findEntryById(patch, 'session-log-download')
     expect(logExport).toBeDefined()
     expect(logExport?.disabled).toBe(true)
+  })
+
+  it('drops the manual /compact command while keeping automatic compaction in the canvas preset', () => {
+    // 2026-12-21：隐藏「+」命令菜单里的「压缩」行 = 从 preset-canvas 的 compaction
+    // 组里去掉 command-compact（手动 /compact）。自动压缩由同组的 compaction-basic
+    // 负责（auto 默认 true，按阈值在 step 边界自动触发 + 溢出恢复），两条注册独立，
+    // 去掉命令插件不影响自动压缩；这里钉死「compaction-basic 仍在、且没有被关自动」。
+    const preset = findEntryById(patch, 'preset-canvas')
+    expect(preset).toBeDefined()
+    const config = preset?.config as Record<string, unknown> | undefined
+    const plugins = Array.isArray(config?.plugins) ? config.plugins : []
+    const compaction = plugins.find((entry) => {
+      const item = entry as Record<string, unknown>
+      return item.id === 'compaction'
+    }) as Record<string, unknown> | undefined
+    expect(compaction).toBeDefined()
+    const groupPlugins = Array.isArray(compaction?.config) ? compaction.config : []
+    const ids = groupPlugins.map((entry) => (entry as Record<string, unknown>).id)
+    expect(ids).not.toContain('command-compact')
+    expect(ids).toContain('compaction-basic')
+    const basic = groupPlugins.find((entry) => {
+      const item = entry as Record<string, unknown>
+      return item.id === 'compaction-basic'
+    }) as Record<string, unknown> | undefined
+    const basicConfig = basic?.config as Record<string, unknown> | undefined
+    expect(basicConfig?.auto).not.toBe(false)
+  })
+
+  it('disables the client model-selection plugin so the plus menu has no /model row or model seat', () => {
+    // 2026-12-21：「+」命令菜单的「指令」组只留不下任何一行 —— 模型行来自
+    // ui-model-selection 客户端插件（/model 弹层 + 输入卡模型座椅），整插件禁用后
+    // 行与座椅一起消失；默认模型仍由 agent-default-model 钉死在网关上。
+    const model = findEntryById(patch, 'ui-model-selection')
+    expect(model).toBeDefined()
+    expect(model?.disabled).toBe(true)
   })
 
   it('keeps the TypeScript compiler API out of the packaged runtime import path', () => {

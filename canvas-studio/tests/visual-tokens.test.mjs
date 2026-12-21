@@ -859,6 +859,17 @@ const HOST_INJECTED_DATA_ATTRS = new Set([
   // （InputBar.tsx:518）—— 用 `[data-composer-dock] > span` 锚定并隐藏上下文
   // 占用环（dock 里唯一的直接 span 子节点）。
   'data-composer-dock',
+  // 2026-12-21：ui-chat 的 TurnTailNodeView 写在助手轮尾根节点上的轮次标记
+  // （TurnTailNodeView.tsx:60）与 MessageIconActions 写在操作行上的时钟方位
+  // （MessageIconActions.tsx:83，值 start / end）—— 据此把隐藏作用域收在助手
+  // 轮尾行，隐藏「分支」按钮与本轮用量胶囊，不碰用户消息行。
+  'data-turn-tail',
+  'data-clock',
+  // 2026-12-21：ui-input-trigger 的 MenuView 写在「+」/斜杠命令菜单外壳上的
+  // 标记（MenuView.tsx:101）与分组标题 div 上的来源标记（MenuView.tsx:146）——
+  // 据此在「+」菜单里整段隐藏「指令」组（压缩 / 权限 / 模型），只留「添加」组。
+  'data-trigger-menu',
+  'data-source',
 ])
 
 /**
@@ -928,9 +939,10 @@ test('CV-259 守卫（2026-12-18 三次反转）：hero 模型选择入口隐藏
     assert.match(ruleBody(STYLES_SRC, sel), /display:\s*none\s*!important/,
       `${sel} 必须在位 —— 演示的工具行没有这两枚宿主通用控件（验收截图实证）`)
   }
-  // ③ 模型座椅白名单不得复活：整槽隐藏 / display:flex 白名单都会与通配条打架或把座椅放回。
+  // ③ 模型座椅白名单不得复活（2026-12-21 起改为全局槽锚隐藏，见下一条守卫；
+  //    hero 专用的整槽规则与 display:flex 白名单都不要回来）。
   assert.ok(!code.includes(HIDE_SEAT + ' {'),
-    '模型座椅整槽隐藏规则是旧口径 —— 当前口径由通配条统一隐藏，不要再加一条')
+    'hero 专用模型座椅整槽规则已由 2026-12-21 的全局槽锚规则取代 —— 不要再加一条')
   assert.ok(!code.includes(SHOW_SEAT + ' {'),
     'CV-259 模型座椅白名单已于 2026-12-18 三次反转删除 —— 复活它 = 首页模型选择入口漏回')
 
@@ -973,6 +985,21 @@ test('2026-12-14 验收收口守卫：hero 态藏上游右栏开关，且锚仍�
     '上游这枚按钮必须仍调 actions.setExpanded —— 变成别的控件后隐藏规则要重新拍板')
 })
 
+test('2026-12-21 守卫：work 态也隐藏权限选择与 LLM 模型座椅（固定走默认值）', () => {
+  const HIDE_PERMISSION = '.csChat [data-slot="conversation.input.permission"]'
+  const HIDE_MODEL = '.csChat [data-slot="conversation.input.model"]'
+  assert.match(ruleBody(STYLES_SRC, HIDE_PERMISSION), /display:\s*none\s*!important/,
+    `${HIDE_PERMISSION} 必须 display:none !important —— 否则权限选择器漏回 work 态输入卡`)
+  assert.match(ruleBody(STYLES_SRC, HIDE_MODEL), /display:\s*none\s*!important/,
+    `${HIDE_MODEL} 必须 display:none !important —— 否则 LLM 模型座椅漏回 work 态输入卡`)
+  const inputBar = readHost('ui-conversation/src/client/skeleton/InputBar.tsx')
+  if (inputBar === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(inputBar, /renderSlot\('conversation\.input\.permission'/,
+    '上游输入栏必须仍渲染 conversation.input.permission 槽 —— 槽键变了隐藏锚就是死规则')
+  assert.match(inputBar, /renderSlot\('conversation\.input\.model'/,
+    '上游输入栏必须仍渲染 conversation.input.model 槽 —— 槽键变了隐藏锚就是死规则')
+})
+
 test('2026-12-21 守卫：会话头部「用其他应用打开」按钮隐藏，且锚仍是上游布尔属性', () => {
   const HIDE_OPEN_IN_APP = '.csChat [data-slot="conversation.session.header.utilities"] [data-open-target]'
   assert.match(ruleBody(STYLES_SRC, HIDE_OPEN_IN_APP), /display:\s*none\s*!important/,
@@ -1008,6 +1035,79 @@ test('2026-12-21 守卫：隐藏输入卡下方宿主 token/性能读数，让�
   if (meter !== null) {
     assert.match(meter, /<span ref=\{rootRef\} className=\{css\.root\}>/,
       'ContextMeter 根节点必须仍是 <span> —— 换成 div 后 `> span` 落空')
+  }
+})
+
+test('2026-12-21 守卫：隐藏助手消息操作行的分支按钮与本轮用量胶囊', () => {
+  const SCOPE = '.csChat [data-turn-tail] [data-clock="end"]'
+  const HIDE_BRANCH_ZH = `${SCOPE} button[aria-label="在新对话中分支"]`
+  const HIDE_BRANCH_EN = `${SCOPE} button[aria-label="Branch into a new conversation"]`
+  const HIDE_USAGE = `${SCOPE} [aria-haspopup="dialog"]`
+  assert.match(ruleBody(STYLES_SRC, HIDE_BRANCH_ZH), /display:\s*none\s*!important/,
+    `${HIDE_BRANCH_ZH} 必须 display:none !important —— 否则中文界面分支按钮漏回消息操作行`)
+  assert.match(ruleBody(STYLES_SRC, HIDE_BRANCH_EN), /display:\s*none\s*!important/,
+    `${HIDE_BRANCH_EN} 必须 display:none !important —— 否则英文界面分支按钮漏回消息操作行`)
+  assert.match(ruleBody(STYLES_SRC, HIDE_USAGE), /display:\s*none\s*!important/,
+    `${HIDE_USAGE} 必须 display:none !important —— 否则「用量 68.6K tok」胶囊漏回消息操作行`)
+  // 作用域必须是助手轮尾（clock="end"）—— 写成不分 clock 的全局规则会连用户气泡行一起动。
+  assert.doesNotMatch(STYLES_SRC, /\.csChat \[data-turn-tail\] \[aria-haspopup="dialog"\]/,
+    '用量胶囊规则必须收在 [data-clock="end"] 内，不得写不分方位的通配条')
+
+  const turnTail = readHost('ui-chat/src/client/chat/TurnTailNodeView.tsx')
+  if (turnTail === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(turnTail, /data-turn-tail=\{data\.turn\}/,
+    '上游轮尾根节点必须仍挂 data-turn-tail —— 去掉后隐藏作用域落空')
+  assert.match(turnTail, /onBranch=\{forkAllowed\s*\?/,
+    '上游轮尾必须仍传 onBranch —— 分支按钮不再渲染后这条隐藏规则要重新拍板')
+  assert.match(turnTail, /<TurnUsagePanel usage=\{data\.tokenUsage\}/,
+    '上游轮尾必须仍渲染 TurnUsagePanel —— 用量胶囊换实现后 aria-haspopup 锚要复核')
+
+  const actions = readHost('ui-chat/src/client/chat/MessageIconActions.tsx')
+  if (actions !== null) {
+    assert.match(actions, /data-clock=\{clock\}/,
+      '上游 MessageIconActions 必须仍挂 data-clock —— 去掉后 [data-clock="end"] 落空')
+    assert.match(actions, /aria-label=\{t\('message\.branch'\)\}/,
+      '上游分支按钮必须仍用 t(message.branch) 作 aria-label —— 文案锚变了规则就落空')
+  }
+  const usage = readHost('ui-chat/src/client/chat/TurnUsagePanel.tsx')
+  if (usage !== null) {
+    assert.match(usage, /aria-haspopup="dialog"/,
+      '上游 TurnUsagePanel 触发器必须仍挂 aria-haspopup="dialog" —— 去掉后用量胶囊漏回')
+  }
+  const locale = readHost('ui-chat/src/client/locale.ts')
+  if (locale !== null) {
+    assert.match(locale, /'message\.branch': '在新对话中分支'/,
+      '中文 aria-label 锚必须与上游 locale 逐字一致 —— 文案改了锚就落空')
+    assert.match(locale, /'message\.branch': 'Branch into a new conversation'/,
+      '英文 aria-label 锚必须与上游 locale 逐字一致 —— 文案改了锚就落空')
+  }
+})
+
+test('2026-12-21 守卫：「+」命令菜单隐藏「指令」组（压缩 / 权限 / 模型），只留「添加」组', () => {
+  const TITLE = '.csChat [data-trigger-menu] [role="listbox"] > div[role="presentation"]:not([data-source]):nth-of-type(2)'
+  const ROWS = `${TITLE} ~ button`
+  assert.ok(codeOnly(STYLES_SRC).includes(TITLE),
+    `${TITLE} 必须在样式里（隐藏「指令」标题）—— 否则标题漏回「+」菜单`)
+  assert.match(ruleBody(STYLES_SRC, ROWS), /display:\s*none\s*!important/,
+    `${ROWS} 必须 display:none !important —— 否则压缩/权限/模型行漏回「+」菜单`)
+
+  const menuView = readHost('ui-input-trigger/src/client/MenuView.tsx')
+  if (menuView === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(menuView, /data-trigger-menu=""/,
+    '上游 MenuView 外壳必须仍挂 data-trigger-menu —— 去掉后隐藏规则落空')
+  assert.match(menuView, /role="listbox"/,
+    '上游菜单选项列表必须仍是 role="listbox" —— 去掉后结构锚落空')
+  assert.match(menuView, /role="presentation" data-source=\{group\.source\}/,
+    '上游 groupTitle 必须仍带 data-source —— :not([data-source]) 靠它区分分组标题')
+  assert.match(menuView, /className=\{css\.sectionTitle\} role="presentation">\{item\.section\}/,
+    '上游 sectionTitle 必须仍是无 data 的 div role="presentation" —— 结构定位靠它')
+  assert.match(menuView, /role="option"[\s\S]{0,600}onMouseDown=\{/,
+    '上游选项必须仍是 button[role="option"] —— 兄弟选择器 ~ button 靠它')
+
+  const presentation = readHost('ui-commands/src/client/presentation.ts')
+  if (presentation !== null) {
+    assert.match(presentation, /add: \['file',[^\]]*\],\s*\n\s*commands: \[/,
+      '上游 SECTION_ROWS 必须仍是 add 在前、commands 在后的两段结构 —— 第二个分组标题才是「指令」组')
   }
 })
 

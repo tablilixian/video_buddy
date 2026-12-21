@@ -74,6 +74,23 @@
 - id: session-log-download
   disabled: true
 
+# ── 「+」命令菜单只保留「添加」组（2026-12-21） ──────────────────────────────
+# 菜单「指令」组里的三行全部下线：
+# 1) 压缩（/compact）：见下方 preset-canvas 的 compaction 组 —— 去掉
+#    command-compact 插件条目，只保留自动压缩 compaction-basic。
+# 2) 模型（/model）：ui-model-selection 客户端插件同时提供 /model 弹层与输入卡
+#    的模型座椅（座椅已由 canvas-studio 样式隐藏、默认模型由
+#    agent-default-model 钉死为 canvas-studio-gateway / deepseek-flash）。
+#    整插件禁用后 /model 行与座椅一起消失；ui-deepseek-model-label-1017 只是
+#    给该座椅的模型名挂角标的子槽条目，随父槽不再声明而自然休眠。
+# 3) 权限（/permission）：命令由宿主 permission-presets 插件注册（该插件同时
+#    提供沙箱/审批预设服务，不能整插件禁用），因此「权限」行由 canvas-studio
+#    的样式在「+」菜单里按结构整段隐藏「指令」组（见 styles.ts 的
+#    [data-trigger-menu] 规则）；输入卡工具行的权限选择器也早已隐藏，默认
+#    固定走宿主默认预设 workspace-write。
+- id: ui-model-selection
+  disabled: true
+
 # 2026-11-06：写能力的边界**不需要**在这里覆盖，别再多加一条。
 # 查证（`packages/sandbox/sandbox-policy/src/index.ts:75-87`）：`workspaceRoot` 只是
 # 「agentless 调用 / 没有 cwd 的会话」的兜底根，**正常 agent 调用的边界是会话 cwd**
@@ -239,8 +256,12 @@
                   # canvas-studio/docs/session-postmortem-code-driven-explainer-2026-10-23.md；
                   # 32768 实测 200，65536 实测 400）。
                   maxTokens: 32768
-              - id: command-compact
-                name: '@deepseek-ai/dsh-command-compact'
+              # 2026-12-21：去掉手动 `/compact` 命令（@deepseek-ai/dsh-command-compact）。
+              # 它是「+」命令菜单「指令」组里「压缩」一行的来源；产品不需要面向终端
+              # 用户的手动压缩入口。**自动压缩不受影响**：上面的 compaction-basic
+              # 才是自动路径（auto 默认 true，按 thresholdRatio 0.8 在 step 边界自动
+              # 压缩，另有上下文溢出恢复），与 command-compact 是两条独立注册。
+              # 去掉后只是 /compact 命令与菜单行消失，compaction-basic 原样保留。
           # 2026-11-06（A/B 实测）：单条命令的墙钟上限原本沿用 base 的 300s。挂死的
           # 命令（旧 heredoc 写法、等交互输入）不会自己结束，只会把 300s 走满 ——
           # 两条真机会话分别白等 20.2min / 60.7min，占各自墙钟 33.6% / 53.4%。

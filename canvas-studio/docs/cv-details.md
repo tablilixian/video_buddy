@@ -3557,3 +3557,17 @@
 - **涉及文件**：`src/client/canvas/CanvasSurface.tsx`、`tests/canvas-input-card-req029.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **待验收**：历程模式单击图片/视频/音频产物弹出对应形态的输入卡；Ctrl/Cmd 多选、拖出画布松手、点空白、双击不误弹；自由画布行为不变。
 
+#### CV-537 · 2026-12-21 故事板已落地后隐藏「确认落地」按钮
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **现象**：故事板确认落地到画布后，重新打开故事板页（顶栏显示「已落地 live · 只读回看」）时，顶栏仍出现「确认落地」按钮；落地不可重复，按钮只会让用户疑惑。
+- **根因**：已落地判据 `sbLanded = sbVersions?.landed != null` 只看版本摘要，而 `sbVersions` 只在打开版本面板（`refreshStoryboardVersions`）或版本写操作后才拉取；落地后重新打开覆盖层时它仍是 `null` ⇒ 隐藏条件 `!(sbLanded && !sbLandedHalfway)` 不成立、按钮照出。同屏「关闭」按钮已按 `workflow.state !== 'storyboarding'` 显示，证明工作流状态早已是落地后。另外旧 `sbLandedHalfway = landed != null && state !== 'executing'` 在 `keyframe_review`（同样已落地）下会误判成半落地。
+- **修法**（`src/client/StudioFrame.tsx`）：
+  1. 新增 `sbStateLanded = workflow?.state === 'executing' || workflow?.state === 'keyframe_review'`（三态契约里两者都在落地之后、单向不回退；`workflow` 常驻 store，打开覆盖层即有值，不额外发请求）。
+  2. `sbLanded = sbStateLanded || sbVersions?.landed != null`；`sbLandedHalfway = sbVersions?.landed != null && !sbStateLanded`（半落地续做仍保留按钮）。
+  3. 既有隐藏/禁用条件 `!(sbLanded && !sbLandedHalfway)` / `disabled={landing || (sbLanded && !sbLandedHalfway)}` 不改，已落地完成后按钮消失；版本面板冻结文案随 `sbLanded` 一并生效。
+- **验证**：`corepack yarn typecheck`、逐步骤 `tsdown` + 双 `tsc`、`corepack yarn verify:loader` 全绿；`test:smoke` **5505 项 / 通过 5504 / 失败 0**（1 skipped，基线外新增 0）。`tests/storyboard-land-resume.test.mjs` 更新半落地判据断言并新增 `sbStateLanded` / `sbLanded` / 隐藏条件 3 条断言。
+- **涉及文件**：`src/client/StudioFrame.tsx`、`tests/storyboard-land-resume.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收**：故事板确认落地后重新打开故事板页，顶栏不再出现「确认落地」；未落地项目仍显示「确认落地」；半落地（landed 已写但 state 仍 storyboarding）仍显示可点的续做按钮；`keyframe_review` 下不误显续做按钮。
+

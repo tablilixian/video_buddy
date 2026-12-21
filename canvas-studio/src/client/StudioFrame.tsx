@@ -537,8 +537,6 @@ export function StudioFrame(props: StudioFrameProps) {
   /** 正在改名的版本号（`undefined` = 没有行处于改名态）。 */
   const [sbRenaming, setSbRenaming] = useState<string | undefined>(undefined)
   const [sbRenameText, setSbRenameText] = useState('')
-  /** 是否已落地（来自版本摘要）。未打开过面板时为 false，落地请求本身会兜底拒绝重复落地。 */
-  const sbLanded = sbVersions?.landed != null
   /**
    * 覆盖层是否「展开」到整个窗口。默认 false = 只压在中栏（左栏项目列表与
    * 右栏对话保持可见）。中栏窄时用户可点「展开」临时通读长文档。
@@ -633,15 +631,29 @@ export function StudioFrame(props: StudioFrameProps) {
   // F3：上一轮工具失败总结（只喂里程碑内部行；默认开关下不渲染任何东西）。
   const failureSummary = useStudio(store => store.selectedProjectId === null ? undefined : store.turnFailures[store.selectedProjectId])
   /**
+   * 工作流状态是否已离开 `storyboarding` = 已落地。
+   *
+   * 三态契约（contracts/project.ts）：`storyboarding` 是落画布之前的一切；
+   * `executing`（产线开着）与 `keyframe_review`（关键帧待确认）都在落地之后，
+   * 且落地是单向终点不回退。`workflow` 随项目加载/工作流刷新常驻 store，
+   * 不依赖版本摘要是否拉过 —— 覆盖层重新打开时就能立刻知道已落地。
+   */
+  const sbStateLanded = workflow?.state === 'executing' || workflow?.state === 'keyframe_review'
+  /**
+   * 是否已落地：工作流状态（权威、常驻）或版本摘要（补充，面板打开后才拉）。
+   * 任一说已落地即算 —— 已落地后「确认落地」不可重复，按钮必须消失。
+   */
+  const sbLanded = sbStateLanded || sbVersions?.landed != null
+  /**
    * CV-305：「已落地但没落完」—— `landed` 已写（落地一开始就不该换料，版本操作照冻结），
-   * 但 workflow 还没进 `executing` ⇒ 画布上要么没有 seed 节点、要么只是状态缺一步。
+   * 但 workflow 还在 `storyboarding` ⇒ 画布上要么没有 seed 节点、要么只是状态缺一步。
    *
    * 这个态**必须让「确认落地」保持可点**：服务端的入口三分支会把它当**续做**（沿用
    * `landed.sections` 的料，只补缺失的那一步，不重复 append）。否则用户面对的是死局 ——
    * 按钮被 `sbLanded` 禁用、覆盖层又因为 state 仍是 storyboarding 不肯让位，画布永远空着。
    * 判据全部取自客户端已有的两处状态（版本摘要的 `landed` + workflow），不额外发请求。
    */
-  const sbLandedHalfway = sbVersions?.landed != null && workflow?.state !== 'executing'
+  const sbLandedHalfway = sbVersions?.landed != null && !sbStateLanded
   // C1：六段轨道 = 派生一次，供轨道渲染与「点某段聚焦其产物」共用同一份结果
   // （分两次算会有一个极窄的窗口让两者不一致 —— 即「按钮说可点、点了没选中」）。
   const workflowStages = useMemo(
@@ -3084,7 +3096,8 @@ export function StudioFrame(props: StudioFrameProps) {
                   {storyboardFull ? t('sbCollapse') : t('sbExpand')}
                 </button>
                 {/* 2026-12-19：已定稿（落地完成）后隐藏「确认落地」，避免误点；
-                    「落了一半」仍保留按钮以便续做。 */}
+                    「落了一半」仍保留按钮以便续做。CV-536：已落地判据补上工作流状态
+                    （executing / keyframe_review），覆盖层重开时即使没拉过版本摘要也立即隐藏。 */}
                 {!(sbLanded && !sbLandedHalfway) && (
                 <button
                   type="button"

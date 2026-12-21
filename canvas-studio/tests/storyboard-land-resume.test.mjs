@@ -446,8 +446,23 @@ test('CV-305 接线守卫：「已落地但没落完」时落地按钮必须可�
 
   assert.match(
     frame,
-    /const sbLandedHalfway = sbVersions\?\.landed != null && workflow\?\.state !== 'executing'/u,
-    '「落了一半」的判据＝landed 已写 ∧ state 未进 executing（两处都取自客户端已有状态，不额外发请求）',
+    /const sbStateLanded = workflow\?\.state === 'executing' \|\| workflow\?\.state === 'keyframe_review'/u,
+    '已落地状态判据必须覆盖 executing 与 keyframe_review（两者都在落地之后，单向不回退）',
+  )
+  assert.match(
+    frame,
+    /const sbLanded = sbStateLanded \|\| sbVersions\?\.landed != null/u,
+    '已落地必须优先看常驻的 workflow 状态，不依赖版本摘要是否拉过（否则覆盖层重开仍会显示按钮）',
+  )
+  assert.match(
+    frame,
+    /const sbLandedHalfway = sbVersions\?\.landed != null && !sbStateLanded/u,
+    '「落了一半」的判据＝landed 已写 ∧ workflow 仍在 storyboarding（两处都取自客户端已有状态，不额外发请求）',
+  )
+  assert.match(
+    frame,
+    /\{!\(sbLanded && !sbLandedHalfway\) && \(/u,
+    '已落地完成后必须隐藏「确认落地」按钮（半落地保留续做）',
   )
   assert.match(
     frame,

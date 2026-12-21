@@ -10,7 +10,7 @@
 | 质量硬门 | 预检 0 error / 0 warning；`--audit` 无空拍；满屏斜纹 ≤0.35s；无被裁切的半个字；响度 −16 LUFS±；时长 Δ≤0.5s | 同左，另加：事实有来源、画面含图/表/数据、图注齐全 |
 | 整片观感 | 模板 ≤2 种（上限 3）；相邻镜不同模板；强母题各 ≤2 次且不连用；色板/字体统一；整片 strip 通过 | 同左，模板配额放宽为「自写版式统一、母题仍 ≤2 次」 |
 | 速度目标（4 镜 30s 片） | 整片墙钟 ≤25 min、工具调用 ≤55 次、守卫拒收 0 次、返工镜 0 | 整片墙钟 ≤90 min、调用 ≤140 次、返工镜 ≤2 |
-| 真机基线（2026-12-21） | 43.1 min、97 次调用、13 次拒收（10 次 retime）、4 镜 4 模板、巨字横穿 3 镜重复、纯底色空拍 2.5s、纯斜纹无字 2.0s | 未跑过（待 P2 建题） |
+| 真机基线（2026-12-21） | 43.06 min、97 次调用、17 次拦截（禁读源码 11 + 预算上限 6；见文末口径更正）、4 镜 4 模板、巨字横穿 3 镜重复、纯底色空拍 2.5s、纯斜纹无字 2.0s | 未跑过（待 P2 建题） |
 
 ## 1 现状盘点
 
@@ -43,13 +43,13 @@
 |---|---|---|---|
 | 2.1 | A7：从 Admuse 75 个过程式页挑 4–6 个高频版式，**按结构重写**（不是翻译）成 web-native 模板：数据图表（柱/折线/进度）、时间线、分屏对比、步骤流程、终端演示、图文混排；manifest 标 `origin: "rewritten"` 与翻译模板区分 | `code-video-templates/rewritten-*.html` + data + manifest + README「重写模板」分组 | 每个过全规则预检 0/0；出帧证据；测试覆盖「重写模板也过闸」 |
 | 2.2 | 通用 web-native 配方分册：图片位/图注、纯 CSS 图表、时间线、引文/对比块、素材接入（`web_attach_shot_asset`）写法；无模板时照抄 | `references/code-video-general.md` + `web-native-authoring.md` 指针 | 文档测试通过；真机 B 路径任务能照抄落地 |
-| 2.3 | 无模板路径提示词模板 + 通用技能串联：`explainer-format-director` 定向三问 → `structure-patterns.md` 6 结构 → `knowledge-sources.md` 事实核查 → 自写镜 → J5/strip | 提示词样例写入 `docs/` 与交接材料 | 真机按提示词跑通 |
+| 2.3 | 无模板路径提示词模板 + 通用技能串联：`explainer-format-director` 定向三问 → `structure-patterns.md` 6 结构 → `knowledge-sources.md` 事实核查 → 自写镜 → J5/strip | 提示词样例写入 `skills/canvas-studio-creation/references/code-video-prompt.md`（**创作会话读得到的那份**）+ `docs/` 索引 | 真机按提示词跑通 |
 | 2.4 | 真机验收（无模板题）：「二战冰航母（Project Habakkuk）科普 45–60s」 | 回归记录 §10.3 | 达 §0 表中路径 B 阈值；不出现硬套文字模板的镜 |
 
 ### P3 度量与回归
 | # | 做什么 | 交付物 | 验收 |
 |---|---|---|---|
-| 3.1 | 指标采集脚本：读 `~/.videobuddy/sessions/.../session.v4.jsonl.zstd` 统计墙钟/调用数/拒收/重试/预算超限；读项目目录统计抽帧指标、模板数、母题数、card 字段 | `skills/canvas-studio-creation/tools/code-video-metrics.mjs` | 对 2026-12-21 会话复算 = 43.1 min / 97 调用 / 13 拒收 |
+| 3.1 | 指标采集脚本：读 `~/.videobuddy/sessions/.../session.v4.jsonl.zstd` 统计墙钟/调用数/拒收/重试/预算超限；读项目目录统计抽帧指标、模板数、母题数、card 字段 | `skills/canvas-studio-creation/tools/code-video-metrics.mjs` | 对 2026-12-21 会话复算 = 43.06 min / 97 调用 / 17 拦截（禁读源码 11 · 预算上限 6） |
 | 3.2 | 基准题 3 条 + 基线表：代码讲解 30s（A）、冰航母 45–60s（B）、产品口播 30s（混合） | `docs/2026-12-21-code-video-基准与基线.md` | 三条都跑过并填表 |
 | 3.3 | 工具单测 + `run-smoke` 接入 | `tests/code-video-*.test.mjs` 增量 | 全量 smoke 0 失败、名单外新增 0 |
 
@@ -75,10 +75,26 @@
 | P1.3 自动质检 | ✅ | `tools/code-video-check.mjs`：配额 / 母题 / 色板 / 位置 / 空拍 / J5 / 交付卡 / 响度 / 成片每 0.2s 抽帧查无字帧 |
 | P1.4 整片 strip | ✅ | `--strip` 出 3×N 拼条；写进 `code-video-planning.md` §0.2-8 与 `web-native-authoring.md` §7 / §8.1 |
 | P1.5 真机回归 A 题 | ⏳ 待跑 | 判据与采集命令已在 `docs/2026-12-21-code-video-基准与基线.md` 定好；需在 app 里跑一次「代码讲解 30s」 |
-| P2 无模板兜底 | ⏳ 未开始 | 重写模板 / `code-video-general.md` / 提示词模板 / 冰航母题 |
+| P2 无模板兜底 | 🚧 代码完成 / 待真机 | 见下方 P2.1–P2.4 分行 |
+| P2.1 重写 6 个通用模板 | ✅ | `rewritten-chart-bar / timeline / split-compare / steps / terminal / image-caption`：按结构重写（HTML/CSS/数据全本仓自写，不搬第三方代码与素材），各配同名 `data/*.json`；`manifest.json` 标 `origin: rewritten`；catalog 登记选型元数据；README 增「重写模板」分组；14 份模板全部过全规则预检 0 error / 0 warning；出帧证据 `docs/evidence/code-video-templates-2026-12-21-rewritten/`（含版面体检） |
+| P2.2 通用配方分册 | ✅ | `references/code-video-general.md`（150 行）：图片位+图注+出处、纯 CSS 柱/折线/进度条、时间线、引文对比块、素材接入、自写镜五条硬约束（含「版面不出画幅」）、交付前检查；`web-native-authoring.md` §2.2 指针 |
+| P2.3 无模板路径提示词 | ✅ | `references/code-video-prompt.md`（120 行）：explainer-format-director 三问 → structure-patterns 六结构 → knowledge-sources 核查 → 自写镜 → J5/strip；`step-cards.md` 与 `web-native-authoring.md` §2.2 指针。**提示词正文放在 skill 分册而不是 `docs/`**——创作会话的禁读守卫读不到 `canvas-studio/docs/`，放那儿模型照指针读必被拒；`docs/` 只留人读索引 |
+| P2.4 真机验收 B 题 | ⏳ 待跑 | 判据与提示词已在 `docs/2026-12-21-code-video-基准与基线.md` §2 B 题定好；需在 app 里跑一次「二战冰航母 45–60s」 |
 | P3.1 指标采集 | ✅ | `tools/code-video-metrics.mjs`：复算 2026-12-21 会话 = 43.06 min / 97 调用 / 拦截 17（禁读源码 11 · 预算上限 6） |
 | P3.2 基准题与基线表 | ✅ | `docs/2026-12-21-code-video-基准与基线.md`：三条题 + 判据 + 基线表 + 采集命令 + 口径说明 |
 | P3.3 工具单测与 smoke 接入 | ✅ | 新增 4 个测试文件（templates / check / list-templates / metrics），全量 smoke 0 失败 |
 
 > 拦截口径更正：2026-12-21 专项文档记的「13 次拒收」是人工粗口径；工具按「结果带 `⛔`」重算为 **17 次**
 > （禁读源码 11 + 预算/读分册上限 6），另有 1 次工具执行失败。**以工具口径为准**（详见基准文档 §4）。
+
+> **新增硬约束（2026-12-21 P2.1 出帧时发现）**：静态预检（WN 规则）**看不见版面**——
+> 重写模板第一版里柱状图第 4 根柱子的「73%」被画幅裁掉右半截、步骤流第 3 步整块飞到画幅外，
+> 两处预检都是 error 0 / warning 0。故 `code-video-snapshots.mjs` 增加**版面体检**
+> （量每个自带文字元素的 `client rect`，超出画幅即失败并以退出码 1 报错），
+> 并把「排版别手写 `left` 偏移」写进 `code-video-general.md` §1 第 5 条与模板 README。
+
+> **指针落点也要过守卫（2026-12-21 P2.3）**：提示词正文改放 `skills/…/references/code-video-prompt.md`，
+> 因为 `canvas-studio/docs/` 在创作会话里读不到。顺带发现「禁死指针」门禁的字符集只认 ASCII，
+> **中文文件名的 docs 指针漏检**（门禁当时是绿的）——已修字符集，并补 `tests/code-video-general.test.mjs`
+> （用守卫本体判，不靠正则猜）。顺带清掉两处 P2 之前就存在的死指针
+> （`drama-episode-executor` / `effect-test-runner` 指向 `docs/` 的链接）。

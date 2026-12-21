@@ -39,6 +39,9 @@ import {
   cardFindings,
   paletteFindings,
   shotModel,
+  parseShotCss,
+  resolveCssColor,
+  backgroundOf,
   QUOTA,
 } from '../skills/canvas-studio-creation/tools/code-video-check.mjs'
 
@@ -188,27 +191,65 @@ test('配额检查：合规的整片不该被判红', () => {
   assert.deepEqual(findings, [], '合规整片不该有 FAIL：' + findings.map((f) => f.title).join(' / '))
 })
 
-test('色板检查：各镜色板集合不一致 → 判红并点名差异色；主题色镜不参与比对但混用会告警', () => {
-  const shots = [
-    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'] },
-    { shotId: 'B', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'] },
+test('色板检查：底色跳了判红；本地色增删只告警；主题色镜不参与比对但混用会告警', () => {
+  // 同底色 + 同色板 → 没问题
+  const same = [
+    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'], background: '#0e1b3a' },
+    { shotId: 'B', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'], background: '#0e1b3a' },
   ]
-  assert.deepEqual(paletteFindings(shots), [])
-  shots.push({ shotId: 'C', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#22cc88'] })
-  const findings = paletteFindings(shots)
-  assert.equal(findings.length, 1)
-  assert.equal(findings[0].level, 'FAIL')
-  assert.match(findings[0].detail, /#22cc88/u)
+  assert.deepEqual(paletteFindings(same), [])
+
+  // 底色一致、只是多一个本地强调色 → 只告警，不判红
+  // （真机 2026-12-21 10:14 的 8 镜自写科普片就是这种：底色统一、每镜一个自己的强调色）
+  const drift = [...same, {
+    shotId: 'C', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#22cc88'], background: '#0e1b3a',
+  }]
+  const driftFindings = paletteFindings(drift)
+  assert.equal(driftFindings.length, 1)
+  assert.equal(driftFindings[0].id, 'PALETTE-DRIFT')
+  assert.equal(driftFindings[0].level, 'WARN')
+  assert.match(driftFindings[0].detail, /#22cc88/u)
+
+  // 底色跳了 → 判红（整片最该抓的那个）
+  const jumped = [...same, {
+    shotId: 'C', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'], background: '#e23b2e',
+  }]
+  const jumpFindings = paletteFindings(jumped)
+  assert.equal(jumpFindings.length, 1)
+  assert.equal(jumpFindings[0].id, 'PALETTE-BG')
+  assert.equal(jumpFindings[0].level, 'FAIL')
+  assert.match(jumpFindings[0].detail, /#e23b2e/u)
 
   // 主题色镜（跟整片主题走、无本地色板）不参与集合比对
   const themed = [
-    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a'] },
-    { shotId: 'B', paletteKind: 'theme', paletteSet: [] },
+    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a'], background: '#0e1b3a' },
+    { shotId: 'B', paletteKind: 'theme', paletteSet: [], background: '#0e1b3a' },
   ]
   const mixed = paletteFindings(themed)
   assert.equal(mixed.length, 1)
   assert.equal(mixed[0].id, 'PALETTE-MIXED')
   assert.equal(mixed[0].level, 'WARN')
+})
+
+test('底色提取：body 的 var 底色 / 满幅层的纯色 / rgb() / 渐变不算底色', () => {
+  const palette = new Map([['--c-bg', '#0b1b2b'], ['--src-1', '#0e1b3a']])
+  assert.equal(resolveCssColor('#0B1B2B', palette), '#0b1b2b')
+  assert.equal(resolveCssColor('rgb(226, 59, 46)', palette), '#e23b2e')
+  assert.equal(resolveCssColor('var(--c-bg)', palette), '#0b1b2b')
+  assert.equal(resolveCssColor('var(--none)', palette), null)
+  assert.equal(resolveCssColor('linear-gradient(180deg,#000,#fff)', palette), null)
+
+  // 自写镜：body 底色走 var
+  const selfShot = parseShotCss('<style>:root{--c-bg:#0b1b2b} body{background:var(--c-bg);} .stage{position:absolute;inset:0;}</style>')
+  assert.equal(backgroundOf(selfShot.rules, palette)?.hex, '#0b1b2b')
+
+  // 翻译模板：满幅层 `.l1` 才是底色（body 只是 #000 垫底）
+  const translated = parseShotCss('<style>:root{--src-1:#0e1b3a;} body{background:#000;} .l1{inset:0;background-color:#0e1b3a;} .l6{inset:0;background-image:repeating-linear-gradient(45deg,red,blue);}</style>')
+  assert.equal(backgroundOf(translated.rules, palette)?.hex, '#0e1b3a')
+
+  // 渐变满幅层不算底色（那是这一镜的画意），退回 body
+  const gradient = parseShotCss('<style>:root{--c-bg:#0b1b2b;} body{background:var(--c-bg);} .dawn{position:absolute;inset:0;background:linear-gradient(180deg,#0B1B2B,#C98F5E);}</style>')
+  assert.equal(backgroundOf(gradient.rules, palette)?.hex, '#0b1b2b')
 })
 
 test('交付卡检查：未决项「（未填）」而 deliveredWithGaps=true 必须判红', () => {

@@ -122,6 +122,67 @@ export function paletteKind(palette) {
   return values.length === 0 ? 'theme' : 'hex'
 }
 
+/**
+ * 把一个 CSS 颜色值解析成 `#rrggbb`（解析不出来就 null）。
+ * 支持 `#hex` / `rgb()` / `rgba()` / `var(--x)`（回查本镜色板）。
+ */
+export function resolveCssColor(value, palette) {
+  if (typeof value !== 'string') return null
+  const raw = value.trim().toLowerCase()
+  if (raw === '') return null
+  if (raw.startsWith('#')) return /^#[0-9a-f]{3}$/u.test(raw) ? raw : (/^#[0-9a-f]{6}$/u.test(raw) ? raw : null)
+  const rgb = /^rgba?\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})/u.exec(raw)
+  if (rgb !== null) {
+    const parts = [rgb[1], rgb[2], rgb[3]].map((part) => Number(part).toString(16).padStart(2, '0'))
+    return `#${parts.join('')}`
+  }
+  const varMatch = /^var\(\s*(--[\w-]+)\s*\)/u.exec(raw)
+  if (varMatch !== null) {
+    const resolved = palette.get(varMatch[1])
+    return resolved === undefined ? null : resolveCssColor(resolved, new Map())
+  }
+  return null
+}
+
+/**
+ * 这一镜的「底色」——整片观感里最能看出跳不跳的那个颜色。
+ *
+ * 为什么不能只比 `:root` 色板集合：真机 2026-12-21 的 4 镜片里 4 镜的 `--src-N` 集合
+ * **完全相同**，但底色从藏青跳到朱红（满幅层 `.l1` 换了底色）——集合比对全绿，眼看却是两支片；
+ * 而 12-21 10:14 那支 8 镜自写科普片每镜多带一个本地强调色，集合不等却是同一套设计。
+ * 所以判据落在**底色**上：
+ * 1. 满幅层（`inset:0` 或整画幅尺寸）的**纯色** background —— 翻译模板的底色在这里；
+ * 2. 否则取 `body` / `html` 的纯色 background —— 自写镜的底色在这里；
+ * 3. 渐变（linear-gradient 等）不算底色（那是这一镜的画意，不是整片底色）。
+ */
+export function backgroundOf(rules, palette) {
+  const flatBackground = (decl) => {
+    const color = /(?:^|;)\s*background-color\s*:\s*([^;}]+)/u.exec(decl)?.[1]
+      ?? (/(?:^|;)\s*background\s*:\s*([^;}]+)/u.exec(decl)?.[1])
+    if (color === undefined) return null
+    const value = color.trim()
+    if (value.includes('gradient')) return null
+    return resolveCssColor(value, palette)
+  }
+  // ① 满幅层：inset:0，或整画幅尺寸
+  for (const [selector, decl] of rules) {
+    if (selector === 'body' || selector === 'html') continue
+    const fullBleed = /(?:^|;)\s*inset\s*:\s*0\b/u.test(decl)
+      || (/(?:^|;)\s*width\s*:\s*1920px/u.test(decl) && /(?:^|;)\s*height\s*:\s*1080px/u.test(decl))
+    if (!fullBleed) continue
+    const color = flatBackground(decl)
+    if (color !== null) return { hex: color, from: selector }
+  }
+  // ② body / html 的底色
+  for (const selector of ['body', 'html']) {
+    const decl = rules.get(selector)
+    if (decl === undefined) continue
+    const color = flatBackground(decl)
+    if (color !== null) return { hex: color, from: selector }
+  }
+  return null
+}
+
 /** 页面里的元素（带 class 的才要），含其拼起来的 CSS 声明与原始属性。 */
 export function shotElements(html, rules) {
   const body = /<body[^>]*>([\s\S]*)<\/body>/u.exec(html)?.[1] ?? ''
@@ -289,6 +350,7 @@ export function shotModel(html, templateCandidates = []) {
   }
   const template = matchTemplate(fingerprint, templateCandidates)
   const kind = paletteKind(palette)
+  const background = backgroundOf(parseShotCss(html).rules, palette)
   return {
     canvas,
     seconds,
@@ -297,6 +359,8 @@ export function shotModel(html, templateCandidates = []) {
     paletteSet: kind === 'hex'
       ? [...new Set([...palette.values()].filter((value) => value.startsWith('#')))].sort()
       : [],
+    background: background?.hex ?? null,
+    backgroundFrom: background?.from ?? null,
     slots: fingerprint.slots,
     keyframes: fingerprint.keyframes,
     motifs,
@@ -590,9 +654,14 @@ const finding = (level, id, title, detail, fix) => ({ level, id, title, detail, 
  * 各镜色板是否一致。
  *
  * 两种口径分开看：
- * - `hex`（这一镜自定义了 `--src-N` 色板）：集合必须逐镜相同，否则整片颜色会跳；
+ * - `hex`（这一镜自定义了 `--src-N` 色板）：参与比对；
  * - `theme`（这一镜跟整片主题走，没有本地色板）：不参与集合比对。
  * 两种口径混用判 WARN——那意味着「一半镜自己定色、一半镜跟主题」，观众能看出分界。
+ *
+ * 判红只认**底色跳了**（PALETTE-BG）：整片底色一换，观众的「这是同一条片子」的感觉就断了。
+ * 色板集合有增删只判 WARN（PALETTE-DRIFT）——每镜多带一个本地强调色是常见做法
+ * （真机 2026-12-21 10:14 的 8 镜自写科普片就是：底色统一、每镜一个自己的强调色），
+ * 拿它判红只会逼着 agent 做无谓返工。**宁可漏判也不误报**：误报会把好片判成坏片。
  */
 export function paletteFindings(shots) {
   const findings = []
@@ -610,18 +679,36 @@ export function paletteFindings(shots) {
   }
   if (custom.length === 0) return findings
   const base = custom[0]
+  const drifted = []
   for (const shot of custom.slice(1)) {
+    // ① 底色跳了 —— 判红
+    if (base.background !== null && base.background !== undefined
+      && shot.background !== null && shot.background !== undefined
+      && base.background !== shot.background) {
+      findings.push(finding(
+        'FAIL',
+        'PALETTE-BG',
+        `${shot.shotId} 的底色与 ${base.shotId} 不一致`,
+        `${base.shotId} 底色 ${base.background}；${shot.shotId} 底色 ${shot.background}`,
+        '整片底色只定一次（母题表里写死），各镜 `:root` 逐镜对齐；底色一换，观众就看不出这是同一条片子（§0.2 第 4 条）',
+      ))
+      continue
+    }
+    // ② 本地色板有增删 —— 只告警
     const missing = base.paletteSet.filter((color) => !shot.paletteSet.includes(color))
     const extra = shot.paletteSet.filter((color) => !base.paletteSet.includes(color))
     if (missing.length > 0 || extra.length > 0) {
-      findings.push(finding(
-        'FAIL',
-        'PALETTE',
-        `${shot.shotId} 的色板与 ${base.shotId} 不一致`,
-        `${base.shotId}：${base.paletteSet.join(' ')}；${shot.shotId}：${shot.paletteSet.join(' ')}`,
-        '整片色板只在母题表写一次，各镜 `:root { --src-N }` 逐镜对齐（`code-video-planning.md` §0.2 第 4 条）',
-      ))
+      drifted.push(`${shot.shotId}（多 ${extra.join(' ') || '无'} / 少 ${missing.join(' ') || '无'}）`)
     }
+  }
+  if (drifted.length > 0) {
+    findings.push(finding(
+      'WARN',
+      'PALETTE-DRIFT',
+      '各镜本地色板有增删（底色仍一致）',
+      drifted.join('；'),
+      '底色一致就不算跳片；本地多一个强调色是常见做法。若要整片严格同色板，把多出来的色并回母题表那一套。',
+    ))
   }
   return findings
 }

@@ -1798,3 +1798,19 @@ test('守卫：styles-billing.ts 不得引用宿主不存在的 --dsw-alias-succ
     + legacy.join(', '))
 })
 
+
+test('2026-12-21 守卫：首屏「资产库」入口隐藏（保留消费方与样式，只收掉入口）', () => {
+  const actions = ruleBody(STYLES_SRC, '.csLobbyActions')
+  assert.match(actions, /display:\s*none/, '首屏资产库入口应隐藏（.csLobbyActions display:none）')
+  // 反向边界：按钮仍渲染（CV-181 要求活类），样式规则也还在，恢复时只删一条 display。
+  assert.match(STYLES_SRC, /\.csLobbyActions \.csWelcomeSample\s*\{/, '恢复入口时 .csWelcomeSample 规则必须仍在')
+  const lobbyHero = readFileSync(new URL('../src/client/LobbyHero.tsx', import.meta.url), 'utf8')
+  assert.match(lobbyHero, /csWelcomeSample/, 'LobbyHero 仍保留按钮（隐藏而非删除）')
+})
+
+test('守卫：大厅技能卡 H3 角标必须复位为行内（不得叠用 .csSkillH3 的 absolute 逃出卡片）', () => {
+  const base = ruleBody(STYLES_SRC, '.csSkillH3')
+  assert.match(base, /position:\s*absolute/, '前提：.csSkillH3 是技能广场大卡的绝对定位角标')
+  const lobby = ruleBody(STYLES_SRC, '.csLobbySkillH3')
+  assert.match(lobby, /position:\s*static/, '大厅网格的行内角标必须复位 position: static，否则会叠到 .csLobbyContent 左上角')
+})

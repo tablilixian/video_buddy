@@ -5,7 +5,8 @@
  * - 分类 chips：全部 / 品牌营销 / 动画 / 游戏 / 知识科普 / 风格实验，选中态走
  *   `aria-pressed`（不另造选中类）；分组映射见 `src/lobby-showcase.ts`；
  * - 卡：横向 84×56 缩略图 + 标题（含 H3 角标）+ 简介 + 标签（分类 / 试跑）。
- *   缩略图首屏只挂首帧静态封面，hover / focus 才挂动图（卸载即停）；
+ *   缩略图首帧静态封面打底，卡片进入视口即自动挂载动态 GIF 自动播放，离开视口
+ *   卸载；hover / focus 兜底强制播（prefers-reduced-motion 下只留静态封面）；
  * - **整卡是按钮**：点击走 `onActivate(entry)`（与「使用」按钮同一入口：插技能
  *   chip 并聚焦宿主输入框；work 态同时装载到项目）；
  * - 右上「技能广场」→ `onOpenAll()` 开既有 SkillMarket 全屏页。
@@ -22,6 +23,7 @@ import {
 } from '../lobby-showcase.js'
 import { SkillIcon } from './SkillIcon.js'
 import { useStudioUi } from './studio-locale.js'
+import { useInView } from './use-in-view.js'
 
 export interface SkillGridProps {
   entries: readonly SkillCatalogEntry[]
@@ -39,10 +41,13 @@ function LobbySkillCard(props: { entry: SkillCatalogEntry; onActivate(entry: Ski
   const { entry, onActivate } = props
   const { t, snapshot } = useStudioUi()
   const [playing, setPlaying] = useState(false)
+  const [cardRef, inView] = useInView<HTMLButtonElement>()
   const poster = posterOfDemo(entry.demo)
-  const live = playing && entry.demo !== undefined
+  // 2026-12-21：进入视口自动播放演示（不再等 hover）；hover / focus 兜底强制播。
+  const live = (inView || playing) && entry.demo !== undefined
   return (
     <button
+      ref={cardRef}
       type="button"
       className="csLobbySkillCard"
       title={t('skillCardPlayTitle')}

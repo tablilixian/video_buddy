@@ -2,8 +2,9 @@
  * 2026-12-21 首页改版 · 推荐案例画廊。
  *
  * 桌面 5 列、窄屏 3 / 2 列（容器查询，见 styles.ts `.csCaseGrid`）。每张卡：
- * 16:10 缩略图（首帧静态封面 `poster-*.gif`，hover / focus 才换挂动态 GIF ——
- * 首屏不加载全部动图）+ 「官方示例」角标 + 模型 / 风格标签 + hover 播放提示。
+ * 16:10 缩略图（首帧静态封面 `poster-*.gif` 打底，卡片进入视口即自动挂载动态 GIF
+ * 自动播放，离开视口卸载；hover / focus 兜底强制播放；prefers-reduced-motion 下
+ * 只留静态封面）+ 「官方示例」角标 + 模型 / 风格标签 + hover 播放提示。
  * 点任意卡在该卡上方挂载 `CasePreviewModal`（卸载即释放媒体）。
  *
  * 数据来自 `src/lobby-showcase.ts` 的 `LOBBY_CASES`（全部对应仓库内官方技能
@@ -14,6 +15,7 @@ import type { ReactElement } from 'react'
 import { LOBBY_CASES, LOBBY_EVENTS, type LobbyCase } from '../lobby-showcase.js'
 import { CasePreviewModal } from './CasePreviewModal.js'
 import { useStudioUi } from './studio-locale.js'
+import { useInView } from './use-in-view.js'
 
 export interface CaseGalleryProps {
   onUseSkill(skillName: string): void
@@ -28,10 +30,14 @@ function CaseCard(props: {
   const { item, isEn, onOpen } = props
   const { t } = useStudioUi()
   const [playing, setPlaying] = useState(false)
+  const [cardRef, inView] = useInView<HTMLButtonElement>()
+  // 2026-12-21：进入视口自动播放演示（不再等 hover）；hover / focus 兜底强制播。
+  const live = inView || playing
   const title = isEn ? item.titleEn : item.titleZh
   const style = isEn ? item.styleEn : item.styleZh
   return (
     <button
+      ref={cardRef}
       type="button"
       className="csCaseCard"
       title={t('casePlayTitle')}
@@ -43,7 +49,7 @@ function CaseCard(props: {
     >
       <span className="csCaseThumb">
         <img className="csCaseThumbImg" src={`/canvas-studio/style-demos/${item.poster}`} alt="" draggable={false} loading="lazy" />
-        {playing && (
+        {live && (
           <img
             className="csCaseThumbLive"
             src={`/canvas-studio/style-demos/${item.demo}`}

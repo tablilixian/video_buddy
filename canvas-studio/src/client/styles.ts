@@ -8545,12 +8545,11 @@ button.csNodeHeadAlert:hover {
   white-space: nowrap;
   border: 0;
 }
+/* 2026-12-21：首屏「资产库」入口按产品决定隐藏 —— 按钮与 .csWelcomeSample
+   规则保留（LobbyHero 仍渲染、CV-181 守卫仍守消费方），只把整块入口收掉；
+   资产库仍可从左侧 RailStrip 菜单「资产库」进入。恢复时删掉 display: none 即可。 */
 .csLobbyActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--cs-space-2, 8px);
-  margin-top: 4px;
+  display: none;
 }
 .csLobbyButtons {
   display: flex;
@@ -12997,6 +12996,11 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   object-fit: cover;
   transition: transform 0.55s var(--cs-ease, ease);
 }
+/* 2026-12-21 首页动效：动态演示进入视口自动挂载后从静态封面淡入，避免硬切。 */
+@keyframes csDevelopFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .csCaseThumbLive {
   position: absolute;
   inset: 0;
@@ -13004,6 +13008,7 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   width: 100%;
   height: 100%;
   object-fit: cover;
+  animation: csDevelopFadeIn 0.35s var(--cs-ease, ease) both;
 }
 .csCaseCard:hover .csCaseThumbImg {
   transform: scale(1.07);
@@ -13298,6 +13303,9 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   height: 100%;
   object-fit: cover;
 }
+.csLobbySkillThumbLive {
+  animation: csDevelopFadeIn 0.35s var(--cs-ease, ease) both;
+}
 .csLobbySkillInfo {
   display: flex;
   flex: 1 1 auto;
@@ -13319,7 +13327,12 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 注意：本类与 .csSkillH3 叠用，后者带 position: absolute; top: 6px; left: 6px
+   （技能广场大卡的缩略图左上角角标）。大厅网格是行内角标，必须把定位复位成
+   static —— 否则角标脱离卡片，全部叠到最近的定位祖先（.csLobbyContent）左上角，
+   在「今日灵感」行左缘露出一枚无主的紫色 H3。 */
 .csLobbySkillH3 {
+  position: static;
   flex: none;
   padding: 0 4px;
   border: 1px solid var(--cs-accent-border);
@@ -13624,6 +13637,12 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
   .csLobbySkillCard:hover,
   .csCaseBtnPrimary:hover {
     transform: none;
+  }
+  /* 2026-12-21：动效敏感用户不自动播放演示 —— 只留静态首帧封面（与技能广场
+     .csSkillThumbGif 的降级同一纪律）。 */
+  .csCaseThumbLive,
+  .csLobbySkillThumbLive {
+    display: none;
   }
 }
 

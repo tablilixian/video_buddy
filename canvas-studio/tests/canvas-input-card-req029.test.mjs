@@ -422,3 +422,49 @@ test('2026-12-15 手动素材不弹卡：cardNode 统一口径过滤（三条入
     '素材判据必须在 waterfall 投影之前',
   )
 })
+
+test('CV-536 历程模式单击节点唤起输入卡：只读投影不丢开卡', async () => {
+  const surface = await read('src/client/canvas/CanvasSurface.tsx')
+  // 只读按下变体必须记录单击候选 —— 否则松手时进不了开卡分支。
+  const wfDown = surface.match(/const onNodePointerDownWaterfall = useCallback\([\s\S]*?\n  \}, \[\]\)/)?.[0] ?? ''
+  assert.ok(wfDown.length > 0, '必须定位到 onNodePointerDownWaterfall')
+  assert.match(
+    wfDown,
+    /waterfallClickRef\.current = \{ nodeId: node\.id, startX: event\.clientX, startY: event\.clientY, pointerId: event\.pointerId \}/,
+    '历程只读按下必须记录单击候选',
+  )
+  assert.match(
+    wfDown,
+    /if \(event\.ctrlKey \|\| event\.metaKey\) \{[\s\S]*?waterfallClickRef\.current = null[\s\S]*?return/,
+    'Ctrl/Cmd 多选不得留单击候选',
+  )
+  // 松手收口：同一指针、左键、无修饰键、位移 ≤ CLICK_CLEAR_SLOP 才开卡（与自由画布同语义）。
+  const up = surface.match(/const onPointerUp = \(event: React\.PointerEvent\): void => \{[\s\S]*?\n  \}/)?.[0] ?? ''
+  assert.ok(up.length > 0, '必须定位到 onPointerUp')
+  assert.match(
+    up,
+    /const waterfallClick = waterfallClickRef\.current[\s\S]*?setInputCardNodeId\(waterfallClick\.nodeId\)\n\s*setPromptEditNodeId\(null\)/,
+    '历程松手必须打开输入卡并清宿主受控 id',
+  )
+  assert.match(
+    up,
+    /event\.pointerId === waterfallClick\.pointerId[\s\S]*?<= CLICK_CLEAR_SLOP/,
+    '开卡判据必须是干净点击（同一指针 + 位移阈值）',
+  )
+  // 候选清理：空白按下 / pointercancel / pointerleave 都要清，防残留误开卡。
+  assert.match(
+    surface,
+    /const onSurfacePointerDown = \(event: React\.PointerEvent\): void => \{\n\s*\/\/[^\n]*\n\s*waterfallClickRef\.current = null/,
+    '空白按下必须清候选',
+  )
+  assert.match(
+    surface,
+    /onPointerCancel=\{\(\) => \{\n\s*\/\/[^\n]*\n\s*waterfallClickRef\.current = null/,
+    'pointercancel 必须清候选',
+  )
+  assert.match(
+    surface,
+    /onPointerLeave=\{\(\) => \{\n\s*\/\/[^\n]*\n\s*waterfallClickRef\.current = null/,
+    'pointerleave 必须清候选',
+  )
+})

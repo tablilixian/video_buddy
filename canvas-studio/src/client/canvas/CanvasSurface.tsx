@@ -588,6 +588,19 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   onFitClampedRef.current = onFitClamped
   const gesture = useRef<Gesture>({ mode: 'none', startX: 0, startY: 0 })
   /**
+   * 历程模式「单击节点开输入卡」的候选点击。
+   *
+   * 历程视图是只读投影：节点按下走 `onNodePointerDownWaterfall`，不写
+   * `gesture.current`（拖拽 / 缩放 / 连线都不该发生）。但自由画布的开卡分支
+   * 长在 `onPointerUp` 的 `mode === 'node'` 上 —— 只读化后那条分支永远进不去，
+   * 于是「单击节点 → 选中并唤起输入卡」（REQ-029）在历程模式静默失效。
+   *
+   * 这里单独记下按下在哪个节点、哪个指针、起点在哪，松手时按同一套「干净
+   * 点击」判据（左键 / 同一指针 / 无 Ctrl·Cmd / 位移 ≤ CLICK_CLEAR_SLOP）
+   * 开输入卡。指针取消、离开画布、按空白、Ctrl 多选都会清掉候选。
+   */
+  const waterfallClickRef = useRef<{ nodeId: string; startX: number; startY: number; pointerId: number } | null>(null)
+  /**
    * 档位继承参数按 kind 预计算一次（2026-10-27）。
    *
    * 为什么必须 memo：`CanvasNode` 是 `React.memo` 的，props 引用一变就整屏重渲染
@@ -930,6 +943,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   }, [])
 
   const onSurfacePointerDown = (event: React.PointerEvent): void => {
+    // 空白按下：作废任何悬着的历程单击候选（上一次按下节点后拖出/未收口）。
+    waterfallClickRef.current = null
     // 空白左键拖拽 = 平移（框选已退场，平移不再是「中键 / Shift+左键」的专属
     // 手势）。**按下不清选，单击（松开时累计位移 ≤ CLICK_CLEAR_SLOP）才清**——
     // CV-286（2026-10-08 用户验收反馈）：改前是「按下即清选」，拖拽第一帧就把
@@ -1068,10 +1083,14 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   // P2 将把拖拽改写为 waterfallOrder 排序覆盖（方案 §4.5）。
   const onNodePointerDownWaterfall = useCallback((event: React.PointerEvent, node: StudioCanvasNode): void => {
     if (event.ctrlKey || event.metaKey) {
+      waterfallClickRef.current = null
       onSelectNodeRef.current(node.id, true)
       return
     }
     onSelectNodeRef.current(node.id)
+    // 只读投影不写 gesture（不拖拽 / 缩放 / 连线），但保留「单击开输入卡」：
+    // 记录候选点击，由 onPointerUp 按位移阈值收口（与自由画布同语义）。
+    waterfallClickRef.current = { nodeId: node.id, startX: event.clientX, startY: event.clientY, pointerId: event.pointerId }
   }, [])
   const onResizePointerDownNoop = useCallback((_event: React.PointerEvent, node: StudioCanvasNode): void => {
     onSelectNodeRef.current(node.id)
@@ -1247,6 +1266,18 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // 精度），否则最后一帧的位置会丢。canvas-gesture-raf 测试钉死 flush 语义。
     moveCoalescerRef.current?.flush()
     const current = gesture.current
+    // 历程模式：节点按下走只读变体（不写 gesture），单击开输入卡的收口在这里。
+    // 判据与自由画布同语义：左键、同一指针、无 Ctrl/Cmd、位移 ≤ CLICK_CLEAR_SLOP。
+    const waterfallClick = waterfallClickRef.current
+    if (waterfallClick !== null) {
+      waterfallClickRef.current = null
+      if (event.button === 0 && event.pointerId === waterfallClick.pointerId
+        && !(event.ctrlKey || event.metaKey)
+        && Math.abs(event.clientX - waterfallClick.startX) + Math.abs(event.clientY - waterfallClick.startY) <= CLICK_CLEAR_SLOP) {
+        setInputCardNodeId(waterfallClick.nodeId)
+        setPromptEditNodeId(null)
+      }
+    }
     // CV-286（拍板②「单击空白」的字面兑现）：pan 松手且累计位移 ≤ 5px = 点击，
     // 此刻才清选 + 清边选（Ctrl/Cmd 例外与按下时代一致）。拖拽平移全程保留
     // 选区 ⇒ 工具条/输入框卡跟着节点走，不再在拖拽第一帧凭空消失。
@@ -1701,6 +1732,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
       // 「鼠标松开了，画面没有恢复」。drop 与 pointerup 同款，位移过的手势照样落盘。
       onPointerCancel={() => {
         // CV-384 P0-2：cancel 有自己的收口（不走 onPointerUp）—— 待应用帧同样先落账。
+        waterfallClickRef.current = null
         moveCoalescerRef.current?.flush()
         const current = gesture.current
         if (current.mode === 'link') { setLinkLine(null); setLinkTargetId(null) }
@@ -1713,6 +1745,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
         setGesturing(false)
       }}
       onPointerLeave={() => {
+        // 离开画布：单击候选作废（松手在画布外不该补开输入卡）。
+        waterfallClickRef.current = null
         if (gesture.current.mode === 'link') {
           // CR-064：link 模式拖出画布直接取消起草线——伪造 pointerup 的
           // (0,0) 坐标会算出画布原点附近的错误落点，可能误连到无关节点。

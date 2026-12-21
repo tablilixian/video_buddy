@@ -3542,3 +3542,18 @@
 - **涉及文件**：`src/client/index.ts`、`src/storyboard-discipline-prompt.ts`、`src/storyboard-land.ts`、`tests/cv-535-landing-wake.test.mjs`（新）、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **待验收**：故事板完成后点「确认落地」→ 画布出现分镜卡、覆盖层关闭，会话自动出现一条「故事板已确认落地…」并继续产出，无需手打「继续」；切走项目后再回看不追发；落地失败（有阻断项）不唤醒。
 
+#### CV-536 · 2026-12-21 历程模式单击图片/视频/音频产物弹出输入卡
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **现象**：画布模式单击产出的视频/图片会弹出 `NodeInputCard`（修改弹窗），历程模式单击同一张视频卡只有选中高亮与工具条，没有弹窗。
+- **根因**：自由画布单击开卡的链路是 `CanvasNode.handleNodePointerDown` → `CanvasSurface.onNodePointerDown` 写 `gesture.current = { mode: 'node', … }` → `onPointerUp` 的 `mode === 'node' && editBegun !== true` 分支调 `setInputCardNodeId`。历程模式为保持只读投影把节点按下换成 `onNodePointerDownWaterfall`，只调用 `onSelectNode`、不写 `gesture.current`，于是 `onPointerUp` 里永远进不了开卡分支。输入卡本身早已支持历程投影盒锚定（`cardNode` 的 `waterfallLayout.boxes`），只是单击通路在只读化时漏接。
+- **修法**：
+  1. `CanvasSurface.tsx` 新增 `waterfallClickRef`：`onNodePointerDownWaterfall` 在左键单击时记录 `{ nodeId, startX, startY, pointerId }`（Ctrl/Cmd 多选清候选并 return，仍不写 gesture / 不 armPointer / 不触发拖拽缩放连线）。
+  2. `onPointerUp` 收口：左键、同一 `pointerId`、无 Ctrl/Cmd、`|dx|+|dy| ≤ CLICK_CLEAR_SLOP` → `setInputCardNodeId(nodeId)` 并 `setPromptEditNodeId(null)`，与自由画布同一套干净点击语义。
+  3. 候选清理：`onSurfacePointerDown`（按空白）、`onPointerCancel`、`onPointerLeave` 与 Ctrl/Cmd 多选都会清空，防残留误开卡。
+  4. 图片/视频/音频共用同一条节点点击通路，`NodeInputCard` 的 `form` 由节点 `kind` 自动选 `video` / `audio` / `image`；手动导入素材仍由 `isManualImportAsset` 过滤不弹卡；段产物格 `SegmentCell` 不是节点，与自由画布一致保持「点格选中该镜 + 双击播放」。
+- **验证**：`corepack yarn typecheck`、逐步骤 `tsdown` + 双 `tsc`、`corepack yarn verify:loader` 全绿；`test:smoke` **5505 项 / 通过 5504 / 失败 0**（1 skipped，基线外新增 0）。新增守卫 `tests/canvas-input-card-req029.test.mjs` 1 条（候选记录 / Ctrl 多选清候选 / 松手开卡判据 / 三处清理）。
+- **涉及文件**：`src/client/canvas/CanvasSurface.tsx`、`tests/canvas-input-card-req029.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收**：历程模式单击图片/视频/音频产物弹出对应形态的输入卡；Ctrl/Cmd 多选、拖出画布松手、点空白、双击不误弹；自由画布行为不变。
+

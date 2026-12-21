@@ -146,7 +146,10 @@ test('禁死指针：非 vendor skill 文档不得链接 `docs/**.md`（创作�
   for (const file of DOCS) {
     const lines = readFileSync(file, 'utf8').split('\n')
     for (let i = 0; i < lines.length; i += 1) {
-      if (/(?:canvas-studio\/)?docs\/[A-Za-z0-9._/-]+\.md/u.test(lines[i])) {
+      // 2026-12-21 修正：原正则的字符集只认 ASCII，中文文件名（如
+      // `docs/2026-12-21-code-video-无模板路径提示词.md`）整条漏掉——门禁当时是绿的，
+      // 而模型照着这个指针读文件必然被守卫拒收。字符集改成「非空白非引号」。
+      if (/(?:canvas-studio\/)?docs\/[^\s`'"（），。；：、]+\.md/u.test(lines[i])) {
         dead.push(`${relative(ROOT, file)}:${i + 1}`)
       }
     }

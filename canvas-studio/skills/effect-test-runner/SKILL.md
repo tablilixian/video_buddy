@@ -5,7 +5,7 @@ description: 效果测试执行器：在放手跑模式下按固定用例（T1�
 
 # 效果测试执行器
 
-按 [docs/effect-tests/视频效果验证测试用例与轮次记录.md](长期用例文档) 的定义自动执行可自动化用例。你（agent）在同一会话里扮演两个角色：**先读本 skill 定流程，再按 `canvas-studio-creation` 规范真实执行创作**——测试的就是真实链路，不要走捷径（如直接编 prompt 而不调工具）。
+按固定用例（T1–T6，逐条用例、固定输入与预期清单见 `references/fixtures.md`）自动执行可自动化用例。你（agent）在同一会话里扮演两个角色：**先读本 skill 定流程，再按 `canvas-studio-creation` 规范真实执行创作**——测试的就是真实链路，不要走捷径（如直接编 prompt 而不调工具）。
 
 ## 角色声明
 

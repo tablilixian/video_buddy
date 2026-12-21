@@ -117,14 +117,20 @@ const STUDIO_STYLES = `
   overflow-y: auto;
   container-type: size;
   background-color: var(--cs-bg);
+  /* 2026-12-21 二轮对齐设计稿：页面底只剩「底色 + 三层氛围光晕」（对应 mockup
+     .scroll 的 background），光晕在 hero 底缘之前就完全淡出（380×70% + 280/260
+     的纵向半径 ≈ 266px，hero 底约在 289px），于是 hero 的渐隐蒙版与下方平底
+     衔接处不会露出半截光晕。
+     原先还铺了一层 22px 点阵铺满整屏 —— 它没有设计稿 .scroll::before 的 mask
+     渐隐，会一路铺到推荐案例区；点阵改由 .csLobbyHero 自己那套 120/24 画布
+     点阵承担（底部由 ::after 渐隐，见 .csLobbyHero）。 */
   background-image:
-    radial-gradient(var(--cs-grid-line) 1px, transparent 1px),
-    radial-gradient(920px 420px at 50% 0%, var(--cs-hero-glow-1), transparent 70%),
-    radial-gradient(620px 320px at 88% 84px, var(--cs-hero-glow-2), transparent 72%),
-    radial-gradient(560px 320px at 10% 120px, var(--cs-hero-glow-3), transparent 72%);
-  background-size: 22px 22px, 100% 100%, 100% 100%, 100% 100%;
-  background-position: 0 0, 0 0, 0 0, 0 0;
-  background-repeat: repeat, no-repeat, no-repeat, no-repeat;
+    radial-gradient(920px 380px at 50% 0%, var(--cs-hero-glow-1), transparent 70%),
+    radial-gradient(620px 280px at 88% 12px, var(--cs-hero-glow-2), transparent 72%),
+    radial-gradient(560px 260px at 10% 28px, var(--cs-hero-glow-3), transparent 72%);
+  background-size: 100% 100%, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0;
+  background-repeat: no-repeat, no-repeat, no-repeat;
 }
 
 .csFrame[data-mode="lobby"] .csProjects,
@@ -8475,16 +8481,36 @@ button.csNodeHeadAlert:hover {
   padding: 24px 30px var(--cs-space-6, 32px);
   /* 2026-12-21 改版：首屏不是一块白底独立欢迎卡，而是「摊开在制图台上的第一张
      画布」—— L1 画布底色 + 与 .csCanvasSurface 同参数的 120/24 双层点阵 +
-     accent-soft 顶部光晕（C7 守卫要求这组字段留在 .csLobbyHero 规则体内）。 */
-  background-color: var(--cs-canvas-bg-l1);
+     accent-soft 顶部光晕（C7 守卫要求这组字段留在 .csLobbyHero 规则体内）。
+     二轮对齐设计稿：L1 不再写成铺满整块的 background-color —— 那样会在主栏左缘
+     （侧栏交界）和 hero 底缘切出两条硬边，而设计稿的 hero 直接坐在 .scroll 的
+     氛围底上。这里把 L1 收成从顶部中心向下、向两侧渐隐的柔光：椭圆半径 59%/118%
+     时左右边缘（0.5W）与底边（H）都恰好落在 85% 透明线之外 → 四周自然融进
+     --cs-bg；点阵的底缘由 ::after 蒙版渐隐（见下）。 */
   background-image:
     radial-gradient(640px 320px at 50% 0%, var(--cs-accent-soft, transparent), transparent 72%),
-    radial-gradient(420px 240px at 86% 20%, var(--cs-hero-glow-2), transparent 74%),
-    radial-gradient(380px 220px at 12% 30%, var(--cs-hero-glow-3), transparent 74%),
-    radial-gradient(var(--cs-canvas-grid-major, transparent) 1px, transparent 1px),
-    radial-gradient(var(--cs-canvas-grid, transparent) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 120px 120px, 24px 24px;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
+    radial-gradient(var(--cs-canvas-grid-major, var(--cs-grid-line)) 1px, transparent 1px),
+    radial-gradient(var(--cs-canvas-grid, var(--cs-grid-line)) 1px, transparent 1px),
+    radial-gradient(59% 118% at 50% 0%, color-mix(in srgb, var(--cs-canvas-bg-l1) 78%, transparent), transparent 85%);
+  background-size: 100% 100%, 120px 120px, 24px 24px, 100% 100%;
+  background-repeat: no-repeat, repeat, repeat, no-repeat;
+}
+/* 点阵底缘渐隐（对应设计稿 .scroll::before 的 mask-image）：C7 守卫要求点阵层
+   必须写在 .csLobbyHero 规则体内，不能挪到伪元素上做 mask，所以用一层负层叠
+   蒙版把点阵与 L1 柔光一起淡入页面底色 --cs-bg。z-index: -1 让它落在 hero 自己
+   的背景之上、内容之下（isolation: isolate 已建独立层叠上下文），标题与「资产库」
+   按钮不会被蒙版压住。底端为不透明 --cs-bg，而 .csFrame 的光晕在 hero 底缘之前
+   已完全淡出（见 .csFrame[data-mode="lobby"]），接缝处两色同值，无硬边。 */
+.csLobbyHero::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 88px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--cs-bg) 92%);
 }
 .csHeroTitle {
   margin: 14px 0 8px;
@@ -8918,14 +8944,17 @@ button.csNodeHeadAlert:hover {
   transform: translateY(4px);
 }
 
-/* 统一弹出框：触发器上方 11px 向上展开；opacity 0→1 + translateY(6px→0)
-   150ms；10×10 方块旋转 45° 做小尖角（距左 20px，同底色同描边）。
-   data-align="right" 右对齐（右缘的执行模式）；data-expand="below" 向下展开
-   （参考内容方框在输入框顶部），尖角翻到上沿。 */
+/* 统一弹出框：portal 到 document.body + position: fixed（视口坐标由 LobbyPopover
+   实测触发器后写入 left/top）。2026-12-21 首页改版后 .csChat 变成 height:auto，
+   宿主对话链路（.csConversation 的 overflow:hidden、宿主 .scrollBody 的
+   overflow-y:auto）裁切盒贴着卡片上沿，absolute 向上展开会被拦腰裁掉；portal
+   同时逃出 .csFrame 的 overflow 与 container-type 包含块。实际方向写进
+   data-placement（组件按视口空间翻转）；opacity 0→1 + translateY(6px→0) 150ms
+   保留；10×10 方块旋转 45° 做小尖角，水平位置读 --lobby-pop-arrow-x（指向触发器中心）。 */
 .csLobbyPop {
-  position: absolute;
-  bottom: calc(100% + 11px);
+  position: fixed;
   left: 0;
+  top: 0;
   background: var(--cs-float, var(--dsw-alias-bg-layer-2));
   border: 1px solid var(--cs-line-hi, var(--dsw-alias-border-l2));
   border-radius: var(--cs-radius-lg, 12px);
@@ -8938,11 +8967,16 @@ button.csNodeHeadAlert:hover {
   z-index: 40;
 }
 
+/* 向下展开：入场从上方沉下来（与向上展开镜像）。 */
+.csLobbyPop[data-placement='below'] {
+  transform: translateY(-6px);
+}
+
 .csLobbyPop::after {
   content: "";
   position: absolute;
   bottom: -6px;
-  left: 20px;
+  left: calc(var(--lobby-pop-arrow-x, 25px) - 5px);
   width: 10px;
   height: 10px;
   background: var(--cs-float, var(--dsw-alias-bg-layer-2));
@@ -8952,28 +8986,7 @@ button.csNodeHeadAlert:hover {
   border-bottom-right-radius: 2px;
 }
 
-.csLobbySel[data-open='true'] .csLobbyPop {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
-
-.csLobbySel[data-align='right'] .csLobbyPop {
-  left: auto;
-  right: 0;
-}
-
-.csLobbySel[data-align='right'] .csLobbyPop::after {
-  left: auto;
-  right: 20px;
-}
-
-.csLobbySel[data-expand='below'] .csLobbyPop {
-  top: calc(100% + 11px);
-  bottom: auto;
-}
-
-.csLobbySel[data-expand='below'] .csLobbyPop::after {
+.csLobbyPop[data-placement='below']::after {
   top: -6px;
   bottom: auto;
   border: 0;
@@ -8981,6 +8994,13 @@ button.csNodeHeadAlert:hover {
   border-left: 1px solid var(--cs-line-hi, var(--dsw-alias-border-l2));
   border-radius: 2px 0 0 0;
   transform: rotate(45deg);
+}
+
+/* 展开态放最后：与 data-placement='below' 同特异度，靠源码顺序盖掉入场位移。 */
+.csLobbyPop[data-open='true'] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 /* 面板小节标题（10.5px 字距放大写风格）。 */

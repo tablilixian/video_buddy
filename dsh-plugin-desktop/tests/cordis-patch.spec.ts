@@ -108,6 +108,15 @@ describe('cordis patch package references', () => {
     expect(manifest.dependencies?.['dsh-free-search']).toBeTruthy()
   })
 
+  it('defaults the theme preference to dark in the desktop layer', () => {
+    // 2026-12-21 产品要求默认深色：上游 schema 默认是 system（跟随系统），
+    // 桌面层把默认偏好钉到 dark；用户设置写入 profile patch（更高优先级）仍可覆盖。
+    const theme = findEntryById(patch, 'ui-theme')
+    expect(theme).toBeDefined()
+    const config = theme?.config as Record<string, unknown> | undefined
+    expect(config?.preference).toBe('dark')
+  })
+
   it('keeps the TypeScript compiler API out of the packaged runtime import path', () => {
     const source = readFileSync(
       new URL('../canvas-studio/src/web-native/rules/script-purity.ts', packageRoot),

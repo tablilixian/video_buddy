@@ -175,7 +175,8 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
           多字段面板，选中后保持展开。
           2026-12-14：原本两段纵向堆叠 ≈370px，向上展开时顶部越过 hero 卡上沿
           被 overflow 裁掉（横屏/竖屏两张卡看不见）。改成左右两栏并排，面板
-          压到 ≈220px，两段都落在卡内可见。 */}
+          压到 ≈220px。2026-12-21 首页改版后 .csChat 高度收缩，裁切问题由
+          LobbyPopover 统一 portal 到 body 根治，两栏布局保留（更紧凑）。 */}
       <LobbySel
         chipLabel={t('lobbyAspectChipLabel', { value: formatChipLabel(spec) })}
         popWidth={520}

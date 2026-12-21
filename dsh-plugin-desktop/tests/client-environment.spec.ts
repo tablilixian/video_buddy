@@ -395,6 +395,12 @@ describe('independent Desktop frame', () => {
       expect(css).toContain('body:is([data-dsh-desktop-mode="compatibility"], [data-dsh-desktop-mode="extended"]) #root')
       expect(css).toMatch(/\.dshDesktopFrameTitlebar \{[^}]*-webkit-app-region: drag;/)
       expect(css).toMatch(/\.dshDesktopFrameTitlebar \{[^}]*z-index: 2147483647;/)
+      // 2026-12-21 首页改版对齐：标题栏走独立填充变量（暗 rgba(9,9,16,.92)）+
+      // 1px 底边 + 20px 毛玻璃，不再用宿主 bg-base 混半透明（vibrancy 上会发灰）。
+      expect(css).toMatch(/\.dshDesktopFrameTitlebar \{[^}]*background: var\(--dsh-desktop-titlebar-fill, var\(--dsh-desktop-frame-fill\)\);/)
+      expect(css).toMatch(/\.dshDesktopFrameTitlebar \{[^}]*border-bottom: 1px solid var\(--dsw-alias-border-l1\);/)
+      expect(css).toMatch(/\.dshDesktopFrameTitlebar \{[^}]*backdrop-filter: blur\(20px\);/)
+      expect(css).toMatch(/body\[data-ds-dark-theme\]:is\(\[data-dsh-desktop-mode="compatibility"\], \[data-dsh-desktop-mode="extended"\]\) \{[^}]*--dsh-desktop-titlebar-fill: rgba\(9, 9, 16, 0\.92\);/)
       expect(css).toMatch(/\.dshDesktopFrameIdentity \{[^}]*left: 50%;[^}]*transform: translateX\(-50%\);/)
       expect(css).toMatch(/\.dshDesktopFrameActions \{[^}]*-webkit-app-region: no-drag;/)
       expect(css).toContain('[data-platform="darwin"] .dshDesktopFrameActions { margin-left: auto; }')

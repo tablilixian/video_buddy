@@ -43,6 +43,16 @@
 - id: ui-sidebar
   disabled: true
 
+# ── 默认主题：深色 ───────────────────────────────────────────────────────────
+# 上游 ui-theme 的 schema 默认是 preference: system（跟随操作系统），本产品
+# 首页以深色为默认观感，在桌面层把默认偏好钉到 dark。这是 bundle 层的
+# composition base：用户在设置里改主题会写进 profile patch（更高优先级），
+# 所以只影响没选过主题的用户，不会覆盖已有选择。宿主启动引导脚本（首帧底色 /
+# data-ds-dark-theme）、客户端 ThemeRuntime 与 Electron 原生外观都读同一份值。
+- id: ui-theme
+  config:
+    preference: dark
+
 # 2026-11-06：写能力的边界**不需要**在这里覆盖，别再多加一条。
 # 查证（`packages/sandbox/sandbox-policy/src/index.ts:75-87`）：`workspaceRoot` 只是
 # 「agentless 调用 / 没有 cwd 的会话」的兜底根，**正常 agent 调用的边界是会话 cwd**

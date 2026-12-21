@@ -103,6 +103,16 @@ body[data-dsh-desktop-mode="compatibility"]:not([data-dsh-desktop-material="off"
 body[data-dsh-desktop-mode="extended"]:not([data-dsh-desktop-material="off"]) {
   --dsh-desktop-frame-fill: color-mix(in srgb, var(--dsw-alias-bg-base) 18%, transparent);
 }
+/* 2026-12-21 首页改版对齐：标题栏底取设计稿的 --titlebar（暗 rgba(9,9,16,.92) /
+   亮 rgba(255,255,255,.88)），不再由宿主 --dsw-alias-bg-base 混半透明 —— 后者在
+   macOS vibrancy 上会发灰成 #1d1d21，与下方 #08080f 的大厅页面硬切成两块。
+   独立变量，不影响 extended 模式 .dshDesktopFrame 的毛玻璃底。 */
+body:is([data-dsh-desktop-mode="compatibility"], [data-dsh-desktop-mode="extended"]) {
+  --dsh-desktop-titlebar-fill: rgba(255, 255, 255, 0.88);
+}
+body[data-ds-dark-theme]:is([data-dsh-desktop-mode="compatibility"], [data-dsh-desktop-mode="extended"]) {
+  --dsh-desktop-titlebar-fill: rgba(9, 9, 16, 0.92);
+}
 .dshDesktopFrameTitlebar {
   position: fixed;
   z-index: 2147483647;
@@ -113,7 +123,10 @@ body[data-dsh-desktop-mode="extended"]:not([data-dsh-desktop-material="off"]) {
   align-items: center;
   box-sizing: border-box;
   height: ${DESKTOP_FRAME_HEIGHT}px;
-  background: var(--dsh-desktop-frame-fill);
+  background: var(--dsh-desktop-titlebar-fill, var(--dsh-desktop-frame-fill));
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   color: var(--dsw-alias-label-primary);
   user-select: none;
   -webkit-app-region: drag;

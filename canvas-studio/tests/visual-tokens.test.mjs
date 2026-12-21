@@ -751,6 +751,17 @@ test('C7 守卫：首屏「未开拍的现场」—— hero 消费 L1 底色，�
   // 光晕层在最上（background-image 首层），且低透明度材料走 --cs-accent-soft。
   assert.match(hero, /background-image:\s*radial-gradient\([^;]*--cs-accent-soft/,
     'accent 光晕必须是 background-image 第一层（光落在点阵上，不是点阵压住光）')
+  // 2026-12-21 二轮（对齐设计稿 ui-lobby-redesign-2026-12-21.html）：L1 不得再写成
+  // 铺满整块的 background-color —— 它会在侧栏交界与 hero 底缘切出硬边。L1 必须
+  // 作为渐隐柔光消费（radial-gradient 里带 transparent），点阵底缘由 ::after 蒙版
+  // 渐隐到 --cs-bg（设计稿是 .scroll::before 的 mask-image，这里点阵不能挪出规则体）。
+  assert.doesNotMatch(hero, /background-color:\s*var\(--cs-canvas-bg-l1\)/,
+    'hero 不得铺满实色 L1 底（会与设计稿的氛围底硬切）')
+  assert.match(hero, /radial-gradient\([^;]*--cs-canvas-bg-l1[^;]*transparent/,
+    'L1 必须走渐隐柔光层（边缘与底边归零，融进 --cs-bg）')
+  const heroFade = ruleBody(STYLES_SRC, '.csLobbyHero::after')
+  assert.match(heroFade, /linear-gradient\([^;]*--cs-bg/,
+    '点阵底缘必须有向 --cs-bg 的渐隐蒙版（对应设计稿 .scroll::before 的 mask-image）')
 })
 
 test('C8 守卫：错误三级分级走 kind 修饰类，幽灵流水线静态且材料极淡', () => {
@@ -1513,6 +1524,24 @@ test('CV-182 守卫（REQ-028 v2）：规格选择落在统一弹出框，选中
     assert.doesNotMatch(codeOnly(src), /<select\b/, `${name} 不得回挂分组下拉（§3.4：分组砍掉）`)
   }
   assert.doesNotMatch(LOBBY_SPEC_ROW_SRC + LOBBY_POPOVER_SRC, /📁|🎬|⚙/, '图标必须内联 SVG，不得回退成 emoji')
+})
+
+test('统一弹出框 portal 到 body（逃出大厅滚动/裁切链）', () => {
+  // 2026-12-21 首页改版后 .csChat 变 height:auto：宿主对话链路（.csConversation
+  // overflow:hidden、宿主 .scrollBody overflow-y:auto）与 .csFrame 的 overflow /
+  // container-type 把 absolute 弹出框裁在卡片上沿。必须 portal 到 body + fixed。
+  assert.match(LOBBY_POPOVER_SRC, /createPortal\(/, 'LobbySel 必须 portal 到 document.body')
+  assert.match(LOBBY_POPOVER_SRC, /document\.body/, 'portal 目标必须是 document.body')
+  assert.match(LOBBY_POPOVER_SRC, /useLayoutEffect\(/, '打开时须在 paint 前实测触发器并定位')
+  assert.match(LOBBY_POPOVER_SRC, /addEventListener\('scroll',\s*place,\s*true\)/,
+    '须以捕获阶段监听滚动，大厅整页滚动时面板跟着触发器走')
+  const popRule = ruleBody(STYLES_SRC, '.csLobbyPop')
+  assert.match(popRule, /position:\s*fixed/, '.csLobbyPop 必须是 fixed 定位（视口坐标）')
+  assert.doesNotMatch(popRule, /position:\s*absolute/, '不得退回 absolute（会被祖先 overflow 裁切）')
+  assert.match(ruleBody(STYLES_SRC, ".csLobbyPop[data-open='true']"), /opacity:\s*1/,
+    '展开态样式必须挂在 .csLobbyPop[data-open] 自身（portal 后不再是 .csLobbySel 后代）')
+  assert.match(ruleBody(STYLES_SRC, '.csLobbyPop::after'), /var\(--lobby-pop-arrow-x/,
+    '尖角水平位置读 --lobby-pop-arrow-x（跟随触发器中心）')
 })
 
 test('画幅+分辨率面板两栏守卫：向上展开不得被 hero 卡上沿裁掉横屏/竖屏卡', () => {

@@ -4,10 +4,17 @@
  * 演示（docs/assets/library-2026-10-06/video-agent-inputbox.html）把所有选择项
  * 统一成一套规格，这里逐条落地：
  *
- * - **定位**：触发器上方 `bottom: calc(100% + 11px)` 向上展开（参考内容方框在输入框
- *   顶部，改 `below` 向下展开、尖角翻到上沿）；贴左对齐，右侧的选择器（执行模式）
- *   与贴住右缘时翻转的参考内容面板改右对齐。
- * - **小尖角**：10×10 方块旋转 45°（::after），距左 20px，跟随面板同底色与描边。
+ * - **定位**：portal 到 `document.body` + `position: fixed`（视口坐标由本组件量
+ *   触发器后写入），默认在触发器上方 11px 向上展开（参考内容方框在输入框顶部，
+ *   改向下展开、尖角翻到上沿）；上方/下方放不下时按视口可用空间自动翻转，水平
+ *   越出视口时夹回。**为什么必须 portal**（2026-12-21 首页改版后）：改版把
+ *   `.csChat` 压成 `height: auto`，宿主对话链路（`.csConversation` 的
+ *   `overflow: hidden` 与宿主 `.scrollBody` 的 `overflow-y: auto`）的裁切盒
+ *   贴着卡片上沿，absolute 向上展开的气泡被拦腰裁掉；`.csFrame` 自身的
+ *   `overflow-y: auto` 与 `container-type: size` 也会困住 fixed 子树。portal
+ *   到 body 直接在根层叠上下文参与排序（与 ProjectRowMenu 同一结论）。
+ * - **小尖角**：10×10 方块旋转 45°（::after），水平位置读 `--lobby-pop-arrow-x` 指向
+ *   触发器中心（左右留 16px 不让尖角出圆角），跟随面板同底色与描边。
  * - **面板**：宽按内容 226–268px（调用方传），圆角 12px，内边距 6px。
  * - **菜单项**：固定行高 34px，左打勾 13px + 主文案 12.5px + 右侧 meta 10.5px；
  *   选中态＝勾亮起 + 文案提亮 + meta 变琥珀色。选中语义照进 `aria-pressed`
@@ -28,11 +35,29 @@
  * `aria-expanded` + `aria-controls` 表达展开态（缺 haspopup 的语义损失小于整个
  * 入口消失），等宿主那条规则消失后再补齐。
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
+import { createPortal } from 'react-dom'
 import { useStudioUi } from './studio-locale.js'
 
 /** 已展开面板的关闭回调登记表：开新面板前先全部关掉（单开互斥）。 */
 const openClosers = new Set<() => void>()
+
+/** 面板与触发器之间的间距（px，演示同款 11）。 */
+const POP_GAP = 11
+/** 视口边缘留白（px）—— 贴边会被读成「被裁了一半」。 */
+const VIEWPORT_PAD = 8
+/** 尖角中心距面板左右缘的最小距离（px；尖角 10×10 旋转 45°，留 16 不出圆角）。 */
+const ARROW_INSET = 16
+
+/** 面板的视口布局（由打开时实测触发器与面板尺寸算出）。 */
+interface PopLayout {
+  readonly left: number
+  readonly top: number
+  /** 实际展开方向：首选方向放不下时按可用空间翻转。 */
+  readonly placement: 'up' | 'below'
+  /** 尖角中心相对面板左缘的 x（px）。 */
+  readonly arrowX: number
+}
 
 /** 选中态勾（13px，与演示同一枚 SVG）。 */
 export function LobbyCheckGlyph(): ReactElement {
@@ -78,9 +103,10 @@ export function LobbySel(props: LobbySelProps): ReactElement {
   const { chip, chipClassName, chipLabel, popWidth, align = 'left', expand = 'up', tip, children } = props
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLSpanElement>(null)
+  const popRef = useRef<HTMLDivElement>(null)
   const popId = useId()
-  /** below 展开时贴住右缘的面板翻转为右对齐（演示同款判定，避免越出卡片）。 */
-  const [flip, setFlip] = useState(false)
+  /** 打开时实测得到的视口布局；关闭后保留旧值让淡出动画不跳位，下次打开重算。 */
+  const [layout, setLayout] = useState<PopLayout | null>(null)
 
   const close = useCallback(() => { setOpen(false) }, [])
 
@@ -90,7 +116,12 @@ export function LobbySel(props: LobbySelProps): ReactElement {
     openClosers.forEach((closer) => { if (closer !== close) closer() })
     openClosers.add(close)
     const onPointerDown = (event: MouseEvent): void => {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setOpen(false)
+      const target = event.target as Node
+      // 面板已 portal 到 body，不在 rootRef 子树里 —— 两处都要认，否则点面板内
+      // 会被当成「点外面」先把面板关掉（点不到选项）。
+      if (rootRef.current?.contains(target) === true) return
+      if (popRef.current?.contains(target) === true) return
+      setOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setOpen(false)
@@ -104,15 +135,61 @@ export function LobbySel(props: LobbySelProps): ReactElement {
     }
   }, [open, close])
 
-  // below 展开的面板在打开那一刻量一次：右缘放不下就翻右对齐（宽度恒定，
-  // 打开后不会自己变宽，无需持续观测）。
-  useEffect(() => {
-    if (!open || expand !== 'below') { setFlip(false); return }
-    const box = rootRef.current?.getBoundingClientRect()
-    if (box !== undefined) setFlip(box.left + popWidth > document.documentElement.clientWidth - 12)
-  }, [open, expand, popWidth])
+  /**
+   * 打开时（paint 前）实测触发器与面板，按视口算 fixed 坐标。
+   *
+   * - 纵向：默认按 `expand` 方向展开；该方向放不下而反向空间更大时翻转，
+   *   并把 top 夹进视口（面板本身比视口还高时只能贴顶）。
+   * - 横向：默认贴触发器左缘，`align='right'` 贴右缘；越出视口就夹回来。
+   * - 尖角：指向触发器水平中心（贴边夹取后仍不出圆角）。
+   * - 捕获阶段监听 scroll / resize：大厅整页由 .csFrame 滚动，面板跟着触发器
+   *   走，不会脱锚。
+   */
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = (): void => {
+      const trigger = rootRef.current
+      const pop = popRef.current
+      if (trigger === null || pop === null) return
+      const rect = trigger.getBoundingClientRect()
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      // 触发器被滚出视口 ⇒ 收起，避免 fixed 面板被夹在边缘悬空。
+      if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) {
+        setOpen(false)
+        return
+      }
+      // 用 offset 尺寸而不是 getBoundingClientRect：后者受入场 translateY 影响。
+      const width = pop.offsetWidth
+      const height = pop.offsetHeight
+      const above = rect.top - POP_GAP - VIEWPORT_PAD
+      const below = vh - rect.bottom - POP_GAP - VIEWPORT_PAD
+      let placement: 'up' | 'below' = expand === 'below' ? 'below' : 'up'
+      if (placement === 'up' && height > above && below > above) placement = 'below'
+      if (placement === 'below' && height > below && above > below) placement = 'up'
+      const top = placement === 'up'
+        ? Math.max(VIEWPORT_PAD, rect.top - POP_GAP - height)
+        : Math.min(vh - VIEWPORT_PAD - height, rect.bottom + POP_GAP)
+      let left = align === 'right' ? rect.right - width : rect.left
+      left = Math.min(Math.max(VIEWPORT_PAD, left), Math.max(VIEWPORT_PAD, vw - width - VIEWPORT_PAD))
+      const centerX = rect.left + rect.width / 2 - left
+      const arrowX = Math.min(Math.max(ARROW_INSET, centerX), Math.max(ARROW_INSET, width - ARROW_INSET))
+      setLayout({ left, top, placement, arrowX })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open, expand, align])
 
-  const effectiveAlign: 'left' | 'right' = expand === 'below' && flip ? 'right' : align
+  const popStyle = {
+    width: popWidth,
+    ...(layout === null ? {} : { left: layout.left, top: layout.top }),
+    '--lobby-pop-arrow-x': `${String(layout?.arrowX ?? 25)}px`,
+  } as CSSProperties
 
   return (
     <span
@@ -120,7 +197,7 @@ export function LobbySel(props: LobbySelProps): ReactElement {
       className="csLobbySel"
       data-open={open ? 'true' : undefined}
       data-expand={expand}
-      data-align={effectiveAlign}
+      data-align={align}
     >
       {tip !== undefined && <span className="csLobbyTip" role="presentation">{tip}</span>}
       <button
@@ -133,9 +210,19 @@ export function LobbySel(props: LobbySelProps): ReactElement {
       >
         {chip}
       </button>
-      <div className="csLobbyPop" id={popId} style={{ width: popWidth }}>
-        {children(close)}
-      </div>
+      {createPortal(
+        <div
+          ref={popRef}
+          className="csLobbyPop"
+          id={popId}
+          data-open={open ? 'true' : undefined}
+          data-placement={layout?.placement ?? (expand === 'below' ? 'below' : 'up')}
+          style={popStyle}
+        >
+          {children(close)}
+        </div>,
+        document.body,
+      )}
     </span>
   )
 }

@@ -151,11 +151,14 @@ const EXEMPT = new Map(Object.entries({
   //            不会被本门禁扫到）；② 同分册「不搬」清单里的 Admuse 记录字段名；
   //            ③ 拍点表示例里的槽位键（data.json 的键，不是工具）。
   //         来源：2026-12-20 code video 专项（资产翻译），非本仓注册工具。
+  //         2026-12-21 P1.1：模板选型表新增「槽位」列后，c06 的三个槽位键
+  //         （逐字「粗/体/字」各一）也进了 skill 正文 —— 同属 data.json 键。
   'code-video-planning-identifiers': [
     'simple_transform', 'speech_reveal', 'mask_morph',
     'linked_motion', 'cut_crossing', 'zoom_ui',
     'motion_groups',
     'l3_1', 'l3_3',
+    'l5_1', 'l5_2', 'l5_3',
   ],
   // ── 组 5：后端工作流 / 模型档位标识（配置名，不是工具）
   'backend-workflow-ids': ['txt2image_withtxt', 'qwen_4view_char_2step', 'krea2_edit', 'krea2_quadview', 'krea2_workflow'],

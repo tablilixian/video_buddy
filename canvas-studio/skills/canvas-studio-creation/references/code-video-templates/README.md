@@ -162,10 +162,11 @@ node canvas-studio/scripts/admuse-code-translate.mjs
 
 ## 验证
 
-- 全规则预检 + 绑定 + 内容底线：`node --test tests/code-video-templates.test.mjs`（6 个用例，8/8 error/warning 均为 0）。
+- 全规则预检 + 绑定 + 内容底线 + **选型元数据三处同源**：`node --test tests/code-video-templates.test.mjs`（8 个用例，8/8 error/warning 均为 0）。
 - 翻译器 / `vk-anim` 语义 / 改镜长与自检：`node --test tests/code-video-translate.test.mjs`（7 个用例；含「c02 改 8s 后仍过全规则预检」「CLI 在 skills/ 下被创作会话守卫放行」「c07 改 8s 满屏斜纹压到 0.35s + 空拍报告指向 l5 提前到 ≤38.544%」「c08 改 8.6s 末段斜纹压缩 + 两处空拍」）。
+- 质检工具（模板配额 / 母题 / 抽帧判定 / 交付卡 / strip）：`node --test tests/code-video-check.test.mjs`（13 个用例）。
 - 出帧证据：`node scripts/code-video-snapshots.mjs`（headless Chrome + CDP，`getAnimations()` 逐帧 seek，4 截点拼 2×2 到 `docs/evidence/code-video-templates-2026-12-20/`）。
-- 真机成片仍走 `web_preview_open` 三帧预览 → `web_render_shot` / `web_render_timeline`。
+- 真机成片仍走 `web_preview_open` 三帧预览 → `web_render_shot` / `web_render_timeline` → **交付前跑质检 + 拼条**。
 
 ## 许可
 

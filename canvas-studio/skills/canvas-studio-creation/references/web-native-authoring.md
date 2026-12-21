@@ -311,6 +311,8 @@ web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })
 
 **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef → 实测时长自动写回镜长）→ W1 web_write_shot_html（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM → W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白再写页面（否则页面按旧估算镜长写、TTS 回写后还得改页面重渲）。**W3 不可跳过**：`web_render_timeline` 不落逐镜节点、不绑分镜托盘（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点）；跳过 W3 直接 timeline ⇒ 分镜托盘没有片段、没有逐镜版本链。**顺序不要反**：先 timeline 再补 `web_render_shot` 会重渲该镜（timeline 不写渲染指纹）。返工环：改某镜 HTML → 三帧预览 → `web_render_shot`（只重渲这一镜）→ 若动了时长/音频 → 再 `web_render_timeline` 一次。
 
+**W7 整片质检（多镜片的交付前必做，§8.1 有清单）**：`node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project <项目目录> --strip` —— 模板配额 / 母题次数 / 色板 / 空拍 / 成片无字帧 / 交付卡 / 响度一条命令核完，并出整片首中尾拼条。**有 FAIL 别交付**（退出码非 0）。
+
 **渲染前预览闸门（CV-502 · A）**：`web_render_shot` 之前的**三帧预览是硬前置**，不是可选项。三帧取 `0` / `Math.floor(frames*0.5)` / `frames-2`（`frames = shotSeconds*fps`，示例 6s@30fps 即 0 / 90 / 170），逐帧对照 §3.5 的要素清单与故事板 `acceptance`：头帧看构图、中帧看因果、尾帧看动作是否还在。任一看不见就改 HTML 覆盖写 + 再预览；**预览不产生 mp4，也不会触发版本链**，试错成本远低于渲一遍。禁止「先渲 draft 看看再说」——那是把预览闸门倒过来用；定稿直接缺省 `high` 渲一次（回执自带评审拼版图，可 `read_image` 自查），**不要 draft→high 重复渲**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
 
 - `ok:false` **不代表写入失败**：改稿是循环（写 → 看哪条没过 → 改 → 再写），预检 FAIL 也照样落盘，只是这一镜不会被渲染。
@@ -392,6 +394,23 @@ S1-Sh2 验收：①齿轮互相啮合 ❌（中心距大于半径和，悬空）
 
 12. **验收要素对照（Q4）**：故事板这一镜的 `acceptance` 每条都能在画面里指出对应对象（「哪一秒 / 哪一格看到什么」）；写不出对应关系的，要么这条要素没做到，要么要素本身写空了 —— 改要素或重写这一镜，不要跳过。
 13. **内容三问**：① 这一镜观众必须看见什么？② 画面里真的看见了吗？③ 有没有用 `acceptable` / `good enough` / 「大致 OK」替自己放行？三问里任何一问含糊 ⇒ 重写这一镜，不交。
+
+### 8.1 整片交付前必看：质检 + 整片拼条（多镜片才跑）
+
+单镜过了不等于整片过了——真机 2026-12-21 的 4 镜 30s 片单镜全过闸，整片却有 4 种模板、母题重复 3 镜、
+成片约 15% 无字帧、交付卡未决项还是「（未填）」。交付前跑一次：
+
+```bash
+node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project <项目目录> --strip
+```
+
+一条命令核完：模板配额（≤2 种 / 上限 3 种）· 相邻镜不同模板 · 同模板镜数 · 强母题次数与连用 ·
+各镜色板一致 · 逐镜空拍与满屏斜纹 · 成片每 0.2s 抽帧的无字帧 · J5 大图在不在 ·
+`deliver/card.json` 字段（未决项 / 时长 / 响度）· **整片首/中/尾拼条**。
+
+- **有 FAIL 不要交付**：退出码非 0 就是有 FAIL；先按提示回 §0.1 重排（模板与配额）或回 §7 改镜，别逐镜硬修。
+- **拼条要人眼过一遍**：像不像同一个人做的、有无跳戏、母题是不是在重复——这三条工具只能给数据，给不了结论。
+- 工具在 `skills/` 下，创作会话可直接跑；**不要写 `canvas-studio/scripts/...`**（会被禁读源码守卫拒收）。
 
 ## 9 预检错误 → 最小修法（P1-2：先写一版，让回执教你改）
 

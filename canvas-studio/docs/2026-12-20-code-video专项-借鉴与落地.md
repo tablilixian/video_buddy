@@ -407,3 +407,28 @@ corepack yarn typecheck && corepack yarn build && corepack yarn verify:loader &&
 - `code-video-retime.mjs`：`clampStripes` 自动把 >0.35s 的满屏斜纹压到 0.35s（默认开，`--no-clamp` 关）；`auditTimeline` 按 DOM 叠放算空拍（纯底色 / 被满屏斜纹盖住），CLI 打印时刻 + 「把 lN 从 X% 提前到 ≤Y%」；`--audit` 只查不改。
 - 实测输出：c02@6.53 压 `l7` 0.65→0.35s、报 1 处空拍（指向 `l3` 66.226%→≤40.467%）；c06@7.03 压 `l4` 1.04→0.35s、✅ 无空拍；c08@8.6 压 `l5` 0.91→0.35s、报 2 处（首段 `l3s0` 13.245%→0%、末段无后续层）；c07@8 压 `l4` 1.09→0.35s、报 1 处（`l5` 50.964%→≤38.544%）。原始模板（2.3–4.5s）自检：c06/c07 无空拍，c02 有 1 处（原片 `bg.mp4` 视频层被许可丢弃后无人填），c08 有 1 处（首帧 0.31s）。
 - 门禁：`tests/code-video-translate.test.mjs` 增第 7 个用例（原时长无空拍 / c07 压缩与空拍指向 / c08 两处空拍 / CLI 默认压缩、`--no-clamp`、`--audit`）→ 7/7；README、`code-video-planning.md` §3、`web-native-authoring.md` §2.1 同步写「`--audit` 复查到 ✅ 再写镜」。
+
+### 10.2 追加：自动质检工具 + 整片拼条（2026-12-21，P1.1 / P1.3）
+
+新增 `skills/canvas-studio-creation/tools/code-video-check.mjs`（只读质检，落在 `skills/` 下避开创作会话禁读守卫），
+把 §10 暴露的四类问题变成可复跑的硬检查：
+
+| 检查项 | 判据来源 | 2026-12-21 真机项目实测 |
+|---|---|---|
+| 模板种类 / 相邻 / 次数 | 关键帧名相似度识别「这镜抄了哪个模板」 | 4 镜 4 模板（c02/c06/c08/c07）→ FAIL |
+| 强母题计数与连用 | CSS 结构反推巨字横穿 / 满屏斜纹 / 圆环 / 三态字 / 逐字描边 | 巨字横穿 3 镜、满屏斜纹 4 镜 → FAIL |
+| 位置匹配 | 模板 `position` vs 镜在整片的位置 | S2-Sh1 用口号模板 c08 做中段镜 → WARN |
+| 各镜色板一致 | 各镜 `:root { --src-N }` 颜色集合比对 | 一致（#0e1b3a #e23b2e #f4efe6）→ 通过 |
+| 逐镜空拍 / 满屏斜纹 | 复用 `code-video-retime.mjs` 的 `auditTimeline` | 4 镜各 1 处空拍 + 4 处满屏斜纹 >0.35s → FAIL |
+| 成片无字帧 | 每 0.2s 抽帧 → 纯色 / 满屏斜纹 / 有内容三分类 | 6 段无字帧（2.8–4.2 / 6.6–7 / 20.8–21.4 / 23–24 / 25.2–26.2 / 29.4–30.2s） |
+| J5 大图 / 交付卡 / 响度 | 文件存在性 + `deliver/card.json` 字段 | J5 全在；`openIssues` 仍「（未填）」而 `deliveredWithGaps=true` → FAIL |
+
+合计 **FAIL 22 · WARN 2**（退出码 1）。与 §10.1 的人工记录逐条对上：纯斜纹无字 ~2.0s（实测 20.8–21.4 / 25.2–26.2s）、
+纯底色空拍 2.5s（实测 6.6–7 / 23–24 / 29.4–30.2s）、巨字横穿 3 镜重复、CTA 模板做中段镜、交付卡未决项未填。
+
+**整片拼条（`--strip`）**：把各镜首 / 中 / 尾帧拼成 3×4 一张图（`build/code-video-strip.jpg`），
+一眼就能看出「4 镜 4 个片头」这件事——比逐镜看片快一个数量级。拼条给人眼用，
+工具只给数据：**像不像同一个人做的、有无跳戏、母题是否重复**这三条结论仍要人下。
+
+配套：模板选型元数据入 `catalog.json`（人工 SSOT）→ 翻译器合并进 `manifest.json` → README 选型表逐格同源，
+`tests/code-video-templates.test.mjs` 断言三处一致；质检工具单测 `tests/code-video-check.test.mjs` 13 个用例。

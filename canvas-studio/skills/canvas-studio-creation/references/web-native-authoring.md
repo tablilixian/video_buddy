@@ -172,6 +172,23 @@
 配套两份分册：写镜前填拍点表 + 十种运动结构 / 标准与精修两档见 `code-video-planning.md`；
 `anim.js` 的 `seg / ease / keys / beat / type` 等函数怎么用纯 CSS 表达见 `code-video-motion-css.md`。
 
+### 2.2 没有匹配模板时：通用配方分册
+
+选型表里**没有**画面匹配的模板（要图 / 表 / 时间线 / 剖面 / 引文 / 实拍）时，
+**不要硬套文字模板**——照 `code-video-general.md` 写。那一页给的是可直接照抄的配方：
+图片位 + 图注 + 出处 · 纯 CSS 柱状图 / 折线图 / 进度条 · 时间线 · 引文 / 对比块 ·
+素材接入（`web_attach_shot_asset` 三来源与相对引用写法），以及自写镜的五条硬约束
+（色板字体统一 / 弱动效 / 动作撑到镜尾 / 文案全走 `data-bind` / 版面不出画幅）。
+
+无模板路径的**整段与分步提示词**在 `code-video-prompt.md`（五步链路：定向 → 结构 → 事实 → 自写镜 → 验收）。
+
+已经有 6 个通用版式模板（图表 / 时间线 / 分屏 / 步骤 / 终端 / 图文，`origin: rewritten`），
+选型 CLI 一并能查：
+
+```bash
+node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --keyword 图表 时间线
+```
+
 ## 2.5 3D 镜脚本契约（仅 `data-wn-three` 镜，WN-10 逐条拦）
 
 需要 three.js 3D 场景时，用 `web_write_shot_html` 的 **`script` 参数**写纯 JS 场景代码，工具自动内联进 HTML、补 `data-wn-three` 标记、处理 `</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。

@@ -77,6 +77,11 @@
 ### 标准档（本作业 agent 自行实现）
 
 - 先过 §0（整片母题表 + 模板配额），再按配额从 `code-video-templates/` 选模板改（见 `web-native-authoring.md` §2.1），或照 §2 骨架写；**不是每镜各挑一个最像的**。
+- 选型用只读 CLI，别肉眼扫表（它把位置与强度当成过滤条件，并打印配额提醒）：
+  ```bash
+  node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --position hook --strength 强
+  node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --keyword 章节标题
+  ```
 - 模板时长（2.3–4.5s）与真实镜长不一致时，先复制到镜目录再用
   `node canvas-studio/skills/canvas-studio-creation/tools/code-video-retime.mjs --html <镜页.html> --to <镜长秒>` 整体缩放时间轴（关键帧百分比不动）。
   **不要写 `canvas-studio/scripts/...`**：创作会话的禁读源码守卫会拒收该路径（真机 2026-12-21 连撞 10 次）；工具在 `skills/` 下，守卫放行。

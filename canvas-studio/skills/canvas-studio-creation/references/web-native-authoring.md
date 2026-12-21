@@ -143,6 +143,8 @@
 ### 2.1 起手模板库：从 Admuse 资产翻译来的 8 个成品页（先抄再改）
 
 骨架是最小可过闸形态；要更快出片，从 `code-video-templates/README.md` 的 **8 个翻译模板**里挑一个最接近的复制再改。
+**先跑选型 CLI**（把位置与强度当过滤条件，并打印整片配额提醒），别肉眼扫表：
+`node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --position hook --strength 强`
 这些页面由 `scripts/admuse-code-translate.mjs` 从 Admuse 的声明式页面（`PAGECFG` + `page.js` 引擎）**机械翻译**而来
 （`keys()` → `@keyframes`、`from/to` → 可见窗口、文案 → `data-bind`），每个模板带同名 `data/*.json` 样例数据，
 来源与丢弃图层记在 `code-video-templates/manifest.json`：

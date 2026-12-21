@@ -145,6 +145,18 @@ const EXEMPT = new Map(Object.entries({
   ],
   // ── 组 4b：工具 action 取值（schema 枚举值不是工具名；3.1 episodic 的 upsert_episode）
   'tool-action-values': ['upsert_episode'],
+  // ── 组 4c：code video 拍点规划分册（code-video-planning.md）里的**非工具标识符**
+  //         ① 运动结构名（译自 Admuse `rea-remake-v2/routes/code.md` 的结构表，
+  //            原样保留英文名以便与源文档对照；只列带下划线的，`stagger` 等单词名
+  //            不会被本门禁扫到）；② 同分册「不搬」清单里的 Admuse 记录字段名；
+  //            ③ 拍点表示例里的槽位键（data.json 的键，不是工具）。
+  //         来源：2026-12-20 code video 专项（资产翻译），非本仓注册工具。
+  'code-video-planning-identifiers': [
+    'simple_transform', 'speech_reveal', 'mask_morph',
+    'linked_motion', 'cut_crossing', 'zoom_ui',
+    'motion_groups',
+    'l3_1', 'l3_3',
+  ],
   // ── 组 5：后端工作流 / 模型档位标识（配置名，不是工具）
   'backend-workflow-ids': ['txt2image_withtxt', 'qwen_4view_char_2step', 'krea2_edit', 'krea2_quadview', 'krea2_workflow'],
   // ── 组 6：测试 fixture 里的**空断言**——断言「未调用过」的工具名，

@@ -140,6 +140,36 @@
 2. 有 `infinite` 动画就必须有 `data-loop="true"`（漏了只告警，不阻断，但会出现在回执里）。
 3. `<link rel="stylesheet" href="tokens.css">` 不能少：`tokens.css` 里带着 `@font-face` 与全部 `--wn-*`，本镜目录首次写入时自动生成。
 
+### 2.1 起手模板库：从 Admuse 资产翻译来的 8 个成品页（先抄再改）
+
+骨架是最小可过闸形态；要更快出片，从 `code-video-templates/README.md` 的 **8 个翻译模板**里挑一个最接近的复制再改。
+这些页面由 `scripts/admuse-code-translate.mjs` 从 Admuse 的声明式页面（`PAGECFG` + `page.js` 引擎）**机械翻译**而来
+（`keys()` → `@keyframes`、`from/to` → 可见窗口、文案 → `data-bind`），每个模板带同名 `data/*.json` 样例数据，
+来源与丢弃图层记在 `code-video-templates/manifest.json`：
+
+| 要什么画面 | 挑哪个（源页面） |
+|---|---|
+| 首帧定格 / 标题底版（0.04s 静态） | `code-video-templates/admuse-1502-6d70-c01.html`（C01） |
+| 片头 / 章节标题：巨字横穿 + 三态字 + 条纹扫场（4.5s 完整镜） | `code-video-templates/admuse-1502-6d70-c02.html`（C02） |
+| 静态标题版式：白字 + 描边巨字（0.17s） | `code-video-templates/admuse-1502-6d70-c03.html`（C03） |
+| 强对比文字版式：色块 + 巨字（0.13s） | `code-video-templates/admuse-1502-6d70-c05.html`（C05） |
+| 动感文字段落：巨字横穿 + 逐字描边闪烁 + 底色切换（2.7s 完整镜） | `code-video-templates/admuse-1502-6d70-c06.html`（C06） |
+| 多拍节奏段落：横穿 → 斜纹 → 圆环斜纹字 → 条纹带收尾（2.3s 完整镜） | `code-video-templates/admuse-1502-6d70-c07.html`（C07） |
+| 口号 / CTA 四态切换（实心→斜纹→实心→描边）（2.3s 完整镜） | `code-video-templates/admuse-1502-6d70-c08.html`（C08） |
+| 结尾徽标：圆形弹入 + 圆环扩散 + 斜纹扫场（2.7s 完整镜） | `code-video-templates/admuse-1502-6d70-c09.html`（C09） |
+
+抄模板的三条纪律：
+
+- **只换文案与配色**：文案改 `data-bind` 对应值并同步改 `dataJson`；配色改文件头 `:root { --src-N }`；改版式才动 CSS。
+- **三样不能删**：`body` 上的 `data-canvas` / `data-shot-seconds`、每个 `data-bind` 的 `___` 占位、`href="tokens.css"`。
+- **模板不替代闸门**：模板已过全规则预检，但镜长以故事板 / TTS 回写为准（§6）—— 改时长用
+  `node canvas-studio/skills/canvas-studio-creation/tools/code-video-retime.mjs --html <镜页> --to <秒>` 整体缩放时间轴（只缩 `animation` 时长/延迟，`@keyframes` 百分比不动），
+  不要手改百分比（也别写 `canvas-studio/scripts/...`，会被创作会话守卫拒收）；改完工具会**自动压满屏斜纹（≤0.35s）并打印「时间轴自检」空拍清单**，按提示改 `-vis` 百分比 / 补层后用 `--audit` 复查到 `✅ 无空拍`；
+  再走 §7 三帧预览与逐镜自评，并**加查纯底色空拍与末段裁切**（等比缩放会拉长模板原空档，见 `code-video-templates/README.md`「空拍 / 满屏斜纹层」）。
+
+配套两份分册：写镜前填拍点表 + 十种运动结构 / 标准与精修两档见 `code-video-planning.md`；
+`anim.js` 的 `seg / ease / keys / beat / type` 等函数怎么用纯 CSS 表达见 `code-video-motion-css.md`。
+
 ## 2.5 3D 镜脚本契约（仅 `data-wn-three` 镜，WN-10 逐条拦）
 
 需要 three.js 3D 场景时，用 `web_write_shot_html` 的 **`script` 参数**写纯 JS 场景代码，工具自动内联进 HTML、补 `data-wn-three` 标记、处理 `</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。

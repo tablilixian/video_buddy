@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>vk-261204-1502-6d70 C09 → web-native</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* 由 scripts/admuse-code-translate.mjs 从 Admuse 声明式页面翻译生成（源：admuse-video/samples/canvas/vk-261204-1502-6d70/code/C09/index.html）；不要手改本文件。 */
+:root {
+  --src-0: #e8262a;
+  --src-1: #1226b8;
+  --src-2: #ffffff;
+  --src-3: #f2626a;
+  --src-4: #16205e;
+}
+html, body { margin: 0; padding: 0; overflow: hidden; }
+body {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  font-family: var(--wn-font-body);
+  color: var(--wn-color-fg);
+  background: #000;
+  -webkit-font-smoothing: antialiased;
+}
+.layer { position: absolute; }
+.l1 {
+  inset: 0;
+  background-color: var(--src-0);
+}
+.l2 {
+  inset: 0;
+  background-color: var(--src-1);
+  animation: l2-op 2.711s linear both;
+}
+.l3 {
+  left: 0px;
+  top: 0px;
+  width: 1920px;
+  height: 1080px;
+  background-image: repeating-linear-gradient(45deg, var(--src-0) 0 37px, var(--src-2) 37px 74px);
+  background-size: 200% 200%;
+  animation: l3-bg 2.711s linear both, l3-vis 2.711s step-end both;
+}
+.l4 {
+  left: 960px;
+  top: 520px;
+  width: 704px;
+  height: 704px;
+  box-sizing: content-box;
+  border: 26px solid var(--src-3);
+  border-radius: 50%;
+  transform-origin: 50% 50%;
+  animation: l4-tf 2.711s linear both, l4-op 2.711s linear both, l4-vis 2.711s step-end both;
+}
+.l5 {
+  left: 960px;
+  top: 520px;
+  width: 0;
+  height: 0;
+  animation: l5-tf 2.711s linear both;
+}
+.l5-disc {
+  position: absolute;
+  left: -300px;
+  top: -300px;
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  background: var(--src-2);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.l5-band {
+  position: absolute;
+  left: -300px;
+  top: 244px;
+  width: 600px;
+  height: 122px;
+  background: var(--src-4);
+  transform: rotate(-11deg);
+}
+.l5-line-1 {
+  position: absolute;
+  left: 0;
+  top: 74px;
+  width: 600px;
+  text-align: center;
+  font-family: var(--wn-font-body);
+  font-size: 52px;
+  font-weight: 700;
+  color: var(--src-4);
+  line-height: 1;
+  white-space: nowrap;
+}
+.l5-line-2 {
+  position: absolute;
+  left: 0;
+  top: 256px;
+  width: 600px;
+  text-align: center;
+  font-family: var(--wn-font-display);
+  font-size: 86px;
+  font-weight: 900;
+  color: var(--src-2);
+  line-height: 1;
+  white-space: nowrap;
+}
+@keyframes l2-op {
+  0% { opacity: 0; }
+  27.665% { opacity: 0; }
+  29.202% { opacity: 1; }
+  32.276% { opacity: 1; }
+  33.813% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes l3-vis {
+  0% { visibility: hidden; }
+  35.411% { visibility: visible; }
+  46.477% { visibility: hidden; }
+  100% { visibility: hidden; }
+}
+@keyframes l3-bg {
+  0% { background-position: 0px 0px; }
+  100% { background-position: 216.88px 216.88px; }
+}
+@keyframes l4-vis {
+  0% { visibility: hidden; }
+  0.738% { visibility: visible; }
+  13.279% { visibility: hidden; }
+  100% { visibility: hidden; }
+}
+@keyframes l4-tf {
+  0% { transform: translate(-50%, -50%) scale(0.9); }
+  1.538% { transform: translate(-50%, -50%) scale(0.9005); }
+  3.073% { transform: translate(-50%, -50%) scale(0.9123); }
+  4.611% { transform: translate(-50%, -50%) scale(0.956); }
+  6.149% { transform: translate(-50%, -50%) scale(1.0526); }
+  7.684% { transform: translate(-50%, -50%) scale(1.1729); }
+  9.222% { transform: translate(-50%, -50%) scale(1.2353); }
+  10.76% { transform: translate(-50%, -50%) scale(1.2573); }
+  12.294% { transform: translate(-50%, -50%) scale(1.26); }
+  100% { transform: translate(-50%, -50%) scale(1.26); }
+}
+@keyframes l4-op {
+  0% { opacity: 0.85; }
+  1.537% { opacity: 0.8488; }
+  3.074% { opacity: 0.821; }
+  4.611% { opacity: 0.7179; }
+  6.148% { opacity: 0.4899; }
+  7.685% { opacity: 0.2055; }
+  9.222% { opacity: 0.0584; }
+  10.759% { opacity: 0.0064; }
+  12.296% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes l5-tf {
+  0% { transform: translate(0px, 6px) scale(0.04) rotate(-58deg); }
+  1.538% { transform: translate(0px, 5.99px) scale(0.0726) rotate(-57.678deg); }
+  3.073% { transform: translate(0px, 5.82px) scale(0.7756) rotate(-49.998deg); }
+  4.611% { transform: translate(0px, 5.16px) scale(1.0996) rotate(-25.31deg); }
+  6.149% { transform: translate(0px, 3.72px) scale(1.0431) rotate(-13.165deg); }
+  7.684% { transform: translate(0px, 1.17px) scale(1) rotate(-12deg); }
+  9.222% { transform: translate(0px, -2.8px) scale(1.0002) rotate(-12.007deg); }
+  10.76% { transform: translate(0px, -7.46px) scale(1.001) rotate(-12.045deg); }
+  12.294% { transform: translate(0px, -10.65px) scale(1.003) rotate(-12.138deg); }
+  13.833% { transform: translate(0px, -12.59px) scale(1.0067) rotate(-12.313deg); }
+  15.371% { transform: translate(0px, -13.58px) scale(1.0123) rotate(-12.593deg); }
+  16.905% { transform: translate(0px, -13.95px) scale(1.0164) rotate(-13.005deg); }
+  18.443% { transform: translate(0px, -14px) scale(1.0188) rotate(-13.574deg); }
+  19.982% { transform: translate(0px, -13.94px) scale(1.0198) rotate(-14.326deg); }
+  21.516% { transform: translate(0px, -13.56px) scale(1.02) rotate(-15.148deg); }
+  23.054% { transform: translate(0px, -12.5px) scale(1.02) rotate(-15.787deg); }
+  24.592% { transform: translate(0px, -10.44px) scale(1.0193) rotate(-16.26deg); }
+  26.127% { transform: translate(0px, -7.06px) scale(1.0168) rotate(-16.589deg); }
+  27.665% { transform: translate(0px, -2px) scale(1.0116) rotate(-16.803deg); }
+  29.203% { transform: translate(0px, 3.06px) scale(1.0024) rotate(-16.926deg); }
+  30.738% { transform: translate(0px, 6.44px) scale(0.9916) rotate(-16.983deg); }
+  32.276% { transform: translate(0px, 8.5px) scale(0.9849) rotate(-16.999deg); }
+  33.814% { transform: translate(0px, 9.56px) scale(0.9814) rotate(-17deg); }
+  35.349% { transform: translate(0px, 9.94px) scale(0.9802) rotate(-16.979deg); }
+  36.887% { transform: translate(0px, 10px) scale(0.98) rotate(-16.895deg); }
+  38.425% { transform: translate(0px, 9.95px) scale(0.9801) rotate(-16.701deg); }
+  39.959% { transform: translate(0px, 9.63px) scale(0.9809) rotate(-16.354deg); }
+  41.498% { transform: translate(0px, 8.75px) scale(0.9831) rotate(-15.804deg); }
+  43.036% { transform: translate(0px, 7.04px) scale(0.9874) rotate(-15.009deg); }
+  44.57% { transform: translate(0px, 4.22px) scale(0.9945) rotate(-13.924deg); }
+  47.647% { transform: translate(0px, -4.22px) scale(1.0155) rotate(-11.076deg); }
+  49.181% { transform: translate(0px, -7.04px) scale(1.0226) rotate(-9.991deg); }
+  50.719% { transform: translate(0px, -8.75px) scale(1.0269) rotate(-9.196deg); }
+  52.257% { transform: translate(0px, -9.63px) scale(1.0291) rotate(-8.646deg); }
+  53.792% { transform: translate(0px, -9.95px) scale(1.0299) rotate(-8.299deg); }
+  55.33% { transform: translate(0px, -10px) scale(1.03) rotate(-8.105deg); }
+  56.868% { transform: translate(0px, -9.95px) scale(1.0299) rotate(-8.021deg); }
+  58.403% { transform: translate(0px, -9.59px) scale(1.0293) rotate(-8deg); }
+  59.941% { transform: translate(0px, -8.63px) scale(1.0275) rotate(-8.001deg); }
+  61.479% { transform: translate(0px, -6.74px) scale(1.0241) rotate(-8.021deg); }
+  63.014% { transform: translate(0px, -3.64px) scale(1.0184) rotate(-8.089deg); }
+  64.552% { transform: translate(0px, 1px) scale(1.01) rotate(-8.236deg); }
+  66.09% { transform: translate(0px, 5.64px) scale(1.0016) rotate(-8.493deg); }
+  67.624% { transform: translate(0px, 8.74px) scale(0.9959) rotate(-8.889deg); }
+  69.163% { transform: translate(0px, 10.63px) scale(0.9925) rotate(-9.455deg); }
+  70.701% { transform: translate(0px, 11.59px) scale(0.9907) rotate(-10.223deg); }
+  72.235% { transform: translate(0px, 11.95px) scale(0.9901) rotate(-11.208deg); }
+  73.774% { transform: translate(0px, 12px) scale(0.99) rotate(-12.111deg); }
+  75.312% { transform: translate(0px, 11.98px) scale(0.9901) rotate(-12.794deg); }
+  76.846% { transform: translate(0px, 11.81px) scale(0.9911) rotate(-13.288deg); }
+  78.384% { transform: translate(0px, 11.35px) scale(0.9937) rotate(-13.625deg); }
+  79.923% { transform: translate(0px, 10.46px) scale(0.9987) rotate(-13.834deg); }
+  81.457% { transform: translate(0px, 8.99px) scale(1.0068) rotate(-13.946deg); }
+  82.995% { transform: translate(0px, 6.79px) scale(1.0137) rotate(-13.991deg); }
+  84.533% { transform: translate(0px, 3.73px) scale(1.0176) rotate(-14deg); }
+  86.068% { transform: translate(0px, 0.32px) scale(1.0194) rotate(-13.991deg); }
+  87.606% { transform: translate(0px, -2.2px) scale(1.02) rotate(-13.903deg); }
+  89.144% { transform: translate(0px, -3.95px) scale(1.02) rotate(-13.634deg); }
+  90.679% { transform: translate(0px, -5.05px) scale(1.0195) rotate(-13.086deg); }
+  92.217% { transform: translate(0px, -5.67px) scale(1.0173) rotate(-12.156deg); }
+  93.755% { transform: translate(0px, -5.93px) scale(1.0124) rotate(-11.118deg); }
+  95.29% { transform: translate(0px, -6px) scale(1.0055) rotate(-10.48deg); }
+  96.828% { transform: translate(0px, -5.73px) scale(1.0017) rotate(-10.147deg); }
+  98.366% { transform: translate(0px, -1.53px) scale(1.0002) rotate(-10.02deg); }
+  99.9% { transform: translate(0px, 0px) scale(1) rotate(-10deg); }
+  100% { transform: translate(0px, 0px) scale(1) rotate(-10deg); }
+}
+</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="2.711">
+  <div class="layer l1"></div>
+  <div class="layer l2"></div>
+  <div class="layer l3"></div>
+  <div class="layer l4"></div>
+  <div class="layer l5"><div class="l5-disc"><div class="l5-band"></div><span class="l5-line-1" data-bind="l5_1">___</span><span class="l5-line-2" data-bind="l5_2">___</span></div></div>
+</body>
+</html>

@@ -1,0 +1,222 @@
+{
+  "translator": "canvas-studio/scripts/admuse-code-translate.mjs",
+  "version": "1",
+  "generatedAt": "2026-12-20T13:56:35.040Z",
+  "sourceRepo": "Tencent/Admuse (Apache-2.0)",
+  "sourceSample": "admuse-video/samples/canvas/vk-261204-1502-6d70",
+  "note": "只翻译声明式 PAGECFG 页面（page.js 引擎）；过程式 renderAt 页面不做机械翻译。",
+  "templates": [
+    {
+      "name": "admuse-1502-6d70-c01",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C01",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C01/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 0.042,
+      "fps": 24,
+      "layers": 2,
+      "droppedLayers": [],
+      "tokens": [
+        "l2"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c02",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C02",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C02/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 4.542,
+      "fps": 24,
+      "layers": 9,
+      "droppedLayers": [
+        {
+          "index": 4,
+          "type": "video",
+          "video": "bg.mp4",
+          "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
+        }
+      ],
+      "tokens": [
+        "l2",
+        "l3",
+        "l5",
+        "l8",
+        "l9"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c03",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C03",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C03/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 0.167,
+      "fps": 24,
+      "layers": 3,
+      "droppedLayers": [],
+      "tokens": [
+        "l2",
+        "l3"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c05",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C05",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C05/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 0.125,
+      "fps": 24,
+      "layers": 4,
+      "droppedLayers": [],
+      "tokens": [
+        "l3"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c06",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C06",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C06/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 2.708,
+      "fps": 24,
+      "layers": 6,
+      "droppedLayers": [
+        {
+          "index": 3,
+          "type": "video",
+          "video": "bg.mp4",
+          "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
+        }
+      ],
+      "tokens": [
+        "l2",
+        "l5_1",
+        "l5_2",
+        "l5_3"
+      ],
+      "notes": [
+        "marquee layer 2 的 stroke 在 page.js 引擎里不生效，翻译保持一致（未加描边）"
+      ]
+    },
+    {
+      "name": "admuse-1502-6d70-c07",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C07",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C07/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 2.335,
+      "fps": 24,
+      "layers": 11,
+      "droppedLayers": [],
+      "tokens": [
+        "l2",
+        "l3",
+        "l6",
+        "l8",
+        "l9",
+        "l11"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c08",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C08",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C08/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 2.333,
+      "fps": 24,
+      "layers": 5,
+      "droppedLayers": [
+        {
+          "index": 2,
+          "type": "video",
+          "video": "bg.mp4",
+          "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
+        }
+      ],
+      "tokens": [
+        "l3"
+      ],
+      "notes": []
+    },
+    {
+      "name": "admuse-1502-6d70-c09",
+      "source": {
+        "repo": "Tencent/Admuse",
+        "sampleId": "vk-261204-1502-6d70",
+        "pageId": "C09",
+        "path": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C09/index.html"
+      },
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 2.711,
+      "fps": 24,
+      "layers": 5,
+      "droppedLayers": [],
+      "tokens": [
+        "l5_1",
+        "l5_2"
+      ],
+      "notes": []
+    }
+  ],
+  "skipped": [
+    {
+      "pageId": "C04",
+      "source": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C04/index.html",
+      "reason": "无文本层（data-bind 槽位为 0）；视频层无授权素材被丢弃后不具模板价值"
+    }
+  ]
+}

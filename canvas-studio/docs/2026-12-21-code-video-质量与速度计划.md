@@ -10,7 +10,7 @@
 | 质量硬门 | 预检 0 error / 0 warning；`--audit` 无空拍；满屏斜纹 ≤0.35s；无被裁切的半个字；响度 −16 LUFS±；时长 Δ≤0.5s | 同左，另加：事实有来源、画面含图/表/数据、图注齐全 |
 | 整片观感 | 模板 ≤2 种（上限 3）；相邻镜不同模板；强母题各 ≤2 次且不连用；色板/字体统一；整片 strip 通过 | 同左，模板配额放宽为「自写版式统一、母题仍 ≤2 次」 |
 | 速度目标（4 镜 30s 片） | 整片墙钟 ≤25 min、工具调用 ≤55 次、守卫拒收 0 次、返工镜 0 | 整片墙钟 ≤90 min、调用 ≤140 次、返工镜 ≤2 |
-| 真机基线（2026-12-21） | 43.06 min、97 次调用、17 次拦截（禁读源码 11 + 预算上限 6；见文末口径更正）、4 镜 4 模板、巨字横穿 3 镜重复、纯底色空拍 2.5s、纯斜纹无字 2.0s | 未跑过（待 P2 建题） |
+| 真机基线（2026-12-21） | 43.06 min、97 次调用、17 次拦截（禁读源码 11 + 预算上限 6；见文末口径更正）、4 镜 4 模板、巨字横穿 3 镜重复、纯底色空拍 2.5s、纯斜纹无字 2.0s | 24.19 min、53 次调用、拦截 1（禁读源码 **0**）、8 镜全自写、质检 FAIL 1（旁证样本：10:14 真机「碳排放」科普片，非基准题 B） |
 
 ## 1 现状盘点
 
@@ -79,7 +79,7 @@
 | P2.1 重写 6 个通用模板 | ✅ | `rewritten-chart-bar / timeline / split-compare / steps / terminal / image-caption`：按结构重写（HTML/CSS/数据全本仓自写，不搬第三方代码与素材），各配同名 `data/*.json`；`manifest.json` 标 `origin: rewritten`；catalog 登记选型元数据；README 增「重写模板」分组；14 份模板全部过全规则预检 0 error / 0 warning；出帧证据 `docs/evidence/code-video-templates-2026-12-21-rewritten/`（含版面体检） |
 | P2.2 通用配方分册 | ✅ | `references/code-video-general.md`（150 行）：图片位+图注+出处、纯 CSS 柱/折线/进度条、时间线、引文对比块、素材接入、自写镜五条硬约束（含「版面不出画幅」）、交付前检查；`web-native-authoring.md` §2.2 指针 |
 | P2.3 无模板路径提示词 | ✅ | `references/code-video-prompt.md`（120 行）：explainer-format-director 三问 → structure-patterns 六结构 → knowledge-sources 核查 → 自写镜 → J5/strip；`step-cards.md` 与 `web-native-authoring.md` §2.2 指针。**提示词正文放在 skill 分册而不是 `docs/`**——创作会话的禁读守卫读不到 `canvas-studio/docs/`，放那儿模型照指针读必被拒；`docs/` 只留人读索引 |
-| P2.4 真机验收 B 题 | ⏳ 待跑 | 判据与提示词已在 `docs/2026-12-21-code-video-基准与基线.md` §2 B 题定好；需在 app 里跑一次「二战冰航母 45–60s」 |
+| P2.4 真机验收 B 题 | ⏳ 待跑 | 判据与提示词已在 `docs/2026-12-21-code-video-基准与基线.md` §2 B 题定好；需在 app 里跑一次「二战冰航母 45–60s」。**旁证样本已到手**：2026-12-21 10:14 真机「碳排放」8 镜科普片（路径 B，全自写）= 24.19 min / 53 调用 / 拦截 1（禁读源码 0）/ 质检 FAIL 1；证据 `docs/evidence/code-video-carbon-2026-12-21/` |
 | P3.1 指标采集 | ✅ | `tools/code-video-metrics.mjs`：复算 2026-12-21 会话 = 43.06 min / 97 调用 / 拦截 17（禁读源码 11 · 预算上限 6） |
 | P3.2 基准题与基线表 | ✅ | `docs/2026-12-21-code-video-基准与基线.md`：三条题 + 判据 + 基线表 + 采集命令 + 口径说明 |
 | P3.3 工具单测与 smoke 接入 | ✅ | 新增 4 个测试文件（templates / check / list-templates / metrics），全量 smoke 0 失败 |

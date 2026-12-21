@@ -284,7 +284,11 @@ test('REQ-032 audio 样式：csAudio* 类与演示色板落位（无反引号/�
   assert.match(styles, /\.csAudioCapWrap::before \{[\s\S]*?content: "\("/, '描述区左括号必须存在')
   assert.match(styles, /\.csAudioCapWrap::after \{[\s\S]*?content: "\)"/, '描述区右括号必须存在')
   // 无新 @keyframes（守卫只允许 develop/advance/yield/toast/logo）。
-  const audioBlock = styles.slice(styles.indexOf('REQ-032 / CV-287 Step 1'))
+  // 只检查 Step 1 自己的样式块：到 Step 2 标记为界，后续无关区块的新动画不算回归。
+  const step1Start = styles.indexOf('REQ-032 / CV-287 Step 1')
+  const step2Start = styles.indexOf('REQ-032 / CV-287 Step 2', step1Start)
+  assert.ok(step1Start >= 0 && step2Start > step1Start, '必须定位到 Step 1 / Step 2 样式块边界')
+  const audioBlock = styles.slice(step1Start, step2Start)
   assert.equal(/@keyframes/.test(audioBlock), false, 'audio 样式块不许新增 @keyframes')
 })
 
@@ -385,11 +389,12 @@ test('REQ-032 Step 2 面板样式：层色落位 + 无反引号/无新插值/无
   // 定位与尺寸 = 演示 .pop-layer。
   assert.match(styles, /\.csAudioLayerPop \{[\s\S]*?bottom: calc\(100% \+ 11px\)[\s\S]*?width: 432px/, '面板必须贴 pill 上方 + 432px')
   assert.match(styles, /\.csAudioPanelBody \{[\s\S]*?max-height: min\(62vh, 452px\)/, '主体必须 62vh 上限')
-  // 材料纪律：只查 Step 2 面板块本身（到模板字面量闭合反引号之前），
+  // 材料纪律：只查 Step 2 面板块本身（到 Step 3 标记为界），
   // 不许新增 @keyframes、不许白字面量 rgba（CV-261，走 color-mix）、不许反引号、不许新插值。
   const step2Start = styles.indexOf('REQ-032 / CV-287 Step 2')
-  const templateClose = styles.indexOf('\n`', step2Start)
-  const panelBlock = styles.slice(step2Start, templateClose > 0 ? templateClose : styles.length)
+  const step3Start = styles.indexOf('REQ-032 Step 3', step2Start)
+  assert.ok(step2Start >= 0 && step3Start > step2Start, '必须定位到 Step 2 / Step 3 样式块边界')
+  const panelBlock = styles.slice(step2Start, step3Start)
   assert.ok(panelBlock.length > 0, '必须定位到 Step 2 面板样式块')
   assert.equal(/@keyframes/.test(panelBlock), false, 'Step 2 面板块不许新增 @keyframes')
   assert.equal(/rgba\(255, 255, 255/.test(panelBlock), false, 'Step 2 面板块不许白字面量 rgba（CV-261，走 color-mix）')

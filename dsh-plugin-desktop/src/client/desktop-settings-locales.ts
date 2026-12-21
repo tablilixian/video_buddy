@@ -95,6 +95,13 @@ export const zh = {
   turnFailure: '用户回合失败',
   jobCompletion: '后台任务完成',
   jobFailure: '后台任务失败',
+  aboutTitle: '关于',
+  aboutIntro: '产品版本、开源许可与隐私说明。',
+  aboutVersion: '产品版本',
+  aboutLicenseLabel: '开源许可',
+  aboutLicenseValue: 'GPL-3.0',
+  aboutPrivacyLabel: '隐私',
+  aboutPrivacyBody: '本地优先：项目与设置保存在本机；只有你主动登录或调用云端能力时，才会上传完成该操作所必需的数据。',
 } as const
 
 export type DesktopSettingsLocaleKey = keyof typeof zh
@@ -194,4 +201,11 @@ export const en: Record<DesktopSettingsLocaleKey, string> = {
   turnFailure: 'User turn failed',
   jobCompletion: 'Background job completed',
   jobFailure: 'Background job failed',
+  aboutTitle: 'About',
+  aboutIntro: 'Product version, open-source license, and privacy notes.',
+  aboutVersion: 'Product version',
+  aboutLicenseLabel: 'License',
+  aboutLicenseValue: 'GPL-3.0',
+  aboutPrivacyLabel: 'Privacy',
+  aboutPrivacyBody: 'Local-first: projects and settings stay on this machine. Only when you sign in or invoke a cloud capability is the data required for that action uploaded.',
 }

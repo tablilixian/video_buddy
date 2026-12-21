@@ -40,9 +40,9 @@ test('REQ-028 拍板②：分辨率展示口径 ↔ 真值档位映射（720P→
     RESOLUTION_DISPLAY.map(item => item.value),
     ['480p', '720p', '1080p'],
   )
-  // 菜单顺序即数组顺序（480P → 720P → 1080P）。默认档 = **视频出厂 480P**
+  // 菜单顺序即数组顺序（480P → 720P → 1080P）。默认档 = 大厅改版后的 1080P（2026-12-21）
   // （2026-10-27 拍板：首页这个面板只管视频，图片档位在图片节点里定）。
-  assert.equal(DEFAULT_LOBBY_RESOLUTION, '480p')
+  assert.equal(DEFAULT_LOBBY_RESOLUTION, '1080p')
   // 真值 → 展示往返一致；未知值回落默认档而不是 undefined（脏数据不炸 chip）。
   for (const item of RESOLUTION_DISPLAY) {
     assert.equal(resolutionDisplay(item.value).value, item.value)

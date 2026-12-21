@@ -273,6 +273,83 @@ const SURFACE_DARK: readonly (readonly [string, string])[] = [
   ['--cs-scrim', 'rgba(11, 13, 18, 0.86)'],
 ]
 
+/**
+ * 2026-12-21 首页改版语义令牌（亮 / 暗两轨）。
+ *
+ * 对应设计稿 `docs/ui-lobby-redesign-2026-12-21.html` 的 `--bg / --surface / --text`
+ * 一族，全部落进 `--cs-*` 命名空间（组件不硬编码十六进制，亮暗同构）。
+ * 只承载页面骨架与首页专属材料的语义色；强调色仍走预设驱动的 `--cs-accent`
+ * （四套预设自动生效），状态色走 `--cs-gold / --cs-ok / --cs-warn / --cs-teal`。
+ * 每个令牌都有 styles.ts 消费点（DD-01 棘轮：新增令牌不得空转）。
+ */
+const LOBBY_LIGHT: readonly (readonly [string, string])[] = [
+  ['--cs-bg', '#f5f4fb'],
+  ['--cs-bg-2', '#fbfaff'],
+  ['--cs-sidebar', '#ffffff'],
+  ['--cs-surface', 'rgba(255, 255, 255, 0.86)'],
+  ['--cs-surface-solid', '#ffffff'],
+  ['--cs-surface-2', '#ffffff'],
+  ['--cs-surface-3', '#f1f0fa'],
+  ['--cs-border', 'rgba(22, 22, 40, 0.08)'],
+  ['--cs-border-strong', 'rgba(22, 22, 40, 0.15)'],
+  ['--cs-text', '#14141f'],
+  ['--cs-text-2', '#45475c'],
+  ['--cs-muted', '#7d8098'],
+  ['--cs-cyan', '#0ea5c9'],
+  ['--cs-pink', '#e94b93'],
+  ['--cs-amber', '#d98a1f'],
+  ['--cs-accent-border', 'color-mix(in srgb, var(--cs-accent) 28%, transparent)'],
+  ['--cs-glow', 'rgba(108, 92, 231, 0.22)'],
+  ['--cs-shadow-strong', '0 24px 60px rgba(60, 45, 140, 0.14)'],
+  ['--cs-card-shadow', '0 10px 28px rgba(60, 45, 140, 0.10)'],
+  ['--cs-grid-line', 'rgba(40, 35, 90, 0.06)'],
+  ['--cs-titlebar', 'rgba(255, 255, 255, 0.88)'],
+  ['--cs-composer-bg', 'rgba(255, 255, 255, 0.88)'],
+  ['--cs-pill-bg', 'rgba(20, 20, 40, 0.04)'],
+  ['--cs-pill-bg-hover', 'rgba(20, 20, 40, 0.075)'],
+  ['--cs-overlay', 'rgba(20, 18, 40, 0.42)'],
+  ['--cs-grad-text', 'linear-gradient(100deg, #5b4bd6 0%, #8b5cf6 45%, #0891b2 100%)'],
+  ['--cs-hero-glow-1', 'rgba(124, 92, 255, 0.18)'],
+  ['--cs-hero-glow-2', 'rgba(34, 211, 238, 0.13)'],
+  ['--cs-hero-glow-3', 'rgba(255, 150, 190, 0.17)'],
+  ['--cs-case-thumb-bg', '#e9e7f5'],
+  ['--cs-toast-shadow', '0 16px 42px rgba(60, 45, 140, 0.18)'],
+]
+
+const LOBBY_DARK: readonly (readonly [string, string])[] = [
+  ['--cs-bg', '#08080f'],
+  ['--cs-bg-2', '#0c0c16'],
+  ['--cs-sidebar', '#0a0a13'],
+  ['--cs-surface', 'rgba(18, 18, 29, 0.82)'],
+  ['--cs-surface-solid', '#12121d'],
+  ['--cs-surface-2', '#141420'],
+  ['--cs-surface-3', '#1c1c2c'],
+  ['--cs-border', 'rgba(255, 255, 255, 0.08)'],
+  ['--cs-border-strong', 'rgba(255, 255, 255, 0.16)'],
+  ['--cs-text', '#f5f6fc'],
+  ['--cs-text-2', '#c4c6d8'],
+  ['--cs-muted', '#7f839c'],
+  ['--cs-cyan', '#22d3ee'],
+  ['--cs-pink', '#ff5fa2'],
+  ['--cs-amber', '#ffbe6b'],
+  ['--cs-accent-border', 'color-mix(in srgb, var(--cs-accent) 35%, transparent)'],
+  ['--cs-glow', 'rgba(124, 92, 255, 0.36)'],
+  ['--cs-shadow-strong', '0 24px 60px rgba(0, 0, 0, 0.5)'],
+  ['--cs-card-shadow', '0 12px 32px rgba(0, 0, 0, 0.32)'],
+  ['--cs-grid-line', 'rgba(255, 255, 255, 0.045)'],
+  ['--cs-titlebar', 'rgba(9, 9, 16, 0.92)'],
+  ['--cs-composer-bg', 'rgba(15, 15, 26, 0.84)'],
+  ['--cs-pill-bg', 'rgba(255, 255, 255, 0.045)'],
+  ['--cs-pill-bg-hover', 'rgba(255, 255, 255, 0.085)'],
+  ['--cs-overlay', 'rgba(3, 3, 8, 0.74)'],
+  ['--cs-grad-text', 'linear-gradient(100deg, #a78bfa 0%, #8b6cff 42%, #22d3ee 100%)'],
+  ['--cs-hero-glow-1', 'rgba(124, 92, 255, 0.30)'],
+  ['--cs-hero-glow-2', 'rgba(34, 211, 238, 0.13)'],
+  ['--cs-hero-glow-3', 'rgba(255, 95, 162, 0.10)'],
+  ['--cs-case-thumb-bg', '#15151f'],
+  ['--cs-toast-shadow', '0 16px 42px rgba(0, 0, 0, 0.45)'],
+]
+
 const renderPairs = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([name, value]) => `  ${name}: ${value};`).join('\n')
 
@@ -341,10 +418,12 @@ export function brandCssText(presetId: string | null | undefined): string {
     nonColorText,
     coverText,
     renderPairs(SURFACE_LIGHT),
+    renderPairs(LOBBY_LIGHT),
     renderPairs(light),
     '}',
     `body[data-ds-dark-theme][data-cs-brand="${preset.id}"] {`,
     renderPairs(SURFACE_DARK),
+    renderPairs(LOBBY_DARK),
     renderPairs(dark),
     '}',
   ].join('\n')

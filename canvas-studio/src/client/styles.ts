@@ -90,70 +90,92 @@ const STUDIO_STYLES = `
   pointer-events: none;
 }
 
-/* CV-064 lobby 态（无项目）：对话从右栏挪到中栏居中。
+/* CV-064 / 2026-12-21 首页改版：lobby 态单列滚动主栏。
  *
- * 实现要点：对话槽（.csChat）**不搬家、不卸载** —— JSX 条件渲染换容器会让
- * 上游 conversation 组件重建，草稿 / 滚动 / 会话绑定全丢。这里只重排 grid：
- * 第三列压 0px，中栏切成「品牌条（auto）/ 聊天（1fr）」两行。
+ * 实现要点不变：对话槽（.csChat）**不搬家、不卸载** —— JSX 条件渲染换容器会让
+ * 上游 conversation 组件重建，草稿 / 滚动 / 会话绑定全丢。这里只用 CSS grid
+ * 重排：左栏固定 236px（sticky 在滚动容器里保持可见），中栏三行 =
+ * 顶栏+Hero（.csCanvas）/ 宿主输入卡（.csChat）/ 内容区（.csLobbyTail），
+ * 整个 .csFrame 纵向滚动，读取顺序与 mockup 的 .main > .topbar + .scroll 一致。
+ * 第三列压 0px（与旧版一致，lobby 的聊天已挪到中栏）。
+ *
+ * container-type: size 让 sticky 左栏能用 100cqh 精确等于滚动视口高度（.csFrame
+ * 是 titlebar 之下的内容区，100vh 会把标题栏高度也算进来，用户卡被裁掉一截）。
  *
  * 浮层类子元素（.csContextMenu / .csToasts / .csOverlay / 各 Modal）都是
- * position: fixed，不参与 grid 排布，不受 two-row 影响。
- *
- * 例外是 .csDetailDrawer：它改成挂在中栏 .csCanvasBody 内做绝对定位（底边贴
- * 时间轴顶边、宽度随画布），因此**受** two-row 影响 —— 这正是想要的：中栏变矮，
- * 抽屉跟着变矮，它从不越到右栏那一列上去。 */
+ * position: fixed，不参与 grid 排布，不受三行布局影响。 */
 .csFrame[data-mode="lobby"],
 .csFrame[data-mode="lobby-pending"] {
-  grid-template-columns: 280px minmax(0, 1fr) 0px;
-  /* 第三行（auto）：CV-065 推荐技能横滚，落在聊天卡片下方。 */
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: 236px minmax(0, 1fr) 0px;
+  /* 2026-12-21 首页改版：不能用 auto —— 内容（案例 + 技能）总高超过视口时，
+     auto 轨道会被压扁，第 2 行（.csChat）只剩 16px margin，推荐案例整块盖到输入卡上。
+     max-content 让三行保持真实内容高度，超出由 .csFrame 自身滚动。 */
+  grid-template-rows: max-content max-content max-content;
+  align-content: start;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: size;
+  background-color: var(--cs-bg);
+  background-image:
+    radial-gradient(var(--cs-grid-line) 1px, transparent 1px),
+    radial-gradient(920px 420px at 50% 0%, var(--cs-hero-glow-1), transparent 70%),
+    radial-gradient(620px 320px at 88% 84px, var(--cs-hero-glow-2), transparent 72%),
+    radial-gradient(560px 320px at 10% 120px, var(--cs-hero-glow-3), transparent 72%);
+  background-size: 22px 22px, 100% 100%, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 0 0;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat;
 }
 
 .csFrame[data-mode="lobby"] .csProjects,
-.csFrame[data-mode="lobby-pending"] .csProjects { grid-area: 1 / 1 / 4 / 2; }
+.csFrame[data-mode="lobby-pending"] .csProjects {
+  grid-area: 1 / 1 / 4 / 2;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100cqh;
+  background: var(--cs-sidebar);
+  border-right: 1px solid var(--cs-border);
+}
 .csFrame[data-mode="lobby"] .csCanvas,
-.csFrame[data-mode="lobby-pending"] .csCanvas { grid-area: 1 / 2 / 2 / 3; }
-/* CV-065：lobby 中栏第三行 —— 推荐技能横滚（work 态不渲染，行塌为 0）。 */
+.csFrame[data-mode="lobby-pending"] .csCanvas {
+  grid-area: 1 / 2 / 2 / 3;
+  /* 顶栏在网格里跨 1/4 行（sticky 包含块要覆盖整页才能吸顶），这里给它让出 58px。 */
+  padding-top: 58px;
+  overflow: visible;
+  background: transparent;
+}
+/* 内容区顶栏：挂 .csFrame 直下，跨满三行只为拿到整页高的 sticky 包含块；自身
+   align-self:start + 固定 58px，视觉上仍贴在视口顶部（滚动页面时不跟着 hero 走）。 */
+.csFrame[data-mode="lobby"] .csTopbar,
+.csFrame[data-mode="lobby-pending"] .csTopbar {
+  grid-column: 2 / 3;
+  grid-row: 1 / 4;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+/* 宿主对话根节点自带一块实底背景（暗色 #151517），大厅里它会把画布底与光晕
+   盖成一块黑板，随 .csChat 一起透明让位。 */
+.csFrame[data-mode="lobby"] .csChat [data-phase],
+.csFrame[data-mode="lobby-pending"] .csChat [data-phase] { background: transparent; }
+/* 中栏第二行：宿主输入卡（视觉重塑见文件末尾「首页改版」段的 [data-composer-card]）。 */
 .csFrame[data-mode="lobby"] .csLobbyTail,
 .csFrame[data-mode="lobby-pending"] .csLobbyTail { grid-area: 3 / 2 / 4 / 3; }
-/* 聊天卡片：居中、限宽限高，**读作「还没开拍的画布本体」**。
- *
- * DD-10：此前它是一块扁平白盒 + 1px 描边 + 几乎看不见的阴影。而同一屏里的
- * .csLobbyHero（lobby 态同位置品牌条）**早已**用了画布语言（L1 底色 + 双层
- * 点阵 + accent 光晕，C7/DD-06 做的）—— 一屏两套语言，这才是「跟正式画布不像
- * 一家人」的根因。这里把同一套配方搬过来：卡片读成「画布已经就位、只是还没
- * 开拍」，宿主渲染的 hero 与输入框浮在它上面。位置语义从「一个悬空的表单框」
- * 变成「制作台上摊开的那张画布」。
- *
- * 参数与 .csLobbyHero / .csCanvasSurface 同源（120 主格 / 24 细格，光晕在
- * background-image 第一层）。底色用 --cs-canvas-bg-l1（比最深的画布底色亮一档）
- * 而不是 --cs-canvas-bg —— 画布本体要保持最深，卡片是「画布的内容面」。 */
 .csFrame[data-mode="lobby"] .csChat,
 .csFrame[data-mode="lobby-pending"] .csChat {
   grid-area: 2 / 2 / 3 / 3;
   justify-self: center;
-  align-self: center;
+  align-self: start;
   width: min(880px, calc(100% - 48px));
-  /* 高度账（渲染台实测抓到过一版错的）：行高 H，卡片自身高 h，上下各留 12px。
-     写成 height: min(560px, 100%) 配 margin: 0 0 12px 时，margin 盒 = H + 12
-     > H，align-self: center 只好把它整体上移 6px —— 卡片于是**盖住上一行
-     6px**。此前第一行是空的（lobby-pending 不渲染任何东西），看不出来；DD-10
-     在第一行放上开拍前条之后，这条底边框就被卡片压掉了中间那一段。
-     正解是让 margin 盒**恰好等于行高**：上 12 + 下 12 都从行高里扣，居中就没有
-     余数，位置也不再依赖容器的实际高度。 */
-  height: min(560px, calc(100% - 24px));
-  margin: 12px 0;
-  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
-  border-radius: var(--cs-radius-lg, 12px);
-  background-color: var(--cs-canvas-bg-l1, var(--dsw-alias-bg-base));
-  background-image:
-    radial-gradient(70% 130% at 50% 0%, var(--cs-accent-soft, transparent), transparent 70%),
-    radial-gradient(var(--cs-canvas-grid-major, var(--dsw-alias-border-l2)) 1px, transparent 1px),
-    radial-gradient(var(--cs-canvas-grid, var(--dsw-alias-border-l2)) 1px, transparent 1px);
-  background-size: 100% 100%, 120px 120px, 24px 24px;
-  background-position: 0 0, 0 0, 0 0;
-  background-repeat: no-repeat, repeat, repeat;
-  box-shadow: var(--cs-shadow-2, none);
+  height: auto;
+  margin: 16px auto 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 
 /* ==================== REQ-005 v1.3（变体 A）：lobby 态布局回退 ====================
@@ -312,6 +334,7 @@ const STUDIO_STYLES = `
 .csFrame[data-rail="strip"][data-mode="lobby"],
 .csFrame[data-rail="strip"][data-mode="lobby-pending"] {
   grid-template-columns: 56px minmax(0, 1fr) 0px;
+  min-width: 0;
 }
 
 /* P7 创作工作流条：模式开关 + 审批提示，位于工具栏与画布之间。 */
@@ -1532,10 +1555,10 @@ const STUDIO_STYLES = `
 
 /* CV-088：Lobby 个性化问候（LobbyHero 品牌条内）。 */
 .csLobbyGreet {
-  margin: 0;
-  font-size: var(--cs-fs-lg, 14px);
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
+  margin: 0 0 4px;
+  font-size: var(--cs-fs-sm, 12px);
+  font-weight: 500;
+  color: var(--cs-muted, var(--dsw-alias-label-tertiary));
 }
 
 /* ===== REQ-030：左栏重排（拍板 ①A ②A ③A ④C，2026-10-08） =====
@@ -1904,9 +1927,9 @@ const STUDIO_STYLES = `
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--cs-radius-sm, 6px);
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
   border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
   font-size: var(--cs-fs-md, 13px);
   font-weight: 600;
@@ -5667,7 +5690,7 @@ button.csNodeHeadAlert:hover {
   word-break: break-word;
   overflow-wrap: anywhere;
   max-width: 100%;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+  box-shadow: var(--cs-toast-shadow, 0 8px 24px rgb(0 0 0 / 16%));
   /* DD-05：入场动效接动效令牌（行进语义 csToastIn，白名单已归位）。 */
   animation: csToastIn var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
 }
@@ -7705,15 +7728,14 @@ button.csNodeHeadAlert:hover {
 
 /* ===== 品牌层（--cs-* 令牌由 src/brand.ts 注入，见 brand-inject.ts；叠加 --dsw-alias-*） ===== */
 
-/* 左侧栏品牌条：场记板 logo + Canvas Studio（创意工厂）。
+/* 左侧栏品牌条：场记板 logo + VideoBuddy（AI 视频工作台）。
    DD-08 / R8：品牌条即栏头 —— 收起左栏的按钮挂在它右侧（整栏显隐的控制必须常驻，
    不能随列表滚动）。 */
 .csBrandHeader {
   display: flex;
   align-items: center;
   gap: var(--cs-space-2, 8px);
-  padding: var(--cs-space-3, 12px) var(--cs-space-3, 12px) 10px;
-  border-bottom: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  padding: 16px 12px 12px;
 }
 /* REQ-005 / CV-256：栏头品牌半边 = 「回首页」按钮。
    与 .csBrandMeta 同一条 flex 布局（吃掉剩余宽度、把收起按钮推到最右），
@@ -8404,88 +8426,119 @@ button.csNodeHeadAlert:hover {
   /* DD-08 / R8：吃掉剩余宽度，把收起按钮推到栏头最右。 */
   flex: 1 1 auto;
 }
+.csBrandNameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .csBrandName {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--dsw-alias-label-primary);
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.35px;
+  line-height: 1.15;
+  color: var(--cs-text, var(--dsw-alias-label-primary));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.csBrandPlan {
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--cs-accent), var(--cs-cyan));
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  text-transform: uppercase;
+}
 .csBrandSub {
-  font-size: 11px;
-  color: var(--cs-accent, var(--dsw-alias-label-tertiary));
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--cs-muted, var(--dsw-alias-label-tertiary));
 }
 
 /* CV-064：Lobby 态中栏顶部品牌条（横向紧凑版，与下方居中的聊天卡片配套）。
    与画布区空态分开：整屏欢迎卡会把聊天挤出视口。 */
 .csLobbyHero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--cs-space-5, 24px);
-  padding: var(--cs-space-5, 24px) var(--cs-space-6, 32px) var(--cs-space-4, 16px);
-  /* C7「未开拍的现场」（DD-06）：lobby 态画布隐藏，hero 就是首屏主体 ——
-     直接借用画布的制图台语言：L1 底色（**自然消费 --cs-canvas-bg-l1**，
-     D3 空转令牌就此退役）+ 与 .csCanvasSurface 同参数的双层点阵（120 主格 /
-     24 细格）+ 一束自顶洒下的低透明度 accent 光晕。层序：光晕最上、主格、细格，
-     光落在点阵上而不是点阵压住光。 */
-  background-color: var(--cs-canvas-bg-l1, var(--dsw-alias-bg-base));
-  background-image:
-    radial-gradient(70% 130% at 50% 0%, var(--cs-accent-soft, transparent), transparent 70%),
-    radial-gradient(var(--cs-canvas-grid-major, var(--dsw-alias-border-l2)) 1px, transparent 1px),
-    radial-gradient(var(--cs-canvas-grid, var(--dsw-alias-border-l2)) 1px, transparent 1px);
-  background-size: 100% 100%, 120px 120px, 24px 24px;
-  background-position: 0 0, 0 0, 0 0;
-  background-repeat: no-repeat, repeat, repeat;
-}
-.csLobbyBrand {
-  display: flex;
-  align-items: center;
-  gap: var(--cs-space-4, 16px);
-  min-width: 0;
-}
-.csLobbyBrandMeta {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 24px 30px var(--cs-space-6, 32px);
+  /* 2026-12-21 改版：首屏不是一块白底独立欢迎卡，而是「摊开在制图台上的第一张
+     画布」—— L1 画布底色 + 与 .csCanvasSurface 同参数的 120/24 双层点阵 +
+     accent-soft 顶部光晕（C7 守卫要求这组字段留在 .csLobbyHero 规则体内）。 */
+  background-color: var(--cs-canvas-bg-l1);
+  background-image:
+    radial-gradient(640px 320px at 50% 0%, var(--cs-accent-soft, transparent), transparent 72%),
+    radial-gradient(420px 240px at 86% 20%, var(--cs-hero-glow-2), transparent 74%),
+    radial-gradient(380px 220px at 12% 30%, var(--cs-hero-glow-3), transparent 74%),
+    radial-gradient(var(--cs-canvas-grid-major, transparent) 1px, transparent 1px),
+    radial-gradient(var(--cs-canvas-grid, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 120px 120px, 24px 24px;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat;
 }
-.csLobbyTitle {
-  margin: 0;
-  font-size: var(--cs-fs-xl, 18px);
-  font-weight: 500;
-  letter-spacing: 0.2px;
-  color: var(--dsw-alias-label-primary);
+.csHeroTitle {
+  margin: 14px 0 8px;
+  font-size: clamp(34px, 3.4vw, 46px);
+  line-height: 1.12;
+  letter-spacing: -1.6px;
+  font-weight: 800;
+  color: var(--cs-text);
 }
-.csLobbyNameZh {
-  margin-left: var(--cs-space-2, 8px);
-  font-size: var(--cs-fs-md, 13px);
-  font-weight: 400;
-  color: var(--cs-accent, var(--dsw-alias-label-secondary));
+.csHeroGrad {
+  background: var(--cs-grad-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
+.csHeroSub {
+  margin: 0 0 12px;
+  max-width: 640px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--cs-text-2);
+}
+/* tagline 保留在无障碍树里（屏幕阅读器可读），视觉上不重复占首屏。 */
 .csLobbyTagline {
-  margin: 0;
-  font-size: var(--cs-fs-sm, 12px);
-  font-style: italic;
-  color: var(--cs-accent, var(--dsw-alias-label-secondary));
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 .csLobbyActions {
   display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--cs-space-2, 8px);
+  margin-top: 4px;
 }
 .csLobbyButtons {
   display: flex;
-  gap: var(--cs-space-3, 12px);
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--cs-space-2, 8px);
 }
 .csLobbyActions button {
-  padding: 7px var(--cs-space-4, 16px);
-  font-size: var(--cs-fs-md, 13px);
-  border-radius: var(--cs-radius-md, 8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: var(--cs-fs-sm, 12px);
+  border-radius: 999px;
   cursor: pointer;
 }
 /* REQ-005 / CV-256：原来的「+ 新建项目」主按钮（.csPrimary 面）随入口一起删掉了，
@@ -8493,12 +8546,21 @@ button.csNodeHeadAlert:hover {
    .csWorkflowApproval button.csPrimary（批准 / 确认关键帧）。 */
 /* 类名里的 Welcome 是历史来源（原属已删的整屏欢迎卡），唯一消费方是 LobbyHero.tsx。 */
 .csLobbyActions .csWelcomeSample {
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--cs-border, var(--dsw-alias-border-l2));
+  background: var(--cs-surface, transparent);
+  color: var(--cs-text-2, var(--dsw-alias-label-primary));
+  box-shadow: var(--cs-card-shadow);
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+              color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+              background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
 }
 .csLobbyActions .csWelcomeSample:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--cs-accent-border, var(--dsw-alias-border-l3));
+  background: var(--cs-pill-bg-hover, var(--dsw-alias-interactive-bg-hover));
+  color: var(--cs-text, var(--dsw-alias-label-primary));
+}
+.csLobbyActions .csWelcomeSample svg {
+  color: var(--cs-accent);
 }
 .csLobbyActions .csWelcomeSample:disabled {
   opacity: 0.55;
@@ -9213,38 +9275,6 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   content: 'Start';
 }
 
-/* ---- hero 态卡片正下方的快捷键脚注（验收拍板） ----
- *
- * 「Enter 提交 · Shift + Enter 换行」是宿主输入框的**既有行为**（InputBar 对
- * Shift+Enter 无条件放行为原生换行、Enter 进提交流程），演示把它写成卡片
- * 正下方的一行提示。hero 态宿主不渲染卡片下方唯一的槽（composer.dock 只在
- * 非 hero 渲染），没有落点 —— 按槽锚 + ::after 伪元素补画（与 data-cs-send
- * 药丸同一族手法）。absolute 不占布局：卡片高度不变；hero 态卡片下的 32px
- * 底部留白（composerHero padding-bottom）正好放下这行，不被滚动容器裁掉。 */
-.csChat [data-phase='hero'] [data-composer-card]::after {
-  content: 'Enter 提交 · Shift + Enter 换行';
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  font-size: var(--cs-fs-xs, 11px);
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::after {
-  content: 'Enter to submit · Shift + Enter for a new line';
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  font-size: var(--cs-fs-xs, 11px);
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
 /* ==================== DD-10：中栏「开拍前条」（lobby-pending） ====================
  *
  * lobby-pending = 项目已选定、还没有第一轮对话。此时中栏第一行**本来什么都不
@@ -9672,6 +9702,15 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
 /* CV-070：默认显示的动态演示 GIF（盖在渐变缩略图上；无 demo 则不渲染）。
    prefers-reduced-motion 降级为静态渐变（不动画敏感用户不强制播）。 */
 .csSkillThumbGif {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 2026-12-21 媒体性能：动态 GIF 的首帧静态封面（首屏只加载它，hover 再播 GIF）。 */
+.csSkillThumbPoster {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -12531,6 +12570,1043 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
 .csUserSubtle {
   color: var(--dsw-alias-label-tertiary);
 }
+/* ==================== 2026-12-21 首页改版：大厅专属组件 ====================
+ * 组件：ContentTopbar / InspirationChips / PipelineStrip / CaseGallery /
+ * CasePreviewModal / SkillGrid / ProjectCenter / LobbySections。
+ * 材料纪律：只消费 brand.ts 的 --cs-* 语义 token（亮/暗两轨同构），不写死色值、
+ * 不加浮层滤镜、不新增关键帧动画。 */
+
+/* ---- 内容区顶栏（大厅 / 开拍前） ---- */
+.csTopbar {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cs-space-4, 16px);
+  height: 58px;
+  box-sizing: border-box;
+  padding: 0 26px;
+  border-bottom: 1px solid var(--cs-border);
+  background: var(--cs-titlebar);
+}
+.csTopbarLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-space-2, 8px);
+  min-width: 0;
+}
+.csTopbarCrumb {
+  font-size: var(--cs-fs-md, 13px);
+  font-weight: 600;
+  color: var(--cs-text-2);
+  white-space: nowrap;
+}
+.csTopbarActions {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-space-2, 8px);
+  flex: none;
+}
+.csTopbarPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csTopbarPill svg {
+  flex: none;
+  color: var(--cs-amber);
+}
+.csTopbarPill:hover {
+  border-color: var(--cs-border-strong);
+  color: var(--cs-text);
+}
+.csTopbarPillStale {
+  border-style: dashed;
+  color: var(--cs-muted);
+}
+.csTopbarPillNum {
+  font-weight: 700;
+  color: var(--cs-text);
+}
+.csTopbarPillUnit {
+  color: var(--cs-muted);
+}
+.csTopbarUpgrade {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--cs-accent), var(--cs-cyan));
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 22px -6px var(--cs-glow);
+  transition: transform var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    filter var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csTopbarUpgrade:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+.csTopbarIconBtn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  cursor: pointer;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csTopbarIconBtn:hover {
+  border-color: var(--cs-border-strong);
+  background: var(--cs-pill-bg-hover);
+  color: var(--cs-text);
+}
+.csTopbarAvatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  line-height: 0;
+  cursor: pointer;
+  box-shadow: 0 4px 14px var(--cs-glow);
+}
+
+/* ---- 今日灵感 chips ---- */
+.csInspiration {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.csInspirationLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 2px;
+  font-size: 10.5px;
+  color: var(--cs-muted);
+}
+.csInspirationLabel svg {
+  flex: none;
+  color: var(--cs-amber);
+}
+.csInspirationChips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.csInspirationChip {
+  padding: 5px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-surface);
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    transform var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csInspirationChip:hover {
+  border-color: var(--cs-accent-border);
+  background: var(--cs-accent-soft);
+  color: var(--cs-text);
+  transform: translateY(-1px);
+}
+
+/* ---- 制作流水线六站（静态，不挂动画、不标进度） ---- */
+.csPipeline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  max-width: 920px;
+  box-sizing: border-box;
+  margin: 16px auto 0;
+  padding: 8px 14px;
+  border: 1px solid var(--cs-border);
+  border-radius: 14px;
+  background: var(--cs-surface);
+  box-shadow: var(--cs-card-shadow);
+  font-size: 10.5px;
+  color: var(--cs-text-2);
+  overflow: hidden;
+}
+.csPipelineSeg {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  min-width: 0;
+}
+.csPipelineSeg:not(:first-child) {
+  flex: 1 1 auto;
+}
+.csPipelineSep {
+  flex: 1 1 auto;
+  min-width: 12px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--cs-border-strong), transparent);
+}
+.csPipelineStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+}
+.csPipelineNum {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border: 1px solid var(--cs-accent-border);
+  border-radius: 50%;
+  background: var(--cs-accent-soft);
+  color: var(--cs-accent);
+  font-size: 8.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.csPipelineAgent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--cs-accent-border);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-accent-soft);
+  color: var(--cs-accent);
+  font-size: 9.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* ---- 内容区容器与区块头 ---- */
+.csFrame[data-mode="lobby"] .csLobbyTail,
+.csFrame[data-mode="lobby-pending"] .csLobbyTail {
+  padding: 0;
+  overflow: visible;
+}
+.csLobbyContent {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 0 30px 74px;
+}
+.csLobbySection {
+  margin-top: 24px;
+}
+.csLobbySectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cs-space-3, 12px);
+  flex-wrap: wrap;
+  margin-bottom: 11px;
+}
+.csLobbySectionLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.csLobbySectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--cs-text);
+}
+.csLobbySectionTitle svg {
+  flex: none;
+  color: var(--cs-accent);
+}
+.csLobbyPill {
+  padding: 2px 7px;
+  border: 1px solid var(--cs-accent-border);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-accent-soft);
+  color: var(--cs-accent);
+  font-size: 9.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.csLobbyTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-pill-bg);
+}
+.csLobbyTab {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cs-muted);
+  font-family: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csLobbyTab:hover {
+  color: var(--cs-text);
+}
+.csLobbyTabActive {
+  background: var(--cs-surface-3);
+  color: var(--cs-text);
+  font-weight: 650;
+}
+.csLobbySectionHint {
+  font-size: 11px;
+  color: var(--cs-muted);
+}
+.csLobbySectionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csLobbySectionLink:hover {
+  color: var(--cs-accent);
+}
+
+/* ---- 推荐案例画廊 ---- */
+.csCaseGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 13px;
+}
+.csCaseCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  border: 1px solid var(--cs-border);
+  border-radius: 16px;
+  background: var(--cs-surface-2);
+  overflow: hidden;
+  box-shadow: var(--cs-card-shadow);
+  cursor: pointer;
+  transition: transform 0.25s var(--cs-ease, ease),
+    border-color 0.25s var(--cs-ease, ease),
+    box-shadow 0.25s var(--cs-ease, ease);
+}
+.csCaseCard:hover {
+  transform: translateY(-4px);
+  border-color: var(--cs-accent-border);
+  box-shadow: 0 20px 42px -14px var(--cs-glow);
+}
+.csCaseThumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--cs-case-thumb-bg);
+}
+.csCaseThumbImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.55s var(--cs-ease, ease);
+}
+.csCaseThumbLive {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.csCaseCard:hover .csCaseThumbImg {
+  transform: scale(1.07);
+}
+.csCaseShade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 12%, var(--cs-overlay) 100%);
+  opacity: 0.72;
+}
+.csCaseBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-overlay);
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.csCasePlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin: auto;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 50%;
+  background: var(--cs-overlay);
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  opacity: 0;
+  transform: scale(0.82);
+  pointer-events: none;
+  transition: opacity 0.25s var(--cs-ease, ease),
+    transform 0.25s var(--cs-ease, ease);
+}
+.csCaseCard:hover .csCasePlay,
+.csCaseCard:focus-visible .csCasePlay {
+  opacity: 1;
+  transform: scale(1);
+}
+.csCaseMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px 10px;
+}
+.csCaseTitle {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--cs-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.csCaseSub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.csCaseSub b {
+  color: var(--cs-accent);
+  font-weight: 650;
+}
+.csCaseSub i {
+  display: inline-block;
+  flex: none;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--cs-muted);
+}
+
+/* ---- 官方活动（当前数据为空：Tab 与网格都只在 LOBBY_EVENTS 非空时出现） ---- */
+.csEventGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+}
+.csEventCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 178px;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--cs-accent) 0%, var(--cs-pink) 52%, var(--cs-cyan) 100%);
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  text-align: left;
+  text-decoration: none;
+  box-shadow: var(--cs-card-shadow);
+}
+.csEventTag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-overlay);
+  font-size: 9.5px;
+  font-weight: 650;
+}
+.csEventTitle {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+.csEventDesc {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ---- 推荐案例预览弹窗 ---- */
+.csCaseOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cs-z-modal, 70);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--cs-overlay);
+}
+.csCaseModal {
+  width: min(860px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 22px;
+  background: var(--cs-surface-solid);
+  box-shadow: var(--cs-shadow-strong);
+}
+.csCaseStage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--cs-bg);
+}
+.csCaseMedia {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.csCaseClose {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 50%;
+  background: var(--cs-overlay);
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  cursor: pointer;
+}
+.csCaseInfo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cs-space-4, 16px);
+  flex-wrap: wrap;
+  padding: 16px 20px 18px;
+}
+.csCaseInfoText {
+  min-width: 0;
+}
+.csCaseInfoTitle {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--cs-text);
+}
+.csCaseInfoMeta {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--cs-muted);
+}
+.csCaseInfoActions {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-space-2, 8px);
+  flex-wrap: wrap;
+}
+.csCaseBtnGhost {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csCaseBtnGhost:hover {
+  background: var(--cs-pill-bg);
+  color: var(--cs-text);
+}
+.csCaseBtnPrimary {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--cs-accent), var(--cs-cyan));
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  box-shadow: 0 8px 22px -6px var(--cs-glow);
+  transition: transform var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    filter var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csCaseBtnPrimary:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+/* ---- 推荐技能网格 ---- */
+.csLobbySkillGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 10px;
+}
+.csLobbySkillCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  font-family: inherit;
+  border: 1px solid var(--cs-border);
+  border-radius: 14px;
+  background: var(--cs-surface-2);
+  box-shadow: var(--cs-card-shadow);
+  cursor: pointer;
+  transition: transform 0.2s var(--cs-ease, ease),
+    border-color 0.2s var(--cs-ease, ease),
+    box-shadow 0.2s var(--cs-ease, ease);
+}
+.csLobbySkillCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--cs-accent-border);
+  box-shadow: 0 14px 30px -12px var(--cs-glow);
+}
+.csLobbySkillThumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 84px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--cs-case-thumb-bg);
+  color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
+}
+.csLobbySkillThumbImg,
+.csLobbySkillThumbLive {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.csLobbySkillInfo {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.csLobbySkillTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.csLobbySkillTitle {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cs-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.csLobbySkillH3 {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--cs-accent-border);
+  border-radius: 4px;
+  background: var(--cs-accent-soft);
+  color: var(--cs-accent);
+  font-size: 8px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+.csLobbySkillDesc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.38;
+  color: var(--cs-muted);
+}
+.csLobbySkillTags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 1px;
+}
+.csLobbySkillTag {
+  padding: 1px 5px;
+  border: 1px solid var(--cs-border);
+  border-radius: 5px;
+  background: var(--cs-pill-bg);
+  color: var(--cs-text-2);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+/* ---- 技能分类 chips（选中态读 aria-pressed，不另造选中类） ---- */
+.csLobbyFilterChips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.csLobbyFilterChip {
+  padding: 4px 9px;
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-surface);
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csLobbyFilterChip:hover {
+  border-color: var(--cs-accent-border);
+  color: var(--cs-text);
+}
+.csLobbyFilterChip[aria-pressed='true'] {
+  border-color: var(--cs-accent-border);
+  background: var(--cs-accent-soft);
+  color: var(--cs-accent);
+  font-weight: 650;
+}
+
+/* ---- 全部项目全屏页（复用 ProjectList） ---- */
+.csProjectCenterOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cs-z-modal, 70);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--cs-overlay);
+}
+.csProjectCenter {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: hidden;
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 22px;
+  background: var(--cs-bg-2);
+  box-shadow: var(--cs-shadow-strong);
+}
+.csProjectCenterHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cs-space-4, 16px);
+  flex: none;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--cs-border);
+}
+.csProjectCenterTitles {
+  min-width: 0;
+}
+.csProjectCenterTitle {
+  margin: 0;
+  font-size: var(--cs-fs-xl, 18px);
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--cs-text);
+}
+.csProjectCenterSub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--cs-muted);
+}
+.csProjectCenterClose {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 9px;
+  background: var(--cs-surface-2);
+  color: var(--cs-text-2);
+  cursor: pointer;
+}
+.csProjectCenterBody {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  background: var(--cs-surface-solid);
+}
+
+/* ---- 左栏「最近项目」精简态 ---- */
+/* 236px 侧栏里三条信息（封面 34 + 徽标 + kebab + 三段副行）会把标题挤到 2 个字。
+   最近列表按 mockup 精简：徽标只留状态图标（相对时间在副行里已有）、规格段让位、
+   行内菜单收进「查看全部项目 →」的项目中心（分组 / 重命名 / 删除 / 移动全在那里）。 */
+.csProjectListRecent {
+  padding-top: 2px;
+}
+.csProjectListRecent .csProjectBadgeTime { display: none; }
+.csProjectListRecent .csProjectBadge { min-width: 0; }
+.csProjectListRecent .csProjectRowActions { display: none; }
+.csProjectsHeaderRecent {
+  margin-top: 2px;
+}
+.csRecentAll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cs-text-2);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
+    color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+}
+.csRecentAll:hover {
+  background: var(--cs-pill-bg-hover);
+  color: var(--cs-accent);
+}
+
+/* ---- 宿主创作卡重塑（大厅 hero 态）：圆角渐变描边卡 + 光晕 ---- */
+.csChat [data-phase='hero'] [data-composer-card] {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background:
+    linear-gradient(var(--cs-composer-bg), var(--cs-composer-bg)) padding-box,
+    linear-gradient(115deg,
+      color-mix(in srgb, var(--cs-accent) 72%, transparent),
+      color-mix(in srgb, var(--cs-cyan) 38%, transparent) 46%,
+      color-mix(in srgb, var(--cs-pink) 50%, transparent)) border-box;
+  box-shadow: 0 30px 70px -22px var(--cs-glow), var(--cs-shadow-strong);
+  transition: box-shadow var(--cs-duration-base, 200ms) var(--cs-ease, ease);
+}
+.csChat [data-phase='hero'] [data-composer-card]:focus-within {
+  box-shadow: 0 34px 80px -20px var(--cs-glow),
+    0 0 0 4px var(--cs-accent-soft),
+    var(--cs-shadow-strong);
+}
+
+/* hero 态卡片正下方的快捷键脚注（宿主既有行为，REQ-028 拍板保留）。 */
+.csChat [data-phase='hero'] [data-composer-card]::after {
+  content: 'Enter 提交 · Shift + Enter 换行';
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 6px;
+  font-size: var(--cs-fs-xs, 11px);
+  line-height: 16px;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::after {
+  content: 'Enter to submit · Shift + Enter for a new line';
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 6px;
+  font-size: var(--cs-fs-xs, 11px);
+  line-height: 16px;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 2026-12-21 改版：隐藏上游 hero 的 fish + 标题 + 「预览版」角标那一行。
+ * 宿主 HeroShell 的 headline 容器没有稳定类名（CSS Modules 哈希），但它是
+ * 整个 hero 里唯一「直接子级是 span、且该 span 内挂着 conversation.hero.brand.mark
+ * 槽出口」的 div；用 :has() 的直接子级链条精确命中它（不能用后代选择器，
+ * 那会把 composerStack 一起藏掉）。这样首屏只留我们自己的居中 Hero。 */
+.csChat [data-phase='hero'] div:has(> span > [data-slot='conversation.hero.brand.mark']) {
+  display: none !important;
+}
+
+/* ---- 焦点可见性（新交互件统一走 accent 描边） ---- */
+.csTopbarPill:focus-visible,
+.csTopbarUpgrade:focus-visible,
+.csTopbarIconBtn:focus-visible,
+.csTopbarAvatar:focus-visible,
+.csInspirationChip:focus-visible,
+.csCaseCard:focus-visible,
+.csCaseClose:focus-visible,
+.csCaseBtnGhost:focus-visible,
+.csCaseBtnPrimary:focus-visible,
+.csLobbyFilterChip:focus-visible,
+.csLobbySkillCard:focus-visible,
+.csLobbySectionLink:focus-visible,
+.csLobbyTab:focus-visible,
+.csRecentAll:focus-visible,
+.csProjectCenterClose:focus-visible {
+  outline: 2px solid var(--cs-accent);
+  outline-offset: 2px;
+}
+
+/* ---- 窄容器降级（.csFrame 在 lobby 态是 size container） ---- */
+@container (max-width: 1180px) {
+  .csCaseGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .csLobbySkillGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .csTopbar {
+    padding: 0 16px;
+  }
+}
+@container (max-width: 900px) {
+  .csCaseGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .csEventGrid {
+    grid-template-columns: 1fr;
+  }
+  .csLobbyContent {
+    padding: 0 16px 64px;
+  }
+  .csLobbyHero {
+    padding: 20px 16px 22px;
+  }
+  .csPipeline {
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  .csPipelineSeg:not(:first-child) {
+    flex: 0 0 auto;
+  }
+  .csPipelineSep {
+    flex: none;
+    width: 14px;
+  }
+}
+
+/* ---- 动效降级 ---- */
+@media (prefers-reduced-motion: reduce) {
+  .csTopbarPill,
+  .csTopbarUpgrade,
+  .csTopbarIconBtn,
+  .csInspirationChip,
+  .csCaseCard,
+  .csCaseThumbImg,
+  .csCasePlay,
+  .csCaseBtnGhost,
+  .csCaseBtnPrimary,
+  .csLobbySkillCard,
+  .csLobbyFilterChip,
+  .csLobbyTab,
+  .csRecentAll {
+    transition: none;
+  }
+  .csCaseCard:hover,
+  .csInspirationChip:hover,
+  .csTopbarUpgrade:hover,
+  .csLobbySkillCard:hover,
+  .csCaseBtnPrimary:hover {
+    transform: none;
+  }
+}
+
 `
 
 /** Inject the studio stylesheet once per browser lifetime. */

@@ -112,7 +112,7 @@ describe('desktop profile composition', {
     expect(preset.id).toBe('canvas')
     // A NAMED preset is classified as custom by the client, so the Coding Tools
     // switch neither hides it nor reconciles the default back to `standard`.
-    expect(preset.name).toBe('Canvas Studio')
+    expect(preset.name).toBe('VideoBuddy')
 
     const plugins = preset.plugins ?? []
     const pluginIds = plugins.map(plugin => plugin.id)

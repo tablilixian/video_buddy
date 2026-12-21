@@ -19,9 +19,16 @@ function packageNameOf(name: string): string | undefined {
   return name.split('/')[0] ?? undefined
 }
 
-/** Collect `name` values on entries that also declare a plugin `id`. */
+/**
+ * Collect `name` values on loader entries (objects inside arrays) that also declare a plugin `id`.
+ * 非数组位置的普通对象是条目自己的 config（例如 preset 的展示名 `config.name`），不是插件包名，不能收集。
+ */
 function collectPluginNames(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(collectPluginNames)
+  if (!Array.isArray(value)) return []
+  return value.flatMap(collectEntryNames)
+}
+
+function collectEntryNames(value: unknown): string[] {
   if (value === null || typeof value !== 'object') return []
   const entry = value as Record<string, unknown>
   const found: string[] = []
@@ -29,8 +36,15 @@ function collectPluginNames(value: unknown): string[] {
     && packageNameOf(entry.name) !== undefined) {
     found.push(entry.name)
   }
-  for (const nested of Object.values(entry)) found.push(...collectPluginNames(nested))
+  for (const nested of Object.values(entry)) found.push(...collectNestedArrays(nested))
   return found
+}
+
+/** 只在嵌套对象里找数组（插件条目都在数组里）；嵌套对象本身是配置，不算条目。 */
+function collectNestedArrays(value: unknown): string[] {
+  if (Array.isArray(value)) return collectPluginNames(value)
+  if (value === null || typeof value !== 'object') return []
+  return Object.values(value).flatMap(collectNestedArrays)
 }
 
 /** Find one loader entry by `id` anywhere in the patch tree. */

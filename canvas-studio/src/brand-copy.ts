@@ -1,25 +1,26 @@
 /**
- * Canvas Studio 品牌文案与三态微文案（集中常量表）。
+ * VideoBuddy 品牌文案与三态微文案（集中常量表）。
  *
- * 统一「导演 / 镜头 / 成片」语汇（brand-identity-proposal.md §6）。纯数据模块，
- * 组件只从这里取文案，不散落硬编码。命名：Canvas Studio（英文主名）· 创意工厂
- * （中文运营名，2026-08-31 拍板）；tagline From idea to final cut.
+ * 2026-12-21 首页改版：品牌统一为 VideoBuddy（副标题「AI 视频工作台」），
+ * 首屏主标题「把灵感，拍成片」。仍沿用「导演 / 镜头 / 成片」语汇。纯数据模块，
+ * 组件只从这里取文案，不散落硬编码。中文真值由 `studio.state` / `studio.common`
+ * 字典引用；英文界面显示对应英文文案。
  */
 export const BRAND = {
-  /** 英文主名。 */
-  name: 'Canvas Studio',
-  /** 中文运营名。 */
-  nameZh: '创意工厂',
-  /** 主 Tagline（已定案）。 */
-  tagline: 'From idea to final cut.',
+  /** 英文主名（与中文运营名统一，全产品只此一个主名）。 */
+  name: 'VideoBuddy',
+  /** 副标题（原「中文运营名」；现作为品牌副标题显示）。 */
+  nameZh: 'AI 视频工作台',
+  /** 主 Tagline。 */
+  tagline: 'Turn inspiration into a finished film.',
   /** Tagline 中文。 */
-  taglineZh: '从创意到成片',
-  /** 一句话定位（正式场合：README / 设置页 About）。 */
-  positioning: 'Agent 驱动的 AI 视频生产工作台',
+  taglineZh: '把灵感，拍成片',
+  /** 一句话定位（正式场合：README / 设置页「关于」）。 */
+  positioning: 'Agent 驱动的 AI 视频工作台',
   /** 定位完整句。 */
-  positioningFull: 'Agent 驱动的 AI 视频生产工作台：你定方向，AI 执导全程。',
-  /** 副语（欢迎屏 / About 补充）。 */
-  subline: 'Let your agent direct.',
+  positioningFull: 'Agent 驱动的 AI 视频工作台：一句话生成分镜、角色、场景与成片。',
+  /** 副语（关于页补充）。 */
+  subline: 'Direct, shoot, edit — hand it to VideoBuddy Agent.',
 } as const
 
 /** 空态（empty）三场景文案。 */
@@ -59,7 +60,7 @@ export const LOBBY_COPY = {
    * 跟着入口搬到创作台 —— 它在输入框**下面**，措辞不能再拿位置关系说事（会跟
    * 读者的实际视线相反），改成直接说「回车即开工」这个真动作。
    */
-  hint: '描述你的创意 —— 分镜、定妆、场景与成片，agent 替你排好；回车即开工。',
+  hint: '描述你想创作的内容，例如：雨夜霓虹巷子里，一个穿风衣的人回头看向镜头…',
   // 「示例项目」短说明随按钮暂时隐藏一并移除（见上方 EMPTY_COPY 的注释）。
 } as const
 

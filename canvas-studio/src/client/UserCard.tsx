@@ -23,6 +23,7 @@ import { useStudioState, useStudioUi } from './studio-locale.js'
 import type { AccountCreditsView } from '../contracts/account.js'
 import { signOutAuth, type AuthState } from './auth/auth-store.js'
 import { CreditsCard } from './CreditsCard.js'
+import { formatCredits } from '../account-format.js'
 import type { SettingsTab } from './settings-field-meta.js'
 
 /**
@@ -54,6 +55,8 @@ export interface UserCardProps {
   onOpenBilling?(): void
   /** 打开积分包购买区（当前与订阅页同页）。 */
   onBuyCredits?(): void
+  /** 2026-12-21：外部请求打开面板（内容区顶栏头像点击）。每次递增即触发一次打开。 */
+  openRequest?: number | undefined
 }
 
 /** 齿轮图标：未登录态独立入口 / 已登录态面板内「设置」行共用同一个 SVG。 */
@@ -163,6 +166,11 @@ export function UserCard(props: UserCardProps): ReactElement {
 
   const toggle = (): void => setOpen(current => !current)
 
+  // 顶栏头像点击：递增信号 → 打开弹层（与用户条点击开同一面板，不另造第二份）。
+  useEffect(() => {
+    if (props.openRequest !== undefined && props.openRequest > 0) setOpen(true)
+  }, [props.openRequest])
+
   const measure = (): void => {
     if (rootRef.current === null) return
     const userRect = rootRef.current.getBoundingClientRect()
@@ -208,6 +216,21 @@ export function UserCard(props: UserCardProps): ReactElement {
   const openBilling = props.onOpenBilling ?? (() => {})
   const buyCredits = props.onBuyCredits ?? openBilling
   const refreshCredits = props.onRefreshCredits ?? (() => {})
+
+  // 副行 = 真实「套餐 · 积分」（2026-12-21 改版，不再裸邮箱）。
+  // 两个来源都是既有 store：billing 的 planName（null=未订阅，undefined=未读到）
+  // 与 Host 余额视图的 available_balance（enabled 且已读到才有数字，否则中性占位）。
+  // 未登录 / 本地模式没有这些数据，仍退回本地模式中性文案，不编造身份。
+  const planText = props.planName === undefined
+    ? '—'
+    : (props.planName === null ? t('billNotSubscribed') : props.planName)
+  const availableBalance = props.creditsView?.enabled === true && props.creditsView.balance !== null
+    ? props.creditsView.balance.available_balance
+    : null
+  const creditsText = availableBalance === null
+    ? '—'
+    : `${formatCredits(availableBalance)} ${t('creditsUnit')}`
+  const subLine = signedIn ? `${planText} · ${creditsText}` : tState('localHint')
 
   return (
     <div className="csUser" ref={rootRef}>
@@ -299,7 +322,7 @@ export function UserCard(props: UserCardProps): ReactElement {
             {signedIn ? <LetterAvatar name={displayName} size={30} /> : <GuestAvatar size={30} />}
             <span className="csUserBarMeta">
               <span className="csUserBarName">{displayName}</span>
-              <span className="csUserBarSub">{signedIn ? (auth!.user!.email ?? displayName) : tState('localHint')}</span>
+              <span className="csUserBarSub">{subLine}</span>
             </span>
           </button>
         </div>

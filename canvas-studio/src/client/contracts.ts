@@ -236,6 +236,14 @@ export interface StudioProjectListInjected {
    */
   insertLibChip(assetId: string): boolean
   /**
+   * 2026-12-21 首页改版：把一段提示词填进宿主输入框（今日灵感 chips / 案例
+   * 「以此为参考创作」）。走宿主 input shell 的 `insertText`（追加到草稿末尾，
+   * 保留用户已有内容）+ `focus`；无会话 / 管线不可用时返回 false，调用方降级。
+   */
+  fillComposerText(text: string): boolean
+  /** 把焦点交还宿主输入框（技能卡整卡点击后聚焦，走 shell.focus()）。 */
+  focusComposer(): void
+  /**
    * 按**节点上已保存的**生成参数重试一个节点（写回原节点，不产生新边）。
    * 参数编辑走 `updateNode({ generationPrompt })`，本接口不接受覆盖 ——
    * 见 `src/node-params.ts` 的说明。

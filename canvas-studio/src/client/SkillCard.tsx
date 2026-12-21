@@ -13,9 +13,11 @@
  * CV-071：hover 浮层「查看详情/使用」按钮（详情弹窗由广场承载）。
  * CV-076：左上角 H3 badge（真实信息：该 skill 基于 H3 技术路线）。
  */
+import { useState } from 'react'
 import type { ReactElement } from 'react'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
 import { SKILL_CATEGORY_KEYS, skillDisplaySummary, skillDisplayTitle } from '../skill-catalog.js'
+import { posterOfDemo } from '../lobby-showcase.js'
 import type { SkillListItem, SkillOrigin } from '../contracts/skill.js'
 import { SkillIcon } from './SkillIcon.js'
 import { SkillStatusBadge } from './SkillStatusBadge.js'
@@ -51,13 +53,31 @@ function thumbStyle(hue: number): Record<string, string> {
 export function SkillCard(props: SkillCardProps): ReactElement {
   const { entry, onActivate, onDetail, origin, statusItem, onDelete } = props
   const { t, snapshot } = useStudioUi()
-  // CV-070：有 demo 就**默认显示**动图（不依赖 hover）；hover 由 CSS 叠加菜单。
+  // 2026-12-21 媒体性能：有首帧封面（poster-*.gif）的技能卡首屏只挂静态封面，
+  // hover / focus 时才加载动态演示 GIF；没有封面的老条目仍默认显示动图（CV-070）。
+  const [playing, setPlaying] = useState(false)
   const showDemo = entry.demo !== undefined
+  const poster = posterOfDemo(entry.demo)
   return (
-    <article className="csSkillCard">
+    <article
+      className="csSkillCard"
+      onMouseEnter={() => { setPlaying(true) }}
+      onMouseLeave={() => { setPlaying(false) }}
+      onFocus={() => { setPlaying(true) }}
+      onBlur={() => { setPlaying(false) }}
+    >
       <div className="csSkillThumb" style={thumbStyle(entry.hue)}>
         <SkillIcon id={entry.icon} size={26} />
-        {showDemo && (
+        {showDemo && poster !== null && (
+          <img
+            className="csSkillThumbPoster"
+            src={`/canvas-studio/style-demos/${poster}`}
+            alt=""
+            draggable={false}
+            loading="lazy"
+          />
+        )}
+        {showDemo && (poster === null || playing) && (
           <img
             className="csSkillThumbGif"
             src={`/canvas-studio/style-demos/${entry.demo}`}

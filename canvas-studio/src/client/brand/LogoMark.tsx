@@ -28,7 +28,7 @@ export function LogoMark(props: LogoMarkProps): ReactElement {
       viewBox="0 0 64 64"
       fill="none"
       role="img"
-      aria-label="Canvas Studio"
+      aria-label="VideoBuddy"
     >
       {/* 主体 squircle：铰链缝 + 画布窗为负空间（evenodd 镂空）。 */}
       <path

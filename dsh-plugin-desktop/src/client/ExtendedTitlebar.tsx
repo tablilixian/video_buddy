@@ -178,9 +178,10 @@ export function DesktopFrameTitlebar({ api, environment, t }: DesktopFrameTitleb
       data-material={environment.material}
     >
       <div className="dshDesktopFrameIdentity">
-        {/* CV-060：产品名统一为 VideoBuddy（原硬编码 DSH Desktop）。 */}
+        {/* CV-060：产品名统一为 VideoBuddy（原硬编码 DSH Desktop）。
+            2026-12-21 首页改版：标题栏不再展示版本号（v2.0.x 只在「关于」/桌面设置里
+            出现）；DesktopVersionControl 组件保留导出，供关于页与测试使用。 */}
         <span className="dshDesktopFrameProduct">VideoBuddy</span>
-        <DesktopVersionControl version={environment.version} checkForUpdates={api.checkForUpdates} t={t} />
         {/* 2026-12-18：顶部「兼容模式」页签先隐藏（保留组件与调用代码；恢复时取消注释，
             并把 setMode 加回上方参数解构）。 */}
         {/* <DesktopModeControl

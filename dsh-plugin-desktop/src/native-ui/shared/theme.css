@@ -24,43 +24,45 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* 2026-12-21 首页改版：原生窗口统一用 VideoBuddy 大厅亮色 token（与 canvas-studio brand.ts 同源语义）。 */
+  --background: #f5f4fb;
+  --foreground: #14141f;
+  --card: #ffffff;
+  --card-foreground: #14141f;
+  --popover: #ffffff;
+  --popover-foreground: #14141f;
+  --primary: #6c5ce7;
+  --primary-foreground: #ffffff;
+  --secondary: #eceaf8;
+  --secondary-foreground: #14141f;
+  --muted: #f1f0fa;
+  --muted-foreground: #6b6f88;
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: rgba(22, 22, 40, 0.10);
+  --input: rgba(22, 22, 40, 0.14);
+  --ring: #7c5cff;
   --radius: 0.625rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+    /* 暗色：VideoBuddy 深空底 + 紫青主色；不跟随上游灰阶。 */
+    --background: #08080f;
+    --foreground: #f5f6fc;
+    --card: #12121d;
+    --card-foreground: #f5f6fc;
+    --popover: #12121d;
+    --popover-foreground: #f5f6fc;
+    --primary: #8b6cff;
+    --primary-foreground: #ffffff;
+    --secondary: #1c1c2c;
+    --secondary-foreground: #f5f6fc;
+    --muted: #1c1c2c;
+    --muted-foreground: #9a9eb8;
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: rgba(255, 255, 255, 0.10);
+    --input: rgba(255, 255, 255, 0.14);
+    --ring: #8b6cff;
   }
 }
 

@@ -20,7 +20,7 @@ export const TEMPLATE_CHANNEL_SECTION_NAME = 'canvas-studio:template-channel'
 /** 100–199 为工具使用指引带；150/151/152/153/154 已占用，取 155。 */
 export const TEMPLATE_CHANNEL_SECTION_ORDER = 155
 
-export const TEMPLATE_CHANNEL_OFF_TEXT = `## Canvas Studio 模板通道（临时下线）
+export const TEMPLATE_CHANNEL_OFF_TEXT = `## VideoBuddy 模板通道（临时下线）
 
 仅当当前请求涉及「生成视频、编排时间轴、出成片」的结构起点选择时适用本段。
 

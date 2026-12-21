@@ -24,11 +24,17 @@ export const zh = {
   /** welcome 短句（问候句内嵌 + 创作台引导复用）。 */
   welcome: '从一句话创意开始',
   /** tagline 行；{tagline} = 该语言的品牌 tagline（来自 brand-copy）。 */
-  tagline: '未开拍的现场 —— {tagline}',
+  tagline: '{tagline}',
   /** 首屏「资产库」入口按钮。 */
   library: '资产库',
-  /** 品牌中文运营名（英文界面隐藏该标签，留主名即可）。 */
-  brandNameZh: '创意工厂',
+  /** 品牌副标题（英文界面隐藏该标签，留主名即可）。 */
+  brandNameZh: 'AI 视频工作台',
+  /** 首屏主标题（把灵感，拍成片）：前半句。 */
+  heroTitleLead: '把灵感，',
+  /** 首屏主标题：渐变强调的后半句。 */
+  heroTitleGrad: '拍成片',
+  /** 首屏副文案。 */
+  heroSub: '一句话生成分镜、角色、场景与成片 — 导演、摄影、剪辑，交给 VideoBuddy Agent。',
 } as const
 
 /** 本 namespace 的字典 key 联合；供 `LocaleNamespaceMap` 合并使用。 */
@@ -39,7 +45,10 @@ export const en: Record<StudioCommonKey, string> = {
   greet: 'creator',
   greeting: 'Hello, {name} — {welcome}',
   welcome: 'start with a single idea',
-  tagline: 'The set before the first shot — {tagline}',
+  tagline: '{tagline}',
   library: 'Asset library',
   brandNameZh: '',
+  heroTitleLead: 'Turn inspiration into ',
+  heroTitleGrad: 'a finished film',
+  heroSub: 'One line in — storyboard, characters, scenes and a finished cut out. Direction, cinematography and editing go to VideoBuddy Agent.',
 }

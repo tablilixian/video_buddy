@@ -707,6 +707,7 @@ describe('published package surface', () => {
       '!node_modules/canvas-studio/docs/code-review/**',
       '!node_modules/canvas-studio/docs/demos/**',
       '!node_modules/canvas-studio/docs/effect-tests/**',
+      '!node_modules/canvas-studio/docs/evidence/**',
       '!node_modules/canvas-studio/docs/plans/**',
       '!node_modules/canvas-studio/docs/protos/**',
       '!node_modules/canvas-studio/docs/voice-refs/**',

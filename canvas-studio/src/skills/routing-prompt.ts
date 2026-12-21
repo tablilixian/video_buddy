@@ -48,7 +48,7 @@ export const SKILL_ROUTING_SECTION_ORDER = 150
  * 调用；③ 已即兴流程则中止并重走。外加一条降级条款（加载失败两次就声明并
  * 继续），避免模型卡在重试里。
  */
-export const SKILL_ROUTING_SECTION_TEXT = `## Canvas Studio 创作任务路由（条件触发）
+export const SKILL_ROUTING_SECTION_TEXT = `## VideoBuddy 创作任务路由（条件触发）
 
 仅当当前请求涉及「生成图片或视频、分镜规划、AI 短片 / 漫剧创作」时适用本段；其它请求请完全忽略。
 

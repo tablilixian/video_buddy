@@ -44,6 +44,8 @@ export interface DesktopSettingsSectionInjected {
   readonly setMode: (mode: DesktopShellSettings['mode']) => Promise<void>
   readonly desktopSettings: ConfigForm<DesktopShellSettings>
   readonly notificationSettings: ConfigForm<DesktopNotificationSettings>
+  /** 产品版本（来自主进程 environment，只在「关于」段落里展示）。 */
+  readonly version: string
 }
 
 /** Renderer-composed props for the official settings section entry. */
@@ -232,6 +234,7 @@ export function DesktopSettingsSection({
   setMode: persistMode,
   desktopSettings,
   notificationSettings,
+  version,
 }: DesktopSettingsSectionProps) {
   const desktop = useScope(desktopSettings)
   const notifications = useScope(notificationSettings)
@@ -243,6 +246,7 @@ export function DesktopSettingsSection({
   const [restart, setRestart] = useState<RestartState>('none')
   const [pendingProfileDelete, setPendingProfileDelete] = useState<string>()
   const [confirmLan, setConfirmLan] = useState(false)
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'failed'>('idle')
 
   const load = useCallback(async () => {
     setBusy('load')
@@ -353,6 +357,14 @@ export function DesktopSettingsSection({
       }
       requestRestart()
     })
+  }
+
+  const checkUpdates = (): void => {
+    if (updateState === 'checking') return
+    setUpdateState('checking')
+    void api.checkForUpdates()
+      .then(() => { setUpdateState('idle') })
+      .catch(() => { setUpdateState('failed') })
   }
 
   const setNotification = (field: keyof DesktopNotificationSettings, checked: boolean): void => {
@@ -653,6 +665,37 @@ export function DesktopSettingsSection({
             disabled={!notificationValue.enabled || !notificationsWritable || busy !== undefined}
             onChange={checked => { setNotification('notifyOnJobFailure', checked) }}
           />
+        </div>
+      </section>
+      <section className="dshDesktopSettingsGroup" aria-labelledby="dsh-desktop-about-title">
+        <div>
+          <h3 id="dsh-desktop-about-title">{t('aboutTitle')}</h3>
+          <p className="dshDesktopSettingsGroupIntro">{t('aboutIntro')}</p>
+        </div>
+        <div className="dshDesktopSettingsAboutRow">
+          <span className="dshDesktopSettingsAboutLabel">{t('aboutVersion')}</span>
+          <strong className="dshDesktopSettingsAboutValue">VideoBuddy v{version}</strong>
+        </div>
+        <div className="dshDesktopSettingsAboutRow">
+          <span className="dshDesktopSettingsAboutLabel">{t('aboutLicenseLabel')}</span>
+          <span className="dshDesktopSettingsAboutValue">{t('aboutLicenseValue')}</span>
+        </div>
+        <div className="dshDesktopSettingsAboutRow">
+          <span className="dshDesktopSettingsAboutLabel">{t('aboutPrivacyLabel')}</span>
+          <span className="dshDesktopSettingsAboutBody">{t('aboutPrivacyBody')}</span>
+        </div>
+        <div className="dshDesktopSettingsAboutActions">
+          <button
+            type="button"
+            className="dshDesktopSettingsButton dshDesktopSettingsButtonSecondary"
+            disabled={updateState === 'checking'}
+            onClick={checkUpdates}
+          >
+            {t(updateState === 'checking' ? 'checkingForUpdates' : 'checkForUpdates')}
+          </button>
+          {updateState === 'failed' && (
+            <span className="dshDesktopSettingsNotice" role="alert">{t('checkForUpdatesError')}</span>
+          )}
         </div>
       </section>
       {confirmLan && (

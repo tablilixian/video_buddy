@@ -134,13 +134,14 @@ export const RESOLUTION_TIERS: readonly ResolutionTier[] = [
 export const DEFAULT_RESOLUTION_ID: ResolutionId = '720p'
 
 /**
- * **视频**出厂默认档 = 480P。
+ * **视频**出厂默认档 = 1080P（2026-12-21 首页改版拍板：首页清晰度 chip 默认
+ * 显示 1080P，设置页「视频默认分辨率」缺省同步改为 1080P）。
  *
- * 为什么与图片默认（720P）不同：图片贵在分辨率（一次到位，降档会让内容判断失真），
- * 视频贵在时长与重出（先出低档看内容、确认后再升档更划算）。这个差异是拍板结果，
- * 不是巧合 —— 两处默认值都必须引用本常量，不要再写字面量。
+ * 与图片默认（720P）不同：图片一次到位、720P 是推荐档；视频交付成片按 1080P
+ * 起步，需要更快试错时由用户显式降档。两处默认值都必须引用本常量，不要再写
+ * 字面量（`lobby-spec` / `host-config` / 设置页元数据均消费它）。
  */
-export const DEFAULT_VIDEO_RESOLUTION_ID: ResolutionId = '480p'
+export const DEFAULT_VIDEO_RESOLUTION_ID: ResolutionId = '1080p'
 
 /** 严格判定：只认规范键（写路径 / schema 用）。 */
 export function isResolutionId(value: unknown): value is ResolutionId {

@@ -82,7 +82,7 @@ export function LoginModal(props: LoginModalProps): ReactElement {
           </button>
           <div className="csLoginBrand">
             <LogoMark size={44} />
-            <span className="csLoginBrandName" id="cs-login-title">Canvas Studio</span>
+            <span className="csLoginBrandName" id="cs-login-title">VideoBuddy</span>
             <span className="csLoginBrandSub">{t('loginBrandSub')}</span>
           </div>
           <div className="csLoginTabs" role="tablist">

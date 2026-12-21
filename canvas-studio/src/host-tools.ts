@@ -1438,7 +1438,7 @@ function autoLandStoryboardEnabled(): boolean {
  */
 export async function resolveProjectId(registry: ProjectRegistry, cwd: string | undefined): Promise<string> {
   if (!cwd) {
-    throwError('CS-USER-ERR', { message: '当前会话未绑定工作区，请先在左侧打开或创建一个 Canvas Studio 项目' })
+    throwError('CS-USER-ERR', { message: '当前会话未绑定工作区，请先在左侧打开或创建一个 VideoBuddy 项目' })
   }
   const projects = await registry.list()
   let match: string | null = null
@@ -1453,7 +1453,7 @@ export async function resolveProjectId(registry: ProjectRegistry, cwd: string | 
     }
   }
   if (match === null) {
-    throwError('CS-USER-ERR', { message: '当前会话工作区未绑定任何 Canvas Studio 项目，请先在左侧打开或创建一个项目' })
+    throwError('CS-USER-ERR', { message: '当前会话工作区未绑定任何 VideoBuddy 项目，请先在左侧打开或创建一个项目' })
   }
   return match
 }
@@ -1477,7 +1477,7 @@ export function assertRenderCompositionProjectId(
   if (explicit === null) return
   if (knownProjectIds.includes(explicit)) return
   throwError('CS-USER-ERR', {
-    message: `projectId「${explicit}」不是有效的 Canvas Studio 项目 id。请**省略 projectId 参数**（会自动取当前会话项目）后重试。`,
+    message: `projectId「${explicit}」不是有效的 VideoBuddy 项目 id。请**省略 projectId 参数**（会自动取当前会话项目）后重试。`,
   })
 }
 
@@ -2952,7 +2952,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         model: { type: 'string' as const, enum: ['h3', 'seedance2'], description: '【占坑·待接入】视频模型选择：默认 h3（当前后端统一走 FL2VA，即 H3 技术路线）；seedance2 尚未接入，传了会收到提示并按 h3 生成' },
         resolution: { type: 'string' as const, enum: RESOLUTION_ENUM, description: RESOLUTION_PARAM_DESC },
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传 = 保留后端默认行为（实测 H3 默认就产出随画同步的原生音轨，含台词/音效/环境声，不是后期配音）；传 false = 静音。注意后端**没有**该字段（业务 API 会 400 拒收 generate_audio），所以静音是在产物落盘后用 ffmpeg 去掉音轨实现的，速度为流拷贝、画质无损；ffmpeg 不可用时会保留原音轨并明确回 warning' },
-        provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → Canvas Studio 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
+        provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → VideoBuddy 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
         sourceUrls: { type: 'array' as const, description: '首帧图对应的画布产物 URL（此前工具结果里的 url），用于画布流程箭头' },
         shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。画布会把本段视频连到对应分镜卡并排在其右侧' },
         shotTransition: { type: 'string' as const, enum: ['chain', 'cut', 'bridge'], description: '可选：本镜与上镜的衔接语义（随节点落盘，便于回溯）。chain=与上一镜同场景连续（生成前先对上一镜调 extract_last_frame 取末帧作本镜首帧）；cut=跨时空硬切（默认，不链帧）；bridge=同场景大跨度（首尾帧书挡）' },
@@ -3052,7 +3052,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传 = 保留后端默认行为（实测 H3 默认就产出随画同步的原生音轨，含台词/音效/环境声，不是后期配音）；传 false = 静音。注意后端**没有**该字段（业务 API 会 400 拒收 generate_audio），所以静音是在产物落盘后用 ffmpeg 去掉音轨实现的，速度为流拷贝、画质无损；ffmpeg 不可用时会保留原音轨并明确回 warning' },
         audioRefs: { type: 'array' as const, description: '可选：参考音频（H3 官方 audio reference / audio reuse 通道）。**有序数组，顺序即提示词里 <Audio N> 的引用序**。填画布音频节点的 @ref[显示名] 或 upload_image 得到的文件名。官方硬规格：≤3 段、单段 2–15s、**合计 ≤15s**、WAV/MP3、单段 ≤15MB，且**音频不能是唯一输入**（filenames 至少 1 张图，或参考视频 ≥1 段）——不合规会在生成前直接报错。带音频时按参考模式（r2v）生成，与首尾帧插值语义互斥。音乐本身超 15s 时先用 cut_audio 裁出最想要的 ≤15s 片段再引用' },
         videoRefs: { type: 'array' as const, description: '可选：参考视频（H3 官方 reference video 通道，Drama 后端的 video1–video3）。**有序数组，顺序即提示词里 <Video N> 的引用序**。填画布视频节点的 @ref[显示名]，或 upload_video 返回的**句柄**（⚠️ 生成产物名形如 MiniMax_H3_ref2va_00020_.mp4 实测不可入参，与图片的 CV-155 同型）。官方规格：≤3 段、单段 2–15s、**合计 ≤15s**、MP4/MOV（H.264/H.265）、单段 ≤50MB，且图 + 视频 + 音频**合计 ≤12 个文件**——不合规会在生成前直接报错。与音频**不同**：参考视频可以作为唯一输入。带参考视频时按参考模式（r2v）生成，与首尾帧插值语义互斥。⚠️ 目前**只有 Drama 支持**：provider=fal 时带 videoRefs 会直接报错' },
-        provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → Canvas Studio 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
+        provider: { type: 'string' as const, enum: ['drama', 'fal'], description: '视频供应商：drama（默认，自架后端）/ fal（MiniMax H3，需在设置 → VideoBuddy 填写 fal API Key）。留空则用设置页的「默认视频供应商」；重试节点时会自动沿用该片原来的供应商' },
         sourceUrls: { type: 'array' as const, description: '输入图对应的画布产物 URL 数组（按 filenames 同序），用于画布流程箭头' },
         shotRefs: { type: 'array' as const, description: '可选：要关联的分镜卡（镜号（「分镜 N」/ 裸数字 / 「S1-Sh1」）或节点 id，来自提交分镜的工具结果；运镜名与标题前缀不再认）。画布会把本段视频连到对应分镜卡并排在其右侧' },
         shotTransition: { type: 'string' as const, enum: ['chain', 'cut', 'bridge'], description: '可选：本镜与上镜的衔接语义（随节点落盘）。chain=与上一镜同场景连续（filenames 首张放上一镜末帧，用 extract_last_frame 取）；cut=跨时空硬切（默认）；bridge=同场景大跨度（首尾帧书挡）' },

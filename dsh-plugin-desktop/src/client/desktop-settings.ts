@@ -86,6 +86,7 @@ export function applyDesktopSettings(
       platform: environment.platform,
       initialMode: environment.mode,
       micaSupported: environment.micaSupported,
+      version: environment.version,
       setMode,
       desktopSettings,
       notificationSettings,

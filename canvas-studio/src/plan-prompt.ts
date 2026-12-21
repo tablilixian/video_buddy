@@ -68,7 +68,7 @@ export function planSectionText(plan: StudioProjectPlan | undefined): string {
     const hint = minShots === maxShots ? `${minShots} 镜` : `${minShots}–${maxShots} 镜`
     lines.push(`- 目标总时长：${total} 秒 → 建议镜头/生成单元数 ≈ ${hint}（生成路线按单段 5–15 秒、常规 6–8 秒估，短拍并入相邻同场景单元；代码路线按知识点一镜、不受此式限制；单段硬上限 15 秒）。`)
   }
-  return `## Canvas Studio 项目预置（本会话绑定的项目）
+  return `## VideoBuddy 项目预置（本会话绑定的项目）
 
 本项目创建时已锁定以下产出规格，视为用户已确认的事实：
 

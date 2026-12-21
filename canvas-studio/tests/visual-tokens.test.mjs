@@ -1618,7 +1618,7 @@ test('规格行的类名与样式双向配对（有类无规则 = 裸文本；�
  * 一档**（DD-02 的断言），卡片是「画布的内容面」，得亮一档。
  * ======================================================================== */
 
-test('DD-10 守卫：首屏对话卡走画布材质，参数与 .csLobbyHero / .csCanvasSurface 同源', () => {
+test('DD-10 守卫（2026-12-21 首页改版）：首屏对话槽透明让位，宿主创作卡走大厅卡片材料', () => {
   // 两态共用**同一条规则**（组选择器里 lobby 在前、lobby-pending 在后）。
   // 断言要用后面那项取规则体：组选择器里只有**最后一项**紧邻左花括号，
   // ruleBody 对前一项永远取不到（它后面跟的是逗号）—— 这个坑写在这里，别再踩。
@@ -1627,18 +1627,44 @@ test('DD-10 守卫：首屏对话卡走画布材质，参数与 .csLobbyHero / .
     /\.csFrame\[data-mode="lobby"\] \.csChat,\s*\n\s*\.csFrame\[data-mode="lobby-pending"\] \.csChat\s*\{/,
     'lobby 与 lobby-pending 必须共用同一条卡片规则（只改一态 = 另一态退回裸盒子）',
   )
+  // 改版后对话槽本身是一块**透明布局位**：不再自己画卡片（否则会在宿主
+  // 创作卡外面套第二层盒子），卡片材料交给下面那条宿主卡重塑规则。
   const body = ruleBody(STYLES_SRC, '.csFrame[data-mode="lobby-pending"] .csChat')
-  assert.notEqual(body, '', '对话卡的画布材质规则不见了 —— 卡片会退回 1px 描边的白盒子')
-  assert.match(body, /--cs-canvas-bg-l1/, '卡片必须消费 --cs-canvas-bg-l1（比画布本体亮一档）')
-  assert.doesNotMatch(body, /--cs-canvas-bg(?![\w-])/,
-    '卡片不得直接用最深的画布底色 —— 「画布必须是最深一档」是 DD-02 的硬约束')
-  assert.match(body, /--cs-canvas-grid-major/, '卡片必须有画布同款主格点阵')
-  assert.match(body, /--cs-canvas-grid(?![\w-])/, '卡片必须有画布同款细格点阵')
-  assert.match(body, /background-size:[^;]*120px 120px,\s*24px 24px/,
-    '点阵尺寸必须与 .csCanvasSurface / .csLobbyHero 同参数（120 主格 / 24 细格）')
-  assert.match(body, /background-image:\s*radial-gradient\([^;]*--cs-accent-soft/,
-    '光晕必须是 background-image 第一层（光落在点阵上，不是点阵压住光）')
-  assert.match(body, /--cs-line(?![\w-])/, '卡片的描边要走 --cs-line（画布线），不是宿主 border 令牌')
+  assert.notEqual(body, '', '对话槽的布局规则不见了 —— 宿主卡会退回右栏 1px 描边白盒子形态')
+  assert.match(body, /background:\s*transparent/, '对话槽必须透明让位给宿主创作卡（不得再画第二层卡片底）')
+  assert.match(body, /border:\s*0/, '对话槽不得再自带描边（材料归宿主创作卡）')
+  assert.doesNotMatch(body, /--dsw-alias-bg-layer-1|--cs-surface-solid/,
+    '对话槽不得再铺实色底 —— 大厅卡片是「画布上的一张卡」，不是独立面板')
+  // 宿主创作卡（[data-composer-card]）被重塑为圆角渐变描边卡：暗/亮两套都走
+  // --cs-* 语义 token（--cs-composer-bg / --cs-glow / --cs-shadow-strong），
+  // 不再吃宿主 --dsw-specific-input-major 的白盒子底。
+  const card = ruleBody(STYLES_SRC, ".csChat [data-phase='hero'] [data-composer-card]")
+  assert.notEqual(card, '', '宿主创作卡的重塑规则不见了 —— 首页输入区会退回 1px 描边白盒子')
+  assert.match(card, /--cs-composer-bg/, '创作卡底色必须消费 --cs-composer-bg（亮/暗两轨同构）')
+  assert.match(card, /padding-box[\s\S]*border-box/,
+    '渐变描边必须用双层背景（padding-box 实底 + border-box 描边），否则圆角处会漏出方角')
+  assert.match(card, /--cs-accent/, '描边渐变必须走 --cs-accent 主色（随品牌预设换色）')
+  assert.match(card, /--cs-glow/, '卡片光晕必须走 --cs-glow')
+  assert.match(card, /--cs-shadow-strong/, '卡片投影必须走 --cs-shadow-strong')
+  assert.match(card, /border-radius:\s*22px/, '创作卡圆角必须 22px（与预览弹窗同族几何）')
+  assert.doesNotMatch(card, /--dsw-alias-bg-layer-1/, '创作卡不得再用宿主白盒子底')
+})
+
+test('DD-10 守卫：上游 hero 的 fish / 标题 / 预览版角标被精确隐藏（宿主结构漂移即报警）', () => {
+  // 宿主 HeroShell 的 headline 容器是 CSS Modules 哈希类名（选不中），我们用
+  // 「直接子级 span 里挂着 conversation.hero.brand.mark 槽」的 :has() 链条命中。
+  // 这条规则依赖宿主结构：读上游源码验证它仍在（子模块未就绪时只跑样式侧断言）。
+  const hide = ruleBody(STYLES_SRC, ".csChat [data-phase='hero'] div:has(> span > [data-slot='conversation.hero.brand.mark'])")
+  assert.match(hide, /display:\s*none\s*!important/,
+    '上游 hero 标题行必须 display:none !important —— 否则「探索未至之境 / 预览版」漏回首页')
+  const emptyHero = readHost('ui-conversation/src/client/skeleton/EmptyHero.tsx')
+  if (emptyHero === null) return
+  assert.match(emptyHero, /className=\{css\.headline\}/, '上游仍必须有 headline 容器（隐藏规则的作用对象）')
+  assert.match(emptyHero, /className=\{css\.fishHitbox\}/, 'headline 下必须仍是 fishHitbox span（直接子级 span）')
+  assert.match(emptyHero, /renderSlot\('conversation\.hero\.brand\.mark'/, 'fishHitbox 内必须仍挂 conversation.hero.brand.mark 槽')
+  const outlet = readHost('ui-renderer/src/client/scoped-slots.tsx')
+  if (outlet === null) return
+  assert.match(outlet, /data-slot=\{slotKey\}/, '槽出口必须仍写 data-slot 属性（:has 链条的锚）')
 })
 
 test('DD-10 守卫：开拍前条真的接在 lobby-pending 的中栏首行（样式对了不等于接上了）', () => {

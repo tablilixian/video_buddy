@@ -21,7 +21,7 @@ import { dedupeProjectName, summarizeName } from '../project-naming.js'
 // REQ-005 v1.3（变体 A）：lobby 认领时把规格草稿组装成预置规格（与规格行同一份实现）。
 // REQ-028：首页规格草稿的组装与映射真值（纯模块，tests/lobby-spec.test.mjs 直连）。
 import { buildLobbyPlan } from '../lobby-spec.js'
-import { DEFAULT_RESOLUTION_ID, normalizeResolutionId, type ResolutionId } from '../resolution-tiers.js'
+import { DEFAULT_RESOLUTION_ID, DEFAULT_VIDEO_RESOLUTION_ID, normalizeResolutionId, type ResolutionId } from '../resolution-tiers.js'
 import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
 import { createAssetCaptureDefinition } from '../asset-capture.js'
 // CV-500/T-27：web_preview_open 的结果只开弹层，不落卡、不触发画布重载。
@@ -846,6 +846,60 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
    */
   const insertSkillChipEntry = (skill: SkillRefEntry): boolean =>
     insertSkillChip(ctx, currentSessionId(), skill)
+
+  // 2026-12-21 首页改版：灵感 chips / 案例参考把提示词填进宿主输入框。
+  // 与技能 chip 同一条 input shell 通路，不触碰宿主 Lexical 内部 DOM —— 直接改
+  // contenteditable 不会同步进 Lexical 状态。优先走 shell.actions（captureInsertion
+  // 给的是**检测坐标**：草稿里有技能 chip 时 draft.length 与编辑器偏移不一致，按
+  // draft.length 传 span 会插不进去；actions.insertText 同时带草稿版本守卫）。
+  // 旧 facade 只有 shell.insertText 时退回旧路径。
+  interface ComposerShellLike {
+    state: { getSnapshot(): { draft: string; draftRev: number } }
+    actions?: {
+      captureInsertion(): { start: number; end: number; draftRev: number }
+      insertText(text: string, span: { start: number; end: number; draftRev: number }): boolean
+    }
+    insertText(text: string, span: { start: number; end: number; draftRev: number }, keepCompleting?: boolean): boolean
+    focus(): void
+  }
+  const composerShell = (): ComposerShellLike | undefined => {
+    const sid = currentSessionId()
+    if (sid === undefined) return undefined
+    try {
+      const conversation = ctx.get('conversation') as unknown as {
+        input?: { shell?: (id: string) => ComposerShellLike | undefined }
+      } | undefined
+      return conversation?.input?.shell?.(sid)
+    } catch {
+      return undefined
+    }
+  }
+  const fillComposerText = (text: string): boolean => {
+    const shell = composerShell()
+    if (shell === undefined) return false
+    try {
+      const state = shell.state.getSnapshot()
+      const draft = typeof state.draft === 'string' ? state.draft : ''
+      const prefix = draft !== '' && !/\s$/.test(draft) ? ' ' : ''
+      const actions = shell.actions
+      let ok = false
+      if (actions !== undefined && typeof actions.captureInsertion === 'function') {
+        const caret = actions.captureInsertion()
+        ok = actions.insertText(prefix + text, { start: caret.end, end: caret.end, draftRev: caret.draftRev })
+      } else {
+        ok = shell.insertText(prefix + text, { start: draft.length, end: draft.length, draftRev: state.draftRev })
+      }
+      if (ok) shell.focus()
+      return ok === true
+    } catch {
+      return false
+    }
+  }
+  const focusComposer = (): void => {
+    try {
+      composerShell()?.focus()
+    } catch { /* 输入管线不可用：无焦点可还 */ }
+  }
 
   // CV-023 创意捕获（方案 A）：项目会话第一条真人消息自动落为「创意」文本
   // 节点（画布叙事锚点）。幂等去重在 addBriefNode（每项目至多一个
@@ -2251,16 +2305,17 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     },
     /**
      * 2026-10-27：首页清晰度 chip 的初值 = 设置页「视频默认分辨率」。
-     * 读不到按出厂 720P（与 host-config 的 schema default 同源，不另写字面量）。
+     * 读不到按出厂档（DEFAULT_VIDEO_RESOLUTION_ID = 1080P，与 host-config
+     * 的 schema default 同源，不另写字面量）。
      */
     defaultResolution: (): ResolutionId => {
       try {
         const value = ctx.configForms
           .get<CanvasStudioConfig>('canvas-studio')
           .getSnapshot().value?.defaultVideoResolution
-        return normalizeResolutionId(value) ?? DEFAULT_RESOLUTION_ID
+        return normalizeResolutionId(value) ?? DEFAULT_VIDEO_RESOLUTION_ID
       } catch {
-        return DEFAULT_RESOLUTION_ID
+        return DEFAULT_VIDEO_RESOLUTION_ID
       }
     },
   })
@@ -3033,9 +3088,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             aspectRatio: value?.defaultAspectRatio ?? '16:9',
             videoProvider: value?.defaultVideoProvider ?? 'drama',
             // 历史键归一：设置文档里可能还存着旧版本写的 736p / 2k。
-            // 兜底值与 host-config 的出厂默认一致：图片 720P、视频 480P。
+            // 兜底值与 host-config 的出厂默认一致：图片 720P、视频 1080P。
             imageResolution: normalizeResolutionId(value?.defaultImageResolution) ?? DEFAULT_RESOLUTION_ID,
-            videoResolution: normalizeResolutionId(value?.defaultVideoResolution) ?? '480p',
+            videoResolution: normalizeResolutionId(value?.defaultVideoResolution) ?? DEFAULT_VIDEO_RESOLUTION_ID,
           }
         }
         const runAutoTestScenario = async (scenario: AutoTestScenario): Promise<void> => {
@@ -3346,6 +3401,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           // CV-124：把技能插成聊天输入框里的真 chip（同上降级策略）。
           insertSkillChip: insertSkillChipEntry,
           insertLibChip: insertLibChipForId,
+          fillComposerText,
+          focusComposer,
           // 主题分区复用桌面 dsh-client-ui-theme 运行时（切换全局浅色/深色/跟随系统）。
           theme: ctx.theme,
           // 无 subscribe 的 ThemeRuntime 把订阅透出来（覆盖层 iframe 靠它重渲染换色板）。

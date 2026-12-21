@@ -256,7 +256,9 @@ const SC = {
     paddingTop: 4,
   },
 } satisfies Record<string, CSSProperties>
-import { SkillCarousel } from './SkillCarousel.js'
+import { ContentTopbar } from './ContentTopbar.js'
+import { LobbySections } from './LobbySections.js'
+import { ProjectCenter } from './ProjectCenter.js'
 import { SkillMarket } from './SkillMarket.js'
 import { AssetLibraryPage, LibImportDialog } from './AssetLibrary.js'
 import { ActiveSkillChips } from './ActiveSkillChips.js'
@@ -281,7 +283,7 @@ import { getAuthState, initAuthStore, installAuthVisibilityPush, requireSignIn, 
 import { CanvasEmptyHint } from './brand/States.js'
 // CV-065：技能广场元数据（featured / 分类 / 图标 / 色相）。放 src/ 根目录是
 // 为了单测能直连编译产物（Host tsconfig 排除 src/client/**）。
-import { recommendedSkills, skillDisplayTitle, VISIBLE_CATALOG } from '../skill-catalog.js'
+import { skillDisplayTitle, VISIBLE_CATALOG } from '../skill-catalog.js'
 import type { SkillCatalogEntry } from '../skill-catalog.js'
 import { formatSkillToken } from '../skill-chip.js'
 // DD-10：首屏「开拍前条」的模型 —— 与输入区读数带同一个判定入口（零新判定）。
@@ -463,6 +465,7 @@ export function StudioFrame(props: StudioFrameProps) {
     activateSkill, deactivateSkill, actions, runEffectTests, runAutoTestScenario, runExperiment6, stopAutoTest, cleanupTestProjects,
     createGroup, renameGroup, deleteGroup, moveProjectToGroup,
     settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, subscribeTheme, insertAssetChip, insertSkillChip,
+    fillComposerText, focusComposer,
     refreshLibrary, createLibraryAsset, updateLibraryAsset, deleteLibraryAsset, uploadLibraryMedia, insertLibChip,
     // REQ-005 / CV-256：回首页（创意提交改走宿主发送拦截，v1.3 变体 A）。
     goHome,
@@ -700,6 +703,10 @@ export function StudioFrame(props: StudioFrameProps) {
    */
   const signedInName = auth.status === 'signed-in' ? auth.user?.name : undefined
   const [loginOpen, setLoginOpen] = useState(false)
+  // 2026-12-21 首页改版：全部项目全屏页（左栏「查看全部项目 →」/ 导航「项目」入口）
+  // 与顶栏头像点击打开左栏用户面板的请求信号。
+  const [projectCenterOpen, setProjectCenterOpen] = useState(false)
+  const [openUserRequest, setOpenUserRequest] = useState(0)
   // ── CV-358：余额卡（模块级单例，与 auth-store 同构）──
   // 三个触发源：卡片挂载 / 登录态变化 / client/index.ts 的「一次生成彻底结束」。
   const [creditsState, setCreditsState] = useState<CreditsState>(getCreditsState)
@@ -1677,6 +1684,15 @@ export function StudioFrame(props: StudioFrameProps) {
     }
     return false
   }
+  /** 在输入框 [start,end) 区间插入一段文本并聚焦（首页填词的 DOM 降级用）。 */
+  const insertReferenceTokenAt = (input: HTMLInputElement | HTMLTextAreaElement, token: string, start: number, end: number): void => {
+    const next = input.value.slice(0, start) + token + input.value.slice(end)
+    setNativeValue(input, next)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.focus()
+    const caret = start + token.length
+    try { input.setSelectionRange(caret, caret) } catch { /* 非文本选择控件忽略 */ }
+  }
   // REQ-004 / R-P2-01：多选批量「引用到对话」——逐个插 chip（不可用时合并成一条
   // 纯文本 @ref 串降级），空格分隔，一次把整组选中素材交给 agent。
   const handleReferenceSelectedToChat = (ids: readonly string[]): void => {
@@ -1757,6 +1773,7 @@ export function StudioFrame(props: StudioFrameProps) {
     // CV-532：传条目本身，不再传注册名 —— 用户导入的技能不在内置目录里，
     // 按名反查会 miss，真 chip 就插不进去。
     if (insertSkillChip(entry)) {
+      focusComposer()
       pushToast(t('toastSkillFilled', { title: displayTitle }))
     } else {
       const token = formatSkillToken(entry.name, entry.title)
@@ -1782,6 +1799,48 @@ export function StudioFrame(props: StudioFrameProps) {
         actions.setFailed(cause instanceof Error ? cause.message : t('failSkillLoad'), studioErrorCodeOf(cause))
       })
     }
+  }
+  /**
+   * 2026-12-21 首页改版：把提示词填进首页创作输入框（今日灵感 chips / 案例
+   * 「以此为参考创作」）。第一优先走宿主 input shell（insertText 追加到草稿末尾
+   * + focus，与用户打字同一份 Lexical 状态）；管线不可用才退回 DOM 注入；都不行
+   * 明确报错提示（不假装已填入）。
+   */
+  const handleFillPrompt = (text: string): void => {
+    const content = text.trim()
+    if (content === '') return
+    if (fillComposerText(content)) {
+      pushToast(t('toastPromptFilled'))
+      return
+    }
+    const input = document.querySelector(
+      '.csConversation textarea, .csConversation [contenteditable="true"], .csConversation input[type="text"]',
+    )
+    if (input instanceof HTMLElement) {
+      if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
+        if (!input.disabled && input.readOnly !== true) {
+          const start = input.selectionStart ?? input.value.length
+          const end = input.selectionEnd ?? start
+          const prefix = input.value !== '' && !/\s$/.test(input.value) ? ' ' : ''
+          insertReferenceTokenAt(input, prefix + content, end, end)
+          pushToast(t('toastPromptFilled'))
+          return
+        }
+      } else if (input.isContentEditable) {
+        input.focus()
+        const selection = window.getSelection()
+        const range = document.createRange()
+        range.selectNodeContents(input)
+        range.collapse(false)
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        if (insertReferenceToken(input, content)) {
+          pushToast(t('toastPromptFilled'))
+          return
+        }
+      }
+    }
+    pushToast(t('toastPromptFillFailed'), 'error')
   }
   const handleDeactivateSkill = (name: string): void => {
     if (projectId === null) return
@@ -2547,7 +2606,12 @@ export function StudioFrame(props: StudioFrameProps) {
               >
                 <LogoMark size={22} />
                 <div className="csBrandMeta">
-                  <span className="csBrandName">{BRAND.name}</span>
+                  <span className="csBrandNameRow">
+                    <span className="csBrandName">{BRAND.name}</span>
+                    {typeof billingPlanName === 'string' && billingPlanName.trim() !== '' && (
+                      <span className="csBrandPlan">{billingPlanName.trim()}</span>
+                    )}
+                  </span>
                   {commonT('brandNameZh') !== '' && (
                     <span className="csBrandSub">{commonT('brandNameZh')}</span>
                   )}
@@ -2585,6 +2649,16 @@ export function StudioFrame(props: StudioFrameProps) {
                 不可点）；技能 / 资产 = 既有浮层的纯增量入口（CV-065 SkillMarket /
                 REQ-001 AssetLibraryPage，lobby / work 共用）。 */}
             <nav className="csRailMenu" aria-label={t('railMenuAria')}>
+              <button
+                type="button"
+                className="csRailMenuItem"
+                onClick={goHome}
+              >
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3.2 9.4 10 3.5l6.8 5.9M5 8.6v7.4h10V8.6" />
+                </svg>
+                {t('navHome')}
+              </button>
               {/* 2026-12-18：灵感页签先隐藏（保留代码与占位语义，仅加 hidden 不可见），
                   后续需要时去掉 hidden 即可恢复。 */}
               <div className="csRailMenuItem" aria-disabled="true" title={t('railComingSoon')} hidden>
@@ -2616,6 +2690,17 @@ export function StudioFrame(props: StudioFrameProps) {
                 </svg>
                 {t('railAssets')}
               </button>
+              <button
+                type="button"
+                className="csRailMenuItem"
+                onClick={() => { setProjectCenterOpen(true) }}
+              >
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3.2" y="4" width="13.6" height="12" rx="2" />
+                  <path d="M3.4 8h13.2M7.4 4v12" />
+                </svg>
+                {t('navProjects')}
+              </button>
             </nav>
             {/* CV-070：列表区独立滚动 —— 段头 + 项目行共享同一个滚动容器；
                 滚到这里时左下角用户卡仍固定可见。REQ-030：段头（「项目」+「＋」
@@ -2623,6 +2708,8 @@ export function StudioFrame(props: StudioFrameProps) {
                 段头「刷新」按钮按拍板口径摘除（错误卡仍有重试）。 */}
             <div className="csProjectsScroll">
               <ProjectList
+                recentOnly
+                onOpenAll={() => { setProjectCenterOpen(true) }}
                 projects={projects}
                 groups={groups}
                 selectedProjectId={selectedProjectId}
@@ -2653,6 +2740,7 @@ export function StudioFrame(props: StudioFrameProps) {
             {/* CV-069 / CV-070：左栏底部用户卡（三态常驻）。套餐 / 积分卡、设置入口、
                 外观切换都已收进这张卡的弹层；账户条本身完整露出。 */}
             <UserCard
+              openRequest={openUserRequest}
               onOpenSettings={(tab) => { setSettingsFocus(tab === undefined ? undefined : { tab }); setSettingsOpen(true) }}
               auth={auth.status === 'unconfigured' ? undefined : auth}
               onOpenLogin={() => { setLoginOpen(true) }}
@@ -2667,6 +2755,27 @@ export function StudioFrame(props: StudioFrameProps) {
           </>
         )}
       </aside>
+      {/* 2026-12-21 首页改版：顶栏必须挂在 .csFrame 直下（不能包进 .csCanvas），
+          否则 sticky 的包含块只有 hero 那 278px，滚动后顶栏会跟着滚走；
+          网格里让它跨 1/4 行 + .csCanvas 顶部留 58px，详见 styles.ts。 */}
+      {mode !== 'work' && (
+        <ContentTopbar
+          signedIn={auth.status === 'signed-in'}
+          localMode={auth.status === 'unconfigured'}
+          userName={signedInName}
+          creditsView={creditsState.view}
+          creditsLoading={creditsState.loading}
+          creditsFailure={creditsState.failure}
+          planName={billingPlanName}
+          themeLight={sbLight}
+          onToggleTheme={() => { theme.setTheme(sbLight ? 'dark' : 'light') }}
+          onOpenBilling={openBilling}
+          onOpenUser={() => {
+            if (auth.status === 'signed-out') setLoginOpen(true)
+            else setOpenUserRequest(value => value + 1)
+          }}
+        />
+      )}
       <main
         className="csCanvas"
         onDragOver={(event) => {
@@ -3189,16 +3298,45 @@ export function StudioFrame(props: StudioFrameProps) {
           卡片下方，聊天仍是视觉中心）。work 态不渲染，第三行 auto 高度塌为 0。 */}
       {mode !== 'work' && (
         <section className="csLobbyTail">
-          <header className="csLobbyTailHead">
-            <span>{t('lobbyRecommendedSkills')}</span>
-            <span className="csLobbyTailHint">{t('lobbyRecommendedSkillsHint')}</span>
-          </header>
-          <SkillCarousel
-            entries={recommendedSkills()}
-            onActivate={handleActivateSkill}
-            onOpenAll={() => { setSkillMarketOpen(true) }}
+          <LobbySections
+            onFillPrompt={handleFillPrompt}
+            onActivateSkill={handleActivateSkill}
+            onOpenAllSkills={() => { setSkillMarketOpen(true) }}
           />
         </section>
+      )}
+      {/* 2026-12-21 首页改版：全部项目全屏页（分组 / 重命名 / 删除 / 移动等既有能力
+          原样复用 ProjectList；打开项目即关闭本页，不挡在画布前）。 */}
+      {projectCenterOpen && (
+        <ProjectCenter
+          projects={projects}
+          groups={groups}
+          selectedProjectId={selectedProjectId}
+          phase={phase}
+          error={error}
+          errorCode={errorCode}
+          errorParams={errorParams}
+          creating={creating}
+          onRefresh={() => void refreshProjects()}
+          onNewInGroup={(_groupId) => { setProjectCenterOpen(false); goHome() }}
+          onOpen={(project) => { setProjectCenterOpen(false); void openProject(project) }}
+          onDelete={deleteProject}
+          onMoveToGroup={moveProjectToGroup}
+          onCreateGroup={createGroup}
+          onRenameGroup={renameGroup}
+          onDeleteGroup={deleteGroup}
+          onOpenSettings={(code) => {
+            setProjectCenterOpen(false)
+            setSettingsFocus(settingsFocusForCode(code))
+            setSettingsOpen(true)
+          }}
+          onDismissError={() => { actions.dismissError() }}
+          effectTest={effectTest}
+          onRunEffectTests={(round, cases) => { void runEffectTests(round, cases) }}
+          workflows={workflows}
+          sessionActivity={sessionActivity}
+          onClose={() => { setProjectCenterOpen(false) }}
+        />
       )}
       {/* CV-065：全屏技能广场（lobby / work 共用同一覆盖层，盖住三栏）。
           CV-073：work 态传入 activeSkills / onDeactivate，广场内可管理已装载技能。 */}

@@ -154,6 +154,37 @@ const CSS = `
   font: inherit;
   font-size: 12px;
 }
+.dshDesktopSettingsAboutRow {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.dshDesktopSettingsAboutLabel {
+  flex: 0 0 96px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshDesktopSettingsAboutValue {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+.dshDesktopSettingsAboutBody {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshDesktopSettingsAboutActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .dshDesktopSettingsButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .dshDesktopSettingsButtonSecondary { color: var(--dsw-alias-label-secondary); }
 .dshDesktopSettingsButtonDanger { color: var(--dsw-alias-state-error-primary); }

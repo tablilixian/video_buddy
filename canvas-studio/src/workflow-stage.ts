@@ -74,6 +74,25 @@ export const WORKFLOW_STAGE_KEYS = [
   'stageScript', 'stageStoryboard', 'stageLook', 'stageKeyframe', 'stageShot', 'stageFilm',
 ] as const satisfies readonly WorkflowStageKey[]
 
+/**
+ * 2026-12-21 首页流水线（`PipelineStrip`）六站文案 key，与制作六阶段**同序同数**。
+ *
+ * 首页无项目（lobby）时没有可信的阶段进度，只展示「这条流水线会经过哪六站」的
+ * 静态说明（不挂动画、不标当前站）。文案仍住在 studio.ui 字典里；站名用用户视角
+ * 的产物词（创意 / 角色 / 场景 / 成片），与制作阶段的内部名（剧本 / 定妆 / 镜头）
+ * 同序对应。入口守卫 `tests/lobby-redesign.test.mjs` 钉死两者长度一致。
+ */
+export type LobbyPipelineStageKey =
+  | 'lobbyPipeCreative'
+  | 'lobbyPipeStoryboard'
+  | 'lobbyPipeCharacter'
+  | 'lobbyPipeScene'
+  | 'lobbyPipeKeyframe'
+  | 'lobbyPipeFilm'
+export const LOBBY_PIPELINE_STAGE_KEYS = [
+  'lobbyPipeCreative', 'lobbyPipeStoryboard', 'lobbyPipeCharacter', 'lobbyPipeScene', 'lobbyPipeKeyframe', 'lobbyPipeFilm',
+] as const satisfies readonly LobbyPipelineStageKey[]
+
 /** 产物名字典 key（节点头部类型标签；中文真值仍由 productLabelOf 给测试）。 */
 export type ProductLabelKey =
   | WorkflowStageKey

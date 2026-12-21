@@ -96,7 +96,7 @@ export function activeSkillsSectionText(
     return `- \`${name}\` —— （本机技能目录里没有这个条目，可能是项目里残留的旧记录）`
   })
 
-  return `## Canvas Studio 本项目已装载的技能
+  return `## VideoBuddy 本项目已装载的技能
 
 用户在画布顶条为本项目选定了以下技能，**已装载、可直接 skill(name=…) 加载**：
 

@@ -89,6 +89,11 @@ interface InputStateLike {
 
 interface SessionInputShellLike {
   readonly state: { getSnapshot(): InputStateLike }
+  /** 2026-12-21：检测坐标选区（草稿含 chip 时 draft.length ≠ 编辑器偏移，按 draft.length
+   *  传 span 会 CAS 失败/越界 —— 技能卡 / 案例填词在已有提示词时插不进去）。 */
+  readonly actions?: {
+    captureInsertion(): { readonly start: number; readonly end: number; readonly draftRev: number }
+  }
   insertReference(reference: unknown, span: { readonly start: number; readonly end: number; readonly draftRev: number }): boolean
 }
 
@@ -432,6 +437,15 @@ function insertOccurrence(ctx: ClientContext, sessionId: string | undefined, ref
     const shell = conversation?.input?.shell?.(sessionId)
     if (shell === undefined) return false
     const state = shell.state.getSnapshot()
+    const actions = shell.actions
+    if (actions !== undefined && typeof actions.captureInsertion === 'function') {
+      const captured = actions.captureInsertion()
+      return shell.insertReference(reference, {
+        start: captured.end,
+        end: captured.end,
+        draftRev: captured.draftRev,
+      }) === true
+    }
     const caret = composerCaret()
     const at = caret === null ? state.draft.length : Math.min(Math.max(caret, 0), state.draft.length)
     return shell.insertReference(reference, { start: at, end: at, draftRev: state.draftRev }) === true

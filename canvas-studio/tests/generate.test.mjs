@@ -577,7 +577,7 @@ test('api.md 契约：video_generate → image2videofl2va 首帧模式（image1=
     assert.equal(gen.operation, 'image2videofl2va')
     assert.equal(gen.input.prompt, 'p')
     assert.equal(gen.input.aspect, '16:9')
-    assert.equal(gen.input.megapixels, 0.4) // defaultVideoResolution = 480p → 0.4MP
+    assert.equal(gen.input.megapixels, 2) // defaultVideoResolution = 1080p → 2.0MP（2026-12-21 首页改版默认档）
     assert.deepEqual(gen.inputs.map((i) => `${i.role}:${i.ordinal}`), ['image:1'], '首帧 = ordinal 1')
     assert.equal(gen.inputs[0].asset_id, 'bg.png')
     assert.equal(gen.input.duration, 9) // clampDuration(8.6,5)→9
@@ -614,7 +614,7 @@ test('api.md 契约：video_composite 双图 → image2videofl2va 请求体（as
     assert.ok(gen, '缺少业务 API 创建请求')
     assert.equal(gen.operation, 'image2videofl2va')
     assert.equal(gen.input.aspect, '9:16')
-    assert.equal(gen.input.megapixels, 0.4) // defaultVideoResolution = 480p → 0.4MP
+    assert.equal(gen.input.megapixels, 2) // defaultVideoResolution = 1080p → 2.0MP（2026-12-21 首页改版默认档）
     assert.equal(gen.input.duration, 6)
     assert.deepEqual(gen.inputs.map((i) => `${i.role}:${i.asset_id}:${i.ordinal}`), [
       'image:a.png:1', 'image:b.png:2',
@@ -635,7 +635,7 @@ test('api.md 契约：video_composite 多图 → image2videoref2va（image1..ima
     assert.ok(gen, '缺少业务 API 创建请求')
     assert.equal(gen.operation, 'image2videoref2va')
     assert.equal(gen.input.aspect, '16:9')
-    assert.equal(gen.input.megapixels, 0.4) // defaultVideoResolution = 480p → 0.4MP
+    assert.equal(gen.input.megapixels, 2) // defaultVideoResolution = 1080p → 2.0MP（2026-12-21 首页改版默认档）
     assert.equal(gen.input.duration, 10)
     assert.deepEqual(gen.inputs.map((i) => `${i.role}:${i.asset_id}:${i.ordinal}`), [
       'image:a.png:1', 'image:b.png:2', 'image:c.png:3',

@@ -65,3 +65,20 @@
   3. **改 `src/` 需 build + 全量 smoke**：P1 的 1.2/1.3 都做成 skills 内 CLI，尽量不动 `src/`。
   4. **真机耗时长**：P1.5 与 P2.4 各只跑一题；其余用 2026-12-21 已有会话回放（metrics 脚本）验证。
   5. **重写模板的许可与口径**：2.1 只取版式思路、自己写 HTML/CSS，不搬 Admuse 代码与素材；manifest 与 README 明确标「重写」。
+
+## 4 进展（2026-12-21）
+
+| 项 | 状态 | 产物 / 结论 |
+|---|---|---|
+| P1.1 选型元数据入 manifest | ✅ | `catalog.json`（人工 SSOT）→ 翻译器合并进 `manifest.json` → README 选型表逐格同源；`tests/code-video-templates.test.mjs` 断言三处一致 |
+| P1.2 选型机读入口 | ✅ | `tools/list-web-templates.mjs`：位置/强度当过滤条件 + 整片配额提醒；条件互斥给「放宽参考」 |
+| P1.3 自动质检 | ✅ | `tools/code-video-check.mjs`：配额 / 母题 / 色板 / 位置 / 空拍 / J5 / 交付卡 / 响度 / 成片每 0.2s 抽帧查无字帧 |
+| P1.4 整片 strip | ✅ | `--strip` 出 3×N 拼条；写进 `code-video-planning.md` §0.2-8 与 `web-native-authoring.md` §7 / §8.1 |
+| P1.5 真机回归 A 题 | ⏳ 待跑 | 判据与采集命令已在 `docs/2026-12-21-code-video-基准与基线.md` 定好；需在 app 里跑一次「代码讲解 30s」 |
+| P2 无模板兜底 | ⏳ 未开始 | 重写模板 / `code-video-general.md` / 提示词模板 / 冰航母题 |
+| P3.1 指标采集 | ✅ | `tools/code-video-metrics.mjs`：复算 2026-12-21 会话 = 43.06 min / 97 调用 / 拦截 17（禁读源码 11 · 预算上限 6） |
+| P3.2 基准题与基线表 | ✅ | `docs/2026-12-21-code-video-基准与基线.md`：三条题 + 判据 + 基线表 + 采集命令 + 口径说明 |
+| P3.3 工具单测与 smoke 接入 | ✅ | 新增 4 个测试文件（templates / check / list-templates / metrics），全量 smoke 0 失败 |
+
+> 拦截口径更正：2026-12-21 专项文档记的「13 次拒收」是人工粗口径；工具按「结果带 `⛔`」重算为 **17 次**
+> （禁读源码 11 + 预算/读分册上限 6），另有 1 次工具执行失败。**以工具口径为准**（详见基准文档 §4）。

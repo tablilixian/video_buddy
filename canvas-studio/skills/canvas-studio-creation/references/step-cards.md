@@ -38,5 +38,6 @@
 | W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
 | W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | 只对 `deliver/final.mp4` 探一次（不逐个探中间件） | 探针回执 | S4 |
+| W7 整片质检（多镜必做） | 质检报告 + 整片首/中/尾拼条 | `code-video-check.mjs`（skills 内 CLI，不是画布工具） | `references/web-native-authoring.md` §8.1 · `references/code-video-planning.md` §0.2 | W5 交付卡已写、成片在 `deliver/final.mp4` | 报告（FAIL >0 则先按提示重排模板与配额，别带着 FAIL 交付）+ `build/code-video-strip.jpg` | S5 |
 
 > 知识型走两条链（主链或 web-native）时，§00 的 `memoryPoint` / `structure` / `keyPoints` 与 §03 旁白密度按 `references/screenplay.md` 的「内容密度硬指标」执行。**audio-first 口径（代码路线）**：`write_storyboard` 回执的「内容密度体检」+「信息覆盖表」按预计镜长（字数 ÷ 5.0 字/秒 + 0.7s 尾）逐镜给出「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys / 因果句 / 偏薄（需 ≥30 字，还差 N 字）」；**§03 薄旁白（每镜 <30 字且计划镜长 ≥4s）阻断落地**，按「还差 N 字」一次补齐（可多镜一起补）；计划镜长 <4s 的短钩子/转场镜只提示不阻断；§00 骨架 / T1–T6 / §04 `acceptance` 只对知识型片提示、不阻断。生成路线仍按旧窗口口径只提示不阻断。

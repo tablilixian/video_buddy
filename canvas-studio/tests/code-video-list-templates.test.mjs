@@ -33,19 +33,30 @@ const PACKAGE_ROOT = resolve(HERE, '..')
 
 const names = (entries) => entries.map((entry) => entry.name)
 
-test('选型 CLI：按位置 + 强度筛，「钩子 强」命中 c02，「中段」命中 c06 / c07', async () => {
+test('选型 CLI：按位置 + 强度筛，「钩子 强」命中 c02，「中段」命中 c06 / c07 与通用版式模板', async () => {
   const { catalog } = await loadCatalog()
   const hookStrong = filterTemplates(catalog, { position: ['hook'], strength: ['强'] })
   assert.deepEqual(names(hookStrong), ['admuse-1502-6d70-c02'], '钩子 + 强 应只命中 c02')
 
-  const mid = filterTemplates(catalog, { position: ['mid'] })
-  assert.deepEqual(names(mid), ['admuse-1502-6d70-c06', 'admuse-1502-6d70-c07'], '中段应命中 c06 / c07')
+  const mid = names(filterTemplates(catalog, { position: ['mid'] }))
+  assert.ok(mid.includes('admuse-1502-6d70-c06'), '中段应命中 c06')
+  assert.ok(mid.includes('admuse-1502-6d70-c07'), '中段应命中 c07')
+  // 通用版式模板（图表 / 时间线 / 分屏 / 步骤 / 终端 / 图文）都是中段镜的正解
+  for (const name of ['rewritten-chart-bar', 'rewritten-timeline', 'rewritten-split-compare',
+    'rewritten-steps', 'rewritten-terminal', 'rewritten-image-caption']) {
+    assert.ok(mid.includes(name), `中段应命中 ${name}`)
+  }
 
-  const outro = filterTemplates(catalog, { position: ['outro'] })
-  assert.deepEqual(names(outro), ['admuse-1502-6d70-c02', 'admuse-1502-6d70-c07', 'admuse-1502-6d70-c08', 'admuse-1502-6d70-c09'])
+  const outro = names(filterTemplates(catalog, { position: ['outro'] }))
+  for (const name of ['admuse-1502-6d70-c02', 'admuse-1502-6d70-c07', 'admuse-1502-6d70-c08', 'admuse-1502-6d70-c09']) {
+    assert.ok(outro.includes(name), `收尾应命中 ${name}`)
+  }
 
-  const weak = filterTemplates(catalog, { strength: ['弱'] })
-  assert.deepEqual(names(weak), ['admuse-1502-6d70-c01', 'admuse-1502-6d70-c03', 'admuse-1502-6d70-c05'], '弱动效只有三个静态底版')
+  const weak = names(filterTemplates(catalog, { strength: ['弱'] }))
+  for (const name of ['admuse-1502-6d70-c01', 'admuse-1502-6d70-c03', 'admuse-1502-6d70-c05']) {
+    assert.ok(weak.includes(name), `弱动效应命中静态底版 ${name}`)
+  }
+  assert.ok(weak.includes('rewritten-chart-bar'), '通用版式模板一律弱动效（讲事实的镜不做大动作）')
 
   const cta = filterTemplates(catalog, { family: ['cta'] })
   assert.deepEqual(names(cta), ['admuse-1502-6d70-c08'], '口号类只有 c08')
@@ -61,10 +72,18 @@ test('选型 CLI：按关键词筛（画面描述 / 适合场景 / 母题都能�
 
 test('选型 CLI：条件互斥时给「放宽参考」，不是只回一句没匹配', async () => {
   const { catalog } = await loadCatalog()
-  const entries = filterTemplates(catalog, { position: ['mid'], strength: ['弱'] })
-  assert.deepEqual(entries, [], '中段 + 弱 没有同时命中的模板')
-  const partial = partialMatches(catalog, { position: ['mid'], strength: ['弱'], keywords: [] })
-  assert.ok(partial.some((line) => line.includes('c06')), '放宽参考应点名 c06（按位置命中）')
+  // 「中段 + 弱」现在有解了：6 个重写模板（图表 / 时间线 / 分屏 / 步骤 / 终端 / 图文）都是中段弱动效
+  const midWeak = names(filterTemplates(catalog, { position: ['mid'], strength: ['弱'] }))
+  for (const name of ['rewritten-chart-bar', 'rewritten-timeline', 'rewritten-split-compare',
+    'rewritten-steps', 'rewritten-terminal', 'rewritten-image-caption']) {
+    assert.ok(midWeak.includes(name), `中段 + 弱 应命中 ${name}`)
+  }
+
+  // 「钩子 + 弱」是真互斥：钩子位只有 c02（强），弱动效的全是通用静态底版与重写模板
+  const entries = filterTemplates(catalog, { position: ['hook'], strength: ['弱'] })
+  assert.deepEqual(entries, [], '钩子 + 弱 没有同时命中的模板')
+  const partial = partialMatches(catalog, { position: ['hook'], strength: ['弱'], keywords: [] })
+  assert.ok(partial.some((line) => line.includes('c02')), '放宽参考应点名 c02（按位置命中）')
   assert.ok(partial.some((line) => line.includes('c01')), '放宽参考应点名静态底版（按强度命中）')
 })
 
@@ -99,9 +118,14 @@ test('选型 CLI 真跑：输出候选 + 配额提醒；位于 skills/ 下（守
   assert.match(stdout, /整片配额提醒/u)
   assert.match(stdout, /≤2 种模板/u)
 
-  // 全量输出 8 个模板
+  // 全量输出：8 个翻译模板 + 6 个重写模板
   const all = await run(process.execPath, [cli, '--all'])
   for (const id of ['c01', 'c02', 'c03', 'c05', 'c06', 'c07', 'c08', 'c09']) {
     assert.match(all.stdout, new RegExp(`admuse-1502-6d70-${id}`, 'u'), `全量输出缺 ${id}`)
   }
+  for (const name of ['rewritten-chart-bar', 'rewritten-timeline', 'rewritten-split-compare',
+    'rewritten-steps', 'rewritten-terminal', 'rewritten-image-caption']) {
+    assert.match(all.stdout, new RegExp(name, 'u'), `全量输出缺 ${name}`)
+  }
+  assert.match(all.stdout, /模板库全量（14 个）/u, '全量数量应随 catalog 走，不写死 8')
 })

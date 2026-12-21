@@ -100,15 +100,26 @@ export function parseShotCss(html) {
   return { css, keyframes, rules }
 }
 
-/** `:root { --src-N: #hex }` 里的调色板（变量名 → 色值，小写）。 */
+/**
+ * `:root { --src-N: ... }` 里的调色板。
+ * 值可能是十六进制色（翻译模板：保留源片色板），也可能是 `var(--wn-*)`（重写模板：跟主题走）。
+ * 两者的色板口径不同——前者是「这一镜自己定的色」，后者是「跟整片主题一致」——
+ * 所以分开统计，不能直接当成「色板不一致」。
+ */
 export function rootPalette(html) {
   const palette = new Map()
   for (const block of html.matchAll(/(:root|html)\s*\{([^}]*)\}/gu)) {
-    for (const entry of block[2].matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})/gu)) {
-      palette.set(entry[1], entry[2].toLowerCase())
+    for (const entry of block[2].matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/gu)) {
+      palette.set(entry[1], entry[2].trim().toLowerCase())
     }
   }
   return palette
+}
+
+/** 色板口径：hex = 这一镜自定义了色板；theme = 这一镜跟整片主题走（无本地色板）。 */
+export function paletteKind(palette) {
+  const values = [...new Set([...palette.values()].filter((value) => value.startsWith('#')))]
+  return values.length === 0 ? 'theme' : 'hex'
 }
 
 /** 页面里的元素（带 class 的才要），含其拼起来的 CSS 声明与原始属性。 */
@@ -277,11 +288,15 @@ export function shotModel(html, templateCandidates = []) {
     /* 页面缺 data-shot-seconds：时间轴自检跳过，其余检查照跑 */
   }
   const template = matchTemplate(fingerprint, templateCandidates)
+  const kind = paletteKind(palette)
   return {
     canvas,
     seconds,
     palette,
-    paletteSet: [...new Set(palette.values())].sort(),
+    paletteKind: kind,
+    paletteSet: kind === 'hex'
+      ? [...new Set([...palette.values()].filter((value) => value.startsWith('#')))].sort()
+      : [],
     slots: fingerprint.slots,
     keyframes: fingerprint.keyframes,
     motifs,
@@ -571,12 +586,31 @@ export async function renderStrip(videoPath, plan, outPath, { ffmpegPath, column
 
 const finding = (level, id, title, detail, fix) => ({ level, id, title, detail, fix })
 
-/** 各镜色板是否一致（只比颜色集合，不比 `--src-N` 的下标顺序——换下标不算换色板）。 */
+/**
+ * 各镜色板是否一致。
+ *
+ * 两种口径分开看：
+ * - `hex`（这一镜自定义了 `--src-N` 色板）：集合必须逐镜相同，否则整片颜色会跳；
+ * - `theme`（这一镜跟整片主题走，没有本地色板）：不参与集合比对。
+ * 两种口径混用判 WARN——那意味着「一半镜自己定色、一半镜跟主题」，观众能看出分界。
+ */
 export function paletteFindings(shots) {
   const findings = []
   if (shots.length === 0) return findings
-  const base = shots[0]
-  for (const shot of shots.slice(1)) {
+  const custom = shots.filter((shot) => shot.paletteKind === 'hex')
+  const themed = shots.filter((shot) => shot.paletteKind !== 'hex')
+  if (custom.length > 0 && themed.length > 0) {
+    findings.push(finding(
+      'WARN',
+      'PALETTE-MIXED',
+      '色板口径混用：部分镜自定义色板，部分镜跟整片主题走',
+      `自定义色板：${custom.map((shot) => shot.shotId).join('、')}；跟主题：${themed.map((shot) => shot.shotId).join('、')}`,
+      '整片要么统一用主题色，要么统一用同一套 `--src-N`；混着走观众能看出分界（§0.2 第 4 条）',
+    ))
+  }
+  if (custom.length === 0) return findings
+  const base = custom[0]
+  for (const shot of custom.slice(1)) {
     const missing = base.paletteSet.filter((color) => !shot.paletteSet.includes(color))
     const extra = shot.paletteSet.filter((color) => !base.paletteSet.includes(color))
     if (missing.length > 0 || extra.length > 0) {
@@ -890,15 +924,19 @@ export async function checkProject(projectDir, options = {}) {
 
   // 成片抽帧（用整片色板归簇，压缩噪点不会把同一种颜色拆成好几种）
   const filmPath = join(root, 'deliver', 'final.mp4')
-  const filmPalette = [...new Set(shots.flatMap((shot) => shot.paletteSet))].map((hex) => [
+  const customShots = shots.filter((shot) => shot.paletteKind === 'hex')
+  const mixedKinds = customShots.length > 0 && customShots.length !== shots.length
+  const filmPalette = [...new Set(customShots.flatMap((shot) => shot.paletteSet))].map((hex) => [
     Number.parseInt(hex.slice(1, 3), 16),
     Number.parseInt(hex.slice(3, 5), 16),
     Number.parseInt(hex.slice(5, 7), 16),
   ])
+  // 色板口径混用时不给色板：让抽帧判定自己聚类，避免把主题色当成「不在色板内」
+  const filmPaletteArg = mixedKinds || filmPalette.length === 0 ? null : filmPalette
   let film = { available: false, reason: '没有 deliver/final.mp4', frames: [] }
   if (existsSync(filmPath) && options.frames !== false) {
     try {
-      film = await inspectFilm(filmPath, { palette: filmPalette.length > 0 ? filmPalette : null })
+      film = await inspectFilm(filmPath, { palette: filmPaletteArg })
     } catch (error) {
       film = { available: false, reason: `抽帧失败：${String(error)}`, frames: [] }
     }

@@ -181,7 +181,7 @@ async function main() {
     return
   }
 
-  const header = all ? '模板库全量（8 个）:' : `筛选条件：${JSON.stringify(filter)}`
+  const header = all ? `模板库全量（${entries.length} 个）:` : `筛选条件：${JSON.stringify(filter)}`
   console.log(header)
   console.log(formatCandidates(catalog, entries))
   if (!all && entries.length === 0) {

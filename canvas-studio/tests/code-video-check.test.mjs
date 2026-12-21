@@ -188,17 +188,27 @@ test('配额检查：合规的整片不该被判红', () => {
   assert.deepEqual(findings, [], '合规整片不该有 FAIL：' + findings.map((f) => f.title).join(' / '))
 })
 
-test('色板检查：各镜色板集合不一致 → 判红并点名差异色', () => {
+test('色板检查：各镜色板集合不一致 → 判红并点名差异色；主题色镜不参与比对但混用会告警', () => {
   const shots = [
-    { shotId: 'A', paletteSet: ['#0e1b3a', '#e23b2e'] },
-    { shotId: 'B', paletteSet: ['#0e1b3a', '#e23b2e'] },
+    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'] },
+    { shotId: 'B', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#e23b2e'] },
   ]
   assert.deepEqual(paletteFindings(shots), [])
-  shots.push({ shotId: 'C', paletteSet: ['#0e1b3a', '#22cc88'] })
+  shots.push({ shotId: 'C', paletteKind: 'hex', paletteSet: ['#0e1b3a', '#22cc88'] })
   const findings = paletteFindings(shots)
   assert.equal(findings.length, 1)
   assert.equal(findings[0].level, 'FAIL')
   assert.match(findings[0].detail, /#22cc88/u)
+
+  // 主题色镜（跟整片主题走、无本地色板）不参与集合比对
+  const themed = [
+    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#0e1b3a'] },
+    { shotId: 'B', paletteKind: 'theme', paletteSet: [] },
+  ]
+  const mixed = paletteFindings(themed)
+  assert.equal(mixed.length, 1)
+  assert.equal(mixed[0].id, 'PALETTE-MIXED')
+  assert.equal(mixed[0].level, 'WARN')
 })
 
 test('交付卡检查：未决项「（未填）」而 deliveredWithGaps=true 必须判红', () => {

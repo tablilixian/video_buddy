@@ -134,7 +134,11 @@ test('填词链路：fillComposerText / focusComposer 接进宿主输入管线�
   assert.match(contracts, /fillComposerText\(text: string\): boolean/, '注入契约必须有 fillComposerText')
   assert.match(contracts, /focusComposer\(\): void/, '注入契约必须有 focusComposer')
   assert.match(index, /input\?\.shell\?\.\(sid\)/, '必须走宿主 conversation.input.shell(sessionId) 取输入管线')
-  assert.match(index, /shell\.insertText\(/, '填词必须走 shell.insertText（宿主唯一草稿状态）')
+  // 2026-12-21 验收反馈：点「制作同款」时旧草稿必须被整段替换，不能追加成两段提示词。
+  assert.match(index, /actions\.setDraft\(text\)/, '填词必须走 actions.setDraft 整段替换草稿')
+  assert.match(index, /shell\.setDraft\(text\)/, '旧 facade 兜底同样走 setDraft 整段替换')
+  assert.doesNotMatch(index, /captureInsertion\(\)[\s\S]{0,200}insertText\(/, '填词不得用 insertText 追加到旧草稿后面')
+  assert.doesNotMatch(frame, /insertReferenceTokenAt\(/, 'DOM 降级也不得在旧文本后面追加')
   assert.match(index, /shell\.focus\(\)/, '填词后必须恢复宿主输入焦点')
   assert.match(index, /\n\s*fillComposerText,\n\s*focusComposer,/, '注入面必须导出两个填词接口')
   assert.match(frame, /const handleFillPrompt = /, 'StudioFrame 必须有统一填词入口')
@@ -142,6 +146,11 @@ test('填词链路：fillComposerText / focusComposer 接进宿主输入管线�
   assert.match(frame, /toastPromptFilled/, '成功填词必须有用户反馈')
   assert.match(frame, /toastPromptFillFailed/, '填不进去必须显式报错（不装作已填）')
   assert.match(frame, /onFillPrompt=\{handleFillPrompt\}/, 'LobbySections 必须接上统一填词入口')
+  // 案例弹窗「用同款技能」同样是「制作同款」：先清旧草稿再插 chip。
+  const lobby = read('../src/client/LobbySections.tsx')
+  assert.match(lobby, /onUseCaseSkill\(entry\)/, '案例「用同款技能」必须走清草稿的专用入口')
+  assert.match(frame, /const handleUseCaseSkill = [\s\S]{0,160}fillComposerText\(''\)/, '「用同款技能」必须先清空旧草稿')
+  assert.match(frame, /onUseCaseSkill=\{handleUseCaseSkill\}/, 'LobbySections 必须接上 onUseCaseSkill')
 })
 
 test('CaseGallery / CasePreviewModal / SkillGrid：真实交互与无障碍语义', () => {

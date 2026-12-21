@@ -847,19 +847,15 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   const insertSkillChipEntry = (skill: SkillRefEntry): boolean =>
     insertSkillChip(ctx, currentSessionId(), skill)
 
-  // 2026-12-21 首页改版：灵感 chips / 案例参考把提示词填进宿主输入框。
-  // 与技能 chip 同一条 input shell 通路，不触碰宿主 Lexical 内部 DOM —— 直接改
-  // contenteditable 不会同步进 Lexical 状态。优先走 shell.actions（captureInsertion
-  // 给的是**检测坐标**：草稿里有技能 chip 时 draft.length 与编辑器偏移不一致，按
-  // draft.length 传 span 会插不进去；actions.insertText 同时带草稿版本守卫）。
-  // 旧 facade 只有 shell.insertText 时退回旧路径。
+  // 2026-12-21 首页改版：灵感 chips / 案例「制作同款 / 以此为参考创作」把提示词填进
+  // 宿主输入框。填词语义 = **整段替换草稿**，不是追加：2026-12-21 验收反馈，点「制作
+  // 同款」时旧提示词还在，两段拼成一条。宿主 actions.setDraft(text) 是唯一整段替换
+  // 入口（同时清掉旧引用 chip —— 「换一个创意」本来就该从干净草稿开始）；直接改
+  // contenteditable 不会同步进 Lexical 状态，所以不走 DOM。旧 facade 没有 actions 时
+  // 退到顶层 shell.setDraft（同一实现）。两者都没有则返回 false，由调用方走 DOM 降级。
   interface ComposerShellLike {
-    state: { getSnapshot(): { draft: string; draftRev: number } }
-    actions?: {
-      captureInsertion(): { start: number; end: number; draftRev: number }
-      insertText(text: string, span: { start: number; end: number; draftRev: number }): boolean
-    }
-    insertText(text: string, span: { start: number; end: number; draftRev: number }, keepCompleting?: boolean): boolean
+    actions?: { setDraft?(text: string): void }
+    setDraft?(text: string): void
     focus(): void
   }
   const composerShell = (): ComposerShellLike | undefined => {
@@ -878,19 +874,18 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     const shell = composerShell()
     if (shell === undefined) return false
     try {
-      const state = shell.state.getSnapshot()
-      const draft = typeof state.draft === 'string' ? state.draft : ''
-      const prefix = draft !== '' && !/\s$/.test(draft) ? ' ' : ''
       const actions = shell.actions
-      let ok = false
-      if (actions !== undefined && typeof actions.captureInsertion === 'function') {
-        const caret = actions.captureInsertion()
-        ok = actions.insertText(prefix + text, { start: caret.end, end: caret.end, draftRev: caret.draftRev })
-      } else {
-        ok = shell.insertText(prefix + text, { start: draft.length, end: draft.length, draftRev: state.draftRev })
+      if (actions !== undefined && typeof actions.setDraft === 'function') {
+        actions.setDraft(text)
+        shell.focus()
+        return true
       }
-      if (ok) shell.focus()
-      return ok === true
+      if (typeof shell.setDraft === 'function') {
+        shell.setDraft(text)
+        shell.focus()
+        return true
+      }
+      return false
     } catch {
       return false
     }

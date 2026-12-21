@@ -1684,15 +1684,6 @@ export function StudioFrame(props: StudioFrameProps) {
     }
     return false
   }
-  /** 在输入框 [start,end) 区间插入一段文本并聚焦（首页填词的 DOM 降级用）。 */
-  const insertReferenceTokenAt = (input: HTMLInputElement | HTMLTextAreaElement, token: string, start: number, end: number): void => {
-    const next = input.value.slice(0, start) + token + input.value.slice(end)
-    setNativeValue(input, next)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.focus()
-    const caret = start + token.length
-    try { input.setSelectionRange(caret, caret) } catch { /* 非文本选择控件忽略 */ }
-  }
   // REQ-004 / R-P2-01：多选批量「引用到对话」——逐个插 chip（不可用时合并成一条
   // 纯文本 @ref 串降级），空格分隔，一次把整组选中素材交给 agent。
   const handleReferenceSelectedToChat = (ids: readonly string[]): void => {
@@ -1801,10 +1792,19 @@ export function StudioFrame(props: StudioFrameProps) {
     }
   }
   /**
+   * 案例弹窗「用同款技能」：先整段清掉旧草稿再插技能 chip。与「以此为参考创作」
+   * 同一个「制作同款」语义 —— 旧提示词 + 新技能 chip 拼在一起等于两个创意混在一起。
+   * 技能网格 / 技能广场仍走 handleActivateSkill（保留用户已输入的文本，只加 chip）。
+   */
+  const handleUseCaseSkill = (entry: SkillCatalogEntry): void => {
+    fillComposerText('')
+    handleActivateSkill(entry)
+  }
+  /**
    * 2026-12-21 首页改版：把提示词填进首页创作输入框（今日灵感 chips / 案例
-   * 「以此为参考创作」）。第一优先走宿主 input shell（insertText 追加到草稿末尾
-   * + focus，与用户打字同一份 Lexical 状态）；管线不可用才退回 DOM 注入；都不行
-   * 明确报错提示（不假装已填入）。
+   * 「制作同款 / 以此为参考创作」）。第一优先走宿主 input shell（actions.setDraft
+   * 整段替换草稿 + focus，与用户打字同一份 Lexical 状态；不追加，旧草稿直接换掉）；
+   * 管线不可用才退回 DOM 替换；都不行明确报错提示（不假装已填入）。
    */
   const handleFillPrompt = (text: string): void => {
     const content = text.trim()
@@ -1819,10 +1819,10 @@ export function StudioFrame(props: StudioFrameProps) {
     if (input instanceof HTMLElement) {
       if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
         if (!input.disabled && input.readOnly !== true) {
-          const start = input.selectionStart ?? input.value.length
-          const end = input.selectionEnd ?? start
-          const prefix = input.value !== '' && !/\s$/.test(input.value) ? ' ' : ''
-          insertReferenceTokenAt(input, prefix + content, end, end)
+          setNativeValue(input, content)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          input.focus()
+          try { input.setSelectionRange(content.length, content.length) } catch { /* 非文本选择控件忽略 */ }
           pushToast(t('toastPromptFilled'))
           return
         }
@@ -1831,7 +1831,6 @@ export function StudioFrame(props: StudioFrameProps) {
         const selection = window.getSelection()
         const range = document.createRange()
         range.selectNodeContents(input)
-        range.collapse(false)
         selection?.removeAllRanges()
         selection?.addRange(range)
         if (insertReferenceToken(input, content)) {
@@ -3301,6 +3300,7 @@ export function StudioFrame(props: StudioFrameProps) {
           <LobbySections
             onFillPrompt={handleFillPrompt}
             onActivateSkill={handleActivateSkill}
+            onUseCaseSkill={handleUseCaseSkill}
             onOpenAllSkills={() => { setSkillMarketOpen(true) }}
           />
         </section>

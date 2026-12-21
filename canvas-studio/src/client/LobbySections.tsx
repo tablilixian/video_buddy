@@ -19,6 +19,8 @@ export interface LobbySectionsProps {
   onFillPrompt(text: string): void
   /** 激活一个真实技能（插 chip / work 态同时装载）。 */
   onActivateSkill(entry: SkillCatalogEntry): void
+  /** 案例弹窗「用同款技能」：先清旧草稿再插 chip（「制作同款」= 换一个全新创意）。 */
+  onUseCaseSkill(entry: SkillCatalogEntry): void
   /** 打开技能广场（SkillMarket 全屏页）。 */
   onOpenAllSkills(): void
 }
@@ -32,12 +34,12 @@ export function lobbySkillGridEntries(limit = 8): SkillCatalogEntry[] {
 }
 
 export function LobbySections(props: LobbySectionsProps): ReactElement {
-  const { onFillPrompt, onActivateSkill, onOpenAllSkills } = props
+  const { onFillPrompt, onActivateSkill, onUseCaseSkill, onOpenAllSkills } = props
   const entries = lobbySkillGridEntries()
   const onUseSkill = (skillName: string): void => {
     const entry = entries.find(candidate => candidate.name === skillName)
     if (entry !== undefined) {
-      onActivateSkill(entry)
+      onUseCaseSkill(entry)
       return
     }
     // 兜底：技能目录里找不到同款时把参考提示词填进输入框（不装作已激活）。

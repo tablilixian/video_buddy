@@ -665,7 +665,8 @@ ${markup.join('\n')}
       fps,
       layers: cfg.layers.length,
       droppedLayers: dropped,
-      tokens: Object.keys(data),
+      slots: Object.keys(data),
+      keyframes: (html.match(/@keyframes/gu) ?? []).length,
       notes,
     },
   }
@@ -707,6 +708,11 @@ async function main() {
   }
 
   await mkdir(join(OUT, 'data'), { recursive: true })
+  // 选型元数据（位置/强度/家族/选型表文案）来自人工维护的 catalog.json：
+  // 翻译器只管机械翻译，**不覆盖**人工判断——重新生成模板时这些字段必须保住。
+  const catalogPath = join(OUT, 'catalog.json')
+  const catalog = existsSync(catalogPath) ? JSON.parse(await readFile(catalogPath, 'utf8')) : { templates: [] }
+  const catalogByName = new Map((catalog.templates ?? []).map((entry) => [entry.name, entry]))
   // 只清理本翻译器产出的文件，避免误删同目录其它资产
   const manifestPath = join(OUT, 'manifest.json')
   if (existsSync(manifestPath)) {
@@ -737,8 +743,24 @@ async function main() {
     }
     await writeFile(join(OUT, `${name}.html`), result.html, 'utf8')
     await writeFile(join(OUT, 'data', `${name}.json`), `${JSON.stringify(result.data, null, 2)}\n`, 'utf8')
-    templates.push(result.manifest)
-    console.log(`✓ ${name}  ${cfg.width}x${cfg.height} ${result.manifest.duration}s  图层 ${result.manifest.layers}  丢弃 ${result.manifest.droppedLayers.length}  槽位 ${result.manifest.tokens.length}`)
+    // 合并人工选型元数据（位置/强度/家族/选型表文案/母题）——翻译器不生成、也不覆盖它们
+    const picked = catalogByName.get(name)
+    const entry = picked === undefined
+      ? result.manifest
+      : {
+          ...result.manifest,
+          position: picked.position,
+          strength: picked.strength,
+          family: picked.family,
+          fullShot: picked.fullShot === true,
+          scene: picked.scene,
+          useCase: picked.useCase,
+          keywords: picked.keywords ?? [],
+          motifs: picked.motifs ?? [],
+          sourcePage: picked.sourcePage ?? result.manifest.source.pageId,
+        }
+    templates.push(entry)
+    console.log(`✓ ${name}  ${cfg.width}x${cfg.height} ${entry.duration}s  图层 ${entry.layers}  丢弃 ${entry.droppedLayers.length}  槽位 ${entry.slots.length}`)
   }
 
   const manifest = {
@@ -748,6 +770,7 @@ async function main() {
     sourceRepo: 'Tencent/Admuse (Apache-2.0)',
     sourceSample: `admuse-video/samples/canvas/${sampleId}`,
     note: '只翻译声明式 PAGECFG 页面（page.js 引擎）；过程式 renderAt 页面不做机械翻译。',
+    catalog: 'catalog.json（人工选型元数据 SSOT；本 manifest 的 position/strength/family/slots/scene/useCase/keywords/motifs 字段由它合并而来）',
     templates,
     skipped,
   }

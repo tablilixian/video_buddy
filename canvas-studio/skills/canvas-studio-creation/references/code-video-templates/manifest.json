@@ -22,10 +22,28 @@
       "fps": 24,
       "layers": 2,
       "droppedLayers": [],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l2"
       ],
-      "notes": []
+      "keyframes": 0,
+      "position": [
+        "generic"
+      ],
+      "strength": "弱",
+      "family": "static",
+      "fullShot": false,
+      "scene": "藏青底 + 巨型红字「开场片头」（原片为 1 帧起手帧）",
+      "useCase": "首帧定格、标题底版",
+      "keywords": [
+        "首帧",
+        "定格",
+        "标题底版",
+        "静态",
+        "起手帧"
+      ],
+      "motifs": [],
+      "sourcePage": "C01"
     },
     {
       "name": "admuse-1502-6d70-c02",
@@ -50,14 +68,38 @@
           "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
         }
       ],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l2",
         "l3",
         "l5",
         "l8",
         "l9"
       ],
-      "notes": []
+      "keyframes": 18,
+      "position": [
+        "hook",
+        "outro"
+      ],
+      "strength": "强",
+      "family": "title",
+      "fullShot": true,
+      "scene": "底色蓝→红切换；巨字横穿 → 描边/实心/斜纹三态字「开场」→ 条纹扫场 → 白字「标题」→ 巨字「标题」横穿",
+      "useCase": "片头、章节标题（完整镜）",
+      "keywords": [
+        "片头",
+        "章节标题",
+        "开场",
+        "标题卡",
+        "三态字",
+        "巨字"
+      ],
+      "motifs": [
+        "巨字横穿",
+        "满屏斜纹",
+        "三态字"
+      ],
+      "sourcePage": "C02"
     },
     {
       "name": "admuse-1502-6d70-c03",
@@ -75,11 +117,28 @@
       "fps": 24,
       "layers": 3,
       "droppedLayers": [],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l2",
         "l3"
       ],
-      "notes": []
+      "keyframes": 0,
+      "position": [
+        "generic"
+      ],
+      "strength": "弱",
+      "family": "static",
+      "fullShot": false,
+      "scene": "红底 + 白字「标题」+ 右侧描边巨字「标题」（原片为 4 帧定格）",
+      "useCase": "静态标题版式参考",
+      "keywords": [
+        "静态",
+        "标题版式",
+        "描边巨字",
+        "定格"
+      ],
+      "motifs": [],
+      "sourcePage": "C03"
     },
     {
       "name": "admuse-1502-6d70-c05",
@@ -97,10 +156,27 @@
       "fps": 24,
       "layers": 4,
       "droppedLayers": [],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l3"
       ],
-      "notes": []
+      "keyframes": 0,
+      "position": [
+        "generic"
+      ],
+      "strength": "弱",
+      "family": "static",
+      "fullShot": false,
+      "scene": "红底 + 左侧藏青色块 + 巨型红字「哇」+ 右侧细条",
+      "useCase": "强对比文字版式参考",
+      "keywords": [
+        "静态",
+        "强对比",
+        "色块",
+        "版式参考"
+      ],
+      "motifs": [],
+      "sourcePage": "C05"
     },
     {
       "name": "admuse-1502-6d70-c06",
@@ -125,15 +201,37 @@
           "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
         }
       ],
-      "tokens": [
+      "notes": [
+        "marquee layer 2 的 stroke 在 page.js 引擎里不生效，翻译保持一致（未加描边）"
+      ],
+      "slots": [
         "l2",
         "l5_1",
         "l5_2",
         "l5_3"
       ],
-      "notes": [
-        "marquee layer 2 的 stroke 在 page.js 引擎里不生效，翻译保持一致（未加描边）"
-      ]
+      "keyframes": 15,
+      "position": [
+        "mid"
+      ],
+      "strength": "中",
+      "family": "motion",
+      "fullShot": true,
+      "scene": "红底 → 巨字「动」横穿 + 斜纹 → 左侧「粗/体/字」逐字出现并描边闪烁 → 底色转蓝",
+      "useCase": "动感文字段落（完整镜）",
+      "keywords": [
+        "动感",
+        "中段",
+        "逐字描边",
+        "底色切换",
+        "文字段落"
+      ],
+      "motifs": [
+        "巨字横穿",
+        "满屏斜纹",
+        "逐字描边"
+      ],
+      "sourcePage": "C06"
     },
     {
       "name": "admuse-1502-6d70-c07",
@@ -151,7 +249,8 @@
       "fps": 24,
       "layers": 11,
       "droppedLayers": [],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l2",
         "l3",
         "l6",
@@ -159,7 +258,29 @@
         "l9",
         "l11"
       ],
-      "notes": []
+      "keyframes": 15,
+      "position": [
+        "mid",
+        "outro"
+      ],
+      "strength": "强",
+      "family": "motion",
+      "fullShot": true,
+      "scene": "红底→藏青底；巨字「哇」横穿 → 斜纹满屏 → 圆环 + 斜纹字「哇」→ 条纹带 + 红字「哇」横扫 + 白字「文字即画面」→ 红底收尾",
+      "useCase": "多拍节奏段落（完整镜）",
+      "keywords": [
+        "多拍",
+        "节奏",
+        "中段",
+        "圆环",
+        "收尾"
+      ],
+      "motifs": [
+        "巨字横穿",
+        "满屏斜纹",
+        "圆环"
+      ],
+      "sourcePage": "C07"
     },
     {
       "name": "admuse-1502-6d70-c08",
@@ -184,10 +305,31 @@
           "reason": "外部视频素材未随代码授权（ASSETS.md），且 WN-04/WN-09 要求本地素材；翻译时丢弃"
         }
       ],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l3"
       ],
-      "notes": []
+      "keyframes": 9,
+      "position": [
+        "outro"
+      ],
+      "strength": "中",
+      "family": "cta",
+      "fullShot": true,
+      "scene": "蓝底；白字「开始创作」由实心→斜纹→实心→描边四态切换，配斜纹带扫入扫出",
+      "useCase": "口号/CTA 强调（完整镜）",
+      "keywords": [
+        "口号",
+        "CTA",
+        "收尾",
+        "四态切换",
+        "标语"
+      ],
+      "motifs": [
+        "满屏斜纹",
+        "三态字"
+      ],
+      "sourcePage": "C08"
     },
     {
       "name": "admuse-1502-6d70-c09",
@@ -205,11 +347,32 @@
       "fps": 24,
       "layers": 5,
       "droppedLayers": [],
-      "tokens": [
+      "notes": [],
+      "slots": [
         "l5_1",
         "l5_2"
       ],
-      "notes": []
+      "keyframes": 7,
+      "position": [
+        "outro"
+      ],
+      "strength": "中",
+      "family": "outro",
+      "fullShot": true,
+      "scene": "红底；圆形徽标弹入（缩放 + 摇摆 + 上下浮动）内含「放入你的画面 / 1:1」，外圈圆环扩散 + 斜纹扫场",
+      "useCase": "结尾徽标 / 角标收束（完整镜）",
+      "keywords": [
+        "徽标",
+        "角标",
+        "收尾",
+        "圆环",
+        "弹入"
+      ],
+      "motifs": [
+        "满屏斜纹",
+        "圆环"
+      ],
+      "sourcePage": "C09"
     }
   ],
   "skipped": [
@@ -218,5 +381,6 @@
       "source": "admuse-video/samples/canvas/vk-261204-1502-6d70/code/C04/index.html",
       "reason": "无文本层（data-bind 槽位为 0）；视频层无授权素材被丢弃后不具模板价值"
     }
-  ]
+  ],
+  "catalog": "catalog.json（人工选型元数据 SSOT；本 manifest 的 position/strength/family/slots/scene/useCase/keywords/motifs 字段由它合并而来）"
 }

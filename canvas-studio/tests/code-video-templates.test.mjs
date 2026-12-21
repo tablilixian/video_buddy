@@ -93,7 +93,10 @@ test('代码视频翻译模板：数量在 5–10 之间，每份都有同名样
     assert.ok(entry.source?.pageId, `${entry.name} 缺 source.pageId`)
     assert.ok(entry.source?.path?.includes('/code/'), `${entry.name} 的 source.path 应指向样例 code 目录`)
     assert.ok(Array.isArray(entry.droppedLayers), `${entry.name} 缺 droppedLayers 记录`)
-    assert.ok(Array.isArray(entry.tokens) && entry.tokens.length > 0, `${entry.name} 缺 tokens 记录`)
+    assert.ok(Array.isArray(entry.slots) && entry.slots.length > 0, `${entry.name} 缺 slots 记录`)
+    assert.ok(Array.isArray(entry.position) && entry.position.length > 0, `${entry.name} 缺 position 记录`)
+    assert.ok(['强', '中', '弱'].includes(entry.strength), `${entry.name} 的 strength 非法`)
+    assert.ok(typeof entry.family === 'string' && entry.family.length > 0, `${entry.name} 缺 family 记录`)
   }
   // 无文本层的页面（C04）必须记在 skipped 里，而不是悄悄消失。
   assert.ok((manifest.skipped ?? []).some((entry) => entry.pageId === 'C04'), 'C04 应记录在 manifest.skipped')
@@ -166,5 +169,88 @@ test('代码视频模板：声明自洽（画幅/时长可解析，infinite 动�
       hasInfinite,
       `${file} 的 data-loop 声明与 CSS infinite 动画不匹配（infinite=${hasInfinite}，data-loop=${declaresLoop}）`,
     )
+  }
+})
+
+/**
+ * P1.1：模板选型元数据三处同源。
+ *
+ * 机器入口（`list-web-templates.mjs`）、交付质检（`code-video-check.mjs`）与人读的选型表
+ * 都必须说同一件事，所以三处（`catalog.json` 人工 SSOT / `manifest.json` 合并产物 /
+ * README 选型表）必须逐行一致——否则会出现「表里说 c08 适合收尾、机器却推荐它做中段」。
+ */
+test('代码视频模板：catalog / manifest / README 选型表三处同源（P1.1）', async () => {
+  const catalog = JSON.parse(await readFile(join(TEMPLATES, 'catalog.json'), 'utf8'))
+  const manifest = JSON.parse(await readFile(join(TEMPLATES, 'manifest.json'), 'utf8'))
+  const readme = await readFile(join(TEMPLATES, 'README.md'), 'utf8')
+
+  const MOTIFS = ['巨字横穿', '满屏斜纹', '圆环', '三态字', '逐字描边']
+  const catalogEntries = catalog.templates ?? []
+  assert.equal(catalogEntries.length, (await templateFiles()).length, 'catalog 与模板文件数不一致')
+
+  for (const entry of catalogEntries) {
+    const label = entry.name
+    // 枚举合法性
+    for (const pos of entry.position) {
+      assert.ok(catalog.labels.position[pos] !== undefined, `${label} 的 position「${pos}」不在 labels.position 里`)
+    }
+    assert.ok(['强', '中', '弱'].includes(entry.strength), `${label} 的 strength「${entry.strength}」非法`)
+    assert.ok(catalog.labels.family[entry.family] !== undefined, `${label} 的 family「${entry.family}」非法`)
+    for (const motif of entry.motifs) {
+      assert.ok(MOTIFS.includes(motif), `${label} 的母题「${motif}」不在已知母题表里`)
+    }
+
+    // catalog ↔ 模板文件：槽位 = data-bind 键；关键帧 = @keyframes 块数
+    const html = await readFile(join(TEMPLATES, entry.file), 'utf8')
+    const bindKeys = [...new Set([...html.matchAll(/data-bind="([^"]+)"/gu)].map((m) => m[1]))].sort()
+    assert.deepEqual([...entry.slots].sort(), bindKeys, `${label} 的 slots 与页面 data-bind 键不一致`)
+    const keyframeCount = (html.match(/@keyframes/gu) ?? []).length
+    assert.equal(entry.keyframes, keyframeCount, `${label} 的 keyframes 数与页面不符`)
+
+    // catalog ↔ manifest
+    const inManifest = (manifest.templates ?? []).find((item) => item.name === label)
+    assert.ok(inManifest !== undefined, `manifest.json 没登记 ${label}`)
+    assert.deepEqual(inManifest.position, entry.position, `${label} 的 position 在 manifest 与 catalog 之间不一致`)
+    assert.equal(inManifest.strength, entry.strength, `${label} 的 strength 不一致`)
+    assert.equal(inManifest.family, entry.family, `${label} 的 family 不一致`)
+    assert.equal(inManifest.fullShot, entry.fullShot, `${label} 的 fullShot 不一致`)
+    assert.equal(inManifest.scene, entry.scene, `${label} 的 scene 不一致`)
+    assert.equal(inManifest.useCase, entry.useCase, `${label} 的 useCase 不一致`)
+    assert.deepEqual(inManifest.keywords, entry.keywords, `${label} 的 keywords 不一致`)
+    assert.deepEqual(inManifest.motifs, entry.motifs, `${label} 的 motifs 不一致`)
+    assert.deepEqual([...inManifest.slots].sort(), bindKeys, `${label} 的 manifest.slots 与页面 data-bind 键不一致`)
+    assert.equal(inManifest.keyframes, keyframeCount, `${label} 的 manifest.keyframes 与页面不符`)
+    assert.equal(inManifest.layers, entry.layers, `${label} 的图层数不一致`)
+    assert.equal(inManifest.duration, entry.duration, `${label} 的时长不一致`)
+  }
+
+  // README 选型表 ↔ catalog（逐格）
+  const tableRows = readme
+    .split('\n')
+    .filter((line) => /^\| \d+ \| `/u.test(line))
+    .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
+  assert.equal(tableRows.length, catalogEntries.length, 'README 选型表行数与 catalog 不一致')
+  for (const [index, row] of tableRows.entries()) {
+    const entry = catalogEntries[index]
+    assert.ok(row[1] === `\`${entry.file}\``, `README 第 ${index + 1} 行文件与 catalog 不一致：${row[1]}`)
+    assert.ok(row[2] === `\`${entry.sourcePage}\``, `README 第 ${index + 1} 行源页面与 catalog 不一致：${row[2]}`)
+    const slotsCell = row[4].split('/')[1].trim()
+    assert.equal(slotsCell, [...entry.slots].sort().join('、'), `README 第 ${index + 1} 行槽位与 catalog 不一致`)
+    const positionCell = row[7]
+    assert.equal(
+      positionCell,
+      entry.position.map((pos) => catalog.labels.position[pos]).join(' / '),
+      `README 第 ${index + 1} 行位置与 catalog 不一致：${positionCell}`,
+    )
+    assert.equal(row[8], entry.strength, `README 第 ${index + 1} 行强度与 catalog 不一致`)
+    assert.equal(row[9], entry.family, `README 第 ${index + 1} 行家族与 catalog 不一致`)
+    assert.equal(row[10], entry.fullShot ? '是' : '否', `README 第 ${index + 1} 行完整镜与 catalog 不一致`)
+  }
+
+  // 静态底版不得标成完整镜（§0.2 位置匹配硬约束）
+  for (const entry of catalogEntries) {
+    if (entry.family === 'static') {
+      assert.equal(entry.fullShot, false, `${entry.name} 是静态底版，不应标成完整镜`)
+    }
   }
 })

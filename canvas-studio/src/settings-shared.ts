@@ -56,9 +56,6 @@ export const DEFAULT_MAX_VIDEO_SECONDS = 15
  */
 export const DEFAULT_MAX_PARALLEL = 1
 
-/** 默认执行模式出厂值（confirm = 每步人工确认）。 */
-export const DEFAULT_WORKFLOW_MODE = 'confirm'
-
 /** 默认视频供应商出厂值（升级后默认 drama，既有项目行为不变）。 */
 export const DEFAULT_VIDEO_PROVIDER = 'drama'
 

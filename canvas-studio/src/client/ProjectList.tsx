@@ -977,10 +977,8 @@ function ProjectStatusPopover(props: {
   const updatedAt = absoluteTimeOf(project.updatedAt, now)
   const planModel = planSummaryModelOf(project.plan)
   const plan = planModel === null ? null : formatPlanSummaryParts(planModel, t)
-  const mode = project.workflow?.mode === 'auto' ? t('projectModeAuto') : t('projectModeConfirm')
   const rows: { className: string; label: string; value: string }[] = [
     { className: 'stage', label: t('projectDetailStage'), value: t(workflowStateStageKey(project.workflow?.state)) },
-    { className: 'mode', label: t('projectDetailMode'), value: mode },
     { className: 'dir', label: t('projectDetailDir'), value: project.dir },
     ...(updatedAt !== null ? [{ className: 'time', label: t('projectDetailUpdated'), value: updatedAt }] : []),
     ...(plan !== null ? [{ className: 'plan', label: t('projectDetailSpec'), value: plan }] : []),

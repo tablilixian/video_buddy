@@ -103,5 +103,5 @@ test('文案守卫：拒收文案必给正路出口（scaffold→spec→builder�
   const src = readFileSync(resolve(HERE, '..', 'src', 'tool-error-boundary.ts'), 'utf8')
   assert.ok(src.includes('scaffold_manifest` 出骨架'), 'scaffold 拒收文案要给正路')
   assert.ok(src.includes('不要手写 manifest'), '拒收文案要禁手写（P-06）')
-  assert.ok(readFileSync(join(HERE, '..', 'src', 'spec-gate.ts'), 'utf8').includes('不弹卡、不等待'), 'intent 文案依据（auto 零成本）要在状态机头注里可查')
+  assert.ok(readFileSync(join(HERE, '..', 'src', 'spec-gate.ts'), 'utf8').includes('真实弹卡阻塞'), 'intent 文案依据（阶段一唯一必调、真实阻塞）要在状态机头注里可查')
 })

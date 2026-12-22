@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeWorkflow, resolveSetModePatch } from '../lib/contracts/project.js'
+import { normalizeWorkflow } from '../lib/contracts/project.js'
 import { planSectionText, PLAN_SECTION_NAME, PLAN_SECTION_ORDER } from '../lib/plan-prompt.js'
 
 test('CV-099 planSectionText：无预置返回空串（不注入小节）', () => {
@@ -45,12 +45,9 @@ test('REQ-022：已删状态 script_review 迁移到 storyboarding', () => {
   assert.equal(normalizeWorkflow({ mode: 'confirm', state: 'screenplay' }).state, 'storyboarding')
 })
 
-test('REQ-022：keyframe_review 切放手跑 → executing（解除等待）', () => {
-  const patch = resolveSetModePatch({ mode: 'confirm', state: 'keyframe_review' }, 'auto')
-  assert.deepEqual(patch, { mode: 'auto', state: 'executing' })
-})
-
-test('REQ-022：已落地的项目切逐步确认 → 不回退（单向终点）', () => {
-  const patch = resolveSetModePatch({ mode: 'auto', state: 'storyboarding' }, 'confirm')
-  assert.deepEqual(patch, { mode: 'confirm' })
+test('2026-12-22：旧记录的 mode 字段读时忽略，normalizeWorkflow 不产出 mode', () => {
+  const workflow = normalizeWorkflow({ mode: 'auto', state: 'storyboarding' })
+  assert.equal('mode' in workflow, false, '旧记录里的 mode 字段读时忽略、不落回契约')
+  assert.equal(workflow.state, 'storyboarding')
+  assert.equal(normalizeWorkflow({ mode: 'confirm', state: 'keyframe_review' }).state, 'keyframe_review')
 })

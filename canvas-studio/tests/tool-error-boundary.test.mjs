@@ -24,7 +24,6 @@ import {
   decorateStudioToolResult,
   recordStudioToolFailure,
   registerStudioToolErrorBoundary,
-  setSpecGateAutoResolver,
   takePending,
   wrapStudioToolDefinition,
 } from '../lib/tool-error-boundary.js'
@@ -212,8 +211,7 @@ test('注册守卫：中间件必须被 agent scope 的 tools/execute 派发命�
  *
  * 反向变异：把 `appendClockLine` 改回 `[...result.content, block]` ⇒ 本条子测试精确变红。
  */
-test('appendClockLine：canonical 形态（{text}）不得抛错，提示行要接在正文后面', () => {
-  // ① 框架形态：追加成独立 content block（原行为保持不变）
+test('appendClockLine：canonical 形态（{text}）不得抛错，提示行要接在正文后面', () => {  // ① 框架形态：追加成独立 content block（原行为保持不变）
   const framed = appendClockLine(
     { isError: false, value: null, content: [{ type: 'text', text: '正文' }] },
     'ℹ️ 提示',
@@ -221,8 +219,8 @@ test('appendClockLine：canonical 形态（{text}）不得抛错，提示行要�
   assert.deepEqual(framed.content.map((block) => block.text), ['正文', 'ℹ️ 提示'])
 
   // ② canonical 形态：本项目工具的 execute 返回值，没有 content 字段
-  const canonical = appendClockLine({ text: '故事板已落盘' }, 'ℹ️ 放手跑：意图卡已自动确认')
-  assert.equal(canonical.text, '故事板已落盘\nℹ️ 放手跑：意图卡已自动确认')
+  const canonical = appendClockLine({ text: '故事板已落盘' }, 'ℹ️ 提示行')
+  assert.equal(canonical.text, '故事板已落盘\nℹ️ 提示行')
 
   // ③ canonical 且正文为空：提示行独占，不要留下前导换行
   assert.equal(appendClockLine({ text: '' }, 'ℹ️ 提示').text, 'ℹ️ 提示')
@@ -232,22 +230,27 @@ test('appendClockLine：canonical 形态（{text}）不得抛错，提示行要�
   assert.equal(appendClockLine(shape, 'ℹ️ 提示'), shape)
 })
 
-test('放手跑首次 write_storyboard：闸门提示不得把成功结果变成内部错误', async () => {
-  setSpecGateAutoResolver(async () => true)
+test('闸门提示（canonical 形态）不得把成功结果变成内部错误', async () => {
+  // 用 route 锁的定向提醒制造非空 gateNote：remotion 路线下 web_render_timeline 会收到
+  // 一行「⚠ …」提示，走 appendClockLine 的 canonical 分支。
+  const { noteIntentCard, resetSpecGateForTests } = await import('../lib/spec-gate.js')
+  const sessionKey = 'session-append-clock-p0'
+  resetSpecGateForTests()
+  noteIntentCard(sessionKey, 'remotion')
   try {
     const wrapped = wrapStudioToolDefinition({
-      name: 'write_storyboard',
+      name: 'web_render_timeline',
       description: 'x',
       parameters: {},
-      execute: async () => ({ text: '故事板已落盘（首稿已存为 **v1**）。' }),
+      execute: async () => ({ text: '时间线已拼好' }),
     })
-    const exec = { name: 'write_storyboard', agent: { session: { header: { id: 'session-append-clock-p0' } } } }
+    const exec = { name: 'web_render_timeline', agent: { session: { header: { id: sessionKey } } } }
 
     // 旧实现会在此抛 TypeError（result.content is not iterable）
     const result = await wrapped.execute({}, exec)
-    assert.match(String(result.text), /故事板已落盘/)
-    assert.match(String(result.text), /放手跑/, '闸门自动代办必须留一行透明说明（看不见的决定等于没做）')
+    assert.match(String(result.text), /时间线已拼好/)
+    assert.match(String(result.text), /⚠/u, '闸门定向提醒必须追加在正文后')
   } finally {
-    setSpecGateAutoResolver(() => Promise.resolve(false))
+    resetSpecGateForTests()
   }
 })

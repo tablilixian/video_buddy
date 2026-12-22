@@ -67,7 +67,6 @@ import {
   DEFAULT_TEST_MODE,
   DEFAULT_VIDEO_PROVIDER,
   DEFAULT_VIDEO_QUALITY,
-  DEFAULT_WORKFLOW_MODE,
 } from './settings-shared.js'
 
 /**
@@ -93,7 +92,6 @@ export {
   DEFAULT_TEST_MODE,
   DEFAULT_VIDEO_PROVIDER,
   DEFAULT_VIDEO_QUALITY,
-  DEFAULT_WORKFLOW_MODE,
 } from './settings-shared.js'
 
 /** Canvas Studio 设置分区解析后的运行时值类型。 */
@@ -143,8 +141,6 @@ export interface CanvasStudioConfig {
   videoQuality: 'standard' | 'high'
 
   // —— 工作流偏好（待 P2-P4 agent 编排接入消费）——
-  /** 默认执行模式：confirm=每步人工确认；auto=全自动。 */
-  workflowMode: 'confirm' | 'auto'
   /** 分镜阶段需人工批准（HITL 门禁）。 */
   hitlStoryboard: boolean
   /** 关键帧阶段需人工批准（HITL 门禁，预留）。 */
@@ -233,7 +229,6 @@ export const CanvasStudioConfig = z.object({
   videoQuality: z.union(['standard', 'high']).default(DEFAULT_VIDEO_QUALITY),
 
   // 工作流偏好
-  workflowMode: z.union(['confirm', 'auto']).default(DEFAULT_WORKFLOW_MODE),
   hitlStoryboard: z.boolean().default(true),
   hitlKeyframe: z.boolean().default(false),
   autoRetry: z.boolean().default(true),

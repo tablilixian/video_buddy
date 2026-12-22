@@ -70,7 +70,6 @@ export async function runExperiment6(deps: ExperimentDeps): Promise<void> {
       projectId: null, projectName: label,
     })
     try {
-      // 放手跑模式随创建落盘，免去创建后再补一次 setWorkflowMode。
       const project = await deps.createProject(label)
       await deps.refreshProjects()
       patch({ projectId: project.id, projectName: project.name })

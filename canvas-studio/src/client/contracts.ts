@@ -9,7 +9,7 @@ import type { EngineStoreInstance } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { StoryboardVersionsPayload, StoryboardWriteResult, StoryboardDiffEntry } from './api.js'
-import type { StudioProject, StudioProjectPlan, StudioWorkflowMode } from '../contracts/project.js'
+import type { StudioProject, StudioProjectPlan } from '../contracts/project.js'
 import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
 import type { ProjectStoreActions, ProjectStoreState } from './project-store.js'
 // REQ-021：场景定义形状（type-only；纯数据模块在 src/ 根，单测直连）。
@@ -116,10 +116,8 @@ export interface LobbySpecRowInjected {
   hooks: {
     studio: HostObservable<ProjectStoreState>
   }
-  /** 写规格草稿（注册侧负责在 mode 变化时置 modeDirty）。 */
+  /** 写规格草稿。 */
   setSpec: (spec: LobbySpecDraft) => void
-  /** 设置页「默认执行模式」的惰性读取（进首页对齐一次用，CV-196 口径）。 */
-  defaultMode(): StudioWorkflowMode
   /**
    * 设置页「视频默认分辨率」的惰性读取（2026-10-27）：首页 chip 进页面时按它对齐一次。
    *
@@ -162,10 +160,8 @@ export interface StudioProjectListInjected {
   /** Re-pull the project registry into the store. */
   refreshProjects(): Promise<void>
   /** Create a project (registry + disk directory), select it, and open its session.
-   * CV-099：`plan` 为创建时锁定的产出规格（画幅 / 目标总时长），省略即未锁定。
-   * CV-196：`mode` 为创建时锁定的执行模式（实现 `index.ts` 一直收这个参数，此处
-   * 旧声明漏写 —— CV-256 顺手补齐）。 */
-  createProject(name: string, groupId?: string | null, plan?: StudioProjectPlan, mode?: StudioWorkflowMode): Promise<void>
+   * CV-099：`plan` 为创建时锁定的产出规格（画幅 / 目标总时长），省略即未锁定。 */
+  createProject(name: string, groupId?: string | null, plan?: StudioProjectPlan): Promise<void>
   /**
    * REQ-005 / CV-256：回首页（品牌区 / 左栏「+ 新建项目」/ 分组头「+」）。
    *
@@ -275,9 +271,7 @@ export interface StudioProjectListInjected {
   renameStoryboardVersion(projectId: string, version: string, label: string, note?: string): Promise<StoryboardWriteResult>
   /** REQ-022：读两版字段级差异。 */
   fetchStoryboardDiff(projectId: string, from: string, to: string): Promise<{ total: number; entries: readonly StoryboardDiffEntry[] }>
-  /** P7：切换执行模式（confirm / auto），并同步门禁状态。 */
-  setWorkflowMode(projectId: string, mode: 'confirm' | 'auto'): Promise<void>
-  /** 一键效果测试：串行跑指定用例（每例建独立项目 → 切放手跑 → 发测试指令 → 等回合空闲）；进度写 store.effectTest。 */
+  /** 一键效果测试：串行跑指定用例（每例建独立项目 → 发测试指令 → 等回合空闲）；进度写 store.effectTest。 */
   runEffectTests(round: string, cases: readonly string[]): Promise<void>
   /**
    * REQ-021：跑一个自动测试场景（建项目 → 逐条发送固定剧本 → 等回合空闲 →

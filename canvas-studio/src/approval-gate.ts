@@ -1,5 +1,5 @@
 /**
- * 逐步确认模式的**审批门禁**（P7 硬门禁的判定层）—— 「现在这个动作该不该放行」
+ * 审批门禁（P7 硬门禁的判定层）—— 「现在这个动作该不该放行」
  * 的唯一实现。
  *
  * ## 为什么必须是拦得住的东西
@@ -35,6 +35,9 @@
  * 绑定到某一镜的图才是产线产物。这与 `generate.ts` 的 `operationTypeOf` 同源 ——
  * **同一规则只准一份判据**（阶段判定与门禁判定若各写一份，迟早一个放行一个拦）。
  *
+ * 2026-12-22：执行模式（confirm/auto）已移除 —— 本模块只按 `state` 判，不再有
+ * 「放手跑一律放行」的旁路（因此「未落地绑镜出图」的拦截对所有项目生效）。
+ *
  * 2026-10-22 真机漏网补丁：绑镜有**两条通道** —— `shotRefs`（分镜卡节点）与
  * `storyboardRef=<shot id>`（故事板 refImage 回写）。后者过去不进 `shotBound`，
  * 于是在 `storyboarding` 态成了旁路（agent 被 `shotRefs` 拒后按 skill 旧文案换道
@@ -43,7 +46,6 @@
  *
  * ## 谁不受限
  *
- * - `mode === 'auto'`（放手跑）：用户已明确授权一路跑完。
  * - `state === 'executing'`：分镜已获批，产线开着。
  * - **画布上用户手动发起的节点重试**：走 `/generate` 路由，不经本模块（既有设计，
  *   用户对画布有最终处置权）。
@@ -57,7 +59,7 @@
  *
  * 纯函数、无 IO、无 React —— 判定表在 `tests/approval-gate.test.mjs` 里逐格验。
  */
-import type { StudioWorkflowMode, StudioWorkflowState } from './contracts/project.js'
+import type { StudioWorkflowState } from './contracts/project.js'
 
 /** REQ-022：唯一保留的审阅态（与 `workflow-stage.ts` 的 APPROVAL_STATES 同一集合）。 */
 const REVIEW_STATES: ReadonlySet<string> = new Set([
@@ -138,8 +140,6 @@ const STORYBOARDING_MESSAGE = '当前项目还在「拍摄定稿」阶段（尚�
 export interface ApprovalGateInput {
   /** 工具名（`host-tools.ts` 里注册的名字）。 */
   readonly tool: string
-  /** 项目当前的执行模式。 */
-  readonly mode: StudioWorkflowMode
   /** 项目当前的工作流状态。 */
   readonly state: StudioWorkflowState
   /** 本次调用是否绑定了分镜（`shotRefs` 解析命中，或 `image_generate` 传了 shot id 形态的 `storyboardRef`）。 */
@@ -151,9 +151,7 @@ export interface ApprovalGateInput {
  * （调用方 `throw new Error(该字符串)`）。
  */
 export function approvalGateMessage(input: ApprovalGateInput): string | null {
-  const { tool, mode, state, shotBound } = input
-  // 放手跑：用户已授权一路跑完，审批提交本身就是放行。
-  if (mode !== 'confirm') return null
+  const { tool, state, shotBound } = input
   // 已获批：产线开着。
   if (state === 'executing') return null
 
@@ -167,8 +165,6 @@ export function approvalGateMessage(input: ApprovalGateInput): string | null {
   // 迁到 `storyboard-gate.ts` 的单一放行点（判据只看 `landed`，与 mode/state 无关）。
   // 本行以下只剩一条**绑镜出图**的旁路拦截：未落地时按 storyboard 的 shot id 出图，
   // 等于绕开故事板直接干产线的活（会话 #5 正是这么跑了 3 小时）。
-  // ⚠️ 已知边界：这条仍受上面的 `mode !== 'confirm' → 放行` 影响，即 auto 模式下绑镜出图
-  // 不受拦。彻底收敛需要 gate 能看「本次是否绑镜」，属下一批（见路线图 §3.0 备注）。
   if (shotBound && (tool === 'image_generate' || tool === 'image_generate_withtxt' || tool === 'character_generate')) {
     return STORYBOARDING_MESSAGE
   }

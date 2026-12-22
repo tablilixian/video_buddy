@@ -38,7 +38,6 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi, CanvasStudioSettingsScope } from './contracts.js'
-import { MODE_COPY_KEYS } from './ModeSwitch.js'
 import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '../resolution-display.js'
 import { setStudioLocale, useStudioLocale, useStudioUi } from './studio-locale.js'
 import {
@@ -244,7 +243,7 @@ function CreationSection(props: {
   }
 
   const showVisual = show('defaultAspectRatio') || show('defaultVideoResolution') || show('defaultImageResolution')
-  const showGenerate = show('defaultVideoProvider') || show('maxVideoSeconds') || show('workflowMode') || show('maxParallel')
+  const showGenerate = show('defaultVideoProvider') || show('maxVideoSeconds') || show('maxParallel')
 
   return (
     <>
@@ -329,21 +328,6 @@ function CreationSection(props: {
                   onChange={(event: ChangeEvent<HTMLInputElement>) => onSeconds(event.target.value)}
                 />
                 <ResetButton fieldKey="maxVideoSeconds" onReset={(v) => { void scope.set('maxVideoSeconds', Number(v)) }} />
-              </FieldShell>
-            )}
-
-            {show('workflowMode') && (
-              <FieldShell fieldKey="workflowMode" focused={focusFieldId === 'workflowMode'}>
-                <SelectControl
-                  value={value.workflowMode}
-                  onChange={(next) => { void scope.set('workflowMode', next as CanvasStudioConfig['workflowMode']) }}
-                >
-                  {/* 选项文字取自 ModeSwitch 的 MODE_COPY_KEYS —— 与画布顶部 / 首页创作台上那两枚
-                      按钮说同一组词，不另写一份（两处措辞分叉时，用户会以为它们不是一回事）。 */}
-                  <option value="confirm">{t('modeOption', { main: t(MODE_COPY_KEYS.confirm.main), sub: t(MODE_COPY_KEYS.confirm.sub) })}</option>
-                  <option value="auto">{t('modeOption', { main: t(MODE_COPY_KEYS.auto.main), sub: t(MODE_COPY_KEYS.auto.sub) })}</option>
-                </SelectControl>
-                <ResetButton fieldKey="workflowMode" onReset={(v) => { void scope.set('workflowMode', String(v) as CanvasStudioConfig['workflowMode']) }} />
               </FieldShell>
             )}
 

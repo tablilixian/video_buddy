@@ -155,32 +155,15 @@ test('CV-228 多来源且含分镜卡时**锚定分镜卡**（同镜产物必须
   assert.equal(noCard.y, 120)
 })
 
-test('CV-228 放手跑自动整理：防抖 / 不记撤销栈 / 整理后再揭示', () => {
-  assert.match(FRAME_CODE, /const autoArrangeOnArrival = workflow\?\.mode === 'auto'/,
-    '触发条件必须是放手跑模式')
-  assert.match(FRAME_CODE, /actions\.autoArrange\(activeProjectId, visible, false, \{ layoutOverVisible: true \}\)/,
-    '自动整理必须传 recordHistory=false —— 否则自动动作会占掉用户的一次 Ctrl+Z（CV-244：顺手锁定只对可见子集排布）')
-  assert.match(FRAME_CODE, /AUTO_ARRANGE_MAX_WAIT_MS/,
-    '必须带最长等待兜底：持续陆续落节点时，纯尾触发会把整理无限推迟')
-  assert.match(FRAME_CODE, /clearTimeout\(autoArrangeTimerRef\.current\)/,
-    '新节点到达时必须重排计时（这是防抖本身）')
-  // 顺序：必须**先整理、再揭示** —— 反了会闪两次（先跳整理前的旧位置、再跳新位置）
-  const schedule = FRAME_CODE.slice(
-    FRAME_CODE.indexOf('const scheduleAutoArrange'),
-    FRAME_CODE.indexOf('切项目时清干净'),
-  )
-  assert.ok(schedule.length > 0, 'scheduleAutoArrange 必须存在（且切项目清理块在它之后）')
-  assert.ok(schedule.indexOf('autoArrange(') < schedule.indexOf('revealNodes('),
-    '推入队列时必须先整理、再揭示')
-  assert.match(schedule, /requestAnimationFrame/,
-    '揭示要等一帧：revealNodes 读的是**已渲染**的坐标，整理刚改的是 store')
+test('CV-228 生成到达不自动整理（2026-12-22 随执行模式移除）', () => {
+  assert.doesNotMatch(FRAME_CODE, /autoArrangeOnArrival/, '自动整理触发条件已删除')
+  assert.doesNotMatch(FRAME_CODE, /scheduleAutoArrange/, '生成到达只揭示、不自动整理')
+  assert.doesNotMatch(FRAME_CODE, /AUTO_ARRANGE_/, '自动整理防抖常量已删除')
+  // 手动「整理布局」仍保留（工具栏按钮 → actions.autoArrange(..., true)）
+  assert.match(FRAME_CODE, /actions\.autoArrange\(projectId, ids, true/, '手动整理布局必须保留')
 })
 
-test('CV-228 自动整理只在这两种模式下发生：放手跑、且画布已有内容', () => {
-  assert.match(FRAME_CODE, /if \(autoArrangeOnArrival && hadCanvas\)/,
-    '① 逐步确认模式不整理 —— 用户在看画布，自动重排会打乱他刚摆好的位置')
-  assert.match(FRAME_CODE, /hadCanvasRef\.current = false/,
-    '② 切项目/首次载入不整理 —— 否则每次开项目都会把用户的手动摆放冲掉')
+test('CV-228 整理布局 recordHistory 默认 true（手动整理行为不变）', () => {
   assert.match(STORE_CODE, /autoArrange: \(draft, projectId, visibleIds, recordHistory = true, options\)/,
     'recordHistory 默认 true：工具栏与「隐藏失效节点」的手动整理行为不能变（options 为 CV-244 隐藏态排布开关）')
 })
@@ -248,7 +231,7 @@ test('CV-184 接线：新节点必须真的被带进视野，且不抢进行中�
   assert.doesNotMatch(SURFACE_CODE, /scale: current\.scale[^,]/,
     'revealNodes 的 scale 必须是原值本身 —— 后面接任何运算符都算改缩放')
 
-  assert.match(FRAME_CODE, /surfaceRef\.current\?\.revealNodes\(/, 'StudioFrame 必须在节点到达后调用')
+  assert.match(FRAME_CODE, /surfaceRef\.current\?\.revealNodesOrFit\(/, 'StudioFrame 必须在节点到达后调用')
   assert.match(FRAME_CODE, /node\.isLoading !== true/,
     '占位节点不得触发（它是本地网格算的，结算后会被真节点替换，跟它跳一次等于白跳）')
   assert.match(FRAME_CODE, /node\.toolName !== BRIEF_NODE_TOOL/,

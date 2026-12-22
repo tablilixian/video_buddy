@@ -154,7 +154,7 @@ test('S5 合成前拒收：超时长时 generateNarration 抛错，且 synthesiz
       assert.match(error.message, /不要改用 tts_voiceover/u, '真机 2026-12-04 绕过预检白合 9 段，拒收回执必须堵住换工具这条路')
       assert.match(error.message, /不要把同一份稿子拆成多次调用/u, '「拆成 N 次调用」曾是等价出路，必须明确堵住')
       assert.doesNotMatch(error.message, /拆成 2 次调用/u, '不许再把拆批当成并列选项')
-      assert.match(error.message, /放手跑模式下不能向用户提问/u, '放手跑下不能问用户，文案要给自助出路')
+      assert.match(error.message, /确需用户裁决[^\n]*ask_user_choice/u, '确需用户裁决时允许用 ask_user_choice 问（模式已移除，不再禁止提问）')
       return true
     },
   )

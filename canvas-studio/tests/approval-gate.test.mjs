@@ -71,16 +71,8 @@ const NEVER_GATED = [
   'asr2txt',
 ]
 
-const gate = (tool, state, { mode = 'confirm', shotBound = false } = {}) =>
-  approvalGateMessage({ tool, mode, state, shotBound })
-
-test('放手跑模式（auto）一律放行 —— 用户已授权一路跑完', () => {
-  for (const state of [...REVIEW, 'storyboarding', 'executing']) {
-    for (const tool of [...FORMAL, ...LOOK_PRODUCING]) {
-      assert.equal(gate(tool, state, { mode: 'auto' }), null, `${tool} @ ${state} 在 auto 下应放行`)
-    }
-  }
-})
+const gate = (tool, state, { shotBound = false } = {}) =>
+  approvalGateMessage({ tool, state, shotBound })
 
 test('executing 一律放行 —— 分镜已获批，产线开着', () => {
   for (const tool of [...FORMAL, ...LOOK_PRODUCING]) {
@@ -107,9 +99,9 @@ test('审阅态放行写作 / 提交 / 只读类 —— 否则驳回后流程会
 })
 
 test('storyboarding：产线工具已迁到 storyboard-gate（本模块不再拦，防两套判据并存）', () => {
-  // 故事板强约束 L1（2026-10-25）：`mode !== 'confirm' → 放行` 这条旧判据让 auto 模式
-  // 全放行，是本批要根治的病灶。产线工具的拦截整体迁到 `storyboard-gate.ts`（只认 landed），
-  // 覆盖见 tests/storyboard-gate.test.mjs 的 ②③（9 工具 × confirm/auto）。
+  // 故事板强约束 L1（2026-10-25）：旧 `mode !== 'confirm' → 放行` 旁路已于 2026-12-22 随
+  // 执行模式一并删除。产线工具的拦截整体迁到 `storyboard-gate.ts`（只认 landed），
+  // 覆盖见 tests/storyboard-gate.test.mjs 的 ②③（9 工具）。
   // 本用例留在原处的价值：一旦有人把这行判定加回来，就会变红 —— 两处判据并存必然分叉。
   for (const tool of FORMAL) {
     assert.equal(gate(tool, 'storyboarding'), null,

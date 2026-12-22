@@ -216,36 +216,14 @@ export function sessionKeyOf(exec: unknown): string | undefined {
 
 /**
  * spec 编排闸（批 2-1.2 / 2.1，状态机在 spec-gate.ts）：
- * - `write_storyboard`：意图卡未见 ⇒ 拒收（auto 模式下 confirm_intent_card 不弹卡不等待，
- *   调用零成本 —— 会话 19 的 0 次调用是模型跳过，不是模式限制）；
+ * - `write_storyboard`：意图卡未见 ⇒ 拒收（意图卡是阶段一唯一计划内打断，必调且真实阻塞）；
  * - `render_composition`：故事板已落地时，intent / scaffold 缺一即拒（会话 19 手搓 spec
  *   68 步零产出的直接解）。storyboard 未落地（无故事板流 / 进程重启丢状态）一律放行，
  *   手写 manifest 由 `meta.generatedBy` 标记的观察期 warning 兜底观测。
  * 其余工具不设闸。
  */
-/**
- * RQ-R8/E1：放手跑（auto）判定器，由宿主在装配期注入（闭包 registry —— 边界层不依赖它）。
- * null = 未注入（fail-safe 回拒收路径，闸行为与改动前一致）。
- */
-let specGateAutoResolver: ((exec: unknown) => Promise<boolean>) | null = null
-
-export function setSpecGateAutoResolver(fn: (exec: unknown) => Promise<boolean>): void {
-  specGateAutoResolver = fn
-}
-
-async function isAutoMode(exec: unknown): Promise<boolean> {
-  if (specGateAutoResolver === null) return false
-  try {
-    return await specGateAutoResolver(exec)
-  } catch {
-    return false
-  }
-}
-
-export async function guardSpecGate(toolName: string, sessionKey?: string, exec?: unknown, args?: unknown): Promise<string | null> {
-  // `let` 而不是 `const`：自动确认 intent 之后**必须重取快照**，否则下面的拒收文案
-  // 会用确认前的 `missing`（本该报 scaffold 缺项，却报成 intent —— 实测红过一次）。
-  let gate = specGateSnapshot(sessionKey)
+export async function guardSpecGate(toolName: string, sessionKey?: string, _exec?: unknown, args?: unknown): Promise<string | null> {
+  const gate = specGateSnapshot(sessionKey)
   // CV-500 B1-1：路线锁。**只锁「整片已声明」的两条路**，不做任何逐镜一刀切
   // —— `routing.ts` 的 `MIX_RULE` 明确同片允许逐镜混排，混排片必须放行。
   const routeNote = guardRouteLock(toolName, sessionKey, gate.route)
@@ -258,23 +236,14 @@ export async function guardSpecGate(toolName: string, sessionKey?: string, exec?
   if (ledgerNote !== null) return ledgerNote
   if (toolName !== 'write_storyboard' && toolName !== 'render_composition') return null
   if (toolName === 'write_storyboard' && !gate.intentCardSeen) {
-    if (await isAutoMode(exec)) {
-      noteIntentCard(sessionKey)
-      return '放手跑：意图卡按默认值自动确认（流程门自动放行，未打断用户）。'
-    }
     throwError('CS-AGENT-FIX', {
-      message: '先调 `confirm_intent_card` 核对本次制作的意图与假设（放手跑下不弹卡、不等待，直接返回按默认值组装的卡），再 `write_storyboard`。',
+      message: '先调 `confirm_intent_card` 核对本次制作的意图与假设（阶段一首个动作，用户核对后才继续），再 `write_storyboard`。',
     })
   }
   if (toolName === 'render_composition' && !gate.renderAllowed) {
-    if (gate.missing === 'intent' && await isAutoMode(exec)) {
-      noteIntentCard(sessionKey)
-      gate = specGateSnapshot(sessionKey)
-      if (gate.renderAllowed) return '放手跑：意图卡按默认值自动确认（流程门自动放行）。'
-    }
     throwError('CS-AGENT-FIX', {
       message: gate.missing === 'intent'
-        ? '先调 `confirm_intent_card` 核对意图（放手跑下不弹卡不等待），再 `write_storyboard` → `scaffold_manifest` → 渲染。'
+        ? '先调 `confirm_intent_card` 核对意图，再 `write_storyboard` → `scaffold_manifest` → 渲染。'
         : '先 `scaffold_manifest` 出骨架（M1：落地后 20 分钟内首片），把内容表填进 `build/manifest-spec.json` 跑 builder 生成 `build/manifest.json`，再渲染。**不要手写 manifest**——会绕过 builder 字段契约（四季片复盘 P-06）。若你只是想把**已经存在的现成产物**（上一轮合成好的 mp4 / 手写脚本产出的文件）挂到画布上给用户看，**不要**再走 manifest 这条路：用 `attach_canvas_asset`（本地路径 → 画布节点），它经画布唯一写口落盘；更不要手改 `canvas.json` 绕过合并保护。',
     })
   }
@@ -499,7 +468,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       // 不传就会退回全局桶，跨会话串额度（真机事故见 render-probe-budget.ts 的 keyOf）。
       // 删掉本行即失去守卫。
       guardProbeBudget(typeof source.name === 'string' ? source.name : '', args, sessionKeyOf(exec))
-      // 批 2-1.2 / 2.1：spec 编排闸 —— write_storyboard 前须见过意图卡（auto 下零成本）；
+      // 批 2-1.2 / 2.1：spec 编排闸 —— write_storyboard 前须见过意图卡；
       // render_composition 前须走过 scaffold（storyboard 已落地时）。会话 19 实证：
       // 无闸时模型手搓 spec 68 步零产出。删掉本行即失去守卫（反向变异靶）。
       const gateNote = await guardSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), exec, args)
@@ -528,8 +497,7 @@ export function wrapStudioToolDefinition<T>(definition: T): T {
       commitProbeBudget(typeof source.name === 'string' ? source.name : '', args, sessionKeyOf(exec))
       commitSpecGate(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), args)
       commitRouteLedger(typeof source.name === 'string' ? source.name : '', sessionKeyOf(exec), args)
-      // E1：auto 模式下闸自动代办时，结果尾部带一行透明说明（看不见的决定等于没做）。
-      // B1-3 起回执还可能带 `⚠` 开头的定向提醒 —— 那种行自带图标，不再叠 `ℹ️`。
+      // 闸回执可能带 `⚠` 开头的定向提醒 —— 那种行自带图标，不再叠 `ℹ️`。
       if (gateNote === null) return result
       const noteLine = gateNote.startsWith('⚠') ? gateNote : `ℹ️ ${gateNote}`
       return appendClockLine(result as ToolExecutionSuccess, noteLine)

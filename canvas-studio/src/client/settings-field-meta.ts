@@ -29,7 +29,6 @@ import {
   DEFAULT_SUPABASE_URL,
   DEFAULT_TEST_MODE,
   DEFAULT_VIDEO_PROVIDER,
-  DEFAULT_WORKFLOW_MODE,
 } from '../settings-shared.js'
 
 /**
@@ -88,7 +87,6 @@ export const SETTINGS_FIELD_STATUS: Readonly<Record<string, SettingsFieldStatus>
   defaultImageResolution: 'live',
   defaultVideoProvider: 'live',
   maxVideoSeconds: 'live',
-  workflowMode: 'live',
   maxParallel: 'live',
   theme: 'live',
   brandPreset: 'live',
@@ -116,7 +114,6 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
     'defaultImageResolution',
     'defaultVideoProvider',
     'maxVideoSeconds',
-    'workflowMode',
     'maxParallel',
   ],
 }
@@ -137,7 +134,6 @@ export const SETTINGS_FIELD_LABEL_KEYS: Readonly<Record<string, StudioUiKey>> = 
   defaultImageResolution: 'setFieldDefaultImageResolutionLabel',
   defaultVideoProvider: 'setFieldDefaultVideoProviderLabel',
   maxVideoSeconds: 'setFieldMaxVideoSecondsLabel',
-  workflowMode: 'setFieldWorkflowModeLabel',
   maxParallel: 'setFieldMaxParallelLabel',
   theme: 'setFieldThemeLabel',
   language: 'setFieldLanguageLabel',
@@ -186,7 +182,6 @@ export const SETTINGS_FIELD_HINT_KEYS: Readonly<Record<string, StudioUiKey>> = {
   defaultImageResolution: 'setFieldDefaultImageResolutionHint',
   defaultVideoProvider: 'setFieldDefaultVideoProviderHint',
   maxVideoSeconds: 'setFieldMaxVideoSecondsHint',
-  workflowMode: 'setFieldWorkflowModeHint',
   maxParallel: 'setFieldMaxParallelHint',
   theme: 'setFieldThemeHint',
   language: 'setFieldLanguageHint',
@@ -223,7 +218,6 @@ export const SETTINGS_FIELD_KEYWORDS: Readonly<Record<string, string>> = {
   defaultImageResolution: '图片 image 清晰度 分辨率 resolution 720p',
   defaultVideoProvider: '供应商 provider drama fal 视频生成 video',
   maxVideoSeconds: '时长 秒 时长上限 duration seconds max length',
-  workflowMode: '执行模式 逐步确认 放手跑 自动化 mode workflow step auto',
   maxParallel: '并行 并发 数量 parallel concurrency count',
   theme: '主题 深色 浅色 跟随系统 theme dark light system',
   language: '语言 界面语言 locale language english chinese',
@@ -267,7 +261,6 @@ export const SETTINGS_FIELD_DEFAULTS: Readonly<Record<string, string | number | 
   defaultVideoProvider: DEFAULT_VIDEO_PROVIDER,
   defaultImageResolution: DEFAULT_RESOLUTION_ID,
   defaultVideoResolution: DEFAULT_VIDEO_RESOLUTION_ID,
-  workflowMode: DEFAULT_WORKFLOW_MODE,
   maxParallel: DEFAULT_MAX_PARALLEL,
   brandPreset: DEFAULT_BRAND_PRESET,
   assetDir: DEFAULT_ASSET_DIR,

@@ -26,7 +26,6 @@ import {
   buildLobbyPlan,
   durationChipOf,
   formatChipLabel,
-  LOBBY_MODE_COPY_KEYS,
 } from '../lib/lobby-spec.js'
 
 test('REQ-028 拍板②：分辨率展示口径 ↔ 真值档位映射（720P→720p、1080P→1080p）', () => {
@@ -83,28 +82,28 @@ test('buildLobbyPlan：画幅恒写、清晰度只在显式选过时写、时长
   // 演示初始态：16:9 · 未选清晰度 · 15s —— 画幅 / 时长落 plan，**清晰度不落**。
   // 不写的理由：视频缺省链是 设置页 → 出厂 480P，恒写会让首页默认档顶掉用户的
   // 设置页偏好，「没选就用 480P」永远走不到（2026-10-27 拍板）。
-  const plan = buildLobbyPlan(defaultLobbySpec('auto'))
+  const plan = buildLobbyPlan(defaultLobbySpec())
   assert.deepEqual(plan, { aspectRatio: '16:9', targetDuration: 15 })
   assert.equal('videoResolution' in (plan ?? {}), false, '没显式选过就不许写 plan（否则压掉设置页默认）')
   // 自定义秒数照落；超上限按 MAX_TARGET_DURATION=300 夹取（分镜预算既有约束，
   // 演示的 600 不跟进 —— 见 lobby-spec.ts 文件头）。
   assert.deepEqual(
-    buildLobbyPlan({ ...defaultLobbySpec('auto'), duration: 'custom', durationCustom: '45' }),
+    buildLobbyPlan({ ...defaultLobbySpec(), duration: 'custom', durationCustom: '45' }),
     { aspectRatio: '16:9', targetDuration: 45 },
   )
   assert.equal(
-    buildLobbyPlan({ ...defaultLobbySpec('auto'), duration: 'custom', durationCustom: '600' })?.targetDuration,
+    buildLobbyPlan({ ...defaultLobbySpec(), duration: 'custom', durationCustom: '600' })?.targetDuration,
     300,
   )
   // 自定义非法（空串 / 非数字 / 0 / 负数）→ 时长项被丢弃，画幅仍写（规格是伴随
   // 参数，不拦开工）。
   for (const bad of ['', 'abc', '0', '-3']) {
-    const result = buildLobbyPlan({ ...defaultLobbySpec('auto'), duration: 'custom', durationCustom: bad })
+    const result = buildLobbyPlan({ ...defaultLobbySpec(), duration: 'custom', durationCustom: bad })
     assert.deepEqual(result, { aspectRatio: '16:9' }, `durationCustom=${JSON.stringify(bad)}`)
   }
   // 显式选过（resolutionDirty）→ 落 `plan.videoResolution`，且只影响视频。
   const withModel = buildLobbyPlan({
-    ...defaultLobbySpec('auto'),
+    ...defaultLobbySpec(),
     model: 'seeddance-2.5',
     resolution: '1080p',
     resolutionDirty: true,
@@ -117,7 +116,7 @@ test('buildLobbyPlan：画幅恒写、清晰度只在显式选过时写、时长
 })
 
 test('chip 读数：时长三态随动（15s / 45s / 不锁定）、画幅·分辨率合并读数', () => {
-  const base = defaultLobbySpec('auto')
+  const base = defaultLobbySpec()
   assert.deepEqual(durationChipOf(base), { kind: 'text', text: '15s' })
   assert.deepEqual(durationChipOf({ duration: '', durationCustom: '' }),
     { kind: 'key', key: 'lobbyDurationChipUnlocked' })
@@ -134,16 +133,8 @@ test('chip 读数：时长三态随动（15s / 45s / 不锁定）、画幅·分�
   assert.equal(formatChipLabel({ aspect: '16:9', resolution: '720p', resolutionDirty: true }), '16:9 · 720P')
 })
 
-test('执行模式口径：模式名/说明/脚注均走字典 key（展示真值在 studio.ui 字典）', () => {
-  // 两项只写模式名（菜单行不带副标题，差异在脚注与 hover 气泡）。
-  assert.deepEqual(LOBBY_MODE_COPY_KEYS.auto, {
-    name: 'lobbyModeAutoName',
-    reason: 'lobbyModeAutoReason',
-    foot: 'lobbyModeAutoFoot',
-  })
-  assert.deepEqual(LOBBY_MODE_COPY_KEYS.confirm, {
-    name: 'lobbyModeConfirmName',
-    reason: 'lobbyModeConfirmReason',
-    foot: 'lobbyModeConfirmFoot',
-  })
+test('执行模式已移除：草稿不再含 mode / modeDirty 字段（2026-12-22）', () => {
+  const spec = defaultLobbySpec()
+  assert.equal('mode' in spec, false)
+  assert.equal('modeDirty' in spec, false)
 })

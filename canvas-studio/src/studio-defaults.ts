@@ -1,17 +1,15 @@
 /**
- * 放手跑（auto）的**自动取值表** —— 「不问用户时该按什么跑」的唯一事实来源。
+ * 制作默认规格取值表 —— 「用户没指定时按什么兜底」的唯一事实来源。
+ *
+ * 2026-12-22：执行模式（auto / confirm）已移除；本模块保留「默认规格取值」与
+ * 「推荐项解析」两项纯函数，供 `ask_user_choice` 超时兜底、意图卡默认值与测试使用。
+ * 自动应答（`autoAnswerFor` / `autoIntentCardAnswerFor`）已删除。
  *
  * ## 为什么必须有这张表，而不是让模型自由发挥
  *
- * 放手跑的语义是「用户已授权一路跑完」（见 `approval-gate.ts` 的「谁不受限」）。
- * 审批门禁那一半早已落地，但 `ask_user_choice` 过去**完全不看 `workflow.mode`**：
- * auto 下照样落一张点选卡片、然后阻塞到 `QUESTION_WAIT_MS`（初版 10 分钟；S2 起收敛 question-wait，180 秒）才返回
- * 「请采用推荐项继续」。一轮流程里澄清问题 3~5 个 ⇒ 半小时到一小时空转。
- *
- * skill 层（`references/clarification.md`）写了「放手跑跳过提问」，但那是**提示词层的
- * 自觉** —— 而「靠提示词让模型自己停」这条已被证伪（同一天同一模型，剧本审批的停止
- * 指令落在第 49% 处它停了、分镜审批落到第 95% 处它没停，见 `approval-gate.ts` 实测
- * 记录）。所以判定必须下沉到这里，由 Host 硬拦。
+ * 用户没指定规格时（意图卡缺省值、`ask_user_choice` 超时兜底），必须有一份
+ * 确定性的三层取值表（项目预置 > 设置页 > 硬编码兜底），否则同一份规格会在
+ * 不同调用点上给出互相矛盾的答案。
  *
  * ## 三层优先级（唯一一张表，别处不许再解析一遍）
  *
@@ -29,7 +27,7 @@
  * **风格（画风）不归本表管**：它不是契约里的字段，也没有机器可读的默认项 —— 它是
  * Look 采集的产物（`references/look.md`：有参考就归纳、没有就从用户原话反推 5 项
  * tokens）。Host 凭空发明一个风格值会把「给古装套纸艺定格」那类灾难固化成默认。
- * 放手跑下这步由模型照常反推、不提问，本模块只在文案里说明这一点。
+ * 这步由模型照常反推，本模块只管规格默认值。
  *
  * 纯函数、无 IO、无 React —— 判定表在 `tests/studio-defaults.test.mjs` 里逐格验。
  */
@@ -39,7 +37,6 @@ import {
   suggestShotCount,
   type StudioPlanAspectRatio,
   type StudioProjectPlan,
-  type StudioWorkflowMode,
 } from './contracts/project.js'
 import { DEFAULT_RESOLUTION } from './config.js'
 import { resolveResolution, type ResolutionSource } from './resolution-resolve.js'
@@ -51,7 +48,7 @@ import { DEFAULT_ASPECT_RATIO } from './settings-shared.js'
  *
  * 与设置项 schema 的 default **同一个常量**（`settings-shared.ts` 的
  * `DEFAULT_ASPECT_RATIO`）—— 两者若是两个字面量，改一处忘一处就会出现
- * 「设置页默认 9:16、放手跑兜底 16:9」这种自相矛盾（CV-196）。
+ * 「设置页默认 9:16、兜底 16:9」这种自相矛盾（CV-196）。
  */
 export const FALLBACK_ASPECT_RATIO: StudioPlanAspectRatio = DEFAULT_ASPECT_RATIO
 
@@ -82,7 +79,7 @@ export interface StudioDefaultsInput {
   readonly settings?: StudioDefaultsSettings
 }
 
-/** 放手跑会自动采用的一套规格。 */
+/** 缺省时采用的一套规格。 */
 export interface StudioDefaults {
   readonly aspectRatio: StudioPlanAspectRatio
   readonly aspectRatioSource: StudioDefaultSource
@@ -102,7 +99,7 @@ function isPlanAspectRatio(value: string | undefined): value is StudioPlanAspect
 }
 
 /**
- * 解析放手跑要用的规格。三层优先级逐项独立生效（画幅走预置不代表时长也走预置）。
+ * 解析缺省规格。三层优先级逐项独立生效（画幅走预置不代表时长也走预置）。
  */
 export function resolveStudioDefaults(input: StudioDefaultsInput = {}): StudioDefaults {
   const plan = input.plan
@@ -128,8 +125,8 @@ export function resolveStudioDefaults(input: StudioDefaultsInput = {}): StudioDe
   const settingsImageResolution = settings.defaultImageResolution
   const settingsVideoResolution = settings.defaultVideoResolution
   // 2026-10-27：档位决策走唯一 resolver（项目预置 > 设置页 > 出厂），与生成链、
-  // 客户端读数同一份实现。此前这里只读设置页，于是「项目锁了 1080P」在放手跑的
-  // 自动应答文案里会写成设置页的档位 —— 模型拿到的规格与真实产物不一致。
+  // 客户端读数同一份实现。此前这里只读设置页，于是「项目锁了 1080P」在缺省规格
+  // 文案里会写成设置页的档位 —— 模型拿到的规格与真实产物不一致。
   //
   // 2026-10-27 二次拍板：**只有视频读项目预置**。`plan.videoResolution` 的语义就是
   // 「这个项目成片要多少」，图片档位归图片节点与会话设置管（下限 720P）。给图片
@@ -186,8 +183,8 @@ export function describeStudioDefaults(defaults: StudioDefaults): string {
  * 而项目规格是**跨问题**的硬约束。两者都给模型，让它自己判断该听谁的（README 的
  * 「选哪一个」类问题以选项为准，「多长」类问题以规格为准）。
  *
- * 超时兜底与放手跑自动应答共用本函数 —— 两处各写一遍的话，同一份推荐项会在
- * 「超时」与「放手跑」两条路上给出不同答案。
+ * 超时 / 清除 / 失败兜底共用本函数 —— 各写一遍的话，同一份推荐项会在不同
+ * 兜底路径上给出不同答案。
  */
 /**
  * S4（2026-11-28 拍 3）：从意图卡**用户确认**的答案里解析目标时长（秒）。
@@ -214,85 +211,14 @@ export function recommendedOptionOf(options: readonly string[]): string | undefi
 }
 
 /**
- * 放手跑自动应答的**可识别前缀**（CV-216，单一来源）。
- *
- * ## 为什么需要它
- *
- * `ask_user_choice` 在放手跑下不落 `pendingQuestion`、不阻塞，直接返回一段文本 ——
- * 但**客户端点选卡片是照 `tool/call` 事件建的**，与「Host 到底有没有真的在问」两条路
- * 互不知情。于是画布上照样弹出一张用户根本没被问过的卡片（实测截图与转录见
- * `docs/STATUS.md` CV-216）。判定必须有一个**模型与客户端都能读到的信号**，就是它。
- *
- * 选「文本前缀」而不是新增契约字段的理由：判定按**调用粒度**生效 —— 重放一台旧会话
- * 时逐条读到的仍是当时的真相，而读 `workflow.mode`（当前模式）会让历史卡片形态漂移。
- *
- * 改这个字符串前先看 `tests/question-result.test.mjs`：它同时锁住生成侧（`autoAnswerFor`
- * 输出以本常量开头）与消费侧（客户端引用常量、不写字面量）。
+ * 旧会话回放的只读兼容常量（CV-216）：历史 `ask_user_choice` / `confirm_intent_card`
+ * 在已删除的「放手跑（auto）」模式下，工具结果以该前缀开头，客户端据此把卡片降级为
+ * 不可交互窄条。**新会话不再生成该前缀**，常量只为重放旧会话保留（见 `question-result.ts`）。
  */
 export const AUTO_ANSWER_MARKER = '（放手跑模式）'
 
 /**
- * 从自动应答文本里抽取「取了哪个默认值」的正则（与 `AUTO_ANSWER_MARKER` 同源成对）。
- *
- * `autoAnswerFor` 的措辞是「已直接按默认值取 「多镜头叙事短片（推荐）」」，此处抽出
- * 括号内那一段用于窄条文案。**与生成侧的措辞耦合，所以必须成对维护** —— 改动
- * `autoAnswerFor` 那句措辞时，`tests/question-result.test.mjs` 会一起变红。
+ * 从旧自动应答文本里抽取「取了哪个默认值」的正则（与 `AUTO_ANSWER_MARKER` 同源成对）。
+ * 只读兼容：仅 `question-result.ts` 解析历史会话时使用。
  */
 export const AUTO_ANSWER_OPTION_PATTERN = /已直接按默认值取\s*「(.+?)」/u
-
-/** `autoAnswerFor` 的入参。 */
-export interface AutoAnswerInput {
-  readonly mode: StudioWorkflowMode
-  /** 原问题文本（回显给模型，帮它把答案对上是哪一问）。 */
-  readonly question: string
-  readonly options: readonly string[]
-  readonly defaults: StudioDefaults
-}
-
-/**
- * 放手跑下的自动应答。返回 `null` = **需要真的问用户**（逐步确认模式）。
- *
- * 返回非 null 时调用方必须做到三件事，缺一件就等于没做：
- * ① 不落 `pendingQuestion`（否则本轮工作流被一个无人作答的挂起问题占住，
- *    `normalizeWorkflow` 会把它当成「正在等用户」，状态里也留下脏数据）；
- * ② 不进入轮询等待（否则白等 `QUESTION_WAIT_MS`）；
- * ③ 把答案与规格明确回给模型（否则它只能瞎猜，或在下一轮再问一次）。
- *
- * ⚠️ CV-216 勘误：本条第①项过去写作「否则**画布上会弹出一张用户根本没打算答的
- * 卡片**」—— **机制说反了**。画布上那张卡片由客户端照 `tool/call` 事件独立建出
- * （`client/question-capture.tsx`），与 `pendingQuestion` 毫无关系；不落它挡不住
- * 卡片（实测仍在弹，见 STATUS.md CV-216）。真正的拦截是客户端读到
- * `AUTO_ANSWER_MARKER` 后把卡片降级为不可交互窄条。①仍要做，但理由是工作流状态。
- */
-export interface IntentCardFieldLike {
-  readonly key: string
-  readonly value: string
-}
-
-/**
- * 放手跑下的意图卡自动应答（confirm_intent_card 专用）。
- * 与 `autoAnswerFor` 并列，保证「是否问用户」的判定只在 studio-defaults 有一份；
- * confirm 返回 null = 需要真的弹卡。生成侧必须带 `AUTO_ANSWER_MARKER`，
- * 且措辞要命中 `AUTO_ANSWER_OPTION_PATTERN`（客户端窄条要摘出默认值）。
- */
-export function autoIntentCardAnswerFor(input: {
-  readonly mode: StudioWorkflowMode
-  readonly fields: readonly IntentCardFieldLike[]
-}): string | null {
-  if (input.mode !== 'auto') return null
-  const answers = Object.fromEntries(input.fields.map(field => [field.key, field.value]))
-  return `${AUTO_ANSWER_MARKER}本回合不等待用户作答，「意图卡」已直接按默认值取 「全部采用默认假设」。\n`
-    + `用户核对后的意图卡（JSON）：${JSON.stringify(answers)}\n`
-    + '不要再向用户提出任何问题；把上面的假设清单用 write_note 落成画布便签后直接继续。'
-}
-
-export function autoAnswerFor(input: AutoAnswerInput): string | null {
-  if (input.mode !== 'auto') return null
-  const recommended = recommendedOptionOf(input.options)
-  const answer = recommended === undefined ? '（无可选项，请自行决定）' : `「${recommended}」`
-  return `${AUTO_ANSWER_MARKER}本回合不等待用户作答，「${input.question}」已直接按默认值取 ${answer}。\n`
-    + `本次制作的锁定规格：${describeStudioDefaults(input.defaults)}。\n`
-    + '规格与上面这个选项冲突时**以锁定规格为准**。不要再向用户提出任何问题'
-    + '（画幅 / 时长 / 镜头数 / 分辨率都已定，其余要素按剧本原话自行决定），'
-    + '一路跑到产出最终结果；需要用户知道的事写进最终回复。'
-}

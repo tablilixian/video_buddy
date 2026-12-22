@@ -30,7 +30,7 @@ import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
 import { beginSkillLoadTiming, finishStoryboardStage, finishSkillLoadTiming, judgeStageBudget, recordStageToolResult, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
-import { intentGenreOfArgs } from './intent-genre.js'
+import { intentGenreOfArgs, type SkillGenre } from './intent-genre.js'
 import { judgeSkillGate, noteIntentGenre, noteSkillResult, skillNameOfArgs } from './skill-gate.js'
 import { shrinkToolResult } from './context-budget.js'
 import { STUDIO_ERROR_INFO_NAME, appendClockLine, wasPreGuardRejected } from './tool-error-boundary.js'
@@ -43,6 +43,20 @@ export interface BashPolicyDeps {
    * 不给这个依赖 = 不启用绕过提示（旧调用方零行为变化）。
    */
   readonly projectDirOf?: (cwd: string | undefined) => Promise<string | undefined>
+  /**
+   * 会话 cwd → 项目故事板是否已落地（`storyboard.json.landed !== null`）。
+   *
+   * 落地是阶段一→阶段二的唯一事实边界：已落地 ⇒ 阶段预算把 S1 视为已交付
+   * （兜底落地后才开的会话 / 无成功 `write_storyboard` 的路径）。不给 = 按未落地处理。
+   */
+  readonly storyboardLandedOf?: (cwd: string | undefined) => Promise<boolean>
+  /**
+   * 会话 cwd → 故事板 `meta.genre` 归一后的体裁（D4 持久事实源回退）。
+   *
+   * `write_storyboard` 的体裁壳门禁优先读会话内存表（`noteIntentGenre`），未命中时
+   * 回退读它（重载 / 重启后内存表丢失不让门禁 fail-open）。不给 = 不做回退。
+   */
+  readonly storyboardGenreOf?: (cwd: string | undefined) => Promise<SkillGenre | undefined>
 }
 
 /** 插件包根目录（lib/bash-command-policy.js → 包根）；用于拦住创作会话对实现源码的读取。 */
@@ -81,9 +95,19 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       // 2026-12-22：skill 加载门禁（体裁壳 + 能力槽位）。放在预算之前：被门禁拒掉的调用
       // 不应扣阶段预算，也不该走到任何计费。只拦「没尝试加载」，加载失败一次即放行。
       const skillSessionKey = sessionIdOf(exec)
+      // D4：`write_storyboard` 体裁壳门禁在会话内存表未命中时回退读 `storyboard.meta.genre`。
+      let fallbackGenre: SkillGenre | undefined
+      if (creationSession && exec.name === 'write_storyboard' && deps.storyboardGenreOf !== undefined) {
+        try {
+          fallbackGenre = await deps.storyboardGenreOf(exec.agent?.session?.header?.cwd)
+        } catch {
+          fallbackGenre = undefined
+        }
+      }
       const skillVerdict = judgeSkillGate(exec.name, exec.arguments, {
         creationSession,
         sessionKey: skillSessionKey,
+        ...(fallbackGenre === undefined ? {} : { fallbackGenre }),
       })
       if (skillVerdict.block) {
         ctx.logger.warn(`[canvas-studio] skill 未加载，拒收：${exec.name}`)
@@ -93,10 +117,15 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       // P1-4 / CV-524：阶段预算（五阶段）判定放在**最后** —— 被前面守卫拒掉的调用（源码禁读 /
       // cd 守卫 / 上游 CLI 策略）不能扣预算额度：CV-525 真机会话里一次被 cd 守卫拒掉的 bash
       // 扣掉了 S2 最后一次额度，紧接着真正需要的 ffmpeg 抽帧验证被拒。
+      // 落地状态（阶段一边界）一并传进去：已落地 ⇒ S1 视为已交付（不落回 S1 闸）。
+      const landed = creationSession && deps.storyboardLandedOf !== undefined
+        ? await deps.storyboardLandedOf(exec.agent?.session?.header?.cwd)
+        : undefined
       const budgetVerdict = judgeStageBudget(exec.name, exec.arguments, {
         creationSession,
         sessionKey: sessionIdOf(exec),
         now: Date.now(),
+        ...(landed === undefined ? {} : { landed }),
       })
       if (budgetVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 阶段预算耗尽，拒收：${exec.name}`)

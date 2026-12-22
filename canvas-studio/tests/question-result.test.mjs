@@ -24,11 +24,7 @@ import {
   extractResultNote,
   questionNoteText,
 } from '../lib/question-result.js'
-import {
-  AUTO_ANSWER_MARKER,
-  autoAnswerFor,
-  resolveStudioDefaults,
-} from '../lib/studio-defaults.js'
+import { AUTO_ANSWER_MARKER } from '../lib/studio-defaults.js'
 
 /** 剥块注释与整行注释（本仓统一理由：叮嘱会长在注释里，而注释不该算接线）。 */
 function readSource(rel) {
@@ -122,34 +118,18 @@ test('P6c：questionNoteText 英文渲染（中文真值保留 + 未知文本原
 
 // ── 三、生成侧 ↔ 消费侧：同一个常量咬合 ────────────────────────────────────
 
-test('端到端：autoAnswerFor 的输出必须能被 autoAnswerSummary 识别（改措辞即红）', () => {
-  const defaults = resolveStudioDefaults({ plan: { aspectRatio: '16:9', targetDuration: 30 } })
-  const answer = autoAnswerFor({
-    mode: 'auto',
-    question: '成片想要什么形态？',
-    options: ['多镜头叙事短片（推荐）', '单镜精品短片'],
-    defaults,
-  })
-  assert.ok(answer !== null, 'auto 下必须短路给出答案')
-  const summary = autoAnswerSummary(answer)
-  assert.ok(summary !== null, '生成侧与消费侧的契约断了：改 autoAnswerFor 措辞后请同步 question-result')
+test('旧会话回放兼容：带 AUTO_ANSWER_MARKER 前缀的历史结果仍被识别为自动应答', () => {
+  const legacy = `${AUTO_ANSWER_MARKER}本回合不等待用户作答，已直接按默认值取「多镜头叙事短片（推荐）」。`
+  const summary = autoAnswerSummary(legacy)
+  assert.ok(summary !== null, '旧会话回放依赖 AUTO_ANSWER_MARKER 前缀识别（不再生成新 marker）')
   assert.match(summary, /多镜头叙事短片/)
-
-  // confirm 下不短路 ⇒ 永远是真正的提问卡片，不该被降级。
-  const confirmAnswer = autoAnswerFor({
-    mode: 'confirm', question: '成片想要什么形态？', options: ['多镜头叙事短片（推荐）'], defaults,
-  })
-  assert.equal(confirmAnswer, null)
 })
 
-test('生成侧：首句必须用 AUTO_ANSWER_MARKER 常量拼，不得硬编码字面量', () => {
+test('studio-defaults：只保留旧会话回放只读常量，不再导出自动应答生成函数', () => {
   const src = readSource('../src/studio-defaults.ts')
-  const body = src.slice(src.indexOf('export function autoAnswerFor'))
-  assert.ok(body.includes('AUTO_ANSWER_MARKER'), 'autoAnswerFor 必须用常量拼首句')
-  assert.ok(
-    !body.includes('（放手跑模式）'),
-    '不得在 autoAnswerFor 里硬编码标记字面量 —— 那样常量与真实输出会脱钩，消费侧静默失灵',
-  )
+  assert.ok(src.includes('export const AUTO_ANSWER_MARKER'), '旧会话回放常量必须保留')
+  assert.ok(!src.includes('export function autoAnswerFor'), 'autoAnswerFor 已删除（模式移除）')
+  assert.ok(!src.includes('export function autoIntentCardAnswerFor'), 'autoIntentCardAnswerFor 已删除（模式移除）')
 })
 
 test('消费侧：客户端必须从 question-result 引入判定，不得自己解析一遍', () => {

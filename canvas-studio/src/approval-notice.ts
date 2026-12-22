@@ -21,14 +21,12 @@
  *    并明说"现在不要据此行动"。
  *
  * 文案的**结构**（而非字面）由 `tests/approval-notice.test.mjs` 钉住：首行必须是
- * 停手、`deferred` 必须整段出现在停手之后、放手跑分支不得出现停手。
+ * 停手、`deferred` 必须整段出现在停手之后。
  *
  * 真正的闸在 `approval-gate.ts`（拦调用）+ `host-tools.ts` 的 `exec.concludeTurn()`
  * （在提交那一刻结束回合）。本模块只负责**少浪费几步**：模型越早自己停，越不容易
  * 在 `concludeTurn` 生效前抢跑同一步的并发工具调用。
  */
-import type { StudioWorkflowMode } from './contracts/project.js'
-
 /**
  * 审批门（REQ-022：**只剩关键帧一道**）。
  *
@@ -45,8 +43,6 @@ interface GateCopy {
   readonly waiting: string
   /** 获批后该做什么（用户发「继续」之后）。 */
   readonly next: string
-  /** 放手跑模式下直接往下走的那句话（不加停手横幅）。 */
-  readonly autoNext: string
 }
 
 const GATE_COPY: Readonly<Record<ApprovalGate, GateCopy>> = {
@@ -55,7 +51,6 @@ const GATE_COPY: Readonly<Record<ApprovalGate, GateCopy>> = {
     // CV-051：确认条上多了「打回重出」，等的是两个决策而不是一个。
     waiting: '等用户点「确认关键帧」或「打回重出」（用户可能先在画布上二次编辑关键帧，编辑完成后仍需再次确认）',
     next: '按标准工作流第 8→9→10 步继续（文案 → 逐镜视频 → 成片合成）',
-    autoNext: '关键帧确认已放行，继续第 8→9→10 步（文案 → 逐镜视频 → 成片合成）。',
   },
 }
 
@@ -71,8 +66,6 @@ export const DEFERRED_FENCE = '—— 以下是获批后才需要的信息，现
 /** `approvalNotice` 的入参。 */
 export interface ApprovalNoticeInput {
   readonly gate: ApprovalGate
-  /** 执行模式：`auto` 直接放行，不加停手横幅。 */
-  readonly mode: StudioWorkflowMode
   /** 一句话概述（工具入参的 `summary`）。 */
   readonly summary?: string
   /** 获批后才需要的信息（分镜卡标题 + id 清单等）。留空则整段省略。 */
@@ -80,10 +73,7 @@ export interface ApprovalNoticeInput {
 }
 
 /**
- * 产出提交审批的工具结果文本。
- *
- * `mode === 'auto'`（放手跑）返回放行文案（无停手）；逐步确认模式返回停手文案，
- * 并把 `deferred` 隔到围栏之后。
+ * 产出提交审批的工具结果文本：首行停手，并把 `deferred` 隔到围栏之后。
  */
 export function approvalNotice(input: ApprovalNoticeInput): string {
   const copy = GATE_COPY[input.gate]
@@ -92,20 +82,16 @@ export function approvalNotice(input: ApprovalNoticeInput): string {
     : ''
   const parts: string[] = []
 
-  if (input.mode === 'auto') {
-    parts.push(`${copy.submitted}${summary}（放手跑模式，已直接放行）。${copy.autoNext}`)
-  } else {
-    parts.push(APPROVAL_HOLD)
-    parts.push(
-      `${copy.submitted}${summary}，${copy.waiting}。获批后用户会发「继续」，届时再${copy.next}。`
-      + '停手期间不要读文件、不要加载 skill、也不要做任何"准备工作" ——'
-      + '那些是获批后的下一步，不是可以并行做的事。',
-    )
-    // 「若用户给出修改意见」这条必须留着：驳回后用户可能直接在对话里说意见而不点
-    // 驳回按钮，此时 state 仍停在审阅态，agent 必须照做（`approval-gate.ts` 只管
-    // 产出类工具，写作类是放行的）。
-    parts.push('若用户给出修改意见，按意见修改后重新提交本工具。')
-  }
+  parts.push(APPROVAL_HOLD)
+  parts.push(
+    `${copy.submitted}${summary}，${copy.waiting}。获批后用户会发「继续」，届时再${copy.next}。`
+    + '停手期间不要读文件、不要加载 skill、也不要做任何"准备工作" ——'
+    + '那些是获批后的下一步，不是可以并行做的事。',
+  )
+  // 「若用户给出修改意见」这条必须留着：驳回后用户可能直接在对话里说意见而不点
+  // 驳回按钮，此时 state 仍停在审阅态，agent 必须照做（`approval-gate.ts` 只管
+  // 产出类工具，写作类是放行的）。
+  parts.push('若用户给出修改意见，按意见修改后重新提交本工具。')
 
   const deferred = input.deferred?.trim()
   if (deferred !== undefined && deferred.length > 0) {

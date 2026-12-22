@@ -22,7 +22,7 @@ import { registerTemplateChannelPrompt } from './skills/template-channel-prompt.
 import { registerProjectPlanPrompt } from './plan-prompt.js'
 import { registerAssetLibraryPrompt } from './asset-library-prompt.js'
 import { registerStoryboardDisciplinePrompt } from './storyboard-discipline-prompt.js'
-import { registerWorkflowModePrompt } from './workflow-mode-prompt.js'
+import { registerWorkflowStagePrompt } from './workflow-stage-prompt.js'
 import { registerActiveSkillsPrompt } from './active-skills-prompt.js'
 import { setRuntimeConfig } from './generate.js'
 // P2：Drama 鉴权闸开关（supabaseUrl 联动，见下方 syncDramaAuthRequired）。
@@ -43,12 +43,13 @@ import {
 // 统一错误系统：Host 入口是「注册一次即全局生效」的唯一登记点（设计文档 §9）。
 import { resolveDevModeFromProcess, setDevMode, setErrorVisibility } from './error-system.js'
 import { registerBashCommandPolicy } from './bash-command-policy.js'
-import { noteRealUserMessage } from './stage-budget.js'
+import { loadStoryboard } from './storyboard-store.js'
+import { genreFromStoryboardMeta, type SkillGenre } from './skill-gate.js'
+import { isProjectLanded, noteProjectLanded, noteRealUserMessage } from './stage-budget.js'
 import { registerStudioToolErrorBoundary, wrapStudioToolDefinition } from './tool-error-boundary.js'
 // 骨架优先出片（2026-11-05）：里程碑时钟 —— 「故事板落地后 20 分钟内必须有一条成片」
 // 的可见性来源。每次 canvas 工具返回都会带一行 T+ / 剩余分钟 / 当前最佳版本。
 import { normalizeWorkflow } from './contracts/project.js'
-import { setSpecGateAutoResolver } from './tool-error-boundary.js'
 import { formatMilestoneClock, readAnchorState } from './render-anchor.js'
 // P2-1（2026-11-05）：max-tokens 兜底 —— 宿主观察落 build/NEXT.md + 下一轮一次性提醒。
 import { budgetGuardLine, renderBudgetNote, writeBudgetNote } from './budget-note.js'
@@ -108,7 +109,6 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     exportFormat: 'mp4',
     exportDir: '',
     videoQuality: 'standard',
-    workflowMode: 'confirm',
     hitlStoryboard: true,
     hitlKeyframe: false,
     autoRetry: true,
@@ -159,9 +159,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // 资产库根目录：每次取最新 source().assetDir（live 读取，留空=走桌面默认）。
   // ProjectRegistry 内部按 root 缓存项目列表，root 切换后下个 list() 触发重读。
   const assetsRoot = (): string => source().assetDir || dshHomePath('canvas-studio')
-  // R1（缺口 C）：把设置页「默认执行模式」传给 registry——新建项目的工作流
-  // 初始 mode 取自该设置（live 读取），设置开关不再只是装饰。
-  const registry = new ProjectRegistry(assetsRoot, () => source().workflowMode)
+  const registry = new ProjectRegistry(assetsRoot)
   // REQ-001 全局资产库：与 registry 同源 root（同一 provider，设置切换同步生效）。
   const library = new AssetLibrary(assetsRoot)
   ctx.effect(() => registerStudioRoutes(ctx, registry, library), 'canvas-studio: project routes')
@@ -351,7 +349,6 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     defaultAspectRatio: () => source().defaultAspectRatio,
     defaultImageResolution: () => source().defaultImageResolution,
     defaultVideoResolution: () => source().defaultVideoResolution,
-    workflowMode: () => source().workflowMode,
     hitlStoryboard: () => source().hitlStoryboard,
     hitlKeyframe: () => source().hitlKeyframe,
     autoRetry: () => source().autoRetry,
@@ -451,6 +448,34 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // CV-502 · S4：同一处再挂一道**只提示不拦截**的绕过回执 —— web-native 项目里 bash 手工
   // ffmpeg 拼片 / 混音（真机 2026-12-04：timeline 0 次调用，21 步手写 ffmpeg）时，在回执尾部
   // 指回 `web_render_timeline`。项目目录与会话 cwd 同一口径解析（解析不出 = 不提示）。
+  // 故事板是否已落地（阶段一→阶段二的唯一事实边界）：先查落地缓存（`landStoryboard`
+  // 成功即置位），未命中再读盘一次并把结果记进缓存。读盘失败按未落地处理（保守）。
+  const storyboardLandedOf = async (cwd: string | undefined): Promise<boolean> => {
+    if (cwd === undefined || cwd === '') return false
+    try {
+      const projectId = await resolveProjectId(registry, cwd)
+      if (isProjectLanded(projectId)) return true
+      const loaded = await loadStoryboard(registry, projectId)
+      const landed = loaded.status === 'ok' && loaded.document.landed !== null
+      if (landed) noteProjectLanded(projectId)
+      return landed
+    } catch {
+      return false
+    }
+  }
+  // 故事板体裁（D4 持久事实源）：`write_storyboard` 体裁壳门禁在会话内存表未命中时
+  // 回退读 `storyboard.meta.genre`（经 `normalizeGenre` 归一）。读盘失败按未命中处理。
+  const storyboardGenreOf = async (cwd: string | undefined): Promise<SkillGenre | undefined> => {
+    if (cwd === undefined || cwd === '') return undefined
+    try {
+      const projectId = await resolveProjectId(registry, cwd)
+      const loaded = await loadStoryboard(registry, projectId)
+      if (loaded.status !== 'ok') return undefined
+      return genreFromStoryboardMeta(loaded.document.meta)
+    } catch {
+      return undefined
+    }
+  }
   registerBashCommandPolicy(ctx, {
     projectDirOf: async (cwd) => {
       try {
@@ -459,6 +484,8 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
         return undefined
       }
     },
+    storyboardLandedOf,
+    storyboardGenreOf,
   })
   // P2-1（2026-11-05）：max-tokens 兜底（降级版，不 steer）。
   //
@@ -608,15 +635,6 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     })()
   })
   ctx.effect(() => {
-    // RQ-R8/E1：放手跑判定器注入 —— 顺序闸（write_storyboard / render_composition 的
-    // intent 缺项）在 auto 模式下自动登记默认意图卡放行；confirm 模式维持拒收（用户核对
-    // 是本意）。首页态 / 非项目 cwd 时 resolveProjectId 会抛 → fail-safe 回拒收路径。
-    setSpecGateAutoResolver(async (exec) => {
-      const cwd = (exec as { agent?: { session?: { header?: { cwd?: unknown } } } } | null)?.agent?.session?.header?.cwd
-      if (typeof cwd !== 'string' || cwd === '') return false
-      const project = await registry.getProject(await resolveProjectId(registry, cwd))
-      return normalizeWorkflow(project?.workflow).mode === 'auto'
-    })
     const disposers = createStudioTools(registry, () => ctx.webServer.port, cfg, library)
       .map((definition) => wrapStudioToolDefinition(definition))
       .map((definition) => ctx.tools.register(definition))
@@ -676,9 +694,8 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // system prompt。装载此前是纯 UI 状态（`skills.json` + chips），模型完全看不到，
   // 用户勾选形同虚设。写入侧（`POST /canvas-studio/active-skills`）负责失效缓存。
   ctx.effect(() => registerActiveSkillsPrompt(ctx, registry), 'canvas-studio: active skills prompt')
-  // 会话效率优化（2026-10-26）：执行模式 + 项目记录路径小节（order 155）——
-  // workflow.mode（confirm/auto 语义）与 projects.json 绝对路径注入 system prompt，
-  // 模型不再翻源码 / 猜目录确认执行模式（单会话实测浪费 ~5 min）。setMode 写路径
-  // 经 invalidateWorkflowModeCache 失效缓存。
-  ctx.effect(() => registerWorkflowModePrompt(ctx, registry), 'canvas-studio: workflow mode prompt')
+  // 会话效率优化（2026-10-26；2026-12-22 改为阶段注入）：当前阶段（阶段一·故事板阶段 /
+  // 阶段二·落地后阶段）+ projects.json 绝对路径注入 system prompt，模型不再翻源码 /
+  // 猜目录确认现在该做什么。workflow 状态变更路径经 invalidateWorkflowStageCache 失效缓存。
+  ctx.effect(() => registerWorkflowStagePrompt(ctx, registry), 'canvas-studio: workflow stage prompt')
 }

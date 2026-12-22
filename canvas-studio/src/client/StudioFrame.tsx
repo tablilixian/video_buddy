@@ -15,7 +15,6 @@ import { ChatStrip } from './ChatStrip.js'
 import { SettingsModal } from './SettingsModal.js'
 import { settingsFocusForCode, type SettingsFocus } from './settings-focus.js'
 import { AutoTestPanel } from './AutoTestPanel.js'
-import { ModeSwitch } from './ModeSwitch.js'
 import { ConfirmDialog, ConfirmHost } from './ConfirmDialog.js'
 // UI-01：破坏性操作的统一确认闸门（任意深度子组件 await askConfirm 即可）。
 import { askConfirm } from './confirm.js'
@@ -343,18 +342,6 @@ function loadCollapsed(key: string): boolean {
 /** Debounce for viewport saves (pan/zoom fire per frame; disk saves must not). */
 const VIEW_SAVE_DEBOUNCE_MS = 400
 
-/**
- * 放手跑模式（`workflow.mode === 'auto'`）下，新节点落地后**自动整理布局**的防抖窗口。
- *
- * 为什么必须防抖：一次生成常常**连出多个节点**（抽帧 8 张 + 1 张便签、一个托盘 + 8 个
- * 成员、落卡一批），每个都触发一次整理 = 画布持续抖动；而且整理会移动**所有**节点，
- * 中间态被看到就是一片乱跳。
- *
- * 尾触发（每次新到达重排计时）+ **最长等待兜底**：若节点持续陆续到达（长批量），
- * 尾触发会把整理一直往后推、画布中途始终是乱的 —— `MAX_WAIT` 保证最多 3s 必整理一次。
- */
-const AUTO_ARRANGE_DEBOUNCE_MS = 600
-const AUTO_ARRANGE_MAX_WAIT_MS = 3000
 /** CV-015：toast 自动消失时长（错误比普通提示停留更久）。 */
 const TOAST_MS = { info: 3500, success: 3500, error: 6000 } as const
 
@@ -461,7 +448,7 @@ const SHOW_STORYBOARD_VERSION_UI = false
 export function StudioFrame(props: StudioFrameProps) {
   const {
     renderSlot, useStudio, refreshProjects, openProject, deleteProject, renameProject, persistCanvas,
-    retryNode, cancelCurrentTurn, confirmKeyframes, rejectKeyframes, setWorkflowMode, landStoryboard,
+    retryNode, cancelCurrentTurn, confirmKeyframes, rejectKeyframes, landStoryboard,
     fetchStoryboardVersions, archiveStoryboardVersion, restoreStoryboardVersion, renameStoryboardVersion, fetchStoryboardDiff,
     activateSkill, deactivateSkill, actions, runEffectTests, runAutoTestScenario, runExperiment6, stopAutoTest, cleanupTestProjects,
     createGroup, renameGroup, deleteGroup, moveProjectToGroup,
@@ -828,10 +815,6 @@ export function StudioFrame(props: StudioFrameProps) {
   // REQ-005 / CV-256：首页创作台预选的分组 —— v1.3 变体 A 下规格行**没有分组**
   //（§3.4 拍板：默认未分组，事后左栏拖拽调组），该 state 随 LobbyComposer 退役；
   // 左栏入口的 goHome() 保留（回首页仍是唯一新建入口）。
-  // CV-196：切到放手跑的二次确认闸（true = 弹窗已挂起，等用户点确认）。
-  // 只挡 confirm → auto 这一个方向：切回逐步确认是**无损**的（只是恢复提问），
-  // 再拦一道等于把「跑歪了想刹车」也变成两步。
-  const [pendingAutoMode, setPendingAutoMode] = useState(false)
   const surfaceRef = useRef<CanvasSurfaceHandle>(null)
   const [menu, setMenu] = useState<{ node: StudioCanvasNode; x: number; y: number } | null>(null)
   // CV-037：菜单根元素引用 —— 用于区分「按在菜单内 / 菜单外」（见下）。
@@ -1120,74 +1103,18 @@ export function StudioFrame(props: StudioFrameProps) {
     persist()
   }, [persist])
 
-  // —— CV-184 / CV-228：新节点到达的处置（逐个揭示 / 放手跑自动整理）。
+  // —— CV-184 / CV-228：新节点到达的处置（逐个揭示）。
   //
   // 判据 = 本项目**从未见过**的节点 id（累计集合，故「撤销删除 / 重做」把旧节点搬回来
   // 不抢镜头）。三条排除：占位节点（本地网格算的，结算后会被真节点替换）、创意锚点
   // （每次开项目都可能由 flush 补落、落在原点）、仍在加载的节点。
   //
-  // 两种处置：
-  // - **逐步确认模式**：逐个把新节点平移带进视野（只平移、不改缩放）—— 用户在看着画布，
-  //   任何自动重排都会打乱他刚摆好的位置，所以这里绝不整理。
-  // - **放手跑模式**：防抖后**先整理布局、再揭示**。落点是「排在某来源右缘」的局部规则，
-  //   不负责全局整齐；一批产物落完若不整理，画布会摊得到处都是（镜位框随之跨屏）。
-  const autoArrangeOnArrival = workflow?.mode === 'auto'
-  const autoArrangeTimerRef = useRef<number | null>(null)
-  const autoArrangeDeadlineRef = useRef(0)
-  const autoArrangeRevealRef = useRef<Set<string>>(new Set())
-  const autoArrangeProjectRef = useRef(projectId)
-  // 节点镜像直接复用上面 CR-041 那个 `nodesRef`（每渲染赋值、恒指向最新 nodes）。
-  // 「上一轮画布已有内容」。切项目时 `seen` 把**当时**的节点记为已见，但那一刻节点可能
-  // 还没载入（记的是空集）⇒ 载入完成后的第一批会被当成「新到达」。不排除的话，每次打开
-  // 项目都会自动整理一遍，用户手动摆过的位置当场被冲掉。
-  const hadCanvasRef = useRef(false)
-  useEffect(() => { autoArrangeProjectRef.current = projectId }, [projectId])
-
-  const scheduleAutoArrange = useCallback((ids: readonly string[]): void => {
-    for (const id of ids) autoArrangeRevealRef.current.add(id)
-    const now = Date.now()
-    if (autoArrangeDeadlineRef.current === 0) {
-      autoArrangeDeadlineRef.current = now + AUTO_ARRANGE_MAX_WAIT_MS
-    }
-    if (autoArrangeTimerRef.current !== null) window.clearTimeout(autoArrangeTimerRef.current)
-    // 尾触发：每次新到达重排计时，但不超过「本轮首次到达 + MAX_WAIT」。
-    const delay = Math.max(0, Math.min(AUTO_ARRANGE_DEBOUNCE_MS, autoArrangeDeadlineRef.current - now))
-    autoArrangeTimerRef.current = window.setTimeout(() => {
-      autoArrangeTimerRef.current = null
-      autoArrangeDeadlineRef.current = 0
-      const revealIds = [...autoArrangeRevealRef.current]
-      autoArrangeRevealRef.current.clear()
-      const activeProjectId = autoArrangeProjectRef.current
-      if (activeProjectId === null || revealIds.length === 0) return
-      const visible = nodesRef.current
-        .filter((node) => node.retired !== true && node.supersededBy === undefined
-          // D-1：辅助卡不占整理布局的泳道槽位（默认收起口径一致）。
-          && !isAuxiliaryNode(node))
-        .map((node) => node.id)
-      // ① 整理 —— `recordHistory = false`：系统自动动作**不占撤销栈**，否则用户按
-      //    Ctrl+Z 撤销的是「整理」而不是他自己上一个操作。
-      //    CV-244：排布只对可见子集计算（隐藏节点不占槽位，BUG-004）。
-      persistAfter(() => { actions.autoArrange(activeProjectId, visible, false, { layoutOverVisible: true }) })
-      // ② 再揭示 —— 整理改的是 store 坐标，而 `revealNodes` 读的是**已渲染**的位置。
-      //    必须等 React 用新坐标提交一帧，否则镜头先跳旧位置、再跳新位置（闪两次）。
-      window.requestAnimationFrame(() => { surfaceRef.current?.revealNodes(revealIds) })
-    }, delay)
-  }, [actions, persistAfter])
-
-  // 切项目时清干净：残留的 timer 会把上一个项目的整理动作打到新项目上。
-  useEffect(() => () => {
-    if (autoArrangeTimerRef.current !== null) window.clearTimeout(autoArrangeTimerRef.current)
-    autoArrangeTimerRef.current = null
-    autoArrangeDeadlineRef.current = 0
-    autoArrangeRevealRef.current.clear()
-    hadCanvasRef.current = false
-  }, [projectId])
-
+  // 只把新节点平移带进视野（只平移、不改缩放）—— 用户在看着画布，任何自动重排都会
+  // 打乱他刚摆好的位置，所以这里绝不自动整理（2026-12-22：随执行模式移除自动整理）。
   useEffect(() => {
     const seen = seenNodeIdsRef.current
     if (seen.projectId !== projectId) {
       seenNodeIdsRef.current = { projectId, ids: new Set(nodes.map(node => node.id)) }
-      hadCanvasRef.current = false
       return
     }
     const arrived = nodes.filter(node =>
@@ -1195,17 +1122,11 @@ export function StudioFrame(props: StudioFrameProps) {
       && node.isLoading !== true
       && node.toolName !== BRIEF_NODE_TOOL)
     for (const node of nodes) seen.ids.add(node.id)
-    const hadCanvas = hadCanvasRef.current
-    hadCanvasRef.current = nodes.length > 0
     if (arrived.length === 0) return
-    if (autoArrangeOnArrival && hadCanvas) {
-      scheduleAutoArrange(arrived.map(node => node.id))
-      return
-    }
     // CV-284：自然像素下新节点可能比视口还大 —— 装不下时 revealNodes 只能
     // 露一角，改走 revealNodesOrFit（装得下平移、装不下适配视野）。
     surfaceRef.current?.revealNodesOrFit(arrived.map(node => node.id))
-  }, [nodes, projectId, autoArrangeOnArrival, scheduleAutoArrange])
+  }, [nodes, projectId])
   // CV-029 → CV-284：节点框 = 自然像素（100% 视图 1:1）+ 镜头条 chrome，与生成
   // 节点、媒体加载校正规则统一 —— 统一实现见 src/canvas-aspect.ts 的
   // frameSizeOf（画面 + 镜头条 chrome）与 previewSizeOf（只算画面）。
@@ -2141,26 +2062,6 @@ export function StudioFrame(props: StudioFrameProps) {
       })
     }
   }
-  const applyWorkflowMode = (mode: 'confirm' | 'auto'): void => {
-    setPendingAutoMode(false)
-    if (projectId !== null) void setWorkflowMode(projectId, mode).catch((cause) => {
-      actions.setFailed(cause instanceof Error ? cause.message : t('failModeSwitch'), studioErrorCodeOf(cause))
-    })
-  }
-  /**
-   * CV-196：切到放手跑先过一道确认。
-   *
-   * 理由是对称性被打破：切回逐步确认随时可做且无损，而放手跑会一路烧到成片、
-   * 中途不再询问。现在激活态只有一点底色差（`.csActive`），误点一次要等十几分钟
-   * 才知道点错了。确认内容必须说清**代价**，否则这个弹窗只是多一次点击。
-   */
-  const handleSetMode = (mode: 'confirm' | 'auto'): void => {
-    if (mode === 'auto' && workflow?.mode !== 'auto') {
-      setPendingAutoMode(true)
-      return
-    }
-    applyWorkflowMode(mode)
-  }
   // P9.1：时间轴有效顺序（持久化 timeline → 过滤已删节点 → 新节点按 createdAt 补齐）。
   // CR-041：useMemo 缓存派生数组——非节点变化的重渲染（toast/设置等）不再重算。
   const timelineOrder = useMemo(() => deriveTimelineOrder(nodes, view.timeline), [nodes, view.timeline])
@@ -2940,15 +2841,6 @@ export function StudioFrame(props: StudioFrameProps) {
           onToggleHistory={() => { setHistoryOpen(!historyOpen) }}
         />
         <div className="csWorkflowBar">
-          {/* CV-196：开关本体抽到 ModeSwitch（首页创作台那份共用同一实现 —— REQ-005
-              后原新建弹窗已删，`choice` variant 随实现整块搬去 ProjectSpecChips ——
-              只差 variant 决定的外观）。二次确认留在本组件 —— 首页选模式是
-              用户显式在选一切，且项目还没有产物可烧，不需要拦。 */}
-          <ModeSwitch
-            mode={workflow?.mode ?? 'confirm'}
-            ariaLabel={t('modeSwitchAria')}
-            onChange={handleSetMode}
-          />
           {/* REQ-022（CV-293）：画布顶部工作条「拍摄定稿」入口 —— 全片总览的唯一入口
               （契约 §11）。CV-293 期只读：iframe 同源加载 Host 用 render() 纯函数出的
               故事版 HTML。样张/分镜卡都是既有的，这里不新增判定。 */}
@@ -3619,22 +3511,6 @@ export function StudioFrame(props: StudioFrameProps) {
       )}
       {/* P1 登录闭环：登录弹窗（左渠道右视频）；开合只由左下角入口驱动。 */}
       {loginOpen && <LoginModal onClose={() => { setLoginOpen(false) }} />}
-      {/* CV-196：放手跑的切换确认。文案必须写清「代价」而不是复述按钮名 ——
-          换个说法但不说会发生什么，等于多一次点击、没多一分知情。 */}
-      {pendingAutoMode && (
-        <ConfirmDialog
-          title={t('confirmAutoRunTitle')}
-          confirmLabel={t('confirmAutoRunLabel')}
-          body={(
-            <>
-              <p>{t('confirmAutoRunBody1')}</p>
-              <p>{t('confirmAutoRunBody2')}</p>
-            </>
-          )}
-          onConfirm={() => { applyWorkflowMode('auto') }}
-          onCancel={() => { setPendingAutoMode(false) }}
-        />
-      )}
       {/* R-P0-12 二增量：断开生成边的确认 —— 文案说清后果（再生成取材变化），
           也说清不变的部分（节点与文件都在），让确认有信息量而不是走过场。 */}
       {pendingUnlink !== null && (

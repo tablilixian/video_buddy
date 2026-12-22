@@ -1,13 +1,13 @@
 /**
  * P1 登录闭环：登录弹窗（左渠道 / 右循环视频，对齐产品参考稿）。
  *
- * - 左栏：品牌 logo + 产品名 + 登录/注册切换（注册先同渠道占位，只 Google）+
- *   协议勾选（链接占位 `#`，法务文案待定）+ Google 登录按钮；错误/过程提示在此。
+ * - 左栏：品牌 logo + 产品名 + 登录说明 + 协议勾选 + Google 主按钮 + 首次登录说明；
+ *   不设独立「注册」入口 —— Google OAuth 首次登录自动建号，此前占位 tab 已移除。
  * - 右栏：`<video muted autoplay loop playsinline>`（不静音会被 Chromium 自动播放
  *   策略拦）；资产走 Host 静态路由 `/canvas-studio/auth/video`（包内 assets/login/）。
  * - 流程状态全部来自 auth-store（useSyncExternalStore），本组件不持有登录逻辑。
  *
- * 协议勾选未勾时禁用登录按钮（与参考稿交互一致：勾选是登录前置）。
+ * 协议勾选未勾时禁用登录按钮，并以可读文案说明禁用原因（不只靠透明度降权）。
  */
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
@@ -39,10 +39,8 @@ export function LoginModal(props: LoginModalProps): ReactElement {
   // 登录流程是异步状态机：订阅 store（signing-in / error / notice 都从这里来）。
   const [auth, setAuth] = useState<AuthState>(getAuthState)
   useEffect(() => subscribeAuth(() => { setAuth(getAuthState()) }), [])
-  // 协议勾选：未勾选禁用登录按钮（勾选是登录前置，与参考稿一致）。
+  // 协议勾选：登录前置条件，放在主按钮之前，避免「按钮为何不可点」的困惑。
   const [agreed, setAgreed] = useState(false)
-  // 登录/注册切换：注册暂同渠道（后端计费侧未区分，先占位）。
-  const [tab, setTab] = useState<'signin' | 'signup'>('signin')
 
   // Esc 关闭（与 SettingsModal 同款）。
   useEffect(() => {
@@ -59,6 +57,11 @@ export function LoginModal(props: LoginModalProps): ReactElement {
   }, [signedIn, onClose])
 
   const busy = auth.status === 'signing-in'
+  const unconfigured = auth.status === 'unconfigured'
+  const disabled = !agreed || busy || unconfigured
+  const disabledReason = busy
+    ? null
+    : (unconfigured ? t('loginUnconfiguredHint') : (agreed ? null : t('loginAgreementRequired')))
   const noticeText = auth.noticeModel === null
     ? auth.notice
     : t(auth.noticeModel.key, auth.noticeModel.params)
@@ -75,7 +78,7 @@ export function LoginModal(props: LoginModalProps): ReactElement {
         aria-labelledby="cs-login-title"
         onClick={(event) => { event.stopPropagation() }}
       >
-        {/* 左栏：渠道与协议 */}
+        {/* 左栏：品牌、协议前置、主 CTA 与状态反馈 */}
         <div className="csLoginLeft">
           <button type="button" className="csClose csLoginClose" aria-label={t('loginClose')} onClick={onClose}>
             <span className="csCloseIcon">×</span>
@@ -85,33 +88,7 @@ export function LoginModal(props: LoginModalProps): ReactElement {
             <span className="csLoginBrandName" id="cs-login-title">VideoBuddy</span>
             <span className="csLoginBrandSub">{t('loginBrandSub')}</span>
           </div>
-          <div className="csLoginTabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'signin'}
-              className={tab === 'signin' ? 'csLoginTab csLoginTabActive' : 'csLoginTab'}
-              onClick={() => { setTab('signin') }}
-            >{t('loginTabSignIn')}</button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'signup'}
-              className={tab === 'signup' ? 'csLoginTab csLoginTabActive' : 'csLoginTab'}
-              onClick={() => { setTab('signup') }}
-            >{t('loginTabSignUp')}</button>
-          </div>
-          <button
-            type="button"
-            className="csLoginGoogle"
-            disabled={!agreed || busy || auth.status === 'unconfigured'}
-            onClick={() => { void beginGoogleSignIn() }}
-          >
-            <GoogleIcon />
-            {tab === 'signin' ? t('loginGoogleSignIn') : t('loginGoogleSignUp')}
-          </button>
-          {busy && noticeText !== null && <p className="csLoginNotice" role="status">{noticeText}</p>}
-          {errorText !== null && <p className="csLoginError" role="alert">{errorText}</p>}
+          <p className="csLoginHeading">{t('loginTitle')}</p>
           <label className="csLoginAgreement">
             <input type="checkbox" checked={agreed} onChange={(event) => { setAgreed(event.target.checked) }} />
             <span>
@@ -122,6 +99,19 @@ export function LoginModal(props: LoginModalProps): ReactElement {
               {t('loginAgreementSuffix')}
             </span>
           </label>
+          <button
+            type="button"
+            className="csLoginCta"
+            disabled={disabled}
+            onClick={() => { void beginGoogleSignIn() }}
+          >
+            <span className="csLoginCtaIcon"><GoogleIcon /></span>
+            <span>{t('loginGoogleSignIn')}</span>
+          </button>
+          {disabledReason !== null && <p className="csLoginReason" role="status">{disabledReason}</p>}
+          {busy && noticeText !== null && <p className="csLoginNotice" role="status">{noticeText}</p>}
+          {errorText !== null && <p className="csLoginError" role="alert">{errorText}</p>}
+          <p className="csLoginFirstTime">{t('loginFirstTimeHint')}</p>
         </div>
         {/* 右栏：循环视频（静音自动播放；无声设计，不设控制条） */}
         <div className="csLoginRight">

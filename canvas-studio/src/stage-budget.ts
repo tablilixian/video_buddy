@@ -77,6 +77,8 @@ export interface StageBudgetLimits {
  * - S1 墙钟: 63s / 177s / 253s（旧 180s 贴着 00204 且 00205 已超）→ 300s（5 分钟，容纳思考等待）；
  *   2026-12-22 起 → 420s（七分钟）：姿态「先加载体裁壳 + 槽位 skill 再写故事板」需要多几次
  *   skill 读取，且 skill 加载耗时本身已从墙钟扣除（见 `skillLoads` 与 `finishSkillLoadTiming`）；
+ *   2026-12-22 起用户等待（`confirm_intent_card` / `ask_user_choice` 阻塞轮询）耗时同样扣除
+ *   （见 `beginUserWaitTiming` / `endUserWaitTiming`）—— 意图卡等待上限 600s 远大于墙钟 420s；
  * - S5 无真机会话样本，维持 3 次。
  * S1 非分册调用维持 3 次（其风险由 420s 墙钟 + 交付通道永远放行兜底）。
  */
@@ -172,16 +174,16 @@ export const STORYBOARD_KNOWLEDGE_READ_BUDGET = STAGE_BUDGET_LIMITS.S1.knowledge
 export const STAGE_BUDGET_REJECT_TEXT = [
   `⛔ 故事板阶段预算耗尽（故事板交付前已用完 ${String(STORYBOARD_CALL_BUDGET)} 次非分册工具调用，或墙钟已超过 ${String(Math.round(STORYBOARD_TIMEOUT_MS / 1000))} 秒）。`,
   '按步骤门：**现在立刻调用 `write_storyboard` 交付故事板**，不要再调研、读源码、读下游分册、或调任何生成/分析工具：',
-  '· 放手跑短稿：一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
-  '· 逐步确认：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；',
+  '· 短稿：可一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
+  '· 长稿：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；收尾笔带 `awaitingLanding:true`；',
   '· 本阶段只放行 `write_storyboard` 与读 skill 分册（`references/*.md`）；参数/返回字段查 `tool-contracts.md` §1。',
 ].join('\n')
 
 /** S1 知识读取预算耗尽时的拒收回执。 */
 export const STAGE_KNOWLEDGE_REJECT_TEXT = [
   `⛔ 故事板阶段读分册已达上限（${String(STORYBOARD_KNOWLEDGE_READ_BUDGET)} 次；skill 加载不占本额度）。信息已经够了，**现在立刻调用 \`write_storyboard\` 交付故事板**：`,
-  '· 放手跑短稿：一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
-  '· 逐步确认：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；',
+  '· 短稿：可一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
+  '· 长稿：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；收尾笔带 `awaitingLanding:true`；',
   '· 不要再读分册 / 加载新 skill / 调任何其他工具。',
 ].join('\n')
 
@@ -276,7 +278,7 @@ interface StageState {
   startedAt: number
   /** S1 墙钟起点（会话首个工具调用；首次 confirm 不重置，重调 confirm 才重置）。 */
   wallClockStartAt: number
-  /** S1 墙钟豁免累计（`skill` 加载耗时；槽位 skill 是执行必需品，不计入墙钟）。 */
+  /** S1 墙钟豁免累计（`skill` 加载耗时 + 用户等待耗时；槽位 skill 是执行必需品、等用户是设计内停顿，均不计入墙钟）。 */
   wallClockExemptMs: number
   /** 是否已收到过 `confirm_intent_card`（确认前只跑墙钟，不计次也不拦截）。 */
   confirmed: boolean
@@ -320,7 +322,7 @@ function newState(now: number): StageState {
   return { startedAt: now, wallClockStartAt: now, wallClockExemptMs: 0, confirmed: false, activeStage: 'S1', stages: emptyStages() }
 }
 
-/** S1 已耗墙钟（扣除 skill 加载豁免）。 */
+/** S1 已耗墙钟（扣除 skill 加载与用户等待豁免）。 */
 function wallElapsedMs(state: StageState, now: number): number {
   return Math.max(0, now - state.wallClockStartAt - state.wallClockExemptMs)
 }
@@ -332,6 +334,13 @@ function nextUndeliveredAfterS1(state: StageState): StageId {
   return 'S5'
 }
 
+/** 把 S1 标记为已交付并切活跃阶段（幂等）。落地兜底与 write_storyboard 成功共用。 */
+function markS1Delivered(state: StageState): void {
+  if (state.stages.S1.delivered) return
+  state.stages.S1.delivered = true
+  if (state.activeStage === 'S1') state.activeStage = nextUndeliveredAfterS1(state)
+}
+
 export interface StageBudgetOptions {
   /** 仅创作会话生效（`agentPreset === 'canvas'`）。 */
   readonly creationSession: boolean
@@ -339,6 +348,14 @@ export interface StageBudgetOptions {
   readonly sessionKey?: string | undefined
   /** 测试注入的当前时刻；缺省 `Date.now()`。 */
   readonly now?: number | undefined
+  /**
+   * 项目故事板是否已落地（`storyboard.json.landed !== null`）。
+   *
+   * 落地是阶段一→阶段二的唯一事实边界：即使本会话没有成功 `write_storyboard`
+   * （如老项目 / 落地后才新开的会话），S1 也应视为已交付，避免落地后的调用
+   * 落回 S1 的产出闸 / 墙钟。缺省 false。
+   */
+  readonly landed?: boolean | undefined
 }
 
 export interface StageBudgetVerdict {
@@ -441,7 +458,7 @@ function exhaustedHint(
   const lines = [`· 阶段预算：${stageBalanceLine(state, stage)}。`]
   if (wall !== undefined) {
     const elapsed = Math.round(wallElapsedMs(state, now) / 1000)
-    lines.push(`· 墙钟：已 ${String(elapsed)}s / 上限 ${String(Math.round(wall.ms / 1000))}s（S1 从会话首个工具调用起算，skill 加载耗时不计数）。`)
+    lines.push(`· 墙钟：已 ${String(elapsed)}s / 上限 ${String(Math.round(wall.ms / 1000))}s（S1 从会话首个工具调用起算，skill 加载与用户等待耗时不计数）。`)
   }
   if (counter.bonus === 0) {
     lines.push(
@@ -521,9 +538,12 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   if (state === undefined) {
     // 首个工具调用即建态（只为墙钟起点；确认意图卡前不计次、不拦截）。
     state = newState(now)
+    if (options.landed === true) markS1Delivered(state)
     states.set(key, state)
     return ALLOW
   }
+  // 已落地 ⇒ S1 视为已交付（兜底：落地后才开的会话 / 无 write_storyboard 成功的路径）。
+  if (options.landed === true) markS1Delivered(state)
   state.lastCharge = undefined
   if (!state.confirmed) return ALLOW
   if (CONTROL_TOOLS.has(name)) return ALLOW
@@ -937,6 +957,57 @@ export function finishSkillLoadTiming(sessionKey?: string, now: number = Date.no
   state.wallClockExemptMs += Math.max(0, now - startedAt)
 }
 
+/**
+ * 用户等待耗时豁免（2026-12-22）：`confirm_intent_card` / `ask_user_choice` 的
+ * `waitQuestionAnswer` 轮询期间，用户看卡的时间从 S1 墙钟里扣掉。
+ *
+ * 为什么必须：意图卡等待上限 `QUESTION_WAIT_MS` = 600s，而 S1 墙钟只有 420s ——
+ * 用户看卡 7 分钟就会把墙钟烧爆，后续连读分册都被拒。等待是设计内的停顿，
+ * 不是 agent 跑飞。用深度计数保证嵌套 begin/end 安全。
+ *
+ * 接线：`host-tools.ts` 在两个工具调 `waitQuestionAnswer` 前后包 begin/end（try/finally）。
+ */
+const userWaitDepth = new Map<string, number>()
+const userWaitStartedAt = new Map<string, number>()
+
+export function beginUserWaitTiming(sessionKey?: string, now: number = Date.now()): void {
+  const key = keyOfSession(sessionKey)
+  const depth = userWaitDepth.get(key) ?? 0
+  if (depth === 0) userWaitStartedAt.set(key, now)
+  userWaitDepth.set(key, depth + 1)
+}
+
+export function endUserWaitTiming(sessionKey?: string, now: number = Date.now()): void {
+  const key = keyOfSession(sessionKey)
+  const depth = userWaitDepth.get(key) ?? 0
+  if (depth <= 0) return
+  if (depth > 1) {
+    userWaitDepth.set(key, depth - 1)
+    return
+  }
+  userWaitDepth.delete(key)
+  const startedAt = userWaitStartedAt.get(key)
+  userWaitStartedAt.delete(key)
+  if (startedAt === undefined) return
+  const state = states.get(key)
+  if (state === undefined) return
+  state.wallClockExemptMs += Math.max(0, now - startedAt)
+}
+
+/**
+ * 已落地项目缓存（`storyboard.json.landed !== null`）：`storyboard-land.ts` 落地成功后
+ * 置位；`index.ts` 的 `storyboardLandedOf` 先查它、未命中再读盘。
+ */
+const landedProjects = new Set<string>()
+
+export function noteProjectLanded(projectId: string): void {
+  if (projectId !== '') landedProjects.add(projectId)
+}
+
+export function isProjectLanded(projectId: string): boolean {
+  return landedProjects.has(projectId)
+}
+
 /** 测试用：清空全部会话的阶段状态。 */
 export function resetStageBudgetForTests(): void {
   states.clear()
@@ -944,4 +1015,7 @@ export function resetStageBudgetForTests(): void {
   lastExtendAt.clear()
   userMessages.clear()
   skillLoadStartedAt.clear()
+  userWaitDepth.clear()
+  userWaitStartedAt.clear()
+  landedProjects.clear()
 }

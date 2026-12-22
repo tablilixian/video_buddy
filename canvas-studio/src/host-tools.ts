@@ -24,7 +24,6 @@ import { withParamFixHint } from './param-fix-hints.js'
 // 落盘在 storyboard-store.ts，渲染在 storyboard-render.ts（工具只负责收参 + 组装 + 落盘）。
 import { loadStoryboard, saveStoryboard, updateStoryboard } from './storyboard-store.js'
 import { resolveDeliveryStrictDuration, resolveDeliveryTargetDuration } from './delivery-target.js'
-import { landStoryboard } from './storyboard-land.js'
 import { assertStoryboardLanded, enforceAssetReadinessEnabled, withStoryboardGate } from './storyboard-gate.js'
 import { sectionsFromShotCards } from './storyboard-adopt.js'
 import { layoutTableToManifestSnippet, loadLayoutFile, normalizeLayoutTable, saveLayoutFile } from './layout-table.js'
@@ -102,8 +101,9 @@ import { filledSectionCount, STORYBOARD_SECTION_TABS, summarizeStoryboard } from
 import { renderTextResult, storyboardTouchedNote } from './tool-result-text.js'
 // CV-448：asr2txt 行串 → `transcriptPath` 转写 JSON（归组与落盘的唯一实现）。
 import { buildAsrTranscript, writeAsrTranscript } from './asr-transcript.js'
-// CV-196：放手跑的自动取值表 —— 「不问用户时按什么跑」的唯一事实来源。
-import { autoAnswerFor, autoIntentCardAnswerFor, intentCardDurationSeconds, recommendedOptionOf, resolveStudioDefaults } from './studio-defaults.js'
+// 2026-12-22：两阶段划分 —— 提问/意图卡等待期间暂停阶段一墙钟计时（`beginUserWaitTiming`）。
+import { beginUserWaitTiming, endUserWaitTiming } from './stage-budget.js'
+import { intentCardDurationSeconds, recommendedOptionOf } from './studio-defaults.js'
 import { approvalNotice } from './approval-notice.js'
 import type { StudioAudioComposition } from './contracts/canvas.js'
 import { findNodeByRef, parseRefTokens } from './reference-token.js'
@@ -127,7 +127,7 @@ import { DEFAULT_RESOLUTION, OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_V
 import { generationParamsOf } from './node-params.js'
 import { normalizeResolutionId, resolutionRank } from './resolution-tiers.js'
 import type { VideoProviderId, VideoResolution } from './providers/types.js'
-import { runShotQc, renderQcText, defaultQcExpect, deriveQcContext, DEFAULT_QC_BUDGET, QC_AUTO_MODE_NOTICE, type QcShotResult } from './quality-check.js'
+import { runShotQc, renderQcText, defaultQcExpect, deriveQcContext, DEFAULT_QC_BUDGET, type QcShotResult } from './quality-check.js'
 import { runVideoShotQc, aggregateVideoQc, buildVideoQcRecord, validateQcTargetInput, VIDEO_QC_BUDGET } from './video-qc.js'
 import { generateAsset, assetKeyFromUrl, promoteAssetFile, uploadImage, analyzeImage, analyzeVideo, transcribeAudio, type AsrRawText, looksLikeCanvasNodeId, generateCharacterSheet, generateMusic, generateSpeech, setRuntimeConfig, clampDuration, registerLookCard, resumeBusinessGenerationRecord, type GenerateParams, type GenerateResult, type CharacterSheetResult, type MusicResult, type SpeechResult, type LookCardResult } from './generate.js'
 // Drama 异步任务恢复轮询（后端 0.5.0）：Host 装配时启动，从 jobs.json 续查未完成任务。
@@ -1425,15 +1425,6 @@ function renderLayoutTable(
 }
 
 /**
- * 故事板强约束 L3 的开关（默认开，`CANVAS_STUDIO_AUTO_LAND_STORYBOARD=0` 可一键退回旧行为）。
- *
- * 每次调用时读 env 而不是模块加载时求值 —— 测试要能在一个进程内分别验证两种模式。
- */
-function autoLandStoryboardEnabled(): boolean {
-  return process.env.CANVAS_STUDIO_AUTO_LAND_STORYBOARD !== '0'
-}
-
-/**
  * 从会话工作区目录解析绑定的 Canvas Studio 项目 id。
  * 项目的工作区目录即 `project.dir`；精确匹配优先，否则取最长前缀匹配
  * （会话 cwd 落在项目目录内的子路径时也能命中）。
@@ -1733,7 +1724,7 @@ async function assertApprovalAllowed(
   shotBound: boolean,
 ): Promise<void> {
   const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-  const message = approvalGateMessage({ tool, mode: workflow.mode, state: workflow.state, shotBound })
+  const message = approvalGateMessage({ tool, state: workflow.state, shotBound })
   if (message !== null) throwError('CS-USER-ERR', { message })
 }
 
@@ -1898,9 +1889,8 @@ function runGeneration(
   shotBound: boolean = (params.shotNodeIds?.length ?? 0) > 0,
 ): Promise<GenerateResult> {
   return resolveProjectId(registry, cwd).then(async (projectId) => {
-    // P7 硬门禁（DD-09 起收口到 approval-gate.ts）：逐步确认模式下，产线动作必须
-    // 先经相应审批放行。门禁只约束 agent 的工具调用；画布上用户手动发起的节点
-    // 重试走 /generate 路由，不经此处。
+    // P7 硬门禁（DD-09 起收口到 approval-gate.ts）：产线动作必须先经相应审批放行。
+    // 门禁只约束 agent 的工具调用；画布上用户手动发起的节点重试走 /generate 路由，不经此处。
     //
     // 2026-09-14 实测的漏网：旧门禁只有 video_generate / video_composite，于是
     // agent 在「分镜待批准」的 3 分 58 秒里跑完了第 4~5 步（含 2 次 image_generate
@@ -1916,8 +1906,7 @@ function runGeneration(
     // 样张 / 定妆照一起拦掉（它们在澄清期就得能出）。绑镜是**参数**形态，只能在这里判
     // （`shotBound` 已由调用方把两条通道 —— `shotRefs` 与 shot 形态的 `storyboardRef` —— 并进来）。
     //
-    // 这条补的是 `approval-gate` 留下的残余：那条旁路仍受 `mode !== 'confirm' → 放行` 影响，
-    // 即 **auto 模式下按分镜出图不受拦**。会话 #5 里 3 小时出的图走的就是这条路。
+    // 2026-12-22：模式已移除，审批门禁对所有人一视同仁（旧 auto 放行旁路已删）。
     if (shotBound) {
       await assertStoryboardLanded(registry, projectId, `${tool}（绑分镜出图）`)
     }
@@ -2381,8 +2370,6 @@ export interface StudioRuntimeConfig {
    * 像素对照见 `config.ts` 的 `OUTPUT_SIZE`。
    */
   defaultVideoResolution: () => VideoResolution
-  /** 返回默认执行模式（confirm/auto）。 */
-  workflowMode: () => 'confirm' | 'auto'
   /** 分镜 HITL 门禁开关。 */
   hitlStoryboard: () => boolean
   /** 关键帧 HITL 门禁开关。 */
@@ -2476,7 +2463,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 落地前软预算（2026-10-22 拍板）：只管 confirm+storyboarding 下**不绑镜**的出图；
         // 绑镜调用由门禁在 runGeneration 里拦截，轮不到预算。
         const budgetWorkflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-        const budgetApplies = lookBudgetApplies(budgetWorkflow.mode, budgetWorkflow.state) && !shotBound
+        const budgetApplies = lookBudgetApplies(budgetWorkflow.state) && !shotBound
         if (budgetApplies) assertLookBudget(projectId)
         let result = await runGeneration(registry, 'image_generate', params, exec.signal, exec.agent?.session.header.cwd, shotBound)
         if (budgetApplies) chargeLookBudget(projectId)
@@ -2523,7 +2510,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         // 落地前软预算（同 image_generate）：不绑镜的带字图也占样张预算。
         const budgetWorkflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-        const budgetApplies = lookBudgetApplies(budgetWorkflow.mode, budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
+        const budgetApplies = lookBudgetApplies(budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
         if (budgetApplies) assertLookBudget(projectId)
         const withtxtResult = await runGeneration(registry, 'image_generate_withtxt', params, exec.signal, exec.agent?.session.header.cwd)
         if (budgetApplies) chargeLookBudget(projectId)
@@ -2552,7 +2539,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (Array.isArray(a.shotRefs) && a.shotRefs.length > 0) params.shotNodeIds = await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
         // 落地前软预算（同 image_generate）：不绑镜的定妆照/立绘也占样张预算。
         const budgetWorkflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-        const budgetApplies = lookBudgetApplies(budgetWorkflow.mode, budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
+        const budgetApplies = lookBudgetApplies(budgetWorkflow.state) && (params.shotNodeIds?.length ?? 0) === 0
         if (budgetApplies) assertLookBudget(projectId)
         const charResult = await runGeneration(registry, 'character_generate', params, exec.signal, exec.agent?.session.header.cwd)
         if (budgetApplies) chargeLookBudget(projectId)
@@ -2696,7 +2683,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'qc_shot',
       description:
-        '对单个镜头产物做**一致性质检（opt-in：仅当用户明确要求「质检 / 出质检报告」时才调用；正常生成流程不要调它——机械核对（画幅 / 台词与故事板比对）由 Host 在产物结算时自动执行并写进生成回执「机械审计」行，无需你代劳）**：视觉模型对照固定要素描述核对画面（外貌/发型发色/服装/核心道具），基准里带 Look 卡时还逐项核对风格维度（色彩/光线/材质/镜头语汇；「节奏」单帧不可判，不参与判定），返回 PASS / FAIL / WARN 与漂移项，结论写回该画布节点。判定基准缺省自动取本项目全部一致性资产卡的 lockedPrompt（**角色/场景卡按逐项一致、Look 风格卡按整体调性分组判定**，可先调 list_references 查看），也可显式传 expect。⚠️ **CV-240：质检不参与生成过程**——本工具仅在**成片交付后**按用户要求产出《质检报告》：逐镜运行后把结果汇总成报告随交付输出，**仅供参考，不触发返工**（PASS/FAIL 都不需要据此重出镜头，用户主动要求重做才传 `replaces`）。⚠️ **CV-507：不要用本工具（或自己 read_image 抽帧）代替机械审计或代替用户验收**——画面好不好、表演对不对，裁决权在用户；你目测发现的可疑点只能写成一句观察提请用户留意，禁止基于目测发起重出。FAIL/WARN 一律不自动重跑（CV-214：VLM 识别不可靠，自动重跑会烧预算把对的图改坏）。⚠️ **放手跑（auto）模式下本工具被 Host 自动跳过**（返回 skipped，不调用视觉模型）。'
+        '对单个镜头产物做**一致性质检（opt-in：仅当用户明确要求「质检 / 出质检报告」时才调用；正常生成流程不要调它——机械核对（画幅 / 台词与故事板比对）由 Host 在产物结算时自动执行并写进生成回执「机械审计」行，无需你代劳）**：视觉模型对照固定要素描述核对画面（外貌/发型发色/服装/核心道具），基准里带 Look 卡时还逐项核对风格维度（色彩/光线/材质/镜头语汇；「节奏」单帧不可判，不参与判定），返回 PASS / FAIL / WARN 与漂移项，结论写回该画布节点。判定基准缺省自动取本项目全部一致性资产卡的 lockedPrompt（**角色/场景卡按逐项一致、Look 风格卡按整体调性分组判定**，可先调 list_references 查看），也可显式传 expect。⚠️ **CV-240：质检不参与生成过程**——本工具仅在**成片交付后**按用户要求产出《质检报告》：逐镜运行后把结果汇总成报告随交付输出，**仅供参考，不触发返工**（PASS/FAIL 都不需要据此重出镜头，用户主动要求重做才传 `replaces`）。⚠️ **CV-507：不要用本工具（或自己 read_image 抽帧）代替机械审计或代替用户验收**——画面好不好、表演对不对，裁决权在用户；你目测发现的可疑点只能写成一句观察提请用户留意，禁止基于目测发起重出。FAIL/WARN 一律不自动重跑（CV-214：VLM 识别不可靠，自动重跑会烧预算把对的图改坏）。'
         + '⚠️ **O-11：基准只按本镜判** —— 传了 shotRefs 时，Host 会从**该镜分镜卡正文**取它自己的「运镜 / 视觉」作为本镜基准，质检员不得拿别的镜的景别/机位语汇评价本镜；分镜卡里声明 `facesVisible:false`（微距 / 背影 / 空镜）会自动跳过外貌核对（也可显式传 facesVisible:false）。'
         + '⚠️ **图片镜头传 filename，视频镜头传 videoRefs（二选一）**：视频镜头 Host 自动抽首/中/末三帧逐帧核对后聚合（最差档），无需再自己抽帧上传。',
       parameters: {
@@ -2715,7 +2702,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           additionalProperties: false,
           properties: {
             verdict: { type: 'string' as const, description: 'pass=一致 / fail=漂移 / warn=判定不明确' },
-            skipped: { type: 'boolean' as const, description: 'true=放手跑模式已跳过本次质检（未调用视觉模型，见 reason）' },
             drifts: { type: 'array' as const, description: '漂移项列表（fail 时非空）' },
             reason: { type: 'string' as const, description: '一句话判定理由' },
             attempts: { type: 'number' as const, description: '该镜第几次质检（跨重跑累计）' },
@@ -2725,22 +2711,13 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           },
         },
         render: (_args: unknown, value: unknown): ContentBlock[] => {
-          const v = value as QcShotResult & { skipped?: boolean }
-          // CV-196：放手跑模式跳过时没有质检结论，直接给说明文本。
-          if (v.skipped === true) return [{ type: 'text', text: v.reason ?? QC_AUTO_MODE_NOTICE }]
-          return [{ type: 'text', text: renderQcText(v) }]
+          return [{ type: 'text', text: renderQcText(value as QcShotResult) }]
         },
       },
       async execute(args, exec) {
         const a = args as { filename?: string; videoRefs?: unknown[]; expect?: string; shotRefs?: unknown[]; budget?: number; facesVisible?: boolean }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'qc_shot', false)
-        // CV-196：放手跑模式逐镜质检整体关闭（机器闸，不靠提示词自觉）——
-        // 一致性由锁定提示词逐字节注入与参考图锚点保障；confirm 模式保留轻量闭环。
-        const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-        if (workflow.mode === 'auto') {
-          return { skipped: true, reason: QC_AUTO_MODE_NOTICE }
-        }
         // OPT-10：图片镜头 filename / 视频镜头 videoRefs，二选一（都传或都缺都拒）。
         const { videoRefs, filename: filenameArg } = validateQcTargetInput(a.filename, a.videoRefs)
         const doc = await registry.readCanvas(projectId)
@@ -3327,7 +3304,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'submit_keyframes_for_approval',
       description:
-        '把全部关键帧生成结果提交给用户确认。**调用本工具后必须立即结束回合** —— 逐步确认模式下本工具会直接终止本回合（带 concludesTurn），此后视频生成/成片合成都会被门禁拒绝；不要读文件、不要加载 skill、不要做后续步骤的准备。用户在画布上方点「确认关键帧」后才继续；用户也可能点「打回重出」并按意见重出关键帧——那时你会收到带意见的重做指令，照它重出后**必须再次调用本工具**重新提交确认（用户仍有第二次裁决权）。用户可能直接在画布上对关键帧二次编辑（右键重试/修改提示词），编辑完成后仍需再次点击确认。放手跑模式（auto）直接放行，本工具是空操作。',
+        '把全部关键帧生成结果提交给用户确认。**调用本工具后必须立即结束回合** —— 本工具会直接终止本回合（带 concludesTurn），此后视频生成/成片合成都会被门禁拒绝；不要读文件、不要加载 skill、不要做后续步骤的准备。用户在画布上方点「确认关键帧」后才继续；用户也可能点「打回重出」并按意见重出关键帧——那时你会收到带意见的重做指令，照它重出后**必须再次调用本工具**重新提交确认（用户仍有第二次裁决权）。用户可能直接在画布上对关键帧二次编辑（右键重试/修改提示词），编辑完成后仍需再次点击确认。',
       parameters: {
         summary: { type: 'string' as const, description: '一句话概述关键帧完成情况（如「8 镜关键帧已出齐」），展示在确认提示里' },
       },
@@ -3344,22 +3321,17 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       async execute(args, exec) {
         const a = args as { summary?: string }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
-        const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
         const summary = a.summary !== undefined ? { summary: a.summary } : {}
-        if (workflow.mode === 'auto') {
-          if (workflow.state !== 'executing') await registry.updateWorkflow(projectId, { state: 'executing' })
-          return { text: approvalNotice({ gate: 'keyframes', mode: 'auto', ...summary }) }
-        }
         await registry.updateWorkflow(projectId, { state: 'keyframe_review' })
         // DD-09：同 submit_storyboard_for_approval —— 提交即结束回合。
         exec.concludeTurn()
-        return { text: approvalNotice({ gate: 'keyframes', mode: 'confirm', ...summary }) }
+        return { text: approvalNotice({ gate: 'keyframes', ...summary }) }
       },
     }),
     defineTool({
       name: 'ask_user_choice',
       description:
-        '向用户提出一道点选题：选项卡片会内联显示在对话区（本工具调用卡片下方），用户点击后选择自动作为本工具结果返回（无需用户打字）。需求澄清阶段必须用本工具逐项提问（一次一个问题），不要用文本列表提问。列举类问题（如「需要调整哪些视觉细节？」）传 multiSelect=true 让用户勾选多项，答案以「、」拼接返回。问题会阻塞到用户作答或超时；超时返回提示时，采用带「推荐」标记的选项继续。放手跑模式（auto）下本工具**不提问、不等待**：直接返回按默认值取的答案与本次制作的锁定规格（画幅/时长/镜头数/分辨率），此时不要为了「等用户确认」反复调用它 —— 按返回的规格一路跑完即可。',
+        '向用户提出一道点选题：选项卡片会内联显示在对话区（本工具调用卡片下方），用户点击后选择自动作为本工具结果返回（无需用户打字）。需求澄清阶段必须用本工具逐项提问（一次一个问题），不要用文本列表提问。列举类问题（如「需要调整哪些视觉细节？」）传 multiSelect=true 让用户勾选多项，答案以「、」拼接返回。问题会阻塞到用户作答或超时；超时返回提示时，采用带「推荐」标记的选项继续。故事板阶段最多用本工具问 3 次（意图卡不计），只问只有用户能答的（Look 样张确认 / 音色人格 / 素材口径等）；不要用它逐段确认，也不要为了「等用户确认」反复调用。',
       parameters: {
         question: { type: 'string' as const, required: true, description: '问题文本（简短一句话）' },
         options: {
@@ -3395,31 +3367,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         try {
           const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
           projectIdOuter = projectId
-          const project = await registry.getProject(projectId)
-          const workflow = normalizeWorkflow(project?.workflow)
-          // CV-196：放手跑下**不问、不落挂起问题、不阻塞**。判定只在 studio-defaults
-          // 里有一份（`autoAnswerFor`），此处不内联 `if (mode === 'auto')` —— 同一规则
-          // 两份实现必分叉是本仓的成文规矩。
-          //
-          // 三件事必须同时成立，缺一件等于没做：① 不写 pendingQuestion（否则画布上会
-          // 弹出一张用户没打算答的卡片）；② 不进入下面的轮询（否则白等 3 分钟）；
-          // ③ 把规格明确回给模型（否则它下一轮再问一次）。
-          const autoAnswer = autoAnswerFor({
-            mode: workflow.mode,
-            question: a.question.trim(),
-            options,
-            defaults: resolveStudioDefaults({
-              // `?.()` 防御式调用：测试注入的 cfg mock 可能缺新字段，缺省按未配置处理
-              //（与 generate.ts 的 resolutionOf 同一写法）。
-              settings: {
-                ...(cfg?.defaultAspectRatio?.() === undefined ? {} : { defaultAspectRatio: cfg.defaultAspectRatio() }),
-                ...(cfg?.defaultImageResolution?.() === undefined ? {} : { defaultImageResolution: cfg.defaultImageResolution() }),
-                ...(cfg?.defaultVideoResolution?.() === undefined ? {} : { defaultVideoResolution: cfg.defaultVideoResolution() }),
-              },
-              ...(project?.plan === undefined ? {} : { plan: project.plan }),
-            }),
-          })
-          if (autoAnswer !== null) return { text: autoAnswer }
           const pending = {
             id: randomUUID(),
             question: a.question.trim(),
@@ -3436,11 +3383,19 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             await registry.setPendingQuestion(projectId, pending)
           }
           // 轮询 / 超时清卡 / 打断收口都在 question-wait.ts（唯一实现）。
-          const outcome = await waitQuestionAnswer({
-            readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
-            clearPending: () => registry.setPendingQuestion(projectId, null),
-            signal: exec.signal,
-          }, pending.id)
+          // 2026-12-22（D9）：等待用户作答期间暂停阶段一墙钟计时。
+          const waitSessionKey = sessionKeyOf(exec)
+          beginUserWaitTiming(waitSessionKey)
+          let outcome: Awaited<ReturnType<typeof waitQuestionAnswer>>
+          try {
+            outcome = await waitQuestionAnswer({
+              readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
+              clearPending: () => registry.setPendingQuestion(projectId, null),
+              signal: exec.signal,
+            }, pending.id)
+          } finally {
+            endUserWaitTiming(waitSessionKey)
+          }
           switch (outcome.kind) {
             case 'answered':
               return { text: `用户的选择：${outcome.answer}` }
@@ -3471,14 +3426,14 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       name: 'confirm_intent_card',
       description:
         '阶段一需求澄清的**一次性字段级意图卡**：把 explicit / inferred / conflict / needsUser / defaults 五段字段一次提交，'
-        + '卡片内联在对话区，用户逐字段核对、改完一次提交（**不是**整包「同意 / 不同意」）。这是 confirm 模式下阶段一唯一允许的一次打断；'
-        + '逐项 ask_user_choice 仅作降级路径。放手跑（auto）下本工具**不弹卡、不等待**，直接返回按默认值组装的意图卡。'
+        + '卡片内联在对话区，用户逐字段核对、改完一次提交（**不是**整包「同意 / 不同意」）。这是故事板阶段唯一必调的计划内打断（真实弹卡阻塞，用户核对后才继续）；'
+        + '阶段一的逐项澄清用 `ask_user_choice`（≤3 问），不要用它逐段确认。'
         + '用户答案以 JSON 字符串回流（{key: value}）；超时 / 内部错误按默认值继续，不把 turn 带崩。'
         + '知识型需求（科普 / 讲解 / 原理 / 机制，含 web-native）fields 必带 memoryPoint（记住哪一件事）/ structure（T1–T6 模板：T1 陈述 / T2 对比 / T3 时间线 / T4 原理拆解 / T5 证据裁决 / T6 问题解决，编号+规范名）/ keyPoints（要点清单 2–5 条）三字段，并在调用前先加载 explainer-format-director 完成定向。'
         + 'choice 字段请填 options 候选项（1–8 条），客户端渲染成可点选 chip；needsUser/inferred 默认展开，'
         + 'explicit/conflict/defaults 收进折叠区（显式与缺省只读，冲突可改）。'
         + '路线修正只重调本工具并提交**一个** key=route 的字段（同时传 route 参数，question 写「只需确认路线改动」）；'
-        + '不要把原卡全字段再发一遍，否则 confirm 模式会多弹一张完整卡。',
+        + '不要把原卡全字段再发一遍，否则会多弹一张完整卡。',
       parameters: {
         fields: {
           type: 'string' as const,
@@ -3559,19 +3514,16 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
             + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，**先按下方「必须加载的 skill」清单加载对应 skill（体裁壳优先）再写故事板**，不要重新规划。'
+            + '\n**体裁一致**：`write_storyboard` 的 `meta.genre` 必须与意图卡里的 `genre` 保持一致（体裁壳门禁按它判）。'
             + routeLine + '\n\n' + mustLoad,
         })
-        // S2（2026-11-28）：resolveProjectId → getProject → auto 判定 → 落卡 → 轮询整段
+        // S2（2026-11-28）：resolveProjectId → getProject → 落卡 → 轮询整段
         // 包进同一个兜底——此前三个前置调用裸奔在 try 外，抛非打断错误会直穿边界；
         // 打断照旧外抛（边界归类为 CS-USER-ABORT），其它故障一律按默认值继续。
         let projectIdOuter: string | undefined
         try {
           const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
           projectIdOuter = projectId
-          const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
-          // 判定只在 studio-defaults 有一份；auto 下不落盘、不轮询、把默认值明确回给模型。
-          const autoText = autoIntentCardAnswerFor({ mode: workflow.mode, fields })
-          if (autoText !== null) return { text: `${autoText}\n\n${mustLoad}` }
           // 复用 pendingQuestion 落盘 / 轮询通道：答案仍走既有 answer 动作（JSON 字符串），
           // 不为一张卡片新增契约字段、路由与 API。
           const pending = {
@@ -3588,11 +3540,19 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             await registry.setPendingQuestion(projectId, pending)
           }
           // 轮询 / 超时清卡 / 打断收口都在 question-wait.ts（唯一实现）。
-          const outcome = await waitQuestionAnswer({
-            readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
-            clearPending: () => registry.setPendingQuestion(projectId, null),
-            signal: exec.signal,
-          }, pending.id)
+          // 2026-12-22（D9）：等待用户核对期间暂停阶段一墙钟计时。
+          const waitSessionKey = sessionKeyOf(exec)
+          beginUserWaitTiming(waitSessionKey)
+          let outcome: Awaited<ReturnType<typeof waitQuestionAnswer>>
+          try {
+            outcome = await waitQuestionAnswer({
+              readPending: async () => normalizeWorkflow((await registry.getProject(projectId))?.workflow).pendingQuestion,
+              clearPending: () => registry.setPendingQuestion(projectId, null),
+              signal: exec.signal,
+            }, pending.id)
+          } finally {
+            endUserWaitTiming(waitSessionKey)
+          }
           switch (outcome.kind) {
             case 'answered': {
               // S4（2026-11-28 拍 3）：用户确认的时长 → 静默更新时长基准（漂移提示的锚点）。
@@ -4846,7 +4806,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'write_storyboard',
       description:
-        '产出 / 更新本项目的「拍摄定稿」故事板（storyboard.json，全片规划的唯一事实源）。**这是两阶段流程的阶段一终点**：在此之前一切都在拍前规划，落地之后才进画布产出。**分节合并语义：本次传了的分节替换对应节内容，没传的分节保留现值不动（不会把之前写的冲掉）**；要把某一节清空必须显式传空内容（如 `"[]"` / `{"brief":""}`），空串会被拒收。**例外：图片引用不归本工具管** —— `§02` 的基调样张引用 `lookRef` 与 `§04` 各 shot 的效果图引用 `refImage` 由 Host 的挂图通道维护（你在 `image_generate` 里传 `storyboardRef` 即自动写入），**重写这两节也不会冲掉它们**，你也不必在 JSON 里带这类字段（确需纠错时可显式传引用对象覆盖，传 `null` 清空）。各入参收一段 **JSON 字符串**（不是散文），解析不出会显式报错且不落盘；内容按契约 §4 的字段口径写。**强烈建议分次写**：先落 `meta`+`creative`+`visual` 骨架，再补 `storyboard`，再补 `characters`/`narration`/`sound`，最后 `facts`/`assets`/`constraints`；用户在覆盖层里能看到「已填充 n/9 节」一节节涨上去。整体重写 = 九节全传（当前活副本会先自动存成一版，不丢内容）。首稿会自动存为版本 v1。本工具**只写 JSON 不落画布**，也不生成任何图片/视频。落画布有两条路：**confirm 模式**由用户在覆盖层点「确认落地」；**auto 模式**则在你传收尾信号（`awaitingLanding:true`）且落地阻断项清零时由 Host **自动落地**，无需用户点击。写完后请让用户在画布顶条「拍摄定稿」里审阅。\n\n**CV-510 落地后改分镜**：项目已落地（executing）时本工具的整体重写会被拒；要改一个镜头（含"10s 镜拆两段 9s"）请传 `mode:"patch"` + `patch`（JSON 字符串，见 patch 参数），只改白名单字段、不增删镜头、不重新落地、不动已生成片段。一镜多段：改 `shot.segments` 后按段序重新生成视频（传 segmentIndex）、用 compose_video 的 clipIds 拼接。'
+        '产出 / 更新本项目的「拍摄定稿」故事板（storyboard.json，全片规划的唯一事实源）。**这是两阶段流程的阶段一终点**：在此之前一切都在拍前规划，落地之后才进画布产出。**分节合并语义：本次传了的分节替换对应节内容，没传的分节保留现值不动（不会把之前写的冲掉）**；要把某一节清空必须显式传空内容（如 `"[]"` / `{"brief":""}`），空串会被拒收。**例外：图片引用不归本工具管** —— `§02` 的基调样张引用 `lookRef` 与 `§04` 各 shot 的效果图引用 `refImage` 由 Host 的挂图通道维护（你在 `image_generate` 里传 `storyboardRef` 即自动写入），**重写这两节也不会冲掉它们**，你也不必在 JSON 里带这类字段（确需纠错时可显式传引用对象覆盖，传 `null` 清空）。各入参收一段 **JSON 字符串**（不是散文），解析不出会显式报错且不落盘；内容按契约 §4 的字段口径写。**强烈建议分次写**：先落 `meta`+`creative`+`visual` 骨架，再补 `storyboard`，再补 `characters`/`narration`/`sound`，最后 `facts`/`assets`/`constraints`；用户在覆盖层里能看到「已填充 n/9 节」一节节涨上去。整体重写 = 九节全传（当前活副本会先自动存成一版，不丢内容）。首稿会自动存为版本 v1。本工具**只写 JSON 不落画布**，也不生成任何图片/视频。落画布只有一条路：**用户在覆盖层点「确认落地」**（Host 不会自动落地）；收尾笔传 `awaitingLanding:true` 且阻断项清零后 Host 结束本回合、把裁决权交给覆盖层。写完后请让用户在画布顶条「拍摄定稿」里审阅。\n\n**CV-510 落地后改分镜**：项目已落地（executing）时本工具的整体重写会被拒；要改一个镜头（含"10s 镜拆两段 9s"）请传 `mode:"patch"` + `patch`（JSON 字符串，见 patch 参数），只改白名单字段、不增删镜头、不重新落地、不动已生成片段。一镜多段：改 `shot.segments` 后按段序重新生成视频（传 segmentIndex）、用 compose_video 的 clipIds 拼接。'
         + '\n\n字段口径（各段 JSON 的键名与形态）：'
         + '\n- meta：{"genre":"民国悬疑","targetDuration":30,"aspect":"16:9","audience":"可选"}'
         + '\n- creative：{"brief":"一句话意图（季节/时间/地域前提也写这里，它决定全片用词）","memoryPoint":"看完记住哪一件事","structure":"T4 原理拆解型","keyPoints":["要点1","要点2","要点3"]}（**知识型必填后三项信息骨架**；`structure` 写「编号 + 规范名」：T1 陈述型 / T2 对比型 / T3 时间线型 / T4 原理拆解型 / T5 证据裁决型 / T6 问题解决型，按 `structure-patterns.md` §3 决策树选，禁止编号与名称混写；≤15s 至少 2 条要点，>15s 至少 3 条、最多 5 条）'
@@ -4859,7 +4819,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
         + '\n- constraints：**bare 数组，不要包 `{"constraints":[…]}` 外壳**（同 assets，wrapper 会被静默清空）：["每个 shot prompt 只保留一个 camera motion 动词"]'
         + '\n\n语义 ID（S1 / S1-Sh1 / C1 / V1）**一次铸造、永不复用**；改了内容不要改已有 ID，只增不重排。'
-        + '\n\n**最小可抄示例与逐节 JSON 骨架**见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3（15s 科普两镜、放手跑一笔九节齐传）。'
+        + '\n\n**最小可抄示例与逐节 JSON 骨架**见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3（15s 科普两镜、短稿一笔九节齐传）。'
         + '别为确认字段形态去读源码或提前读下游分册；按示例写完即交付。',
       parameters: {
         title: { type: 'string' as const, description: '片名（如「《雨夜来信》」）' },
@@ -4873,7 +4833,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         facts: { type: 'string' as const, description: '可选 JSON：素材与事实锚点（每条带来源 URL）' },
         assets: { type: 'string' as const, description: '可选 JSON：素材采购单（只存引用）。**`status:"pending"` 会阻断落地**（先备齐再动手）；每条可写 `neededBy`（服务哪些 shot）与 `source`（generated/user/library/stock）；确实不要的标 `"waived"`。**对话上传的附件 Host 已在落卡同拍自动登记（`source:"user"`），勿重复写**；仍需你登记的：口述的文字参考（先 write_note 落便签）与 download_video / 链接下载的素材，同样 `source:"user"`（故事板「参考素材」节即渲染这批条目）' },
         constraints: { type: 'string' as const, description: '可选 JSON：硬约束（可执行的生成纪律，落地后逐次注入）' },
-        awaitingLanding: { type: 'boolean' as const, description: '**收尾笔必传 true**：本次写完后，本次规划已没有更多要写的节（该空的节已显式传过空内容）。**confirm 模式**：阻断项清零后 Host 自动结束你的回合、把裁决权交给覆盖层；**auto 模式：阻断项清零后 Host 立即自动落地**（画布出现分镜卡、直接进产出阶段，此后不能再整体重写故事板）。有阻断项时本参数无效（会照常报阻断清单）。中间笔不要传，否则会把自己还没写的节砍在半路' },
+        awaitingLanding: { type: 'boolean' as const, description: '**收尾笔必传 true**：本次写完后，本次规划已没有更多要写的节（该空的节已显式传过空内容）。阻断项清零后 Host 自动结束你的回合、把裁决权交给覆盖层（用户点「确认落地」后才落画布、进入产出阶段；Host 不自动落地）。有阻断项时本参数无效（会照常报阻断清单）。中间笔不要传，否则会把自己还没写的节砍在半路' },
         baseRevision: { type: 'number' as const, description: 'CV-516：乐观写回基准 —— 填**上一笔 write_storyboard 回执里的 revision**。磁盘 revision 与它不一致时整笔拒绝（不合并、不落盘），防止旧版本提示词/分镜写回覆盖新稿；不传 = 沿用旧行为（存量调用零改动）' },
         mode: { type: 'string' as const, enum: ['draft', 'patch'], description: 'CV-510：**落地后要改分镜就用 `patch`**（draft 是默认的整体写）。patch 模式只接受 `patch` 入参，走白名单局部修订：不重新落地、不增删镜头、不改语义 ID。draft 模式在已落地项目上仍被拒（会指路 patch）。存量调用不传 = draft，行为逐字段不变' },
         patch: { type: 'string' as const, description: 'CV-510：仅 mode=patch 时必填，JSON 字符串：`{"shotId":"S1-Sh1","shot":{"duration":18,"segments":[{"index":0,"duration":9},{"index":1,"duration":9}]}}`。`shot` 白名单：duration/frames/visual/promptEn/audio/narrationRef/facesVisible/acceptance/segments/longShotReason；`assets` 可选：`[{"name":"素材名","status":"ready|pending|waived"}]`。目标 shot 必须已存在（不做模糊匹配、不新增）；改 segments 时 duration 自动取各段之和' },
@@ -5044,7 +5004,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             targetSyncNote = `⏱ 目标时长已按故事板写回项目规格：${synced.from === null ? '未锁定' : `${String(synced.from)}s`}`
               + ` → ${String(synced.to)}s（交付卡的时长断言从此按新值判，之前的红标是旧值造成的）`
             // S4（2026-11-28 拍 3）：漂移可追溯——每次写回都带基准；偏离 ≥2 倍追加显式提醒
-            //（只提示不阻断：逐步确认模式下用户有权改主意）。
+            //（只提示不阻断：故事板阶段用户有权改主意）。
             if (synced.baseline !== undefined && synced.to !== synced.baseline) {
               targetSyncNote += `（基准 ${String(synced.baseline)}s）`
             }
@@ -5083,51 +5043,19 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // P0（2026-12-16 复盘）：信息覆盖表 —— 逐镜字数 / 窗口 / 利用率 / 因果句 + 要点落点，确定性计数。
         const coverageLines = formatDensityCoverage(storyboardDensityReport(normalized, durationRoute))
 
-        // ── 故事板强约束 L3：auto 模式自动落地 ─────────────────────────────────
+        // ── 故事板落地：一律由用户手动确认（2026-12-22 两阶段划分） ────────────
         //
-        // 为什么必须在这一层补：`screenplay.md` 第 6 条和下面 `concludedForLanding` 的注释
-        // 都已向 agent 承诺「auto 模式写完故事板由 Host 自动落地」，但实现一直不存在。于是
-        // auto 跑完本工具后 agent 按承诺继续，而 approval-gate 的 `mode !== 'confirm'
-        // → return null` 又全放行 ⇒ **未落地的故事板直接出片**。会话 #5 是实证：3 小时里
-        // `render_composition` 一次没跑，却已经在出图、量像素（用户 @36min 当场质问）。
+        // 阶段一（`storyboarding`）只产出 storyboard.json；落画布的唯一入口是用户在
+        // 覆盖层点「确认落地」（`POST /storyboard/land` → `landStoryboard`）。Host 不再
+        // 自动落地，也不存在按模式分支的旁路。
         //
-        // 为什么除 `blockers` 之外还要求 `awaitingLanding`：`blockers` 只回答「能不能落地」，
-        // 不回答「写完了没有」。推荐的写序是 meta+visual → storyboard → characters/narration
-        // → facts/assets/constraints，而**在写完 §04 那一笔 blockers 就已清零**（§03 旁白、
-        // §05 角色都不是 blocker）⇒ 只看 blockers 会在半途落地；落地即进 `executing`，
-        // 后续 §03/§05 再写会被上面 3022 行的阶段守卫拦死。`awaitingLanding` 是模型显式
-        // 声明的「本次规划已没有更多要写的节」，正好就是收尾信号。
-        //
-        // 幂等与失败：`landStoryboard` 自身幂等（已落地抛「版本已冻结」、落半截走
-        // `resumeLanding()` 自愈、WAL 先落料再写画布）。落地成功后 state 变 `executing`，
-        // 重写会在阶段守卫处被拒 ⇒ 连调两次不会重复铸节点。失败**不吞错**：故事板已落盘
-        // （上面那步已成功），失败的是投影/写画布，必须让 agent 与用户看见并知道去哪重试。
-        let autoLandText: string | undefined
-        if (a.awaitingLanding === true
-          && workflow.mode === 'auto'
-          && state === 'storyboarding'
-          && blockers.length === 0
-          && autoLandStoryboardEnabled()) {
-          try {
-            const landed = await landStoryboard(registry, projectId)
-            autoLandText = `✅ **已自动落地**（auto 模式）：${String(landed.shots)} 张分镜卡 / ${String(landed.nodes)} 个节点 / ${String(landed.assets)} 个资产（版本 ${landed.version}）`
-              + `${landed.resumed ? '，本次为续做补全' : ''}。画布已可开工，直接进入产出阶段（此后不能再整体重写故事板）。`
-              // R11-B3：备份拍跳过的说明必须进回执 —— 否则用户「找不到第 4 张卡」时会以为落地失败。
-              + (landed.warnings.length === 0 ? '' : `\n${landed.warnings.map((line) => `· ${line}`).join('\n')}`)
-          } catch (cause) {
-            autoLandText = `⚠️ 故事板已保存，但**自动落地失败**：${cause instanceof Error ? cause.message : String(cause)}`
-              + '\n画布未变更。请让用户在画布顶条「拍摄定稿」点「确认落地」重试；**不要**反复调用本工具重试（重写不改落地结果）。'
-          }
-        }
         // P0-2（2026-10-22 拍板，审计收尾）：显式收尾信号 + 硬停。模型在收尾笔传
         // `awaitingLanding:true`，且落地阻断项清零（与落地闸同一份 `validateForSeed`）
         // 时自动结束回合 —— 「提示词停不住」是 2026-09-14 与 2026-10-22 两次真机事故
         // 的共同根因，停止指令必须有 concludeTurn 这一级硬兜底。刻意**不做**「写齐自动
         // 判定」：哪些节合法留空由片型决定（真机实例：纯产品广告 5/9 就是终态），自动
-        // 判定要么永不触发、要么把旁白/声音砍在半路。auto 模式不 conclude（放手跑由
-        // Host 自动落地，见 screenplay.md 第 6 条）。
+        // 判定要么永不触发、要么把旁白/声音砍在半路。
         const concludedForLanding = a.awaitingLanding === true
-          && workflow.mode === 'confirm'
           && state === 'storyboarding'
           && blockers.length === 0
         if (concludedForLanding) exec.concludeTurn()
@@ -5154,7 +5082,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             blockers.length === 0
               ? '落地完成度：无阻断项。'
               : `落地阻断项 ${String(blockers.length)} 条（不影响落盘，但落地前必须补）：${blockers.join('；')}`,
-            ...(autoLandText === undefined ? [] : [autoLandText]),
             ...(alignmentLines.length === 0 ? [] : [
               durationPolicy.durationAuthority === 'audio'
                 ? `⏱ 时长估算（${durationPolicy.label} · audio-first：旁白实测定镜长；下表仅估算预览，TTS 后按实测 + ${durationPolicy.tailSec.toFixed(1)}s 尾自动写回）\n${alignmentLines.join('\n')}`
@@ -5172,19 +5099,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             ...(otherWarnings.length === 0 ? [] : [`提示 ${String(otherWarnings.length)} 条：${otherWarnings.join('；')}`]),
             // F-18：自动修过什么必须说出来，不能让"悄悄改了输入"变成新的坑。
             ...(parseNotes.length === 0 ? [] : [`已自动修正：${parseNotes.join('；')}`]),
-            // 下一步指引：auto 与 confirm 是两条不同的路，文案必须分开说 —— 让 agent 在
-            // auto 模式下去"请用户点按钮"就是空转（用户根本没开那个界面）。
-            ...(autoLandText !== undefined ? [] : [
-              workflow.mode === 'auto'
-                ? (blockers.length === 0
-                  ? '当前是 **auto 模式**：这一笔已可落地 —— 但本笔没传 `awaitingLanding:true`（收尾信号），故 Host 未自动落地。**确认本次规划已无更多要写的节**后，用收尾笔再写一次（可只重传同一节），Host 即自动落地。'
-                  : `当前是 **auto 模式**：补齐上面 ${String(blockers.length)} 条阻断项后，用收尾笔（\`awaitingLanding:true\`）再写一次，Host 会自动落地。`)
-                : (landedVersion !== undefined
-                  ? `✅ 本项目拍摄定稿已落地（${landedVersion}），**阶段二已解锁**：画布已可开工，直接进入产出阶段。不要再要求用户点「确认落地」，也不要以「未落地」为由拒绝旁白 / manifest / 渲染。`
-                  : (concludedForLanding
-                    ? '故事板已达可落地标准，本回合到此结束。请在画布顶条「拍摄定稿」覆盖层审阅：确认无误点「确认落地」；要改哪一节直接告诉我。'
-                    : '请在画布顶条「拍摄定稿」中审阅；用户点「确认落地」后才会落画布。')),
-            ]),
+            // 下一步指引：只按「是否已落地」分流 —— 已落地（阶段二）与未落地（阶段一）。
+            ...(landedVersion !== undefined
+              ? [`✅ 本项目拍摄定稿已落地（${landedVersion}），**阶段二已解锁**：画布已可开工，直接进入产出阶段。不要再要求用户点「确认落地」，也不要以「未落地」为由拒绝旁白 / manifest / 渲染。`]
+              : [concludedForLanding
+                ? '故事板已达可落地标准，本回合到此结束。请在画布顶条「拍摄定稿」覆盖层审阅：确认无误点「确认落地」；要改哪一节直接告诉我。'
+                : '请在画布顶条「拍摄定稿」中审阅；用户点「确认落地」后才会落画布。']),
           ].join('\n'),
         }
       },
@@ -5199,7 +5119,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '为什么需要它：故事板已落地是产线工具的前置（未落地时 `video_generate` / `render_composition` 等会被拦），而老项目没有 §04 分镜数据。'
         + '行为：读画布 → 按分镜卡的 `sbRef` / 卡面正文反推 §04（scene·shot 号、时长、运镜、视觉、声音、英文 prompt）→ 用项目预置补 `meta`（画幅 / 目标时长）→ 落盘 → 返回**还缺哪些阻断项**。'
         + '**只还原卡上真有的事实**：§02 视觉规范 / §05 角色 / §03 旁白原文都拿不到，会留空并在阻断项里点名 —— 之后用 `write_storyboard` 补齐再落地。'
-        + '不覆盖已落地的项目（无需迁移）；本工具**不落画布**（落地仍走用户确认，auto 模式自动落地）。',
+        + '不覆盖已落地的项目（无需迁移）；本工具**不落画布**（落地仍走用户手动确认）。',
       parameters: {},
       output: {
         schema: {
@@ -5288,7 +5208,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             `已从画布反推故事板：${String(adopted.scenes)} 个分镜 · ${String(adopted.shots)} 个 shot（Σ ${totalDuration.toFixed(1)}s，目标 ${normalized.meta.targetDuration.toFixed(1)}s）。`,
             ...(adopted.warnings.length === 0 ? [] : [`反推提示：${adopted.warnings.join('；')}`]),
             blockers.length === 0
-              ? '落地完成度：无阻断项 —— 现在可以落地了（confirm 模式请用户在画布顶条点「确认落地」；auto 模式由 Host 自动落地）。'
+              ? '落地完成度：无阻断项 —— 现在可以落地了（请用户在画布顶条「拍摄定稿」点「确认落地」）。'
               : `还差 ${String(blockers.length)} 条阻断项（补齐后才能落地）：\n- ${blockers.join('\n- ')}\n`
                 + '用 write_storyboard **只传缺的那几节**（分节合并、不动已反推的 §04），补齐后再落地。',
             ...(warnings.length === 0 ? [] : [`提示 ${String(warnings.length)} 条：${warnings.join('；')}`]),

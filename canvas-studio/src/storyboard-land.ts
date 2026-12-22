@@ -49,6 +49,7 @@ import type { StoryboardFileRegistry } from './storyboard-store.js'
 import { loadStoryboardOrFail, updateStoryboardOrFail } from './storyboard-store.js'
 import { enforceAssetReadinessEnabled } from './storyboard-gate.js'
 import { primeStoryboardDisciplineCache } from './storyboard-discipline-prompt.js'
+import { noteProjectLanded } from './stage-budget.js'
 import { throwError } from './error-system.js'
 // 本模块自己抛的用户可见错误码出自 catalog：按仓库惯例在**使用方**注册一次
 // （`param-guard.ts` 是唯一例外，那里方向必须单向）。不依赖入口模块的先手注册 ——
@@ -183,6 +184,7 @@ export async function landStoryboard(
   const anchorExists = hasSeedAnchor(canvas.nodes)
   const state = (await registry.getProject(projectId))?.workflow?.state
   if (anchorExists && state === 'executing') {
+    noteProjectLanded(projectId)
     throwError('CS-STORY-002', {
       version: document.landed.sourceVersion,
     })
@@ -285,6 +287,8 @@ async function landFirstTime(
   // `landedAt` 与状态迁移同一次落盘：M1 里程碑的计时起点就是「画布可开工」这一刻，
   // 分两次写会留下「已退出 storyboarding、起点未知」的空窗，时钟就失去基准。
   await registry.updateWorkflow(projectId, { state: 'executing', landedAt: Date.now() })
+  // 阶段一→阶段二的唯一事实边界：通知阶段预算（落地后 S1 视为已交付）。
+  noteProjectLanded(projectId)
   // CV-535：先推状态、再预热纪律缓存（唤醒 agent 的第一回合就要读到「已落地」）。
   await primeDisciplineAfterLanding(registry, projectId, document, landedRecord)
 
@@ -332,6 +336,7 @@ async function resumeLanding(
       ...(workflow.landedAt === undefined ? { landedAt: Date.now() } : {}),
     })
   }
+  noteProjectLanded(projectId)
   // CV-535：续做补完状态后同样预热纪律缓存（半落地期间缓存可能从未建立）。
   await primeDisciplineAfterLanding(registry, projectId, document, landed)
 

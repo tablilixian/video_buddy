@@ -33,23 +33,14 @@ const DEFERRED_SAMPLE = '已按 16 个镜头拆卡：分镜 1 · 特写（id=abc
 
 test('停手指令必须是返回文本的第一行（位置就是这条文案存在的理由）', () => {
   for (const gate of GATES) {
-    const text = approvalNotice({ gate, mode: 'confirm' })
+    const text = approvalNotice({ gate })
     assert.ok(text.startsWith(APPROVAL_HOLD), `${gate}：停手指令不在第一行——它会被前面的内容埋掉`)
-  }
-})
-
-test('放手跑模式不得出现停手横幅（否则自动流程会自己把自己拦下）', () => {
-  for (const gate of GATES) {
-    const text = approvalNotice({ gate, mode: 'auto' })
-    assert.ok(!text.includes(APPROVAL_HOLD), `${gate}：auto 模式出现停手指令`)
-    assert.ok(!text.includes(DEFERRED_FENCE), `${gate}：auto 模式不该有"获批后才需要"的围栏——它本来就直接放行`)
-    assert.ok(text.includes('放行'), `${gate}：auto 模式要说清已放行`)
   }
 })
 
 test('围栏之前的正文必须短：获批后才用的材料一律隔到围栏之后', () => {
   for (const gate of GATES) {
-    const text = approvalNotice({ gate, mode: 'confirm', summary: '8 镜 · 竖屏', deferred: DEFERRED_SAMPLE })
+    const text = approvalNotice({ gate, summary: '8 镜 · 竖屏', deferred: DEFERRED_SAMPLE })
     const fenceAt = text.indexOf(DEFERRED_FENCE)
     assert.ok(fenceAt > 0, `${gate}：传了 deferred 就必须有围栏`)
     const preamble = text.slice(0, fenceAt)
@@ -69,7 +60,7 @@ test('围栏本身要说明"现在不要据此行动"', () => {
 
 test('停手时会明说「不要读文件 / 不要加载 skill」——等待期不是准备期', () => {
   for (const gate of GATES) {
-    const text = approvalNotice({ gate, mode: 'confirm' })
+    const text = approvalNotice({ gate })
     assert.ok(text.includes('不要读文件'), `${gate}：没说清等待期不能读文件`)
     assert.ok(text.includes('加载 skill'), `${gate}：没说清等待期不能加载 skill`)
   }
@@ -77,21 +68,21 @@ test('停手时会明说「不要读文件 / 不要加载 skill」——等待�
 
 test('驳回后的改写路径必须留着（用户可能不点驳回按钮，只在对话里说意见）', () => {
   for (const gate of GATES) {
-    const text = approvalNotice({ gate, mode: 'confirm' })
+    const text = approvalNotice({ gate })
     assert.ok(text.includes('修改意见'), `${gate}：缺少「若用户给出修改意见」的路径——驳回后流程会卡死`)
     assert.ok(text.includes('重新提交'), `${gate}：改写后要明说重新提交本工具`)
   }
 })
 
 test('门的文案唯一（复制粘贴式复用会让模型搞混在等哪一项）', () => {
-  const texts = GATES.map((gate) => approvalNotice({ gate, mode: 'confirm' }))
+  const texts = GATES.map((gate) => approvalNotice({ gate }))
   assert.equal(new Set(texts).size, GATES.length, '各门的文案必须互不相同')
 })
 
 test('summary 为空/空白时不留空括号', () => {
   for (const gate of GATES) {
-    assert.ok(!approvalNotice({ gate, mode: 'confirm', summary: '   ' }).includes('（）'))
-    assert.ok(!approvalNotice({ gate, mode: 'confirm' }).includes('（）'))
-    assert.ok(approvalNotice({ gate, mode: 'confirm', summary: ' 8 镜 ' }).includes('（8 镜）'))
+    assert.ok(!approvalNotice({ gate, summary: '   ' }).includes('（）'))
+    assert.ok(!approvalNotice({ gate }).includes('（）'))
+    assert.ok(approvalNotice({ gate, summary: ' 8 镜 ' }).includes('（8 镜）'))
   }
 })

@@ -21,7 +21,7 @@ const PROJECT_DIR = '/tmp/cs-ask-fallback'
 
 /**
  * 假 registry：`failAfterFirst` 复刻「挂起问题落库成功、轮询时读工作区失败」这条真实故障路径
- * （第一次 getProject 成功拿 mode，第二次在轮询里抛）。
+ * （挂起问题落库之后，轮询里的 getProject 抛）。
  */
 function makeRegistry(options = {}) {
   const project = {
@@ -30,15 +30,13 @@ function makeRegistry(options = {}) {
     dir: PROJECT_DIR,
     createdAt: '1',
     updatedAt: '1',
-    workflow: { mode: 'confirm', state: 'planning' },
+    workflow: { state: 'storyboarding' },
   }
-  let getCalls = 0
   const pending = []
   return {
     list: async () => [project],
     getProject: async () => {
-      getCalls += 1
-      if (options.failAfterFirst === true && getCalls > 1) throw new Error('模拟宿主内部故障')
+      if (options.failAfterFirst === true && pending.length > 0) throw new Error('模拟宿主内部故障')
       return project
     },
     setPendingQuestion: async (_id, value) => { pending.push(value) },

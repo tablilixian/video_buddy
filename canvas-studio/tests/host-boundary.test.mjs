@@ -360,11 +360,10 @@ const HOST_SLOT_REQUIRED_OPTION = new Map([
   // REQ-008：对话流工具行三档接管。keyed 槽，按 wire 工具名分发（键 = 注册项的
   // key），REQ-008 统一 priority -1 注册 TOOLVIEW_KEYS 全表（tool-presentation.ts）。
   ['tool.call.toolview', { kind: 'keyed', option: 'key' }],
-  // REQ-028：首页输入框 v2 的两个工具行槽 —— 宿主卡（InputBar）工具行的左/右
-  // 端 list 位（规格三 chip 进左、执行模式 chip 进右）。都是 session 作用域 list，
-  // 必需项同 input.dock（缺 id 抛错）。
+  // REQ-028：首页输入框 v2 的工具行槽 —— 宿主卡（InputBar）工具行的左端 list 位
+  // （规格 chip 进左）。session 作用域 list，必需项同 input.dock（缺 id 抛错）。
+  // 右端槽（`conversation.input.right`）随执行模式 chip 一起于 2026-12-22 删除。
   ['conversation.input.left', { kind: 'list', option: 'id' }],
-  ['conversation.input.right', { kind: 'list', option: 'id' }],
   // REQ-028 验收反馈：参考内容条**动态接管**的单占槽（ui-attachment 也注册在
   // 这里，priority 0）。本插件以 priority -1 遮蔽（低者渲染）、进项目退位 ——
   // 单占槽无必需项（option: null），但注册必须走本表登记（否则被「注册了未

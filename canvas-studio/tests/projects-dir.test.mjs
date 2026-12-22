@@ -140,38 +140,43 @@ test('CR-003：缓存未命中时合法 id 仍回退 projects/<id>（安全网�
   })
 })
 
-// R1（缺口 C）：设置页「默认执行模式」落进新项目工作流——此前该开关从不被消费，
-// 新项目恒为 confirm/storyboarding。
-test('create：默认执行模式 provider 为 auto 时，新项目 workflow.mode = auto', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'cs-registry-mode-'))
-  try {
-    const registry = new ProjectRegistry(root, () => 'auto')
-    const project = await registry.create('放手跑项目')
-    assert.equal(project.workflow?.mode, 'auto')
-    assert.equal(project.workflow?.state, 'storyboarding')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('create：默认执行模式缺省时新项目仍为 confirm（旧行为兼容）', async () => {
+// 2026-12-22：执行模式已移除，新项目 workflow 只含 state，不再有 mode；
+// 构造函数也不再接受「默认执行模式 provider」。
+test('create：新项目 workflow 只有 state=storyboarding，不含 mode 字段', async () => {
   await withRegistry(async (registry) => {
-    const project = await registry.create('默认项目')
-    assert.equal(project.workflow?.mode, 'confirm')
+    const project = await registry.create('新项目')
     assert.equal(project.workflow?.state, 'storyboarding')
+    assert.equal('mode' in (project.workflow ?? {}), false, 'workflow 不得再带 mode')
   })
 })
 
-test('create：provider 是 live 读取——每次 create 取当时值', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'cs-registry-live-'))
+test('list：旧记录里残留的 workflow.mode 读时被忽略（回放兼容）', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cs-registry-legacy-mode-'))
   try {
-    let mode = 'confirm'
-    const registry = new ProjectRegistry(root, () => mode)
-    const first = await registry.create('项目一')
-    assert.equal(first.workflow?.mode, 'confirm')
-    mode = 'auto'
-    const second = await registry.create('项目二')
-    assert.equal(second.workflow?.mode, 'auto')
+    // 直接写一份带 mode 的历史 projects.json，验证 list() 归一化后不再暴露 mode。
+    const projectsDir = join(root, 'projects', '旧项目')
+    await mkdir(projectsDir, { recursive: true })
+    await writeFile(
+      join(root, 'projects.json'),
+      JSON.stringify({
+        version: 1,
+        projects: [{
+          id: 'legacy-1',
+          name: '旧项目',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          dir: projectsDir,
+          workflow: { mode: 'auto', state: 'storyboarding' },
+        }],
+      }),
+      'utf8',
+    )
+    const registry = new ProjectRegistry(root)
+    const listed = await registry.list()
+    const legacy = listed.find((item) => item.id === 'legacy-1')
+    assert.ok(legacy, '旧项目必须仍可读')
+    assert.equal(legacy.workflow?.state, 'storyboarding')
+    assert.equal('mode' in (legacy.workflow ?? {}), false, '旧 mode 字段读时忽略')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

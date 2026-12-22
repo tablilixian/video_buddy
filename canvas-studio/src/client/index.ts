@@ -14,7 +14,7 @@ import './slots-contracts.js'
 import type { StudioCanvasNode, StudioCanvasView } from '../contracts/canvas.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH } from '../contracts/canvas.js'
 import { WORKFLOW_DEFAULT } from '../contracts/project.js'
-import type { StudioProject, StudioProjectPlan, StudioWorkflowMode } from '../contracts/project.js'
+import type { StudioProject, StudioProjectPlan } from '../contracts/project.js'
 // REQ-005 / CV-256：首页对话式创建的自动命名（纯函数，放 src/ 根 —— Host tsconfig
 // 排除 client/，纯函数必须写在根目录才能被 tests/project-naming.test.mjs 直连）。
 import { dedupeProjectName, summarizeName } from '../project-naming.js'
@@ -79,7 +79,7 @@ import { installStudioStyles } from './styles.js'
 import { StudioFrame } from './StudioFrame.js'
 import { ProjectContextBar } from './ProjectContextBar.js'
 import { MediaUploadBar } from './MediaUploadBar.js'
-import { LobbySpecChips, LobbyModeChip } from './LobbySpecRow.js'
+import { LobbySpecChips } from './LobbySpecRow.js'
 import { LobbyStashBar } from './LobbyStashBar.js'
 // REQ-008：对话流工具行三档接管（keyed 槽 tool.call.toolview，priority -1）。
 import { ToolCallRow } from './ToolCallRow.js'
@@ -1101,7 +1101,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             summarizeName(args[1]),
             storeInstance.getSnapshot().projects.map((entry) => entry.name),
           )
-          const project = await createStudioProjectClaimDir(name, dir, buildLobbyPlan(spec), spec.mode)
+          const project = await createStudioProjectClaimDir(name, dir, buildLobbyPlan(spec))
           await refreshProjects()
           console.info(`canvas-studio: lobby claim created '${project.name}' (draft=${dir} -> ${project.dir})`)
           return project
@@ -2130,18 +2130,6 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
 
   const fetchStoryboardDiff = async (projectId: string, from: string, to: string) =>
     requestStoryboardDiff(projectId, from, to)
-  const setWorkflowMode = async (projectId: string, mode: 'confirm' | 'auto'): Promise<void> => {
-    // CV-056：从「等待类状态」解除等待后必须唤醒 agent。AI 在调完
-    // submit_*_for_approval 时已按工具返回文本的指示结束了回合并在静默等待，
-    // 状态条翻成「制作中」并不会让它自己往下走——不唤醒的话流程实际停摆，
-    // 用户会以为切到放手跑就自动续跑了。
-    const before = storeInstance.getSnapshot().workflows[projectId]
-    const workflow = await postStudioWorkflowAction(projectId, 'setMode', mode)
-    storeInstance.actions.setWorkflow(projectId, workflow)
-    // REQ-022：三态下「等待类状态」只剩关键帧确认一个。
-    const wasWaiting = before?.state === 'keyframe_review'
-    if (wasWaiting && workflow.state === 'executing') wakeAgent('继续')
-  }
   // P7 点选式澄清：提交用户选择后，Host 侧 ask_user_choice 工具轮询到答案并
   // 清空问题；这里把带答案的工作流写回 store（卡片随即消失）。工具结果回流
   // 会触发一次 tool/result → refreshWorkflow 兜底同步。
@@ -2287,28 +2275,13 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   )
   // REQ-028：首页规格选择器 v2 —— 「chip 触发器 + 悬浮气泡弹出框」长在**卡片内**
   // 的工具行里（演示形态；v1.3 的 dock 行放不到 textarea 之下，随之退役）。
-  // 左组三枚（模型 / 画幅·分辨率 / 时长）进 `conversation.input.left`，执行模式
-  // chip 进 `conversation.input.right`（宿主模型座椅 / 发送钮之前）。两个槽都是
+  // 左组两枚（画幅·分辨率 / 时长）进 `conversation.input.left`；槽是
   // session 作用域，组件内 lobby 态才渲染；草稿存 store.lobbySpec —— 发送拦截
   // 分支（lobby 认领）在组件树之外读同一份。
   const lobbySpecFace = () => ({
     hooks: { studio: storeInstance },
-    // mode 变化即置 modeDirty：进首页的默认值对齐只覆盖没动过的草稿。
     setSpec: (next: LobbySpecDraft) => {
-      const prev = storeInstance.getSnapshot().lobbySpec
-      storeInstance.actions.setLobbySpec(next.mode === prev.mode ? next : { ...next, modeDirty: true })
-    },
-    // CV-196：设置页「默认执行模式」惰性读取（StudioFrame.readDefaultCreateMode
-    // 同款；读不到按 schema 默认 confirm）。settingsScope 在 inject 列表里。
-    defaultMode: (): StudioWorkflowMode => {
-      try {
-        const value = ctx.configForms
-          .get<CanvasStudioConfig>('canvas-studio')
-          .getSnapshot().value?.workflowMode
-        return value === 'auto' ? 'auto' : 'confirm'
-      } catch {
-        return 'confirm'
-      }
+      storeInstance.actions.setLobbySpec(next)
     },
     /**
      * 2026-10-27：首页清晰度 chip 的初值 = 设置页「视频默认分辨率」。
@@ -2334,15 +2307,6 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       order: 100,
       inject: lobbySpecFace,
     }, LobbySpecChips),
-  )
-  slots.inject(
-    'conversation.input.right',
-    () => slots.register({
-      name: 'conversation.input.right',
-      id: 'canvas-studio-lobby-mode',
-      order: 100,
-      inject: lobbySpecFace,
-    }, LobbyModeChip),
   )
   // REQ-028 验收反馈（2026-10-06 拍板）：参考内容条**动态接管** conversation.input.attachments
   // —— 演示的 attach 条长在输入卡内部（textarea 之上），dock 行（v2 的原落点）在卡外，
@@ -2880,18 +2844,17 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           nameOf: () => string,
           groupId?: string | null,
           plan?: StudioProjectPlan,
-          mode?: StudioWorkflowMode,
         ): Promise<StudioProject | null> => {
           try {
             let project: StudioProject
             try {
-              project = await createStudioProject(nameOf(), groupId, plan, mode)
+              project = await createStudioProject(nameOf(), groupId, plan)
             } catch (cause) {
               if (!isDuplicateProjectName(cause)) throw cause
               // E11：本地 `projects` 快照可能已过期（另一窗口/标签页先建了同名）。
               // 重拉注册表 → 重算名字 → 自动重试一次；再失败才落 E4 错误面。
               await refreshProjects()
-              project = await createStudioProject(nameOf(), groupId, plan, mode)
+              project = await createStudioProject(nameOf(), groupId, plan)
             }
             await refreshProjects()
             return await openProject(project) ? project : null
@@ -2900,13 +2863,10 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             return null
           }
         }
-        const createProject = async (name: string, groupId?: string | null, plan?: StudioProjectPlan, mode?: StudioWorkflowMode): Promise<void> => {
+        const createProject = async (name: string, groupId?: string | null, plan?: StudioProjectPlan): Promise<void> => {
           storeInstance.actions.setCreating(true)
           try {
-            // CV-196：模式随创建请求一起落盘（而不是创建成功后再补打一次 setMode）
-            // —— 补打会在「创建成功但设模式失败」时留下一个用户以为选了放手跑、
-            // 实际是逐步确认的项目，而弹窗那时已经关了。
-            await createAndOpenByName(() => name, groupId, plan, mode)
+            await createAndOpenByName(() => name, groupId, plan)
           } finally {
             storeInstance.actions.setCreating(false)
           }
@@ -3050,7 +3010,6 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
               await refreshProjects()
               await openProject(project)
               const sessionId = await testDriver.waitSessionBound(project.dir, EFFECT_TEST_START_TIMEOUT_MS)
-              await setWorkflowMode(project.id, 'auto')
               // 发消息一律经唯一实现 `sendChatText`（内含聊天登录闸）：未登录时它弹
               // 登录窗 + 抛 CS-AUTH-001 ⇒ 落进本段 catch 的显式失败分支（错误面显示
               // 「需要登录」），而不是静默跑完却一条都没发出去。取不到会话才 CS-EFFECT-004。
@@ -3147,12 +3106,10 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           let project: StudioProject | null = null
           try {
             storeInstance.actions.patchAutoTest({ round })
-            // 放手跑模式随创建落盘（CV-196：模式是创建时锁定的具体决定），
-            // 免去创建后再补打一次 setWorkflowMode。
-            project = await createStudioProject(label, undefined, undefined, 'auto')
+            project = await createStudioProject(label)
             await refreshProjects()
             storeInstance.actions.patchAutoTest({ projectId: project.id, projectName: project.name })
-            appendLog(`项目已创建：${project.name}（放手跑模式）`)
+            appendLog(`项目已创建：${project.name}`)
             await openProject(project)
             const sessionId = await testDriver.waitSessionBound(project.dir, EFFECT_TEST_START_TIMEOUT_MS)
             appendLog('会话已绑定项目目录，开始逐条发送剧本')
@@ -3243,7 +3200,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         }
         /** 借鉴+翻拍 3v3 执行器的依赖接线（编排主体外提到 ./experiment-runner.ts）。 */
         const experimentDeps: ExperimentDeps = {
-          store: storeInstance, createProject: (label) => createStudioProject(label, undefined, undefined, 'auto'),
+          store: storeInstance, createProject: (label) => createStudioProject(label),
           refreshProjects, openProject, driver: testDriver, send: sendChatText,
           isStopRequested: () => autoTestStopRequested,
           clearStopRequested: () => { autoTestStopRequested = false },
@@ -3384,8 +3341,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           restoreStoryboardVersion,
           renameStoryboardVersion,
           fetchStoryboardDiff,
-          setWorkflowMode,
-          // 一键效果测试：串行跑指定用例（建项目 → 放手跑 → 发指令 → 等空闲）。
+          // 一键效果测试：串行跑指定用例（建项目 → 发指令 → 等空闲）。
           runEffectTests,
           // REQ-021：自动测试场景执行器（建项目 → 逐条发送 → 机器断言 → 报告落盘）。
           runAutoTestScenario,

@@ -142,7 +142,6 @@ function runtime(): StudioRuntimeConfig {
     defaultAspectRatio: () => '16:9',
     defaultImageResolution: () => DEFAULT_RESOLUTION,
     defaultVideoResolution: () => DEFAULT_VIDEO_RESOLUTION_ID,
-    workflowMode: () => 'confirm',
     hitlStoryboard: () => true,
     hitlKeyframe: () => false,
     autoRetry: () => true,

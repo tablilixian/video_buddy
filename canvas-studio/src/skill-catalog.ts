@@ -745,7 +745,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
   {
     name: 'effect-test-runner',
     title: '效果测试执行器',
-    summary: '放手跑模式下按固定用例自动跑创作全流程，采集参数与产物并出一致性测试报告。',
+    summary: '按固定用例自动跑创作全流程，采集参数与产物并出一致性测试报告。',
     category: 'other',
     icon: 'puzzle',
     hue: 150,
@@ -826,7 +826,7 @@ const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
   'music-video-subtitle-generator': 'Lyric typography for AI music videos and mood shorts: music + lyrics + direction → beat-synced subtitle film.',
   'cinematic-moves': '50 scenario-based camera-move prompts + a universal formula + reverse prompts, for choosing camera plans during storyboarding.',
   'action-scene-director': 'Four iron rules for action choreography (timing segmentation / causal chain / environmental feedback / asset lock) + three visual asset modes, designed for martial arts, combat, and chase scenes.',
-  'effect-test-runner': 'Under hands-off mode, auto-runs the full creation flow with fixed cases, collects parameters and outputs, and produces a consistency test report.',
+  'effect-test-runner': 'Auto-runs the full creation flow with fixed cases, collects parameters and outputs, and produces a consistency test report.',
 }
 
 /** 技能卡片标题（按语言）：表内内置条目取英文，用户上传 / 表外条目回退自身标题。 */

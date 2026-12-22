@@ -36,8 +36,8 @@ const STORE = readSource('../src/client/project-store.ts')
 test('Host：createClaimingDir 必须校验目录归属、存在性与重名（认领不是免检登记）', () => {
   // 目录必须落在 projects 内（与 readDocument 的 CR-008 记录校验同一口径）——
   // 不校验的话，登记后的 registry 一读就抛「记录 dir 越界」，整个列表瘫痪。
-  assert.match(PROJECTS, /async createClaimingDir\(name: string, dir: string, plan\?: StudioProjectPlan, mode\?: StudioWorkflowMode\)/,
-    'createClaimingDir 必须存在（create 的认领变体）')
+  assert.match(PROJECTS, /async createClaimingDir\(name: string, dir: string, plan\?: StudioProjectPlan\)/,
+    'createClaimingDir 必须存在（create 的认领变体；执行模式已移除，不再收 mode）')
   assert.match(PROJECTS, /非法认领目录（必须在项目目录内）/,
     '认领目录越界必须拒绝（CS-DEV-ERR）—— 否则登记后整个 registry 读取会炸')
   assert.match(PROJECTS, /认领目录不存在，无法创建项目/,
@@ -81,7 +81,7 @@ test('Host：draft 目录命名 / 顺延 / 启动清扫必须齐全', () => {
 test('路由 / api：认领分支与 draft-landing 落点路由必须接线', () => {
   assert.match(ROUTES, /const ROUTE_PROJECT_DRAFT = '\/canvas-studio\/draft-landing'/, 'draft-landing 路由必须注册')
   assert.match(ROUTES, /await registry\.ensureDraftDir\(\)/, 'draft-landing 必须调 ensureDraftDir')
-  assert.match(ROUTES, /await registry\.createClaimingDir\(name, body\.dir, plan, mode\)/,
+  assert.match(ROUTES, /await registry\.createClaimingDir\(name, body\.dir, plan\)/,
     'body.dir 存在时必须走认领变体（否则首页发送会 mint 第二个目录，会话 cwd 对不上）')
   assert.match(API, /export async function ensureStudioDraftDir/, 'api 必须封装 draft 落点')
   assert.match(API, /export async function createStudioProjectClaimDir/, 'api 必须封装认领变体')
@@ -259,11 +259,12 @@ test('规格选择器 v2：必须挂宿主卡工具行双槽且 lobby 态条件�
   const specRow = readSource('../src/client/LobbySpecRow.tsx')
   assert.match(specRow, /projectId !== null\) return null/, 'work 态必须返回 null（槽是 session 作用域，work 态也渲染）')
   assert.match(specRow, /from '\.\.\/lobby-spec\.js'/, '规格读数必须取自 lobby-spec 纯模块（映射真值只有一份，tests/lobby-spec.test.mjs 直连）')
-  assert.match(specRow, /spec\.modeDirty === true\) return/, '默认模式对齐必须尊重用户已选（modeDirty）')
   assert.match(INDEX, /'conversation\.input\.left'[\s\S]{0,200}id: 'canvas-studio-lobby-spec'/, '左组槽必须带 id（缺了运行时抛）')
-  assert.match(INDEX, /'conversation\.input\.right'[\s\S]{0,200}id: 'canvas-studio-lobby-mode'/, '右组槽必须带 id（缺了运行时抛）')
   assert.match(INDEX, /\}, LobbySpecChips\)/, '左组三 chip 必须注册到 input.left')
-  assert.match(INDEX, /\}, LobbyModeChip\)/, '执行模式 chip 必须注册到 input.right')
+  // 2026-12-22：执行模式已移除，右侧模式 chip 槽位一并删除。
+  assert.doesNotMatch(INDEX, /canvas-studio-lobby-mode/, '右组模式 chip 槽不得再注册')
+  assert.doesNotMatch(INDEX, /LobbyModeChip/, 'LobbyModeChip 已随模式移除')
+  assert.doesNotMatch(specRow, /modeDirty/, '规格行不得再处理 modeDirty')
   // 「开始创作」药丸：lobby 态给宿主发送钮打锚（找不到/核验不中就不打，样式退回原状）。
   assert.match(specRow, /tagSendButton/, '发送钮锚函数必须存在')
   assert.match(specRow, /data-cs-send/, '锚属性名必须落源码（styles.ts 的重塑规则以它为选择器）')

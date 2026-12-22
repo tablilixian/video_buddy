@@ -28,7 +28,7 @@
  */
 
 import type { VideoResolution } from './providers/types.js'
-import type { StudioPlanAspectRatio, StudioProjectPlan, StudioWorkflowMode } from './contracts/project.js'
+import type { StudioPlanAspectRatio, StudioProjectPlan } from './contracts/project.js'
 import { MAX_TARGET_DURATION } from './contracts/project.js'
 import { DEFAULT_LOBBY_RESOLUTION, resolutionDisplay } from './resolution-display.js'
 
@@ -122,17 +122,11 @@ export interface LobbySpecDraft {
   readonly duration: string
   /** duration === 'custom' 时的秒数草稿（未填 / 非法则该项被丢弃）。 */
   readonly durationCustom: string
-  readonly mode: StudioWorkflowMode
   /** 生成模型（三选；路由消费属后续 CV，暂不落 plan）。 */
   readonly model: LobbyModelId
   /**
-   * 用户是否动过执行模式。false 时首页规格行挂载会按设置页「默认执行模式」
-   * 对齐一次（CV-196 口径）；动过就不再覆盖用户的选择。
-   */
-  readonly modeDirty?: boolean
-  /**
-   * 用户是否**显式选过**视频清晰度（与 `modeDirty` 同一套口径：false 时首页挂载会按
-   * 设置页「视频默认分辨率」对齐一次）。
+   * 用户是否**显式选过**视频清晰度（false 时首页挂载会按设置页「视频默认分辨率」
+   * 对齐一次）。
    *
    * 它同时决定 `buildLobbyPlan` 要不要写 `plan.videoResolution` —— 没选过就不写，
    * 让缺省链（设置页 → 出厂 480P）自己生效；写死等于顶掉用户的设置页偏好。
@@ -140,14 +134,13 @@ export interface LobbySpecDraft {
   readonly resolutionDirty?: boolean
 }
 
-/** 首页草稿默认值（演示的初始态：16:9 · 720P · 15s · MiniMax H3 · 自动执行）。 */
-export function defaultLobbySpec(mode: StudioWorkflowMode): LobbySpecDraft {
+/** 首页草稿默认值（演示的初始态：16:9 · 720P · 15s · MiniMax H3）。 */
+export function defaultLobbySpec(): LobbySpecDraft {
   return {
     aspect: '16:9',
     resolution: DEFAULT_LOBBY_RESOLUTION,
     duration: '15',
     durationCustom: '',
-    mode,
     model: DEFAULT_LOBBY_MODEL,
   }
 }
@@ -220,42 +213,4 @@ export function durationChipOf(spec: Pick<LobbySpecDraft, 'duration' | 'duration
  */
 export function formatChipLabel(spec: Pick<LobbySpecDraft, 'aspect' | 'resolution' | 'resolutionDirty'>): string {
   return `${spec.aspect} · ${resolutionDisplay(spec.resolution).label}`
-}
-
-/* ------------------------------------------------------------------ *
- * 执行模式：演示命名与诚实脚注
- * ------------------------------------------------------------------ */
-
-/**
- * 首页执行模式的展示口径。
- *
- * 演示把两项命名为「自动执行 / 询问执行」（绿点 / 琥珀点读模式），与画布顶部分段
- * 的「放手跑 / 逐步确认」（ModeSwitch 的 MODE_COPY）是**同一对模式**的两个名字：
- * `auto` / `confirm` 字段值与认领链路完全不变，只有首页这张脸按演示呈现。
- *
- * 脚注与 hover 气泡**刻意没有照抄**演示的「先出分镜表，确认后才渲染」—— 那句
- * 描述的是 REQ-022 两阶段语义（仅设计、未立项）；今天的 `auto` 是「不再询问，
- * 直接跑到成片」，照抄等于把没做的功能说成已有。文案取自 MODE_COPY.switchTo
- * 的同源语义，等 REQ-022 立项后再对齐演示原句。
- */
-export type LobbyModeCopyKeys = {
-  /** chip 主文案的字典 key（演示菜单只写模式名，不带副标题）。 */
-  readonly name: 'lobbyModeAutoName' | 'lobbyModeConfirmName'
-  /** hover 气泡 reason 的字典 key。 */
-  readonly reason: 'lobbyModeAutoReason' | 'lobbyModeConfirmReason'
-  /** 面板底部脚注的字典 key（差异写脚注，不写进菜单行）。 */
-  readonly foot: 'lobbyModeAutoFoot' | 'lobbyModeConfirmFoot'
-}
-
-export const LOBBY_MODE_COPY_KEYS: Readonly<Record<StudioWorkflowMode, LobbyModeCopyKeys>> = {
-  auto: {
-    name: 'lobbyModeAutoName',
-    reason: 'lobbyModeAutoReason',
-    foot: 'lobbyModeAutoFoot',
-  },
-  confirm: {
-    name: 'lobbyModeConfirmName',
-    reason: 'lobbyModeConfirmReason',
-    foot: 'lobbyModeConfirmFoot',
-  },
 }

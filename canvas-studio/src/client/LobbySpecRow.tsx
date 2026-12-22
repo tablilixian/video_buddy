@@ -4,17 +4,15 @@
  * ## 形态（1:1 复刻演示 video-agent-inputbox.html 的工具行）
  *
  * v1.3 的规格行是 dock 上的一行 chip 摊开组（ProjectSpecChips）；REQ-028 重塑为
- * 演示形态：所有选择项收进**卡片工具行**里的 chip（左组）+ 一枚模式 chip
- * （右组），点开都是统一规格的气泡弹出框（组件见 LobbyPopover.tsx）：
+ * 演示形态：所有选择项收进**卡片工具行**里的 chip（左组），点开都是统一规格的气泡
+ * 弹出框（组件见 LobbyPopover.tsx）：
  *
  * - 左组挂 `conversation.input.left`（宿主卡工具行左端，+ / 权限选择之后）：
  *   「16:9 · 720P ▾」（画幅 + 分辨率合并入口，同一面板两段两份独立状态）、
  *   「15s ▾」（时长三态互不锁定）。生成模型 chip 自 2026-12-18 起隐藏（路由只接通
  *   MiniMax H3，另两档 SeedDance 是预留位；默认值仍是 h3，草稿字段与数据表保留在
  *   `lobby-spec.ts`，恢复时只需还原这一枚 chip）。
- * - 右组挂 `conversation.input.right`（宿主卡工具行右端、宿主模型座椅 / 发送钮
- *   之前）：「● 自动执行 ▾」（绿点 / 琥珀点读模式；菜单只写模式名，差异写脚注
- *   与 hover 气泡）。
+ *   （执行模式 chip 已于 2026-12-22 随两套执行模式一起移除。）
  *
  * 「开始创作」提交钮 = 宿主卡自带的发送按钮（图标圆钮）—— 在 lobby 态由
  * `tagSendButton` 打上 `data-cs-send` 锚，styles.ts 把它重塑为演示的 accent
@@ -23,7 +21,7 @@
  * ## 为什么挂 `conversation.input.left` / `.right`
  *
  * 演示的工具行长在**卡片内**（textarea 之下）。宿主卡的工具行恰好有两个 list
- * 槽（InputBar 的 leftItems / rightItems），规格 chip 进 left、模式 chip 进 right，
+ * 槽（InputBar 的 leftItems / rightItems），规格 chip 进 left，
  * 位置即演示位置；dock 槽（v1.3 的落点）在卡片外面，做不到这一点。槽是 session
  * 作用域，work 态也渲染 —— 组件内按 `projectId === null` 条件渲染，非首页返回
  * null，work 态工具行零变化。
@@ -32,9 +30,8 @@
  *
  * 草稿存 store（`lobbySpec`）：发送拦截分支（DivertConversation 的 lobby 认领）
  * 在组件树之外读它，随创意一起写进新项目 —— 组件 state 根本够不着那条路径。
- * 写走注入回调 `setSpec`（与 MediaUploadBar.dismissUpload 同一约定）；模式默认值
- * 对齐由注册侧 `defaultMode()` 读设置页（CV-196 口径）。类型与映射真值在
- * `src/lobby-spec.ts`（两侧共用，tests/lobby-spec.test.mjs 直连）。
+ * 写走注入回调 `setSpec`（与 MediaUploadBar.dismissUpload 同一约定）；类型与映射
+ * 真值在 `src/lobby-spec.ts`（两侧共用，tests/lobby-spec.test.mjs 直连）。
  */
 import { useEffect, useRef, type ReactElement } from 'react'
 import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
@@ -44,7 +41,6 @@ import { studioUiT, useStudioUi } from './studio-locale.js'
 import {
   LOBBY_ASPECTS,
   LOBBY_DURATION_PRESETS,
-  LOBBY_MODE_COPY_KEYS,
   durationChipOf,
   formatChipLabel,
   RESOLUTION_DISPLAY,
@@ -52,7 +48,6 @@ import {
 } from '../lobby-spec.js'
 import {
   LobbyCustomRow,
-  LobbyDivider,
   LobbyMenuItem,
   LobbyPopFoot,
   LobbyPopHead,
@@ -60,7 +55,7 @@ import {
   LobbySel,
 } from './LobbyPopover.js'
 
-/** props：注册时声明的 hooks 舱 + 写草稿回调 + 默认模式读取。 */
+/** props：注册时声明的 hooks 舱 + 写草稿回调。 */
 export type LobbySpecRowProps = InjectFace<LobbySpecRowInjected>
 
 /** caret（9px，展开时旋转 180° —— 旋转由样式读 data-open 完成）。 */
@@ -114,29 +109,17 @@ export function tagSendButton(frame: Element | null): (() => void) | null {
 /**
  * 左组规格 chip（挂 `conversation.input.left`；画幅+分辨率、时长两枚）。
  *
- * 进首页按设置页「默认执行模式」对齐一次（CV-196）：只对齐没动过模式的草稿。
- * 依赖里带 spec 引用 —— 用户改画幅/时长会走 setSpec 产生新引用，重跑时若模式
- * 仍是默认则空操作，不会抖。发送钮锚也在本组件挂载时打（左组是工具行里
- * 最先挂载的 lobby 组件，锚打一次就够）。
+ * 发送钮锚在本组件挂载时打（左组是工具行里最先挂载的 lobby 组件，锚打一次就够）。
  */
 export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
-  const { useStudio, setSpec, defaultMode, defaultResolution } = props
+  const { useStudio, setSpec, defaultResolution } = props
   const { t } = useStudioUi()
   const projectId = useStudio(store => store.selectedProjectId)
   const spec = useStudio(store => store.lobbySpec)
   const rootRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (projectId !== null || spec.modeDirty === true) return
-    const fallback = defaultMode()
-    if (fallback !== spec.mode) setSpec({ ...spec, mode: fallback })
-  }, [projectId, spec, defaultMode, setSpec])
-
   /**
-   * 清晰度初值同样按设置页对齐一次（2026-10-27，CV-196 同一套口径）。
-   *
-   * 两个独立 effect 而不是塞进上面那个：`spec` 是同一个对象，塞进去会让两个默认值
-   * 互相触发（改 mode 又跑一遍 resolution 对齐）；分开后各自的依赖也说得清。
+   * 清晰度初值按设置页对齐一次（2026-10-27，CV-196 同一套口径）。
    */
   useEffect(() => {
     if (projectId !== null || spec.resolutionDirty === true) return
@@ -162,7 +145,7 @@ export function LobbySpecChips(props: LobbySpecRowProps): ReactElement | null {
   const patch = (part: Partial<LobbySpecDraft>): void => setSpec({
     ...spec,
     ...part,
-    // 用户动过清晰度 ⇒ 之后不再被设置页对齐覆盖（与 modeDirty 同一语义）。
+    // 用户动过清晰度 ⇒ 之后不再被设置页对齐覆盖。
     // `part` 自己带了 `resolutionDirty`（「跟随默认」那一项要把它拨回 false）时以它为准。
     ...(part.resolution !== undefined && part.resolutionDirty === undefined ? { resolutionDirty: true } : {}),
   })
@@ -298,53 +281,4 @@ function miniBoxSize(aspect: LobbySpecDraft['aspect']): { width: number; height:
 /** 大卡里的比例矩形（长边 36；演示 36×20.3 / 20.3×36）。 */
 function ratioBox(aspect: LobbySpecDraft['aspect']): { width: number; height: number } {
   return aspect === '16:9' ? { width: 36, height: 20.3 } : { width: 20.3, height: 36 }
-}
-
-/**
- * 右组执行模式 chip（挂 `conversation.input.right`，宿主模型座椅 / 发送钮之前）。
- *
- * 绿点（自动执行）/ 琥珀点（询问执行）读模式；两项菜单只写模式名，差异写
- * 面板底部脚注与 hover 气泡。默认值对齐**不在这里做** —— 那是 LobbySpecChips
- * 的副作用，两处都跑会对同一草稿写两次。
- */
-export function LobbyModeChip(props: LobbySpecRowProps): ReactElement | null {
-  const { useStudio, setSpec } = props
-  const { t } = useStudioUi()
-  const projectId = useStudio(store => store.selectedProjectId)
-  const spec = useStudio(store => store.lobbySpec)
-  if (projectId !== null) return null
-  const copy = LOBBY_MODE_COPY_KEYS[spec.mode]
-  const modeName = t(copy.name)
-  return (
-    <LobbySel
-      {...(spec.mode === 'confirm' ? { chipClassName: 'csLobbyChip csLobbyChipAsk' } : {})}
-      chipLabel={t('lobbyModeChipLabel', { mode: modeName })}
-      popWidth={250}
-      align="right"
-      tip={t('lobbyModeTip', { mode: modeName, reason: t(copy.reason) })}
-      chip={(
-        <>
-          <span className="csLobbyDot" role="presentation" />
-          <span className="csLobbyChipLb">{modeName}</span>
-          <Caret />
-        </>
-      )}
-    >
-      {close => (
-        <>
-          <LobbyPopHead>{t('lobbyModeHead')}</LobbyPopHead>
-          {(Object.keys(LOBBY_MODE_COPY_KEYS) as Array<keyof typeof LOBBY_MODE_COPY_KEYS>).map(mode => (
-            <LobbyMenuItem
-              key={mode}
-              label={t(LOBBY_MODE_COPY_KEYS[mode].name)}
-              selected={spec.mode === mode}
-              onSelect={() => { setSpec({ ...spec, mode }); close() }}
-            />
-          ))}
-          <LobbyDivider />
-          <LobbyPopFoot>{t(copy.foot)}</LobbyPopFoot>
-        </>
-      )}
-    </LobbySel>
-  )
 }

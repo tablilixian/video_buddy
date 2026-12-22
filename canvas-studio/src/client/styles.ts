@@ -439,46 +439,6 @@ const STUDIO_STYLES = `
   background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
 }
 
-.csWorkflowMode {
-  display: inline-flex;
-  /* 顺带修的既有缺陷（不属 DD-02 设计范围，DD-05 仍会整体重做该条）：
-     .csWorkflowApproval 带 margin-left:auto，中栏变窄时会把可收缩的模式组一起挤扁，
-     按钮文字折成两行（实测中栏 920px 时按钮高 40px = 两行，1100px 起恢复 23px 单行）。
-     模式组是固定文案的小控件，不该参与收缩。 */
-  flex: 0 0 auto;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.csWorkflowMode button {
-  padding: 3px 10px;
-  font-size: 12px;
-  white-space: nowrap;
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-
-.csWorkflowMode button + button {
-  border-left: 1px solid var(--dsw-alias-border-l2);
-}
-
-.csWorkflowMode button.csActive {
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-primary);
-}
-
-/* CV-052 防御层：当前已激活的模式按钮禁用（路由层已短路，这里是第二道）。 */
-.csWorkflowMode button:disabled {
-  cursor: default;
-}
-
-.csWorkflowMode button.csActive:disabled {
-  color: var(--dsw-alias-label-primary);
-}
-
 .csWorkflowState {
   font-size: var(--cs-fs-sm, 12px);
   color: var(--dsw-alias-label-secondary);
@@ -6241,51 +6201,67 @@ button.csNodeHeadAlert:hover {
   font-size: var(--cs-fs-xs, 11px);
   color: var(--dsw-alias-label-tertiary);
 }
-.csLoginTabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 100%;
-  max-width: 300px;
-  padding: 3px;
-  gap: 3px;
-  border-radius: 10px;
-  background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
-}
-.csLoginTab {
-  padding: 7px 0;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  font-size: var(--cs-fs-md, 13px);
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-.csLoginTabActive {
-  background: var(--dsw-alias-bg-base);
+.csLoginHeading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+  text-align: center;
 }
-.csLoginGoogle {
+.csLoginCta {
+  font: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   max-width: 300px;
-  padding: 10px 0;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 10px;
-  background: var(--dsw-alias-bg-base);
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--cs-accent-strong), var(--cs-accent));
+  color: var(--cs-accent-contrast, #fff);
   font-size: var(--cs-fs-md, 13px);
-  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--cs-accent, #7C6CFF) 28%, transparent);
 }
-.csLoginGoogle:hover:not(:disabled) {
-  background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
+.csLoginCta:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
-.csLoginGoogle:disabled {
-  opacity: 0.55;
+.csLoginCta:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.csLoginCta:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
+}
+.csLoginCtaIcon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #fff;
+}
+.csLoginCta:disabled .csLoginCtaIcon {
+  opacity: 0.7;
+}
+.csLoginReason {
+  max-width: 300px;
+  font-size: var(--cs-fs-xs, 11px);
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+  margin: -6px 0 0;
+}
+.csLoginFirstTime {
+  max-width: 300px;
+  font-size: var(--cs-fs-xs, 11px);
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+  margin: 0;
 }
 .csLoginNotice {
   max-width: 300px;
@@ -8117,13 +8093,6 @@ button.csNodeHeadAlert:hover {
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
 }
-/* 模式与进度之间用一道细线分区。不用 ::before 分隔符是刻意的 —— 那会多一个
-   参与 flex 计算的盒子，间距要再对一次账。 */
-.csStageChipMode {
-  padding-left: 6px;
-  border-left: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
-  color: var(--dsw-alias-label-tertiary);
-}
 /* 待拍板：整条换成 gold —— 这是唯一需要打断用户的状态。 与审批条 / 阶段点同一套
    语言（gold = 等你），不新造语义。 */
 .csStageChipPending {
@@ -9066,22 +9035,6 @@ button.csNodeHeadAlert:hover {
 
 .csLobbySel[data-open='true'] .csLobbyCaret {
   transform: rotate(180deg);
-}
-
-/* 执行模式的色点：绿 = 自动执行，琥珀 = 询问执行（--cs-ok / --cs-warn，
-   固定功能色，语义读点不随预设换色）。 */
-.csLobbyDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cs-ok, var(--dsw-alias-label-primary));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-ok, transparent) 16%, transparent);
-  flex: 0 0 auto;
-}
-
-.csLobbyChipAsk .csLobbyDot {
-  background: var(--cs-warn, var(--dsw-alias-label-primary));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-warn, transparent) 16%, transparent);
 }
 
 /* 画幅小矩形（chip 内的比例小样，长边 14，按真实比例）。 */

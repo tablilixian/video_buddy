@@ -16,7 +16,7 @@ import { parseRenderCommitFrame } from './render-protocol.js'
 // CV-500：web-native 的路径规则只有一份实现（写通道与放行路由共用，见模块头注释）。
 import { registerWebNativeRoute, resolveProjectDirOf } from './web-native/route.js'
 import type { StudioProject, StudioProjectGroup } from './contracts/project.js'
-import { normalizePlan, normalizeWorkflow, normalizeWorkflowMode, resolveSetModePatch } from './contracts/project.js'
+import { normalizePlan, normalizeWorkflow } from './contracts/project.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { ProjectRegistry } from './projects.js'
 import type { AssetLibrary, LibraryMediaSource, LibraryUpdatePatch } from './asset-library.js'
@@ -82,7 +82,7 @@ import { validateForSeed } from './contracts/storyboard.js'
 import { asCanvasError, isDevMode, routeError, throwError } from './error-system.js'
 import { invalidateActiveSkillsPromptCache, refreshActiveSkillsPromptCache } from './active-skills-prompt.js'
 import { resetLookBudget } from './look-budget.js'
-import { invalidateWorkflowModeCache } from './workflow-mode-prompt.js'
+import { invalidateWorkflowStageCache } from './workflow-stage-prompt.js'
 // CV-331/332/333：用户上传 skill 面（列表 / 导入 / 删除 / 回收站）。
 import { SKILL_CATALOG, VISIBLE_CATALOG, builtinSlotOwners } from './skill-catalog.js'
 import { validateImport } from './skill-import-validate.js'
@@ -959,21 +959,20 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
       req.once('aborted', onRequestAbort)
       res.once('close', onResponseClose)
       try {
-        const body = await readJson(req, controller.signal) as { name?: unknown; groupId?: unknown; plan?: unknown; mode?: unknown; dir?: unknown }
+        const body = await readJson(req, controller.signal) as { name?: unknown; groupId?: unknown; plan?: unknown; dir?: unknown }
         const name = asProjectName(body)
         const groupId = typeof body.groupId === 'string' ? body.groupId : null
         // CV-099：预置规格（画幅 / 目标总时长）。非法值由 normalizePlan 降级为
         // undefined，等价于「未锁定」，不因脏输入让创建失败。
         const plan = normalizePlan(body.plan)
-        // CV-196：创建时锁定的执行模式。非法 / 缺失 → undefined，由 registry 回落到
-        // 设置页「默认执行模式」（**不是**在这里兜 'confirm'，那会把设置页开关架空）。
-        const mode = normalizeWorkflowMode(body.mode)
+        // 旧客户端可能仍带 `mode` 字段：忽略即可（执行模式已移除，不再有默认模式）。
         // REQ-005 v1.3（变体 A）：body.dir 存在 = 认领变体 —— 把已存在的 draft 目录
         // 直接登记为项目（不 mint 新目录）。目录合法性（projects 内 / 已存在 / 未被
         // 占用）由 createClaimingDir 收口校验，客户端给的路径面在这里收死。
         const project = typeof body.dir === 'string' && body.dir.length > 0
-          ? await registry.createClaimingDir(name, body.dir, plan, mode)
-          : await registry.create(name, groupId, plan, mode)
+          ? await registry.createClaimingDir(name, body.dir, plan)
+          : await registry.create(name, groupId, plan)
+        invalidateWorkflowStageCache()
         // 创意先行：建项目即预建故事板骨架 v1（仅 meta），中栏从 0/9 起随 agent
         // 分次写逐节填满；骨架写失败不阻断创建（agent 首稿路径原样兜底）。
         await ensureStoryboardSkeleton(registry, project.id, project.name, plan).catch(() => undefined)
@@ -2372,6 +2371,8 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
             return
           }
           const result = await landStoryboard(registry, projectId, asText(record.version))
+          // 落地后阶段从「故事板阶段」切到「落地后阶段」：失效阶段提示缓存。
+          invalidateWorkflowStageCache()
           sendJson(res, 200, { ok: true, ...result })
         } catch (cause) {
           if (!controller.signal.aborted && !res.destroyed) {
@@ -2865,8 +2866,8 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
     }}),
 
     // P7: creation-workflow gate face. GET returns a project's workflow
-    // (mode + approval state); POST applies user actions (approve / reject /
-    // setMode) so the approval bar and mode toggle drive the Host-side gate.
+    // (state + pending question); POST applies user actions (keyframe
+    // confirm/reject, answer) so the approval bar drives the Host-side gate.
     ctx.webServer.register({ kind: 'exact', path: ROUTE_WORKFLOW, handler: async (req, res) => {
       if (!requestAllowed(req, expectedPort())) {
         sendJson(res, 403, { error: 'canvas-studio request authority rejected' })
@@ -2892,6 +2893,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           // 注意：只修显示 —— 放行仍由 `assertStoryboardLanded` 只认 landed（见 storyboard-gate.ts）。
           if (await healStoryboardState(registry, projectId, workflow.state)) {
             workflow.state = 'executing'
+            invalidateWorkflowStageCache()
           }
           sendJson(res, 200, { workflow, pendingQuestion: workflow.pendingQuestion ?? null })
         }
@@ -2916,7 +2918,6 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
         const body = await readJson(req, controller.signal) as {
           projectId?: unknown
           action?: unknown
-          mode?: unknown
           value?: unknown
         }
         if (typeof body.projectId !== 'string' || typeof body.action !== 'string') {
@@ -2930,6 +2931,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
         if (body.action === 'confirm_keyframes') {
           // 关键帧确认：用户点击「确认关键帧」后放行，进入执行态继续视频流程。
           project = await registry.updateWorkflow(body.projectId, { state: 'executing' })
+          invalidateWorkflowStageCache()
         } else if (body.action === 'reject_keyframes') {
           // CV-051：打回关键帧。与确认**同样回到 executing** —— 逐镜关键帧走的是
           // `image_generate`，它在 `keyframe_review` 下属于 PRODUCING_TOOLS 被门禁
@@ -2937,6 +2939,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           // 放行不等于失控：AI 重出完仍必须再调 submit_keyframes_for_approval
           // 才会回到确认条，用户仍有第二次裁决。
           project = await registry.updateWorkflow(body.projectId, { state: 'executing' })
+          invalidateWorkflowStageCache()
         } else if (body.action === 'answer') {
           if (typeof body.value !== 'string') {
             sendJson(res, 400, { error: '缺少 value（用户的选择）' })
@@ -2949,18 +2952,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           resetLookBudget(body.projectId)
           // answerPendingQuestion 成功即项目存在。
           project = (await registry.getProject(body.projectId)) as StudioProject
-        } else if (body.action === 'setMode') {
-          if (body.mode !== 'confirm' && body.mode !== 'auto') {
-            sendJson(res, 400, { error: 'mode 必须是 confirm 或 auto' })
-            return
-          }
-          const current = normalizeWorkflow((await registry.getProject(body.projectId))?.workflow)
-          // CV-052：状态决策抽为纯函数 resolveSetModePatch（contracts/project.ts），
-          // 模式未变化时短路只写 mode 不碰 state；tests/workflow-mode.test.mjs 覆盖。
-          project = await registry.updateWorkflow(body.projectId, resolveSetModePatch(current, body.mode))
-          // 会话效率优化（2026-10-26）：mode 会话中期热切换不发事件，主动失效
-          // workflow-mode 小节缓存，provider 下一轮 assemble 自愈刷新新值。
-          invalidateWorkflowModeCache()
+          invalidateWorkflowStageCache()
         } else {
           sendJson(res, 400, { error: `未知 action: ${body.action}` })
           return

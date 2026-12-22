@@ -1,8 +1,8 @@
 /**
  * Shared project-record wire types for the Canvas Studio host registry and
- * the browser client. Pure types plus small pure helpers (normalizeWorkflow /
- * resolveSetModePatch): both halves import them and erase them at build time,
- * so this file never appears in the runtime bundles.
+ * the browser client. Pure types plus small pure helpers (normalizeWorkflow):
+ * both halves import them and erase them at build time, so this file never
+ * appears in the runtime bundles.
  *
  * 例外：`normalizePlan` 会用到 `resolution-tiers.ts` 的 `normalizeResolutionId`
  * （纯数据模块，无 IO）—— 档位的历史键归一只允许有一份实现，宁可在这里多一个
@@ -10,9 +10,6 @@
  */
 
 import { normalizeResolutionId, type ResolutionId } from '../resolution-tiers.js'
-
-/** P7 执行模式：confirm 逐步确认；auto 放手跑（跳过审批门禁）。 */
-export type StudioWorkflowMode = 'confirm' | 'auto'
 
 /**
  * REQ-022：工作流状态（**三态**，契约 §3.1）。
@@ -30,7 +27,6 @@ export type StudioWorkflowState = 'storyboarding' | 'keyframe_review' | 'executi
 
 /** 每个项目的创作工作流状态机（P7 门控的持久化事实源）。 */
 export interface StudioWorkflow {
-  mode: StudioWorkflowMode
   state: StudioWorkflowState
   /** 进行中的点选问题（ask_user_choice）；无问题时缺省。 */
   pendingQuestion?: StudioPendingQuestion | null
@@ -47,23 +43,13 @@ export interface StudioWorkflow {
 }
 
 /** 旧记录 / 新建项目的默认工作流。REQ-022：新建项目直接进「拍摄定稿」。 */
-export const WORKFLOW_DEFAULT: StudioWorkflow = { mode: 'confirm', state: 'storyboarding' }
-
-/**
- * CV-196：宽松解析未知值为合法执行模式；非法 / 缺失返回 `undefined`。
- *
- * 调用方（创建项目路由）据此区分「用户显式选了某种模式」与「没传，走设置页默认」
- * —— 二者语义不同，所以这里不返回 `'confirm'` 兜底（那会让「没传」被当成「显式要
- * 逐步确认」，把设置页的 `workflowMode` 架空）。与 `normalizeWorkflow` 的分工：
- * 那个管**已落盘的记录**（必须给一个确定值），这个管**入参**（允许「没说」）。
- */
-export function normalizeWorkflowMode(value: unknown): StudioWorkflowMode | undefined {
-  return value === 'auto' || value === 'confirm' ? value : undefined
-}
+export const WORKFLOW_DEFAULT: StudioWorkflow = { state: 'storyboarding' }
 
 /**
  * Leniently coerce an unknown parsed workflow into a safe value; invalid or
  * missing fields degrade to their defaults (registry records may predate P7).
+ *
+ * 旧记录里的 `mode` 字段（执行模式）读时忽略、不进入返回对象 —— 写回时自然丢弃。
  */
 export function normalizeWorkflow(value: unknown): StudioWorkflow {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -71,7 +57,6 @@ export function normalizeWorkflow(value: unknown): StudioWorkflow {
   }
   const record = value as Record<string, unknown>
   const workflow: StudioWorkflow = {
-    mode: record.mode === 'auto' ? 'auto' : 'confirm',
     // REQ-022 存量迁移：`drafting` / `script_review` / `awaiting_approval` 一律并入
     // `storyboarding`（三者语义都是「还没落到画布」）；`keyframe_review` / `executing`
     // 原样保留。开发阶段不写其他一次性兼容代码。
@@ -123,34 +108,6 @@ export function normalizeWorkflow(value: unknown): StudioWorkflow {
     }
   }
   return workflow
-}
-
-/**
- * setMode 动作的状态决策（CV-052/CV-056 修复的单一事实源，纯函数可单测）。
- *
- * 三条判据只对「用户真的切换了模式」有意义（切回逐步确认时执行中的流程回到
- * 澄清态、切到放手跑则解除等待）。它们只看 state 与目标 mode —— 若不先比对
- * current.mode，「点了当前已激活的那个按钮」也会被当成切换执行：最严重时
- * （confirm + keyframe_review 点「逐步确认」）state 被翻成 drafting，确认条
- * 随之消失、AI 已结束回合在睡、setMode 又不唤醒，流程直接死锁。故模式未变化
- * 时必须短路，只回写 mode，绝不碰 state。
- *
- * CV-196 追加第 ④ 条：**切到放手跑要把挂起问题一并清掉**。放手跑的定义是「不再
- * 需要用户参与」，而上一问留下的点选卡片此时正被 `ask_user_choice` 的轮询等待
- * （最坏白等 `QUESTION_WAIT_MS` = 10 分钟）。清空后工具侧立刻读到「问题已被清除」
- * 并返回，agent 接着往下跑 —— 不清则「切了放手跑还要再等十分钟」。
- */
-export function resolveSetModePatch(current: StudioWorkflow, mode: StudioWorkflowMode): Partial<StudioWorkflow> {
-  if (current.mode === mode) return { mode }
-  const patch: Partial<StudioWorkflow> = { mode }
-  // REQ-022：三态下「切到逐步确认」**不再把已落地的项目退回规划态** —— 落地是单向终点
-  // （契约 §7.2），退回 `storyboarding` 会重新打开落地入口，等于允许整体重落。模式切换
-  // 唯一还需要动 state 的情形只剩「在关键帧确认处切放手跑」= 解除等待。
-  if (current.state === 'keyframe_review' && mode === 'auto') patch.state = 'executing'
-  if (mode === 'auto' && current.pendingQuestion !== null && current.pendingQuestion !== undefined) {
-    patch.pendingQuestion = null
-  }
-  return patch
 }
 
 /** CV-099：预置画幅取值（与生成工具 aspectRatio 的 enum 保持一致）。 */

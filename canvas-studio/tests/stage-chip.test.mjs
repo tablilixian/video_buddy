@@ -24,7 +24,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deriveStageChipView, modeShortKey } from '../lib/stage-chip.js'
+import { deriveStageChipView } from '../lib/stage-chip.js'
 import { WORKFLOW_STAGE_COUNT, STAGE_FILM, STAGE_SCRIPT, STAGE_KEYFRAME } from '../lib/workflow-stage.js'
 
 function node(id, extra = {}) {
@@ -50,7 +50,7 @@ const film = () => node('film', { kind: 'video', toolName: 'compose' })
 const note = () => node('note', { kind: 'sticky' })
 const imported = () => node('imp', { operationType: 'import' })
 
-const wf = (state, mode = 'confirm') => ({ mode, state })
+const wf = (state) => ({ state })
 
 test('未选项目（workflow undefined）→ null：不占位，也不看画布', () => {
   assert.equal(deriveStageChipView(undefined, []), null)
@@ -99,8 +99,7 @@ test('produced 是各段产物之和，便签 / 手动导入不计入', () => {
   assert.equal(noise.produced, 0, '便签与手动素材不属于任何阶段')
 })
 
-test('mode 短词与画布顶部按钮同一套词（放手跑 / 逐步确认）', () => {
-  assert.equal(modeShortKey('auto'), 'modeAutoMain')
-  assert.equal(modeShortKey('confirm'), 'modeConfirmMain')
-  assert.equal(deriveStageChipView(wf('storyboarding', 'auto'), []).mode, 'auto')
+test('执行模式已移除：StageChipView 不再携带 mode 字段（2026-12-22）', () => {
+  const view = deriveStageChipView(wf('storyboarding'), [])
+  assert.equal(view.mode, undefined)
 })

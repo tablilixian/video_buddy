@@ -1304,7 +1304,6 @@ const STAGE_CHIP_CLASSES = [
   'csStageChipDot',
   'csStageChipLabel',
   'csStageChipProgress',
-  'csStageChipMode',
   'csStageChipPending',
 ]
 
@@ -1338,8 +1337,8 @@ test('CV-179 守卫：阶段胶囊是纯展示组件（判定只准在纯函数�
     /deriveStageChipView|workflow\.state|approvalPending/,
     '胶囊里不得出现阶段判定 —— 那是 stage-chip.ts 的事（第二份判定必然与审批条漂移）',
   )
-  // ③ 模式短词仍走唯一实现（放手跑 / 逐步确认 这两个词只在一处定义）。
-  assert.match(STAGE_CHIP_SRC, /modeShortKey/, '模式短词必须复用 stage-chip.ts 的实现')
+  // ③ 执行模式已移除（2026-12-22）：胶囊不再展示模式短词。
+  assert.doesNotMatch(STAGE_CHIP_SRC, /modeShortKey/, '胶囊不得再渲染模式短词（模式已移除）')
 })
 
 test('DD-09 / c 守卫：阶段胶囊的类名与样式双向配对（有类无规则 = 裸文本）', () => {
@@ -1461,11 +1460,10 @@ const DEAD_WELCOME_CLASSES = [
 test('CV-181 / E-3 守卫：整屏欢迎卡的死样式必须保持删除（且不得误删活类 csWelcomeSample）', () => {
   // 整词匹配：`csWelcome` 会被 `csWelcomeSample` 包含，用 includes 判存在/不存在
   // 两边都会误判（这个坑本仓已踩过多次，见 DD-09 / c 批的注释）。
-  // csLobbyChipAsk 是**复合修饰类**（`.csLobbyChipAsk .csLobbyDot` 只换点色，
-  // 永远与 .csLobbyChip 叠用，没有独立规则体）—— 不进上面的清单，单独守配对：
-  // 样式里的修饰选择器必须仍有 tsx 写入方，否则是死分支。
-  assert.ok(STYLES_SRC.includes('.csLobbyChipAsk .csLobbyDot'), 'styles.ts 缺少 .csLobbyChipAsk 修饰规则')
-  assert.match(LOBBY_SPEC_ROW_SRC, /csLobbyChipAsk/, 'ask 态修饰类必须有 tsx 写入方（样式在等一个永不到来的类）')
+  // 2026-12-22：执行模式已移除，csLobbyChipAsk / csLobbyDot 死样式一并删除。
+  assert.ok(!STYLES_SRC.includes('.csLobbyChipAsk'), 'styles.ts 不得残留 .csLobbyChipAsk 死样式')
+  assert.ok(!STYLES_SRC.includes('.csLobbyDot'), 'styles.ts 不得残留 .csLobbyDot 死样式')
+  assert.doesNotMatch(LOBBY_SPEC_ROW_SRC, /csLobbyChipAsk/, '规格行不得再写 csLobbyChipAsk')
   const wholeWord = (cls) => new RegExp(`(^|[^A-Za-z0-9_-])${cls}([^A-Za-z0-9_-]|$)`)
   const resurrected = DEAD_WELCOME_CLASSES.filter((cls) => wholeWord(cls).test(STYLES_SRC))
   assert.deepEqual(
@@ -1735,7 +1733,6 @@ test('规格行的类名与样式双向配对（有类无规则 = 裸文本；�
     'csLobbyChipLb',
     'csLobbyChipDurationLb',
     'csLobbyCaret',
-    'csLobbyDot',
     'csLobbyMiniBox',
     'csLobbyTip',
     'csLobbyPop',

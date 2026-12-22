@@ -86,10 +86,8 @@ test('D-1 布局豁免：显式整理与生成到达的自动整理都不给辅�
   // 共用同一份开关 —— 此前是两个独立 state、默认值还相反。
   assert.match(frame, /const restricted = !showDeprecated \|\| !showAuxiliary/,
     '整理布局的可见性收窄必须同时覆盖废弃素材与辅助卡')
-  // 生成到达（放手跑模式）的自动整理：与 retired 同一条过滤链。
-  const arrival = frame.slice(frame.indexOf('autoArrangeRevealRef.current.clear()'))
-  assert.match(arrival, /&& !isAuxiliaryNode\(node\)/,
-    '自动整理的 visible 集必须滤掉辅助卡（否则新生成的末帧卡又把末帧泳道撑开）')
+  // 2026-12-22：执行模式移除后，生成到达不再自动整理（只揭示新节点）；显式整理仍按可见性收窄。
+  assert.doesNotMatch(frame, /scheduleAutoArrange/, '生成到达不再自动整理（随执行模式移除）')
 })
 
 test('D-1 工具栏：开关按钮在位且与废弃素材开关可区分（aria + 标题写清用途）', () => {

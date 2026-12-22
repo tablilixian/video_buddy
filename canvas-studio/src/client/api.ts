@@ -2,7 +2,7 @@
  * Canvas Studio browser API: same-origin fetch helpers over the project
  * registry and canvas routes (the community-market client fetch pattern).
  */
-import type { StudioProject, StudioProjectGroup, StudioProjectPlan, StudioWorkflow, StudioWorkflowMode } from '../contracts/project.js'
+import type { StudioProject, StudioProjectGroup, StudioProjectPlan, StudioWorkflow } from '../contracts/project.js'
 import { normalizeWorkflow } from '../contracts/project.js'
 import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryListFilter, LibraryUpdateRequest } from '../contracts/asset-library.js'
 export { libraryMediaUrl } from '../contracts/asset-library.js'
@@ -183,14 +183,11 @@ export async function createStudioProject(
   name: string,
   groupId?: string | null,
   plan?: StudioProjectPlan,
-  mode?: StudioWorkflowMode,
   signal?: AbortSignal,
 ): Promise<StudioProject> {
   // CV-099：plan 仅在有内容时随请求体发送（未锁定不占位，保持老请求形态）。
   const body: Record<string, unknown> = groupId === undefined ? { name } : { name, groupId }
   if (plan !== undefined) body.plan = plan
-  // CV-196：创建时锁定的执行模式。省略 = 没指定，服务端回落到设置页默认。
-  if (mode !== undefined) body.mode = mode
   const response = await readJson<{ project: StudioProject }>(await fetch('/canvas-studio/projects', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -233,12 +230,10 @@ export async function createStudioProjectClaimDir(
   name: string,
   dir: string,
   plan?: StudioProjectPlan,
-  mode?: StudioWorkflowMode,
   signal?: AbortSignal,
 ): Promise<StudioProject> {
   const body: Record<string, unknown> = { name, dir }
   if (plan !== undefined) body.plan = plan
-  if (mode !== undefined) body.mode = mode
   const response = await readJson<{ project: StudioProject }>(await fetch('/canvas-studio/projects', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -610,19 +605,17 @@ export async function fetchStudioStorageInfo(signal?: AbortSignal): Promise<Stud
 }
 
 /**
- * P7：工作流动作（批准 / 驳回 / 确认关键帧 / 打回关键帧 / 切换模式），
- * 返回更新后的工作流。
+ * P7：工作流动作（确认关键帧 / 打回关键帧），返回更新后的工作流。
  */
 export async function postStudioWorkflowAction(
   projectId: string,
-  action: 'confirm_keyframes' | 'reject_keyframes' | 'setMode',
-  mode?: StudioWorkflowMode,
+  action: 'confirm_keyframes' | 'reject_keyframes',
   signal?: AbortSignal,
 ): Promise<StudioWorkflow> {
   const response = await readJson<{ workflow: unknown }>(await fetch('/canvas-studio/workflow', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(mode === undefined ? { projectId, action } : { projectId, action, mode }),
+    body: JSON.stringify({ projectId, action }),
     ...(signal === undefined ? {} : { signal }),
   }))
   return normalizeWorkflow(response.workflow)

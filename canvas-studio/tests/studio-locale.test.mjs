@@ -395,7 +395,6 @@ const UI_COMPONENTS = [
   '../src/client/canvas/CanvasSurface.tsx',
   '../src/client/canvas/CanvasNode.tsx',
   '../src/client/canvas/BriefEditor.tsx',
-  '../src/client/ModeSwitch.tsx',
   '../src/client/MilestoneBar.tsx',
   '../src/client/StudioFrame.tsx',
   '../src/client/UserCard.tsx',
@@ -478,7 +477,7 @@ test('P5a：设置元数据 key 表存在且与字段清单对齐', () => {
     'connectionStatus', 'dramaApiBase', 'dramaApiKey', 'falApiKey', 'gatewayCredential',
     'businessApiBase', 'supabaseUrl', 'supabasePublishableKey', 'defaultModel',
     'defaultAspectRatio', 'defaultVideoResolution', 'defaultImageResolution',
-    'defaultVideoProvider', 'maxVideoSeconds', 'workflowMode', 'maxParallel', 'theme',
+    'defaultVideoProvider', 'maxVideoSeconds', 'maxParallel', 'theme',
     'language', 'brandPreset', 'assetDir', 'storageInfo', 'errorVisibility', 'testMode',
     'hitlStoryboard', 'plannedItems',
   ]) {
@@ -494,7 +493,7 @@ test('P5a：设置元数据 key 表存在且与字段清单对齐', () => {
 test('P5a：设置页搜索词中英并存，matchesQuery 双语命中', () => {
   const kwBlock = anyBlockOf(SETTINGS_META, 'SETTINGS_FIELD_KEYWORDS')
   for (const enWord of ['connection', 'drama', 'fal', 'gateway', 'billing', 'supabase', 'model',
-    'aspect', 'resolution', 'video', 'image', 'duration', 'workflow', 'parallel', 'theme',
+    'aspect', 'resolution', 'video', 'image', 'duration', 'parallel', 'theme',
     'language', 'brand', 'storage', 'diagnostic', 'test', 'hitl', 'planned']) {
     assert.match(kwBlock, new RegExp(`\\b${enWord}\\b`), `搜索词表应含英文词 ${enWord}`)
   }
@@ -515,7 +514,6 @@ test('P5a：SettingsModal 走 t() 渲染字段标题/提示/规划项/导航', (
 
 // ===== P5b：剩余低风险静态文案（模式口径 / 设置定位 / 剪贴板 / 暂存 / 里程碑）=====
 const STAGE_CHIP = read('../src/stage-chip.ts')
-const MODE_SWITCH = read('../src/client/ModeSwitch.tsx')
 const SETTINGS_FOCUS = read('../src/client/settings-focus.ts')
 const LOBBY_STASH = read('../src/client/lobby-stash.ts')
 const CLIPBOARD_ENV = read('../src/client/canvas/clipboard-env.ts')
@@ -530,18 +528,12 @@ function stripComments(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 }
 
-test('P5b：模式文案走 MODE_COPY_KEYS / modeShortKey，不写死中文', () => {
-  assert.match(MODE_SWITCH, /MODE_COPY_KEYS = \{[\s\S]*?main: 'modeConfirmMain'[\s\S]*?main: 'modeAutoMain'/,
-    'ModeSwitch 必须用字典 key 表（设置页共用同一份）')
-  assert.match(MODE_SWITCH, /t\(copy\.current\)/, '当前项 title 走字典')
-  assert.match(MODE_SWITCH, /t\(copy\.main\)/, '按钮文案走字典')
-  assert.match(SETTINGS_MODAL, /MODE_COPY_KEYS/, '设置页模式选项复用同一 key 表')
-  assert.match(SETTINGS_MODAL, /t\('modeOption'/, '设置页选项走 modeOption 模板')
-  assert.doesNotMatch(stripComments(MODE_SWITCH), /[\u4e00-\u9fa5]/,
-    'ModeSwitch 不得残留中文硬编码')
-  assert.match(STAGE_CHIP, /export function modeShortKey\(/, '模式短词返回字典 key')
-  assert.match(STAGE_CHIP, /return mode === 'auto' \? 'modeAutoMain' : 'modeConfirmMain'/,
-    '短词 key 映射保持 auto/confirm 语义')
+test('P5b：执行模式已移除 —— 模式文案 key 与 ModeSwitch 一并删除，stage-chip 不残留中文', () => {
+  // 2026-12-22：执行模式（auto / confirm）已移除，ModeSwitch 组件与模式字典 key 一并删除。
+  assert.match(SETTINGS_MODAL, /useStudioUi\(\)/)
+  assert.doesNotMatch(SETTINGS_MODAL, /MODE_COPY_KEYS/, '设置页不得再引用模式 key 表')
+  assert.doesNotMatch(SETTINGS_MODAL, /modeOption/, '设置页不得再渲染模式选项')
+  assert.doesNotMatch(STAGE_CHIP, /modeShortKey/, 'stage-chip 不得再导出模式短词')
   assert.doesNotMatch(stripComments(STAGE_CHIP), /[\u4e00-\u9fa5]/,
     'stage-chip 不得残留中文硬编码')
 })
@@ -601,8 +593,6 @@ test('P5b：首页规格数据（画幅/模型/时长/模式）与阶段名的�
   const expectKeys = [
     'lobbyAspectLandscape', 'lobbyAspectPortrait', 'lobbyModelRecommended',
     'lobbyResolutionRecommended', 'lobbyDurationChipUnlocked', 'lobbyDurationChipCustom',
-    'lobbyModeAutoName', 'lobbyModeAutoReason', 'lobbyModeAutoFoot',
-    'lobbyModeConfirmName', 'lobbyModeConfirmReason', 'lobbyModeConfirmFoot',
     'stageScript', 'stageStoryboard', 'stageLook', 'stageKeyframe', 'stageShot', 'stageFilm',
   ]
   for (const key of expectKeys) {
@@ -615,13 +605,10 @@ test('P5b：首页规格数据（画幅/模型/时长/模式）与阶段名的�
   assert.match(LOBBY_SPEC, /labelKey: 'lobbyAspectLandscape'/)
   assert.match(LOBBY_SPEC, /metaKey: 'lobbyModelRecommended'/)
   assert.match(LOBBY_SPEC, /export function durationChipOf\(/)
-  assert.match(LOBBY_SPEC, /LOBBY_MODE_COPY_KEYS/)
-  assert.match(LOBBY_SPEC, /name: 'lobbyModeAutoName'/)
-  assert.match(LOBBY_SPEC, /name: 'lobbyModeConfirmName'/)
-  // 语义守卫：诚实脚注不照抄 REQ-022 的未来语义（「先出分镜表，确认后才渲染」）。
-  assert.doesNotMatch(zhEntries.get('lobbyModeAutoFoot'), /分镜表/)
-  assert.match(zhEntries.get('lobbyModeAutoFoot'), /不再询问/)
-  assert.match(zhEntries.get('lobbyModeConfirmFoot'), /停下来等你确认/)
+  // 2026-12-22：执行模式已移除，模式文案 key 表与词条一并删除。
+  assert.doesNotMatch(LOBBY_SPEC, /LOBBY_MODE_COPY_KEYS/, 'lobby-spec 不得再导出模式 key 表')
+  assert.doesNotMatch(blockOf(UI_DICTS, 'zh'), /lobbyMode(?:Auto|Confirm)/u, 'zh 不得残留模式词条')
+  assert.doesNotMatch(blockOf(UI_DICTS, 'en'), /lobbyMode(?:Auto|Confirm)/u, 'en 不得残留模式词条')
   // 组件按 key 取文案。
   assert.match(SETTINGS_MODAL, /useStudioUi\(\)/)
   assert.match(read('../src/client/LobbySpecRow.tsx'), /durationChipOf\(spec\)/)
@@ -629,7 +616,8 @@ test('P5b：首页规格数据（画幅/模型/时长/模式）与阶段名的�
   // 2026-12-18：生成模型 chip 隐藏（路由只接通 H3），组件不再渲染模型三选面板。
   assert.doesNotMatch(read('../src/client/LobbySpecRow.tsx'), /lobbyModelChipLabel/,
     '首页生成模型 chip 已隐藏 —— 恢复时同步更新本断言')
-  assert.match(read('../src/client/LobbySpecRow.tsx'), /LOBBY_MODE_COPY_KEYS/)
+  assert.doesNotMatch(read('../src/client/LobbySpecRow.tsx'), /LOBBY_MODE_COPY_KEYS/,
+    '规格行不得再渲染执行模式 chip（模式已移除）')
   // 阶段名：六段 key 与中文真值同序；组件用本地化 labelKey / stage key 渲染。
   assert.match(WORKFLOW_STAGE, /WORKFLOW_STAGE_KEYS = \[[\s\S]*?'stageScript'[\s\S]*?'stageFilm'/)
   assert.match(WORKFLOW_STAGE, /export function workflowStageKey\(/)
@@ -960,6 +948,26 @@ test('P6b：组件按当前语言渲染动作 / 结论 / 剪贴板 / 登录 / �
   assert.match(FRAME, /formatClipboardResult\(clipboardResultModel\(result\), studioUiT\(\)\)/)
 })
 
+test('登录弹窗不设注册入口，单一 Google 主 CTA 带可读禁用原因', () => {
+  const modal = stripComments(P6B_LOGIN_MODAL)
+  assert.doesNotMatch(modal, /role="tablist"|signup|loginTabSignUp|loginGoogleSignUp/,
+    '注册占位 tab 已移除，不得复辟')
+  assert.match(modal, /className="csLoginCta"/)
+  assert.match(modal, /disabled=\{disabled\}/)
+  assert.match(modal, /disabledReason/)
+  assert.match(modal, /t\('loginTitle'\)/)
+  assert.match(modal, /t\('loginFirstTimeHint'\)/)
+  assert.doesNotMatch(UI_DICTS, /loginTabSignIn|loginTabSignUp|loginGoogleSignUp/,
+    '注册相关字典键应随 tab 一并清理')
+  const zhEntries = new Map(dictEntries(blockOf(UI_DICTS, 'zh')).map(e => [e.key, e.value]))
+  const enEntries = new Map(dictEntries(blockOf(UI_DICTS, 'en')).map(e => [e.key, e.value]))
+  for (const key of ['loginTitle', 'loginGoogleSignIn', 'loginAgreementRequired', 'loginUnconfiguredHint', 'loginFirstTimeHint']) {
+    assert.ok(zhEntries.has(key) && enEntries.has(key), `缺失登录文案 key：${key}`)
+  }
+  assert.equal(zhEntries.get('userSignInLabel'), '登录', '左下角入口不应再出现「注册」')
+  assert.equal(enEntries.get('userSignInLabel'), 'Sign in')
+})
+
 // ===== P6a：核心容器 StudioFrame / UserCard / question-capture / labels =====
 const P6A_LABELS = read('../src/client/canvas/labels.ts')
 const P6A_USER_CARD = read('../src/client/UserCard.tsx')
@@ -1021,7 +1029,7 @@ test('P6a：StudioFrame / UserCard / question-capture 订阅字典并走 key', (
   assert.match(FRAME, /WORKFLOW_STAGE_KEYS/)
   assert.doesNotMatch(FRAME, /WORKFLOW_STAGE_LABELS/, '阶段展示名不得再直接使用中文常量')
   assert.match(FRAME, /t\('workflowStageTitle', \{/)
-  assert.match(FRAME, /confirmAutoRunBody1/)
+  assert.doesNotMatch(FRAME, /confirmAutoRunBody1/, '执行模式切换确认弹窗已随模式移除')
   assert.match(FRAME, /t\('toastContentReadable'\)/)
   assert.match(FRAME, /t\('exportFilmTitle', \{ time: new Date\(\)\.toLocaleString\(getStudioLocaleSnapshot\(\)\.active\) \}\)/)
   assert.match(FRAME, /t\(AUDIO_COMPOSITION_KEYS\[audioComposition\]\)/)

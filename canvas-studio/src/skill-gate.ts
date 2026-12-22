@@ -28,7 +28,7 @@
  * 注意：`music_generation` / `tts_voiceover` 的描述里早就写了“写之前先加载它”，
  * 但文字没有约束力 —— 真机两场都没加载且调用成功。门禁只认“加载成功/失败过”。
  */
-import type { SkillGenre } from './intent-genre.js'
+import { normalizeGenre, type SkillGenre } from './intent-genre.js'
 
 export { GENRE_OPTIONS, intentGenreOfArgs, normalizeGenre, type SkillGenre } from './intent-genre.js'
 
@@ -122,6 +122,17 @@ export function noteIntentGenre(sessionKey: string | undefined, genre: SkillGenr
   if (genre !== undefined) state.genre = genre
 }
 
+/**
+ * 从故事板 `meta` 读体裁并归一化（D4 持久事实源回退）。
+ *
+ * 会话内存表（`noteIntentGenre`）在插件重载 / 重启后丢失，会让体裁壳门禁 fail-open；
+ * `storyboard.meta.genre` 本就随故事板落盘，作为持久事实源在内存未命中时回退读。
+ */
+export function genreFromStoryboardMeta(meta: { genre?: unknown } | undefined): SkillGenre | undefined {
+  if (meta === undefined) return undefined
+  return normalizeGenre(meta.genre)
+}
+
 /** 某 skill 是否已满足（加载成功过，或尝试加载失败过一次）。 */
 function satisfied(state: SkillGateState | undefined, skillName: string): boolean {
   if (state === undefined) return false
@@ -174,6 +185,11 @@ export interface SkillGateOptions {
   readonly creationSession: boolean
   /** 会话键（`exec.agent.session.header.id`）；缺省落兜底桶。 */
   readonly sessionKey?: string | undefined
+  /**
+   * 会话内存表未命中时的体裁回退（D4：由调用方读 `storyboard.meta.genre` 经
+   * {@link genreFromStoryboardMeta} 归一后传入；内存表命中优先）。
+   */
+  readonly fallbackGenre?: SkillGenre | undefined
 }
 
 export interface SkillGateVerdict {
@@ -211,7 +227,7 @@ export function judgeSkillGate(name: string, args: unknown, options: SkillGateOp
   const state = stateOf(options.sessionKey, false)
 
   if (name === 'write_storyboard') {
-    const genre = state?.genre
+    const genre = state?.genre ?? options.fallbackGenre
     if (genre !== undefined && genre !== 'style' && genre !== 'none') {
       const director = GENRE_DIRECTOR[genre]
       if (!satisfied(state, director)) return { block: true, reason: genreShellRejectText(genre, director) }

@@ -24,7 +24,7 @@
  */
 
 import type { ReactElement } from 'react'
-import { type StageChipView, modeShortKey } from '../stage-chip.js'
+import { type StageChipView } from '../stage-chip.js'
 import { useStudioUi } from './studio-locale.js'
 
 /** props：只有模型，没有 hooks —— 展示组件不从 store 取数。 */
@@ -35,13 +35,11 @@ export interface StageChipProps {
 
 export function StageChip({ view }: StageChipProps): ReactElement {
   const { t } = useStudioUi()
-  const mode = t(modeShortKey(view.mode))
   const label = t(view.labelKey)
   const title = t('stageChipTitle', {
     label,
     index: view.index,
     total: view.total,
-    mode,
     produced: view.produced,
     pending: view.pending ? t('stageChipPending') : '',
   })
@@ -53,7 +51,6 @@ export function StageChip({ view }: StageChipProps): ReactElement {
       <span className="csStageChipDot" aria-hidden="true" />
       <span className="csStageChipLabel">{label}</span>
       <span className="csStageChipProgress">{view.index}/{view.total}</span>
-      <span className="csStageChipMode">{mode}</span>
     </span>
   )
 }

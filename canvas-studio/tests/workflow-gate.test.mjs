@@ -257,7 +257,7 @@ test('闸门单调：回到 storyboarding 后受控工具重新被拦截', async
   }
 })
 
-test('放手跑覆盖：关键帧等待下切到 auto 模式应解除等待（state→executing），受控工具放行', async () => {
+test('旧记录残留 workflow.mode 字段不影响门禁：已落地 + executing 仍放行受控工具', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-gate-'))
   try {
     const reg = makeRegistry({ initialWorkflow: { mode: 'confirm', state: 'keyframe_review' }, assetsDir: dir })
@@ -265,11 +265,11 @@ test('放手跑覆盖：关键帧等待下切到 auto 模式应解除等待（st
     const tools = createStudioTools(reg, 0, cfg)
     // keyframe_review 只可能出现在「已落地」的项目上，先补上真实的落地料（L1 判据是 landed）
     await preLandStoryboard(reg)
-    // 复刻 /workflow POST setMode=auto（resolveSetModePatch：keyframe_review + auto → executing）
+    // 旧记录可能仍带 mode 字段：门禁只看 state / landed，不读 mode
     await reg.updateWorkflow('p1', { mode: 'auto', state: 'executing' })
     assert.equal(reg._project.workflow.state, 'executing')
     await runTool(tools, 'video_generate', { prompt: 'x' }, dir)
-    assert.ok(reg._store.nodes.some((n) => n.toolName === 'video_generate'), '切到放手跑后应直接放行')
+    assert.ok(reg._store.nodes.some((n) => n.toolName === 'video_generate'), 'executing 下应直接放行')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -293,41 +293,40 @@ test('点选澄清：ask_user_choice 落挂起问题，answerPendingQuestion 写
   }
 })
 
-test('CV-196：放手跑下 ask_user_choice 不提问、不落卡片、不等待 —— 直接按默认规格回话', async () => {
+test('ask_user_choice 不再按模式自动应答：残留 mode=auto 也真实落挂起问题、走等待', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-gate-'))
   try {
     const reg = makeRegistry({ initialWorkflow: { mode: 'auto', state: 'executing' }, assetsDir: dir })
+    const pendingCalls = []
+    const origSetPending = reg.setPendingQuestion
+    reg.setPendingQuestion = async (id, q) => { pendingCalls.push(q); return origSetPending(id, q) }
     stubFetch()
     const tools = createStudioTools(reg, 0, cfg)
-    const started = Date.now()
     const result = await runTool(tools, 'ask_user_choice', { question: '时长？', options: ['15s', '30s（推荐）'] }, dir)
-    const elapsed = Date.now() - started
 
-    // ① 画布上不许弹出用户没打算答的卡片 —— 这是用户唯一看得见的症状。
-    assert.equal(reg._store.pendingQuestion, null, 'auto 下不得写入挂起问题（否则画布弹卡片）')
-    // ② 不许进轮询。判据取「远小于一次轮询间隔（1500ms）」而不是「小于 10 分钟」：
-    //    后者过于宽松，连「等了一轮」都放过。
-    assert.ok(elapsed < 500, `auto 下应立即返回，实测 ${elapsed}ms —— 进轮询就说明短路没生效`)
-    // ③ 答案必须带着规格回给模型，否则它下一轮还会再问一次。
-    assert.match(result.text, /放手跑/u)
-    assert.match(result.text, /「30s（推荐）」/u)
-    assert.match(result.text, /锁定规格/u)
-    assert.match(result.text, /目标时长 30s（兜底）/u)
+    // ① 挂起问题必须真的写入（卡片照常弹出），不再被 auto 短路吞掉。
+    assert.ok(pendingCalls.some((q) => q !== null && q?.question === '时长？'), '必须写入挂起问题')
+    // ② 回执不得再出现旧模式的自动应答文案。
+    assert.doesNotMatch(result.text, /放手跑/u)
+    assert.doesNotMatch(result.text, /锁定规格/u)
+    assert.doesNotMatch(result.text, /已直接按默认值取/u)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })
 
-test('CV-196：放手跑下项目预置规格压过「推荐项」—— 弹窗锁的画幅不会被一道提问改掉', async () => {
+test('残留 mode=auto 不影响阶段一闸门：未落地时受控工具仍被拦', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-gate-'))
   try {
-    const reg = makeRegistry({ initialWorkflow: { mode: 'auto', state: 'executing' }, assetsDir: dir })
-    reg._project.plan = { aspectRatio: '9:16', targetDuration: 15 }
-    stubFetch()
+    const reg = makeRegistry({ initialWorkflow: { mode: 'auto', state: 'storyboarding' }, assetsDir: dir })
+    const calls = stubFetch()
     const tools = createStudioTools(reg, 0, cfg)
-    const result = await runTool(tools, 'ask_user_choice', { question: '画幅？', options: ['16:9（推荐）', '9:16'] }, dir)
-    assert.match(result.text, /画幅 9:16（项目预置）/u, '项目预置是硬约束，必须出现在回给模型的规格里')
-    assert.match(result.text, /目标时长 15s（项目预置）/u)
+    await assert.rejects(
+      () => runTool(tools, 'video_generate', { prompt: 'x' }, dir),
+      /write_storyboard|拍摄定稿|落地/u,
+      '门禁只看 state / landed，残留 mode 不得放行',
+    )
+    assert.equal(calls.length, 0)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -386,15 +385,15 @@ test('关键帧确认放行：confirm_keyframes 翻成 executing 后，video_gen
   }
 })
 
-test('关键帧提交放行：auto 模式 submit_keyframes_for_approval 为空操作，保持 executing', async () => {
+test('关键帧提交：submit_keyframes_for_approval 一律进入 keyframe_review（残留 mode=auto 不豁免）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-gate-'))
   try {
     const reg = makeRegistry({ initialWorkflow: { mode: 'auto', state: 'executing' }, assetsDir: dir })
     stubFetch()
     const tools = createStudioTools(reg, 0, cfg)
     const result = await runTool(tools, 'submit_keyframes_for_approval', { summary: 'x' }, dir)
-    assert.equal(reg._project.workflow.state, 'executing', 'auto 模式提交关键帧应保持 executing 直接放行')
-    assert.match(result.text, /放手跑/u)
+    assert.equal(reg._project.workflow.state, 'keyframe_review', '提交关键帧必须进入 keyframe_review 等用户确认')
+    assert.match(result.text, /确认关键帧/u)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

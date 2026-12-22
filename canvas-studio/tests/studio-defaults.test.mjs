@@ -1,19 +1,18 @@
 /**
- * CV-196 放手跑自动取值表（studio-defaults.ts）判定表 + 接线守卫。
+ * 制作默认规格取值表（studio-defaults.ts）判定表 + 接线守卫。
  *
- * 这套断言来自一个**真实的空转事故**：审批门禁那半边早已落地（`approval-gate.ts`
- * 在 auto 下一律放行），但 `ask_user_choice` 完全不读 `workflow.mode` —— 放手跑下
- * 照样落一张点选卡片、然后阻塞到 `QUESTION_WAIT_MS`（10 分钟）才返回「请采用推荐项
- * 继续」。一轮流程里澄清提问 3~5 次 ⇒ 半小时到一小时空转，而画布上看起来一切正常
- * （用户在等 AI，AI 在等用户）。
+ * 2026-12-22：执行模式（auto / confirm）已移除。本模块现在只剩：
+ *  - 缺省规格三层优先级表（项目预置 > 设置页 > 兜底，脏值不传播）；
+ *  - 规格文案（带来源标记，保证优先级表真的送达模型）；
+ *  - 推荐项挑选（`recommendedOptionOf`，超时兜底与意图卡共用）；
+ *  - 旧会话回放的只读兼容常量（`AUTO_ANSWER_MARKER` / `AUTO_ANSWER_OPTION_PATTERN`）。
  *
- * 所以本文件守三件事：
+ * 自动应答（`autoAnswerFor` / `autoIntentCardAnswerFor`）已随模式一起删除；
+ * 本文件守两件事：
  *
- * 1. **优先级表逐格**（纯函数：项目预置 > 设置页 > 兜底，脏值不传播）；
- * 2. **判定与文案**（`autoAnswerFor` 在 confirm 下必须不管事，在 auto 下必须把规格
- *    与「不要再提问」一起交给模型）；
- * 3. **接线真的在**（`ask_user_choice` 里判定必须在**落挂起问题之前**、模式必须从
- *    路由一路透传到 registry）—— 「判定对了但没接 = 等于没做」是这个仓的成文教训。
+ * 1. **优先级表逐格**（纯函数）；
+ * 2. **删除不回流 + 接线真的在**（`host-tools.ts` 不再按模式自动应答；
+ *    规格仍同时喂项目预置与设置页）。
  *
  * 运行：corepack yarn workspace canvas-studio run test:smoke
  */
@@ -24,12 +23,13 @@ import {
   FALLBACK_ASPECT_RATIO,
   FALLBACK_RESOLUTION,
   FALLBACK_TARGET_DURATION,
-  autoAnswerFor,
+  AUTO_ANSWER_MARKER,
+  AUTO_ANSWER_OPTION_PATTERN,
   describeStudioDefaults,
   recommendedOptionOf,
   resolveStudioDefaults,
 } from '../lib/studio-defaults.js'
-import { MAX_TARGET_DURATION, normalizeWorkflowMode, resolveSetModePatch } from '../lib/contracts/project.js'
+import { MAX_TARGET_DURATION } from '../lib/contracts/project.js'
 
 /** 只剥块注释与整行注释（与 approval-gate.test 同一理由：叮嘱会长在注释里）。 */
 function readSource(rel) {
@@ -133,156 +133,50 @@ test('规格文案必须带来源标记 —— 优先级表要真的送达模型
   assert.match(text, /图片分辨率 720p（兜底）/u)
 })
 
-test('推荐项挑选：带「推荐」的优先，否则首项（超时兜底与放手跑共用这一份）', () => {
+test('推荐项挑选：带「推荐」的优先，否则首项（超时兜底与意图卡共用这一份）', () => {
   assert.equal(recommendedOptionOf(['15s', '30s（推荐）']), '30s（推荐）')
   assert.equal(recommendedOptionOf(['15s', '30s']), '15s')
   assert.equal(recommendedOptionOf([]), undefined)
 })
 
-test('逐步确认不被接管：autoAnswerFor 必须返回 null（否则提问也会被静默吞掉）', () => {
-  assert.equal(
-    autoAnswerFor({
-      mode: 'confirm',
-      question: '时长？',
-      options: ['15s', '30s（推荐）'],
-      defaults: resolveStudioDefaults(),
-    }),
-    null,
-  )
+test('旧会话回放兼容常量保留：只读识别历史自动应答，不再生成新前缀', async () => {
+  const mod = await import('../lib/studio-defaults.js')
+  assert.equal(typeof mod.AUTO_ANSWER_MARKER, 'string')
+  assert.equal(AUTO_ANSWER_MARKER, '（放手跑模式）')
+  assert.match('已直接按默认值取「30s（推荐）」', AUTO_ANSWER_OPTION_PATTERN)
+  assert.equal(mod.autoAnswerFor, undefined, '自动应答生成函数已删除，不得回流')
+  assert.equal(mod.autoIntentCardAnswerFor, undefined, '意图卡自动应答生成函数已删除，不得回流')
 })
 
-test('放手跑的自动应答：选项 + 锁定规格 + 「不要再提问」的明令，缺一样都会退化成瞎猜', () => {
-  const text = autoAnswerFor({
-    mode: 'auto',
-    question: '总时长？',
-    options: ['15s', '30s（推荐）'],
-    defaults: resolveStudioDefaults({ plan: { targetDuration: 60 } }),
-  })
-  assert.ok(text !== null, 'auto 下必须给出答案，而不是回 null 去走提问路径')
-  assert.match(text, /放手跑/u)
-  assert.match(text, /「总时长？」/u, '要回显问题，模型才知道这个答案是替哪一问给的')
-  assert.match(text, /「30s（推荐）」/u, '没有项目规格时，选项里的推荐项就是默认值')
-  assert.match(text, /目标时长 60s（项目预置）/u, '项目预置必须一起回给模型 —— 它是硬约束')
-  assert.match(text, /不要再向用户提出任何问题/u, '不写这句，模型下一轮还会再问一次')
-})
+// ── 三、接线守卫（判定对了但没接 = 等于没做）─────────────────────────────────
 
-test('选项里没有推荐项时不崩，也不返回空答案', () => {
-  const text = autoAnswerFor({
-    mode: 'auto',
-    question: '主角性别？',
-    options: ['女', '男'],
-    defaults: resolveStudioDefaults(),
-  })
-  assert.ok(text !== null)
-  assert.match(text, /「女」/u, '退回首项，而不是给一个空答案')
-})
-
-// ── 三、切换模式时的挂起问题 ────────────────────────────────────────────────
-
-test('切到放手跑顺手清掉挂起问题 —— 不清就要白等 10 分钟', () => {
-  const pending = { id: 'q1', question: '时长？', options: ['15s', '30s'] }
-  assert.deepEqual(
-    resolveSetModePatch({ mode: 'confirm', state: 'storyboarding', pendingQuestion: pending }, 'auto'),
-    { mode: 'auto', pendingQuestion: null },
-    '放手跑的定义是「不再需要用户参与」，挂着的卡片必须一起清掉',
-  )
-})
-
-test('没有挂起问题时不许凭空写这个键（老记录的请求体形态保持不变）', () => {
-  assert.deepEqual(
-    resolveSetModePatch({ mode: 'confirm', state: 'storyboarding' }, 'auto'),
-    { mode: 'auto' },
-  )
-  assert.deepEqual(
-    resolveSetModePatch({ mode: 'confirm', state: 'keyframe_review' }, 'auto'),
-    { mode: 'auto', state: 'executing' },
-  )
-})
-
-test('切回逐步确认不动 pendingQuestion —— 那是「回答问题」，不是「清空问题」', () => {
-  const pending = { id: 'q1', question: '时长？', options: ['15s', '30s'] }
-  assert.deepEqual(
-    resolveSetModePatch({ mode: 'auto', state: 'executing', pendingQuestion: pending }, 'confirm'),
-    { mode: 'confirm' },
-  )
-})
-
-test('normalizeWorkflowMode：「没传」≠「传了 confirm」（否则设置页默认被架空）', () => {
-  assert.equal(normalizeWorkflowMode(undefined), undefined)
-  assert.equal(normalizeWorkflowMode(null), undefined)
-  assert.equal(normalizeWorkflowMode('nope'), undefined)
-  assert.equal(normalizeWorkflowMode('auto'), 'auto')
-  assert.equal(normalizeWorkflowMode('confirm'), 'confirm')
-})
-
-// ── 四、接线守卫（判定对了但没接 = 等于没做）─────────────────────────────────
-
-test('ask_user_choice：放手跑判定必须发生在「落挂起问题」之前', () => {
+test('ask_user_choice：不再按模式自动应答 —— 提问必须真实阻塞等用户', () => {
   const src = readSource('../src/host-tools.ts')
-  const guardAt = src.indexOf('const autoAnswer = autoAnswerFor({')
-  const returnAt = src.indexOf('if (autoAnswer !== null) return { text: autoAnswer }')
-  const pendingAt = src.indexOf('await registry.setPendingQuestion(projectId, pending)')
-  assert.ok(guardAt >= 0, 'ask_user_choice 必须调 autoAnswerFor（判定唯一源在 studio-defaults）')
-  assert.ok(returnAt > guardAt, 'autoAnswerFor 的结果必须短路返回')
-  assert.ok(
-    pendingAt > returnAt,
-    '短路必须写在落挂起问题之前 —— 写在后面，卡片已经弹出来了，用户还是会看到它',
-  )
+  assert.ok(!src.includes('autoAnswerFor'), 'host-tools 不得再引用 autoAnswerFor')
+  assert.ok(!src.includes('autoIntentCardAnswerFor'), 'host-tools 不得再引用 autoIntentCardAnswerFor')
+  assert.ok(!src.includes('workflow.mode'), 'host-tools 不得再读 workflow.mode')
 })
 
-test('ask_user_choice：规格必须同时喂项目预置与设置页（只喂设置页 = 项目锁定规格被无视）', () => {
+test('ask_user_choice：不再把默认规格自动回给模型（自动应答整条路径已删除）', () => {
   const src = readSource('../src/host-tools.ts')
-  assert.match(src, /plan: project\.plan/, '项目预置（plan）必须进 resolveStudioDefaults')
-  assert.match(src, /defaultImageResolution: cfg\.defaultImageResolution\(\)/, '设置页图片档位必须进 resolveStudioDefaults')
-  assert.match(src, /defaultVideoResolution: cfg\.defaultVideoResolution\(\)/, '设置页视频档位必须进 resolveStudioDefaults')
+  assert.ok(!src.includes('resolveStudioDefaults'), 'host-tools 不得再走自动应答的规格兜底')
+  assert.ok(!src.includes('锁定规格'), '自动应答文案不得残留')
 })
 
-test('模式必须一路透传：首页规格行 → 拦截认领 → api → 路由 → registry', () => {
-  // REQ-005 v1.3（变体 A）：载体从首页创作台换成「规格行草稿（store.lobbySpec）+
-  // 发送拦截认领」，链路本身一环没变 —— 断言跟着搬家（这正是当年把 chips 抽成
-  // 共享组件的理由：语义只有一份）。
-  assert.match(
-    readSource('../src/client/index.ts'),
-    /createStudioProjectClaimDir\(name, dir, buildLobbyPlan\(spec\), spec\.mode\)/,
-    'lobby 拦截认领必须把规格行的模式（spec.mode）随认领交给 api —— 漏了就是「选了没用」',
-  )
-  assert.match(
-    readSource('../src/client/index.ts'),
-    /createAndOpenByName\(\(\) => name, groupId, plan, mode\)/,
-    'createProject 必须把 mode 一路交给建项目实现',
-  )
-  assert.match(
-    readSource('../src/client/index.ts'),
-    /createStudioProject\(nameOf\(\), groupId, plan, mode\)/,
-    '建项目实现必须把 mode 交给 api 封装',
-  )
-  assert.match(
-    readSource('../src/client/api.ts'),
-    /if \(mode !== undefined\) body\.mode = mode/,
-    'api 必须把模式放进请求体',
-  )
-  assert.match(
-    readSource('../src/routes.ts'),
-    /const mode = normalizeWorkflowMode\(body\.mode\)/,
-    '路由必须归一化 mode（脏值降级为「没传」，而不是兜成 confirm）',
-  )
-  assert.match(
-    readSource('../src/routes.ts'),
-    /registry\.create\(name, groupId, plan, mode\)/,
-    '路由必须把 mode 交给 registry.create',
-  )
-  assert.match(
-    readSource('../src/projects.ts'),
-    /workflow: \{ mode: mode \?\? this\.defaultWorkflowMode\(\), state: 'storyboarding' \}/,
-    'registry 必须让「创建时显式指定」压过设置页默认',
-  )
+test('模式链路已整体拆除：首页 / api / 路由 / registry 均不再传 mode', () => {
+  const clientIndex = readSource('../src/client/index.ts')
+  assert.ok(!clientIndex.includes('spec.mode'), 'lobby 拦截不得再读 spec.mode')
+  assert.ok(!clientIndex.includes('setWorkflowMode'), 'client 不得再暴露 setWorkflowMode')
+  const api = readSource('../src/client/api.ts')
+  assert.ok(!/body\.mode\s*=/.test(api), 'api 不得再把 mode 放进请求体')
+  const routes = readSource('../src/routes.ts')
+  assert.ok(!routes.includes('normalizeWorkflowMode'), '路由不得再归一化 mode')
+  assert.ok(!routes.includes('setMode'), '路由不得再保留 setMode 动作')
+  const projects = readSource('../src/projects.ts')
+  assert.ok(!projects.includes('defaultWorkflowMode'), 'registry 不得再持有默认执行模式')
 })
 
-test('设置页「默认执行模式」不再标「待接入」—— 它能改新项目的模式，文案不许说反', () => {
-  // 这条是 CV-196 顺手捞到的真漂移：索引 R1 早已把它接进 registry.create，
-  // 而设置页直到今天还写着「当前不影响运行」。文案骗人是次要的，要命的是
-  // 它会让下一个人按「反正没接」去改这段代码。
+test('设置页「默认执行模式」已随模式一起删除（文案与字段都不再出现）', () => {
   const src = readSource('../src/client/SettingsModal.tsx')
-  assert.ok(!/默认执行模式[^\n]*csReserved/u.test(src), '该开关已接入，不能再挂「待接入」角标')
-  assert.ok(!src.includes('当前不影响运行'), '「当前不影响运行」已不成立，必须删掉')
+  assert.ok(!src.includes('workflowMode'), '设置页不得再渲染默认执行模式字段')
 })

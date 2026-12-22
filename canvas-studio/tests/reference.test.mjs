@@ -332,7 +332,7 @@ test('ProjectRegistry：参考图字段（filename/isReference/referenceRole/ref
 function stubToolRegistry(nodes, dir = '/tmp/cs-proj', extra = {}) {
   return {
     list: async () => [{ id: 'p1', name: 'P1', dir, createdAt: 1 }],
-    getProject: async () => ({ workflow: { mode: 'auto', state: 'idle' } }),
+    getProject: async () => ({ workflow: { state: 'executing' } }),
     assetsDir: () => dir,
     readCanvas: async () => ({ version: 4, nodes, ...extra }),
     writeCanvas: async () => {},

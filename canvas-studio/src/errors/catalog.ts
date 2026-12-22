@@ -402,9 +402,9 @@ const SPECS: CanvasErrorSpec[] = [
   {
     // 病史：会话 #5（187.6 分钟 / 219 步 / `render_composition` **0 次**）里用户 @36 分钟
     // 当场质问「故事板完成了吗？就开始设计图片？」。旧判据分三份且互相放水 ——
-    // `approval-gate` 的 `mode !== 'confirm' → 放行` 让 auto 模式全开、`state` 判据不看
-    // landed、`landStoryboard` 内部只管「能不能落」。收敛成一个闸 + 一个名单后，这里就是
-    // **唯一**会被 agent 看到的那句话，所以路线必须写全、且不许指向不存在的工具。
+    // `approval-gate` 的 `mode !== 'confirm' → 放行`（2026-12-22 已删）让旧 auto 模式全开、
+    // `state` 判据不看 landed、`landStoryboard` 内部只管「能不能落」。收敛成一个闸 + 一个名单后，
+    // 这里就是**唯一**会被 agent 看到的那句话，所以路线必须写全、且不许指向不存在的工具。
     code: 'CS-STORY-001',
     module: 'STORY',
     severity: 'S2',
@@ -416,7 +416,7 @@ const SPECS: CanvasErrorSpec[] = [
       + '跳过它直接出片，画布会与规划脱节，返工成本更高。\n'
       + '怎么继续（按推荐顺序）：\n'
       + '1) 写故事板：用 write_storyboard 补 §02 视觉规范 + §04 分镜（至少 1 个 scene、每 scene ≥1 个 shot）；'
-      + '阻断项清零后 —— confirm 模式请用户在画布顶条「拍摄定稿」点「确认落地」，auto 模式由 Host 自动落地。\n'
+      + '阻断项清零后，请用户在画布顶条「拍摄定稿」点「确认落地」（Host 不会自动落地）。\n'
       + '2) 老项目迁移：画布上已经有分镜卡的，用 adopt_canvas_as_storyboard 从现有画布反推故事板骨架，'
       + '补齐阻断项后再落地。',
     devMessage: 'storyboard gate: landed === null for project {projectId} (tool {tool})',

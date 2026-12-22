@@ -12,7 +12,7 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { sharedWriteQueue } from './keyed-queue.js'
 import { quarantineFile } from './file-quarantine.js'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import type { StudioPendingQuestion, StudioProject, StudioProjectGroup, StudioProjectLastRun, StudioProjectPlan, StudioWorkflow, StudioWorkflowMode } from './contracts/project.js'
+import type { StudioPendingQuestion, StudioProject, StudioProjectGroup, StudioProjectLastRun, StudioProjectPlan, StudioWorkflow } from './contracts/project.js'
 import { normalizeLastRun, normalizePlan, normalizeWorkflow, PLAN_ASPECT_RATIOS, type StudioPlanAspectRatio } from './contracts/project.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, CANVAS_DOCUMENT_VERSION, NODE_DEFAULTS } from './contracts/canvas.js'
 import type { StudioAsset, StudioCanvasDocument, StudioCanvasNode, StudioCanvasView } from './contracts/canvas.js'
@@ -194,8 +194,6 @@ async function findReusableDraftDir(projectsDir: string, claimed: Set<string>): 
  */
 export class ProjectRegistry {
   private readonly rootProvider: () => string
-  /** R1：新建项目时读取的默认执行模式（设置页「默认执行模式」的事实源，live 读取）。 */
-  private readonly defaultWorkflowMode: () => StudioWorkflowMode
   /** Cache is keyed by the root it was loaded from so a settings change
    *  to 「资产库位置」 invalidates the in-memory list automatically. */
   private cached: { root: string; projects: StudioProject[] } | null = null
@@ -230,16 +228,9 @@ export class ProjectRegistry {
    *   subsequent reads / writes target the new location; cached records
    *   and existing files at the old root are intentionally left in place
    *   (no migration — see plan.md §1.7 「资产库位置」接入说明).
-   * @param defaultWorkflowMode - live provider for the settings-page 「默认执行
-   *   模式」; consulted once per `create` so new projects start in the mode the
-   *   user picked (R1: the setting previously existed but was never consumed).
    */
-  constructor(
-    root: string | (() => string) = dshHomePath('canvas-studio'),
-    defaultWorkflowMode: () => StudioWorkflowMode = () => 'confirm',
-  ) {
+  constructor(root: string | (() => string) = dshHomePath('canvas-studio')) {
     this.rootProvider = typeof root === 'function' ? root : () => root
-    this.defaultWorkflowMode = defaultWorkflowMode
   }
 
   /** Resolved registry root (current value of the provider, if any). */
@@ -724,12 +715,9 @@ export class ProjectRegistry {
    * @param groupId - CV-091：归属分组 id；`null`/省略 = 未分组。
    * @param plan - CV-099：产出规格（画幅 / 目标总时长）；非法值经 `normalizePlan`
    *   降级，整体非法时按「未锁定」处理（不写该字段）。
-   * @param mode - CV-196：创建时锁定的执行模式。**显式传入优先于设置页默认**
-   *   —— 新建弹窗上选的那一枚是具体决定，设置页那项是「没别的指示时的默认」。
-   *   省略 = 没指定，仍走 `defaultWorkflowMode()`（老调用点行为不变）。
    * @returns the created project record.
    */
-  async create(name: string, groupId?: string | null, plan?: StudioProjectPlan, mode?: StudioWorkflowMode): Promise<StudioProject> {
+  async create(name: string, groupId?: string | null, plan?: StudioProjectPlan): Promise<StudioProject> {
     const trimmed = name.trim()
     validateProjectName(trimmed)
     const group = groupId ?? null
@@ -755,11 +743,8 @@ export class ProjectRegistry {
       createdAt: nowIso(),
       updatedAt: nowIso(),
       dir,
-      // R1（缺口 C）：设置页「默认执行模式」落进新项目工作流——此前该开关从不被
-      // 消费（projects.create 不写 workflow，新项目恒为 confirm/drafting）。
-      // 历史项目不受影响（缺 workflow 字段按 WORKFLOW_DEFAULT 降级）。
-      // CV-196：创建时显式指定的模式优先于设置页默认（`??` 而非覆盖）。
-      workflow: { mode: mode ?? this.defaultWorkflowMode(), state: 'storyboarding' },
+      // 两阶段：新建项目直接进阶段一（故事板阶段），未落地。
+      workflow: { state: 'storyboarding' },
       // CV-091：归属分组（仅当显式指定时落字段；未分组不含 groupId，保持老记录形态）。
       ...(group !== null ? { groupId: group } : {}),
       // CV-099：产出规格（仅当校验后有内容时落字段；未锁定保持老记录形态）。
@@ -808,7 +793,7 @@ export class ProjectRegistry {
    *   启动清扫会回收无人认领的空 draft 目录），但改名会回滚（见上）。
    * 重名拒绝与 `create` 完全一致（含写盘前的二次双查，防并发窗口撞名）。
    */
-  async createClaimingDir(name: string, dir: string, plan?: StudioProjectPlan, mode?: StudioWorkflowMode): Promise<StudioProject> {
+  async createClaimingDir(name: string, dir: string, plan?: StudioProjectPlan): Promise<StudioProject> {
     const trimmed = name.trim()
     validateProjectName(trimmed)
     const resolved = resolve(dir)
@@ -847,8 +832,8 @@ export class ProjectRegistry {
       createdAt: nowIso(),
       updatedAt: nowIso(),
       dir: claimedDir,
-      // 与 create 同源：显式模式优先，缺省回落设置页「默认执行模式」。
-      workflow: { mode: mode ?? this.defaultWorkflowMode(), state: 'storyboarding' },
+      // 与 create 同源：新建项目直接进阶段一（故事板阶段），未落地。
+      workflow: { state: 'storyboarding' },
       ...(normalizedPlan !== undefined ? { plan: normalizedPlan } : {}),
     }
     // assets/ 子目录幂等补齐（create 会建；认领路径在此补上，生成产物即刻可落盘）。
@@ -1466,9 +1451,12 @@ export class ProjectRegistry {
     const deleted = (document as ProjectRegistryDocument).deleted
     return {
       version: REGISTRY_VERSION,
-      projects: projects.map((entry) => (
-        entry.workflow === undefined ? { ...entry, workflow: normalizeWorkflow(undefined) } : entry
-      )),
+      projects: projects.map((entry) => ({
+        ...entry,
+        // 2026-12-22：执行模式已移除 —— 旧记录残留的 workflow.mode 读时归一掉（自然丢弃），
+        // 其余字段（state / pendingQuestion / landedAt / firstDraftAt）原样保留。
+        workflow: normalizeWorkflow(entry.workflow),
+      })),
       // 非字符串条目直接丢弃（手改过的文件），不让脏数据参与合流判定。
       ...(Array.isArray(deleted)
         ? { deleted: deleted.filter((id): id is string => typeof id === 'string' && id.length > 0) }

@@ -19,7 +19,7 @@
 | `shotRefs` 形态 | 分镜卡节点 id、「分镜 N · 景别」标题、「分镜 N」镜号、**裸数字 `N`**、sbRef 镜号「S1-Sh1」——五种都认（`resolveShotRefs`） | 别再猜"是不是要写 `分镜 N`"；也别传视频节点 id 当镜号 |
 | `segmentRef` | 分镜卡指向 spec 段的指针，**只有 `scaffold_manifest` 会补**；故事板落地时只有 `sbRef` | 没有它 `web_render_shot` 拒绑托盘（T-22）——见 §2 |
 | `narrationPath` | `tts_narration` / 音频资产的**绝对路径**，传给 `web_render_timeline`：给了就在工具内混音 + 自动校正响度 + 交付；多段产物直接传 `narrations: [{ path, shotId }]`（不必先合成） | 不要传相对路径或 `@ref` 令牌；**不要因为旁白是多段就改用 ffmpeg 手工拼片混音**（拼片、响度、交付卡都在 `web_render_timeline` 里） |
-| `tts_narration` 的 `lines[].shotRef` | 镜内旁白**逐段必填**（镜号三种写法同上），整片通铺才不写 | 不写 = 血缘空，历程视图堆进「音频」节 |
+| `tts_narration` 的 `lines[].shotRef` | 镜内旁白**按镜必填（一镜一段）**（镜号三种写法同上）；同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次；整片通铺才不写 | 不写 = 血缘空，历程视图堆进「音频」节；一句一条 = 分镜托盘堆废音频（session-603d7fe5） |
 | `tts_narration` 的 `fps` | 必须与成片 `manifest.meta.fps` **完全一致**（24/25/30/60） | 不一致 = 整条旁白按比例错位 |
 | `voiceOver` 的 `src` | `tts_narration` 返回值里已是同源 URL，**原样抄进 manifest** | 改成 `@ref` / 节点 id 会被 `validateAssetRefField` 拒 |
 | `voiceOverNodeIds` / `COMPOSE_VOICE_OVER_PARAM` | 多句旁白铺时间轴用 `voiceOverNodeIds`；起点 = 镜头起始秒 + 入点留白 | **禁止自己算 ffmpeg 帧号**（手算换算是最高频错位源） |

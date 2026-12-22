@@ -67,7 +67,7 @@ test('C-6/C-7：BGM 提示词自相矛盾条款清除 + 纯器乐人声规范落
   const music = read('skills/music-prompt-writing/SKILL.md')
   assert.ok(!music.includes('禁止在 Caption 写 BPM'), 'C-6：「禁止写 BPM——走专门参数」与 §2.1 矛盾，必须清除')
   assert.ok(!music.includes('language="unknown"'), 'language 参数已退役，残留示例必须清除')
-  assert.match(music, /禁写人声正向词（C-7）/, '纯器乐人声规范必须落地')
+  assert.match(music, /纯器乐 BGM 禁人声（C-7/, '纯器乐人声规范必须落地')
   assert.match(music, /instrumental, no vocals/, '负向词写法必须给出')
   assert.match(music, /Yue2 \/ txt2audio/, '标题不得再写 ACE Step')
   const rules = read('skills/music-prompt-writing/references/caption-lyrics-rules.md')
@@ -168,4 +168,25 @@ test('REQ-034 O-14：第 8 步必须覆盖「字幕/台词是否需要配音」�
   // 下沉仍靠覆盖率指标兜底）
   const bytes = Buffer.byteLength(skill, 'utf8')
   assert.ok(bytes <= 64 * 1024, `总纲超过 64KB 硬闸（实测 ${bytes}B）——细则优先下沉 references/`)
+})
+
+test('C-7b 一镜一段（2026-12-22 session-603d7fe5）：tts_narration 旁白按镜合成，禁止一句一条', () => {
+  // 真机：23 句逐句 tts_narration → web_render_timeline 报「同一镜只能一段」→ 8 段重合成，
+  // 多花约 14 分钟 + 分镜托盘残留 23 条废音频。规则必须落到「工具描述 + 契约 + 流程分册」三层。
+  const hostTools = read('src/host-tools.ts')
+  assert.match(hostTools, /一镜一段绑镜（镜内旁白必做）/u, 'tts_narration 工具描述必须写一镜一段')
+  assert.match(hostTools, /同一 `shotRef` 只能出现一次/u, 'tts_narration 工具描述必须写同一 shotRef 只出现一次')
+  assert.ok(!hostTools.includes('**逐句绑镜（镜内旁白必做）**'), '「逐句绑镜」旧口径不得回潮')
+
+  const contracts = read('skills/canvas-studio-creation/references/tool-contracts.md')
+  assert.match(contracts, /同一 `shotRef` 只能出现一次/u, 'tool-contracts §3.1 必须写同一 shotRef 只出现一次')
+  assert.ok(!contracts.includes('镜内旁白逐段写 `shotRef`'), '「镜内旁白逐段写」旧口径不得回潮')
+
+  const audioFirst = read('skills/canvas-studio-creation/references/audio-first.md')
+  assert.match(audioFirst, /一个镜的旁白合成一段/u, 'audio-first §六 必须写一镜一段')
+  assert.ok(!audioFirst.includes('落地后立刻 `tts_narration`（逐段 `shotRef`）'), 'audio-first 逐段口径不得回潮')
+
+  const webNative = read('skills/canvas-studio-creation/references/web-native-authoring.md')
+  assert.match(webNative, /一镜一条：同一 shotRef 只出现一次/u, 'web-native-authoring W0 示例必须标注一镜一条')
+  assert.match(webNative, /不要用 `bash` \/ `sed -i` 直接改/u, '§7 必须写明改镜页走 web_write_shot_html 覆盖写，不要 sed 直改')
 })

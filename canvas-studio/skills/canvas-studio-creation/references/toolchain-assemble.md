@@ -39,7 +39,7 @@ web-native 路线 = `web_write_shot_html` + `web_render_shot` + `web_render_time
 
 按顺序走，不要跳步：
 
-1. **`tts_narration`（W0 旁白先行）**：逐段带 `shotRef` 一次定稿合成（代码路线不按镜窗口拦截，每镜 ≥30 字、整片 ≥4.0 字/秒；只对 >60 字偏长与 <8 字太薄提示）；合成后按实测秒数 + 0.7s 尾长按帧向上取整**自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`。远端失败会自动切本地 TTS 兜底（回执带 warnings）。
+1. **`tts_narration`（W0 旁白先行）**：**一镜一段**带 `shotRef` 一次定稿合成（同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次；`web_render_timeline.narrations` 同一镜只能一段，一句一条会在分镜托盘堆废音频——session-603d7fe5）；代码路线不按镜窗口拦截，每镜 ≥30 字、整片 ≥4.0 字/秒；只对 >60 字偏长与 <8 字太薄提示）；合成后按实测秒数 + 0.7s 尾长按帧向上取整**自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`。远端失败会自动切本地 TTS 兜底（回执带 warnings）。
 2. **`web_write_shot_html`** 逐镜写 HTML / `dataJson`（覆盖写同一 `shotId`；`shotSeconds` 缺省取故事板当前镜长（TTS 回写后的权威值），已实测镜忽略显式传入（按故事板锁定值写入并回执说明），未实测镜与故事板不同按传入值写入并给 `ℹ` 提示；按回执 WN 规则改到预检无 error）。
 3. **`web_preview_open`** 三帧预览（0 / 中 / 末）确认构图（不产 mp4、不耗时、免计次）。
 4. **`web_render_shot({ shotId, quality: "high" })`** 逐镜定稿渲染（**必做，不可跳过**）：产出 `build/web-native/<shotId>.mp4` + 画布节点 + 绑分镜卡（分镜托盘可见）+ 版本链 + 首帧封面（评审图只落盘、不落画布）。

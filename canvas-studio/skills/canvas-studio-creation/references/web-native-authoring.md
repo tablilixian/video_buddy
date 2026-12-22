@@ -312,14 +312,14 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 - 旁白 / BGM 一律交给 `web_render_timeline`（`narrationPath` / `narrations` / `bgmPath`：工具内混音，响度自动校正到 −16 LUFS、真峰目标 −2 dBTP（交付闸 −1.5 dBTP），并写交付卡）。`tts_narration` 的多段旁白直接传 `narrations: [{ path, shotId }]`，按各镜起点自动落位；**不要自己用 ffmpeg 拼接旁白、拼片或混音** —— 那样会跳过响度判据、真峰复测与交付卡。
 - **BGM 长度对齐成片（CV-529）**：`bgmPath` 尽量与成片等长（各镜秒数之和）。**超长 BGM 会被自动截到成片长度并告警**（淡出按成片末尾算），混完还会实测成片时长、偏差 >0.25s 进交付 blocker（修复前 39s BGM 把 30s 片拖成 39.008s 却仍报 30s 通过）。要保留原曲自身的尾部衰减，先用 `cut_audio` 裁到成片时长再传；偏短让 `music_generation` 按成片时长重生成（或循环前先确认工具支持）。
 - **旁白先定稿再合成、成片只拼一次、成片只 probe 一次**：`tts_narration` 会真合成花额度 —— 按每镜旁白 ≥30 字、整片 ≥4.0 字/秒（代码路线 audio-first；生成路线按窗口）和预算一次定稿，别先合短稿再扩写重配（session-3db418cc 多花 95 秒 + 一轮）；旁白、BGM、镜头定稿后再调一次 `web_render_timeline`，成片落 `deliver/final.mp4` 后只用 `media_probe` 探这一个文件一次（不要逐个探中间 mp3 / 混音中间件）。
-- **代码路线 audio-first 镜时长与 TTS 回写（CV-526 · 2026-12-17）**：web-native 一知识点一镜，写故事板时镜长是**估算占位**（每镜旁白 ≥30 字、整片 ≥4.0 字/秒、每镜 ≥1 句因果/转折、要点词面覆盖 ≥35%，回执「⏱ 时长估算」仅预览）。**落地后先 `tts_narration`（逐段 `shotRef`）合成旁白**：代码路线不按镜窗口拦截，**合成后按实测秒数 + 0.7s 尾长、按 `fps` 帧向上取整无条件自动写回**故事板 `shot.duration` / `shot.frames`（记 `shot.narrationMeasuredSec`）、§03 旁白句 `duration`（标 `measured:true`）与镜页 `data-shot-seconds`（源文件 mtime 变化 ⇒ `web_render_shot` / `web_render_timeline` 自动重渲该镜），回执给写回明细与 amendments，过短 <1.5s / 过长 >20s 只提示；总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）。已实测镜的镜长锁定：patch 改镜长会被拒收，`web_write_shot_html` / `web_render_shot` 显式 `shotSeconds` 不采用（以故事板实测值为准）；未实测镜可显式指定（回执提示不同）。用户明确要求严格时长时在 `write_storyboard` 的 `meta` 写 `strictDuration:true`。`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径（±15% 才回写）。生成路线仍按 `镜长 × 4.5 字/秒 × 0.9` 控字数、超窗 15% 合成前拒收。
+- **代码路线 audio-first 镜时长与 TTS 回写（CV-526 · 2026-12-17）**：web-native 一知识点一镜，写故事板时镜长是**估算占位**（每镜旁白 ≥30 字、整片 ≥4.0 字/秒、每镜 ≥1 句因果/转折、要点词面覆盖 ≥35%，回执「⏱ 时长估算」仅预览）。**落地后先 `tts_narration`（一镜一段 `shotRef`：同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次）合成旁白**：代码路线不按镜窗口拦截，**合成后按实测秒数 + 0.7s 尾长、按 `fps` 帧向上取整无条件自动写回**故事板 `shot.duration` / `shot.frames`（记 `shot.narrationMeasuredSec`）、§03 旁白句 `duration`（标 `measured:true`）与镜页 `data-shot-seconds`（源文件 mtime 变化 ⇒ `web_render_shot` / `web_render_timeline` 自动重渲该镜），回执给写回明细与 amendments，过短 <1.5s / 过长 >20s 只提示；总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）。已实测镜的镜长锁定：patch 改镜长会被拒收，`web_write_shot_html` / `web_render_shot` 显式 `shotSeconds` 不采用（以故事板实测值为准）；未实测镜可显式指定（回执提示不同）。用户明确要求严格时长时在 `write_storyboard` 的 `meta` 写 `strictDuration:true`。`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径（±15% 才回写）。生成路线仍按 `镜长 × 4.5 字/秒 × 0.9` 控字数、超窗 15% 合成前拒收。
 - 字幕也归 mux 那一层，**不要在页面上画字幕**（画进去就锁死了，改文案得重渲整镜）。
 
 ## 7 落盘与改稿循环
 
 ```
-# W0 旁白先行：逐段 shotRef 合成 → 实测时长 + 0.7s 尾自动写回故事板镜长/帧数
-tts_narration({ lines: [{ text, shotRef: "shot-03" }, ...], fps: 30 })
+# W0 旁白先行：一镜一段 shotRef 合成（同镜多句合并成一条 text，同一 shotRef 只出现一次）→ 实测时长 + 0.7s 尾自动写回故事板镜长/帧数
+tts_narration({ lines: [{ text, shotRef: "shot-03" }, ...], fps: 30 })   ← 一镜一条：同一 shotRef 只出现一次
 web_write_shot_html({ shotId: "shot-03", html, dataJson })      ← 不传 shotSeconds：缺省取故事板当前镜长（TTS 回写值）
   → 回执：落点 / 字节数 / 预检逐条 / 绑定摘要（注入几个字段、缺哪些）
 web_preview_open({ shotId: "shot-03", atFrame: 0 })            ← 开场帧：要素是否都在画幅内
@@ -330,7 +330,7 @@ web_render_shot({ shotId: "shot-03", quality: "high" })        ← 逐镜定稿�
 web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })  ← 一次拼片 + 混音 + 响度校正 + 写交付卡（复用 W3 已渲的镜，不重渲）
 ```
 
-**标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef → 实测时长自动写回镜长）→ W1 web_write_shot_html（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM → W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白再写页面（否则页面按旧估算镜长写、TTS 回写后还得改页面重渲）。**W3 不可跳过**：`web_render_timeline` 不落逐镜节点、不绑分镜托盘（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点）；跳过 W3 直接 timeline ⇒ 分镜托盘没有片段、没有逐镜版本链。**顺序不要反**：先 timeline 再补 `web_render_shot` 会重渲该镜（timeline 不写渲染指纹）。返工环：改某镜 HTML → 三帧预览 → `web_render_shot`（只重渲这一镜）→ 若动了时长/音频 → 再 `web_render_timeline` 一次。
+**标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 一镜一段 shotRef → 实测时长自动写回镜长）→ W1 web_write_shot_html（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM → W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白再写页面（否则页面按旧估算镜长写、TTS 回写后还得改页面重渲）。**W3 不可跳过**：`web_render_timeline` 不落逐镜节点、不绑分镜托盘（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点）；跳过 W3 直接 timeline ⇒ 分镜托盘没有片段、没有逐镜版本链。**顺序不要反**：先 timeline 再补 `web_render_shot` 会重渲该镜（timeline 不写渲染指纹）。返工环：改某镜 HTML → 三帧预览 → `web_render_shot`（只重渲这一镜）→ 若动了时长/音频 → 再 `web_render_timeline` 一次。
 
 **W7 整片质检（多镜片的交付前必做，§8.1 有清单）**：`node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project <项目目录> --strip` —— 模板配额 / 母题次数 / 色板 / 空拍 / 成片无字帧 / 交付卡 / 响度一条命令核完，并出整片首中尾拼条。**有 FAIL 别交付**（退出码非 0）。
 
@@ -339,6 +339,7 @@ web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })
 - `ok:false` **不代表写入失败**：改稿是循环（写 → 看哪条没过 → 改 → 再写），预检 FAIL 也照样落盘，只是这一镜不会被渲染。
 - 回执里 **error 挡渲染、warning 不挡**（例如 infinite 漏声明 `data-loop`）。别把 warning 当成「等会儿再说」——它每次都会出现在回执里。
 - 改稿 = 再调一次同一工具**覆盖写**（不要新增 `shotId`，那会多出一镜）。
+- **改镜页一律走 `web_write_shot_html` 覆盖写，不要用 `bash` / `sed -i` 直接改 `web-native/<shotId>/index.html`**（2026-12-22 session-603d7fe5 有 3 次 sed 直改）：WN 预检、渲染指纹与绑定摘要都只在 `web_write_shot_html` 里跑，直改文件会绕开预检（坏规则要到渲染/拼片才炸），`data-shot-seconds` 也不会同步。
 - `quality`：缺省 `high`（2x crf18，交付档，回执自带抽帧评审拼版图可核对 `acceptance`（只读观察、不据此重渲））；`draft`（1x）只用于临时看节奏/排查，**不要用它代替预览，也不要 draft 后再逐镜 high**。若已渲过草稿，直接 `web_render_timeline({ shotIds, quality:"high" })` 会只升级草稿镜、正式档复用。
 - **无变更不重渲（CV-502 · C）**：`web_render_shot` 对 `index.html` + `data.json` + `tokens.css` 与渲染参数做指纹；三者未变时直接复用上一次成片，回执写明「源码未变」，**不启动渲染、不新增版本节点**。只有改了页面 / 数据 / 全局色 / 档位 / 画幅 / 帧率才需要重渲；确需同稿重渲才传 `force:true`（回执会说明是强制）。别用「再渲一次看看」当调试手段——写稿循环靠三帧预览，交付前核对靠评审大图（只读观察，不据此重渲）。
 - **每一档只渲一次**（CV-500 真机 session-f5535cf0：3 镜渲了 9 次）。改稿后先判断改的是**页面内容**还是**镜 id**：内容改了才重渲，且只渲当前需要的那一档；不要用新 id 重渲已渲过的镜（那是「多出一镜」不是「重渲」）。draft 看过没问题就直接 high，不要 draft→draft、high→high 来回重试。

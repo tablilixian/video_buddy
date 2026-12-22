@@ -28,6 +28,8 @@ export const SOURCE_READ_REJECT_TEXT = [
   '· 高频症状与修法 → 读 `skills/canvas-studio-creation/references/quick-reference.md`；',
   '· 预检失败 → 看 `web_write_shot_html` 回执里点名的 WN 规则，就地改 HTML 再写一次；',
   '· 分册里确实没写的契约，先按已知字段调用一次，用工具回执的报错来纠正，不要翻实现。',
+  '说明：用户数据目录 `~/.videobuddy/canvas-studio/`（如 `projects.json`）与 `skills/` 分册**可以读**，本拒绝只针对插件实现目录；',
+  '项目元信息路径以 system prompt「VideoBuddy 当前阶段」小节给出的为准。',
 ].join('\n')
 
 /** 会「读文件 / 跑命令」的工具名（上游原生工具用 `file_path` / `command` / `pattern`）。 */
@@ -41,8 +43,13 @@ const SOURCE_PATH_RE = /canvas-studio\/(?:src|lib|scripts|tests|docs)(?=[/\s"'`]
 /**
  * 直接 `cd` 进某个 canvas-studio 包根（没带 `/skills/` 时就是去读实现）。
  * 边界含引号：工具入参 JSON.stringify 后命令是 `"command":"cd …"`，`cd` 前面是引号。
+ *
+ * 2026-12-22（真机 session-603d7fe5）：用户数据目录 `~/.videobuddy/canvas-studio/`
+ * 与插件包根同名，`cd ~/.videobuddy/canvas-studio; python3 … projects.json` 被误判成
+ * 「去读插件根」而拒收——它读的是项目元信息（`toolchain.md` 指定的合法事实源）。
+ * 所以路径里含 `.videobuddy` 的一律不算插件根。
  */
-const PLUGIN_CD_RE = /(?:^|[\s;&|"'])cd\s+[^\s;&|"']*canvas-studio(?=[\s;&|"']|$)/u
+const PLUGIN_CD_RE = /(?:^|[\s;&|"'])cd\s+(?!\S*\.videobuddy[\\/])[^\s;&|"']*canvas-studio(?=[\s;&|"']|$)/u
 
 export interface SourceProbeOptions {
   /** 仅创作会话生效（会话 header 的 `agentPreset === 'canvas'`）。 */
@@ -86,8 +93,10 @@ export function judgeSourceProbe(name: string, args: unknown, options: SourcePro
 
   // CV-529：`cd ".../canvas-studio/skills" && …`（cd 到 skills 目录本身、命令里没有 `skills/`）
   // 曾因正则要求尾斜杠被误判成读插件根而拒收（用例 2 连撞 4 次）。`skills` 作为路径末段
-  // 也要认（后接 `/`、引号、空白或行尾；JSON 序列化后引号前带反斜杠）。
-  const refsSkills = /\/skills(?:\/|\\?["'\s]|$)/u.test(haystack)
+  // 也要认（后接 `/`、引号、空白、行尾或 shell 分隔符；JSON 序列化后引号前带反斜杠）。
+  // 2026-12-22（session-603d7fe5）：`cd .../canvas-studio/skills; grep …` 因 `;` 不在
+  // 尾随字符集里又被误拒，补上 `;&|)>`。
+  const refsSkills = /\/skills(?:\/|\\?["'\s;&|)>]|$)/u.test(haystack)
   const hitsSourceDir = SOURCE_PATH_RE.test(haystack)
   const root = options.pluginRoot ?? ''
   const hitsPluginRoot = root !== '' && haystack.includes(root) && !refsSkills

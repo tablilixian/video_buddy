@@ -93,7 +93,7 @@ write_storyboard({
 
 ## 2 阶段二 · web-native 逐镜 HTML（仅 `route=web-native`）
 
-链路（CV-529 + audio-first 2026-12-17）：`write_storyboard`（已落地）→ **`tts_narration` 旁白先行（逐段 `shotRef` 合成，实测时长自动写回故事板镜长/帧数/§03 `duration`）** → `web_write_shot_html`（缺省取故事板当前镜长）→ `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→ `music_generation`（BGM）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 首帧封面（抽帧评审拼版图/评审大图只落盘、不落画布）；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
+链路（CV-529 + audio-first 2026-12-17）：`write_storyboard`（已落地）→ **`tts_narration` 旁白先行（一镜一段 `shotRef` 合成——同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次；实测时长自动写回故事板镜长/帧数/§03 `duration`）** → `web_write_shot_html`（缺省取故事板当前镜长）→ `web_preview_open`（三帧）→ `web_render_shot`（逐镜 `high`，**必做**）→ `music_generation`（BGM）→ `web_render_timeline`（一次拼片混音交付）。`web_render_shot` 负责落画布节点 / 绑分镜卡（分镜托盘里的逐镜片段来自这一步）/ 版本链 / 首帧封面（抽帧评审拼版图/评审大图只落盘、不落画布）；`web_render_timeline` 只复用或补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布或绑托盘** —— 不要跳过 `web_render_shot` 直接 timeline。
 
 ### 2.1 `web_write_shot_html`
 
@@ -143,7 +143,7 @@ write_storyboard({
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
-| `lines` | 是 | 1–12 段；每项 `{text, gapSeconds?, instructPrompt?, shotRef?}`；**镜内旁白逐段写 `shotRef`**（镜 id 如 `S1-Sh1`） |
+| `lines` | 是 | 1–12 段；每项 `{text, gapSeconds?, instructPrompt?, shotRef?}`；**一镜一段：每项对应一个镜并写 `shotRef`**（镜 id 如 `S1-Sh1`）；**同一 `shotRef` 只能出现一次**——同镜多句合并成一条 `text`（句号连接），不要一句一条（`web_render_timeline.narrations` 同一镜只能一段；一句一条会让分镜托盘残留大量废音频、镜长被反复回写，session-603d7fe5 因此把 23 句返工成 8 段） |
 | `fps` | 是 | 24/25/30/60，必须与成片一致 |
 | `voice` | 否 | `{instructPrompt?, refaudio?}`；`refaudio` 是音色锚（`lib:<音色id>` / `@ref[音频节点标题]` / 节点 id）；不给则第一段当锚 |
 | `startFrame` | 否 | 第一段起始帧（缺省 0） |
@@ -173,6 +173,7 @@ write_storyboard({
     **带 `shotRef` 合成后按实测秒数 + 0.7s 尾长（按 `fps` 帧向上取整）无条件自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`，并同步镜页 `data-shot-seconds`；回执给写回明细（计划 → 实测 + 尾）与 amendments；过短 <1.5s / 过长 >20s 只告警。**因此代码路线应在 `web_write_shot_html` 之前先跑本工具**（W0 旁白先行），再用回写后的镜长写页面。
   - **生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）；超窗或超预算 15% 合成前拒收（**0 额度**，回执告诉「最多约 N 字」），按它改完一次定稿；**不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）；实测 ±15% 且 ≤20s 内才回写镜长。
   - **本地 TTS 兜底（2026-12-17）**：远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS（先 edge 本地 OpenAI 兼容服务 `CANVAS_STUDIO_LOCAL_TTS_URL`，再 macOS `say`），回执带 warnings 与 `localTts` 标记；账单类错误（CS-BILL-*）不兜底、直接报错。**不要用 bash 自己调 TTS / say / edge-tts 绕过本工具**（那样不走额度、缓存与写回）。
+- **一镜一段（2026-12-22）**：`lines` 按镜给——同一 `shotRef` 只出现一次，同镜多句合并成一条 `text`（句号连接）；`web_render_timeline.narrations` 同一镜只能一段，分句合成会在分镜托盘留下多段废音频、镜长被反复回写（session-603d7fe5：23 句返工成 8 段，多花约 14 分钟）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
 
 ### 3.2 `music_generation`（可选 BGM）

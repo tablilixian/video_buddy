@@ -37,6 +37,12 @@
 | 速度 / 节奏 | slow tempo, mid-tempo, fast-paced, groovy, driving, laid-back |
 | 结构提示 | building intro, catchy chorus, dramatic bridge, fade-out ending |
 
+> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22）**：上表「乐器」里的 `synth pads`，以及
+> `ambient pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming` / `choir` 都可能被渲染成
+> 无词哼唱或合唱垫（session-603d7fe5：`gentle synth pad` + `warm ambient` 出了人声哼唱）。
+> BGM 铺底改用 `warm analog synth` / `soft strings` / `felt piano` / `gentle arpeggio`，
+> 并必写 `instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
+
 形式不敏感：简单风格词、逗号分隔 tags、复杂自然语言描述都行，训练时已兼容。
 
 ### 七条实用原则

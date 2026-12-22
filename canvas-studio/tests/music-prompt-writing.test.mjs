@@ -71,3 +71,18 @@ test('分册：标签字典与写法规则各自存在且含关键内容', () =>
   }
 })
 
+test('C-7 加严（2026-12-22 session-603d7fe5）：纯器乐 BGM 必须有排除词，且点明易唱化风险词', () => {
+  // 主文硬规则：必须写排除词组合 + 把 ambient pad / synth pad 等列为风险词
+  for (const marker of ['no choir', 'no hum', 'no wordless vocal', 'no vocal pad', 'no ad-libs', '易唱化', 'ambient pad', 'synth pad', '请试听是否有人声']) {
+    assert.ok(body.includes(marker), 'music-prompt-writing 主文缺少 C-7 加严要点：' + marker)
+  }
+  // 分册词表：synth pads 必须带风险提示，防止照着词表写出人声哼唱
+  const rulesText = readFileSync(join(SKILL_DIR, 'references', 'caption-lyrics-rules.md'), 'utf8')
+  assert.match(rulesText, /纯器乐 BGM 的风险词/u, '分册必须标注易唱化风险词')
+  assert.match(rulesText, /no choir, no hum, no wordless vocal, no vocal pad/u, '分册必须给排除词组合')
+  // 工具描述：agent 第一手信息，必须带同样的双保险口径
+  const hostTools = readFileSync(join(ROOT, 'src', 'host-tools.ts'), 'utf8')
+  assert.match(hostTools, /instrumental, no vocals`[\s\S]{0,200}no choir, no hum, no wordless vocal/u, 'music_generation 工具描述必须带排除词双保险')
+  assert.match(hostTools, /易唱化词/u, 'music_generation 工具描述必须点明易唱化词')
+})
+

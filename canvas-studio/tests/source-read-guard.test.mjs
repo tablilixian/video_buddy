@@ -73,6 +73,38 @@ test('P0-1 放行：非创作会话（开发 / 排查插件本身）不受影响
   }
 })
 
+test('P0-1 放行：用户数据目录 ~/.videobuddy/canvas-studio（projects.json）不是插件根（session-603d7fe5）', () => {
+  const allowed = [
+    ['bash', { command: 'cd /Users/x/.videobuddy/canvas-studio; python3 -c "import json;print(json.load(open(\'projects.json\')))"' }],
+    ['bash', { command: 'cd ~/.videobuddy/canvas-studio && cat projects.json' }],
+    ['bash', { command: 'python3 -c "import json;print(json.load(open(\'/Users/x/.videobuddy/canvas-studio/projects.json\')))"' }],
+    ['read', { file_path: '/Users/x/.videobuddy/canvas-studio/projects.json' }],
+  ]
+  for (const [name, args] of allowed) {
+    const verdict = judgeSourceProbe(name, args, CREATION)
+    assert.equal(verdict.block, false, `用户数据目录被误拒：${name} ${JSON.stringify(args)} → ${verdict.reason}`)
+  }
+  // 数据目录里的插件实现路径（绝对路径）仍必须拒（数据目录前缀不能成为绕过口子）
+  const stillBlocked = judgeSourceProbe('read', { file_path: '/Users/x/.videobuddy/canvas-studio/src/narration.ts' }, CREATION)
+  assert.equal(stillBlocked.block, true, '数据目录前缀 + src 绝对路径仍必须拒')
+})
+
+test('P0-1 放行：cd 到 skills 后接 shell 分隔符（; & |）不误判为插件根（session-603d7fe5）', () => {
+  const allowed = [
+    ['bash', { command: `cd ${ROOT_PATH}/skills; grep -rn "同一镜" .` }],
+    ['bash', { command: `cd ${ROOT_PATH}/skills&& grep -rn "tts_narration" .` }],
+    ['bash', { command: `cd ${ROOT_PATH}/skills | head` }],
+    ['bash', { command: `(cd ${ROOT_PATH}/skills; ls)` }],
+  ]
+  for (const [name, args] of allowed) {
+    const verdict = judgeSourceProbe(name, args, CREATION)
+    assert.equal(verdict.block, false, `skills 目录被误拒：${name} ${JSON.stringify(args)} → ${verdict.reason}`)
+  }
+  // 同一命令里真的读实现（src/）仍必须拒
+  const stillBlocked = judgeSourceProbe('bash', { command: `cd ${ROOT_PATH}/skills; sed -n 1,40p ${ROOT_PATH}/src/narration.ts` }, CREATION)
+  assert.equal(stillBlocked.block, true, 'skills 前缀 + src 读取仍必须拒')
+})
+
 test('P0-1 拒收回执：给出替代知识入口与落地位置，不是一句「不行」', () => {
   const { reason } = judgeSourceProbe('bash', { command: `cd ${ROOT_PATH} && grep -rn x src` }, CREATION)
   assert.match(reason, /已拒绝/u)

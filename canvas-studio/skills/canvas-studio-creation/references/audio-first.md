@@ -74,7 +74,7 @@
 **顺序**：故事板（镜长估算占位）→ 落地 → **`tts_narration` 旁白先行（W0）** → 实测时长自动写回 → 写 HTML / 预览 / 逐镜渲染（W1–W3）→ BGM（W4）→ `web_render_timeline`（W5）→ `media_probe`（W6）。
 
 1. **写故事板时镜长只是估算**：旁白按目标时长分配到各镜，**每镜 ≥30 字**（短钩子/转场镜计划镜长 <4s 豁免）、**整片 ≥4.0 字/秒**、**每镜 ≥1 句因果/转折**、`keyPoints` 词面覆盖 ≥35%；回执「⏱ 时长估算」逐镜给「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys」，仅预览。**§03 薄旁白（<30 字且计划镜长 ≥4s）阻断落地**，按「还差 N 字」补齐。
-2. **落地后立刻 `tts_narration`（逐段 `shotRef`）**：代码路线不按镜窗口拦截（只对 >60 字偏长、<8 字太薄提示），一次定稿合成；远端 TTS 失败会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`，账单类错误不兜），回执带 warnings。
+2. **落地后立刻 `tts_narration`（一镜一段 `shotRef`）**：**一个镜的旁白合成一段**——同镜多句合并成一条 `text`（句号 / 逗号连接），`lines` 里同一 `shotRef` 只出现一次（`web_render_timeline.narrations` 同一镜只能一段；一句一条会让镜长被反复回写、分镜托盘残留大量废音频，session-603d7fe5 因此把 23 句返工成 8 段、多花约 14 分钟）；代码路线不按镜窗口拦截（只对 >60 字偏长、<8 字太薄提示），一次定稿合成；远端 TTS 失败会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`，账单类错误不兜），回执带 warnings。
 3. **镜长自动写回与锁定**：每镜 `实测秒数 + 0.7s 尾长`、按 `fps` 帧向上取整（`ceil((audioSec + 0.7) × fps) / fps`），**无条件写回**故事板 `shot.duration` / `shot.frames`（同时记 `shot.narrationMeasuredSec`）、§03 旁白句 `duration`（标 `measured:true`）、镜页 `data-shot-seconds`，并在回执 amendments / notes 里记录「计划 X → 实测 + 尾 = Y」；过短 <1.5s 或过长 >20s 只提示、不阻断。同镜多段旁白按镜求和后再加一次尾长。
    - **总时长目标随实测同步（2026-12-22）**：`meta.targetDuration` 按各镜实测合计更新（并同步项目 plan）——偏差 ≤10% 静默采纳、10–30% 采纳并给一条提示、>30% 仍采纳但只给提示（不报错、不阻断后续流程；不要为旧目标重配旁白或调 speed）。
    - **实测镜长锁定**：已有 `narrationMeasuredSec` 的镜，`write_storyboard` patch 不得把镜长改回（会拒收并点名实测值），`web_write_shot_html` / `web_render_shot` 显式传入的 `shotSeconds` 不采用（以故事板实测镜长为唯一值）。没有实测记录的镜不锁。

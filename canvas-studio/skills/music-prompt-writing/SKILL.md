@@ -17,7 +17,8 @@ duration 三个** —— bpm / keyscale / language / timesignature 是请求模�
 
 1. **时长（CV-209 升级）**：BGM 的 `duration` 按 `canvas-studio-creation/references/toolchain-voice.md` §"BGM 时长铁律"的**余量梯度表**取——**宁可比视频长也不要短**（核心铁律）。音乐短于成片时循环兜底，**禁止变速拉伸**。常见梯度：`<15s` → `T+3`；`15–30s` → `T×1.3`；`30–60s` → `T+8`；`≥60s` → `T×1.2`。≤5 分钟单次生成即可，5min 约耗时 82s。
 2. **人声**：默认纯器乐 → `lyrics` 留空（工具自动填 `[Instrumental]`），Caption 同步写
-   `instrumental, no vocals` 类负向词压住人声（见 §2.1 硬规则 C-7 条）；
+   `instrumental, no vocals` 并补排除词 `no choir, no hum, no wordless vocal, no vocal pad`
+   （见 §2.1 硬规则 C-7 条，2026-12-22 加严）；
    要歌曲才写 lyrics——language 等元数据参数已退役，语言信息直接写进 Caption / lyrics。
 
 ## 二、Caption（prompt 参数）写法
@@ -65,10 +66,15 @@ duration 三个** —— bpm / keyscale / language / timesignature 是请求模�
 - **速度 / 调性 / 拍号直接写进 Caption**（C-6：本条此前误写「禁止写 BPM——走专门参数」，
   与 §2.1 自相矛盾且是 0.6 时代残留——0.7.0 后没有 bpm 等元数据参数，不存在「专门参数」；
   矛盾口径会让 agent 产出「走专门参数」类多余内容）。想让曲子快就写 `upbeat, 128 BPM` 这类速度词
-- **纯器乐 BGM 禁写人声正向词（C-7）**：Caption 不得出现 female vocal / male vocal /
-  choir / breathy 等人声词（分册音色质感词表里的「vocal」同样禁用于 BGM），并显式写
-  `instrumental, no vocals`。BGM 出了人声时：改 Caption 去掉人声词、补 no vocals 重生成——
-  没有参数能关人声，抽卡前先改词
+- **纯器乐 BGM 禁人声（C-7，2026-12-22 加严）**：Caption 不得出现 female vocal / male vocal /
+  choir / breathy 等人声词（分册音色质感词表里的「vocal」同样禁用于 BGM），**也不要用容易被人声化的
+  `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming`**——真机
+  session-603d7fe5 写了 `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出
+  无词哼唱 + 合唱垫；要铺底就换成 `warm analog synth, soft strings, felt piano, gentle arpeggio`。
+  **双保险必写**：开头 `instrumental, no vocals`，再补一组排除词
+  `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。BGM 出了人声时：改 Caption 去掉
+  人声词与易唱化词、补排除词重生成——没有参数能关人声，抽卡前先改词。**交付前提醒用户试听 BGM**：
+  工具不检测人声，回复里写一句「BGM 已生成，请试听是否有人声，若有我改词重生成」
 - **避免互斥描述**（古典弦乐 + 硬核金属会劣化）；要冲突就转译成时间轴演变
   （开头弦乐 → 中段金属 → 结尾 hip-hop）
 - 善用参考式表达：`in the style of 80s synthwave` 能一句话传达复杂美学

@@ -3653,7 +3653,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'music_generation',
       description:
-        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
+        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；**纯器乐 BGM 的 prompt 必须双保险**：开头 `instrumental, no vocals`，再补 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`，并避开 `ambient pad` / `synth pad` / `choir pad` / `ooh` / `ah` / `humming` 等易唱化词（真机 session-603d7fe5 的 `gentle synth pad` 出过无词哼唱；铺底改用 `warm analog synth, soft strings, felt piano`）；工具不检测人声，生成后提醒用户试听；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
       parameters: {
         // CV-127：纯器乐无需传 lyrics，缺省自动填 [Instrumental]（官方要求，空串语义不明）。
         prompt: { type: 'string' as const, required: true, description: '音频整体描述 tags（情绪/风格/乐器/节奏）；写法见技能 music-prompt-writing——CV-209 五维必写（剧情/对白/风格/环境/起止形态）' },
@@ -3757,7 +3757,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '⚠️ `fps` 必须与成片 `manifest.meta.fps` **完全一致**（24/25/30/60），否则整条旁白按比例错位。'
         + '返回值里 `voiceOver` 的 `src` 已经是同源 URL，**禁止改成 @ref / 节点 id**（manifest 的 `validateAssetRefField` 只认同源 URL）。'
         + '⚠️ **不是事务**：第 k 段失败时前 k-1 段已落卡、额度已花（回滚不退），报错里会给出已完成节点，**不要整批重跑**，用剩下的文本再调一次（锚传已完成的第一段）。'
-        + '**逐句绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一句属于哪一镜。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
+        + '**一镜一段绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一段属于哪一镜，**同一 `shotRef` 只能出现一次**——同镜多句合并成一条 `text`（句号连接），不要一句一条：`web_render_timeline.narrations` 同一镜只能一段，一句一条会在分镜托盘堆一堆废音频、镜长被反复回写（真机 session-603d7fe5 把 23 句返工成 8 段、多花约 14 分钟）。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
         + '时长仍由文本决定（没有「拉伸/压缩时长」的参数）；预算预检的估算语速**优先用本项目已合成配音的实测值**，没有实测样本时按每秒约 5 字估，传了 `speed` 会按倍率折算。'
         + '给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍：估算超出目标 15% 以内放行并带警告，超过就直接拒收并告诉你能放多少字 —— 一段都不合成、额度不花。'
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
@@ -3782,10 +3782,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               text: { type: 'string' as const, required: true, description: '这一段的台词（要念的话）。不能为空串' },
               gapSeconds: { type: 'number' as const, description: `可选：这一段**之前**的间隔（秒），覆盖全局 gapSeconds。负数 = 与上一段重叠。缺省 ${DEFAULT_VOICE_GAP_SECONDS}` },
               instructPrompt: { type: 'string' as const, description: '可选：这一段单独的声音设计（**一般不要写**——逐段改写会让音色漂移；只在「这一句是耳语」这类真需要时用）' },
-              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须逐段写**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后），也才会做逐镜窗口时长预检与实测镜长回写（代码路线 audio-first：合成后镜长 = 实测 + 0.7s 自动回写；生成路线：超窗 15% 合成前拒收）' },
+              shotRef: { type: 'string' as const, description: '可选：**这一段旁白属于哪一镜**（「分镜 N · 景别」标题、「分镜 N」镜号、sbRef 里的镜号「S1-Sh1」，或卡节点 id）—— 来自分镜提交的工具结果。**镜内旁白/独白/画外音必须按镜写：一镜一段，同一 shotRef 只能出现一次（同镜多句合并成一条 text，句号连接）**，这段才会并进该镜（历程视图一行一镜里排在镜视频之后），也才会做逐镜窗口时长预检与实测镜长回写（代码路线 audio-first：合成后镜长 = 实测 + 0.7s 自动回写；生成路线：超窗 15% 合成前拒收）' },
             },
           },
-          description: `按顺序要念的段（1–${MAX_NARRATION_LINES} 段）。每段一个对象；顺序即时间顺序。拆段按语义断句（一句一口气），不要把一段话切成词组`,
+          description: `按顺序要念的段（1–${MAX_NARRATION_LINES} 段）。每段一个对象；顺序即时间顺序。**拆段单位是「镜」不是「句」**：一镜一段（同镜多句合并成一条 text，句号连接），同一 shotRef 只出现一次；只有整片通铺、不绑镜的旁白才按语义断句（不要把一段话切成词组）`,
         },
         voice: {
           type: 'object' as const,

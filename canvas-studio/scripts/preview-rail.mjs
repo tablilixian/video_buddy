@@ -151,21 +151,33 @@ const railFull = () => `
           </button>
         </div>
         <button type="button" class="csRailCreate" title="新建项目（跳转首页创作台）">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
-          创作
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>新建创作</span>
+          <span class="csRailCreateKbd" aria-hidden="true">⌘ N</span>
         </button>
         <nav class="csRailMenu" aria-label="功能菜单">
           <div class="csRailMenuItem csRailMenuItemOff" aria-disabled="true" title="即将上线">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2.5 11.6 7l4.4 1.6-4.4 1.6L10 14.7 8.4 10.2 4 8.6 8.4 7 10 2.5Z"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15v4M17 17h4M5 16v3M3.5 17.5h3"/></svg>
             灵感
           </div>
-          <button type="button" class="csRailMenuItem">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M6.2 3.5h7.6l3 4.6L10 16.8 3.2 8.1l3-4.6Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M3.4 8.1h13.2M10 16.6 7.3 8.1l2-4.5M10 16.6l2.7-8.5-2-4.5" stroke="currentColor" strokeWidth="1.1" opacity=".65"/></svg>
-            技能
+          <button type="button" class="csRailMenuItem" aria-current="page">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9.5V21h14V9.5M9.5 21v-6h5v6"/></svg>
+            首页
           </button>
           <button type="button" class="csRailMenuItem">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m10 2.6 7 3.5v7.8l-7 3.5-7-3.5V6.1l7-3.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="m3.4 6.3 6.6 3.3 6.6-3.3M10 9.6v7.6" stroke="currentColor" strokeWidth="1.2" opacity=".7"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15v4M17 17h4M5 16v3M3.5 17.5h3"/></svg>
+            技能
+            <span class="csRailMenuBadge">32</span>
+          </button>
+          <button type="button" class="csRailMenuItem">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3-9 4.5 9 4.5 9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
             资产
+            <span class="csRailMenuBadge">128</span>
+          </button>
+          <button type="button" class="csRailMenuItem">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+            项目
+            <span class="csRailMenuBadge">6</span>
           </button>
         </nav>
         <div class="csProjectsScroll">
@@ -332,11 +344,12 @@ ${[1, 2, 3, 4, 5, 6].map(tone => `      <span class="csProjectCover csCoverTone$
     </div>
   </div>
   <div class="pvItem">
-    <span class="pvLabel">「＋创作」主按钮（chip 实底，accent 留给升级钮）</span>
+    <span class="pvLabel">「＋ 新建创作」主按钮（accent 淡底渐变 + accent 描边 + ⌘ N 角标）</span>
     <div class="pvTones">
-      <button type="button" class="csRailCreate" style="flex: 0 0 auto; width: 130px">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>
-        创作
+      <button type="button" class="csRailCreate" style="flex: 0 0 auto; width: 200px">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>新建创作</span>
+        <span class="csRailCreateKbd" aria-hidden="true">⌘ N</span>
       </button>
       <button type="button" class="csCreditsUpgrade" style="flex: 0 0 auto; width: 130px" disabled>升级套餐</button>
     </div>
@@ -446,10 +459,11 @@ ${[1, 2, 3, 4, 5, 6].map(tone => `      <span class="csProjectCover csCoverTone$
     check('分组计数右对齐', countFloat === 'right', countFloat)
 
     /* ---- R5 / REQ-030：主次对比 + 占位语义 ----
-       「＋创作」= chip 实底（accent 渐变留给升级钮）；灵感占位降透明；
-       升级套餐 accent 渐变实底；未分组平铺 + 分隔线，不渲染「未分组」节头。 */
-    var createBg = cs('.csRailCreate', 'background-color')
-    check('「＋创作」按钮是实底', createBg !== 'rgba(0, 0, 0, 0)' && createBg !== 'transparent', createBg)
+       「＋ 新建创作」= accent 淡底渐变 + accent 描边（2026-12-22 对齐效果图 .new-btn）；
+       灵感占位降透明；升级套餐 accent 渐变实底；未分组平铺 + 分隔线，不渲染「未分组」节头。 */
+    var createBg = cs('.csRailCreate', 'background-image')
+    check('「＋ 新建创作」按钮是 accent 淡底渐变', createBg.indexOf('gradient') >= 0, createBg)
+    check('导航当前项有左缘竖条（::before）', getComputedStyle(document.querySelector('.csRailMenuItem[aria-current="page"]'), '::before').width === '3px')
     check('灵感占位降透明（②A 置灰）', parseFloat(cs('.csRailMenuItemOff', 'opacity')) < 1)
     check('升级套餐是 accent 渐变实底', cs('.csCreditsUpgrade', 'background-image').indexOf('gradient') >= 0)
     check('未分组平铺区与分组区之间有分隔线', document.querySelector('.csProjectFlatDivider') !== null)

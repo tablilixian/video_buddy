@@ -1659,8 +1659,10 @@ const STUDIO_STYLES = `
  * 本按钮跳首页创作台（D4），新建分组入口上移段头「＋」（见 ProjectList.tsx）。
  */
 
-/* 「＋ 创作」主按钮：材料走「壳上一档 chip 实底 + 描边」（与演示稿一致）——
-   主按钮的「主」体现在位置与份量，不在强调色；accent 渐变留给 Credits 升级钮。 */
+/* 「＋ 新建创作」主按钮：2026-12-22 对齐首页改版效果图 .new-btn ——
+   材料是 accent 淡底渐变（accent-soft → cyan 7%）+ accent 描边 + 顶部内高光，
+   文案「新建创作」+ 右侧 ⌘ N 键位提示（效果图 .kbd）。旧版是壳实底 + 灰描边、
+   文案只有「创作」、无快捷键角标，与效果图两处红框里的第一处不一致。 */
 .csRailCreate {
   font: inherit;
   flex: 0 0 auto;
@@ -1668,22 +1670,26 @@ const STUDIO_STYLES = `
   align-items: center;
   justify-content: center;
   gap: var(--cs-space-2, 8px);
-  margin: var(--cs-space-3, 12px) var(--cs-space-3, 12px) var(--cs-space-1, 4px);
-  height: 38px;
-  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
-  border-radius: var(--cs-radius-md, 10px);
-  background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
-  color: var(--dsw-alias-label-primary);
-  font-size: var(--cs-fs-md, 13px);
-  font-weight: 600;
+  margin: 0 var(--cs-space-3, 12px);
+  padding: 0 10px;
+  height: 40px;
+  border: 1px solid var(--cs-accent-border, var(--dsw-alias-border-l3));
+  border-radius: var(--cs-radius-lg, 12px);
+  background: linear-gradient(135deg, var(--cs-accent-soft, var(--dsw-alias-interactive-bg-hover)), color-mix(in srgb, var(--cs-cyan) 7%, transparent));
+  color: var(--cs-text, var(--dsw-alias-label-primary));
+  font-size: 12.5px;
+  font-weight: 650;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   cursor: pointer;
-  transition: background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
-              border-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+  transition: border-color 180ms var(--cs-ease, ease),
+              box-shadow 180ms var(--cs-ease, ease),
+              transform 180ms var(--cs-ease, ease);
 }
 
 .csRailCreate:hover:not(:disabled) {
-  background: var(--cs-float, var(--dsw-alias-bg-layer-2));
-  border-color: var(--cs-line-hi, var(--dsw-alias-border-l3));
+  border-color: var(--cs-accent, var(--dsw-alias-border-l3));
+  box-shadow: 0 8px 24px -8px var(--cs-glow, transparent);
+  transform: translateY(-1px);
 }
 
 .csRailCreate:disabled {
@@ -1692,42 +1698,108 @@ const STUDIO_STYLES = `
 }
 
 .csRailCreate svg {
-  color: var(--cs-accent-soft, var(--cs-accent));
+  color: var(--cs-accent, var(--dsw-alias-label-primary));
+  flex: 0 0 auto;
 }
 
-/* 菜单三项（灵感 / 技能 / 资产）。②A 拍板：灵感 = 置灰占位「即将上线」，
-   不可点（div + aria-disabled）；技能 / 资产是既有浮层的纯增量入口。 */
+/* 新建创作按钮右侧的键位角标（效果图 .new-btn .kbd：靠右、10px、淡底描边胶囊）。 */
+.csRailCreateKbd {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--cs-border, var(--dsw-alias-border-l2));
+  border-radius: 5px;
+  background: var(--cs-pill-bg, var(--dsw-alias-bg-layer-1));
+  color: var(--cs-muted, var(--dsw-alias-label-tertiary));
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 菜单项（首页 / 技能 / 资产 / 项目）。2026-12-22 对齐效果图 .nav-item ——
+   38px 行高、10px 圆角、默认 text-2 灰蓝（图标随文字，不再整列 accent 紫）；
+   当前项由 aria-current="page" 标记：淡底渐变 + 左缘 3px accent→cyan 竖条 +
+   图标转 accent；右侧计数徽标走 .csRailMenuBadge。旧版没有当前项高亮与计数。 */
 .csRailMenu {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--cs-space-1, 4px) var(--cs-space-3, 12px) var(--cs-space-2, 8px);
+  gap: 3px;
+  margin-top: var(--cs-space-3, 12px);
+  padding: 0 var(--cs-space-3, 12px) var(--cs-space-2, 8px);
 }
 
 .csRailMenuItem {
   font: inherit;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 7px 10px;
+  gap: 10px;
+  height: 38px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--cs-radius-md, 9px);
+  border-radius: 10px;
   background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-size: var(--cs-fs-md, 13px);
+  color: var(--cs-text-2, var(--dsw-alias-label-primary));
+  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--cs-duration-fast, 120ms) var(--cs-ease, ease);
+  transition: background-color 180ms var(--cs-ease, ease),
+              color 180ms var(--cs-ease, ease);
 }
 
 .csRailMenuItem:hover:not(:disabled) {
-  background: var(--cs-shell-2, var(--dsw-alias-bg-layer-1));
+  background: var(--cs-pill-bg, var(--dsw-alias-interactive-bg-hover));
+  color: var(--cs-text, var(--dsw-alias-label-primary));
+}
+
+.csRailMenuItem[aria-current='page'] {
+  color: var(--cs-text, var(--dsw-alias-label-primary));
+  font-weight: 600;
+  background: linear-gradient(90deg, var(--cs-accent-soft, transparent), transparent 85%);
+}
+
+.csRailMenuItem[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--cs-accent), var(--cs-cyan, var(--cs-accent)));
+  box-shadow: 0 0 12px var(--cs-glow, transparent);
 }
 
 .csRailMenuItem svg {
-  color: var(--cs-accent-soft, var(--cs-accent));
+  color: currentColor;
+  opacity: 0.9;
   flex: 0 0 auto;
+}
+
+.csRailMenuItem[aria-current='page'] svg {
+  color: var(--cs-accent, currentColor);
+  opacity: 1;
+}
+
+/* 菜单项右侧计数徽标（效果图 .nav-badge：10px、胶囊、淡底描边；当前项转 accent）。 */
+.csRailMenuBadge {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--cs-border, var(--dsw-alias-border-l2));
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-pill-bg, var(--dsw-alias-bg-layer-1));
+  color: var(--cs-muted, var(--dsw-alias-label-tertiary));
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.csRailMenuItem[aria-current='page'] .csRailMenuBadge {
+  color: var(--cs-accent, var(--dsw-alias-label-primary));
+  border-color: var(--cs-accent-border, var(--dsw-alias-border-l2));
+  background: var(--cs-accent-soft, var(--dsw-alias-interactive-bg-hover));
 }
 
 /* ②A：灵感占位态 —— 降透明度、禁 hover 反馈（挂 aria-disabled 的元素）。 */

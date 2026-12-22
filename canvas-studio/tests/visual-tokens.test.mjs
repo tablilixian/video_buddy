@@ -1964,3 +1964,42 @@ test('守卫：大厅技能卡 H3 角标必须复位为行内（不得叠用 .cs
   const lobby = ruleBody(STYLES_SRC, '.csLobbySkillH3')
   assert.match(lobby, /position:\s*static/, '大厅网格的行内角标必须复位 position: static，否则会叠到 .csLobbyContent 左上角')
 })
+
+test('2026-12-22 守卫：左栏「新建创作」按钮与导航菜单对齐首页改版效果图', () => {
+  // 设计稿 docs/ui-lobby-redesign-2026-12-21.html：.new-btn（accent 淡底渐变 +
+  // accent 描边 + 40px 高 + ⌘ N 角标 + 文案「新建创作」）与 .nav-item（38px 行高、
+  // 当前项淡底渐变 + 左缘 3px 竖条、图标默认随文字仅当前项 accent、右侧计数徽标）。
+  const dicts = codeOnly(readFileSync(new URL('../src/client/studio-ui-dicts.ts', import.meta.url), 'utf8'))
+  assert.match(dicts, /railCreate:\s*'新建创作'/, '中文主按钮文案必须是「新建创作」（效果图 .new-btn）')
+  assert.match(dicts, /railCreate:\s*'New creation'/, '英文主按钮文案同步（New creation）')
+
+  assert.match(STUDIO_FRAME_SRC, /className="csRailCreateKbd"[^>]*>⌘ N</, '新建创作按钮必须带 ⌘ N 角标（效果图 .kbd）')
+  assert.match(STUDIO_FRAME_SRC, /className="csRailMenuBadge">\{VISIBLE_CATALOG\.length\}/, '技能入口必须挂真实目录计数')
+  assert.match(STUDIO_FRAME_SRC, /className="csRailMenuBadge">\{libraryAssets\.length\}/, '资产入口必须挂真实资产计数')
+  assert.match(STUDIO_FRAME_SRC, /className="csRailMenuBadge">\{projects\.length\}/, '项目入口必须挂真实项目计数')
+  assert.match(STUDIO_FRAME_SRC, /aria-current=\{railActive === 'home' \? 'page' : undefined\}/, '首页当前项必须写 aria-current=page')
+  assert.match(STUDIO_FRAME_SRC, /aria-current=\{railActive === 'skills' \? 'page' : undefined\}/, '技能当前项必须写 aria-current=page')
+  assert.match(STUDIO_FRAME_SRC, /aria-current=\{railActive === 'assets' \? 'page' : undefined\}/, '资产当前项必须写 aria-current=page')
+  assert.match(STUDIO_FRAME_SRC, /aria-current=\{railActive === 'projects' \? 'page' : undefined\}/, '项目当前项必须写 aria-current=page')
+  // ⌘ N 角标不能只是画上去：必须真的挂了 keydown（meta/ctrl + n → goHome）。
+  assert.match(STUDIO_FRAME_SRC, /event\.key\.toLowerCase\(\) !== 'n'/, '⌘ N 提示必须有对应的快捷键处理')
+  assert.match(STUDIO_FRAME_SRC, /event\.preventDefault\(\)\s*\n\s*goHome\(\)/, '⌘ N 必须触发 goHome（与按钮同源）')
+
+  // 样式侧：主按钮 accent 材料 + 40px 高；导航当前项竖条/淡底；徽标靠右。
+  const createBody = ruleBody(STYLES_SRC, '.csRailCreate')
+  assert.match(createBody, /var\(--cs-accent-border/, '.csRailCreate 必须走 accent 描边')
+  assert.match(createBody, /linear-gradient\(135deg,\s*var\(--cs-accent-soft/, '.csRailCreate 必须是 accent 淡底渐变')
+  assert.match(createBody, /height:\s*40px/, '.csRailCreate 高度必须 40px')
+  assert.match(createBody, /box-shadow:\s*inset 0 1px 0/, '.csRailCreate 必须有顶部内高光')
+  assert.match(ruleBody(STYLES_SRC, '.csRailCreateKbd'), /margin-left:\s*auto/, '.csRailCreateKbd 必须靠右')
+  const activeBody = ruleBody(STYLES_SRC, ".csRailMenuItem[aria-current='page']")
+  assert.match(activeBody, /linear-gradient\(90deg,\s*var\(--cs-accent-soft/, '当前项必须有 accent 淡底渐变')
+  assert.match(activeBody, /font-weight:\s*600/, '当前项必须加粗')
+  assert.match(ruleBody(STYLES_SRC, ".csRailMenuItem[aria-current='page']::before"), /width:\s*3px/, '当前项必须有左缘 3px 竖条')
+  assert.match(ruleBody(STYLES_SRC, ".csRailMenuItem[aria-current='page'] svg"), /var\(--cs-accent/, '当前项图标必须走 accent')
+  const itemBody = ruleBody(STYLES_SRC, '.csRailMenuItem')
+  assert.match(itemBody, /height:\s*38px/, '.csRailMenuItem 行高必须 38px（效果图 .nav-item）')
+  assert.match(itemBody, /color:\s*var\(--cs-text-2/, '非当前项文字/图标走 text-2（不再整列 accent 紫）')
+  assert.match(ruleBody(STYLES_SRC, '.csRailMenuBadge'), /margin-left:\s*auto/, '计数徽标必须靠右')
+  assert.match(ruleBody(STYLES_SRC, ".csRailMenuItem[aria-current='page'] .csRailMenuBadge"), /var\(--cs-accent/, '当前项计数徽标必须转 accent')
+})

@@ -847,6 +847,19 @@ export function StudioFrame(props: StudioFrameProps) {
   const toastTimers = useRef(new Map<number, number>())
   // UI-10：全局模态焦点陷阱，应用根挂一次，覆盖全部 aria-modal 弹窗（含新增的）。
   useModalFocusTrap()
+  // 2026-12-22：左栏「新建创作」按钮上的 ⌘ N 提示必须真的能按（效果图 .new-btn .kbd）。
+  // 只认 Cmd/Ctrl + N（不带 Shift/Alt），阻止默认的「新建窗口」行为；动作与按钮
+  // 同源（goHome，新建入口唯一）。带修饰键，不会干扰输入框里的普通按键。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return
+      if (event.key.toLowerCase() !== 'n') return
+      event.preventDefault()
+      goHome()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [goHome])
   // UI-08：卸载时清掉所有 toast 计时器。
   useEffect(() => () => {
     for (const timer of toastTimers.current.values()) window.clearTimeout(timer)
@@ -2584,6 +2597,15 @@ export function StudioFrame(props: StudioFrameProps) {
   // work = 有对话（聊天回右栏）。切换完全由 CSS grid 完成（见 styles.ts），
   // 对话槽不做条件渲染 —— 卸载重建会丢草稿、滚动位置与会话绑定。
   const mode = projectId === null ? 'lobby' : hasConversation ? 'work' : 'lobby-pending'
+  // 2026-12-22：左栏导航当前项（效果图 .nav-item.active）。浮层打开时归对应入口；
+  // 否则首页/项目按是否选中项目二选一。写进 aria-current="page"，样式据此高亮。
+  const railActive: 'home' | 'skills' | 'assets' | 'projects' = skillMarketOpen
+    ? 'skills'
+    : libOpen
+      ? 'assets'
+      : projectCenterOpen || projectId !== null
+        ? 'projects'
+        : 'home'
 
   return (
     <div
@@ -2644,8 +2666,10 @@ export function StudioFrame(props: StudioFrameProps) {
                 </svg>
               </button>
             </div>
-            {/* REQ-030：「＋ 创作」主按钮 —— 新建项目入口唯一（D4），点它跳首页
-                创作台。原列表顶部「+ 新建项目」按钮随左栏重排退役。 */}
+            {/* REQ-030：「＋ 新建创作」主按钮 —— 新建项目入口唯一（D4），点它跳首页
+                创作台。原列表顶部「+ 新建项目」按钮随左栏重排退役。
+                2026-12-22：对齐首页改版效果图 .new-btn —— accent 淡底渐变 + accent
+                描边 + 右侧 ⌘ N 键位角标（快捷键已在下方 useEffect 接线）。 */}
             <button
               type="button"
               className="csRailCreate"
@@ -2653,66 +2677,78 @@ export function StudioFrame(props: StudioFrameProps) {
               disabled={creating}
               onClick={goHome}
             >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
               </svg>
-              {t('railCreate')}
+              <span>{t('railCreate')}</span>
+              <span className="csRailCreateKbd" aria-hidden="true">⌘ N</span>
             </button>
-            {/* REQ-030 ②A：菜单三项。灵感 = 置灰占位「即将上线」（div + aria-disabled，
-                不可点）；技能 / 资产 = 既有浮层的纯增量入口（CV-065 SkillMarket /
-                REQ-001 AssetLibraryPage，lobby / work 共用）。 */}
+            {/* REQ-030 ②A：菜单项（首页 / 技能 / 资产 / 项目）。灵感 = 置灰占位
+                「即将上线」（div + aria-disabled，不可点）；技能 / 资产 / 项目 =
+                既有浮层的纯增量入口（CV-065 SkillMarket / REQ-001 AssetLibraryPage /
+                ProjectCenter，lobby / work 共用）。
+                2026-12-22：对齐效果图 .nav-item —— 当前项走 aria-current="page"
+                （淡底渐变 + 左缘竖条 + accent 图标），右侧挂真实计数徽标。 */}
             <nav className="csRailMenu" aria-label={t('railMenuAria')}>
               <button
                 type="button"
                 className="csRailMenuItem"
+                aria-current={railActive === 'home' ? 'page' : undefined}
                 onClick={goHome}
               >
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3.2 9.4 10 3.5l6.8 5.9M5 8.6v7.4h10V8.6" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m3 10.5 9-7.5 9 7.5" />
+                  <path d="M5 9.5V21h14V9.5M9.5 21v-6h5v6" />
                 </svg>
                 {t('navHome')}
               </button>
               {/* 2026-12-18：灵感页签先隐藏（保留代码与占位语义，仅加 hidden 不可见），
                   后续需要时去掉 hidden 即可恢复。 */}
               <div className="csRailMenuItem" aria-disabled="true" title={t('railComingSoon')} hidden>
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                  <path d="M10 2.5 11.6 7l4.4 1.6-4.4 1.6L10 14.7 8.4 10.2 4 8.6 8.4 7 10 2.5Z" />
-                  <path d="M15.8 12.6l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" opacity=".7" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+                  <path d="M19 15v4M17 17h4M5 16v3M3.5 17.5h3" />
                 </svg>
                 {t('railInspiration')}
               </div>
               <button
                 type="button"
                 className="csRailMenuItem"
+                aria-current={railActive === 'skills' ? 'page' : undefined}
                 onClick={() => { setSkillMarketOpen(true) }}
               >
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path d="M6.2 3.5h7.6l3 4.6L10 16.8 3.2 8.1l3-4.6Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-                  <path d="M3.4 8.1h13.2M10 16.6 7.3 8.1l2-4.5M10 16.6l2.7-8.5-2-4.5" stroke="currentColor" strokeWidth="1.1" opacity=".65" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+                  <path d="M19 15v4M17 17h4M5 16v3M3.5 17.5h3" />
                 </svg>
                 {t('railSkills')}
+                <span className="csRailMenuBadge">{VISIBLE_CATALOG.length}</span>
               </button>
               <button
                 type="button"
                 className="csRailMenuItem"
+                aria-current={railActive === 'assets' ? 'page' : undefined}
                 onClick={() => { setLibOpen(true); void refreshLibrary() }}
               >
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path d="m10 2.6 7 3.5v7.8l-7 3.5-7-3.5V6.1l7-3.5Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-                  <path d="m3.4 6.3 6.6 3.3 6.6-3.3M10 9.6v7.6" stroke="currentColor" strokeWidth="1.2" opacity=".7" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m12 3-9 4.5 9 4.5 9-4.5L12 3Z" />
+                  <path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" />
                 </svg>
                 {t('railAssets')}
+                <span className="csRailMenuBadge">{libraryAssets.length}</span>
               </button>
               <button
                 type="button"
                 className="csRailMenuItem"
+                aria-current={railActive === 'projects' ? 'page' : undefined}
                 onClick={() => { setProjectCenterOpen(true) }}
               >
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3.2" y="4" width="13.6" height="12" rx="2" />
-                  <path d="M3.4 8h13.2M7.4 4v12" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="14" rx="3" />
+                  <path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4" />
                 </svg>
                 {t('navProjects')}
+                <span className="csRailMenuBadge">{projects.length}</span>
               </button>
             </nav>
             {/* CV-070：列表区独立滚动 —— 段头 + 项目行共享同一个滚动容器；

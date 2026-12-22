@@ -191,7 +191,10 @@ node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --
 
 ## 2.5 3D 镜脚本契约（仅 `data-wn-three` 镜，WN-10 逐条拦）
 
-需要 three.js 3D 场景时，用 `web_write_shot_html` 的 **`script` 参数**写纯 JS 场景代码，工具自动内联进 HTML、补 `data-wn-three` 标记、处理 `</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。
+**先看模板，再考虑自己写**：需要 three.js 3D / 程序化矢量场景时，先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 看
+`code-video-3d-templates/` 有没有现成脚本镜模板；命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（见本节末尾
+「现成模板」），不用自己写 `script`。自写时才用下面的 **`script` 参数**，工具自动内联进 HTML、补 `data-wn-three` 标记、处理
+`</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。
 
 ```js
 // web_write_shot_html({ shotId, html, script }) 的 script 参数：
@@ -223,7 +226,24 @@ window.__wn3d = {
 
 `Math.random()` / `Date.now()` / `requestAnimationFrame` 仍按 §3 的 WN-02 禁令处理——**3D 镜不豁免**，随机布局用固定种子（如 mulberry32）在 `buildReady` 之前展开。声明了 `data-wn-three` 却没暴露 `renderAt(t)` 函数：首帧 seek 会回 `ok:false` 并点名原因，不会静默黑屏。
 
-**现成一例可直用/可抄**：`references/code-video-3d-templates/ev-kurzgesagt-cosmos.html`（从 `doorlessai/explainer-video` 的 `kurzgesagt-cosmos` 移植，1920×1080 / 24s / 30fps，纯 Canvas 2D 程序化矢量脚本）。它已自带一段内联 `<script>`（暴露 `__wn3d` 且 `body` 已标 `data-wn-three`）：把**整份 HTML** 作为 `html` 参数传给 `web_write_shot_html`，**不要再传 `script` 参数**（也不要把 `<script>` 抽出来）。文案在脚本里、无 `data-bind`，回执会有一条 WN-07 warning（预期，不阻断）；改镜长直接改 `data-shot-seconds`，页内按比例映射到原场景，不会截断。来源/补丁/哈希/已知边界见该目录 README。
+**现成模板（优先路径）**：`references/code-video-3d-templates/` 收移植好的整镜脚本模板（上游 `doorlessai/explainer-video`，
+MIT；`catalog.json` 给中文名/题材/风险，`README.md` 是选型表与配额纪律，`thumbs/` 是拼版缩略图）。
+
+```text
+node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --kind 3d --keyword 光谱
+web_write_shot_html({ shotId: "S1-Sh1", template: "ev-kurzgesagt-cosmos" })   // 缺省取故事板当前镜长
+```
+
+- **只传 `template`**：Host 按白名单读取模板、把 `body[data-shot-seconds]` 写成故事板当前镜长（TTS 实测值），回执给模板名/来源/
+  最终镜长与逐条预检。**不要再传 `html`/`script`/`dataJson`**（互斥，会被拒收）；**不要读整份模板 HTML**（30–50KB 白耗上下文），
+  **不要 `@file:` 或 shell `cp`**（`@file:` 直接拒收，`cp` 绕过预检与阶段交付）。首轮画幅固定 1920×1080。
+- 预检回执：模板无 `data-bind`，**WN-07 warning 是预期**；`WN-02 / WN-10` 必须 PASS、error 必须 0。
+- 文案写在脚本里（英文硬编码，少量标签），不能改字；改镜长只改 `data-shot-seconds`，页内按 `[0, 镜长]` 等比映射到原场景（不截断），
+  改完重新走 `web_write_shot_html → web_preview_open 三帧 → web_render_shot`。
+- 配额：模板按 1 种模板计入整片模板种类；相邻两镜不连用强视觉脚本模板；与 CSS 模板混排保持底色/字体/节奏连续点；
+  首轮 `code-video-check.mjs` 不解析脚本镜（见 `code-video-planning.md` §0.2）。
+- 现成一例：`ev-kurzgesagt-cosmos`（`kurzgesagt-cosmos` 移植，1920×1080 / 24s / 30fps，纯 Canvas 2D 程序化矢量脚本）。
+  来源/补丁/哈希/已知边界见该目录 README。
 
 ## 3 动画：能枚举、能 seek、动作要撑到片尾
 

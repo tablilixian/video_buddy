@@ -106,7 +106,7 @@ const TOOL_PARAMS = {
     'title', 'meta', 'creative', 'visual', 'storyboard', 'narration', 'characters', 'sound',
     'facts', 'assets', 'constraints', 'awaitingLanding', 'baseRevision', 'mode', 'patch',
   ],
-  web_write_shot_html: ['shotId', 'html', 'dataJson', 'script', 'shotSeconds', 'width', 'height', 'fps'],
+  web_write_shot_html: ['shotId', 'html', 'template', 'dataJson', 'script', 'shotSeconds', 'width', 'height', 'fps'],
   web_preview_open: ['shotId', 'atFrame', 'width', 'height'],
   web_render_shot: ['shotId', 'quality', 'shotSeconds', 'width', 'height', 'fps', 'withCover', 'withSnapshot', 'force'],
   tts_narration: ['lines', 'fps', 'voice', 'startFrame', 'gapSeconds', 'speed', 'pitchSemitones', 'maxSeconds'],

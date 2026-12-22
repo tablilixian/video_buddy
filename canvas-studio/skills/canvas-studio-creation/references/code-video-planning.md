@@ -37,6 +37,12 @@
    ```
    同一条命令还会把 §0.2 第 1–6 条（模板配额 / 母题次数 / 色板一致 / 位置匹配 / 强母题连用）
    连同逐镜空拍、成片无字帧、交付卡字段、响度一起核；有 FAIL 时退出码为 1，**别带着 FAIL 交付**。
+9. **3D 脚本模板（`code-video-3d-templates/`）配额口径（2026-12-22 拍板）**：脚本镜模板按 **1 种模板**计入整片模板种类（与 CSS 模板同一个配额池）；
+   **相邻两镜不得连续使用两份强视觉 3D 脚本模板**；同一模板全片最多 2 镜；与 CSS 模板镜混排时保持底色 / 字体 / 节奏连续点（母题表写清过渡）。
+   **首轮 `code-video-check.mjs` 不解析脚本镜**（按 CSS `@keyframes` / `data-bind` 解析会误报，也不给它背书）：脚本镜靠 `web_write_shot_html`
+   回执（error 0、仅 WN-07 warning、WN-02/WN-10 PASS）+ 三帧预览 + 抽帧评审过闸；目录到 8–12 个后再评估接机器配额检查。
+   **何时不硬套**：模板是无 `data-bind`、英文标签硬编码的整段风格镜，要改文案 / 要精确数据图 / 竖屏 / 画面题材不匹配时，走 CSS 模板或自写 HTML，
+   不要为了用模板把分镜内容扭曲。选型先跑 `list-web-templates.mjs --kind 3d --keyword <题材>`（目录：`references/code-video-3d-templates/README.md`）。
 
 ## 1 拍点表：写镜前先填这张表
 
@@ -96,7 +102,7 @@
   1. **逐状态预览**：按拍点表每个元素的「入场 / 停留 / 退场」各取一帧（`web_preview_open` 的 `atFrame` 对应到秒），逐个元素核对位置、尺寸、时间误差 ≤ 1 帧；
   2. **同帧对照**：复刻类任务把参考片同一时刻的帧与页面帧并排看（`web_render_shot` 的评审拼版图 + 参考片截图），逐项写「哪一格看到什么」。
 - 精修档仍是一镜一个页面、一份 `dataJson`；**不拆成多段产物**，也不引入第二套时间轴。
-- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约（现成可直用一例：`references/code-video-3d-templates/ev-kurzgesagt-cosmos.html`）；仍做不了就换 Remotion 路线，**不要硬用 CSS 糊**。
+- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约 —— **先查现成脚本模板** `list-web-templates.mjs --kind 3d --keyword <题材>`，命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（现成一例：`ev-kurzgesagt-cosmos`，选型表与边界见 `references/code-video-3d-templates/README.md`）；没有匹配模板才用 `html` + `script` 自写；仍做不了就换 Remotion 路线，**不要硬用 CSS 糊**。
 
 ## 4 时间轴口径
 

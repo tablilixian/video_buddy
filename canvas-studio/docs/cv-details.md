@@ -3617,3 +3617,18 @@
 - **验证**：`ev-verify-port.mjs` 在 shipped 模板 `ev-kurzgesagt-cosmos` 上 **1/1 通过**（6/6 逐字节一致、幂等 OK、缩短/拉长映射 OK；seek 均值 8.27ms，堆峰值 2.92MB）；另用 /tmp 4 个 addon 模板对 `ev-ai-automation-pipeline` 验证 WebGL 分支 **1/1 通过**（6/6 容差内，maxDelta 1，幂等/映射 OK）。本机验证链：`typecheck`、`build`、`verify:loader`、`test:smoke` **5575 项 / 通过 5574 / 失败 0 / 1 skipped / 名单外新增 0**；`tests/code-video-3d-templates.test.mjs` 4 条（原 3 + 新 1）全绿。
 - **涉及文件**：`scripts/ev-headless.mjs`、`scripts/ev-verify-port.mjs`、`scripts/ev-template-thumbs.mjs`、`tests/code-video-3d-templates.test.mjs`、`skills/canvas-studio-creation/references/code-video-3d-templates/thumbs/ev-kurzgesagt-cosmos.jpg`、`docs/evidence/ev-port-verify-2026-12-22/`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **待验收**：阶段 D Skill/文档接入后，批 1 模板逐个生成缩略图 + `ev-verify-port --only <name>` 留证（Canvas 2D 逐字节、WebGL 容差内、幂等与映射全过），并做真机三帧 / 高清成片验收。
+
+#### CV-542 · 2026-12-22 脚本镜模板 Skill/文档接入：`template` 唯一写法 + 选型与配额纪律
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **需求/问题**：阶段 A–C 已把 `template` 写入、移植器 v2、验证器/门禁代码落齐，但 Skill 文档仍教「读整份 HTML 传 `html`」旧路，`code-video-planning.md` 没有脚本镜配额纪律，`tool-contracts.md` 参数表缺 `template`，Agent 会走回 `@file:` / `cp` / 读 50KB HTML 的老路。
+- **实现**：
+  1. `references/code-video-3d-templates/README.md` 全文改写：唯一推荐路径 `list-web-templates.mjs --kind 3d --keyword` → `web_write_shot_html({ shotId, template })` → 三帧预览 → `web_render_shot({ quality: "high" })`；选型表每模板一行（中文名/画面/场景/位置/强度/家族/完整镜/来源 slug+commit/画幅/时长@fps）；自然语言选型表（U0）；整片配额纪律（1 种模板、相邻不连用强视觉脚本镜、首轮不接 `code-video-check`）；生成器 7 步 + 产物硬闸（含 `/node_modules/` 残留与 `setPixelRatio(1)` 处理）；验证器/缩略图/已出证据；已知边界（无 data-bind、字体未随包、仅 16:9、模板名白名单、音频事件未映射）。
+  2. `references/tool-contracts.md` §2.1：`html` 改「与 `template` 二选一」，新增 `template` 行（白名单来源、互斥参数、固定 1920×1080、WN-07 预期、禁读整页/cp/script）；`dataJson` / `script` 标明与 `template` 互斥；补示例、回执新增行、写入前拒收清单（非法名/冲突/`@file:`/非 1920×1080）。
+  3. `references/web-native-authoring.md` §2.5：开头改为「先查 3D 模板再考虑自写 `script`」；末尾新增「现成模板（优先路径）」块（命令、只传 template、WN-07 预期、文案硬编码不可改、改镜长等比映射、配额与目录指向、现成一例）。
+  4. `references/code-video-planning.md` §0.2 新增第 9 条（脚本镜按 1 种模板计入整片配额、相邻两镜不连用强视觉脚本模板、同模板 ≤2 镜、混排保持底色/字体/节奏连续、首轮 `code-video-check` 不解析脚本镜也不背书、何时不硬套）；§3 精修档改为「先查模板 → 命中传 `template` → 无匹配才自写 `html`+`script`」。
+  5. `references/step-cards.md` W1 行补 3D 脚本镜选型与 `template` 写法、互斥、WN-07 预期；`references/quick-reference.md` §1 新增模板速查行、§2 新增 `@file:` 拒收与参数互斥/未知模板两条症状、§3 骨架纪律补 `--kind 3d`；`tests/contract-sync.test.mjs` 的 `web_write_shot_html` 参数清单登记 `template`。
+- **验证**：`skill-doc-anchors` 6、`skill-tool-refs` 25、`skill-progressive-disclosure` 9、`skill-catalog` 13、`skill-discipline` 11、`skill-mode-terms-guard` 3、`contract-sync` 16、`code-video-3d-templates` 4、`code-video-3d-catalog` 3、`web-native-template-instantiation` 5 均 0 失败；README 选型行与 manifest 校验通过；新增文案无退役执行模式用词。
+- **涉及文件**：`skills/canvas-studio-creation/references/{code-video-3d-templates/README,web-native-authoring,code-video-planning,step-cards,quick-reference,tool-contracts}.md`、`tests/contract-sync.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收**：随批 1 模板引入一起在真机验收前核对 Agent 是否能按文档走通 `list-web-templates --kind 3d` → `web_write_shot_html({ template })` → 三帧预览 → high 渲染。

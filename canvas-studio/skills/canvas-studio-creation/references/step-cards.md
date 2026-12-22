@@ -32,7 +32,7 @@
 | 步 | 产出物 | 主用工具 | 本步该读的分册（相对 skill 根） | 门禁 | 完成信号 | 阶段 |
 |---|---|---|---|---|---|---|
 | W0 旁白先行 | 旁白节点 + 实测时长写回故事板 | `tts_narration` | `references/tool-contracts.md` §3 · `references/audio-first.md` §六 | 已落地；**一镜一段**带 `shotRef`（同一 `shotRef` 只出现一次，同镜多句合并成一条 `text`）；旁白按每镜 ≥30 字定稿（一次定稿，不先合短稿再扩写） | 节点回执 + 镜长写回（实测 + 0.7s 尾） | S3 |
-| W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2 | 已落地；shotId 逐字等于故事板镜号；W0 已回写镜长（缺省自动取故事板镜长） | 预检回执 + WN 通过 | S2 |
+| W1 逐镜 HTML | `<项目>/web-native/<shotId>/index.html` | `web_write_shot_html` | `references/web-native-authoring.md` §1 · `references/tool-contracts.md` §2；3D 脚本镜先 `list-web-templates.mjs --kind 3d` 选型、传 `template: "ev-<slug>"`（不读整份模板 HTML；目录与配额见 `references/code-video-3d-templates/README.md`、`references/code-video-planning.md` §0.2） | 已落地；shotId 逐字等于故事板镜号；W0 已回写镜长（缺省自动取故事板镜长）；`template` 与 `html`/`script`/`dataJson` 互斥 | 预检回执 + WN 通过（模板镜仅 WN-07 warning 预期） | S2 |
 | W2 三帧预览 | 预览确认（用户看构图） | `web_preview_open` | `references/tool-contracts.md` §2 | 该镜 HTML 已写 | 预览回执（免计次） | S2 |
 | W3 定稿渲染（必做） | 该镜 mp4 + 画布节点（绑分镜卡，进分镜托盘）+ 版本链 + 首帧封面（评审图只落盘、不落画布） | `web_render_shot` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §2 | 预览确认后直接 `quality:"high"`（缺省 high）；**不可跳过**（跳过 ⇒ 托盘无片段、无版本链） | 渲染回执 + 评审拼版图 + 已绑分镜托盘 | S2 |
 | W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |

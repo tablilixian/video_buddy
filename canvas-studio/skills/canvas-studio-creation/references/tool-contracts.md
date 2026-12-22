@@ -100,13 +100,21 @@ write_storyboard({
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `shotId` | 是 | 只允许 `[A-Za-z0-9_-]{1,64}`；**改稿覆盖写同一个 id**（与故事板镜 id 对齐，如 `S1-Sh1`） |
-| `html` | 是 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2 |
-| `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
-| `script` | 否 | 仅 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }` |
-| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；**已实测镜忽略显式传入**（按故事板锁定值写入，页面 `data-shot-seconds` 一并改回）；未实测镜与故事板当前镜长不同时按传入值写入并给 `ℹ` 提示；帧率缺省 30fps） |
+| `html` | 与 `template` 二选一 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2。**不接受 `@file:` 文件引用**（不解析、直接拒收）；套用脚本镜模板改传 `template` |
+| `template` | 与 `html` 二选一 | 脚本镜模板名 `ev-<slug>`（白名单 `code-video-3d-templates/catalog.json`；先 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型）。Host 读取模板、按故事板当前镜长写 `body[data-shot-seconds]`、走同一套预检并回执逐条结果。**与 `html`/`script`/`dataJson` 互斥**；首轮画幅固定 1920×1080（传其它 `width`/`height` 拒收）；模板无 `data-bind`（WN-07 warning 预期），**不要读整份 HTML、不要 `cp`、不要传 `script`** |
+| `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径）；**与 `template` 互斥** |
+| `script` | 否 | 仅自写 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }`；**与 `template` 互斥** |
+| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；**已实测镜忽略显式传入**（按故事板锁定值写入，页面 `data-shot-seconds` 一并改回）；未实测镜与故事板当前镜长不同时按传入值写入并给 `ℹ` 提示；帧率缺省 30fps）。`template` 模式下 `shotSeconds` 同样缺省取故事板当前镜长并写入模板页 |
+
+示例（脚本镜模板）：`web_write_shot_html({ shotId: "S1-Sh1", template: "ev-kurzgesagt-cosmos" })` —— 只传 `shotId` + `template`（+ 必要时 `shotSeconds`）。
 
 - 落点：`<项目目录>/web-native/<shotId>/index.html`（+ `data.json`、自动生成 `tokens.css` 与随包字体）。
 - 返回：`text`（预检逐条 + 绑定摘要 + 下一步）。**预检不过也会写入**：按回执点名的 WN 规则改 HTML 再写一次。
+  `template` 模式回执额外给「模板：`ev-<slug>`（来源：上游 slug @ commit · 中文名）」「最终 data-shot-seconds：Ns（页内 renderAt 按它等比映射）」与逐条预检摘要；
+  **预期只有 WN-07 warning，WN-02/WN-10 必须 PASS**。
+- 写入前拒收（不落盘、不产生半截页面）：非白名单/非法模板名（含 `../` 路径）、`template` 与 `html`/`script`/`dataJson` 同传、
+  `@file:` 开头、缺 `html`/`template`、模板模式传非 1920×1080 画幅。按回执点名的冲突/修法改参数重调即可。
+  模板边界（无 `data-bind`、英文标签硬编码、改镜长等比映射）见 `code-video-3d-templates/README.md`。
 - 可用的 `tokens.css` 变量（只用这些，禁系统字体名/远程字体）：
   `--wn-color-bg` `--wn-color-bg-layer` `--wn-color-fg` `--wn-color-accent` `--wn-color-accent-2` `--wn-color-muted`
   `--wn-font-display` `--wn-font-body` `--wn-radius` `--wn-space-1`…`--wn-space-6` `--wn-shadow` `--wn-ease` `--wn-motion-unit`

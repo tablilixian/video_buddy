@@ -1,0 +1,82 @@
+{
+  "version": "1",
+  "note": "脚本镜（3D / 程序化）模板选型元数据的人工 SSOT；manifest.json 由 scripts/ev-port-shot.mjs 生成并合并本文件选型字段（tests/code-video-3d-templates.test.mjs 校验两处一致）。",
+  "labels": {
+    "position": {
+      "hook": "钩子",
+      "mid": "中段",
+      "outro": "收尾",
+      "generic": "通用"
+    },
+    "strength": {
+      "强": "强",
+      "中": "中",
+      "弱": "弱"
+    },
+    "family": {
+      "scene-3d": "3D 场景",
+      "map": "历史地图",
+      "cutaway": "剖面 / 工程",
+      "narrative": "叙事 / 绘本",
+      "motion": "动效 / 节奏",
+      "data": "数据演示"
+    }
+  },
+  "templates": [
+    {
+      "name": "ev-kurzgesagt-cosmos",
+      "file": "ev-kurzgesagt-cosmos.html",
+      "slug": "kurzgesagt-cosmos",
+      "titleZh": "高饱和扁平矢量科普",
+      "titleEn": "Flat Vector Science Cosmos",
+      "duration": 24,
+      "fps": 30,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "family": "scene-3d",
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "强",
+      "fullShot": true,
+      "scene": "矢量科普短叙事（纯 Canvas 2D 程序化绘制，脚本驱动）：白光束穿过晶体 → 折射 → 色散成七色光谱",
+      "useCase": "整段概念讲解 / 视觉风格强需求的完整镜（改文案需改脚本，不能走 data-bind）",
+      "keywords": [
+        "3D 脚本镜",
+        "矢量",
+        "科普",
+        "色彩",
+        "光谱",
+        "程序化",
+        "整段",
+        "color",
+        "light",
+        "spectrum"
+      ],
+      "motifs": [],
+      "notes": "纯 Canvas 2D；无 data-bind，画面含英文硬编码标签（极少）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "低",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-kurzgesagt-cosmos.jpg",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "kurzgesagt-cosmos",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourceSha256": "126ad02907aaef7053b55f31a45d01ee8398c85cd8d0ee23a0b515946bb60231"
+      }
+    }
+  ]
+}

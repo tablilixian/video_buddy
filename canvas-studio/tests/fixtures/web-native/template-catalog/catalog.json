@@ -1,0 +1,37 @@
+{
+  "version": "1",
+  "note": "测试 fixture：脚本镜模板白名单（仅用于 tests/web-native-template-instantiation.test.mjs）",
+  "labels": {
+    "position": { "hook": "钩子", "mid": "中段", "outro": "收尾", "generic": "通用" },
+    "strength": { "强": "强", "中": "中", "弱": "弱" },
+    "family": { "scene-3d": "3D 场景" }
+  },
+  "templates": [
+    {
+      "name": "ev-test-sample",
+      "file": "ev-test-sample.html",
+      "slug": "test-sample",
+      "titleZh": "测试模板",
+      "titleEn": "Test Sample",
+      "duration": 10,
+      "fps": 30,
+      "canvas": { "width": 1920, "height": 1080 },
+      "family": "scene-3d",
+      "position": ["mid"],
+      "strength": "中",
+      "fullShot": true,
+      "scene": "测试用脚本镜模板：纯 Canvas 2D 画一个色块",
+      "useCase": "测试",
+      "keywords": ["测试", "脚本镜"],
+      "motifs": [],
+      "notes": "仅测试",
+      "limits": ["无 data-bind"],
+      "risk": { "webgl": false, "bakedText": "无" },
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "test-sample",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048"
+      }
+    }
+  ]
+}

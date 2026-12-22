@@ -1,7 +1,7 @@
 {
   "porter": "canvas-studio/scripts/ev-port-shot.mjs",
-  "version": "1",
-  "note": "生成物，勿手改；重算命令：node canvas-studio/scripts/ev-port-shot.mjs --slug <slug>。上游提交与运行时/产物哈希逐份登记，来源不可复现（脏工作区）时生成器直接拒绝。",
+  "version": "2",
+  "note": "生成物，勿手改；重算命令：node canvas-studio/scripts/ev-port-shot.mjs --all（单份 --slug <slug>）。上游提交、style.json 自动字段、运行时/补丁/addon 哈希与产物哈希逐份登记，来源不可复现（脏工作区）时生成器直接拒绝。",
   "templates": [
     {
       "name": "ev-kurzgesagt-cosmos",
@@ -16,6 +16,61 @@
         "moduleSha256": "6b843609370d4bf259236780d8911fa2cd1c4f22ccb37ac202f49b0c615b113e",
         "license": "MIT",
         "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "style": {
+        "id": "kurzgesagt-cosmos",
+        "station": "06-science-3d",
+        "stationTitleEn": "How Things Work & 3D Cutaways",
+        "stationTitleZh": "万物原理与三维视觉奇观",
+        "order": 87,
+        "titleEn": "Flat Vector Science Cosmos",
+        "titleZh": "高饱和扁平矢量科普",
+        "taglineEn": "A seaside expedition follows a beam of white light through a crystal and into a sky full of color.",
+        "taglineZh": "一场海上探险，追着一束白光穿过晶体，看它如何分成满天彩虹。",
+        "demoTitleEn": "A Rainbow in a Crystal",
+        "demoTitleZh": "晶体里的彩虹",
+        "bestForEn": [
+          "Light and color experiments",
+          "Character-led science stories",
+          "Space and planetary exploration"
+        ],
+        "bestForZh": [
+          "光与色彩实验",
+          "角色驱动的科学故事",
+          "太空与行星探险"
+        ],
+        "palette": [
+          "#78EBF9",
+          "#56FFE8",
+          "#153E32",
+          "#3D1662",
+          "#FF5770",
+          "#ED278F",
+          "#FFD349",
+          "#F2FFFA"
+        ],
+        "bgm": "editorial_pulse",
+        "tech": [
+          "Canvas 2D vector animation",
+          "Three.js vector math",
+          "Articulated character rigs",
+          "Procedural marbling"
+        ],
+        "duration": 24,
+        "fps": 30,
+        "supports": [
+          "16:9",
+          "9:16"
+        ],
+        "benchmarkChannel": {
+          "name": "Kurzgesagt – In a Nutshell",
+          "handle": "@kurzgesagt",
+          "url": "https://www.youtube.com/@kurzgesagt",
+          "subscribers": 25900000,
+          "subscribersDisplay": "25.9M",
+          "referenceVideo": "https://www.youtube.com/watch?v=ujkD4SxPKOI",
+          "referenceTitle": "AI Just Crossed the Terrifying Line - Now What?"
+        }
       },
       "runtime": {
         "dir": "core/runtime",
@@ -38,10 +93,12 @@
           }
         ]
       },
+      "addons": [],
       "patches": [
         "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
-        "stage.js / player.js：`currentTime` 字段改名 `__evT`（避开 WN-10 对作者脚本 `*.currentTime =` 的静态拦截）",
-        "demo：抽掉 ES module/importmap；three 导入改为解构 window.THREE、runtime 导入改相对路径；esbuild 打成 IIFE",
+        "runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）",
+        "runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）",
+        "demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE",
         "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
       ],
       "canvas": {
@@ -54,8 +111,8 @@
       "stageId": "kurzgesagt-cosmos",
       "title": "A Rainbow in a Crystal",
       "bundle": {
-        "bytes": 38594,
-        "sha256": "34a4c741f6f26ba195adbf14cea24e7d2b976c1f54a04cd975811ba025fc4f8f",
+        "bytes": 47440,
+        "sha256": "21f5c618eb7f7b45fec55c3a2e1eee527c028b2667103fa0ba63a601800b9c5f",
         "format": "iife",
         "minify": true,
         "target": [
@@ -74,13 +131,15 @@
       },
       "slots": [],
       "keyframes": 0,
+      "titleZh": "高饱和扁平矢量科普",
+      "titleEn": "Flat Vector Science Cosmos",
+      "family": "scene-3d",
       "position": [
         "hook",
         "mid",
         "outro"
       ],
       "strength": "强",
-      "family": "scene-3d",
       "fullShot": true,
       "scene": "矢量科普短叙事（纯 Canvas 2D 程序化绘制，脚本驱动）：白光束穿过晶体 → 折射 → 色散成七色光谱",
       "useCase": "整段概念讲解 / 视觉风格强需求的完整镜（改文案需改脚本，不能走 data-bind）",
@@ -91,9 +150,25 @@
         "色彩",
         "光谱",
         "程序化",
-        "整段"
+        "整段",
+        "color",
+        "light",
+        "spectrum"
       ],
-      "motifs": []
+      "motifs": [],
+      "notes": "纯 Canvas 2D；无 data-bind，画面含英文硬编码标签（极少）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "低",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-kurzgesagt-cosmos.jpg"
     }
   ]
 }

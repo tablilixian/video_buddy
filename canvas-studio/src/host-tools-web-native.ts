@@ -40,7 +40,11 @@ import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, normalizeTimeline
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
 import { frameCountOf } from './web-native/render-seek.js'
 import { clampFrame, PREVIEW_FALLBACK_FPS, withPreviewTimeline } from './web-native/preview-bridge.js'
-import { DEFAULT_CANVAS, preflightFixLines } from './web-native/preflight.js'
+import { DEFAULT_CANVAS, preflightFixLines, type PreflightResult } from './web-native/preflight.js'
+import {
+  applyShotSecondsDeclaration, resolveThreeTemplate, templateSourceLabel, THREE_TEMPLATE_CANVAS,
+  type LoadedThreeTemplate,
+} from './web-native/template-catalog.js'
 import {
   judgeConvergence, judgeRenderBudget, judgeRewriteBudget, metricsNote, readMetrics, recordMetricsEvent, summarizeMetrics,
 } from './web-native/metrics.js'
@@ -213,6 +217,19 @@ export function shotSecondsOverrideNote(input: {
   return `ℹ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板当前镜长 ${storyboardSeconds.toFixed(2)}s 不同（该镜尚未记录旁白实测，按传入值${action === '写入' ? '写入镜页' : '渲染'}）。`
 }
 
+/** 模板写入回执的逐条预检行（WN-07 是模板无 data-bind 的预期 warning，不当成异常）。 */
+export function preflightRuleSummary(preflight: PreflightResult): string {
+  const items = preflight.results.map((entry) => {
+    if (entry.skipped) return `${entry.id} SKIP`
+    if (entry.ok) return `${entry.id} PASS`
+    if (entry.severity === 'warning') {
+      return `${entry.id} WARNING${entry.id === 'WN-07' ? '（无 data-bind，预期）' : ''}`
+    }
+    return `${entry.id} FAIL`
+  })
+  return `预检逐条：${items.join(' / ')}`
+}
+
 export function defineWebNativeTools(deps: WebNativeToolDeps) {
   return [
     defineTool({
@@ -227,6 +244,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 非 3D 镜动画只走 CSS animation/keyframes。'
         + '**3D 镜（three.js）**：传可选 `script` 参数写纯 JS 场景代码（暴露 `window.__wn3d = { buildReady, renderAt(t) }`），'
         + '工具自动内联进 HTML、补 `data-wn-three`、处理 `</script>` 转义，不必自己拼标签。'
+        + '**脚本镜模板（程序化 Canvas/WebGL 场景）**：传可选 `template: "ev-<slug>"`（先跑 `list-web-templates.mjs --kind 3d` 选型），'
+        + 'Host 按 `code-video-3d-templates/catalog.json` 白名单读取模板、按故事板实测镜长写好 `data-shot-seconds`、走同一套 WN 全规则预检并回执逐条结果'
+        + '（模板无 `data-bind`，WN-07 warning 是预期；WN-02/WN-10 必须 PASS）。`template` 与 `html`/`script`/`dataJson` 互斥；首轮固定 1920×1080。'
+        + '**不要读整份模板 HTML 内联传 `html`，也不要传 `@file:` 文件引用（工具不解析文件引用，会直接拒收）**；'
+        + '模板是整镜脚本，不能改文案（没有 data-bind），改镜长只传 `shotSeconds` 或按故事板 TTS 实测回写。'
         + '脚本只暴露 `renderAt(t)`：禁碰 `currentTime`、禁自己发 `postMessage`、禁 `Math.random`/`Date.now`（WN-10 逐条拦）。'
         + '**路由（§2.4）**：本通道只服务 web-native 路线。数据 / 图表 / 讲解类镜若模板 / 配方 / 卡'
         + '（`list_*` 有五判据 ✅）命中，仍走 `render_composition` + manifest，不要在这里手写 HTML 绕开机器判定；'
@@ -234,7 +256,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + WEB_ROUTE_SUMMARY,
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id：与已落地故事板 shots[].id 逐字一致（如 S1-Sh1，大小写敏感）；只允许字母数字下划线连字符，1–64 字符' },
-        html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）。非 3D 镜一个 <script> 都不要写' },
+        html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）。非 3D 镜一个 <script> 都不要写。**不接受 `@file:` 文件引用**（不解析、直接拒收）——套用脚本镜模板改传 `template`' },
+        template: {
+          type: 'string' as const,
+          description: '可选：脚本镜模板名 `ev-<slug>`（白名单来自 code-video-3d-templates/catalog.json；先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型）。'
+            + '与 `html` / `script` / `dataJson` 互斥；Host 读取模板 HTML、替换 `body[data-shot-seconds]`（缺省取故事板镜长/实测锁定值，否则模板原时长）、落盘 `<project>/web-native/<shotId>/index.html` 并回执逐条预检。'
+            + '不要读整份模板 HTML 内联，也不要传 `@file:`；首轮固定 1920×1080；模板无 `data-bind`（WN-07 warning 预期），改镜长用 `shotSeconds`',
+        },
         script: {
           type: 'string' as const,
           description: '可选：3D 镜的作者脚本（纯 JS，暴露 window.__wn3d = { buildReady, renderAt(t) }）。'
@@ -266,21 +294,65 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
       async execute(args, exec) {
         const a = args as Record<string, unknown>
         const shotId = typeof a.shotId === 'string' ? a.shotId.trim() : ''
-        const html = typeof a.html === 'string' ? a.html : ''
+        const rawHtml = typeof a.html === 'string' ? a.html : ''
+        const templateName = typeof a.template === 'string' ? a.template.trim() : ''
+        const scriptInput = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
         if (shotId === '') throwError('CS-WEB-004', { detail: 'web_write_shot_html 缺 shotId' })
-        if (html.trim() === '') throwError('CS-WEB-004', { detail: 'web_write_shot_html 的 html 是空的' })
+        // 真机 session-d5158017：模型把模板路径写成 `@file:` 当 HTML 传，被当成普通字符串写成 160B 废页
+        // 还回「预检全过」。本工具不解析任何文件引用 —— 在落盘之前直接拒收（不写半截文件）。
+        if (rawHtml.trim().startsWith('@file:')) {
+          throwError('CS-WEB-004', {
+            detail: '`web_write_shot_html` 不解析文件引用（`@file:`），不会读盘也不会落盘。'
+              + '要套用脚本镜模板请改传 `template: "ev-<slug>"`（Host 按 catalog 白名单读取模板并改好 data-shot-seconds，不用读整份 HTML）；'
+              + '要自写页面请传完整 HTML 字符串（以 `<!DOCTYPE html>` 开头）',
+          })
+        }
+        const hasTemplate = templateName !== ''
+        if (hasTemplate) {
+          const conflicts: string[] = []
+          if (rawHtml.trim() !== '') conflicts.push('`html`（模板自带整份 HTML，不要同时传）')
+          if (scriptInput !== undefined) conflicts.push('`script`（模板已自带内联脚本与 data-wn-three，再传会重复/破坏契约）')
+          if (a.dataJson !== undefined && a.dataJson !== null && a.dataJson !== '') {
+            conflicts.push('`dataJson`（脚本镜模板没有 data-bind，不接收 data.json；改镜长用 shotSeconds）')
+          }
+          if (conflicts.length > 0) {
+            throwError('CS-WEB-004', {
+              detail: `web_write_shot_html 参数互斥：\`template\` 不能与 ${conflicts.join('、')} 同传。`
+                + '只传 `{ shotId, template, shotSeconds? }` 即可（或去掉 template 改传完整 html 自写）',
+            })
+          }
+        }
+        if (rawHtml.trim() === '' && !hasTemplate) {
+          throwError('CS-WEB-004', {
+            detail: 'web_write_shot_html 需要 `html`（完整 HTML 字符串）或 `template`（脚本镜模板名 `ev-<slug>`）之一',
+          })
+        }
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         // CV-500 P0-1：盘路径统一走 registry 解析的项目目录（标题 sanitize），不拿 projectId 拼。
         const projectDir = deps.registry.projectDir(projectId)
         await assertShotIdInStoryboard(deps, projectId, shotId)
         const canvas = parseCanvas(a.width, a.height)
+        // 脚本镜模板白名单 / 画幅校验：全部在写盘之前完成，失败不落盘。
+        let resolvedTemplate: LoadedThreeTemplate | undefined
+        if (hasTemplate) {
+          resolvedTemplate = await resolveThreeTemplate(templateName)
+          if (canvas !== undefined
+            && (canvas.width !== THREE_TEMPLATE_CANVAS.width || canvas.height !== THREE_TEMPLATE_CANVAS.height)) {
+            throwError('CS-WEB-004', {
+              detail: `脚本镜模板画幅固定 ${String(THREE_TEMPLATE_CANVAS.width)}×${String(THREE_TEMPLATE_CANVAS.height)}（首轮不支持改画幅）：`
+                + `收到 width=${String(canvas.width)} height=${String(canvas.height)}。去掉 width/height 按模板原画幅写入`,
+            })
+          }
+        }
         // 首写 vs 改稿：一次通过率的分母只算首写（写十遍才过不等于十镜）。
         const firstWrite = !existsSync(join(shotPaths(projectDir, projectId, shotId).dir, 'index.html'))
         // L3 改稿闭环：写入前读该镜改稿预算，回执置顶报「第几次/失败几次/是否触上限」。
         // 软提示不拦截（铁律：预检 FAIL 也要写），但要让 agent 看见自己在不在打转。
         const budget = judgeRewriteBudget(await readMetrics(projectDir), shotId)
-        const script = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
-        const dataJson = normalizeObjectContainerParam('dataJson', a.dataJson, '{ "键": "值" }')
+        const script = scriptInput
+        const dataJson = resolvedTemplate === undefined
+          ? normalizeObjectContainerParam('dataJson', a.dataJson, '{ "键": "值" }')
+          : undefined
         // audio-first（PR1）：缺省取故事板当前镜长（TTS 实测回写后的权威值）；
         // 2026-12-22：已配旁白实测的镜（narrationMeasuredSec > 0）镜长已锁定 —— 显式 shotSeconds
         // 不采用（禁止把实测镜长改回去）；未实测的镜仍允许显式指定。
@@ -290,6 +362,25 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const measuredLocked = sbShotInfo.measuredSec !== undefined
         let effectiveSeconds = explicitSeconds ?? storyboardSeconds
         if (measuredLocked && storyboardSeconds !== undefined) effectiveSeconds = storyboardSeconds
+        // 模板实例化：Host 读取模板 HTML，替换 body[data-shot-seconds]，后续写盘/预检/回执走同一套路径。
+        let html = rawHtml
+        let templateSeconds: number | undefined
+        if (resolvedTemplate !== undefined) {
+          let targetSeconds = effectiveSeconds
+          if (targetSeconds === undefined) {
+            const declared = typeof resolvedTemplate.entry.duration === 'number' && resolvedTemplate.entry.duration > 0
+              ? resolvedTemplate.entry.duration
+              : Number(/data-shot-seconds\s*=\s*["']([0-9.]+)["']/u.exec(resolvedTemplate.html)?.[1] ?? Number.NaN)
+            if (!Number.isFinite(declared) || declared <= 0) {
+              throwError('CS-WEB-004', {
+                detail: `模板 ${resolvedTemplate.entry.name} 缺默认镜长（catalog.duration / data-shot-seconds 都没有），请显式传 shotSeconds`,
+              })
+            }
+            targetSeconds = declared
+          }
+          html = applyShotSecondsDeclaration(resolvedTemplate.html, targetSeconds)
+          templateSeconds = targetSeconds
+        }
         const result = await writeShot({
           projectDir,
           projectId,
@@ -298,8 +389,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           html,
           ...(script === undefined ? {} : { script }),
           ...(dataJson === undefined ? {} : { data: dataJson }),
-          ...(effectiveSeconds === undefined ? {} : { shotSeconds: effectiveSeconds }),
-          ...(canvas === undefined ? {} : { canvas }),
+          ...(resolvedTemplate === undefined
+            ? (effectiveSeconds === undefined ? {} : { shotSeconds: effectiveSeconds })
+            : (templateSeconds === undefined ? {} : { shotSeconds: templateSeconds })),
+          ...(resolvedTemplate === undefined
+            ? (canvas === undefined ? {} : { canvas })
+            : { canvas: { width: THREE_TEMPLATE_CANVAS.width, height: THREE_TEMPLATE_CANVAS.height } }),
           ...(a.fps === undefined ? {} : { fps: Number(a.fps) }),
         })
         // 实测锁定的镜：页面上若自己写了不同的 data-shot-seconds，统一改回故事板实测值
@@ -324,6 +419,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + `${result.scriptBytes === 0 ? '' : ` · 内联脚本 ${String(result.scriptBytes)}B`}）`,
         ]
         if (result.bindings !== undefined) lines.push(result.bindings.note)
+        // 模板实例化回执：模板名 + 上游来源标识 + 最终镜长 + 逐条预检（WN-07 是预期 warning）。
+        if (resolvedTemplate !== undefined) {
+          const title = resolvedTemplate.entry.titleZh ?? resolvedTemplate.entry.titleEn ?? ''
+          lines.push(
+            `模板：\`${resolvedTemplate.entry.name}\`（来源：${templateSourceLabel(resolvedTemplate.entry)}${title === '' ? '' : ` · ${title}`}）`,
+            `最终 data-shot-seconds：${String(templateSeconds ?? '')}s（已写入 body 声明；页内 renderAt 按它等比映射到模板原场景时长）`,
+            preflightRuleSummary(result.preflight),
+          )
+        }
         // audio-first：镜时长与故事板（TTS 实测回写后的权威值）对齐提示。
         if (storyboardSeconds !== undefined) {
           if (explicitSeconds === undefined) {
@@ -339,9 +443,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           (entry) => entry.id === 'WN-10' && !entry.skipped && !entry.ok && entry.severity === 'error',
         )
         lines.push(...(result.ok
-          ? [script === undefined
-            ? '下一步：先 `web_preview_open({ shotId })` 核对构图；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
-            : '下一步：先 `web_preview_open({ shotId })` 核对；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
+          ? [resolvedTemplate !== undefined
+            ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+            : script === undefined
+              ? '下一步：先 `web_preview_open({ shotId })` 核对构图；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+              : '下一步：先 `web_preview_open({ shotId })` 核对；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
           : [
             '**该镜当前不会被渲染**（预检有 error）。逐条改完再写一次即可 —— 不要为了过预检把 `data-bind` 删掉改成硬编码文案。',
             ...(scriptFailed

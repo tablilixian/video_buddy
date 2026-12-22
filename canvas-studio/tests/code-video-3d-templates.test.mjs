@@ -147,9 +147,105 @@ test('脚本镜移植模板：data-wn-three / __wn3d.renderAt 齐备，无 ESM /
       ['ESM import', /\bimport\s*[({"'\w$]/u],
       ['ESM export', /\bexport\s+(?:default|const|let|var|function|class|\{)/u],
       ['</script> 危险串', /<\/script/iu],
+      ['node_modules 残留', /\/node_modules\//u],
     ]
     for (const [label, pattern] of banned) {
       assert.ok(!pattern.test(code), `${entry.name} bundle 含禁用项：${label}`)
     }
   }
 })
+
+
+/** manifest ↔ catalog ↔ README ↔ 缩略图四处一致；addons 许可与哈希可查（CV-541）。 */
+test('脚本镜移植模板：manifest 与 catalog 选型字段一致，README 行与缩略图齐备，addons 许可可查', async () => {
+  const { manifest, entries, items } = await load()
+  assert.equal(manifest.version, '2', 'manifest version 应为 2（移植器 v2 产物）')
+  const catalog = JSON.parse(await readFile(join(TEMPLATES, 'catalog.json'), 'utf8'))
+  const catalogEntries = catalog.templates ?? []
+  assert.equal(catalogEntries.length, entries.length, 'catalog.json 与 manifest.json 模板数不一致（引入/退役模板时两处同改）')
+  const SELECTION_KEYS = [
+    'titleZh', 'titleEn', 'family', 'position', 'strength', 'fullShot', 'scene',
+    'useCase', 'keywords', 'motifs', 'notes', 'limits', 'risk', 'thumb',
+  ]
+  const readme = await readFile(join(TEMPLATES, 'README.md'), 'utf8')
+  const catalogByName = new Map(catalogEntries.map((entry) => [entry.name, entry]))
+  for (const { entry } of items) {
+    const fromCatalog = catalogByName.get(entry.name)
+    assert.ok(fromCatalog !== undefined, `${entry.name} 在 catalog.json 缺人工选型条目（SSOT 必须登记）`)
+    assert.equal(entry.file, fromCatalog.file, `${entry.name} file 与 catalog 不一致`)
+    assert.equal(entry.upstream?.slug, fromCatalog.slug, `${entry.name} slug 与 catalog 不一致`)
+    assert.equal(entry.upstream?.commit, fromCatalog.upstream?.commit, `${entry.name} commit 与 catalog 不一致`)
+    assert.equal(entry.upstream?.sourceSha256, fromCatalog.upstream?.sourceSha256, `${entry.name} sourceSha256 与 catalog 不一致`)
+    assert.equal(entry.duration, fromCatalog.duration, `${entry.name} duration 与 catalog 不一致`)
+    assert.equal(entry.fps, fromCatalog.fps, `${entry.name} fps 与 catalog 不一致`)
+    assert.deepEqual(entry.canvas, fromCatalog.canvas, `${entry.name} canvas 与 catalog 不一致`)
+    for (const key of SELECTION_KEYS) {
+      assert.deepEqual(entry[key], fromCatalog[key], `${entry.name} 选型字段 ${key} 与 catalog.json 不一致（重跑 ev-port-shot --all 或改 catalog）`)
+    }
+
+    // style.json 自动字段与 manifest 顶层一致（上游元数据未被硬编码替换）
+    assert.equal(entry.style?.id, entry.upstream?.slug, `${entry.name} style.id 与 slug 不一致`)
+    assert.equal(entry.style?.duration, entry.duration, `${entry.name} style.duration 与 duration 不一致`)
+    assert.equal(entry.style?.fps, entry.fps, `${entry.name} style.fps 与 fps 不一致`)
+    assert.equal(entry.style?.titleZh, entry.titleZh, `${entry.name} style.titleZh 与 titleZh 不一致`)
+    assert.equal(entry.style?.titleEn, entry.titleEn, `${entry.name} style.titleEn 与 titleEn 不一致`)
+    assert.ok(Array.isArray(entry.style?.palette) && entry.style.palette.length > 0, `${entry.name} style.palette 应为非空数组`)
+
+    // 缩略图：必须存在、JPEG 480×270、体积 8–40KB 量级
+    let thumb
+    try {
+      thumb = await readFile(join(TEMPLATES, entry.thumb))
+    } catch {
+      assert.fail(`${entry.name} 缺缩略图 ${entry.thumb}（先跑 node scripts/ev-template-thumbs.mjs）`)
+    }
+    assert.ok(thumb.length >= 8 * 1024 && thumb.length <= 40 * 1024, `${entry.name} 缩略图体积 ${thumb.length}B 超出 8–40KB 目标`)
+    assert.deepEqual(thumb.subarray(0, 3), Buffer.from([0xff, 0xd8, 0xff]), `${entry.name} 缩略图不是 JPEG`)
+    assert.deepEqual(jpegDimensions(thumb), { width: 480, height: 270 }, `${entry.name} 缩略图尺寸应为 480×270`)
+
+    // README 选型表行与 manifest 元数据一致（每引入一个模板必须补一行）
+    const row = readme.split('\n').find((line) => line.startsWith('|') && line.includes(`\`${entry.file}\``))
+    assert.ok(row !== undefined, `README.md 选型表缺 ${entry.file} 行`)
+    assert.ok(row.includes(`\`${entry.upstream.slug}\``), `${entry.name} README 行缺上游 slug`)
+    assert.ok(row.includes(entry.upstream.commit.slice(0, 8)), `${entry.name} README 行缺上游 commit 前缀 ${entry.upstream.commit.slice(0, 8)}`)
+    assert.ok(row.includes(`${entry.canvas.width}×${entry.canvas.height}`), `${entry.name} README 行缺画幅`)
+    assert.ok(row.includes(`${entry.duration}s @${entry.fps}fps`), `${entry.name} README 行缺时长/fps`)
+
+    // addons：白名单路径 + 哈希 + three.js 许可
+    const addons = Array.isArray(entry.addons) ? entry.addons : []
+    if (addons.length > 0) {
+      assert.equal(entry.threeLicenseFile, 'LICENSE-three.txt', `${entry.name} 带 addons 时必须登记 LICENSE-three.txt`)
+      const threeLicense = await readFile(join(TEMPLATES, entry.threeLicenseFile), 'utf8')
+      assert.match(threeLicense, /MIT License/u, 'LICENSE-three.txt 缺 MIT 正文')
+      assert.match(threeLicense, /three\.js/iu, 'LICENSE-three.txt 缺 three.js 版权行')
+    } else {
+      assert.equal(entry.threeLicenseFile, undefined, `${entry.name} 没有 addons 不应登记 threeLicenseFile`)
+    }
+    for (const addon of addons) {
+      assert.match(addon.path ?? '', /^node_modules\/three\/examples\/jsm\/[A-Za-z0-9/]+\.js$/u, `${entry.name} addon 路径不在白名单形态：${addon.path}`)
+      assert.match(addon.sha256 ?? '', SHA256, `${entry.name} addon 缺 sha256：${addon.path}`)
+    }
+  }
+})
+
+/** 读 JPEG SOF 段拿真实像素尺寸（防缩略图占位或改后缀）。 */
+function jpegDimensions(buffer) {
+  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return undefined
+  let offset = 2
+  while (offset + 9 < buffer.length) {
+    if (buffer[offset] !== 0xff) {
+      offset += 1
+      continue
+    }
+    const marker = buffer[offset + 1]
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+      offset += 2
+      continue
+    }
+    const length = buffer.readUInt16BE(offset + 2)
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) }
+    }
+    offset += 2 + length
+  }
+  return undefined
+}

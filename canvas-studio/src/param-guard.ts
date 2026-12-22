@@ -122,6 +122,10 @@ const HANDLE_PARAMS: readonly string[] = [
   // 模型会写 `science/basic` / `template1` 这类想当然的串（实测最常写的是「听起来
   // 应该存在」的体裁名）。由 loadTemplateBundle 找不到时列出可用 id，文案可执行。
   'templateId',
+  // CV-539：脚本镜模板名（`ev-<slug>`）—— 合法值只能来自
+  // `code-video-3d-templates/catalog.json`（`list-web-templates.mjs --kind 3d` 的输出），
+  // 与 templateId 同属「只能来自别处真实目录」的句柄（模型爱猜 `ev-xxx` 名字）。
+  'template',
   // A1（2026-11-11）：模板配乐位 —— 合法值只能来自音乐生成工具的产物 URL，与
   // imageUrl / videoUrl 同属「素材地址」（模型会写 `bgm.mp3` / `待生成` 这类占位）。
   'bgmUrl',

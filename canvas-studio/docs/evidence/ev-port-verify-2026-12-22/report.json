@@ -1,0 +1,178 @@
+{
+  "generatedAt": "2026-12-22T12:54:24.870Z",
+  "chromePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "chromeArgs": [
+    "--headless",
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--enable-webgl",
+    "--ignore-gpu-blocklist",
+    "--use-gl=angle",
+    "--enable-unsafe-swiftshader",
+    "--font-render-hinting=none",
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--remote-debugging-port=0"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "deviceScaleFactor": 1
+  },
+  "source": "/Users/wl/Desktop/job/learn/explainer-video",
+  "sourceCommit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+  "templatesDir": "/Users/wl/Desktop/job/learn/video_buddy/canvas-studio/skills/canvas-studio-creation/references/code-video-3d-templates",
+  "out": "/Users/wl/Desktop/job/learn/video_buddy/canvas-studio/docs/evidence/ev-port-verify-2026-12-22",
+  "frameFractions": [
+    0,
+    0.2,
+    0.4,
+    0.6,
+    0.8,
+    0.95
+  ],
+  "webglTolerance": {
+    "maxDelta": 2,
+    "maxDiffRatio": 0.0005
+  },
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "canvas2d": 1,
+    "webgl": 0
+  },
+  "templates": [
+    {
+      "name": "ev-kurzgesagt-cosmos",
+      "slug": "kurzgesagt-cosmos",
+      "file": "ev-kurzgesagt-cosmos.html",
+      "bytes": 49024,
+      "sha256": "59bd55ef8be112c22b5de3d0762aa2b44b49df50304f2ec5ce2e2cd3f63da33e",
+      "duration": 24,
+      "fps": 30,
+      "group": "canvas2d",
+      "init": {
+        "ok": true,
+        "rendererInfo": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "shadingLanguage": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        },
+        "errors": []
+      },
+      "frames": [
+        {
+          "t": 0,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "939b1869f852ee0c96613bcabb52f730549966aa032114f0d3ae845bf0ce9352",
+          "origSha256": "939b1869f852ee0c96613bcabb52f730549966aa032114f0d3ae845bf0ce9352",
+          "seekMsPort": 24.2,
+          "seekMsOrig": 32.1
+        },
+        {
+          "t": 4.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "9872122e14ae2a9850b42496866476e29f99f4f31ab5d9a6d73d75347fe4ec8d",
+          "origSha256": "9872122e14ae2a9850b42496866476e29f99f4f31ab5d9a6d73d75347fe4ec8d",
+          "seekMsPort": 3,
+          "seekMsOrig": 16.6
+        },
+        {
+          "t": 9.6,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "10168d202f2ca695d9d099c523456ee6858e16fd2c5ee4e302ea114c61a4b7d0",
+          "origSha256": "10168d202f2ca695d9d099c523456ee6858e16fd2c5ee4e302ea114c61a4b7d0",
+          "seekMsPort": 4,
+          "seekMsOrig": 16.4
+        },
+        {
+          "t": 14.4,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "7300ddba9480b21c83d01f19beedfd2a16170c54dba7ce4082b33dfb376bcfd5",
+          "origSha256": "7300ddba9480b21c83d01f19beedfd2a16170c54dba7ce4082b33dfb376bcfd5",
+          "seekMsPort": 10.3,
+          "seekMsOrig": 13.7
+        },
+        {
+          "t": 19.2,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "c994315d360829f2f5fb0e3dc11101647a3301e00a4b0a18238d49e5f56ec744",
+          "origSha256": "c994315d360829f2f5fb0e3dc11101647a3301e00a4b0a18238d49e5f56ec744",
+          "seekMsPort": 3.4,
+          "seekMsOrig": 1.3
+        },
+        {
+          "t": 22.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "fdca1bc70fb5becabbc887e23d160c70ecc24cd6d838b3f140090d43e9ef30bd",
+          "origSha256": "fdca1bc70fb5becabbc887e23d160c70ecc24cd6d838b3f140090d43e9ef30bd",
+          "seekMsPort": 4.7,
+          "seekMsOrig": 3.3
+        }
+      ],
+      "idempotency": {
+        "t1": 8.4,
+        "t2": 18,
+        "exact": true,
+        "pass": true,
+        "verdict": "exact"
+      },
+      "durationMapping": {
+        "shorten": {
+          "declared": 12,
+          "tNew": 4.8,
+          "targetTime": 9.6,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        },
+        "lengthen": {
+          "declared": 36,
+          "tNew": 21.6,
+          "targetTime": 14.4,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        }
+      },
+      "timing": {
+        "seekMs": {
+          "port": {
+            "min": 3,
+            "avg": 8.27,
+            "max": 24.2
+          },
+          "orig": {
+            "min": 1.3,
+            "avg": 13.9,
+            "max": 32.1
+          }
+        },
+        "memoryMB": {
+          "base": 2.55,
+          "max": 2.92
+        }
+      },
+      "sheet": "sheet-ev-kurzgesagt-cosmos.jpg",
+      "pass": true,
+      "errors": []
+    }
+  ]
+}

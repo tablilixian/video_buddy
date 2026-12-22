@@ -1679,7 +1679,9 @@ const STUDIO_STYLES = `
   color: var(--cs-text, var(--dsw-alias-label-primary));
   font-size: 12.5px;
   font-weight: 650;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  /* 顶部内高光走令牌混色（规则体禁写 rgba(255,255,255,…)：浅色主题下不可见，
+     且被 lobby-stash 的 CV-261 材料纪律守卫拦下）。 */
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--cs-text, var(--dsw-alias-label-primary)) 6%, transparent);
   cursor: pointer;
   transition: border-color 180ms var(--cs-ease, ease),
               box-shadow 180ms var(--cs-ease, ease),
@@ -2125,6 +2127,29 @@ const STUDIO_STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 2026-12-22：行内重命名输入框（菜单「重命名」→ 行名称就地编辑）。 */
+.csProjectRenameInput {
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin: -1px 0;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 1px solid var(--cs-accent, #6c5ce7);
+  border-radius: var(--cs-radius-sm, 6px);
+  background: var(--cs-surface-solid, var(--dsw-alias-bg-layer-2));
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: var(--cs-fs-md, 13px);
+  font-weight: 500;
+  outline: none;
+}
+
+/* 正在重命名的行保持高亮底，输入框不随 hover 浮起。 */
+.csProjectItemRenaming {
+  background: var(--cs-pill-bg-hover, var(--dsw-alias-interactive-bg-hover));
 }
 
 /* 副行 = 阶段 · 规格 · 相对时间。分隔号是**独立元素**而不是写进文本节点：
@@ -5792,6 +5817,16 @@ button.csNodeHeadAlert:hover {
 .csMenuAction:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* 2026-12-22：菜单项包装（置灰项的 title 提示挂在外层 —— disabled button 在
+   部分平台不派发悬停事件，提示会永远出不来）。 */
+.csMenuActionWrap {
+  display: flex;
+}
+.csMenuActionWrap > .csMenuAction {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .csMenuActionDanger {
@@ -13626,14 +13661,25 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 
 /* ---- 左栏「最近项目」精简态 ---- */
 /* 236px 侧栏里三条信息（封面 34 + 徽标 + kebab + 三段副行）会把标题挤到 2 个字。
-   最近列表按 mockup 精简：徽标只留状态图标（相对时间在副行里已有）、规格段让位、
-   行内菜单收进「查看全部项目 →」的项目中心（分组 / 重命名 / 删除 / 移动全在那里）。 */
+   最近列表按 mockup 精简：徽标只留状态图标（相对时间在副行里已有）、规格段让位。
+   2026-12-22：项目管理动作回到每行 hover 出的「⋯」菜单（打开所在文件夹 / 重命名 /
+   删除）；「⋯」只在鼠标悬停当前行、键盘焦点可见或菜单展开时出现，鼠标移开即隐藏。 */
 .csProjectListRecent {
   padding-top: 2px;
 }
 .csProjectListRecent .csProjectBadgeTime { display: none; }
 .csProjectListRecent .csProjectBadge { min-width: 0; }
-.csProjectListRecent .csProjectRowActions { display: none; }
+/* 最近列表不沿用「选中行常驻显示 / focus-within 显示」：鼠标点过 kebab 后焦点会留在
+   按钮上，不压掉的话鼠标移开三个点还挂着。键盘可达改由 :focus-visible 兜底。 */
+.csProjectListRecent .csProjectItem:focus-within .csProjectMenuBtn,
+.csProjectListRecent .csProjectItemActive .csProjectMenuBtn {
+  opacity: 0;
+}
+.csProjectListRecent .csProjectItem:hover .csProjectMenuBtn,
+.csProjectListRecent .csProjectItem .csProjectMenuBtn:focus-visible,
+.csProjectListRecent .csProjectItem:focus-within .csProjectMenuBtn[aria-expanded='true'] {
+  opacity: 1;
+}
 .csProjectsHeaderRecent {
   margin-top: 2px;
 }
@@ -13658,6 +13704,10 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 .csRecentAll:hover {
   background: var(--cs-pill-bg-hover);
   color: var(--cs-accent);
+}
+/* 2026-12-22：「查看全部项目」入口暂时隐藏（保留 DOM，仅不显示）。 */
+.csRecentAll[hidden] {
+  display: none;
 }
 
 /* ---- 宿主创作卡重塑（大厅 hero 态）：圆角渐变描边卡 + 光晕 ---- */

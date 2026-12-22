@@ -1204,6 +1204,29 @@ export class ProjectRegistry {
   }
 
   /**
+   * 2026-12-22：重命名项目（只改显示名，**不**重命名磁盘目录 —— 目录是会话 cwd /
+   * 工作区绑定 / 产物路径的稳定锚点，改名会让已打开的会话与外部引用全部失联）。
+   * 重名判据与 create 一致：大小写不敏感、排除自身；写 updatedAt 让列表按「最近
+   * 修改」重排（与 moveProjectToGroup 同一语义）。
+   */
+  async renameProject(projectId: string, name: string): Promise<StudioProject> {
+    const trimmed = name.trim()
+    validateProjectName(trimmed)
+    const projects = [...await this.list()]
+    const index = projects.findIndex((entry) => entry.id === projectId)
+    if (index === -1) throwError('CS-PROJ-001', { id: projectId })
+    const current = projects[index]!
+    if (current.name === trimmed) return current
+    if (projects.some((entry) => entry.id !== projectId && entry.name.toLowerCase() === trimmed.toLowerCase())) {
+      throwError('CS-USER-ERR', { message: `项目名已存在: ${trimmed}` })
+    }
+    const updated: StudioProject = { ...current, name: trimmed, updatedAt: nowIso() }
+    projects[index] = updated
+    await this.commitRegistry(projects)
+    return updated
+  }
+
+  /**
    * CV-264③：单字段刷 `updatedAt`（尽力而为版）。与 `updateWorkflow` 同一落盘
    * 模式，但**读不到记录时静默跳过**（draft 目录还没有 registry 记录，画布却
    * 可以先落盘）—— 排序提示不是业务状态，绝不把保存画布拖进错误面。

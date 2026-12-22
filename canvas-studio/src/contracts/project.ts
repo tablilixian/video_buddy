@@ -300,6 +300,12 @@ export interface StudioProject {
   /** Absolute path of the project directory; assets live under `assets/`. */
   dir: string
   /**
+   * 2026-12-22：wire-only 派生字段 —— Host `GET /canvas-studio/projects` 按磁盘实测
+   * 填入，标记 `dir` 当前是否仍是一个存在的目录。项目行菜单的「打开所在文件夹」
+   * 据此置灰并提示；**不落盘**，也不参与 registry 写入（缺省 = 未知，按不可用处理）。
+   */
+  dirAvailable?: boolean
+  /**
    * P7 creation workflow (mode + gate state). Optional on the wire so
    * pre-P7 registry documents stay readable; readers must treat absence as
    * `WORKFLOW_DEFAULT`.

@@ -3,6 +3,7 @@ import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useS
 import type { CSSProperties } from 'react'
 import type { InjectFace, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudioProjectListInjected } from './contracts.js'
+import type { StudioProject } from '../contracts/project.js'
 // CV-196：只借类型（`import type`）—— host-config 是 Host 侧模块，其值（schemastery /
 // dsh-settings）不进客户端 bundle，这条界线与 SettingsModal 的用法一致。
 import type { CanvasStudioConfig } from '../host-config.js'
@@ -51,6 +52,7 @@ import { CanvasBlankMenu, CanvasEdgeCreateMenu } from './canvas/CanvasBlankMenu.
 // REQ-037/CV-407：项目内「待落画布」条的落卡事件（index.ts 侧消费暂存）。
 import { LOBBY_LAND_STASH_EVENT } from './lobby-stash.js'
 import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs } from './api.js'
+import { openProjectFolder } from './open-project-folder.js'
 import type { ResolveRefItem } from '../contracts/reference.js'
 import { classifyFile, type MediaKind } from '../media-extension.js'
 import type { StudioCanvasNode, StudioCanvasView } from '../contracts/canvas.js'
@@ -459,7 +461,7 @@ const SHOW_STORYBOARD_VERSION_UI = false
 
 export function StudioFrame(props: StudioFrameProps) {
   const {
-    renderSlot, useStudio, refreshProjects, openProject, deleteProject, persistCanvas,
+    renderSlot, useStudio, refreshProjects, openProject, deleteProject, renameProject, persistCanvas,
     retryNode, cancelCurrentTurn, confirmKeyframes, rejectKeyframes, setWorkflowMode, landStoryboard,
     fetchStoryboardVersions, archiveStoryboardVersion, restoreStoryboardVersion, renameStoryboardVersion, fetchStoryboardDiff,
     activateSkill, deactivateSkill, actions, runEffectTests, runAutoTestScenario, runExperiment6, stopAutoTest, cleanupTestProjects,
@@ -1053,6 +1055,20 @@ export function StudioFrame(props: StudioFrameProps) {
       setToasts(prev => prev.filter(entry => entry.id !== id))
     }, TOAST_MS[kind])
     toastTimers.current.set(id, timer)
+  }
+  /**
+   * 2026-12-22：项目行菜单「打开所在文件夹」。走 open-project-folder（上游
+   * open-in-app 宿主路由）；失败时按原因给 toast（正常路径下无本地目录已在菜单
+   * 里置灰，这里兜底目录被外部删除 / 启动器失效）。
+   */
+  const handleOpenProjectFolder = (project: StudioProject): void => {
+    void openProjectFolder(project.dir).then((outcome) => {
+      if (outcome.ok) return
+      const key = outcome.reason === 'no-local-dir'
+        ? 'toastProjectFolderMissing'
+        : 'toastProjectFolderOpenFailed'
+      pushToast(t(key), 'error')
+    })
   }
   /**
    * CV-185：适配视野不再为了「全塞进屏幕」一路缩到看不清 —— 缩到可读下限就停，
@@ -2737,10 +2753,14 @@ export function StudioFrame(props: StudioFrameProps) {
                 {t('railAssets')}
                 <span className="csRailMenuBadge">{libraryAssets.length}</span>
               </button>
+              {/* 2026-12-22：需求——「项目」页签暂时隐藏（保留代码与 ProjectCenter
+                  入口，后续需要时去掉 hidden 即可恢复）；项目管理动作改由每条项目
+                  行 hover 出的「⋯」菜单承载。 */}
               <button
                 type="button"
                 className="csRailMenuItem"
                 aria-current={railActive === 'projects' ? 'page' : undefined}
+                hidden
                 onClick={() => { setProjectCenterOpen(true) }}
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2773,6 +2793,8 @@ export function StudioFrame(props: StudioFrameProps) {
                 onNewInGroup={(_groupId) => { goHome() }}
                 onOpen={openProject}
                 onDelete={deleteProject}
+                onRenameProject={renameProject}
+                onOpenProjectFolder={handleOpenProjectFolder}
                 onMoveToGroup={moveProjectToGroup}
                 onCreateGroup={createGroup}
                 onRenameGroup={renameGroup}
@@ -3372,6 +3394,8 @@ export function StudioFrame(props: StudioFrameProps) {
           onNewInGroup={(_groupId) => { setProjectCenterOpen(false); goHome() }}
           onOpen={(project) => { setProjectCenterOpen(false); void openProject(project) }}
           onDelete={deleteProject}
+          onRenameProject={renameProject}
+          onOpenProjectFolder={handleOpenProjectFolder}
           onMoveToGroup={moveProjectToGroup}
           onCreateGroup={createGroup}
           onRenameGroup={renameGroup}

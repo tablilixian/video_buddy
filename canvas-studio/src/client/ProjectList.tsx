@@ -23,6 +23,7 @@ import {
 import { formatRelativeTime } from '../relative-time.js'
 import { workflowStateStageKey } from '../workflow-stage.js'
 import { ProjectRowMenu } from './ProjectRowMenu.js'
+import { resolveFileManagerApp, type FolderOpenFailure } from './open-project-folder.js'
 import { StudioErrorState, StudioLoadingState } from './brand/States.js'
 import type { EffectTestRunState } from './project-store.js'
 
@@ -102,7 +103,16 @@ export interface ProjectListProps {
   onRefresh(): void
   onOpen(project: StudioProject): void
   onDelete(projectId: string): void
-  /** CV-091：把项目移入/移出分组（groupId=null 即归未分组）。 */
+  /** 2026-12-22：重命名项目（只改显示名，磁盘目录保持不变）。 */
+  onRenameProject(projectId: string, name: string): Promise<void> | void
+  /** 2026-12-22：在系统文件管理器里打开项目目录（菜单「打开所在文件夹」）。 */
+  onOpenProjectFolder(project: StudioProject): void
+  /**
+   * CV-091：把项目移入/移出分组（groupId=null 即归未分组）。
+   *
+   * 2026-12-22：行菜单里的分组入口已下线（分组管理暂时不需要），本回调与
+   * `groups` 一起保留仅为兼容 ProjectCenter / 既有调用面；当前无消费者。
+   */
   onMoveToGroup(projectId: string, groupId: string | null): void
   /** CV-091：新建分组。 */
   onCreateGroup(name: string): Promise<void>
@@ -164,7 +174,8 @@ const RECENT_PROJECT_LIMIT = 5
 function ProjectListInner(props: ProjectListProps) {
   const {
     projects: rawProjects, groups: rawGroups, selectedProjectId, phase, error, errorCode, errorParams, creating,
-    onRefresh, onNewInGroup, onOpen, onDelete, onMoveToGroup, onCreateGroup, onRenameGroup, onDeleteGroup, onOpenSettings,
+    onRefresh, onNewInGroup, onOpen, onDelete, onRenameProject, onOpenProjectFolder,
+    onCreateGroup, onRenameGroup, onDeleteGroup, onOpenSettings,
     onDismissError,
     effectTest, onRunEffectTests,
     workflows, sessionActivity,
@@ -219,6 +230,44 @@ function ProjectListInner(props: ProjectListProps) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuProjectId])
+  // 2026-12-22：行内重命名（菜单「重命名」→ 当前行名称切成输入框）。
+  // 只改显示名（onRenameProject），不碰磁盘目录；Enter / 失焦提交，Esc 取消。
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null)
+  const [projectRenameDraft, setProjectRenameDraft] = useState('')
+  const renameCancelRef = useRef(false)
+  const startRename = (project: StudioProject): void => {
+    renameCancelRef.current = false
+    setRenamingProjectId(project.id)
+    setProjectRenameDraft(project.name)
+  }
+  const finishRename = (project: StudioProject): void => {
+    const cancelled = renameCancelRef.current
+    renameCancelRef.current = false
+    const name = projectRenameDraft.trim()
+    setRenamingProjectId(null)
+    setProjectRenameDraft('')
+    if (cancelled || name.length === 0 || name === project.name) return
+    void onRenameProject(project.id, name)
+  }
+  // 2026-12-22：打开菜单时探测当前环境可用的文件管理器（上游 open-in-app 宿主路由）。
+  // probing 阶段先按可用处理（点击时 openProjectFolder 会等同一个探测 Promise）；
+  // 探测结果不可用才把入口置灰并提示。
+  const [folderOpener, setFolderOpener] = useState<'probing' | 'ready' | 'unsupported'>('probing')
+  useEffect(() => {
+    if (menuProjectId === null) return
+    let cancelled = false
+    setFolderOpener('probing')
+    void resolveFileManagerApp().then((app) => {
+      if (!cancelled) setFolderOpener(app === null ? 'unsupported' : 'ready')
+    })
+    return () => { cancelled = true }
+  }, [menuProjectId])
+  const folderUnavailableOf = (project: StudioProject): FolderOpenFailure | null => {
+    // 无本地目录（Host GET /projects 实测 dirAvailable）→ 置灰并提示「暂无本地文件夹」。
+    if (project.dirAvailable !== true) return 'no-local-dir'
+    if (folderOpener === 'unsupported') return 'no-file-manager'
+    return null
+  }
   // DD-08 / R5：dev 入口（「跑效果测试」）默认隐藏，见 DEV_TOGGLE_KEY。
   const [devOpen] = useState(() => loadDevToggle())
   // 一键效果测试面板：用例勾选 + 轮次号（缺省按既有项目名自增）。
@@ -296,6 +345,8 @@ function ProjectListInner(props: ProjectListProps) {
     setHoverAnchor(null)
   }
   const openHover = (projectId: string, row: Element): void => {
+    // 正在行内重命名时不弹状态详情浮框：输入框与浮框叠在一起没法打字。
+    if (renamingProjectId === projectId) return
     const rect = row.getBoundingClientRect()
     setHoverAnchor({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom })
     setHoverProjectId(projectId)
@@ -334,10 +385,12 @@ function ProjectListInner(props: ProjectListProps) {
     const status = statusOf(project)
     const badgeTime = badgeTimeText(badgeTimeModelOf(status, now), uiT)
     const waiting = status.state === 'waiting'
+    const renaming = renamingProjectId === project.id
     const itemClass = [
       'csProjectItem',
       project.id === selectedProjectId ? 'csProjectItemActive' : '',
       waiting ? 'csProjectItemWaiting' : '',
+      renaming ? 'csProjectItemRenaming' : '',
     ].filter(entry => entry !== '').join(' ')
     return (
       <div
@@ -363,7 +416,28 @@ function ProjectListInner(props: ProjectListProps) {
           {coverInitial(project.name)}
         </span>
         <span className="csProjectMeta">
-          <span className="csProjectName">{project.name}</span>
+          {renaming
+            ? (
+                <input
+                  className="csProjectRenameInput"
+                  value={projectRenameDraft}
+                  autoFocus
+                  disabled={creating}
+                  aria-label={uiT('projectRename')}
+                  // 行本身是 button 语义（点击 / 回车打开项目）：输入框里的点击与
+                  // 按键必须截停，否则打字会触发打开项目。
+                  onClick={(event) => { event.stopPropagation() }}
+                  onFocus={(event) => { event.stopPropagation(); event.currentTarget.select() }}
+                  onChange={(event) => { setProjectRenameDraft(event.target.value) }}
+                  onKeyDown={(event) => {
+                    event.stopPropagation()
+                    if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+                    if (event.key === 'Escape') { renameCancelRef.current = true; event.currentTarget.blur() }
+                  }}
+                  onBlur={() => { finishRename(project) }}
+                />
+              )
+            : <span className="csProjectName">{project.name}</span>}
           <span className="csProjectSub">
             {segments.map((segment, index) => (
               <Fragment key={index}>
@@ -441,9 +515,12 @@ function ProjectListInner(props: ProjectListProps) {
           <div className="csProjectsEmpty">{t('projectEmpty')}</div>
         )}
         {renderRows(recent)}
+        {/* 2026-12-22：需求——「查看全部项目」入口暂时隐藏（与左栏「项目」页签同批
+            隐藏）。保留代码与 onOpenAll 接线，后续恢复时去掉 hidden 即可。 */}
         <button
           type="button"
           className="csRecentAll"
+          hidden
           onClick={() => { props.onOpenAll?.() }}
         >
           {uiT('railAllProjects')}
@@ -455,11 +532,12 @@ function ProjectListInner(props: ProjectListProps) {
           return (
             <ProjectRowMenu
               project={menuProject}
-              groups={groups}
               anchor={menuAnchor}
               creating={creating}
+              folderUnavailable={folderUnavailableOf(menuProject)}
               onClose={closeMenu}
-              onMoveToGroup={onMoveToGroup}
+              onOpenFolder={onOpenProjectFolder}
+              onRename={startRename}
               onDelete={(projectId) => { void onDelete(projectId) }}
             />
           )
@@ -653,11 +731,12 @@ function ProjectListInner(props: ProjectListProps) {
         return (
           <ProjectRowMenu
             project={menuProject}
-            groups={groups}
             anchor={menuAnchor}
             creating={creating}
+            folderUnavailable={folderUnavailableOf(menuProject)}
             onClose={closeMenu}
-            onMoveToGroup={onMoveToGroup}
+            onOpenFolder={onOpenProjectFolder}
+            onRename={startRename}
             onDelete={(projectId) => { void onDelete(projectId) }}
           />
         )
@@ -720,7 +799,7 @@ function ProjectListInner(props: ProjectListProps) {
               value={renameDraft}
               autoFocus
               disabled={creating}
-              onChange={(event) => { setRenameDraft(event.target.value) }}
+              onChange={(event) => { setProjectRenameDraft(event.target.value) }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') void submitRename(key)
                 if (event.key === 'Escape') setRenameKey(null)

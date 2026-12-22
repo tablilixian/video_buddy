@@ -855,7 +855,15 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
       if (req.method === 'GET') {
         try {
           const projects: readonly StudioProject[] = await registry.list()
-          if (!res.destroyed) sendJson(res, 200, { projects })
+          // 2026-12-22：列表响应附带 `dirAvailable`（wire-only，磁盘实测）—— 行菜单
+          // 「打开所在文件夹」据此置灰并提示「暂无本地文件夹」。逐项 stat 失败（目录
+          // 被外部删除 / 无权限）一律按不可用，不让单个坏目录拖垮整张列表。
+          const enriched = await Promise.all(projects.map(async (project): Promise<StudioProject> => {
+            const available = typeof project.dir === 'string' && project.dir.length > 0
+              && await stat(project.dir).then(info => info.isDirectory()).catch(() => false)
+            return { ...project, dirAvailable: available }
+          }))
+          if (!res.destroyed) sendJson(res, 200, { projects: enriched })
         } catch (cause) {
           if (!res.destroyed) sendRouteFailure(res, cause, 500, '项目列表加载失败，请稍后重试。')
         }
@@ -911,9 +919,16 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
         req.once('aborted', onRequestAbort)
         res.once('close', onResponseClose)
         try {
-          const body = await readJson(req, controller.signal) as { id?: unknown; groupId?: unknown }
+          const body = await readJson(req, controller.signal) as { id?: unknown; groupId?: unknown; name?: unknown }
           if (typeof body.id !== 'string') {
             sendJson(res, 400, { error: '缺少 id' })
+            return
+          }
+          // 2026-12-22：PATCH 一个入口两种意图 —— 带 name = 重命名（只改显示名），
+          // 否则维持原「移动到分组」语义（分组 UI 虽已隐藏，旧客户端 / 数据兼容保留）。
+          if (typeof body.name === 'string') {
+            const project = await registry.renameProject(body.id, body.name)
+            if (!controller.signal.aborted && !res.destroyed) sendJson(res, 200, { ok: true, project })
             return
           }
           const groupId = body.groupId === null ? null : typeof body.groupId === 'string' ? body.groupId : null
@@ -921,7 +936,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           if (!controller.signal.aborted && !res.destroyed) sendJson(res, 200, { ok: true })
         } catch (cause) {
           if (!controller.signal.aborted && !res.destroyed) {
-            sendRouteFailure(res, cause, 400, '项目移动失败，请稍后重试。')
+            sendRouteFailure(res, cause, 400, '项目更新失败，请稍后重试。')
           }
         } finally {
           stopWatching()

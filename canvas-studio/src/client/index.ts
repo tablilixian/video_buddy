@@ -32,7 +32,7 @@ import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。
 import { refreshCreditsAfterGeneration } from './credits-store.js'
 import { invalidateSpendCache } from './spend-store.js'
-import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, retryStudioNode, rewriteStudioVideoPrompt, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
+import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, renameStudioProject, retryStudioNode, rewriteStudioVideoPrompt, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
 import { createBriefCaptureDefinition } from './brief-capture.js'
 import { cancelStudioRenderJob, fetchPendingStudioRenderJob, fetchStudioRenderJobViews, registerStoryboardUserRefs, reportStudioRenderProgress, type PendingStudioRenderJob } from './api.js'
 // 2026-10-23：渲染轮询的拍内决策表（纯函数，tests/render-poll-gate.test.mjs 钉住）。
@@ -2958,6 +2958,15 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             failWith(cause, '项目移动分组失败')
           }
         }
+        /** 2026-12-22：重命名项目（只改显示名）；成功后重拉列表刷新展示。 */
+        const renameProject = async (projectId: string, name: string): Promise<void> => {
+          try {
+            await renameStudioProject(projectId, name)
+            await refreshProjects()
+          } catch (cause) {
+            failWith(cause, '项目重命名失败')
+          }
+        }
         // REQ-001：全局资产库回调（均经 api.ts → /canvas-studio/library 路由）。
         // 刷新走 refreshLibrary（失败经 failWith 归 store 错误面）；写操作的错误
         // **原样抛回调用方**（资产库页自己决定怎么呈现——重名 CS-LIB-002 这类
@@ -3337,6 +3346,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           reloadCanvas: reloadCanvasQueued,
           openProject,
           deleteProject,
+          renameProject,
           createSampleProject,
           // CV-091：分组 CRUD + 移动（左侧栏可折叠分组）。
           refreshGroups,

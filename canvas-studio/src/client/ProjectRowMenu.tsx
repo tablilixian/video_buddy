@@ -1,17 +1,13 @@
 /**
- * DD-08 / R2：项目行的 kebab 菜单（取代行内原生 `<select>` 与常驻 ×）。
+ * 项目行的 kebab 菜单（DD-08 / R2 起；2026-12-22 按需求改为项目管理菜单）。
  *
- * ## 为什么换掉原生 select
+ * ## 动作
  *
- * 原实现是「移动到分组」直接摆一个 `<select>` 在行里。两个问题：
- * 1. **外观**：原生控件由操作系统绘制，暗色壳上渲染成一块亮底浮块，且它不吃
- *    插件的任何令牌 —— 四套预设、明暗两轨都影响不到它。截图里最刺眼的那块灰
- *    就是它。
- * 2. **语义**：它是行内**常驻**控件。一行里同时出现「移动到分组」+「×」两个
- *    常驻控件，而项目列表的默认动作是「打开项目」——次要动作比主要动作响。
- *
- * 现在全部行内动作收进一个菜单，且菜单语言复用既有的 `.csContextMenu` /
- * `.csMenuAction` 家族（`CanvasContextMenu.tsx` 已建立这套语言），不造第三套。
+ * 分组管理暂时下线（入口隐藏，分组数据与底层接口保留），菜单只留项目自身的管理：
+ *   1. 打开所在文件夹 —— 走上游 open-in-app 宿主路由；没有本地目录 / 当前环境不支持
+ *      时置灰，悬停提示原因；
+ *   2. 重命名 —— 关闭菜单后由 ProjectList 把行切成内联输入框（只改显示名，不动目录）；
+ *   3. 删除 —— 二次确认后删除项目（沿用既有 confirm 闸门）。
  *
  * ## 关闭语义
  *
@@ -34,31 +30,33 @@ import { askConfirm } from './confirm.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactElement } from 'react'
-import type { StudioProject, StudioProjectGroup } from '../contracts/project.js'
+import type { StudioProject } from '../contracts/project.js'
 import { useStudioUi } from './studio-locale.js'
+import type { FolderOpenFailure } from './open-project-folder.js'
 
 /** 菜单与触发按钮之间的间距（px）。 */
 const MENU_GAP = 4
 /** 视口边缘留白（px）—— 贴边会被读成「菜单被裁了一半」。 */
 const VIEWPORT_PAD = 8
 /** 首次渲染的高度估算：真实高度在 paint 前实测修正（这一步只为避免首帧闪跳）。 */
-const MENU_HEIGHT_GUESS = 240
+const MENU_HEIGHT_GUESS = 160
 
 export interface ProjectRowMenuProps {
   project: StudioProject
-  /** 全部用户分组（渲染成「移动到分组」的候选）。 */
-  groups: readonly StudioProjectGroup[]
   /** 触发按钮的实测视口坐标（由调用方在打开时量好）。 */
   anchor: { left: number; top: number; bottom: number }
   /** 有创建/改名等写操作在飞时，菜单项禁用（避免并发写同一份 registry）。 */
   creating: boolean
+  /** 「打开所在文件夹」不可用原因；null = 可用。 */
+  folderUnavailable: FolderOpenFailure | null
   onClose(): void
-  onMoveToGroup(projectId: string, groupId: string | null): void
+  onOpenFolder(project: StudioProject): void
+  onRename(project: StudioProject): void
   onDelete(projectId: string): void
 }
 
 export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
-  const { project, groups, anchor, creating, onClose, onMoveToGroup, onDelete } = props
+  const { project, anchor, creating, folderUnavailable, onClose, onOpenFolder, onRename, onDelete } = props
   const { t } = useStudioUi()
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number }>(() => ({
@@ -67,7 +65,7 @@ export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
   }))
 
   // paint 前把菜单夹进视口：下方放不下就翻到按钮上方，右侧放不下就左移。
-  // 用实测高度而不是估算值 —— 分组数量决定菜单高度，估错了翻页位置就是错的。
+  // 用实测高度而不是估算值 —— 菜单项数量变化后估错了翻页位置就是错的。
   useLayoutEffect(() => {
     const element = menuRef.current
     if (element === null) return
@@ -97,22 +95,24 @@ export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
     }
   }, [onClose])
 
-  const moveItem = (label: string, groupId: string | null): ReactElement => {
-    const active = (project.groupId ?? null) === groupId
-    return (
-      <button
-        key={groupId ?? '__ungrouped__'}
-        type="button"
-        className={active ? 'csMenuAction csMenuActionActive' : 'csMenuAction'}
-        disabled={creating}
-        // 当前项点了不写回（避免无意义的 registry 写 + updatedAt 抖动）。
-        onClick={() => { onClose(); if (!active) onMoveToGroup(project.id, groupId) }}
-      >
-        <span>{label}</span>
-        {active && <span className="csMenuActionMark" aria-hidden="true">✓</span>}
-      </button>
-    )
-  }
+  // 置灰项的悬停提示：disabled 的 <button> 在部分平台不派发悬停事件，title 挂在
+  // 外层包装上才能稳定出提示。
+  const folderHint = folderUnavailable === 'no-local-dir'
+    ? t('projectFolderMissing')
+    : folderUnavailable === 'no-file-manager'
+      ? t('projectFolderUnsupported')
+      : undefined
+
+  const folderItem = (
+    <button
+      type="button"
+      className="csMenuAction"
+      disabled={folderUnavailable !== null}
+      onClick={() => { onClose(); onOpenFolder(project) }}
+    >
+      <span>{t('projectOpenFolder')}</span>
+    </button>
+  )
 
   return createPortal(
     <div
@@ -122,9 +122,17 @@ export function ProjectRowMenu(props: ProjectRowMenuProps): ReactElement {
       aria-label={t('projectMenuAria', { name: project.name })}
       style={{ left: pos.left, top: pos.top }}
     >
-      <span className="csMenuLabel">{t('projectMoveToGroup')}</span>
-      {moveItem(t('projectUngrouped'), null)}
-      {groups.map(group => moveItem(group.name, group.id))}
+      {folderHint === undefined
+        ? folderItem
+        : <span className="csMenuActionWrap" title={folderHint}>{folderItem}</span>}
+      <button
+        type="button"
+        className="csMenuAction"
+        disabled={creating}
+        onClick={() => { onClose(); onRename(project) }}
+      >
+        <span>{t('projectRename')}</span>
+      </button>
       <button
         type="button"
         className="csMenuAction csMenuActionDanger"

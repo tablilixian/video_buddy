@@ -186,6 +186,8 @@ export interface StudioProjectListInjected {
   openProject(project: StudioProject): Promise<void>
   /** Delete a project (registry record + disk directory + canvas). */
   deleteProject(projectId: string): Promise<void>
+  /** 2026-12-22：重命名项目（只改显示名，磁盘目录不变）。 */
+  renameProject(projectId: string, name: string): Promise<void>
   /** CV-091：拉取分组元信息进 store。 */
   refreshGroups(): Promise<void>
   /** CV-091：新建分组。 */

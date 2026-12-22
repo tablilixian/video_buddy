@@ -292,6 +292,20 @@ export async function deleteStudioGroup(id: string, signal?: AbortSignal): Promi
 }
 
 /** CV-091：把项目移入/移出分组（groupId=null 即归未分组）。 */
+/** 2026-12-22：重命名项目（只改显示名，磁盘目录保持不变）。 */
+export async function renameStudioProject(
+  projectId: string,
+  name: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await readJson<{ ok: boolean }>(await fetch('/canvas-studio/projects', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: projectId, name }),
+    ...(signal === undefined ? {} : { signal }),
+  }))
+}
+
 export async function moveStudioProjectToGroup(
   projectId: string,
   groupId: string | null,

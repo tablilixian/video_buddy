@@ -96,7 +96,7 @@
   1. **逐状态预览**：按拍点表每个元素的「入场 / 停留 / 退场」各取一帧（`web_preview_open` 的 `atFrame` 对应到秒），逐个元素核对位置、尺寸、时间误差 ≤ 1 帧；
   2. **同帧对照**：复刻类任务把参考片同一时刻的帧与页面帧并排看（`web_render_shot` 的评审拼版图 + 参考片截图），逐项写「哪一格看到什么」。
 - 精修档仍是一镜一个页面、一份 `dataJson`；**不拆成多段产物**，也不引入第二套时间轴。
-- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约；仍做不了就换 Remotion 路线，**不要硬用 CSS 糊**。
+- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约（现成可直用一例：`references/code-video-3d-templates/ev-kurzgesagt-cosmos.html`）；仍做不了就换 Remotion 路线，**不要硬用 CSS 糊**。
 
 ## 4 时间轴口径
 

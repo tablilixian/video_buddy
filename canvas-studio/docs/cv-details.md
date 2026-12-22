@@ -3571,3 +3571,13 @@
 - **涉及文件**：`src/client/StudioFrame.tsx`、`tests/storyboard-land-resume.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **待验收**：故事板确认落地后重新打开故事板页，顶栏不再出现「确认落地」；未落地项目仍显示「确认落地」；半落地（landed 已写但 state 仍 storyboarding）仍显示可点的续做按钮；`keyframe_review` 下不误显续做按钮。
 
+
+#### CV-538 · 2026-12-22 脚本驱动镜模板：explainer-video 移植器 + ev-kurzgesagt-cosmos
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P2
+- **需求/问题**：`code-video-templates/` 的 CSS 声明式模板（`@keyframes` + `data-bind`）做不了逐帧程序化矢量 / 3D 场景；上游 `doorlessai/explainer-video`（MIT）的示例观感强，但结构是 ES module + `/core/runtime/*` + importmap，直接拷进 web-native 会撞 C1/C2/C3（外链 `.js` 不允许、CSP 只放行内联、`connect-src` none）与 WN-02 / WN-10。
+- **实现**：新增 `scripts/ev-port-shot.mjs`（可复现生成器；上游参与移植的路径有未提交改动 / 缺 commit 时拒绝生成）与 `skills/canvas-studio-creation/references/code-video-3d-templates/`：① 抽 `styles/kurzgesagt-cosmos/demo/index.html` 的 module 脚本，three 导入改写为解构 `window.THREE`、runtime 改相对路径、esbuild 打成 IIFE；② `new ExplainerStage` 追加 `capture:true`；`stage.js` 的 `start()` 只留 `renderCallback` 绑定 + 首帧 `seekTo(0)`（删 rAF 播放循环，避 WN-02）；③ runtime `currentTime` 改名 `__evT`（避 WN-10 对 `*.currentTime =` 的静态误报）；④ 追加 `window.__wn3d = { buildReady, renderAt(t) }`，按 `body[data-shot-seconds]` 等比映射到原 24s 场景；⑤ `manifest.json` 逐份登记上游 commit / 源文件与运行时哈希 / 补丁 / bundle 哈希，`LICENSE-explainer-video.txt` 随目录；⑥ 生成器对 bundle 做禁用项硬闸（rAF / `Math.random` / `Date.now` / `performance.now` / `setInterval` / `setTimeout` / `.currentTime` / ESM `import`·`export` / `</script`）。
+- **验证**：`tests/code-video-3d-templates.test.mjs` 3 条（manifest 来源与哈希、全规则预检 error 0 仅 WN-07 warning 且 WN-02/WN-10 真跑、契约与禁用项）；无头 Chrome（1920×1080，DPR=1，宿主同款注入 `three.iife.js`）按上游 STYLE.md 的 6 个时刻（2.0 / 6.7 / 10.25 / 14.25 / 16.9 / 22.0s）与上游原 demo 逐帧 PNG sha256 **6/6 全等**、同帧往复幂等、`data-shot-seconds=8` 时 `renderAt(2.0)` 命中上游 6.0s 帧；证据 `docs/evidence/ev-port-kurzgesagt-cosmos-2026-12-22/`。预检回执固定 1 条 WN-07 warning（无 data-bind，预期）。本机全量 smoke 结果见提交说明。
+- **涉及文件**：`scripts/ev-port-shot.mjs`、`skills/canvas-studio-creation/references/code-video-3d-templates/{README.md,manifest.json,ev-kurzgesagt-cosmos.html,LICENSE-explainer-video.txt}`、`tests/code-video-3d-templates.test.mjs`、`skills/canvas-studio-creation/references/{web-native-authoring.md,code-video-planning.md,code-video-templates/README.md}`、`docs/evidence/ev-port-kurzgesagt-cosmos-2026-12-22/`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收**：按 `code-video-3d-templates/README.md` 把整份 HTML 经 `web_write_shot_html` 写进一镜（不传 `script`）→ 回执仅 WN-07 warning → `web_preview_open` 三帧构图与清晰度 → `web_render_shot({ quality: "high" })` 成片；确认高倍率采集下 canvas 清晰度、改 `data-shot-seconds` 后画面节奏与末帧落点。

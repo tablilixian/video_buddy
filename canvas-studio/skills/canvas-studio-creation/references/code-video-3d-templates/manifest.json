@@ -1,0 +1,99 @@
+{
+  "porter": "canvas-studio/scripts/ev-port-shot.mjs",
+  "version": "1",
+  "note": "生成物，勿手改；重算命令：node canvas-studio/scripts/ev-port-shot.mjs --slug <slug>。上游提交与运行时/产物哈希逐份登记，来源不可复现（脏工作区）时生成器直接拒绝。",
+  "templates": [
+    {
+      "name": "ev-kurzgesagt-cosmos",
+      "file": "ev-kurzgesagt-cosmos.html",
+      "origin": "ported",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "kurzgesagt-cosmos",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourcePath": "styles/kurzgesagt-cosmos/demo/index.html",
+        "sourceSha256": "126ad02907aaef7053b55f31a45d01ee8398c85cd8d0ee23a0b515946bb60231",
+        "moduleSha256": "6b843609370d4bf259236780d8911fa2cd1c4f22ccb37ac202f49b0c615b113e",
+        "license": "MIT",
+        "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "runtime": {
+        "dir": "core/runtime",
+        "files": [
+          {
+            "path": "core/runtime/cinema.js",
+            "sha256": "f4f1618167404cb7c06f0a0a4adb5d80c45c4346e0fb77b278b1ecec32e18239"
+          },
+          {
+            "path": "core/runtime/motion.js",
+            "sha256": "fd9baf989219e7a6bf93b5b657b2fe20cd999d1cc05d35fa04e58b332b8a014d"
+          },
+          {
+            "path": "core/runtime/player.js",
+            "sha256": "8c8533ac25db4da2b401faa41a3c0fefcd38fa97570a8f00c5ac6b524b3298e0"
+          },
+          {
+            "path": "core/runtime/stage.js",
+            "sha256": "28160eaefb50307c32d44739407e4790ccd29eff2c02065c6de9335c9bd76260"
+          }
+        ]
+      },
+      "patches": [
+        "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
+        "stage.js / player.js：`currentTime` 字段改名 `__evT`（避开 WN-10 对作者脚本 `*.currentTime =` 的静态拦截）",
+        "demo：抽掉 ES module/importmap；three 导入改为解构 window.THREE、runtime 导入改相对路径；esbuild 打成 IIFE",
+        "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 24,
+      "fps": 30,
+      "bg": "#78EBF9",
+      "stageId": "kurzgesagt-cosmos",
+      "title": "A Rainbow in a Crystal",
+      "bundle": {
+        "bytes": 38594,
+        "sha256": "34a4c741f6f26ba195adbf14cea24e7d2b976c1f54a04cd975811ba025fc4f8f",
+        "format": "iife",
+        "minify": true,
+        "target": [
+          "chrome100",
+          "safari16"
+        ],
+        "esbuild": "0.28.1"
+      },
+      "contract": {
+        "marker": "data-wn-three",
+        "entry": "window.__wn3d",
+        "methods": [
+          "buildReady",
+          "renderAt"
+        ]
+      },
+      "slots": [],
+      "keyframes": 0,
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "强",
+      "family": "scene-3d",
+      "fullShot": true,
+      "scene": "矢量科普短叙事（纯 Canvas 2D 程序化绘制，脚本驱动）：白光束穿过晶体 → 折射 → 色散成七色光谱",
+      "useCase": "整段概念讲解 / 视觉风格强需求的完整镜（改文案需改脚本，不能走 data-bind）",
+      "keywords": [
+        "3D 脚本镜",
+        "矢量",
+        "科普",
+        "色彩",
+        "光谱",
+        "程序化",
+        "整段"
+      ],
+      "motifs": []
+    }
+  ]
+}

@@ -223,6 +223,8 @@ window.__wn3d = {
 
 `Math.random()` / `Date.now()` / `requestAnimationFrame` 仍按 §3 的 WN-02 禁令处理——**3D 镜不豁免**，随机布局用固定种子（如 mulberry32）在 `buildReady` 之前展开。声明了 `data-wn-three` 却没暴露 `renderAt(t)` 函数：首帧 seek 会回 `ok:false` 并点名原因，不会静默黑屏。
 
+**现成一例可直用/可抄**：`references/code-video-3d-templates/ev-kurzgesagt-cosmos.html`（从 `doorlessai/explainer-video` 的 `kurzgesagt-cosmos` 移植，1920×1080 / 24s / 30fps，纯 Canvas 2D 程序化矢量脚本）。它已自带一段内联 `<script>`（暴露 `__wn3d` 且 `body` 已标 `data-wn-three`）：把**整份 HTML** 作为 `html` 参数传给 `web_write_shot_html`，**不要再传 `script` 参数**（也不要把 `<script>` 抽出来）。文案在脚本里、无 `data-bind`，回执会有一条 WN-07 warning（预期，不阻断）；改镜长直接改 `data-shot-seconds`，页内按比例映射到原场景，不会截断。来源/补丁/哈希/已知边界见该目录 README。
+
 ## 3 动画：能枚举、能 seek、动作要撑到片尾
 
 三个判据，按顺序自查：

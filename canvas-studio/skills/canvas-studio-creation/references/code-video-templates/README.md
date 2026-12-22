@@ -7,6 +7,10 @@
 >
 > **什么时候用**：意图卡裁决走 `web-native`、分镜定稿之后、第一次调 `web_write_shot_html` 之前。
 > 挑一个最接近的复制再改，**不要每次对着骨架从零写整页**；契约与硬约束仍以 `web-native-authoring.md` 为准。
+>
+> **脚本驱动的镜不在这里**：逐帧 Canvas / 3D 场景（`data-wn-three` + 内联 `<script>`）走独立的
+> [`code-video-3d-templates/`](../code-video-3d-templates/README.md)——那页没有 `data-bind`，也不该用本目录的
+> `code-video-retime.mjs` / CSS 模板配额规则去套。
 
 ## 一分钟用法
 

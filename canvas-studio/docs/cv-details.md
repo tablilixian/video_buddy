@@ -3632,3 +3632,21 @@
 - **验证**：`skill-doc-anchors` 6、`skill-tool-refs` 25、`skill-progressive-disclosure` 9、`skill-catalog` 13、`skill-discipline` 11、`skill-mode-terms-guard` 3、`contract-sync` 16、`code-video-3d-templates` 4、`code-video-3d-catalog` 3、`web-native-template-instantiation` 5 均 0 失败；README 选型行与 manifest 校验通过；新增文案无退役执行模式用词。
 - **涉及文件**：`skills/canvas-studio-creation/references/{code-video-3d-templates/README,web-native-authoring,code-video-planning,step-cards,quick-reference,tool-contracts}.md`、`tests/contract-sync.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **待验收**：随批 1 模板引入一起在真机验收前核对 Agent 是否能按文档走通 `list-web-templates --kind 3d` → `web_write_shot_html({ template })` → 三帧预览 → high 渲染。
+
+#### CV-543 · 2026-12-22 批 1 脚本镜模板引入：极简矢量 / 绘本纸艺 / 版图地图 / 深空 WebGL
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：阶段 A–C 的工具链（`template` 写入、移植器 v2、验证器/缩略图/门禁）与阶段 D 的 Skill 文档已就绪，但目录只有 1 个 `ev-kurzgesagt-cosmos`；需要按方案 §6.2 批 1 引入 4 个代表模板（3 个 Canvas 2D + 1 个 WebGL），过静态门禁、无头抽帧、缩略图与真机验收。
+- **实现**：
+  1. 模板生成：`ev-port-shot.mjs --all` 生成 4 份并重建 `manifest.json`（5 份；bundle 40.9–47.1KB、HTML 41.7–48.8KB，均 `<60KB`；无 addons）：
+     `ev-clean-vector-explainer`（`clean-vector-explainer`）、`ev-teded-editorial-cutout`（`teded-editorial-cutout`，上游 slug 为 teded 拼写）、`ev-empire-territory-timelapse`（`empire-territory-timelapse`）、`ev-astrum-space-odyssey`（`astrum-space-odyssey`）。
+     生成器修：上游 `clean-vector-explainer/style.json` 没有 `fps` → `styleMetaOf` 用静态解析的有效值补齐 `style.duration/fps`，保证 manifest.style 与顶层恒等（不手写）。`--check-all` 5/5 通过。
+  2. 选型元数据：`catalog.json` 新增 4 条（中文名/场景/useCase/关键词/位置/强度/家族/备注/limits/风险/thumb/上游 sourceSha256）。风险标定：clean-vector `bakedText=高`（6 章英文标题+说明句）、astrum `中`（5 章英文标签）、empire `中`（英文地名/年份/份额）、teded `低`（画面无字），`astrum` WebGL=true；四者 `size=中`。
+  3. 缩略图：`thumbs/<name>.jpg` 4 张（480×270 JPEG、q54–78、23.2–28.7KB，落在 10–30KB）。
+  4. README：选型表 5 行（每行含文件/slug/commit/画幅/时长@fps/画面/场景/位置/强度/家族/完整镜）；自然语言选型表换成 5 个模板的真实匹配；边界补英文标签与 WebGL 容差说明；已出证据改为 5 模板全量。
+  5. 无头证据：`docs/evidence/ev-port-verify-2026-12-22/{report.json,report.md,sheet-<name>.jpg 5 张}` —— Canvas 2D 4 份 6/6 帧 PNG sha256 逐字节一致（seek 均值 9.2–16.9ms，堆峰值 2.7–5.0MB）；`ev-astrum-space-odyssey`（WebGL，ANGLE Metal Apple M3）5/6 逐字节 + 1 帧容差（60px、maxDelta 1/255、占比 0.0029%），seek 均值 10.1ms / 堆峰值 6.5MB；5 份全部同帧幂等（t1=8.4s→t2=18s→t1）与 `data-shot-seconds` 缩短（12s→renderAt 4.8s=9.6s 帧）/拉长（36s→renderAt 21.6s=14.4s 帧）映射通过。
+  6. 真机验收卡：`docs/evidence/ev-port-batch1-acceptance-2026-12-22.md`（A 自然语言主验收含 8 条硬标准与记录表；B `ev-astrum-space-odyssey` WebGL 真机抽验；C 判定口径）。
+- **验证**：`ev-port-shot --all` / `--check-all` 通过；`ev-verify-port` 全量 **5/5 通过**（Canvas 2D 4 · WebGL 1）；`code-video-3d-templates` / `code-video-3d-catalog` / `ev-port-shot` / skill 门禁等 8 套 **74 项 0 失败**；`dsh-plugin-desktop/tests/package.spec.ts -t "fixes the installed application identity"` 1 通过（`docs/evidence/**` 排除规则与模板/缩略图随包配置未被破坏；模板目录 432KB、新增 4 模板+缩略图约 +284KB 属预期，evidence 784KB 不进包）。全链 `typecheck → build → verify:loader → test:smoke` 通过：**5577 项 / 5576 通过 / 0 失败 / 1 skipped / 名单外新增 0**；顺手修 `tests/web-native-template-instantiation.test.mjs` 临时目录清理竞态（后台 metrics 落盘导致 `rmSync` 偶发 ENOTEMPTY → 改为重试清理 `removeDir`）。
+- **涉及文件**：`skills/canvas-studio-creation/references/code-video-3d-templates/{catalog.json,manifest.json,README.md,ev-clean-vector-explainer.html,ev-teded-editorial-cutout.html,ev-empire-territory-timelapse.html,ev-astrum-space-odyssey.html,thumbs/}`、`scripts/ev-port-shot.mjs`、`tests/web-native-template-instantiation.test.mjs`、`docs/evidence/ev-port-verify-2026-12-22/`、`docs/evidence/ev-port-batch1-acceptance-2026-12-22.md`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **待验收（停在人工评审）**：① 人工看 4 张拼版图（`docs/evidence/ev-port-verify-2026-12-22/sheet-ev-*.jpg`）确认无黑屏/裁切/低质、英文标签可接受；② 真机 Electron 按 `ev-port-batch1-acceptance-2026-12-22.md` 走主验收（至少 1 个 Canvas 模板全链路）+ `ev-astrum-space-odyssey` WebGL 抽验（三帧、high 渲染耗时、渲染器）。

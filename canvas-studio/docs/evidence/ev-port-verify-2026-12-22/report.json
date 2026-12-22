@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T12:54:24.870Z",
+  "generatedAt": "2026-12-22T13:25:11.346Z",
   "chromePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "chromeArgs": [
     "--headless",
@@ -39,13 +39,401 @@
     "maxDiffRatio": 0.0005
   },
   "summary": {
-    "total": 1,
-    "passed": 1,
+    "total": 5,
+    "passed": 5,
     "failed": 0,
-    "canvas2d": 1,
-    "webgl": 0
+    "canvas2d": 4,
+    "webgl": 1
   },
   "templates": [
+    {
+      "name": "ev-astrum-space-odyssey",
+      "slug": "astrum-space-odyssey",
+      "file": "ev-astrum-space-odyssey.html",
+      "bytes": 42544,
+      "sha256": "6286b86263ac8740add24e8a9f8befe70cdb10f1c30d9d8071b764e62b02fa13",
+      "duration": 24,
+      "fps": 30,
+      "group": "webgl",
+      "init": {
+        "ok": true,
+        "rendererInfo": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "shadingLanguage": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        },
+        "errors": []
+      },
+      "frames": [
+        {
+          "t": 0,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "587198b80ccdc38ecdeb145668c3367f908ce1e23482e4622ee33805211d0001",
+          "origSha256": "587198b80ccdc38ecdeb145668c3367f908ce1e23482e4622ee33805211d0001",
+          "seekMsPort": 1.8,
+          "seekMsOrig": 24.9
+        },
+        {
+          "t": 4.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "199574b2c9f55bd5c7b5aa217ea511a45a89a9ff6aa5157cc401e1cd6d039837",
+          "origSha256": "199574b2c9f55bd5c7b5aa217ea511a45a89a9ff6aa5157cc401e1cd6d039837",
+          "seekMsPort": 2.5,
+          "seekMsOrig": 14.6
+        },
+        {
+          "t": 9.6,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "8f3b6223624e448544ac0d4d0bc7cf9e5e083d804e563fcd6bbbcd8fda55897a",
+          "origSha256": "8f3b6223624e448544ac0d4d0bc7cf9e5e083d804e563fcd6bbbcd8fda55897a",
+          "seekMsPort": 30.8,
+          "seekMsOrig": 20.1
+        },
+        {
+          "t": 14.4,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "1113bb02017d8d8a7e2fde322a66fcc1f7667b689e8d9bfddea15cfd87fe5f0f",
+          "origSha256": "1113bb02017d8d8a7e2fde322a66fcc1f7667b689e8d9bfddea15cfd87fe5f0f",
+          "seekMsPort": 4,
+          "seekMsOrig": 13.5
+        },
+        {
+          "t": 19.2,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "9bc578621bab9e8aaa9f656eb6eb61e986c275527bca867f9c31ea9b51f98e73",
+          "origSha256": "9bc578621bab9e8aaa9f656eb6eb61e986c275527bca867f9c31ea9b51f98e73",
+          "seekMsPort": 8,
+          "seekMsOrig": 16.1
+        },
+        {
+          "t": 22.8,
+          "pass": true,
+          "exact": false,
+          "verdict": "tolerance",
+          "portSha256": "9ce67c377f3f68ddcf244a1b9dd757bc1ee1a69a73fda517936a374bf8831996",
+          "origSha256": "e6cfbed1e08335b05a55a6a32c54ffd10d4fd2746126ed5f95dcc8bad5d35460",
+          "diffPixels": 60,
+          "maxDelta": 1,
+          "diffRatio": 0.00002894,
+          "sizeMismatch": false,
+          "seekMsPort": 13.7,
+          "seekMsOrig": 33.8
+        }
+      ],
+      "idempotency": {
+        "t1": 8.4,
+        "t2": 18,
+        "exact": true,
+        "pass": true,
+        "verdict": "exact"
+      },
+      "durationMapping": {
+        "shorten": {
+          "declared": 12,
+          "tNew": 4.8,
+          "targetTime": 9.6,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        },
+        "lengthen": {
+          "declared": 36,
+          "tNew": 21.6,
+          "targetTime": 14.4,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        }
+      },
+      "timing": {
+        "seekMs": {
+          "port": {
+            "min": 1.8,
+            "avg": 10.13,
+            "max": 30.8
+          },
+          "orig": {
+            "min": 13.5,
+            "avg": 20.5,
+            "max": 33.8
+          }
+        },
+        "memoryMB": {
+          "base": 3.55,
+          "max": 6.51
+        }
+      },
+      "sheet": "sheet-ev-astrum-space-odyssey.jpg",
+      "pass": true,
+      "errors": []
+    },
+    {
+      "name": "ev-clean-vector-explainer",
+      "slug": "clean-vector-explainer",
+      "file": "ev-clean-vector-explainer.html",
+      "bytes": 44141,
+      "sha256": "f688f1f7e56cf310b16229052581fc7600ad58e7d8bb42a363bc3cdb5c929703",
+      "duration": 24,
+      "fps": 30,
+      "group": "canvas2d",
+      "init": {
+        "ok": true,
+        "rendererInfo": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "shadingLanguage": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        },
+        "errors": []
+      },
+      "frames": [
+        {
+          "t": 0,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "fc4ee114c9f88050074b55f55cf351b8e5ada6a7d5f7cab0e876f4f9db5a00ea",
+          "origSha256": "fc4ee114c9f88050074b55f55cf351b8e5ada6a7d5f7cab0e876f4f9db5a00ea",
+          "seekMsPort": 33.1,
+          "seekMsOrig": 27.5
+        },
+        {
+          "t": 4.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "e63b041e16f8ac35e97697468f27807d769366a327ba4b9b0004dfa6bbc191e2",
+          "origSha256": "e63b041e16f8ac35e97697468f27807d769366a327ba4b9b0004dfa6bbc191e2",
+          "seekMsPort": 27.8,
+          "seekMsOrig": 26.1
+        },
+        {
+          "t": 9.6,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "81ec1a2b2d8ea83ebddc8ad8c789fdf4809d00a5ab75263751963dbd4fa3db74",
+          "origSha256": "81ec1a2b2d8ea83ebddc8ad8c789fdf4809d00a5ab75263751963dbd4fa3db74",
+          "seekMsPort": 10.3,
+          "seekMsOrig": 22.7
+        },
+        {
+          "t": 14.4,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "772be81d78f6cc1d449da768f3f6e17d7a6904dd554be178e79c28403f786df2",
+          "origSha256": "772be81d78f6cc1d449da768f3f6e17d7a6904dd554be178e79c28403f786df2",
+          "seekMsPort": 8.1,
+          "seekMsOrig": 14
+        },
+        {
+          "t": 19.2,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "9c01103e9fcc9a8e48613ce7f0cf16e9c8ac4465d9cf0fda52f5f0779baee848",
+          "origSha256": "9c01103e9fcc9a8e48613ce7f0cf16e9c8ac4465d9cf0fda52f5f0779baee848",
+          "seekMsPort": 15.5,
+          "seekMsOrig": 4.7
+        },
+        {
+          "t": 22.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "1fb3485617fb094fe3038eea532ebdd115445bcbff1727f0c9a107fc4815d285",
+          "origSha256": "1fb3485617fb094fe3038eea532ebdd115445bcbff1727f0c9a107fc4815d285",
+          "seekMsPort": 6.3,
+          "seekMsOrig": 5.4
+        }
+      ],
+      "idempotency": {
+        "t1": 8.4,
+        "t2": 18,
+        "exact": true,
+        "pass": true,
+        "verdict": "exact"
+      },
+      "durationMapping": {
+        "shorten": {
+          "declared": 12,
+          "tNew": 4.8,
+          "targetTime": 9.6,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        },
+        "lengthen": {
+          "declared": 36,
+          "tNew": 21.6,
+          "targetTime": 14.4,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        }
+      },
+      "timing": {
+        "seekMs": {
+          "port": {
+            "min": 6.3,
+            "avg": 16.85,
+            "max": 33.1
+          },
+          "orig": {
+            "min": 4.7,
+            "avg": 16.73,
+            "max": 27.5
+          }
+        },
+        "memoryMB": {
+          "base": 2.65,
+          "max": 2.66
+        }
+      },
+      "sheet": "sheet-ev-clean-vector-explainer.jpg",
+      "pass": true,
+      "errors": []
+    },
+    {
+      "name": "ev-empire-territory-timelapse",
+      "slug": "empire-territory-timelapse",
+      "file": "ev-empire-territory-timelapse.html",
+      "bytes": 48768,
+      "sha256": "eff2cc22fcc3bef29eb53df18f50d32c119cc69adddebf3816511511fa9747b1",
+      "duration": 24,
+      "fps": 30,
+      "group": "canvas2d",
+      "init": {
+        "ok": true,
+        "rendererInfo": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "shadingLanguage": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        },
+        "errors": []
+      },
+      "frames": [
+        {
+          "t": 0,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "0b4d3fdc08ac8eb94ed22d5fc6b632b7047d463b55803907fda22d80e8eee479",
+          "origSha256": "0b4d3fdc08ac8eb94ed22d5fc6b632b7047d463b55803907fda22d80e8eee479",
+          "seekMsPort": 25.9,
+          "seekMsOrig": 27.1
+        },
+        {
+          "t": 4.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "3a7f3162e141b4bf60bedf85f846f4c996ce7b7ed1cfeb5418133abfc7a62e9c",
+          "origSha256": "3a7f3162e141b4bf60bedf85f846f4c996ce7b7ed1cfeb5418133abfc7a62e9c",
+          "seekMsPort": 15.3,
+          "seekMsOrig": 10.4
+        },
+        {
+          "t": 9.6,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "7c18c819dd47ebf7a6e8c79966a460df6324745996a3b3679b43b4a05432aca3",
+          "origSha256": "7c18c819dd47ebf7a6e8c79966a460df6324745996a3b3679b43b4a05432aca3",
+          "seekMsPort": 11.7,
+          "seekMsOrig": 14.5
+        },
+        {
+          "t": 14.4,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "70f905f4614414ebe173a4ad515a9831b4062750122c6a503bc32b95c0e61167",
+          "origSha256": "70f905f4614414ebe173a4ad515a9831b4062750122c6a503bc32b95c0e61167",
+          "seekMsPort": 3.3,
+          "seekMsOrig": 6.7
+        },
+        {
+          "t": 19.2,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "ccfd8e5c49e20426ba41dc4c52abb5830bfc1a9ae96d27e1893ecf1a26d5a908",
+          "origSha256": "ccfd8e5c49e20426ba41dc4c52abb5830bfc1a9ae96d27e1893ecf1a26d5a908",
+          "seekMsPort": 13.5,
+          "seekMsOrig": 14.5
+        },
+        {
+          "t": 22.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "d2ba385b85062bd93f02d5a1d179582dc1f3b60bf79b1fb6c5bbbed045ad4861",
+          "origSha256": "d2ba385b85062bd93f02d5a1d179582dc1f3b60bf79b1fb6c5bbbed045ad4861",
+          "seekMsPort": 14.4,
+          "seekMsOrig": 11.9
+        }
+      ],
+      "idempotency": {
+        "t1": 8.4,
+        "t2": 18,
+        "exact": true,
+        "pass": true,
+        "verdict": "exact"
+      },
+      "durationMapping": {
+        "shorten": {
+          "declared": 12,
+          "tNew": 4.8,
+          "targetTime": 9.6,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        },
+        "lengthen": {
+          "declared": 36,
+          "tNew": 21.6,
+          "targetTime": 14.4,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        }
+      },
+      "timing": {
+        "seekMs": {
+          "port": {
+            "min": 3.3,
+            "avg": 14.02,
+            "max": 25.9
+          },
+          "orig": {
+            "min": 6.7,
+            "avg": 14.18,
+            "max": 27.1
+          }
+        },
+        "memoryMB": {
+          "base": 3.3,
+          "max": 4.99
+        }
+      },
+      "sheet": "sheet-ev-empire-territory-timelapse.jpg",
+      "pass": true,
+      "errors": []
+    },
     {
       "name": "ev-kurzgesagt-cosmos",
       "slug": "kurzgesagt-cosmos",
@@ -73,8 +461,8 @@
           "verdict": "exact",
           "portSha256": "939b1869f852ee0c96613bcabb52f730549966aa032114f0d3ae845bf0ce9352",
           "origSha256": "939b1869f852ee0c96613bcabb52f730549966aa032114f0d3ae845bf0ce9352",
-          "seekMsPort": 24.2,
-          "seekMsOrig": 32.1
+          "seekMsPort": 19.3,
+          "seekMsOrig": 16.9
         },
         {
           "t": 4.8,
@@ -83,8 +471,8 @@
           "verdict": "exact",
           "portSha256": "9872122e14ae2a9850b42496866476e29f99f4f31ab5d9a6d73d75347fe4ec8d",
           "origSha256": "9872122e14ae2a9850b42496866476e29f99f4f31ab5d9a6d73d75347fe4ec8d",
-          "seekMsPort": 3,
-          "seekMsOrig": 16.6
+          "seekMsPort": 8,
+          "seekMsOrig": 7.3
         },
         {
           "t": 9.6,
@@ -93,8 +481,8 @@
           "verdict": "exact",
           "portSha256": "10168d202f2ca695d9d099c523456ee6858e16fd2c5ee4e302ea114c61a4b7d0",
           "origSha256": "10168d202f2ca695d9d099c523456ee6858e16fd2c5ee4e302ea114c61a4b7d0",
-          "seekMsPort": 4,
-          "seekMsOrig": 16.4
+          "seekMsPort": 3,
+          "seekMsOrig": 3.9
         },
         {
           "t": 14.4,
@@ -103,8 +491,8 @@
           "verdict": "exact",
           "portSha256": "7300ddba9480b21c83d01f19beedfd2a16170c54dba7ce4082b33dfb376bcfd5",
           "origSha256": "7300ddba9480b21c83d01f19beedfd2a16170c54dba7ce4082b33dfb376bcfd5",
-          "seekMsPort": 10.3,
-          "seekMsOrig": 13.7
+          "seekMsPort": 16.3,
+          "seekMsOrig": 5.7
         },
         {
           "t": 19.2,
@@ -113,8 +501,8 @@
           "verdict": "exact",
           "portSha256": "c994315d360829f2f5fb0e3dc11101647a3301e00a4b0a18238d49e5f56ec744",
           "origSha256": "c994315d360829f2f5fb0e3dc11101647a3301e00a4b0a18238d49e5f56ec744",
-          "seekMsPort": 3.4,
-          "seekMsOrig": 1.3
+          "seekMsPort": 3.9,
+          "seekMsOrig": 5.4
         },
         {
           "t": 22.8,
@@ -123,8 +511,8 @@
           "verdict": "exact",
           "portSha256": "fdca1bc70fb5becabbc887e23d160c70ecc24cd6d838b3f140090d43e9ef30bd",
           "origSha256": "fdca1bc70fb5becabbc887e23d160c70ecc24cd6d838b3f140090d43e9ef30bd",
-          "seekMsPort": 4.7,
-          "seekMsOrig": 3.3
+          "seekMsPort": 4.4,
+          "seekMsOrig": 2.6
         }
       ],
       "idempotency": {
@@ -156,21 +544,149 @@
         "seekMs": {
           "port": {
             "min": 3,
-            "avg": 8.27,
-            "max": 24.2
+            "avg": 9.15,
+            "max": 19.3
           },
           "orig": {
-            "min": 1.3,
-            "avg": 13.9,
-            "max": 32.1
+            "min": 2.6,
+            "avg": 6.97,
+            "max": 16.9
           }
         },
         "memoryMB": {
-          "base": 2.55,
-          "max": 2.92
+          "base": 2.36,
+          "max": 2.73
         }
       },
       "sheet": "sheet-ev-kurzgesagt-cosmos.jpg",
+      "pass": true,
+      "errors": []
+    },
+    {
+      "name": "ev-teded-editorial-cutout",
+      "slug": "teded-editorial-cutout",
+      "file": "ev-teded-editorial-cutout.html",
+      "bytes": 46274,
+      "sha256": "1049ec875aa3dd87063db87c8b6c231d038ab184541d6afb2ec1a4838a7749a3",
+      "duration": 24,
+      "fps": 30,
+      "group": "canvas2d",
+      "init": {
+        "ok": true,
+        "rendererInfo": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "shadingLanguage": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        },
+        "errors": []
+      },
+      "frames": [
+        {
+          "t": 0,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "cb915a9810ae066a44eeb7584783d814ce7049a23db60a84cabcf0edb1d124e0",
+          "origSha256": "cb915a9810ae066a44eeb7584783d814ce7049a23db60a84cabcf0edb1d124e0",
+          "seekMsPort": 29.3,
+          "seekMsOrig": 16.6
+        },
+        {
+          "t": 4.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "7a49a6dc3df4a12edac36ed6fbb4e84a5297b32d58328cb24cddee8371d586b9",
+          "origSha256": "7a49a6dc3df4a12edac36ed6fbb4e84a5297b32d58328cb24cddee8371d586b9",
+          "seekMsPort": 4.5,
+          "seekMsOrig": 3.1
+        },
+        {
+          "t": 9.6,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "683c48b0ca6de60f6d2b84b7505e811807facbe811e4d6faf0cb3c469adfbc6c",
+          "origSha256": "683c48b0ca6de60f6d2b84b7505e811807facbe811e4d6faf0cb3c469adfbc6c",
+          "seekMsPort": 10.2,
+          "seekMsOrig": 13.9
+        },
+        {
+          "t": 14.4,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "48f66817647f0d589c235b6045f1da24d9909f0bf2ec7787d268832df2e01161",
+          "origSha256": "48f66817647f0d589c235b6045f1da24d9909f0bf2ec7787d268832df2e01161",
+          "seekMsPort": 18.2,
+          "seekMsOrig": 9.7
+        },
+        {
+          "t": 19.2,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "65638e16928295f9a0f57358c24b622043e71faa2ae2067de334d9cb6534fb78",
+          "origSha256": "65638e16928295f9a0f57358c24b622043e71faa2ae2067de334d9cb6534fb78",
+          "seekMsPort": 3.9,
+          "seekMsOrig": 15.1
+        },
+        {
+          "t": 22.8,
+          "pass": true,
+          "exact": true,
+          "verdict": "exact",
+          "portSha256": "d5d9c34f738f11b31624f68a42368c7eaec294d0dc7896407a6b629694f2f688",
+          "origSha256": "d5d9c34f738f11b31624f68a42368c7eaec294d0dc7896407a6b629694f2f688",
+          "seekMsPort": 4.8,
+          "seekMsOrig": 14.2
+        }
+      ],
+      "idempotency": {
+        "t1": 8.4,
+        "t2": 18,
+        "exact": true,
+        "pass": true,
+        "verdict": "exact"
+      },
+      "durationMapping": {
+        "shorten": {
+          "declared": 12,
+          "tNew": 4.8,
+          "targetTime": 9.6,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        },
+        "lengthen": {
+          "declared": 36,
+          "tNew": 21.6,
+          "targetTime": 14.4,
+          "exact": true,
+          "pass": true,
+          "verdict": "exact"
+        }
+      },
+      "timing": {
+        "seekMs": {
+          "port": {
+            "min": 3.9,
+            "avg": 11.82,
+            "max": 29.3
+          },
+          "orig": {
+            "min": 3.1,
+            "avg": 12.1,
+            "max": 16.6
+          }
+        },
+        "memoryMB": {
+          "base": 2.98,
+          "max": 3.15
+        }
+      },
+      "sheet": "sheet-ev-teded-editorial-cutout.jpg",
       "pass": true,
       "errors": []
     }

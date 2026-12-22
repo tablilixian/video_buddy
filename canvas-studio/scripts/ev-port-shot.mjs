@@ -631,6 +631,10 @@ function styleMetaOf(sourceRoot, slug, parsed) {
   }
   const meta = {}
   for (const key of STYLE_KEYS) if (raw[key] !== undefined) meta[key] = raw[key]
+  // 上游部分 style.json 省略 fps/duration（如 clean-vector-explainer）；用静态解析出的有效值补齐，
+  // 保证 manifest.style 与顶层 duration/fps 恒等（测试守门），不手工硬编码。
+  if (meta.duration === undefined) meta.duration = parsed.duration
+  if (meta.fps === undefined) meta.fps = parsed.fps
   return meta
 }
 

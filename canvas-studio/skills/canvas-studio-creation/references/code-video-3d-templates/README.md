@@ -1,4 +1,4 @@
-# 脚本驱动镜模板（从 explainer-video 移植，1 个）
+# 脚本驱动镜模板（从 explainer-video 移植，5 个）
 
 > **这是什么**：`scripts/ev-port-shot.mjs` 从 [doorlessai/explainer-video](https://github.com/doorlessai/explainer-video)（MIT）的
 > 风格示例里**机械移植**出来的单文件脚本镜模板（`manifest.json` 的 `origin: "ported"`）。
@@ -16,6 +16,10 @@
 | # | 文件 | 来源（上游 commit） | 画幅 / 时长 | 画面与动效 | 适合场景 | 适合位置 | 动效强度 | 家族 | 完整镜 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `ev-kurzgesagt-cosmos.html` | `kurzgesagt-cosmos`（`54a75ec7`） | 1920×1080 / 24s @30fps | 纯 Canvas 2D 程序化矢量插画：白光束穿过晶体 → 折射 → 色散成七色光谱；5 章字幕轨（高饱和扁平矢量科普） | 整段概念讲解 / 视觉风格强的完整镜 | 钩子 / 中段 / 收尾 | 强 | scene-3d | 是 |
+| 2 | `ev-clean-vector-explainer.html` | `clean-vector-explainer`（`54a75ec7`） | 1920×1080 / 24s @30fps | 极简几何 Canvas 2D 矢量科普：小人推巨型开关，晨跑路线连成习惯回路；6 章标题 + 说明句（极简矢量视觉科普） | 概念/机制/习惯回路的整段讲解 | 钩子 / 中段 / 收尾 | 中 | scene-3d | 是 |
+| 3 | `ev-teded-editorial-cutout.html` | `teded-editorial-cutout`（`54a75ec7`） | 1920×1080 / 24s @30fps | 绘本纸艺叙事（Canvas 2D）：风吹蒲公英，白绒毛撑成降落伞，小旅客飘过燕子落在蜗牛旁；**画面无文字**（绘本插画与纸艺动画） | 自然史 / 无对白故事 / 视觉隐喻的整镜叙事 | 钩子 / 收尾 | 强 | narrative | 是 |
+| 4 | `ev-empire-territory-timelapse.html` | `empire-territory-timelapse`（`54a75ec7`） | 1920×1080 / 24s @30fps | 美国地图版图扩张延时（Canvas 2D + 阴影地形）：物流公司从波特兰起步建六座枢纽拿下 74% 包裹量；年份/城市/份额英文标签 | 市场集中度 / 区域扩张时间线 / 配送网络成长史 | 钩子 / 中段 | 中 | map | 是 |
+| 5 | `ev-astrum-space-odyssey.html` | `astrum-space-odyssey`（`54a75ec7`） | 1920×1080 / 24s @30fps | **WebGL**（Three.js + GLSL）深空行星飞掠：旅行者一号掠过木星云带与土星环，天线信号指向星际空间；5 章英文标签 | 航天 / 行星 / 深空探索的整段视觉讲解 | 钩子 / 中段 / 收尾 | 强 | scene-3d | 是 |
 
 > 文案**不是** `data-bind` 槽位：这页的标题/章节/数字全写在脚本里（英文原稿）。它适合当「整段风格模板」直接渲，
 > 或复制脚本源码改字后再用生成器重打（`data.json` 不需要传）。因此预检里 **WN-07 会有一条 warning——这是预期**，
@@ -48,8 +52,11 @@ node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --
 | 用户说法（示例） | 可用模板方向 |
 |---|---|
 | “用 20 秒讲清楚白光为什么能分出彩虹 / 扁平矢量科普风” | `ev-kurzgesagt-cosmos`（高饱和扁平矢量科普） |
-| “讲一个心理/习惯/认知机制，风格干净点” | 查 `--kind 3d --keyword 矢量` 候选；目录没有就用 CSS 模板或自写 |
-| “做个 3D 剖面 / 历史地图 / 深空 / 产品发布” | 先用 `list-web-templates.mjs --kind 3d --keyword <题材>` 看现有候选；**目录里没有就不要硬套**，按 `web-native-authoring.md` §2.2 通用配方自写 |
+| “讲一个心理/习惯/认知机制，风格干净点” | `ev-clean-vector-explainer`（极简矢量视觉科普）；不接受英文画面字就换 CSS 模板或自写 |
+| “讲一个自然故事 / 做一条绘本纸艺感的无对白叙事” | `ev-teded-editorial-cutout`（绘本插画与纸艺动画） |
+| “用历史地图/商业版图讲扩张、配送网络、市场集中度” | `ev-empire-territory-timelapse`（商业版图扩张延时地图；题材是美国地图） |
+| “讲航天 / 行星 / 深空探索，要有真实三维太空画面” | `ev-astrum-space-odyssey`（深空行星渲染与航天科普，WebGL） |
+| “3D 剖面 / 中国地图 / 产品发布 / AI 原理” | 先跑 `list-web-templates.mjs --kind 3d --keyword <题材>`；**目录里没有就不要硬套**，按 `web-native-authoring.md` §2.2 通用配方自写或等后续批次 |
 
 ### 整片配额纪律（与 CSS 模板混排）
 
@@ -95,11 +102,14 @@ node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --
 - `tests/code-video-3d-templates.test.mjs` 遍历 manifest 全部模板：来源/哈希/补丁、预检（error 0 仅 WN-07；WN-02/WN-10 真跑）、
   AST 纯度、禁用项、`catalog.json`↔`manifest.json`↔README 行↔缩略图一致、addons 许可。
 
-### 已出证据
+### 已出证据（2026-12-22，5 个模板全过）
 
-- `ev-kurzgesagt-cosmos`：无头 Chrome 1920×1080 6/6 帧逐字节一致、幂等同帧、时长映射（`data-shot-seconds="8"` 时
-  `renderAt(2.0)` 命中上游 6.0s 帧）通过；证据 `docs/evidence/ev-port-verify-2026-12-22/`（`report.json` / `report.md` / 拼版图）。
-- 缩略图 `thumbs/ev-kurzgesagt-cosmos.jpg`（480×270 JPEG）。
+- **无头 Chrome 1920×1080 抽帧对照**：`ev-kurzgesagt-cosmos` / `ev-clean-vector-explainer` / `ev-teded-editorial-cutout` /
+  `ev-empire-territory-timelapse` 四个 Canvas 2D 模板 **6/6 帧 PNG 逐字节一致**；`ev-astrum-space-odyssey`（WebGL）
+  5/6 逐字节一致 + 1 帧容差内（60px、maxDelta 1/255，软件/ANGLE 首轮舍入抖动）。全部模板同帧幂等（t1→t2→t1）与
+  `data-shot-seconds` 缩短/拉长映射通过；证据 `docs/evidence/ev-port-verify-2026-12-22/`（`report.json` / `report.md` / 各模板拼版图）。
+- **缩略图**：`thumbs/<name>.jpg` 5 张（480×270 JPEG，23–29KB）。
+- **真机验收**：批 1 真机抽验待跑（提示词见 `docs/evidence/ev-port-batch1-acceptance-2026-12-22`，不进包）。
 
 ## 已知边界（这批不做，别误当成能力）
 
@@ -109,4 +119,8 @@ node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --
 - **模板名只认白名单**：非法名/路径穿越/未知模板在写盘前拒收，不落半截文件。
 - **不接 `code-video-check.mjs`**：脚本镜当前靠写入预检 + 三帧预览 + 抽帧评审 + 真机验收（见上「整片配额纪律」）。
 - **音频事件未映射**：上游 `events`（sfx 时刻）未落到我们的音效轨；旁白/混音仍走 `tts_narration` + `web_render_timeline`。
+- **英文标签**：clean-vector-explainer 有 6 章英文标题+说明句（画面文字较多）、empire 有英文地名/年份/份额、astrum 有英文行星/章节标签；
+  中文旁白下要先看三帧判断是否违和，不可接受就换 `ev-teded-editorial-cutout`（无字）或 CSS 模板。
+- **WebGL 容差**：`ev-astrum-space-odyssey` 在无头 Chrome 采样里 1/6 帧有 ≤2/255 像素差（首轮舍入），因此验证器 WebGL 分支按
+  maxDelta ≤ 2 且差异像素 ≤ 0.05% 判过；真机 GPU 稳定性与单帧耗时需验收记录。
 - **未做产品内真机验收**：Electron 的 `web_preview_open` 三帧 / `web_render_shot` 清晰度仍需用户按验收步骤实跑确认。

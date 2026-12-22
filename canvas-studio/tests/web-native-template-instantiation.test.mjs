@@ -51,6 +51,19 @@ function shot(id, duration, over = {}) {
   }
 }
 
+/** 清理临时项目目录：写入路径有后台 metrics 落盘（不 await），rmSync 可能撞 ENOTEMPTY，重试几次再认输。 */
+async function removeDir(dir) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (error?.code !== 'ENOTEMPTY' || attempt === 19) throw error
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 25))
+    }
+  }
+}
+
 async function makeHarness(shots) {
   const dir = mkdtempSync(join(tmpdir(), 'wn-template-'))
   const storyboardFile = join(dir, 'storyboard.json')
@@ -146,7 +159,7 @@ test('web_write_shot_html({template})：按故事板镜长写入 + 回执含来�
     assert.equal(scripts.length, 1)
     assert.deepEqual(analyzeScriptPurity(scripts[0][1]), [])
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })
 
@@ -192,7 +205,7 @@ test('web_write_shot_html({template}) 拒收：未知模板 / 路径穿越 / @fi
     assert.equal(existsSync(join(dir, 'web-native', 'S1-Sh1', 'index.html')), false, '所有拒收都不得落盘')
     assert.equal(existsSync(join(dir, 'web-native', 'S1-Sh1')), false, '拒收不得创建镜目录')
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })
 
@@ -219,7 +232,7 @@ test('web_write_shot_html({template}) 时长：未实测镜按显式值；已实
     assert.match(implicit.text, /最终 data-shot-seconds：20s/u)
     assert.match(implicit.text, /⏱ 镜时长缺省取故事板当前镜长 20\.00s/u)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })
 
@@ -232,7 +245,7 @@ test('template 参数也受镜号故事板校验约束：故事板里没有的�
     )
     assert.equal(existsSync(join(dir, 'web-native', 'S1-Sh2', 'index.html')), false)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })
 
@@ -248,6 +261,6 @@ test('手写 HTML 分支的「下一步」回执同样要求三帧预览（sessi
     // 两个分支必须给同一口径（三帧 = 0 / 中段 / 末段前）。
     assert.match(text, /下一步：先 `web_preview_open\(\{ shotId, atFrame \}\)` 看三帧（0 \/ 中段 \/ 末段前）/u)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    await removeDir(dir)
   }
 })

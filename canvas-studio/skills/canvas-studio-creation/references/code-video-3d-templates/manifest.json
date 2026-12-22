@@ -4,6 +4,516 @@
   "note": "生成物，勿手改；重算命令：node canvas-studio/scripts/ev-port-shot.mjs --all（单份 --slug <slug>）。上游提交、style.json 自动字段、运行时/补丁/addon 哈希与产物哈希逐份登记，来源不可复现（脏工作区）时生成器直接拒绝。",
   "templates": [
     {
+      "name": "ev-astrum-space-odyssey",
+      "file": "ev-astrum-space-odyssey.html",
+      "origin": "ported",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "astrum-space-odyssey",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourcePath": "styles/astrum-space-odyssey/demo/index.html",
+        "sourceSha256": "237cc492c689a00a04c266d65dd8fa1f3f9a7748f3f96d96e58a8daa7649c836",
+        "moduleSha256": "769205f3158fada92094640556254b6e07fa1e852443a2e5a5fee8d5c7e9df63",
+        "license": "MIT",
+        "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "style": {
+        "id": "astrum-space-odyssey",
+        "station": "06-science-3d",
+        "stationTitleEn": "How Things Work & 3D Cutaways",
+        "stationTitleZh": "万物原理与三维视觉奇观",
+        "order": 96,
+        "titleEn": "Deep Space Planetary Flyby",
+        "titleZh": "深空行星渲染与航天科普",
+        "taglineEn": "Follow Voyager 1 past the cloud belts of Jupiter and the rings of Saturn into interstellar space.",
+        "taglineZh": "跟随旅行者一号掠过木星云带与土星环，飞入星际空间。",
+        "demoTitleEn": "Voyager 1 · Into Interstellar Space",
+        "demoTitleZh": "旅行者一号 · 飞入星际空间",
+        "bestForEn": [
+          "Planetary flybys",
+          "Spacecraft anatomy",
+          "Deep-space documentaries"
+        ],
+        "bestForZh": [
+          "行星飞掠",
+          "航天器结构解说",
+          "深空纪录片"
+        ],
+        "palette": [
+          "#04060A",
+          "#141C35",
+          "#404A57",
+          "#828377",
+          "#D5EEFD",
+          "#563A3C",
+          "#F5FCFD"
+        ],
+        "bgm": "docu_drone",
+        "tech": [
+          "Three.js",
+          "GLSL",
+          "Procedural atmospheres",
+          "Perspective camera"
+        ],
+        "duration": 24,
+        "fps": 30,
+        "supports": [
+          "16:9",
+          "9:16"
+        ],
+        "benchmarkChannel": {
+          "name": "Astrum",
+          "handle": "@astrumspace",
+          "url": "https://www.youtube.com/@astrumspace",
+          "subscribers": null,
+          "subscribersDisplay": "",
+          "referenceVideo": "https://www.youtube.com/watch?v=NiVGpee8M7s",
+          "referenceTitle": "What Voyager 1 Found Beyond the Edge of Our Solar System"
+        }
+      },
+      "runtime": {
+        "dir": "core/runtime",
+        "files": [
+          {
+            "path": "core/runtime/motion.js",
+            "sha256": "fd9baf989219e7a6bf93b5b657b2fe20cd999d1cc05d35fa04e58b332b8a014d"
+          },
+          {
+            "path": "core/runtime/player.js",
+            "sha256": "8c8533ac25db4da2b401faa41a3c0fefcd38fa97570a8f00c5ac6b524b3298e0"
+          },
+          {
+            "path": "core/runtime/stage.js",
+            "sha256": "28160eaefb50307c32d44739407e4790ccd29eff2c02065c6de9335c9bd76260"
+          }
+        ]
+      },
+      "addons": [],
+      "patches": [
+        "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
+        "runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）",
+        "runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）",
+        "demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE",
+        "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 24,
+      "fps": 30,
+      "bg": "#04060A",
+      "stageId": "astrum-space-odyssey",
+      "title": "Voyager 1 · Into Interstellar Space",
+      "bundle": {
+        "bytes": 40950,
+        "sha256": "add61b71700de50b18970e748652bb3088ece0a09bf59c61ebdf29f7493bea9d",
+        "format": "iife",
+        "minify": true,
+        "target": [
+          "chrome100",
+          "safari16"
+        ],
+        "esbuild": "0.28.1"
+      },
+      "contract": {
+        "marker": "data-wn-three",
+        "entry": "window.__wn3d",
+        "methods": [
+          "buildReady",
+          "renderAt"
+        ]
+      },
+      "slots": [],
+      "keyframes": 0,
+      "titleZh": "深空行星渲染与航天科普",
+      "titleEn": "Deep Space Planetary Flyby",
+      "family": "scene-3d",
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "强",
+      "fullShot": true,
+      "scene": "WebGL 深空行星飞掠（Three.js 脚本驱动）：旅行者一号掠过木星云带与土星环，天线信号指向星际空间；5 章英文标签",
+      "useCase": "航天/行星/深空探索的整段视觉讲解（WebGL 真实三维场景）",
+      "keywords": [
+        "3D 脚本镜",
+        "太空",
+        "深空",
+        "航天",
+        "行星",
+        "木星",
+        "土星",
+        "旅行者",
+        "科普",
+        "WebGL",
+        "space",
+        "planet",
+        "astronomy",
+        "voyager",
+        "glsl"
+      ],
+      "motifs": [],
+      "notes": "WebGL（Three.js + GLSL）；无 data-bind，画面有英文行星/章节/航天器标签；无头验证走容差分支（maxDelta≤2）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "WebGL：依赖 GPU/软件渲染，无头验证有 ≤2/255 像素抖动，需真机看稳定性与耗时"
+      ],
+      "risk": {
+        "webgl": true,
+        "bakedText": "中",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-astrum-space-odyssey.jpg"
+    },
+    {
+      "name": "ev-clean-vector-explainer",
+      "file": "ev-clean-vector-explainer.html",
+      "origin": "ported",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "clean-vector-explainer",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourcePath": "styles/clean-vector-explainer/demo/index.html",
+        "sourceSha256": "a88fc413f70ae82fbc8a58fe2aaa14f1f43cffbc9dbc25ede8c7c58e71f02358",
+        "moduleSha256": "8270e7566232d4883ba03fb464c721899f60c2c2934e0aab77d19a7c9a2a3933",
+        "license": "MIT",
+        "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "style": {
+        "id": "clean-vector-explainer",
+        "station": "06-science-3d",
+        "stationTitleEn": "How Things Work & 3D Cutaways",
+        "stationTitleZh": "万物原理与三维视觉奇观",
+        "order": 91,
+        "titleEn": "Clean Vector Explainer",
+        "titleZh": "极简矢量视觉科普",
+        "taglineEn": "A tiny runner pushes a giant switch. Each morning, a colored signal traces the habit taking shape.",
+        "taglineZh": "小人奋力推动巨型开关，彩色信号沿着每天晨跑的路线，逐渐连成习惯回路。",
+        "demoTitleEn": "How Compound Decisions Wire a Habit Loop",
+        "demoTitleZh": "每天的小决定，如何连成习惯回路",
+        "bestForEn": [
+          "Habit formation and behavioral science",
+          "Feedback loops and control systems",
+          "Visual lessons about daily routines"
+        ],
+        "bestForZh": [
+          "习惯养成与行为科学",
+          "反馈回路与控制系统",
+          "日常行动的可视化教学"
+        ],
+        "palette": [
+          "#B9E6F7",
+          "#162A45",
+          "#FF7848",
+          "#3677F6",
+          "#16B994",
+          "#FFF8E6"
+        ],
+        "bgm": "bento_warm",
+        "tech": [
+          "Canvas 2D vector cutouts",
+          "Two-link inverse kinematics",
+          "Three.js Bézier paths",
+          "Analytical springs",
+          "Multiplane parallax"
+        ],
+        "duration": 24,
+        "supports": [
+          "16:9",
+          "9:16"
+        ],
+        "benchmarkChannel": {
+          "name": "Simply Animated Visuals",
+          "handle": "@simplyanimatedvisuals",
+          "url": "https://www.youtube.com/@simplyanimatedvisuals",
+          "subscribers": 120000,
+          "subscribersDisplay": "120K",
+          "referenceVideo": "https://www.youtube.com/@simplyanimatedvisuals",
+          "referenceTitle": "Clean Geometric Explainer Cards"
+        },
+        "fps": 30
+      },
+      "runtime": {
+        "dir": "core/runtime",
+        "files": [
+          {
+            "path": "core/runtime/cinema.js",
+            "sha256": "f4f1618167404cb7c06f0a0a4adb5d80c45c4346e0fb77b278b1ecec32e18239"
+          },
+          {
+            "path": "core/runtime/motion.js",
+            "sha256": "fd9baf989219e7a6bf93b5b657b2fe20cd999d1cc05d35fa04e58b332b8a014d"
+          },
+          {
+            "path": "core/runtime/player.js",
+            "sha256": "8c8533ac25db4da2b401faa41a3c0fefcd38fa97570a8f00c5ac6b524b3298e0"
+          },
+          {
+            "path": "core/runtime/stage.js",
+            "sha256": "28160eaefb50307c32d44739407e4790ccd29eff2c02065c6de9335c9bd76260"
+          }
+        ]
+      },
+      "addons": [],
+      "patches": [
+        "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
+        "runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）",
+        "runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）",
+        "demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE",
+        "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 24,
+      "fps": 30,
+      "bg": "#04070E",
+      "stageId": "clean-vector-explainer",
+      "title": "clean-vector-explainer",
+      "bundle": {
+        "bytes": 42547,
+        "sha256": "7f01efb5409f3d82dae339a016a0e5898f70c3082c4ee856ceb1fd0df235a5d4",
+        "format": "iife",
+        "minify": true,
+        "target": [
+          "chrome100",
+          "safari16"
+        ],
+        "esbuild": "0.28.1"
+      },
+      "contract": {
+        "marker": "data-wn-three",
+        "entry": "window.__wn3d",
+        "methods": [
+          "buildReady",
+          "renderAt"
+        ]
+      },
+      "slots": [],
+      "keyframes": 0,
+      "titleZh": "极简矢量视觉科普",
+      "titleEn": "Clean Vector Explainer",
+      "family": "scene-3d",
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "中",
+      "fullShot": true,
+      "scene": "极简几何矢量科普（Canvas 2D 程序化绘制，脚本驱动）：小人每天推动巨型开关，晨跑路线连成习惯回路；6 章标题 + 说明句",
+      "useCase": "概念/机制/习惯回路的整段讲解镜（极简浅色几何风；改文案需改脚本，不能走 data-bind）",
+      "keywords": [
+        "3D 脚本镜",
+        "矢量",
+        "科普",
+        "习惯",
+        "行为科学",
+        "反馈回路",
+        "极简",
+        "扁平",
+        "概念",
+        "回路",
+        "habit",
+        "behavior",
+        "vector",
+        "explainer"
+      ],
+      "motifs": [],
+      "notes": "纯 Canvas 2D；无 data-bind，画面有英文硬编码章节标题与说明句（6 章，`?nocap=1` 不进模板链路）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "6 章英文标题/说明句硬编码，中文旁白需人工看违和"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "高",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-clean-vector-explainer.jpg"
+    },
+    {
+      "name": "ev-empire-territory-timelapse",
+      "file": "ev-empire-territory-timelapse.html",
+      "origin": "ported",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "empire-territory-timelapse",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourcePath": "styles/empire-territory-timelapse/demo/index.html",
+        "sourceSha256": "3661e62d0df1e8c27449bb70c676aaf492149ad6daa6f8b1878e1d07d4e6ff5f",
+        "moduleSha256": "830257c0894f88518f3c35fcc8f3cf5292ead87b900a3d3b0e9f6dac268827c5",
+        "license": "MIT",
+        "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "style": {
+        "id": "empire-territory-timelapse",
+        "station": "05-finance-maps",
+        "stationTitleEn": "Business, Money & Global Maps",
+        "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+        "order": 61,
+        "titleEn": "Market Conquest Map Timelapse",
+        "titleZh": "商业版图扩张延时地图",
+        "taglineEn": "Follow a fictional parcel carrier from one Portland depot to six rail hubs and 74% of U.S. parcel volume.",
+        "taglineZh": "在模拟的美国包裹市场中，一家物流公司从波特兰起步，建成六座铁路枢纽，拿下 74% 的包裹量。",
+        "demoTitleEn": "How 1 Depot Could Win 74% of U.S. Parcels",
+        "demoTitleZh": "从一个货站起步，如何拿下全美 74% 的包裹量？",
+        "bestForEn": [
+          "Market concentration stories",
+          "Regional rollout timelines",
+          "Distribution network growth"
+        ],
+        "bestForZh": [
+          "市场集中度拆解",
+          "区域扩张时间线",
+          "配送网络成长史"
+        ],
+        "palette": [
+          "#070707",
+          "#FF8A00",
+          "#FFFFFF",
+          "#FFEA19",
+          "#C99865",
+          "#176575"
+        ],
+        "bgm": "docu_drone",
+        "tech": [
+          "Procedural shaded relief",
+          "Three.js orthographic camera",
+          "3D intermodal freight yard",
+          "Time-based service territories",
+          "Projected freight paths"
+        ],
+        "duration": 24,
+        "fps": 30,
+        "supports": [
+          "16:9",
+          "9:16"
+        ],
+        "benchmarkChannel": {
+          "name": "RealLifeLore",
+          "handle": "@RealLifeLore",
+          "url": "https://www.youtube.com/@RealLifeLore",
+          "subscribers": 7930000,
+          "subscribersDisplay": "7.93M",
+          "referenceVideo": "https://www.youtube.com/watch?v=1S3Ca9v6pyo",
+          "referenceTitle": "How 1 Boat Caused a $400 Million an Hour Traffic Jam"
+        }
+      },
+      "runtime": {
+        "dir": "core/runtime",
+        "files": [
+          {
+            "path": "core/runtime/cinema.js",
+            "sha256": "f4f1618167404cb7c06f0a0a4adb5d80c45c4346e0fb77b278b1ecec32e18239"
+          },
+          {
+            "path": "core/runtime/motion.js",
+            "sha256": "fd9baf989219e7a6bf93b5b657b2fe20cd999d1cc05d35fa04e58b332b8a014d"
+          },
+          {
+            "path": "core/runtime/player.js",
+            "sha256": "8c8533ac25db4da2b401faa41a3c0fefcd38fa97570a8f00c5ac6b524b3298e0"
+          },
+          {
+            "path": "core/runtime/stage.js",
+            "sha256": "28160eaefb50307c32d44739407e4790ccd29eff2c02065c6de9335c9bd76260"
+          }
+        ]
+      },
+      "addons": [],
+      "patches": [
+        "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
+        "runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）",
+        "runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）",
+        "demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE",
+        "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 24,
+      "fps": 30,
+      "bg": "#176575",
+      "stageId": "empire-territory-timelapse",
+      "title": "How 1 Depot Could Win 74% of U.S. Parcels",
+      "bundle": {
+        "bytes": 47147,
+        "sha256": "c92c8a7dec18a7d54a262d80a4745c8c4de5d7c22561f2847412d490e0fea546",
+        "format": "iife",
+        "minify": true,
+        "target": [
+          "chrome100",
+          "safari16"
+        ],
+        "esbuild": "0.28.1"
+      },
+      "contract": {
+        "marker": "data-wn-three",
+        "entry": "window.__wn3d",
+        "methods": [
+          "buildReady",
+          "renderAt"
+        ]
+      },
+      "slots": [],
+      "keyframes": 0,
+      "titleZh": "商业版图扩张延时地图",
+      "titleEn": "Market Conquest Map Timelapse",
+      "family": "map",
+      "position": [
+        "hook",
+        "mid"
+      ],
+      "strength": "中",
+      "fullShot": true,
+      "scene": "美国地图版图扩张延时（Canvas 2D + 阴影地形，脚本驱动）：物流公司从波特兰起步建六座枢纽，拿下 74% 包裹量；年份/城市/份额标签",
+      "useCase": "市场集中度/区域扩张时间线/配送网络成长史的整段讲解（地理 + 时间推进）",
+      "keywords": [
+        "3D 脚本镜",
+        "地图",
+        "历史",
+        "地理",
+        "版图",
+        "扩张",
+        "物流",
+        "商业",
+        "延时",
+        "美国",
+        "map",
+        "timelapse",
+        "territory",
+        "history",
+        "logistics"
+      ],
+      "motifs": [],
+      "notes": "Canvas 2D + 地形着色；无 data-bind，画面有英文地名/年份/百分比硬编码；原片 24s，验证 20s 映射；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "英文地名/年份/份额硬编码，题材为中国/非美国地理时硬套违和"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "中",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-empire-territory-timelapse.jpg"
+    },
+    {
       "name": "ev-kurzgesagt-cosmos",
       "file": "ev-kurzgesagt-cosmos.html",
       "origin": "ported",
@@ -169,6 +679,177 @@
         "size": "中"
       },
       "thumb": "thumbs/ev-kurzgesagt-cosmos.jpg"
+    },
+    {
+      "name": "ev-teded-editorial-cutout",
+      "file": "ev-teded-editorial-cutout.html",
+      "origin": "ported",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "teded-editorial-cutout",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourcePath": "styles/teded-editorial-cutout/demo/index.html",
+        "sourceSha256": "064c9ca365b238786c2a9fdcce6c87c72f3890c842d01924e399ea7519ede3ea",
+        "moduleSha256": "d28894bd4920f85fee3c10817e1011eb84819f36d0c5a69783b9ce1396fef742",
+        "license": "MIT",
+        "licenseFile": "LICENSE-explainer-video.txt"
+      },
+      "style": {
+        "id": "teded-editorial-cutout",
+        "station": "08-creative-brand",
+        "stationTitleEn": "Cinematic Essays & Visual Craft",
+        "stationTitleZh": "电影感视觉随笔与先锋美学",
+        "order": 131,
+        "titleEn": "Storybook Paper-Cut Animation",
+        "titleZh": "绘本插画与纸艺动画",
+        "taglineEn": "A breeze turns a dandelion's white filaments into a tiny traveler's parachute.",
+        "taglineZh": "一阵风把蒲公英的白绒毛撑成了小旅客的降落伞。",
+        "demoTitleEn": "A One-Way Ticket on the Wind",
+        "demoTitleZh": "一张乘风的单程票",
+        "bestForEn": [
+          "Natural history",
+          "Wordless science stories",
+          "Visual metaphors"
+        ],
+        "bestForZh": [
+          "自然史",
+          "无对白科普故事",
+          "视觉隐喻"
+        ],
+        "palette": [
+          "#86AEA2",
+          "#5FB7A5",
+          "#A5AF9D",
+          "#5C6D45",
+          "#F4AC9C",
+          "#D76343",
+          "#B5DAE3",
+          "#DACD7E",
+          "#F3AF45",
+          "#272849",
+          "#321F19"
+        ],
+        "bgm": "minimal_pad",
+        "tech": [
+          "Canvas 2D",
+          "Articulated cutouts",
+          "Seeded paper grain",
+          "Multiplane parallax",
+          "Bézier flight paths"
+        ],
+        "duration": 24,
+        "fps": 30,
+        "supports": [
+          "16:9",
+          "9:16"
+        ],
+        "benchmarkChannel": {
+          "name": "TED-Ed",
+          "handle": "@TEDEd",
+          "url": "https://www.youtube.com/@TEDEd",
+          "subscribers": 21000000,
+          "subscribersDisplay": "21M",
+          "referenceVideo": "https://www.youtube.com/watch?v=1IVlILdETAw",
+          "referenceTitle": "What happens if you accidentally eat moldy food? - Josephine Wee"
+        }
+      },
+      "runtime": {
+        "dir": "core/runtime",
+        "files": [
+          {
+            "path": "core/runtime/motion.js",
+            "sha256": "fd9baf989219e7a6bf93b5b657b2fe20cd999d1cc05d35fa04e58b332b8a014d"
+          },
+          {
+            "path": "core/runtime/player.js",
+            "sha256": "8c8533ac25db4da2b401faa41a3c0fefcd38fa97570a8f00c5ac6b524b3298e0"
+          },
+          {
+            "path": "core/runtime/stage.js",
+            "sha256": "28160eaefb50307c32d44739407e4790ccd29eff2c02065c6de9335c9bd76260"
+          }
+        ]
+      },
+      "addons": [],
+      "patches": [
+        "stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）",
+        "runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）",
+        "runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）",
+        "demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE",
+        "demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "duration": 24,
+      "fps": 30,
+      "bg": "#A5AF9D",
+      "stageId": "teded-editorial-cutout",
+      "title": "A One-Way Ticket on the Wind",
+      "bundle": {
+        "bytes": 44684,
+        "sha256": "a7f28ddd082100ebd66d543a989fe115814a1a2281f7d57bdc080eac640a5620",
+        "format": "iife",
+        "minify": true,
+        "target": [
+          "chrome100",
+          "safari16"
+        ],
+        "esbuild": "0.28.1"
+      },
+      "contract": {
+        "marker": "data-wn-three",
+        "entry": "window.__wn3d",
+        "methods": [
+          "buildReady",
+          "renderAt"
+        ]
+      },
+      "slots": [],
+      "keyframes": 0,
+      "titleZh": "绘本插画与纸艺动画",
+      "titleEn": "Storybook Paper-Cut Animation",
+      "family": "narrative",
+      "position": [
+        "hook",
+        "outro"
+      ],
+      "strength": "强",
+      "fullShot": true,
+      "scene": "绘本纸艺叙事动画（Canvas 2D 程序化绘制，脚本驱动）：风吹蒲公英，白绒毛撑成降落伞，小旅客随风飘过燕子落在蜗牛旁",
+      "useCase": "自然史/无对白故事/视觉隐喻的整镜叙事（画面无文字，靠旁白讲清）",
+      "keywords": [
+        "3D 脚本镜",
+        "绘本",
+        "纸艺",
+        "剪纸",
+        "插画",
+        "叙事",
+        "自然史",
+        "蒲公英",
+        "故事",
+        "儿童",
+        "paper",
+        "cutout",
+        "storybook",
+        "narrative"
+      ],
+      "motifs": [],
+      "notes": "纯 Canvas 2D；画面全程无可见文字；强风格绘本插画，避免整片连用；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "画面无文字：信息全靠旁白，画面不解释具体知识点"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "低",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-teded-editorial-cutout.jpg"
     }
   ]
 }

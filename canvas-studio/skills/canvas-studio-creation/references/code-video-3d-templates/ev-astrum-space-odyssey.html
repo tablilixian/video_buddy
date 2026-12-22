@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Voyager 1 · Into Interstellar Space</title>
+<!--
+     生成物，勿手改；重算：node canvas-studio/scripts/ev-port-shot.mjs --slug astrum-space-odyssey
+     来源：doorlessai/explainer-video（MIT，见 LICENSE-explainer-video.txt）@ 54a75ec737d3f184998b5efeff1e823d6253c048
+     源文件：styles/astrum-space-odyssey/demo/index.html + core/runtime/{motion.js,player.js,stage.js}
+     时长/fps：24s / 30fps · 画幅：1920x1080
+     补丁：
+       1. stage.js：start() 只保留 renderCallback 绑定与首帧 seekTo(0)，删去自带 rAF 播放/HUD 循环（WN-02）
+       2. runtime（stage.js / player.js）：currentTime 属性改名 __evT（避开 WN-10 对作者脚本 *.currentTime = 的静态拦截）
+       3. runtime（physical-world.js / three-helpers.js）：删去无操作 setPixelRatio(1)（three 默认 pixelRatio 即 1，不读设备比；满足 WN-10）
+       4. demo：抽掉 ES module/importmap；runtime 导入改相对路径、three 导入走 globalThis.THREE shim（不打包第二份 three）；esbuild 打成 IIFE
+       5. demo：new ExplainerStage 追加 capture:true；追加 window.__wn3d = { buildReady, renderAt(t) }（按 data-shot-seconds 等比映射）
+     契约：body[data-wn-three] + window.__wn3d.renderAt(t) → stage.seekTo(t)；three 由宿主 route.ts 注入
+-->
+<style>html,body{margin:0;padding:0;overflow:hidden;background:#04060A}</style>
+</head>
+<body data-canvas="1920x1080" data-shot-seconds="24" data-wn-three>
+<script>(()=>{var t=globalThis.THREE;if(t==null)throw new Error("THREE \u672A\u6CE8\u5165\uFF08\u5BBF\u4E3B\u5E94\u5148\u6309 data-wn-three \u6CE8\u5165 three.iife.js\uFF09");var fe=t.ACESFilmicToneMapping,ge=t.AddEquation,ye=t.AddOperation,be=t.AdditiveAnimationBlendMode,ve=t.AdditiveBlending,Ce=t.AgXToneMapping,Se=t.AlphaFormat,Me=t.AlwaysCompare,Te=t.AlwaysDepth,we=t.AlwaysStencilFunc,Fe=t.AmbientLight,Re=t.AnimationAction,Ae=t.AnimationClip,_e=t.AnimationLoader,Ee=t.AnimationMixer,Be=t.AnimationObjectGroup,Ge=t.AnimationUtils,Le=t.ArcCurve,De=t.ArrayCamera,Pe=t.ArrowHelper,ke=t.AttachedBindMode,He=t.Audio,Ie=t.AudioAnalyser,Ue=t.AudioContext,Oe=t.AudioListener,We=t.AudioLoader,Ne=t.AxesHelper,qe=t.BackSide,$e=t.BasicDepthPacking,ze=t.BasicShadowMap,Ve=t.BatchedMesh,je=t.Bone,Xe=t.BooleanKeyframeTrack,Ke=t.Box2,Qe=t.Box3,Ze=t.Box3Helper,wt=t.BoxGeometry,Ye=t.BoxHelper,Je=t.BufferAttribute,to=t.BufferGeometry,eo=t.BufferGeometryLoader,oo=t.ByteType,ro=t.Cache,no=t.Camera,ao=t.CameraHelper,so=t.CanvasTexture,io=t.CapsuleGeometry,co=t.CatmullRomCurve3,lo=t.CineonToneMapping,po=t.CircleGeometry,ho=t.ClampToEdgeWrapping,uo=t.Clock,xo=t.Color,mo=t.ColorKeyframeTrack,fo=t.ColorManagement,go=t.CompressedArrayTexture,yo=t.CompressedCubeTexture,bo=t.CompressedTexture,vo=t.CompressedTextureLoader,Co=t.ConeGeometry,So=t.ConstantAlphaFactor,Mo=t.ConstantColorFactor,To=t.Controls,wo=t.CubeCamera,Fo=t.CubeReflectionMapping,Ro=t.CubeRefractionMapping,Ao=t.CubeTexture,_o=t.CubeTextureLoader,Eo=t.CubeUVReflectionMapping,Bo=t.CubicBezierCurve,Go=t.CubicBezierCurve3,Lo=t.CubicInterpolant,Do=t.CullFaceBack,Po=t.CullFaceFront,ko=t.CullFaceFrontBack,Ho=t.CullFaceNone,Io=t.Curve,Uo=t.CurvePath,Oo=t.CustomBlending,Wo=t.CustomToneMapping,xt=t.CylinderGeometry,No=t.Cylindrical,qo=t.Data3DTexture,$o=t.DataArrayTexture,Ft=t.DataTexture,zo=t.DataTextureLoader,Vo=t.DataUtils,jo=t.DecrementStencilOp,Xo=t.DecrementWrapStencilOp,Ko=t.DefaultLoadingManager,Qo=t.DepthFormat,Zo=t.DepthStencilFormat,Yo=t.DepthTexture,Jo=t.DetachedBindMode,at=t.DirectionalLight,tr=t.DirectionalLightHelper,er=t.DiscreteInterpolant,or=t.DodecahedronGeometry,dt=t.DoubleSide,rr=t.DstAlphaFactor,nr=t.DstColorFactor,ar=t.DynamicCopyUsage,sr=t.DynamicDrawUsage,ir=t.DynamicReadUsage,cr=t.EdgesGeometry,lr=t.EllipseCurve,pr=t.EqualCompare,hr=t.EqualDepth,ur=t.EqualStencilFunc,xr=t.EquirectangularReflectionMapping,dr=t.EquirectangularRefractionMapping,mr=t.Euler,fr=t.EventDispatcher,gr=t.ExtrudeGeometry,yr=t.FileLoader,br=t.Float16BufferAttribute,vr=t.Float32BufferAttribute,Cr=t.FloatType,Sr=t.Fog,Mr=t.FogExp2,Tr=t.FramebufferTexture,Rt=t.FrontSide,wr=t.Frustum,Fr=t.GLBufferAttribute,Rr=t.GLSL1,Ar=t.GLSL3,_r=t.GreaterCompare,Er=t.GreaterDepth,Br=t.GreaterEqualCompare,Gr=t.GreaterEqualDepth,Lr=t.GreaterEqualStencilFunc,Dr=t.GreaterStencilFunc,Pr=t.GridHelper,At=t.Group,kr=t.HalfFloatType,_t=t.HemisphereLight,Hr=t.HemisphereLightHelper,Ir=t.IcosahedronGeometry,Ur=t.ImageBitmapLoader,Or=t.ImageLoader,Wr=t.ImageUtils,Nr=t.IncrementStencilOp,qr=t.IncrementWrapStencilOp,$r=t.InstancedBufferAttribute,zr=t.InstancedBufferGeometry,Vr=t.InstancedInterleavedBuffer,jr=t.InstancedMesh,Xr=t.Int16BufferAttribute,Kr=t.Int32BufferAttribute,Qr=t.Int8BufferAttribute,Zr=t.IntType,Yr=t.InterleavedBuffer,Jr=t.InterleavedBufferAttribute,tn=t.Interpolant,en=t.InterpolateDiscrete,on=t.InterpolateLinear,rn=t.InterpolateSmooth,nn=t.InvertStencilOp,an=t.KeepStencilOp,sn=t.KeyframeTrack,cn=t.LOD,Et=t.LatheGeometry,ln=t.Layers,pn=t.LessCompare,hn=t.LessDepth,un=t.LessEqualCompare,xn=t.LessEqualDepth,dn=t.LessEqualStencilFunc,mn=t.LessStencilFunc,fn=t.Light,gn=t.LightProbe,yn=t.Line,bn=t.Line3,vn=t.LineBasicMaterial,Cn=t.LineCurve,Sn=t.LineCurve3,Mn=t.LineDashedMaterial,Tn=t.LineLoop,wn=t.LineSegments,Bt=t.LinearFilter,Fn=t.LinearInterpolant,Rn=t.LinearMipMapLinearFilter,An=t.LinearMipMapNearestFilter,Gt=t.LinearMipmapLinearFilter,_n=t.LinearMipmapNearestFilter,En=t.LinearSRGBColorSpace,Bn=t.LinearToneMapping,Gn=t.LinearTransfer,Ln=t.Loader,Dn=t.LoaderUtils,Pn=t.LoadingManager,kn=t.LoopOnce,Hn=t.LoopPingPong,In=t.LoopRepeat,Un=t.LuminanceAlphaFormat,On=t.LuminanceFormat,Wn=t.MOUSE,Nn=t.Material,qn=t.MaterialLoader,$n=t.MathUtils,zn=t.Matrix2,Vn=t.Matrix3,jn=t.Matrix4,Xn=t.MaxEquation,st=t.Mesh,Lt=t.MeshBasicMaterial,Kn=t.MeshDepthMaterial,Qn=t.MeshDistanceMaterial,Zn=t.MeshLambertMaterial,Yn=t.MeshMatcapMaterial,Jn=t.MeshNormalMaterial,ta=t.MeshPhongMaterial,ea=t.MeshPhysicalMaterial,Dt=t.MeshStandardMaterial,oa=t.MeshToonMaterial,ra=t.MinEquation,na=t.MirroredRepeatWrapping,aa=t.MixOperation,sa=t.MultiplyBlending,ia=t.MultiplyOperation,ca=t.NearestFilter,la=t.NearestMipMapLinearFilter,pa=t.NearestMipMapNearestFilter,ha=t.NearestMipmapLinearFilter,ua=t.NearestMipmapNearestFilter,xa=t.NeutralToneMapping,da=t.NeverCompare,ma=t.NeverDepth,fa=t.NeverStencilFunc,ga=t.NoBlending,ya=t.NoColorSpace,ba=t.NoToneMapping,va=t.NormalAnimationBlendMode,Ca=t.NormalBlending,Sa=t.NotEqualCompare,Ma=t.NotEqualDepth,Ta=t.NotEqualStencilFunc,wa=t.NumberKeyframeTrack,Fa=t.Object3D,Ra=t.ObjectLoader,Aa=t.ObjectSpaceNormalMap,_a=t.OctahedronGeometry,Ea=t.OneFactor,Ba=t.OneMinusConstantAlphaFactor,Ga=t.OneMinusConstantColorFactor,La=t.OneMinusDstAlphaFactor,Da=t.OneMinusDstColorFactor,Pa=t.OneMinusSrcAlphaFactor,ka=t.OneMinusSrcColorFactor,Ha=t.OrthographicCamera,Ia=t.PCFShadowMap,Pt=t.PCFSoftShadowMap,Ua=t.PMREMGenerator,Oa=t.Path,kt=t.PerspectiveCamera,Wa=t.Plane,Ht=t.PlaneGeometry,Na=t.PlaneHelper,qa=t.PointLight,$a=t.PointLightHelper,za=t.Points,Va=t.PointsMaterial,ja=t.PolarGridHelper,Xa=t.PolyhedronGeometry,Ka=t.PositionalAudio,Qa=t.PropertyBinding,Za=t.PropertyMixer,Ya=t.QuadraticBezierCurve,Ja=t.QuadraticBezierCurve3,ts=t.Quaternion,es=t.QuaternionKeyframeTrack,os=t.QuaternionLinearInterpolant,rs=t.RED_GREEN_RGTC2_Format,ns=t.RED_RGTC1_Format,as=t.REVISION,ss=t.RGBADepthPacking,is=t.RGBAFormat,cs=t.RGBAIntegerFormat,ls=t.RGBA_ASTC_10x10_Format,ps=t.RGBA_ASTC_10x5_Format,hs=t.RGBA_ASTC_10x6_Format,us=t.RGBA_ASTC_10x8_Format,xs=t.RGBA_ASTC_12x10_Format,ds=t.RGBA_ASTC_12x12_Format,ms=t.RGBA_ASTC_4x4_Format,fs=t.RGBA_ASTC_5x4_Format,gs=t.RGBA_ASTC_5x5_Format,ys=t.RGBA_ASTC_6x5_Format,bs=t.RGBA_ASTC_6x6_Format,vs=t.RGBA_ASTC_8x5_Format,Cs=t.RGBA_ASTC_8x6_Format,Ss=t.RGBA_ASTC_8x8_Format,Ms=t.RGBA_BPTC_Format,Ts=t.RGBA_ETC2_EAC_Format,ws=t.RGBA_PVRTC_2BPPV1_Format,Fs=t.RGBA_PVRTC_4BPPV1_Format,Rs=t.RGBA_S3TC_DXT1_Format,As=t.RGBA_S3TC_DXT3_Format,_s=t.RGBA_S3TC_DXT5_Format,Es=t.RGBDepthPacking,Bs=t.RGBFormat,Gs=t.RGBIntegerFormat,Ls=t.RGB_BPTC_SIGNED_Format,Ds=t.RGB_BPTC_UNSIGNED_Format,Ps=t.RGB_ETC1_Format,ks=t.RGB_ETC2_Format,Hs=t.RGB_PVRTC_2BPPV1_Format,Is=t.RGB_PVRTC_4BPPV1_Format,Us=t.RGB_S3TC_DXT1_Format,Os=t.RGDepthPacking,Ws=t.RGFormat,Ns=t.RGIntegerFormat,qs=t.RawShaderMaterial,$s=t.Ray,zs=t.Raycaster,Vs=t.RectAreaLight,js=t.RedFormat,Xs=t.RedIntegerFormat,Ks=t.ReinhardToneMapping,Qs=t.RenderTarget,It=t.RepeatWrapping,Zs=t.ReplaceStencilOp,Ys=t.ReverseSubtractEquation,Ut=t.RingGeometry,Js=t.SIGNED_RED_GREEN_RGTC2_Format,ti=t.SIGNED_RED_RGTC1_Format,ei=t.SRGBColorSpace,oi=t.SRGBTransfer,Ot=t.Scene,ri=t.ShaderChunk,ni=t.ShaderLib,Wt=t.ShaderMaterial,ai=t.ShadowMaterial,si=t.Shape,ii=t.ShapeGeometry,ci=t.ShapePath,li=t.ShapeUtils,pi=t.ShortType,hi=t.Skeleton,ui=t.SkeletonHelper,xi=t.SkinnedMesh,di=t.Source,mi=t.Sphere,fi=t.SphereGeometry,gi=t.Spherical,yi=t.SphericalHarmonics3,bi=t.SplineCurve,vi=t.SpotLight,Ci=t.SpotLightHelper,Si=t.Sprite,Mi=t.SpriteMaterial,Ti=t.SrcAlphaFactor,wi=t.SrcAlphaSaturateFactor,Fi=t.SrcColorFactor,Ri=t.StaticCopyUsage,Ai=t.StaticDrawUsage,_i=t.StaticReadUsage,Ei=t.StereoCamera,Bi=t.StreamCopyUsage,Gi=t.StreamDrawUsage,Li=t.StreamReadUsage,Di=t.StringKeyframeTrack,Pi=t.SubtractEquation,ki=t.SubtractiveBlending,Hi=t.TOUCH,Ii=t.TangentSpaceNormalMap,Ui=t.TetrahedronGeometry,Oi=t.Texture,Wi=t.TextureLoader,Ni=t.TextureUtils,Nt=t.TorusGeometry,qi=t.TorusKnotGeometry,$i=t.Triangle,zi=t.TriangleFanDrawMode,Vi=t.TriangleStripDrawMode,ji=t.TrianglesDrawMode,Xi=t.TubeGeometry,Ki=t.UVMapping,Qi=t.Uint16BufferAttribute,Zi=t.Uint32BufferAttribute,Yi=t.Uint8BufferAttribute,Ji=t.Uint8ClampedBufferAttribute,tc=t.Uniform,ec=t.UniformsGroup,oc=t.UniformsLib,rc=t.UniformsUtils,nc=t.UnsignedByteType,ac=t.UnsignedInt248Type,sc=t.UnsignedInt5999Type,ic=t.UnsignedIntType,cc=t.UnsignedShort4444Type,lc=t.UnsignedShort5551Type,pc=t.UnsignedShortType,hc=t.VSMShadowMap,z=t.Vector2,mt=t.Vector3,uc=t.Vector4,xc=t.VectorKeyframeTrack,dc=t.VideoTexture,mc=t.WebGL3DRenderTarget,fc=t.WebGLArrayRenderTarget,gc=t.WebGLCoordinateSystem,yc=t.WebGLCubeRenderTarget,bc=t.WebGLMultipleRenderTargets,qt=t.WebGLRenderTarget,$t=t.WebGLRenderer,vc=t.WebGLUtils,Cc=t.WebGPUCoordinateSystem,Sc=t.WireframeGeometry,Mc=t.WrapAroundEnding,Tc=t.ZeroCurvatureEnding,wc=t.ZeroFactor,Fc=t.ZeroSlopeEnding,Rc=t.ZeroStencilOp,Ac=t.createCanvasElement;var V=Math.PI*2;function y(o,e=0,r=1){return o<e?e:o>r?r:o}function J(o,e,r){return o+(e-o)*r}function ee(o,e,r){return Math.abs(e-o)<1e-9?0:y((r-o)/(e-o),0,1)}function B(o,e,r){let n=ee(o,e,r);return n*n*(3-2*n)}var ft={linear:o=>y(o),easeOutQuad:o=>{let e=y(o);return 1-(1-e)*(1-e)},easeOutCubic:o=>{let e=y(o);return 1-Math.pow(1-e,3)},easeOutQuart:o=>{let e=y(o);return 1-Math.pow(1-e,4)},easeOutQuint:o=>{let e=y(o);return 1-Math.pow(1-e,5)},easeOutExpo:o=>{let e=y(o);return e>=1?1:1-Math.pow(2,-10*e)},easeInCubic:o=>Math.pow(y(o),3),easeInExpo:o=>{let e=y(o);return e<=0?0:Math.pow(2,10*e-10)},easeInOutCubic:o=>{let e=y(o);return e<.5?4*e*e*e:1-Math.pow(-2*e+2,3)/2},easeInOutQuart:o=>{let e=y(o);return e<.5?8*e*e*e*e:1-Math.pow(-2*e+2,4)/2},easeInOutQuint:o=>{let e=y(o);return e<.5?16*e*e*e*e*e:1-Math.pow(-2*e+2,5)/2},easeOutBack:(o,e=1.45)=>{let r=y(o);return 1+(e+1)*Math.pow(r-1,3)+e*Math.pow(r-1,2)}};function zt(o){if(typeof o=="number")return o>>>0;let e=String(o),r=2166136261;for(let n=0;n<e.length;n++)r^=e.charCodeAt(n),r=Math.imul(r,16777619);return r>>>0}function it(o=42){let e=zt(o)||1;return function(){e|=0,e=e+1831565813|0;let n=Math.imul(e^e>>>15,1|e);return n=n+Math.imul(n^n>>>7,61|n)^n,((n^n>>>14)>>>0)/4294967296}}function ct(o,e,r=1337){let n=zt(r),i=Math.floor(o),a=Math.floor(e),s=o-i,c=e-a,h=(m,C)=>{let x=Math.imul(m,374761393)+Math.imul(C,668265263)+n|0;return x=Math.imul(x^x>>>13,1274126177),((x^x>>>16)>>>0)/2147483648-1},p=s*s*(3-2*s),u=c*c*(3-2*c),v=h(i,a),f=h(i+1,a),g=h(i,a+1),l=h(i+1,a+1);return J(J(v,f,p),J(g,l,p),u)}function Vt(o,e=1){let r=y(e,0,1);if(o.startsWith("rgba("))return o.replace(/,[^,]+\)$/,`, ${r})`);if(o.startsWith("rgb("))return o.replace("rgb(","rgba(").replace(")",`, ${r})`);let n=o.replace("#","");n.length===3&&(n=n[0]+n[0]+n[1]+n[1]+n[2]+n[2]);let i=parseInt(n.slice(0,6),16),a=i>>16&255,s=i>>8&255,c=i&255;return`rgba(${a}, ${s}, ${c}, ${r})`}var oe={"16:9":{width:1920,height:1080,safeX:96,safeTop:72,safeBottom:92,isPortrait:!1},"9:16":{width:1080,height:1920,safeX:72,safeTop:140,safeBottom:220,isPortrait:!0}};function jt(o){if(!o)return"16:9";let e=String(o).toLowerCase().replace("x",":");return e==="9:16"||e==="portrait"||e==="vertical"||e==="shorts"?"9:16":"16:9"}var lt=class{constructor(e={}){let r=new URLSearchParams(typeof window<"u"?window.location.search:"");this.aspect=jt(r.get("aspect")||e.aspect||"16:9"),this.captureMode=r.get("capture")==="1"||e.capture===!0,this.minimalHud=r.get("hud")==="0",this.showSafeGuide=r.get("safe")==="1",this.meta={id:e.id||"explainer-demo",title:e.title||"Explainer Video",duration:e.duration||15,fps:e.fps||30,chapters:e.chapters||[],captions:e.captions||[],events:e.events||[],bgm:e.bgm,narration:e.narration,bg:e.bg||"#0B0F17"},this.container=e.container||document.body,this._setupDOM(),this._applyDimensions(),this.__evT=0,this.playing=!this.captureMode,this.frameTexts=[],this.renderCallback=null,this._rafId=null,this._lastWallMs=null,this._bindGlobals(),window.addEventListener("resize",()=>this._fitViewport())}_setupDOM(){document.documentElement.style.margin="0",document.documentElement.style.padding="0",document.documentElement.style.background="#06080D",document.body.style.margin="0",document.body.style.padding="0",document.body.style.overflow="hidden",document.body.style.background="#06080D",document.body.style.display="flex",document.body.style.alignItems="center",document.body.style.justifyContent="center",document.body.style.width="100vw",document.body.style.height="100vh",document.body.style.fontFamily='Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", sans-serif',this.wrapper=document.createElement("div"),this.wrapper.id="explainer-stage-wrapper",this.wrapper.style.position="relative",this.wrapper.style.overflow="hidden",this.wrapper.style.boxShadow=this.captureMode?"none":"0 24px 80px rgba(0,0,0,0.65)",this.glContainer=document.createElement("div"),this.glContainer.style.position="absolute",this.glContainer.style.inset="0",this.glContainer.style.pointerEvents="none",this.wrapper.appendChild(this.glContainer),this.domLayer=document.createElement("div"),this.domLayer.id="explainer-dom-layer",this.domLayer.style.position="absolute",this.domLayer.style.left="0",this.domLayer.style.top="0",this.domLayer.style.transformOrigin="0 0",this.domLayer.style.overflow="hidden",this.domLayer.style.pointerEvents="none",this.wrapper.appendChild(this.domLayer),this.canvas=document.createElement("canvas"),this.canvas.id="explainer-canvas",this.canvas.style.position="absolute",this.canvas.style.inset="0",this.canvas.style.width="100%",this.canvas.style.height="100%",this.canvas.style.display="block",this.canvas.style.pointerEvents="none",this.wrapper.appendChild(this.canvas),this.ctx=this.canvas.getContext("2d"),this.container.appendChild(this.wrapper)}_applyDimensions(){let e=oe[this.aspect];this.W=e.width,this.H=e.height,this.isPortrait=e.isPortrait,this.safe={x:e.safeX,y:e.safeTop,w:e.width-e.safeX*2,h:e.height-e.safeTop-e.safeBottom,left:e.safeX,right:e.width-e.safeX,top:e.safeTop,bottom:e.height-e.safeBottom},this.canvas.width=this.W,this.canvas.height=this.H,this.domLayer.style.width=`${this.W}px`,this.domLayer.style.height=`${this.H}px`,this._fitViewport(),this._onResizeHook&&this._onResizeHook(this.W,this.H,this.isPortrait)}_fitViewport(){if(this.captureMode){this._viewScale=1,this.wrapper.style.width=`${this.W}px`,this.wrapper.style.height=`${this.H}px`,this.domLayer.style.transform="scale(1)",document.body.style.width=`${this.W}px`,document.body.style.height=`${this.H}px`;return}let e=window.innerWidth,r=window.innerHeight,n=Math.min(e/this.W,r/this.H);this._viewScale=n,this.wrapper.style.width=`${Math.round(this.W*n)}px`,this.wrapper.style.height=`${Math.round(this.H*n)}px`,this.domLayer.style.transform=`scale(${n})`}setAspect(e){let r=jt(e);r!==this.aspect&&(this.aspect=r,this._applyDimensions(),this.seekTo(this.__evT))}onResize(e){this._onResizeHook=e}_bindGlobals(){window.EXPLAINER_META=this.meta,window.DUR=this.meta.duration,window.EV=this.meta.events,window.STAGE=this,window.seekTo=e=>this.seekTo(e),window.render=e=>this.seekTo(e),window.__EXPLAINER_READCHECK__=e=>{typeof e=="number"&&this.seekTo(e);let r=this.frameTexts.slice();if(this.domLayer&&this.domLayer.children.length>0){let n=this.wrapper.getBoundingClientRect(),i=n.width>0?this.W/n.width:1;this.domLayer.querySelectorAll("[data-rc]").forEach(s=>{let c=window.getComputedStyle(s),h=parseFloat(c.opacity||"1");if(c.display==="none"||c.visibility==="hidden"||h<.25)return;let p=(s.textContent||"").trim();if(!p)return;let u=s.getBoundingClientRect();u.width<2||u.height<2||r.push({text:p.slice(0,80),role:s.getAttribute("data-rc")||"dom",x0:Math.round((u.left-n.left)*i),y0:Math.round((u.top-n.top)*i),x1:Math.round((u.right-n.left)*i),y1:Math.round((u.bottom-n.top)*i),alpha:Number(h.toFixed(2))})})}return{id:this.meta.id,time:this.__evT,aspect:this.aspect,width:this.W,height:this.H,safe:this.safe,texts:r}}}useCamera(e={},r){let{x:n=0,y:i=0,zoom:a=1,rotate:s=0,shake:c=0,t:h=this.__evT,seed:p=77}=e,u=this.ctx;u.save();let v=c>0?ct(h*19.3,1.7,p)*c:0,f=c>0?ct(3.1,h*21.7,p+5)*c:0,g=c>0?ct(h*14.1,8.2,p+11)*(c*6e-4):0;u.translate(this.W*.5+v,this.H*.5+f),u.scale(a,a),(s||g)&&u.rotate(s+g),u.translate(-this.W*.5-n,-this.H*.5-i),r(u),u.restore()}drawText(e,r,n,i={}){let a=String(e??"");if(!a.trim())return{width:0,height:0};let{size:s=36,weight:c=700,family:h='Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif',style:p="normal",color:u="#FFFFFF",align:v="left",baseline:f="alphabetic",alpha:g=1,letterSpacing:l=0,maxWidth:m=null,strokeColor:C=null,strokeWidth:x=0,shadowBlur:S=0,shadowColor:_="rgba(0,0,0,0.45)",decorative:F=!1,role:R="body"}=i,d=this.ctx;d.save(),d.globalAlpha*=y(g,0,1);let D=s;d.font=`${p} ${c} ${D.toFixed(1)}px ${h}`,d.textAlign=v,d.textBaseline=f,"letterSpacing"in d&&(d.letterSpacing=`${l}px`);let $=d.measureText(a);if(m&&m>10&&$.width>m){let U=m/$.width;D=Math.max(11,s*U),d.font=`${p} ${c} ${D.toFixed(1)}px ${h}`,"letterSpacing"in d&&l!==0&&(d.letterSpacing=`${(l*U).toFixed(2)}px`),$=d.measureText(a)}S>0&&(d.shadowBlur=S,d.shadowColor=_),C&&x>0&&(d.strokeStyle=C,d.lineWidth=x*(D/s),d.lineJoin="round",d.strokeText(a,r,n)),d.fillStyle=u,d.fillText(a,r,n);let K=$.width,rt=$.actualBoundingBoxAscent||D*.78,nt=$.actualBoundingBoxDescent||D*.22,Q=r;v==="center"?Q=r-K/2:(v==="right"||v==="end")&&(Q=r-K);let vt=Q+K,Z=n-rt,Y=n+nt;f==="top"||f==="hanging"?(Z=n,Y=n+D):f==="middle"?(Z=n-(rt+nt)*.5,Y=n+(rt+nt)*.5):(f==="bottom"||f==="ideographic")&&(Z=n-D,Y=n);let Ct=d.globalAlpha;if(!F&&Ct>=.25&&K>2){let U=d.getTransform(),St=[U.transformPoint(new DOMPoint(Q,Z)),U.transformPoint(new DOMPoint(vt,Z)),U.transformPoint(new DOMPoint(vt,Y)),U.transformPoint(new DOMPoint(Q,Y))],Mt=St.map(ut=>ut.x),Tt=St.map(ut=>ut.y);this.frameTexts.push({text:a,role:R,x0:Math.round(Math.min(...Mt)),y0:Math.round(Math.min(...Tt)),x1:Math.round(Math.max(...Mt)),y1:Math.round(Math.max(...Tt)),alpha:Number(Ct.toFixed(2))})}return d.restore(),{width:K,height:rt+nt}}drawParagraph(e,r,n,i,a,s={}){let c=String(e??"").split(/\s+/).filter(Boolean);if(!c.length)return 0;let{size:h=32,weight:p=600,family:u='Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif',style:v="normal"}=s,f=this.ctx;f.save(),f.font=`${v} ${p} ${Math.round(h)}px ${u}`;let g=[],l=c[0];for(let m=1;m<c.length;m++){let C=`${l} ${c[m]}`;f.measureText(C).width<=i?l=C:(g.push(l),l=c[m])}g.push(l),f.restore();for(let m=0;m<g.length;m++)this.drawText(g[m],r,n+m*a,{...s,maxWidth:i});return g.length*a}drawChip(e,r,n,i={}){let{size:a=20,weight:s=700,padX:c=18,padY:h=9,bg:p="rgba(255,255,255,0.1)",border:u="rgba(255,255,255,0.22)",color:v="#FFFFFF",align:f="left",alpha:g=1,dotColor:l=null,radius:m=999,family:C='Inter, -apple-system, "SF Pro Display", monospace, sans-serif'}=i,x=this.ctx;x.save(),x.globalAlpha*=y(g,0,1),x.font=`${s} ${Math.round(a)}px ${C}`;let S=x.measureText(e).width,_=l?a*.95:0,F=S+c*2+_,R=a+h*2,d=r;return f==="center"?d=r-F/2:f==="right"&&(d=r-F),x.beginPath(),x.roundRect(d,n,F,R,Math.min(m,R/2)),x.fillStyle=p,x.fill(),u&&(x.strokeStyle=u,x.lineWidth=1.5,x.stroke()),l&&(x.beginPath(),x.arc(d+c+a*.28,n+R/2,a*.24,0,Math.PI*2),x.fillStyle=l,x.fill()),x.restore(),this.drawText(e,d+c+_,n+R/2,{size:a,weight:s,family:C,color:v,align:"left",baseline:"middle",alpha:g,role:"chip"}),{x:d,y:n,width:F,height:R}}drawCaptions(e,r=this.meta.captions,n={}){if(!r||!r.length)return;let i=r.find(d=>e>=d.start&&e<d.end);if(!i)return;let{bg:a="rgba(10, 14, 23, 0.84)",color:s="#FFFFFF",accent:c="#FACC15",size:h=this.isPortrait?38:34,y:p=this.safe.bottom-(this.isPortrait?52:28)}=n,u=ft.easeOutCubic(y((e-i.start)/.16,0,1)),v=ft.easeOutCubic(y((i.end-e)/.14,0,1)),f=Math.min(u,v),g=J(12,0,u),l=this.ctx;l.save(),l.globalAlpha=f,l.font=`700 ${h}px Inter, -apple-system, sans-serif`;let m=i.text,C=this.safe.w-48,x=Math.min(C,l.measureText(m).width),S=28,_=14,F=x+S*2,R=h+_*2;l.beginPath(),l.roundRect(this.W/2-F/2,p-R/2+g,F,R,16),l.fillStyle=a,l.fill(),l.strokeStyle=Vt(c,.45),l.lineWidth=1.5,l.stroke(),l.restore(),this.drawText(m,this.W/2,p+g,{size:h,weight:700,color:s,align:"center",baseline:"middle",maxWidth:C,alpha:f,role:"caption"})}drawChapterRail(e,r=this.meta.chapters,n={}){if(!r||!r.length)return;let{accent:i="#38BDF8",track:a="rgba(255,255,255,0.14)",textColor:s="rgba(255,255,255,0.72)",activeTextColor:c="#FFFFFF",height:h=5}=n,p=Math.max(.1,this.meta.duration),u=this.H-(this.isPortrait?38:22),v=this.safe.left,f=this.safe.w,g=10,l=this.ctx;r.forEach((m,C)=>{let x=m.start??C/r.length*p,S=m.end??(C+1)/r.length*p,_=v+x/p*f,F=Math.max(20,(S-x)/p*f-(C<r.length-1?g:0)),R=y((e-x)/Math.max(.05,S-x),0,1),d=e>=x&&e<S;l.save(),l.beginPath(),l.roundRect(_,u,F,h,3),l.fillStyle=a,l.fill(),R>0&&(l.beginPath(),l.roundRect(_,u,Math.max(4,F*R),h,3),l.fillStyle=i,l.fill()),l.restore(),m.title&&(!this.isPortrait||r.length<=4)&&this.drawText(m.title,_,u-9,{size:this.isPortrait?16:15,weight:d?700:500,color:d?c:s,baseline:"bottom",maxWidth:F-6,decorative:!0})})}_drawSafeOverlay(){if(!this.showSafeGuide||this.captureMode)return;let e=this.ctx;e.save(),e.strokeStyle="rgba(56, 189, 248, 0.65)",e.lineWidth=2,e.setLineDash([10,8]),e.strokeRect(this.safe.x,this.safe.y,this.safe.w,this.safe.h),e.restore()}seekTo(e){this.__evT=y(e,0,this.meta.duration),this.frameTexts=[],this.ctx.setTransform(1,0,0,1,0,0),this.ctx.clearRect(0,0,this.W,this.H),this.renderCallback&&this.renderCallback(this.__evT,this),this._drawSafeOverlay(),this._hudUpdate&&this._hudUpdate(this.__evT),window.READY=!0}start(e){this.renderCallback=e,this.seekTo(0)}};var tt=[{start:0,end:5,title:"Jupiter"},{start:5,end:10,title:"Saturn"},{start:10,end:15,title:"High-gain antenna"},{start:15,end:19.5,title:"The return signal"},{start:19.5,end:24,title:"Interstellar space"}],b=new lt({capture:!0,id:"astrum-space-odyssey",title:"Voyager 1 \xB7 Into Interstellar Space",bg:"#04060A",duration:24,fps:30,chapters:tt,events:[{t:5,sfx:"sub_drop"},{t:15.45,sfx:"radar_ping"},{t:20,sfx:"chime"}]});b.meta.bgm="docu_drone";var k=new $t({antialias:!0,alpha:!1});k.shadowMap.enabled=!0;k.shadowMap.type=Pt;var et=new Ot,P=new kt(32,1,.1,200);function Kt(o,e){k.setSize(o,e,!1),P.aspect=o/e,P.updateProjectionMatrix()}Kt(b.W,b.H);b.onResize(Kt);function yt(o,e){let r=new Ft(e,o,o);return r.wrapS=r.wrapT=It,r.magFilter=Bt,r.minFilter=Gt,r.generateMipmaps=!0,r.needsUpdate=!0,r}function re(){let o=it("carina"),e=2048,r=new Uint8Array(e*e*4);for(let n=0;n<22e3;n++){let i=o()*e,a=o()*e,s=o()**9,c=.44+.56*o()+s**9*1.35,h=Math.ceil(c*(s>.72?9:2)),p=o(),u=.6+.63*p,v=1.55-.86*p;for(let f=-h;f<=h;f++)for(let g=-h;g<=h;g++){let l=Math.floor(i)+g,m=Math.floor(a)+f,C=((l-i)**2+(m-a)**2)/(c*c),x=(43+385*s)*Math.exp(-C)+29*s**5*Math.exp(-C*.064),S=4*((l&2047)+e*(m&2047));r[S]=Math.min(255,r[S]+u*x),r[S+1]=Math.min(255,r[S+1]+x),r[S+2]=Math.min(255,r[S+2]+v*x),r[S+3]=255}}return yt(e,r)}var ne=it(731),ae=yt(256,Uint8Array.from({length:256*256*4},()=>ne()*256)),G={res:{value:new z},center:{value:new z},drift:{value:new z},radius:{value:1},roll:{value:0},moon:{value:new z},shot:{value:0},phase:{value:0},field:{value:re()},grain:{value:ae},baking:{value:!1},atlas:{value:null}},bt=new st(new Ht(2,2),new Wt({uniforms:G,depthWrite:!1,depthTest:!1,vertexShader:"void main() { gl_Position = vec4(position.xy, 0., 1.); }",fragmentShader:`
+  uniform vec2 res, center, drift, moon;
+  uniform float radius, roll, phase;
+  uniform int shot;
+  uniform sampler2D field, grain, atlas;
+  uniform bool baking;
+  const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+
+  mat2 rot(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c,s,-s,c);
+  }
+  vec2 noisePair(vec2 p) {
+    vec2 f = fract(p);
+    return texture2D(grain, (floor(p) + f*f*(3.-2.*f) + .5) / 256., -8.).rg - .5;
+  }
+  float n(vec2 p) { return noisePair(p).x; }
+  float fbm(vec2 p) {
+    float v = 0., gain = .97;
+    for (int i=0; i<7; ++i) {
+      v += gain * n(p);
+      p = turn * p * 2.07 + 13.7;
+      gain *= .56;
+    }
+    return v;
+  }
+  float bell(float x) { return exp(-x*x); }
+
+  // The plate stores the scattered light, not the point sources. Backlit
+  // filaments can be nearly white while intervening dust stays opaque.
+  vec3 nebula(vec2 p) {
+    vec2 q = p*2.9 + vec2(shot == 4 ? 4.4 : -1.2, .35);
+    vec2 w = vec2(fbm(q), fbm(q+15.3));
+    float strands = fbm(q*1.95 + 1.3*w);
+    float dust = fbm(4.7*q + w + 1.5*strands);
+    float grit = fbm(18.*q + 1.8*strands);
+    if (shot == 2) {
+      float cloud = .96 + .38*w.x + .34*strands + .23*dust + .11*grit + .17*p.y;
+      return vec3(.25,.294,.344)*cloud + vec3(.034,.009,-.012)*w.y;
+    }
+    float opacity = smoothstep(-.56,.42,dust + .34*strands + .09*grit);
+    vec2 v = p + .16*w + .065*strands;
+    if (shot == 3) {
+      // A broken blue shell around the dark central star cluster.
+      float arc = length((v-vec2(-.14,.05))*vec2(1.,.74));
+      float shell = bell((arc-.43)*6.) + .53*bell((arc-.72)*7.);
+      float gas = max(0.,shell*(.85+.72*strands+.48*w.x+.26*grit));
+      return vec3(.036,.056,.096)*(.82+w.y) +
+        (vec3(.191,.287,.476)*gas + vec3(.52,.58,.67)*gas*gas*.30)*(.28+.72*opacity);
+    }
+    // Warm emission front curling around a cavity. A cooler knot of
+    // reflected starlight cuts across the inner edge.
+    vec2 d = v-vec2(.185,.09);
+    float arc = length(d*vec2(1.,.77));
+    float ridge = bell((arc-.246)*7.7) * (1.-smoothstep(-.03,.26,d.x));
+    float filigree = max(0.,.66+.5*w.y+.57*strands+.44*dust+.31*grit);
+    float outer = (.26+.72*bell((arc-.38)*3.2))*filigree;
+    float inner = ridge*(.39+filigree);
+    float hot = inner*bell((d.y+.075)*4.2);
+    vec3 gas = mix(vec3(.42,.144,.091),vec3(.49,.34,.14),opacity);
+    vec3 core = mix(vec3(.70,.205,.12),vec3(.37,.283,.78),smoothstep(-.31,.04,d.y+w.x*.29));
+    return (.28+.72*opacity)*(gas*outer + inner*core + hot*hot*vec3(.28,.47,.68));
+  }
+  vec3 sky(vec2 pos) {
+    vec2 p = pos + drift;
+    vec3 lights = texture2D(field, p * .527 + .5).rgb;
+    if (shot == 0) {
+      float wash = .58 - .44*p.x - .43*p.y + .13*fbm(p*3.);
+      vec3 blue = mix(vec3(.029,.055,.156),vec3(.113,.324,.541),clamp(wash,0.,1.));
+      return blue + .75*lights;
+    }
+    if (shot == 1) return vec3(.059,.056,.06) + .16*lights;
+    vec3 gas = 2.*texture2D(atlas,p/2.25+.5).rgb;
+    if (shot == 2) return gas + .135*lights;
+
+    vec2 focus = shot == 3 ? vec2(-.152,.085) : vec2(.196,.092);
+    vec2 delta = p-focus;
+    float cluster = bell(3.95*length(delta)) + 1.3*bell(17.*length(delta+vec2(.02,.012)));
+    vec3 dust = texture2D(field,turn*p*1.29+.17).rgb;
+    vec3 knots = texture2D(field,.275*p+.754).rgb;
+    vec3 spark = vec3(1.23,1.06,1.64)*(lights+1.35*dust) + 1.16*knots;
+    if (shot == 3) {
+      vec3 bright = texture2D(field,p*.129+.056).rgb;
+      spark += 2.8*cluster*bright*vec3(1.21,1.18,1.);
+    }
+    vec3 c = vec3(.009,.008,.017) + gas + (.48+.93*cluster)*spark;
+    c += cluster*vec3(.044,.032,.121);
+    if (shot == 4) {
+      // Dissolve into the quiet, fine-grained star plate behind the name.
+      float cloud = n(5.*p)+.48*n(21.*p)+.33*n(61.*p);
+      vec3 slate = vec3(.085,.114,.145)*(.99+.52*cloud);
+      slate += .44*dust + .33*lights + .21*texture2D(field,p*.941-.48).rgb;
+      c = mix(c,slate,smoothstep(.085,.355,phase));
+    }
+    return c;
+  }
+
+  vec3 jupiter(vec2 uv) {
+    // Jet streams are sheared around an oval anticyclone in the southern belt.
+    vec2 eye = (uv - vec2(-.28,-.356))*vec2(4.55,9.9);
+    float d = length(eye);
+    vec2 curl = rot(2.8*exp(-.71*d*d))*eye;
+    vec2 flow = curl/vec2(4.55,9.9) + vec2(-.28,-.356);
+    float broad = fbm(flow*vec2(3.,12.));
+    vec2 shear = flow*vec2(8.,39.) + broad*1.5;
+    float detail = fbm(shear + noisePair(shear*1.6));
+    float wisps = fbm(shear*4. + detail);
+    float y = flow.y + .034*broad + .019*detail + .004*wisps;
+    float belt = .92*bell((y-.205)/.060) + bell((y+.215)/.079)
+               + .62*bell((y-.434)/.044) + .54*bell((y+.51)/.042);
+    float stripe = .044*sin(82.*y+3.*broad) + .022*sin(256.*y) + .015*sin(635.*y);
+    vec3 cream = mix(vec3(1.06,.944,.693),vec3(.625,.594,.56),smoothstep(.31,1.,abs(y)));
+    vec3 ochre = vec3(.75,.305,.083) + vec3(.13,.19,.2)*detail;
+    // Broad painted contours give way to fine turbulence on the approach.
+    float bands = clamp(belt*(1.+broad*.5)+stripe,0.,1.);
+    float contours = .45*smoothstep(.19,.26,bands) + .55*smoothstep(.52,.63,bands);
+    vec3 c = mix(cream,ochre,mix(bands,contours,.55));
+    float r = d + detail*.1 + .045*wisps;
+    c = mix(c, vec3(.98,.855,.674), .76*bell((r-1.)/.17));
+    vec3 vortex = mix(vec3(.73,.25,.101),vec3(.989,.58,.305),.42+.31*sin(r*18.+detail*4.));
+    c = mix(c,vortex,1.-smoothstep(.68,1.,r));
+    return c + .092*broad + .077*detail + .043*wisps + .74*stripe;
+  }
+
+  vec3 saturn(vec2 uv) {
+    float y = uv.y + .009*fbm(uv*vec2(8.,32.));
+    float f = fbm(vec2(1.2*uv.x, 21.*y));
+    float bands = .043*f + .011*sin(y*82.) + .006*sin(y*417.+2.*f);
+    vec3 c = mix(vec3(.705,.663,.508), vec3(.352,.404,.393),smoothstep(.07,1.13,abs(y)));
+    c -= vec3(.048,.065,.082)*bell((abs(y)-.34)/.083);
+    return c + bands;
+  }
+
+  // Optical depths of the C, B and A rings, including two narrow divisions.
+  float rings(float r) {
+    float a = .31*smoothstep(1.19,1.42,r) + .66*smoothstep(1.51,1.54,r);
+    a *= 1.-smoothstep(1.93,1.95,r);
+    a += .76*smoothstep(2.01,2.035,r)*(1.-smoothstep(2.258,2.27,r));
+    a *= 1.-.8*bell((r-2.216)/.008);
+    return a * (.94 + .05*sin(141.*r) + .026*sin(370.*r) + .092*n(vec2(r*430.,.7)));
+  }
+
+  vec3 planet(vec3 bg, vec2 pixel) {
+    bool sat = shot == 1;
+    vec2 p = rot(roll)*(pixel-center)/radius;
+    float tilt = sat ? .576-.060*phase : .068;
+    vec3 axis = vec3(0.,sqrt(1.-tilt*tilt),tilt);
+    vec3 sun = sat ? normalize(vec3(.91,.31,.39)) :
+      normalize(vec3(-.49,res.y>res.x ? -.37 : .27,.86));
+    float k = sat ? .20 : .133;
+    float a = 1.+k*tilt*tilt, b = k*axis.y*tilt*p.y;
+    float disc = b*b - a*(dot(p,p)+k*axis.y*axis.y*p.y*p.y-1.);
+    float z = (-b + sqrt(max(disc,0.)))/a;
+    vec3 hit = vec3(p,z);
+    vec3 normal = normalize(hit+k*axis*dot(axis,hit));
+    float mu = dot(normal,sun);
+    float edge = abs(disc);
+    vec3 haze = sat ? vec3(.89,.83,.653) : vec3(.58,.781,1.);
+    vec3 glow = haze * smoothstep(-.14,.94,mu) * (sat ? .41 : 1.);
+    bg += glow*(.30*exp(-edge*118.)+.076*exp(-edge*18.));
+    if (disc > 0.) {
+      float lat = dot(axis,hit);
+      float lon = atan(hit.x, dot(hit,vec3(0.,-tilt,axis.y))) - .34*(phase-.5);
+      // Collapse longitude into a continuous Cartesian coordinate at the
+      // visible pole, where the two sides of atan meet.
+      float polarX = sin(lon)*sqrt(max(0.,1.-lat*lat));
+      vec2 uv = vec2(mix(lon,polarX,smoothstep(.60,.815,abs(lat))),lat);
+      vec3 albedo = 1.25*texture2D(atlas,uv/vec2(4.,2.)+.5).rgb;
+      float light = pow(max(0.,mu+.036),.49);
+      if (sat) {
+        float distanceToPlane = -lat/dot(axis,sun);
+        if (distanceToPlane>0.) light *= 1.-.72*rings(length(hit+distanceToPlane*sun));
+      } else {
+        vec2 shadow = p - rot(roll)*moon.xy + sun.xy*(1.96-.92*phase);
+        float umbra = length(shadow*vec2(1.12,1.));
+        light *= .99-.91*(1.-smoothstep(.101,.135,umbra));
+      }
+      vec3 surface = sat ? albedo*(vec3(.163,.187,.199) + light*.784)
+                         : albedo*(vec3(.18,.18,.221) + light*.845);
+      if (!sat) surface += vec3(.041,.092,.18)*(1.-light);
+      surface += glow*(.445*exp(-edge*111.)+.155*exp(-edge*11.));
+      bg = mix(bg,surface,smoothstep(0.,3./radius,disc));
+    }
+    if (sat) {
+      vec3 ringHit = vec3(p,-p.y*axis.y/tilt);
+      float r = length(ringHit);
+      if (r>1.19 && r<2.28 && (disc<0. || ringHit.z>z)) {
+        float along = dot(sun,ringHit);
+        float lit = along<0. ? smoothstep(.91,1.04,r*r-along*along) : 1.;
+        // Integrate across the projected pixel where the rings turn edge-on.
+        float footprint = length(vec2(p.x,p.y/(tilt*tilt))) / (r*radius);
+        float depth = (rings(r-.34*footprint)+rings(r)+rings(r+.34*footprint))/3.;
+        float fine = 1.-smoothstep(.001,.004,footprint);
+        float striae = .046*sin(88.*r)+fine*(.087*n(vec2(980.*r,1.))+.036*sin(856.*r));
+        vec3 dust = mix(vec3(.393,.405,.398),vec3(.797,.758,.685),depth);
+        bg = mix(bg,(dust+striae)*(.112+.66*lit),clamp(depth*1.32,0.,1.));
+      }
+    } else {
+      vec2 m = (p-rot(roll)*moon)/.162;
+      float h = 1.-dot(m,m);
+      if (h>0.) {
+        vec3 v = vec3(m,sqrt(h));
+        float rock = fbm(v.xy*3.4+v.z)+.26*fbm(m*14.);
+        vec3 sulphur = mix(vec3(.47,.233,.146),vec3(1.08,.899,.457),smoothstep(-.45,.06,rock));
+        sulphur = mix(sulphur,vec3(1.,.961,.798),smoothstep(.12,.23,rock));
+        vec3 io = sulphur*(.235+.81*sqrt(max(0.,dot(sun,v)))) + vec3(.16,.22,.28)*exp(-h*8.);
+        bg = mix(bg,io,smoothstep(0.,.035,h));
+      }
+    }
+    return bg;
+  }
+
+  void main() {
+    vec2 pixel = gl_FragCoord.xy;
+    if (baking) {
+      vec2 uv = pixel/res-.5;
+      if (shot < 2) {
+        uv *= vec2(4.,2.);
+        gl_FragColor = vec4((shot == 0 ? jupiter(uv) : saturn(uv))/1.25,1.);
+      } else {
+        gl_FragColor = vec4(nebula(uv*2.25)*.5,1.);
+      }
+      return;
+    }
+    vec2 pos = (pixel-.5*res)/1080.;
+    vec3 color = sky(pos);
+    if (shot<2) color = planet(color,pixel);
+    color *= 1.-(shot==0 ? .12 : .236)*dot(pos,pos);
+    color += .032*(texture2D(grain,pixel/256.).b-.5);
+    gl_FragColor = vec4(color,1.);
+  }`}));bt.frustumCulled=!1;bt.renderOrder=-100;et.add(bt);var j=new qt(2048,1024,{depthBuffer:!1}),Xt=-1;function se(o){Xt!==o&&(o<2?j.setSize(2048,1024):j.setSize(1280,1280),G.shot.value=o,G.res.value.set(j.width,j.height),G.atlas.value=null,G.baking.value=!0,X.visible=!1,k.setRenderTarget(j),k.render(et,P),k.setRenderTarget(null),G.baking.value=!1,G.atlas.value=j.texture,Xt=o)}var X=new At;et.add(X);var O=(o,e=.38,r=.42)=>new Dt({color:o,metalness:e,roughness:r,side:dt}),Qt=O(14872575,.055,.56);function ie(){let o=it(214),e=new Uint8Array(768*768*4),r=Array.from({length:24},()=>241+12*o());for(let i=0;i<768;i++)for(let a=0;a<768;a++){let s=a%32===0||i===486||i===729,c=i%103<3&&(a%32===2||a%32===29),h=r[a>>5]-(s?29:0)-(c?68:0)-6*o(),p=(i*768+a)*4;e[p]=e[p+1]=e[p+2]=h,e[p+3]=255}let n=Qt.clone();return n.map=yt(768,e),n.shadowSide=Rt,n}var T=O(11187396),H=O(15658732,.25,.23),L=O(2435377,.28,.53),W=O(856086,.12,.64),N=O(13211207,.48,.39),Zt=O(15121004,.58,.29),ce=new mt(0,1,0),pt=o=>new mt(...o),le=new wt,pe=new xt(1,1,1,10);function ot(o,e,r){let n=new st(o,e);return n.position.set(...r),n.castShadow=n.receiveShadow=!0,X.add(n),n}function E(o,e,r){let n=ot(le,r,o);return n.scale.set(...e),n}function M(o,e,r,n){let i=pt(e).sub(pt(o)),a=ot(pe,n,pt(o).lerp(pt(e),.5).toArray());return a.scale.set(r,i.length(),r),a.quaternion.setFromUnitVectors(ce,i.normalize()),a}function w(o,e,r,n,i=48){let a=ot(new xt(e,e,r,i),n,[0,0,o]);return a.rotation.x=Math.PI/2,a}function q(o,e,r,n){return ot(new Nt(o,r,6,128),n,[0,0,e])}var A=(o,e,r)=>[Math.cos(o)*e,Math.sin(o)*e,r],he=Array.from({length:41},(o,e)=>{let r=.092+.908*e/40;return new z(r,.232*r*r)});ot(new Et(he,160),ie(),[0,0,0]).rotation.x=Math.PI/2;q(1,.232,.012,H);q(.99,.212,.011,T);q(.967,.218,.002,T);q(.68,.1075,.0014,T);q(.42,.041,.0012,T);w(.048,.127,.165,W);w(.136,.114,.022,L);w(.157,.074,.024,W);q(.105,.148,.003,T);w(.174,.042,.018,N);w(.188,.031,.012,W);w(.518,.042,.135,L);w(.587,.145,.018,T);w(.601,.142,.012,Qt);q(.143,.606,.0028,H);w(.62,.023,.03,N);w(.639,.014,.008,H);for(let o=0;o<24;o++){let e=V*o/24;if(M(A(e,.31,-.147),A(e,.998,.218),.009,T),o%2===0){let r=E(A(e,.997,.234),[.025,.038,.017],H);r.rotation.z=e,M(A(e,.123,.606),A(e,.123,.61),.0032,L)}if(o%8===0)for(let r of[-1,1]){let n=e+r*.24;M(A(n,.516,.061),A(e,.127,.581),.0038,L),M(A(n,.516,.062),A(e,.095,.092),.0019,T),M(A(n,.516,.061),A(n,.516,.069),.012,T)}}w(-.276,.485,.318,L,10);w(-.113,.478,.026,T,10);w(-.449,.481,.03,N,10);w(-.491,.361,.068,W,10);for(let o=0;o<10;o++){let e=o*V/10,r=E(A(e,.466,-.277),[.029,.269,.255],o%3?W:N);r.rotation.z=e;for(let n=0;n<6;n++)E(A(e,.487,-.38+.039*n),[.018,.24,.012],o%3?T:Zt).rotation.z=e}E([0,-.52,-.36],[.37,.17,.23],L);for(let o of[-.14,.14])M([o,-.41,-.31],[o*1.85,-.84,-.56],.012,H),M([o,-.41,-.31],[-o*1.85,-.84,-.56],.009,T);E([0,-.79,-.55],[.57,.123,.19],L);for(let o=-7;o<=7;o++)E([o*.035,-.86,-.55],[.012,.022,.176],T);M([-.38,0,-.3],[-2.07,0,-.3],.036,T);for(let o of[-1.12,-1.52,-1.92]){M([o-.184,0,-.3],[o+.184,0,-.3],.109,L);for(let e=0;e<8;e++){let r=V*e/8;E([o,.122*Math.cos(r),-.3+.122*Math.sin(r)],[.323,.102,.013],T).rotation.x=r}for(let e of[-1,1])M([o+.16*e,0,-.3],[o+.176*e,0,-.3],.127,N)}function ht(o,e){let r=e*V/3,n=.132-.007*o;return[.405+.223*o,Math.cos(r)*n,-.33+Math.sin(r)*n]}for(let o=0;o<3;o++){M(ht(0,o),ht(9,o),.013,T);for(let e=0;e<9;e++)M(ht(e,o),ht(e+1,(o+1)%3),.009,e%2?N:H)}E([2.44,0,-.34],[.33,.31,.29],W);E([2.56,.17,-.34],[.215,.09,.32],Zt);for(let o of[2.36,2.548])M([o,-.1,-.34],[o,-.39,-.34],.084,T),M([o,-.36,-.34],[o,-.45,-.34],.089,W);M([.16,.34,-.35],[2.1,3.6,-.63],.011,H);M([.26,.34,-.35],[2.1,3.6,-.63],.009,N);for(let o=1;o<=4;o++)E([.16+.485*o,.34+.815*o,-.35-.07*o],[.067,.086,.08],L);for(let o of[-1,1])M([o*.32,-.28,-.45],[o*2.13,-3.62,-1.15],.005,H);var I=new at(16776439,1.64);I.position.set(2,2.5,10);I.castShadow=!0;I.shadow.mapSize.set(1024,1024);Object.assign(I.shadow.camera,{left:-2.8,right:2.8,bottom:-2.8,top:2.8,near:6,far:18});I.shadow.camera.updateProjectionMatrix();I.shadow.bias=-28e-5;I.shadow.normalBias=.003;var Yt=new at(12638463,2.1);Yt.position.set(-4,1,-3);var Jt=new at(14806783,2.55);Jt.position.set(-8,-4,3);et.add(I,Yt,Jt,new _t(13164543,8752546,.94));var ue=Array.from({length:4},()=>{let o=new st(new Ut(.986,1,160),new Lt({color:14020349,transparent:!0,depthWrite:!1,side:dt}));return X.add(o),o});function gt(o,e,r,n,i,a){let s=b.H/(2*Math.tan(P.fov*V/720)*r);P.position.setFromSphericalCoords(s,Math.PI/2-i,n),P.lookAt(0,0,0),P.setViewOffset(b.W,b.H,b.W/2-o,b.H/2-e,b.W,b.H),X.rotation.z=a}function xe(o,e,r){let{W:n,H:i,isPortrait:a}=b,s=G;switch(s.res.value.set(n,i),s.shot.value=o,s.phase.value=e,X.visible=o>=1&&o<=3,ue.forEach((c,h)=>{let p=(r+.13-h*.77)/2.29;c.visible=o===3&&p>=0&&p<1,c.visible&&(c.position.z=1.06+p*(a?4.8:6.2),c.scale.setScalar(.76+p*1.34),c.material.opacity=.78*B(0,.14,p)*(1-B(.34,1,p)))}),o){case 0:{let c=e*e*e;s.center.value.set(a?635-94*e:1230-140*e,a?1188-178*e:580-32*e),s.radius.value=a?350+92*e+170*c:335+117*e+154*c,a?s.moon.value.set(-1.18+.6*e,-1.41+1.06*e):s.moon.value.set(-1.98+.91*e+.39*e*e,.117-.08*e),s.roll.value=-.09+.047*e,s.drift.value.set(.048*(e-.5),.012*e);break}case 1:s.center.value.set(a?198+161*e:148+357*e,a?623+136*e:146+170*e),s.radius.value=a?572-171*e:880-316*e,s.roll.value=a?.81-.23*e:.13-.15*e,s.drift.value.set(.15-.06*e,.017*e),gt(a?753-214*e:1084-48*e,a?1020-246*e:548-58*e,40+47*e,-.93+.385*e,-.2+.075*e,-.54-.98*e);break;case 2:s.drift.value.set(.12+.08*e,-.025*e),gt(a?505+21*e:1036+117*e,a?1140-86*e:490+39*e,a?397-68*e:489-96*e,-.545+.28*e,-.125+.06*e,-1.52-.29*e);break;case 3:s.drift.value.set(.063-.089*e,.034*e),gt(a?609+39*e:1144+143*e,a?981+24*e:482+44*e,a?142-42*e:140-34*e,.965-.21*e,-.21-.08*e,a?-.12-.16*e:-.84-.23*e);break;case 4:s.drift.value.set(.039+.073*e,.033*e);break}}var de='"Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif';function me(o,e,r){let{W:n,H:i,safe:a,isPortrait:s}=b,c=B(.065,.48,e)*(1-B(r-.74,r-.12,e)),h={family:de,weight:400,color:"#F5FCFD",baseline:"middle",align:"center",shadowColor:"rgba(0,0,0,.85)",shadowBlur:6,strokeColor:"rgba(0,0,0,.78)",strokeWidth:2};if(o===0){let{center:p,moon:u,radius:v}=G,{x:f,y:g}=p.value,l=v.value,m={...h,size:s?46:37,letterSpacing:1.25,maxWidth:260,role:"subject",alpha:c*(1-B(2.14,2.72,e))};b.drawText("Jupiter",f,i-g+.94*l+42,m),b.drawText("Io",f+u.value.x*l,i-g-u.value.y*l+.162*l+43,m)}else if(o===1||o===2){let p=s?n/2:o===1?a.right-126:a.left+214,u=s?a.top+83:o===1?a.top+113:i*.48;b.drawText(tt[o].title,p,u,{...h,alpha:c,size:s?54:43,letterSpacing:1,maxWidth:s?a.w-80:392,role:"subject"})}if(o===4){let p=(a.top+a.bottom)/2,u=B(.91,1.9,e);b.drawText("VOYAGER 1",n/2,p-22,{...h,family:'"Optima", "Avenir Next", "Helvetica Neue", sans-serif',shadowBlur:4,strokeWidth:0,size:s?131:177,weight:300,letterSpacing:(s?3:4)+5*u,maxWidth:a.w*.9,alpha:u,role:"title"}),b.drawText("Interstellar space",n/2,p+(s?89:111),{...h,size:s?43:38,color:"#D5E1EA",letterSpacing:s?3:4.5,maxWidth:a.w*.8,alpha:B(1.9,2.67,e),role:"location"})}}b.start(o=>{let e=tt.findIndex((c,h)=>o<c.end||h===tt.length-1),r=tt[e],n=o-r.start,i=r.end-r.start,a=y(n/i),s=.79*a+.21*B(0,1,a);se(e),xe(e,s,n),k.render(et,P),b.ctx.drawImage(k.domElement,0,0),me(e,n,i)});window.__wn3d={buildReady:Promise.resolve(),renderAt:function(o){var e=parseFloat(document.body.getAttribute("data-shot-seconds")),r=e>0?b.meta.duration/e:1;b.seekTo(o*r)}};})();
+</script>
+</body>
+</html>

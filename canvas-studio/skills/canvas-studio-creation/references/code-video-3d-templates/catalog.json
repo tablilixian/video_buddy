@@ -77,6 +77,246 @@
         "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
         "sourceSha256": "126ad02907aaef7053b55f31a45d01ee8398c85cd8d0ee23a0b515946bb60231"
       }
+    },
+    {
+      "name": "ev-clean-vector-explainer",
+      "file": "ev-clean-vector-explainer.html",
+      "slug": "clean-vector-explainer",
+      "titleZh": "极简矢量视觉科普",
+      "titleEn": "Clean Vector Explainer",
+      "duration": 24,
+      "fps": 30,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "family": "scene-3d",
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "中",
+      "fullShot": true,
+      "scene": "极简几何矢量科普（Canvas 2D 程序化绘制，脚本驱动）：小人每天推动巨型开关，晨跑路线连成习惯回路；6 章标题 + 说明句",
+      "useCase": "概念/机制/习惯回路的整段讲解镜（极简浅色几何风；改文案需改脚本，不能走 data-bind）",
+      "keywords": [
+        "3D 脚本镜",
+        "矢量",
+        "科普",
+        "习惯",
+        "行为科学",
+        "反馈回路",
+        "极简",
+        "扁平",
+        "概念",
+        "回路",
+        "habit",
+        "behavior",
+        "vector",
+        "explainer"
+      ],
+      "motifs": [],
+      "notes": "纯 Canvas 2D；无 data-bind，画面有英文硬编码章节标题与说明句（6 章，`?nocap=1` 不进模板链路）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "6 章英文标题/说明句硬编码，中文旁白需人工看违和"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "高",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-clean-vector-explainer.jpg",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "clean-vector-explainer",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourceSha256": "a88fc413f70ae82fbc8a58fe2aaa14f1f43cffbc9dbc25ede8c7c58e71f02358"
+      }
+    },
+    {
+      "name": "ev-teded-editorial-cutout",
+      "file": "ev-teded-editorial-cutout.html",
+      "slug": "teded-editorial-cutout",
+      "titleZh": "绘本插画与纸艺动画",
+      "titleEn": "Storybook Paper-Cut Animation",
+      "duration": 24,
+      "fps": 30,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "family": "narrative",
+      "position": [
+        "hook",
+        "outro"
+      ],
+      "strength": "强",
+      "fullShot": true,
+      "scene": "绘本纸艺叙事动画（Canvas 2D 程序化绘制，脚本驱动）：风吹蒲公英，白绒毛撑成降落伞，小旅客随风飘过燕子落在蜗牛旁",
+      "useCase": "自然史/无对白故事/视觉隐喻的整镜叙事（画面无文字，靠旁白讲清）",
+      "keywords": [
+        "3D 脚本镜",
+        "绘本",
+        "纸艺",
+        "剪纸",
+        "插画",
+        "叙事",
+        "自然史",
+        "蒲公英",
+        "故事",
+        "儿童",
+        "paper",
+        "cutout",
+        "storybook",
+        "narrative"
+      ],
+      "motifs": [],
+      "notes": "纯 Canvas 2D；画面全程无可见文字；强风格绘本插画，避免整片连用；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "画面无文字：信息全靠旁白，画面不解释具体知识点"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "低",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-teded-editorial-cutout.jpg",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "teded-editorial-cutout",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourceSha256": "064c9ca365b238786c2a9fdcce6c87c72f3890c842d01924e399ea7519ede3ea"
+      }
+    },
+    {
+      "name": "ev-empire-territory-timelapse",
+      "file": "ev-empire-territory-timelapse.html",
+      "slug": "empire-territory-timelapse",
+      "titleZh": "商业版图扩张延时地图",
+      "titleEn": "Market Conquest Map Timelapse",
+      "duration": 24,
+      "fps": 30,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "family": "map",
+      "position": [
+        "hook",
+        "mid"
+      ],
+      "strength": "中",
+      "fullShot": true,
+      "scene": "美国地图版图扩张延时（Canvas 2D + 阴影地形，脚本驱动）：物流公司从波特兰起步建六座枢纽，拿下 74% 包裹量；年份/城市/份额标签",
+      "useCase": "市场集中度/区域扩张时间线/配送网络成长史的整段讲解（地理 + 时间推进）",
+      "keywords": [
+        "3D 脚本镜",
+        "地图",
+        "历史",
+        "地理",
+        "版图",
+        "扩张",
+        "物流",
+        "商业",
+        "延时",
+        "美国",
+        "map",
+        "timelapse",
+        "territory",
+        "history",
+        "logistics"
+      ],
+      "motifs": [],
+      "notes": "Canvas 2D + 地形着色；无 data-bind，画面有英文地名/年份/百分比硬编码；原片 24s，验证 20s 映射；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "英文地名/年份/份额硬编码，题材为中国/非美国地理时硬套违和"
+      ],
+      "risk": {
+        "webgl": false,
+        "bakedText": "中",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-empire-territory-timelapse.jpg",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "empire-territory-timelapse",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourceSha256": "3661e62d0df1e8c27449bb70c676aaf492149ad6daa6f8b1878e1d07d4e6ff5f"
+      }
+    },
+    {
+      "name": "ev-astrum-space-odyssey",
+      "file": "ev-astrum-space-odyssey.html",
+      "slug": "astrum-space-odyssey",
+      "titleZh": "深空行星渲染与航天科普",
+      "titleEn": "Deep Space Planetary Flyby",
+      "duration": 24,
+      "fps": 30,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "family": "scene-3d",
+      "position": [
+        "hook",
+        "mid",
+        "outro"
+      ],
+      "strength": "强",
+      "fullShot": true,
+      "scene": "WebGL 深空行星飞掠（Three.js 脚本驱动）：旅行者一号掠过木星云带与土星环，天线信号指向星际空间；5 章英文标签",
+      "useCase": "航天/行星/深空探索的整段视觉讲解（WebGL 真实三维场景）",
+      "keywords": [
+        "3D 脚本镜",
+        "太空",
+        "深空",
+        "航天",
+        "行星",
+        "木星",
+        "土星",
+        "旅行者",
+        "科普",
+        "WebGL",
+        "space",
+        "planet",
+        "astronomy",
+        "voyager",
+        "glsl"
+      ],
+      "motifs": [],
+      "notes": "WebGL（Three.js + GLSL）；无 data-bind，画面有英文行星/章节/航天器标签；无头验证走容差分支（maxDelta≤2）；字体走系统回退",
+      "limits": [
+        "无 data-bind（文案在脚本里，不能改字）",
+        "首轮仅 1920×1080 16:9",
+        "字体未随包（系统字体回退）",
+        "不接 code-video-check",
+        "WebGL：依赖 GPU/软件渲染，无头验证有 ≤2/255 像素抖动，需真机看稳定性与耗时"
+      ],
+      "risk": {
+        "webgl": true,
+        "bakedText": "中",
+        "size": "中"
+      },
+      "thumb": "thumbs/ev-astrum-space-odyssey.jpg",
+      "upstream": {
+        "repo": "doorlessai/explainer-video",
+        "slug": "astrum-space-odyssey",
+        "commit": "54a75ec737d3f184998b5efeff1e823d6253c048",
+        "sourceSha256": "237cc492c689a00a04c266d65dd8fa1f3f9a7748f3f96d96e58a8daa7649c836"
+      }
     }
   ]
 }

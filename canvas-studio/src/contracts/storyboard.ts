@@ -67,6 +67,8 @@ export interface StoryboardNarrationLine {
   readonly text: string
   readonly duration: number
   readonly shotRef?: string
+  /** 2026-12-22：`duration` 是否为 TTS 实测写回值（audio-first 写回时标 true；缺省 = 估算/手写）。 */
+  readonly measured?: boolean
 }
 
 /**
@@ -126,6 +128,13 @@ export interface StoryboardShot {
    * 只在 duration > 10s 且生成路线时校验提示；代码路线不要求。
    */
   readonly longShotReason?: string
+  /**
+   * 2026-12-22（audio-first 翻转闭环）：本镜旁白 TTS **实测总时长**（秒，同镜多段求和）。
+   * 唯一写入方：`applyNarrationDurationWriteback`（代码路线 audio-first）。存在即表示镜长已由
+   * 实测 + 尾长锁定 —— `write_storyboard patch` / `web_write_shot_html` 显式 shotSeconds
+   * 不得把镜长改回去（只对存在实测值的镜强制）。
+   */
+  readonly narrationMeasuredSec?: number
 }
 
 /** §04 一个分镜（叙事单元，含 ≥1 shot）。 */
@@ -335,6 +344,12 @@ export interface StoryboardMeta {
   readonly targetDuration: number
   readonly aspect: string
   readonly audience?: string
+  /**
+   * 2026-12-22：用户**显式要求严格时长**（按稿控时长）时置 `true`。
+   * 缺省/false = audio-first（代码路线镜长随旁白实测走）；true = 退回旧的
+   * `durationAuthority:'planned'` 口径（旁白按镜长控字数，超窗提示/拒收）。生成路线恒为 planned。
+   */
+  readonly strictDuration?: boolean
 }
 
 /** `storyboard.json` 顶层文档。 */
@@ -672,6 +687,7 @@ function normalizeNarrationLine(value: unknown): StoryboardNarrationLine {
     text: str(record.text),
     duration: num(record.duration),
     ...(shotRef === '' ? {} : { shotRef }),
+    ...(record.measured === true ? { measured: true } : {}),
   }
 }
 
@@ -724,6 +740,7 @@ function normalizeShot(value: unknown): StoryboardShot {
   const refImage = normalizeAssetRef(record.refImage)
   const acceptance = normalizeAcceptance(record.acceptance)
   const segments = normalizeSegments(record.segments)
+  const narrationMeasuredSec = num(record.narrationMeasuredSec)
   return {
     id: str(record.id),
     duration: num(record.duration),
@@ -740,6 +757,7 @@ function normalizeShot(value: unknown): StoryboardShot {
     backup: record.backup === true,
     ...(acceptance === undefined ? {} : { acceptance }),
     ...(longShotReason === '' ? {} : { longShotReason: longShotReason.slice(0, 200) }),
+    ...(narrationMeasuredSec > 0 ? { narrationMeasuredSec: Math.round(narrationMeasuredSec * 100) / 100 } : {}),
   }
 }
 
@@ -842,6 +860,7 @@ function normalizeMeta(value: unknown): StoryboardMeta {
     targetDuration: num(record.targetDuration),
     aspect: str(record.aspect),
     ...(audience === '' ? {} : { audience }),
+    ...(record.strictDuration === true ? { strictDuration: true } : {}),
   }
 }
 
@@ -1011,7 +1030,7 @@ const ID_PATTERN = /^(?:C\d+|S\d+-Sh\d+|S\d+|V\d+)$/u
  */
 export function storyboardDensityInput(document: StoryboardDocument, route?: string): KnowledgeDensityInput {
   const { sections, meta } = document
-  const policy = resolveDurationPolicy(route)
+  const policy = resolveDurationPolicy(route, undefined, meta.strictDuration === true)
   const creative = sections['00_creative']
   const shots = sections['04_storyboard'].scenes.flatMap((scene) => scene.shots)
   return {
@@ -1180,7 +1199,10 @@ export function validateForSeed(
   }
   // ── CV-526：双路线时长 / 旁白窗口对齐（只 warning，不阻断落地）──
   if (options.route !== undefined) {
-    warnings.push(...durationWarningsForStoryboard(sections, { route: options.route }))
+    warnings.push(...durationWarningsForStoryboard(sections, {
+      route: options.route,
+      strictDuration: meta.strictDuration === true,
+    }))
   }
 
   // ── §01 待核实 / §07 素材就绪 ──

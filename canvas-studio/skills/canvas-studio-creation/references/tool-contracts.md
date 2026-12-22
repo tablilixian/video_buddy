@@ -174,7 +174,7 @@ write_storyboard({
   **不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）。
   - **代码路线 audio-first（默认）**：不按镜窗口拦截；只对 >60 字（偏长，不拦截）与 <8 字（知识点太薄）提示。
     **带 `shotRef` 合成后按实测秒数 + 0.7s 尾长（按 `fps` 帧向上取整）无条件自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`，并同步镜页 `data-shot-seconds`；回执给写回明细（计划 → 实测 + 尾）与 amendments；过短 <1.5s / 过长 >20s 只告警。**因此代码路线应在 `web_write_shot_html` 之前先跑本工具**（W0 旁白先行），再用回写后的镜长写页面。
-  - **生成路线 / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按镜窗口预检，超窗 15% 合成前拒收；实测 ±15% 且 ≤20s 内才回写。
+  - **生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按镜窗口预检，超窗 15% 合成前拒收；实测 ±15% 且 ≤20s 内才回写。
   - **本地 TTS 兜底（2026-12-17）**：远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS（先 edge 本地 OpenAI 兼容服务 `CANVAS_STUDIO_LOCAL_TTS_URL`，再 macOS `say`），回执带 warnings 与 `localTts` 标记；账单类错误（CS-BILL-*）不兜底、直接报错。**不要用 bash 自己调 TTS / say / edge-tts 绕过本工具**（那样不走额度、缓存与写回）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
 

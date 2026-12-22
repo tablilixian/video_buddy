@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | 写图像 / 视频 / 音频 / 镜头提示词前 | 本页 §能力槽位绑定表 | 6 个能力槽位 → 对应知识 skill | — | — |
 | 任何阶段查平台契约 / 能力边界 / 调用节奏 | 本页 §平台事实清单 · §调用节奏 | filename 语义、读图通道、同步/异步纪律 | — | — |
-| **故事板阶段**（S1：澄清 / 意图卡 / 故事板 / 参考素材 / 拆解参考片） | `toolchain-storyboard.md` | ask_user_choice / confirm_intent_card / write_storyboard、参考素材登记、download_video 与拆解工具 | 3 / 3 / 12（墙钟 300s） | `write_storyboard` |
+| **故事板阶段**（S1：澄清 / 意图卡 / 故事板 / 参考素材 / 拆解参考片） | `toolchain-storyboard.md` | ask_user_choice / confirm_intent_card / write_storyboard、参考素材登记、download_video 与拆解工具 | 3 / 3 / 12（墙钟 420s，skill 加载不计墙钟/不占分册） | `write_storyboard` |
 | **素材与逐镜阶段**（S2：出图 / 出视频 / 一致性 / 画面分析 / 逐镜 HTML） | `toolchain-shots.md`、`web-native-authoring.md` | 两类 filename、image_generate / video_generate / character / look_card、视频参数现状、供应商差异；web-native 逐镜 HTML | 3 / 12 / 8 | `character_sheet` / `character_generate` / `image_generate` / `video_composite` / `upload_image` / `web_write_shot_html` / `web_render_shot` |
 | **声音与文案阶段**（S3：配音 / 配乐 / 节拍 / 字幕 / 文案） | `toolchain-voice.md` | tts_voiceover / tts_narration / music_generation / cut_audio / analyze_beats / snap_cuts_to_beats、BGM 时长铁律、subtitle_burn；写文案见 `toolchain-shots.md` §文案小节 | 3 / 8 / 8 | `tts_narration` / `tts_voiceover` / `music_generation` / `subtitle_burn` / `write_script` |
 | **合成交付阶段**（S4：manifest / 渲染 / 拼片 / web-native 合成） | `toolchain-assemble.md` | validate / scaffold_manifest、render_composition、compose_video、web_* 工具、混排成片 | 3 / 10 / 8 | `render_composition` / `web_render_timeline` / `compose_video` |
@@ -38,6 +38,7 @@
 - **用户上传的 skill 不参与本表、不占用槽位**（P3 拍板）：它靠 catalog 自动发现 + 激活集装载生效，与内置 skill 在装载上同权。所以本表 6 个槽位永远只指向内置实现 —— 用户 skill 抢不走、也不会因为本表读取失败而顶掉内置。
 - 用户安装的知识型 skill **只能声明知识**（格式规范、参数含义、词表），**不得声明流程、审批门与工具契约**——越界声明不生效。
 - 决策型（编排 / 导演型）skill **不开放**用户安装，平台掌控。
+- **加载门禁（2026-12-22）**：写图像 / 视频 / 音频提示词前必须已加载对应槽位 skill —— 宿主会拒收未加载的生成工具调用（`tts_*` → `audio-voice`、`music_generation` → `audio-music`、`image_generate` 无参考图 / `image_generate_withtxt` / `character_sheet` → `image-t2i`、`image_generate` 带参考图 → `image-edit`、`video_*` → `video-prompt`）；加载失败一次即降级放行，`skill` 加载不计分册额度、不计入 S1 墙钟。意图卡回执会直接点名当前必须加载的 skill。
 
 ## 平台事实清单（CV-319 从总纲下沉）
 

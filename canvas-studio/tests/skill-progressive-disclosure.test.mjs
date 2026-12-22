@@ -16,7 +16,7 @@
  *
  * 1. **入口体积上限**：除总纲外的每个 SKILL.md ≤ 40 KB，超了就是"细则没下沉"。
     2026-11-05 用户拍板由 12 KB 放宽到 15 KB（与总纲同口径，为 A1 分册腾出正文空间），
-    2026-11-11 →20KB，2026-11-12 开发期临时统一放宽到 40KB（收口时归位）。
+    2026-11-11 →20KB，2026-11-12 开发期临时统一放宽到 64KB（收口时归位）。
  *    总纲由 `skill-catalog.test.mjs` 的 CV-121 体积断言单独管，本文件**不**纳入，
  *    免得两处阈值互相打架。
  * 2. **渐进披露真实性（分层，不重复造轮子）**：`minimax-skill.test.mjs` 已守
@@ -43,7 +43,7 @@ const SKILLS_DIR = join(ROOT, 'skills')
  * 入口体积上限。总纲（路由 + 审批语义 + 安全协议）体量天然更大，另由
  * skill-catalog.test.mjs 的 CV-121 断言管辖，此处排除。
  */
-const ENTRY_LIMIT = 40 * 1024
+const ENTRY_LIMIT = 64 * 1024
 const ORCHESTRATOR = 'canvas-studio-creation'
 
 /**

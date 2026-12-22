@@ -29,10 +29,12 @@ import { CREATION_SKILL_NAME, SKILL_ROUTING_SECTION_TEXT } from '../lib/skills/r
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const skillBody = (name) => readFileSync(join(ROOT, 'skills', name, 'SKILL.md'), 'utf8')
 
-test('B1-2 系统提示词：意图卡之前只允许加载总纲', () => {
+test('B1-2 系统提示词：意图卡之前只禁止路线专用知识 skill，体裁壳与槽位 skill 允许提前加载（2026-12-22 修订）', () => {
   const text = SKILL_ROUTING_SECTION_TEXT
-  assert.match(text, new RegExp(`只允许\\*\\*加载 ${CREATION_SKILL_NAME}`, 'u'), '缺少「意图卡前只载总纲」硬规则')
-  assert.match(text, /不要\*\*提前加载路线专用知识 skill/u, '缺少对路线专用 skill 的显式禁止')
+  assert.match(text, /禁止提前加载路线专用知识 skill/u, '缺少对路线专用知识 skill 的显式禁止')
+  assert.match(text, /体裁壳（`\*-format-director`）与能力槽位 skill 不受此限/u, '必须明确放开体裁壳与槽位 skill 的提前加载')
+  assert.match(text, /应当在意图卡之前或意图卡之后立即加载/u, '要给出加载时机，不能只说允许')
+  assert.ok(text.includes(CREATION_SKILL_NAME), '总纲仍须在第一个动作加载')
 })
 
 test('B1-2 系统提示词：点名禁止提前加载的两个路线专用 skill（空泛的「别乱加载」没有约束力）', () => {
@@ -82,6 +84,19 @@ test('P0-2 系统提示词：意图卡之后的步骤门（下一个动作必须
   assert.match(text, /web-native-authoring\.md/u, '要点名禁止提前读的 web-native 分册')
   assert.match(text, /toolchain\.md/u, '要点名禁止提前读的 toolchain 分册')
   assert.ok(!text.includes('{{'), '系统提示词里不能有 {{ 变量引用')
+})
+
+test('2026-12-22 系统提示词：意图卡要填 genre、回执点名必须加载的 skill、槽位绑定表与宿主门禁在位', () => {
+  const text = SKILL_ROUTING_SECTION_TEXT
+  assert.ok(text.includes('显式填 \`genre\`'), '缺 genre 要求')
+  assert.match(text, /下一步必须加载的 skill/u, '缺意图卡回执点名说明')
+  assert.match(text, /能力槽位绑定表/u, '缺能力槽位绑定表')
+  for (const skill of ['h3-prompt-writing', 'krea2-turbo-writing', 'krea2-edit-writing', 'music-prompt-writing', 'voiceover-writing', 'cinematic-moves']) {
+    assert.ok(text.includes(skill), `槽位表缺 ${skill}`)
+  }
+  assert.match(text, /会被直接拒收/u, '必须告诉模型宿主会拒收未加载的生成调用')
+  assert.match(text, /420 秒/u, 'S1 墙钟上限文案应更新为 420 秒')
+  assert.ok(text.includes('加载单独计数'), '要说明 skill 加载不占分册额度')
 })
 
 test('P0-1 系统提示词：创作会话禁止读插件源码，缺契约查 tool-contracts.md', () => {

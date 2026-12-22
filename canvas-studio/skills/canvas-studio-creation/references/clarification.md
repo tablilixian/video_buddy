@@ -46,6 +46,8 @@
 
 判完在需求摘要里写明体裁与依据（例：「体裁 brand——判据①身份资产自造 / ②品牌叙事」），用户才能一眼纠偏。
 
+**六大体裁命中即必须加载（2026-12-22）**：需求命中 **产品讲解 / 品牌宣传 / 社媒广告 / 科普讲解 / 数据可视化 / 短剧** 任一 → **必须**在 `write_storyboard` 之前加载对应 `*-format-director` 完成定向三问，结论写进意图卡 / 故事板（三问答案可由 brief 直接给出、不额外问用户）。宿主会校验：意图卡 `genre` 命中六大体裁而对应体裁壳未加载时 `write_storyboard` 会被拒收；风格链（3D 动画 / 手绘 / MV / 纸艺等）标 `genre=style`，不设体裁壳门禁。意图卡回执会直接点名必须加载的壳与槽位 skill。
+
 **知识型体裁壳（必须加载 `explainer-format-director`）**：需求命中科普 / 讲解 / 知识视频 / 原理 / 机制 / explainer 时，在澄清阶段**必须**加载该壳做定向三问（受众 / 记住哪一件事 / 时长画幅），结论写进意图卡并落到故事板 §00 的 `memoryPoint`（记住哪一件事）、`structure`（T1–T6 模板）、`keyPoints`（要点清单）。**「只跳 Look，不跳体裁壳定向」同样适用于知识型**：三问答案可由 brief 推出，不额外问用户。`route=web-native` 时**只借壳的定向与结构预算**，不派 `code-driven-explainer` 写 manifest；T1–T6 模板与密度指标见 `structure-patterns.md`，事实核验见 `knowledge-sources.md`。不加载该壳而写出「单薄剧本」属于流程缺步，不计入正常分支。
 
 ## 落地前可做 / 不可做（2026-10-22 定稿；门禁 = `approval-gate.ts`）

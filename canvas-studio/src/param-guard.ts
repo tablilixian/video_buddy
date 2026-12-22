@@ -445,6 +445,10 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   // parseRenderRoute 归一）。非枚举值不猜、按「未声明」处理（路线的缺席是合法状态：
   // 意图卡可以不声明路线），所以不存在「占位串伪装成合法路线」这条脏数据路径。
   route: '枚举（web-native / remotion / mixed / canvas 及中文同义词），非法值按未声明处理（parseRenderRoute 不猜），路线缺席是合法状态',
+  // —— 2026-12-22 intent card 的体裁声明 ——
+  // `genre` 是八个股举值之一（product / brand / social / explainer / dataviz / drama / style / none），
+  // 中文同义词由 normalizeGenre 归一；认不出按「未声明」处理（不猜），不会贯穿到需要受控文本的下游。
+  genre: '枚举（product / brand / social / explainer / dataviz / drama / style / none 及中文同义词），非法值按未声明处理（normalizeGenre 不猜），体裁缺席是合法状态',
   // —— CV-500 · B2-2（2026-12-04）旁白合成前时长上限 ——
   // `maxSeconds` 是数值（秒），越界由 resolveDeliveryTargetDuration + 合成前预检拒收；
   // 它的作用是「超了就不合成、不花额度」，本身就是一道更严的数值闸。

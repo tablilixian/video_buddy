@@ -33,6 +33,7 @@ import { prepareRenderManifest } from './prepare-render-manifest.js'
 // 骨架优先出片（2026-11-05）：真成片落锚点（build/PROGRESS.md + 版本快照）。
 // 核心逻辑在 render-anchor.ts —— 这里只是接线，省掉本文件的行数棘轮压力。
 import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues, segmentDriftNote, writeRenderAnchor } from './render-anchor.js'
+import { intentGenreOfArgs, mustLoadLines } from './skill-gate.js'
 import { resolveAssetPathIn } from './asset-path.js'
 import { classifyFile } from './media-extension.js'
 import { deliveryReceiptLines, isDeliverableRender, writeDeliverable } from './deliverable.js'
@@ -1185,6 +1186,7 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
     ? `沿用你提供的参考音（锚节点 ${v.anchorNodeId} = 第一段产物）`
     : `第一段即锚（节点 ${v.anchorNodeId}），后 ${v.clips.length - 1} 段都克隆它 —— 零额外合成`
   const warnNote = v.warnings.length > 0 ? `\n⚠️ ${v.warnings.join('\n⚠️ ')}\n` : ''
+  const measuredTotalSec = v.clips.reduce((sum, clip) => sum + (clip.duration > 0 ? clip.duration : 0), 0)
   return [{
     type: 'text',
     text: `旁白已批量合成 ${v.clips.length} 段，帧号已按 ${v.fps}fps 算好。\n`
@@ -1193,7 +1195,7 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
       + `${rows.join('\n')}\n\n`
       + `旁白总占 0–${v.totalFrames} 帧（${(v.totalFrames / v.fps).toFixed(2)}s）。\n`
       + `缓存复用 ${v.cacheHits}/${v.clips.length} 段（文本+音色+镜位未变，未重新合成、未新增画布节点）。\n`
-      + `预计时长（合成前估算，${v.estimatedCharsPerSecond.toFixed(2)} 字/秒${v.charsPerSecondSource === 'measured' ? '，本项目实测语速' : '，默认语速'}）：${v.estimatedSeconds.toFixed(1)}s —— 与真实总时长差得远说明语速与估算不符，以各段 duration 之和为准。\n`
+      + `各段实测合计 ${measuredTotalSec.toFixed(2)}s 为旁白真实总时长（合成前估算 ${v.estimatedSeconds.toFixed(1)}s，${v.estimatedCharsPerSecond.toFixed(2)} 字/秒${v.charsPerSecondSource === 'measured' ? '，本项目实测语速' : '，默认语速'}，仅参考；以各段 duration 之和为准，无需据此调 speed 或重配）。\n`
       + `${warnNote}\n`
       + '**下一步：把下面这个数组原样放进 `render_composition` 的 `manifest.audio.voiceOver`**'
       + '（帧号已算好——**不要再自己加一遍**；`src` 是同源 URL，**不要换成 @ref / 节点 id**，manifest 只认同源 URL 或本地绝对路径）：\n'
@@ -2433,6 +2435,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       name: 'image_generate',
       description:
         '根据提示词生成一张图片。可传 filename（单参考图生图）或 filenames（最多 4 张参考图，多参考融合图生图），两者都来自 upload_image 拿到的素材句柄（asset_id）；都不传则为纯文生图。返回图片的托管 URL 与尺寸。动漫画风等风格表达**直接写进 prompt**（0.7.0 对拍：txt2imageanime 端点已从后端移除，不再有 style 参数）。参考图也可来自画布参考托盘：对话里用 @ref[参考图显示名] 直接引用（Host 自动换素材句柄），或先调 list_references 列出当前项目可用参考及其 filename/role。若 filename/filenames 直接传 @ref[显示名]，Host 会自动解析为对应素材句柄（asset_id），无需手动 upload_image。'
+        + '⚠️ **调用前必须先加载能力槽位 skill**：无参考图（文生图）→ `skill(name="krea2-turbo-writing")`；带 filename / filenames 参考图（图生图 / 改图）→ `skill(name="krea2-edit-writing")`。未加载对应 skill 会被宿主拒收（写完提示词规范再调本工具）。'
         + '\n\n' + ROUTE_SUMMARY
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
@@ -2495,7 +2498,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'image_generate_withtxt',
       description:
-        '根据提示词生成一张**画面里有要读的文字**的图片：中文海报 / 片名字幕卡 / 标语招牌 / 封面标题等。走 Qwen Image 2.1 文字渲染链路（image.qwen-image-2.1），中文可做到逐字正确（探针实测《剑归江湖》四字无错字）。本工具与 image_generate 在纯文生图上**等价**——模型由 Host 按提示词现算（含可显示文字自动走本链路，无字自动改走 Krea2），按习惯选用即可；带参考图请用 image_generate；已出图的文字错了也用本链路重出（Boogu 改字特化已随后台改版下线）。**prompt 纪律**：要渲染的文字**逐字写清**内容 + 位置 / 字体 / 大小 / 颜色 / 排版关系（如：片名《剑归江湖》用大字竖排在画面右侧），其余画面描述正常写。实测约 20s（比 Krea2 慢，无字图不要用本工具）。'
+        '根据提示词生成一张**画面里有要读的文字**的图片：中文海报 / 片名字幕卡 / 标语招牌 / 封面标题等。⚠️ **调用前必须先 `skill(name="krea2-turbo-writing")` 加载文生图槽位 skill**（未加载会被宿主拒收）。走 Qwen Image 2.1 文字渲染链路（image.qwen-image-2.1），中文可做到逐字正确（探针实测《剑归江湖》四字无错字）。本工具与 image_generate 在纯文生图上**等价**——模型由 Host 按提示词现算（含可显示文字自动走本链路，无字自动改走 Krea2），按习惯选用即可；带参考图请用 image_generate；已出图的文字错了也用本链路重出（Boogu 改字特化已随后台改版下线）。**prompt 纪律**：要渲染的文字**逐字写清**内容 + 位置 / 字体 / 大小 / 颜色 / 排版关系（如：片名《剑归江湖》用大字竖排在画面右侧），其余画面描述正常写。实测约 20s（比 Krea2 慢，无字图不要用本工具）。'
         + '\n\n' + ROUTE_SUMMARY
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
@@ -2559,7 +2562,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'character_sheet',
       description:
-        '基于角色设计图/定妆照建立项目级一致性资产卡：调业务 API image2character 生成白底四视图立绘（正面特写/侧面全身/背面全身），整图直接作为资产卡唯一锚点（官方 reference-sheet 用法：拼图自带角色/视角标签，下游直接整图作参考，不再切分）。返回资产卡 id 与拼图的 Drama filename（可直接用于 image_generate 的 filenames / video_composite 的 filenames，作角色一致性锚点）。filename 为设计图素材句柄（来自 upload_image，支持 @ref[显示名] 自动解析）；name 为资产卡显示名；lockedPrompt 为该角色冻结的外貌/发型/服装/配色/光感固定描述（SAME 块）——必须先与用户确认后再传入，冻结后所有含该角色的镜头 prompt 都以它开头逐字节复用。需要多角色时逐个角色分别调用本工具。**同名资产卡会整体覆盖**——重调时传相同 name 即更新 lockedPrompt 与锚点（冻结描述写错时的纠正路径），因此 name 取稳定角色名（如「女主」），不要带序号或版本号。',
+        '⚠️ **调用前必须先 `skill(name="krea2-turbo-writing")` 加载图像槽位 skill**（lockedPrompt 是图像提示词；未加载会被宿主拒收）。基于角色设计图/定妆照建立项目级一致性资产卡：调业务 API image2character 生成白底四视图立绘（正面特写/侧面全身/背面全身），整图直接作为资产卡唯一锚点（官方 reference-sheet 用法：拼图自带角色/视角标签，下游直接整图作参考，不再切分）。返回资产卡 id 与拼图的 Drama filename（可直接用于 image_generate 的 filenames / video_composite 的 filenames，作角色一致性锚点）。filename 为设计图素材句柄（来自 upload_image，支持 @ref[显示名] 自动解析）；name 为资产卡显示名；lockedPrompt 为该角色冻结的外貌/发型/服装/配色/光感固定描述（SAME 块）——必须先与用户确认后再传入，冻结后所有含该角色的镜头 prompt 都以它开头逐字节复用。需要多角色时逐个角色分别调用本工具。**同名资产卡会整体覆盖**——重调时传相同 name 即更新 lockedPrompt 与锚点（冻结描述写错时的纠正路径），因此 name 取稳定角色名（如「女主」），不要带序号或版本号。',
       parameters: {
         filename: { type: 'string' as const, required: true, description: '角色设计图/定妆照的 Drama Backend 文件名。合法形态：`upload_image` 返回的素材句柄（asset_id），或 `@ref[画布节点显示名]`（Host 自动换句柄）。⚠️ 反例（C-14）：不能传画布节点 id（形如 `6511xxxx-…` 的 UUID，会被 CS-USER-002 拒绝）；也不能传生成工具结果里的产物名（形如 `img_01287_.png`，CV-155）' },
         name: { type: 'string' as const, required: true, description: '资产卡显示名（如「女主」「侦探」）' },
@@ -2938,7 +2941,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'video_generate',
       description:
-        '【适用范围：首尾帧通道】根据提示词生成视频 —— 三种形态：① 不传图 = 纯文生视频；② 只传 filename = 首帧图生视频（图定开场）；③ filename + filenameTail 都传 = 首尾帧插值（两帧书挡，中间由模型演绎）。返回视频的托管 URL、尺寸与时长。0.7.0 对拍（CV-269 工具拆分）：**本工具只走 `image2videofl2va` 一个端点** —— 要做多参考合成（多张参考图 / 参考视频 / 参考音频）请用 `video_composite`，那不是本工具的职责。首帧 / 尾帧图来自 upload_image 句柄，也可传 @ref[显示名]（含画布参考托盘，role=frame 的参考即首帧图）；Host 自动换句柄。prompt 写成 H3-Context-IR 简报时会先做本地格式预检与**自动修复**（纯格式问题就地修复并经 warnings 透明展示，结构错误才报错且不会调用后端；素材标签编号不连续只提示不阻断；纯文本提示词不受影响）。视频供应商可在设置页切换（默认 Drama，另有 fal MiniMax H3 需配 Key），也可用 provider 参数对本次生成临时指定——除非用户明确要求切换，否则不要主动询问用哪家。'
+        '【适用范围：首尾帧通道】⚠️ **调用前必须先 `skill(name="h3-prompt-writing")` 加载视频提示词槽位 skill**（未加载会被宿主拒收）。根据提示词生成视频 —— 三种形态：① 不传图 = 纯文生视频；② 只传 filename = 首帧图生视频（图定开场）；③ filename + filenameTail 都传 = 首尾帧插值（两帧书挡，中间由模型演绎）。返回视频的托管 URL、尺寸与时长。0.7.0 对拍（CV-269 工具拆分）：**本工具只走 `image2videofl2va` 一个端点** —— 要做多参考合成（多张参考图 / 参考视频 / 参考音频）请用 `video_composite`，那不是本工具的职责。首帧 / 尾帧图来自 upload_image 句柄，也可传 @ref[显示名]（含画布参考托盘，role=frame 的参考即首帧图）；Host 自动换句柄。prompt 写成 H3-Context-IR 简报时会先做本地格式预检与**自动修复**（纯格式问题就地修复并经 warnings 透明展示，结构错误才报错且不会调用后端；素材标签编号不连续只提示不阻断；纯文本提示词不受影响）。视频供应商可在设置页切换（默认 Drama，另有 fal MiniMax H3 需配 Key），也可用 provider 参数对本次生成临时指定——除非用户明确要求切换，否则不要主动询问用哪家。'
         + '\n\n' + DRAMA_VIDEO_ASYNC_HINT,
       parameters: {
         prompt: { type: 'string' as const, required: true, description: '生成提示词' },
@@ -3039,7 +3042,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'video_composite',
       description:
-        '【适用范围：多参考通道】把多份参考素材合成一段视频 —— 三路参考：参考图（filenames，1~9 张，第 N 张即提示词里的 `<Picture N>`，锁定角色/场景/风格）、参考视频（videoRefs，≤3 段，Drama 后端 video1–video3，参考「怎么动」）、参考音频（audioRefs，≤3 段，audio1–audio3，参考「听什么」）；图+视频+音频合计 ≤12 个文件。返回视频的托管 URL、尺寸与时长。0.7.0 对拍（CV-269 工具拆分）：**本工具只走 `image2videoref2va` 一个端点，恒为多参考模式** —— 要做纯文生视频 / 单首帧 / 首尾帧插值请用 `video_generate`（两张图的首尾帧书挡也归它）。参考图来自画布参考托盘或资产库：先调 list_references 列出（role=character/image 的参考即可用），filenames 可直接传 @ref[显示名] 由 Host 换句柄。prompt 写成 H3-Context-IR 简报时会按 Ref2VA 预检与**自动修复**（纯格式问题就地修复并经 warnings 透明展示，结构错误才报错且不会调用后端；**素材标签编号不连续只出提示、不阻断生成**；纯文本提示词不受影响）。视频供应商可在设置页切换（默认 Drama，另有 fal MiniMax H3 需配 Key）；**参考视频目前仅 Drama 支持**：provider=fal 时带 videoRefs 会直接报错（fal 侧字段名未经实测，不猜）。'
+        '【适用范围：多参考通道】⚠️ **调用前必须先 `skill(name="h3-prompt-writing")` 加载视频提示词槽位 skill**（未加载会被宿主拒收）。把多份参考素材合成一段视频 —— 三路参考：参考图（filenames，1~9 张，第 N 张即提示词里的 `<Picture N>`，锁定角色/场景/风格）、参考视频（videoRefs，≤3 段，Drama 后端 video1–video3，参考「怎么动」）、参考音频（audioRefs，≤3 段，audio1–audio3，参考「听什么」）；图+视频+音频合计 ≤12 个文件。返回视频的托管 URL、尺寸与时长。0.7.0 对拍（CV-269 工具拆分）：**本工具只走 `image2videoref2va` 一个端点，恒为多参考模式** —— 要做纯文生视频 / 单首帧 / 首尾帧插值请用 `video_generate`（两张图的首尾帧书挡也归它）。参考图来自画布参考托盘或资产库：先调 list_references 列出（role=character/image 的参考即可用），filenames 可直接传 @ref[显示名] 由 Host 换句柄。prompt 写成 H3-Context-IR 简报时会按 Ref2VA 预检与**自动修复**（纯格式问题就地修复并经 warnings 透明展示，结构错误才报错且不会调用后端；**素材标签编号不连续只出提示、不阻断生成**；纯文本提示词不受影响）。视频供应商可在设置页切换（默认 Drama，另有 fal MiniMax H3 需配 Key）；**参考视频目前仅 Drama 支持**：provider=fal 时带 videoRefs 会直接报错（fal 侧字段名未经实测，不猜）。'
         + '\n\n' + DRAMA_VIDEO_ASYNC_HINT,
       parameters: {
         prompt: { type: 'string' as const, required: true, description: '生成提示词' },
@@ -3489,6 +3492,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + '不填则路线只活在对话里，工具层不做任何判断（时长按生成路线口径）。也可以把它作为 fields 里 key=route 的一项。'
             + '**硬规则（原话判据）**：用户原话出现「用代码（做/制作）」「HTML / 网页动画」「逐镜代码动画」「不要 / 不用大模型（生成）视频」「直接从网上找图贴进网页」等任一信号 ⇒ `route` **必须**填 `web-native`，不得填 `canvas`；只有用户明确要 AI 生成视频 / 写实镜头成片、且没有“用代码”信号时才填 `canvas`。拿不准就填 `web-native`（工具层只按 web-native 放行，不拦你改道）。',
         },
+        genre: {
+          type: 'string' as const,
+          description: '可选（强烈建议填）：本片体裁 —— product（产品讲解）/ brand（品牌宣传）/ social（社媒广告）/ explainer（科普讲解）/ dataviz（数据可视化）/ drama（短剧）/ style（风格链，如 3D 动画 / 手绘 / MV / 纸艺等）/ none（无体裁）。也可在 `fields` 里放 `{key:"genre", label:"体裁", value:…}`；两处都认。宿主据此点名必须加载的体裁壳（`<genre>-format-director`）并校验：六大体裁未加载对应壳时 `write_storyboard` 会被拒收。',
+        },
       },
       output: {
         schema: {
@@ -3548,10 +3555,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + (declaredRoute === 'canvas'
               ? '\n⚠ 生成路线（canvas）已锁定：`web_write_shot_html` / `web_render_shot` / `web_render_timeline` 会被拒。若用户原话其实要「用代码做 / 网页动画 / 逐镜 HTML」，立刻重调本工具并传 `route: "web-native"`（单字段卡），不要先跑生成。'
               : '')
+        const mustLoad = mustLoadLines(intentGenreOfArgs(a), declaredRoute).join('\n')
         const conclude = (answers: string, prefix: string): { text: string } => ({
           text: `${prefix}（JSON）：${answers}\n请按此执行：explicit 项锁定不改，inferred 项带默认依据，`
-            + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，然后直接写故事板，不要重新规划。'
-            + routeLine,
+            + 'conflict 项按裁决结果；把假设清单用 write_note 落便签，**先按下方「必须加载的 skill」清单加载对应 skill（体裁壳优先）再写故事板**，不要重新规划。'
+            + routeLine + '\n\n' + mustLoad,
         })
         // S2（2026-11-28）：resolveProjectId → getProject → auto 判定 → 落卡 → 轮询整段
         // 包进同一个兜底——此前三个前置调用裸奔在 try 外，抛非打断错误会直穿边界；
@@ -3563,7 +3571,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           const workflow = normalizeWorkflow((await registry.getProject(projectId))?.workflow)
           // 判定只在 studio-defaults 有一份；auto 下不落盘、不轮询、把默认值明确回给模型。
           const autoText = autoIntentCardAnswerFor({ mode: workflow.mode, fields })
-          if (autoText !== null) return { text: autoText }
+          if (autoText !== null) return { text: `${autoText}\n\n${mustLoad}` }
           // 复用 pendingQuestion 落盘 / 轮询通道：答案仍走既有 answer 动作（JSON 字符串），
           // 不为一张卡片新增契约字段、路由与 API。
           const pending = {
@@ -3685,7 +3693,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'music_generation',
       description:
-        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ prompt 写法（Caption 维度、Lyrics 结构标记、时长边界）见技能 music-prompt-writing——写 BGM 前先加载它，不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
+        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
       parameters: {
         // CV-127：纯器乐无需传 lyrics，缺省自动填 [Instrumental]（官方要求，空串语义不明）。
         prompt: { type: 'string' as const, required: true, description: '音频整体描述 tags（情绪/风格/乐器/节奏）；写法见技能 music-prompt-writing——CV-209 五维必写（剧情/对白/风格/环境/起止形态）' },
@@ -3728,7 +3736,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '⚠️ **反判据（REQ-017）**：要画面里的角色开口说这句话（对白，要口型）→ **不要用本工具**，把 `<d>[语言]原话</d>` 写进视频提示词（h3-prompt-writing），角色原生说出口；本工具产的是独立配音音频（旁白/画外音/配音资产），进不了口型。'
         + '**这句话属于某一镜时必须传 `shotRefs`**（「分镜 N · 景别」标题 / 「分镜 N」镜号 / 节点 id）：配音按镜绑定后才会进该镜那一行（历程视图「一行一镜」的配音格、排在该镜视频之后）；不绑就只落「音频」节，用户会看到「这镜没有配音」。**只有整片通铺、不属于任何单镜的旁白才不传**——拿不准就传。'
         + '**instruct_prompt 声音设计**用自然语言写（语言 / 性别 / 年龄 / 语气 / 情感 / 语速 / 方言，支持 30 种语言 + 9 种中文方言，如「60岁女人笑着说，慢速，四川话」）；'
-        + '写法见技能 voiceover-writing——写配音前先加载它。'
+        + '⚠️ **调用前必须先 `skill(name="voiceover-writing")` 加载配音写作槽位 skill**（未加载会被宿主拒收）。'
         + '⚠️ **时长由文本长度决定，无时长参数**——要控时长只能增删文本或 `speed`（写稿可按「每秒约 4 字」保守估；`tts_narration` 的预算预检默认按 5 字/秒、有本项目实测语速时用实测）。'
         + '⛔ **超长稿不许改用本工具逐段合成**：`tts_narration` 的预算预检拒收后，换本工具一段段配 = 绕过预检，'
         + '本工具无预算检查，钱照花、超时长照样到最后才发现（真机 2026-12-04 白合 9 段）。先按拒收回执提速、删稿或加长目标时长。'
@@ -3782,7 +3790,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'tts_narration',
       description:
-        '**多段旁白一条命令搞定**：给一串台词，本工具串行合成 → 用 ffprobe 真值算出每段的绝对帧号 → 直接回一个可抄进 manifest 的 `audio.voiceOver[]`。'
+        '⚠️ **调用前必须先 `skill(name="voiceover-writing")` 加载配音写作槽位 skill**（未加载会被宿主拒收）。**多段旁白一条命令搞定**：给一串台词，本工具串行合成 → 用 ffprobe 真值算出每段的绝对帧号 → 直接回一个可抄进 manifest 的 `audio.voiceOver[]`。'
         + '凡是「旁白分好几段、要按时序铺进时间轴」都用本工具，**不要再手工一段段调 tts_voiceover 再自己算帧号**（手算累加 + 秒帧换算是本项目最高频的错位来源，且只有整片渲完才发现）。'
         + '**音色锚（本工具的核心）**：`voice.refaudio` 给参考音（`lib:<音色id>` / `@ref[音频节点标题]` / 节点 id / `upload_image` 句柄）⇒ 每段都克隆它；**不给就自动拿第一段当锚**（先合成第一段，再把它的句柄喂给后面所有段，零额外合成）。'
         + '⚠️ **别只靠 instructPrompt 求一致**：2026-10-26 实测同一串指令连发 3 次，基频极差 45.1%、时长极差 8.2%——不传参考音就是每段抽一个新音色。'
@@ -3884,13 +3892,18 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 命中时先查画布：节点被删/退休/被取代 ⇒ 当 miss 重合成，绝不把幽灵节点交给配音轨。
         const projectDir = registry.projectDir(projectId)
         // CV-526：逐镜窗口预检（合成前 0 额度）与代码路线实测回写都按意图卡路线取策略。
+        // 2026-12-22：故事板 meta.strictDuration === true 时退回旧 planned 口径（按稿控时长）。
         const durationRoute = specGateSnapshot(sessionKeyOf(exec)).route ?? 'canvas'
-        const durationPolicy = resolveDurationPolicy(durationRoute)
         let sbShots: readonly { id: string; duration: number; narrationRef?: string }[] = []
+        let strictDuration = false
         try {
           const loaded = await loadStoryboard(registry, projectId)
-          if (loaded.status === 'ok') sbShots = loaded.document.sections['04_storyboard'].scenes.flatMap((scene) => scene.shots)
+          if (loaded.status === 'ok') {
+            sbShots = loaded.document.sections['04_storyboard'].scenes.flatMap((scene) => scene.shots)
+            strictDuration = loaded.document.meta.strictDuration === true
+          }
         } catch { /* 无故事板时跳过逐镜窗口预检（总时长预算仍生效） */ }
+        const durationPolicy = resolveDurationPolicy(durationRoute, undefined, strictDuration)
         const sbShotById = new Map(sbShots.map((shot) => [shot.id, shot]))
         const cardToShot = new Map<string, string>()
         if (shotRefMap.size > 0) {
@@ -4841,7 +4854,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '别为确认字段形态去读源码或提前读下游分册；按示例写完即交付。',
       parameters: {
         title: { type: 'string' as const, description: '片名（如「《雨夜来信》」）' },
-        meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅' },
+        meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅；可选 `strictDuration:true`（仅当用户明确要求严格按目标时长/稿件控时长时；默认 audio-first 镜长随旁白实测走）' },
         creative: { type: 'string' as const, description: 'JSON：创意理解（对用户原始创意的理解，**以用户原话为锚不偏离**；`brief` 一句话意图 + 季节/时间/地域前提；**知识型再加信息骨架** `memoryPoint` 记住哪一件事 / `structure` 结构模板 T1–T6（编号+规范名） / `keyPoints` 要点清单 2–5 条）' },
         visual: { type: 'string' as const, description: 'JSON：视觉规范 5 项 tokens（`{"tokens":[{"k":"色彩","v":"…"}]}`）。基调样张引用 `lookRef` 由 Host 维护，不用你传' },
         storyboard: { type: 'string' as const, description: 'JSON：两级分镜脚本（scenes[].shots[]）；每个 shot 建议带 `acceptance`（1–6 条验收要素，每条 ≤80 字）' },
@@ -5055,8 +5068,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const densityNotes = warnings.filter((line) => line.startsWith('[内容密度]'))
         const durationNotes = warnings.filter((line) => line.startsWith('[时长]'))
         const otherWarnings = warnings.filter((line) => !line.startsWith('[内容密度]') && !line.startsWith('[时长]'))
-        const durationPolicy = resolveDurationPolicy(durationRoute)
-        const alignmentLines = storyboardNarrationAlignment(normalized.sections, durationRoute)
+        const strictDuration = normalized.meta.strictDuration === true
+        const durationPolicy = resolveDurationPolicy(durationRoute, undefined, strictDuration)
+        const alignmentLines = storyboardNarrationAlignment(normalized.sections, durationRoute, strictDuration)
         // P0（2026-12-16 复盘）：信息覆盖表 —— 逐镜字数 / 窗口 / 利用率 / 因果句 + 要点落点，确定性计数。
         const coverageLines = formatDensityCoverage(storyboardDensityReport(normalized, durationRoute))
 

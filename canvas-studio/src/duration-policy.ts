@@ -20,6 +20,11 @@
  * 校验（`durationWarningsForStoryboard`）、回执（`storyboardNarrationAlignment`）、
  * TTS 逐镜预检（`judgeNarrationWindows`）、代码路线实测回写判定（`planShotDurationWriteback`）
  * 都从这里取判据 —— 工具层只负责接线与 IO。
+ *
+ * 2026-12-17 补全（audio-first 翻转闭环）：
+ * - 总时长目标按 ±30% 静默采纳（`judgeAudioFirstTargetDrift`）；
+ * - 严格时长显式标记 `meta.strictDuration`（用户明确要求按稿控时长时走旧的
+ *   `durationAuthority: 'planned'` 口径，默认关闭）。
  */
 import type { StoryboardSections, StoryboardShot } from './contracts/storyboard.js'
 
@@ -121,11 +126,60 @@ export function durationRouteOf(route: string | undefined | null): DurationRoute
 export function resolveDurationPolicy(
   route: string | undefined | null,
   audioFirst: boolean = audioFirstEnabled(),
+  strictDuration = false,
 ): DurationPolicy {
   if (durationRouteOf(route) !== 'code') return GENERATION_DURATION_POLICY
-  if (audioFirst) return CODE_DURATION_POLICY
-  // 开关关闭：退回旧代码路线（镜长权威、±15% 才回写、旁白向镜长看齐）
-  return { ...CODE_DURATION_POLICY, durationAuthority: 'planned', tailSec: 0 }
+  // 严格时长（显式需求）或开关关闭：退回旧代码路线（镜长权威、±15% 才回写、旁白向镜长看齐）
+  if (strictDuration || !audioFirst) {
+    return { ...CODE_DURATION_POLICY, durationAuthority: 'planned', tailSec: 0 }
+  }
+  return CODE_DURATION_POLICY
+}
+
+// ───────────────────────── 总时长目标漂移（audio-first） ─────────────────────────
+
+/** audio-first：总时长目标相对原目标的无提示静默采纳带（±10%）。 */
+export const AUDIO_FIRST_TARGET_DRIFT_NOTE_RATIO = 0.1
+/** audio-first：总时长目标相对原目标的静默采纳带（±30%）；超出仍按实测采纳，只给非阻断提示。 */
+export const AUDIO_FIRST_TARGET_DRIFT_SILENT_RATIO = 0.3
+
+export type AudioFirstTargetDriftTier = 'silent' | 'note' | 'hint'
+
+export interface AudioFirstTargetDriftVerdict {
+  /** |实测总时长 − 原目标| / 原目标。 */
+  readonly driftRatio: number
+  /** silent（≤10% 不出声）/ note（10%–30% 采纳 + 提示）/ hint（>30% 采纳 + 提示，不阻断）。 */
+  readonly tier: AudioFirstTargetDriftTier
+  /** 是否把目标总时长更新为实测总时长（audio-first 下音频是事实；超 30% 也只提示不阻断）。 */
+  readonly adopt: boolean
+  /** 采纳后的目标总时长（两位小数）。 */
+  readonly nextTargetSec: number
+}
+
+/**
+ * audio-first：按旁白实测总时长判定是否更新 `meta.targetDuration`（纯函数）。
+ *
+ * 规则（2026-12-22 拍板）：目标随实测走 ——
+ * - 偏差 ≤10%：静默采纳（不出提示）；
+ * - 偏差 10%–30%：采纳并给一条非阻断提示；
+ * - 偏差 >30%：仍采纳（否则下游交付断言必红），只给提示、不报错不阻断。
+ * 目标 / 实测非正数返回 undefined（无从判定）。
+ */
+export function judgeAudioFirstTargetDrift(
+  targetSec: number,
+  measuredTotalSec: number,
+): AudioFirstTargetDriftVerdict | undefined {
+  if (!(targetSec > 0) || !(measuredTotalSec > 0)) return undefined
+  const driftRatio = Math.abs(measuredTotalSec - targetSec) / targetSec
+  const tier: AudioFirstTargetDriftTier = driftRatio <= AUDIO_FIRST_TARGET_DRIFT_NOTE_RATIO
+    ? 'silent'
+    : driftRatio <= AUDIO_FIRST_TARGET_DRIFT_SILENT_RATIO ? 'note' : 'hint'
+  return {
+    driftRatio: Number(driftRatio.toFixed(4)),
+    tier,
+    adopt: true,
+    nextTargetSec: Math.round(measuredTotalSec * 100) / 100,
+  }
 }
 
 /**
@@ -256,9 +310,9 @@ function shotOfNarrationLine(
  */
 export function durationWarningsForStoryboard(
   sections: StoryboardSections,
-  options: { readonly route: string | undefined | null },
+  options: { readonly route: string | undefined | null; readonly strictDuration?: boolean },
 ): string[] {
-  const policy = resolveDurationPolicy(options.route)
+  const policy = resolveDurationPolicy(options.route, undefined, options.strictDuration === true)
   const warnings: string[] = []
   const shots = flattenShots(sections)
 
@@ -269,10 +323,16 @@ export function durationWarningsForStoryboard(
     const segments = shot.segments
 
     if (policy.route === 'code') {
-      if (duration < policy.minShotSec) {
+      if (policy.durationAuthority === 'audio') {
+        if (duration < policy.minShotSec) {
+          warnings.push(`[时长] shot ${label} 时长 ${duration}s 低于代码路线建议下限 ${String(policy.minShotSec)}s（audio-first：已按旁白实测写回；仅提示，不阻断）`)
+        }
+        if (duration > policy.softMaxShotSec) {
+          warnings.push(`[时长] shot ${label} 时长 ${duration}s 超过代码路线软上限 ${String(policy.softMaxShotSec)}s（audio-first：已按旁白实测写回；仅提示，不阻断）`)
+        }
+      } else if (duration < policy.minShotSec) {
         warnings.push(`[时长] shot ${label} 时长 ${duration}s 低于代码路线建议下限 ${String(policy.minShotSec)}s（钩子/转场卡可 1.5–3s，其余一知识点一镜建议 2–20s）`)
-      }
-      if (duration > policy.softMaxShotSec) {
+      } else if (duration > policy.softMaxShotSec) {
         warnings.push(`[时长] shot ${label} 时长 ${duration}s 超过代码路线软上限 ${String(policy.softMaxShotSec)}s：建议拆镜或拆成同屏子动画（仍按一知识点一镜）`)
       }
     } else {
@@ -338,8 +398,9 @@ export function durationWarningsForStoryboard(
 export function storyboardNarrationAlignment(
   sections: StoryboardSections,
   route: string | undefined | null,
+  strictDuration = false,
 ): string[] {
-  const policy = resolveDurationPolicy(route)
+  const policy = resolveDurationPolicy(route, undefined, strictDuration)
   const shots = flattenShots(sections)
   const linesByShot = new Map<string, typeof sections['03_narration']['lines']>()
   for (const line of sections['03_narration'].lines) {
@@ -421,12 +482,12 @@ export function judgeNarrationWindows(input: {
       const shotLabel = line.shotId === undefined || line.shotId === '' ? `第 ${String(index + 1)} 段` : `第 ${String(index + 1)} 段（镜 ${line.shotId}）`
       if (chars > 60) {
         warnings.push(
-          `⚠ 时长：${shotLabel} 旁白 ${String(chars)} 字偏长（>60 字）—— 字幕一行放不下、单镜偏长，建议拆成 2 句/2 镜；`
-          + 'audio-first 下镜长按实测自动确定，本次不拦截。',
+          `⚠ 时长：${shotLabel} 旁白 ${String(chars)} 字偏长（>60 字）—— 仅提示、不拦截；`
+          + 'audio-first 下镜长按实测自动确定，本次照常合成，无需重试。',
         )
       } else if (chars < 8) {
         warnings.push(
-          `⚠ 时长：${shotLabel} 旁白仅 ${String(chars)} 字，知识点太薄 —— 确认是钩子/转场再保留，否则补足机制点（建议每镜 ≥30 字）。`,
+          `⚠ 时长：${shotLabel} 旁白仅 ${String(chars)} 字，知识点太薄（仅提示、不拦截）。`,
         )
       }
     })
@@ -581,13 +642,13 @@ export function planShotDurationFromAudio(
     if (nextSec < softMinSec) {
       warnings.push(
         `镜 ${entry.shotId} 旁白实测 ${entry.audioSec.toFixed(2)}s + ${policy.tailSec.toFixed(1)}s 尾 = ${nextSec.toFixed(2)}s，`
-        + `低于建议下限 ${softMinSec.toFixed(1)}s：确认是短钩子/转场卡，否则补充内容或并镜（仍按实测写回）。`,
+        + `低于建议下限 ${softMinSec.toFixed(1)}s：已按实测写回（仅提示，不阻断）。`,
       )
     }
     if (nextSec > policy.writebackMaxSec) {
       warnings.push(
         `镜 ${entry.shotId} 旁白实测 ${entry.audioSec.toFixed(2)}s + ${policy.tailSec.toFixed(1)}s 尾 = ${nextSec.toFixed(2)}s，`
-        + `超过软上限 ${String(policy.writebackMaxSec)}s：已按实测写回（音频是事实）；建议拆成多镜或删稿重配。`,
+        + `超过软上限 ${String(policy.writebackMaxSec)}s：已按实测写回（音频是事实；仅提示，不阻断）。`,
       )
     }
     if (Math.abs(nextSec - entry.plannedSec) < 0.05) {

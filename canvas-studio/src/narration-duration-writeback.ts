@@ -7,14 +7,23 @@
  * 2026-12-17 audio-first：代码路线改为「旁白实测 + 尾长 = 镜长」**无条件写回**
  * （`planShotDurationFromAudio`），只对过短 / 超软上限告警；`CANVAS_STUDIO_AUDIO_FIRST=0`
  * 关闭开关时退回旧路径（`planShotDurationWriteback`：实测落在 [2s, 20s] 且偏差 ≤±15% 才写回）。
+ *
+ * 2026-12-22 翻转闭环（只影响后续新流程，不改历史产物）：
+ * - 总时长目标随实测同步（`judgeAudioFirstTargetDrift`）：±10% 静默采纳、10–30% 采纳 + 提示、
+ *   >30% 采纳 + 提示（不报错、不阻断）；同步写 `meta.targetDuration` 与项目 plan；
+ * - 写回时给 shot 记 `narrationMeasuredSec`、给 §03 旁白句记 `measured:true`，供 patch /
+ *   显式 shotSeconds 拒收「把实测镜长改回去」；
+ * - 文案去掉诱导重试的「删稿重配 / 调 speed」措辞，改确定性回执。
  */
 import type { ProjectRegistry } from './projects.js'
 import { loadStoryboard, updateStoryboardOrFail } from './storyboard-store.js'
 import { updateShotSecondsDeclaration } from './web-native/workspace.js'
 import { shotIdOfSbRef } from './web-native/card-pointer.js'
 import {
+  judgeAudioFirstTargetDrift,
   planShotDurationFromAudio,
   planShotDurationWriteback,
+  type AudioFirstTargetDriftTier,
   type DurationPolicy,
   type ShotDurationWritebackPlan,
 } from './duration-policy.js'
@@ -129,37 +138,74 @@ export async function applyNarrationDurationWriteback(
 
   const updateByShot = new Map(plan.updates.map((update) => [update.shotId, update]))
 
+  // 总时长目标（audio-first）：按实测重算并判定采纳带（±10% 静默 / 10–30% 提示 / >30% 仅提示）。
+  const audioFirstNextTotal = shots.reduce((sum, shot) => {
+    const update = updateByShot.get(shot.id)
+    return sum + (update === undefined ? shot.duration : update.actualSec)
+  }, 0)
+  let targetUpdate: {
+    readonly from: number
+    readonly to: number
+    readonly driftRatio: number
+    readonly tier: AudioFirstTargetDriftTier
+  } | undefined
+  if (audioFirst) {
+    const verdict = judgeAudioFirstTargetDrift(document.meta.targetDuration, audioFirstNextTotal)
+    if (verdict !== undefined && Math.abs(verdict.nextTargetSec - document.meta.targetDuration) >= 0.005) {
+      targetUpdate = {
+        from: document.meta.targetDuration,
+        to: verdict.nextTargetSec,
+        driftRatio: verdict.driftRatio,
+        tier: verdict.tier,
+      }
+    }
+  }
+
   // 1) 写回故事板（活副本 + landed.amendments 留痕；landed 快照不动）。
+  let storyboardWritten = false
   try {
     await updateStoryboardOrFail(input.registry, input.projectId, (current) => {
       const sections = current.sections
+      const lineTracksShot = (shotId: string): boolean =>
+        audioFirst ? actualByShot.has(shotId) : updateByShot.has(shotId)
       const nextScenes = sections['04_storyboard'].scenes.map((scene) => ({
         ...scene,
         shots: scene.shots.map((shot) => {
           const update = updateByShot.get(shot.id)
-          if (update === undefined) return shot
+          const measuredSec = audioFirst ? actualByShot.get(shot.id) : undefined
+          const withMeasured = measuredSec !== undefined && measuredSec > 0
+            ? { narrationMeasuredSec: Number(measuredSec.toFixed(2)) }
+            : {}
+          if (update === undefined) {
+            return measuredSec === undefined ? shot : { ...shot, ...withMeasured }
+          }
           const duration = Number(update.actualSec.toFixed(2))
           return {
             ...shot,
             duration,
             frames: Math.round(duration * fps),
+            ...withMeasured,
           }
         }),
       }))
       const nextLines = sections['03_narration'].lines.map((line) => {
         let shotId: string | undefined
-        if (line.shotRef !== undefined && line.shotRef !== '' && updateByShot.has(line.shotRef)) {
+        if (line.shotRef !== undefined && line.shotRef !== '' && lineTracksShot(line.shotRef)) {
           shotId = line.shotRef
         } else {
           const viaShot = sections['04_storyboard'].scenes
             .flatMap((scene) => scene.shots)
-            .find((shot) => shot.narrationRef === line.id && updateByShot.has(shot.id))?.id
+            .find((shot) => shot.narrationRef === line.id && lineTracksShot(shot.id))?.id
           shotId = viaShot
         }
         if (shotId === undefined) return line
         const actual = actualByShot.get(shotId)
         if (actual === undefined) return line
-        return { ...line, duration: Number(actual.toFixed(2)) }
+        return {
+          ...line,
+          duration: Number(actual.toFixed(2)),
+          ...(audioFirst ? { measured: true } : {}),
+        }
       })
       const amendmentLines = plan.updates.map((update) => {
         const audioSec = actualByShot.get(update.shotId) ?? 0
@@ -169,8 +215,17 @@ export async function applyNarrationDurationWriteback(
         const pct = Math.round((Math.abs(update.actualSec - update.plannedSec) / update.plannedSec) * 100)
         return `镜 ${update.shotId} 镜长按旁白实测回写：${update.plannedSec.toFixed(1)}s → ${update.actualSec.toFixed(2)}s（偏差 ${String(pct)}%，CV-526 自动）`
       })
+      if (targetUpdate !== undefined) {
+        amendmentLines.push(
+          `目标总时长按旁白实测同步：${targetUpdate.from.toFixed(2)}s → ${targetUpdate.to.toFixed(2)}s`
+          + `（偏差 ${String(Math.round(targetUpdate.driftRatio * 100))}%${targetUpdate.tier === 'hint' ? '，超 ±30% 仅提示' : ''}）`,
+        )
+      }
       return {
         ...current,
+        ...(targetUpdate === undefined ? {} : {
+          meta: { ...current.meta, targetDuration: targetUpdate.to },
+        }),
         sections: {
           ...sections,
           '04_storyboard': { ...sections['04_storyboard'], scenes: nextScenes },
@@ -180,13 +235,24 @@ export async function applyNarrationDurationWriteback(
           ...current.landed,
           amendments: [
             ...(current.landed.amendments ?? []),
-            { at: Date.now(), shotId: plan.updates.map((update) => update.shotId).join(','), lines: amendmentLines },
+            {
+              at: Date.now(),
+              shotId: plan.updates.map((update) => update.shotId).join(',') || 'meta',
+              lines: amendmentLines,
+            },
           ],
         },
       }
     })
+    storyboardWritten = true
   } catch (cause) {
     warnings.push(`时长回写未落故事板：${cause instanceof Error ? cause.message : String(cause)}`)
+  }
+
+  // 1b) audio-first：项目规格的目标时长同步到新值（不一致会在后续交付断言里变成假红）。
+  if (storyboardWritten && targetUpdate !== undefined
+    && typeof input.registry.setPlanTargetDuration === 'function') {
+    await input.registry.setPlanTargetDuration(input.projectId, targetUpdate.to).catch(() => null)
   }
 
   // 2) 同步 web-native 镜页的 data-shot-seconds（源文件 mtime 变化 ⇒ 拼片时自动重渲该镜）。
@@ -206,7 +272,7 @@ export async function applyNarrationDurationWriteback(
       })
       if (!page.updated) {
         pageNote = `镜页未同步（${page.reason ?? '未知原因'}）`
-        warnings.push(`时长回写：镜 ${update.shotId} 的 web-native 镜页未同步 data-shot-seconds（${page.reason ?? '未知原因'}）—— 故事板已更新，重渲前请用 web_write_shot_html 或 patch 对齐镜页。`)
+        warnings.push(`时长回写：镜 ${update.shotId} 的 web-native 镜页未同步 data-shot-seconds（${page.reason ?? '未知原因'}）—— 故事板已更新为 ${update.actualSec.toFixed(2)}s（仅提示，重渲按页面声明）。`)
       }
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause)
@@ -225,21 +291,19 @@ export async function applyNarrationDurationWriteback(
     }
   }
 
-  // 3) audio-first：总时长按实测重算，与目标偏差 >10% 时提示（只警告，交付前由用户/模型决定是否调稿）。
-  if (audioFirst) {
-    const target = document.meta.targetDuration
-    if (target > 0) {
-      const nextTotal = shots.reduce((sum, shot) => {
-        const update = updateByShot.get(shot.id)
-        return sum + (update === undefined ? shot.duration : update.actualSec)
-      }, 0)
-      const drift = Math.abs(nextTotal - target) / target
-      if (drift > 0.1) {
-        warnings.push(
-          `总时长按旁白实测为 ${nextTotal.toFixed(1)}s，与目标 ${target.toFixed(1)}s 偏差 ${String(Math.round(drift * 100))}%`
-          + '（audio-first：镜长由旁白决定）—— 如需贴近目标，删/补旁白或拆并镜后重配；确认可接受则忽略本条。',
-        )
-      }
+  // 3) audio-first：目标总时长已按实测同步（targetUpdate 见上）；这里只出非阻断提示。
+  if (targetUpdate !== undefined) {
+    const pct = String(Math.round(targetUpdate.driftRatio * 100))
+    if (targetUpdate.tier === 'note') {
+      warnings.push(
+        `总时长按旁白实测为 ${audioFirstNextTotal.toFixed(2)}s，与原目标 ${targetUpdate.from.toFixed(1)}s 偏差 ${pct}%：`
+        + `已按实测同步目标时长为 ${targetUpdate.to.toFixed(2)}s（audio-first，仅提示，不阻断）。`,
+      )
+    } else if (targetUpdate.tier === 'hint') {
+      warnings.push(
+        `总时长按旁白实测为 ${audioFirstNextTotal.toFixed(2)}s，与原目标 ${targetUpdate.from.toFixed(1)}s 偏差 ${pct}%（超出 ±30%）：`
+        + `已按实测同步目标时长为 ${targetUpdate.to.toFixed(2)}s（仅提示，不阻断后续流程）。`,
+      )
     }
   }
   return { notes, warnings }

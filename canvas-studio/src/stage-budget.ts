@@ -23,8 +23,10 @@
  * - **控制 / 免计次**：`confirm_intent_card` / `write_storyboard` / `ask_user_choice` /
  *   `write_note` / `submit_keyframes_for_approval` / `web_preview_open` 永远放行；
  * - **分册读取**：`read`/`grep`/`glob`/`ls`/`bash`/`shell` 命中 `/skills/` 或以
- *   `skills/` 开头，以及 `skill` 工具本身，计入当前阶段 `knowledgeReads`（S1 12 次，
- *   S2–S4 各 8 次，S5 4 次）。
+ *   `skills/` 开头，计入当前阶段 `knowledgeReads`（S1 12 次，
+ *   S2–S4 各 8 次，S5 4 次）。**`skill` 加载不计入分册额度**（2026-12-22 门禁配套）：
+ *   单独记 `skillLoads`、只提示不拒收，且 S1 墙钟扣除 skill 加载耗时 ——
+ *   槽位 skill 是执行必需品，不能跟「调研」抢预算；否则加了 skill 门禁也会被预算反杀。
  *
  * ## CV-525 补丁（2026-12-15 真机会话复盘）
  *
@@ -73,11 +75,13 @@ export interface StageBudgetLimits {
  * - S4: 7 / 10 / 3（00204 的 10 含手工 attach 成片与 7 次 bash 翻 canvas.json；CV-525 自动落画布后
  *   这两笔消失）→ 10，留余量；
  * - S1 墙钟: 63s / 177s / 253s（旧 180s 贴着 00204 且 00205 已超）→ 300s（5 分钟，容纳思考等待）；
+ *   2026-12-22 起 → 420s（七分钟）：姿态「先加载体裁壳 + 槽位 skill 再写故事板」需要多几次
+ *   skill 读取，且 skill 加载耗时本身已从墙钟扣除（见 `skillLoads` 与 `finishSkillLoadTiming`）；
  * - S5 无真机会话样本，维持 3 次。
- * S1 非分册调用维持 3 次（其风险由 300s 墙钟 + 交付通道永远放行兜底）。
+ * S1 非分册调用维持 3 次（其风险由 420s 墙钟 + 交付通道永远放行兜底）。
  */
 export const STAGE_BUDGET_LIMITS: Record<StageId, StageBudgetLimits> = {
-  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 300_000 },
+  S1: { preDelivery: 3, nonKnowledge: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 420_000 },
   S2: { preDelivery: 3, nonKnowledge: 12, knowledgeReads: 8, webResearch: 16 },
   S3: { preDelivery: 3, nonKnowledge: 8, knowledgeReads: 8, webResearch: 8 },
   S4: { preDelivery: 3, nonKnowledge: 10, knowledgeReads: 8, webResearch: 8 },
@@ -175,7 +179,7 @@ export const STAGE_BUDGET_REJECT_TEXT = [
 
 /** S1 知识读取预算耗尽时的拒收回执。 */
 export const STAGE_KNOWLEDGE_REJECT_TEXT = [
-  `⛔ 故事板阶段读分册 / 加载 skill 已达上限（${String(STORYBOARD_KNOWLEDGE_READ_BUDGET)} 次）。信息已经够了，**现在立刻调用 \`write_storyboard\` 交付故事板**：`,
+  `⛔ 故事板阶段读分册已达上限（${String(STORYBOARD_KNOWLEDGE_READ_BUDGET)} 次；skill 加载不占本额度）。信息已经够了，**现在立刻调用 \`write_storyboard\` 交付故事板**：`,
   '· 放手跑短稿：一笔九节齐传并带 `awaitingLanding:true`（最小可抄示例见 `skills/canvas-studio-creation/references/tool-contracts.md` §1.3）；',
   '· 逐步确认：先落 `meta`+`creative`+`visual`+`storyboard` 骨架，其余缺的节留空或标 pending，下一笔再补；',
   '· 不要再读分册 / 加载新 skill / 调任何其他工具。',
@@ -247,7 +251,7 @@ export function stageKnowledgeRejectText(
   const info = STAGE_INFO[stage]
   const effective = limits ?? STAGE_BUDGET_LIMITS[stage]
   return [
-    `⛔ ${info.name}阶段（${stage}）读分册 / 加载 skill 已达上限（${String(effective.knowledgeReads)} 次）。信息已经够了，**现在立刻调用本阶段交付物交付成果**：`,
+    `⛔ ${info.name}阶段（${stage}）读分册已达上限（${String(effective.knowledgeReads)} 次；skill 加载不占本额度）。信息已经够了，**现在立刻调用本阶段交付物交付成果**：`,
     `· 交付物：${info.deliverables}`,
     `· 参数 / 返回字段：读 \`skills/canvas-studio-creation/references/${info.book}\`；`,
     '· 不要再读分册 / 加载新 skill / 调任何其他工具。',
@@ -261,6 +265,8 @@ export interface StageCounter {
   knowledgeReads: number
   /** 本阶段联网调研调用数（web_search / web_fetch 等；独立于产出闸）。 */
   webResearch: number
+  /** 本阶段 `skill` 加载次数（独立计量、不占分册额度、不拒收）。 */
+  skillLoads: number
   /** 用户经 `ask_user_choice` 同意后追加的额度（非分册 / 交付前窗口 / 分册读取 / 联网调研同加；0 = 未解锁）。 */
   bonus: number
 }
@@ -270,6 +276,8 @@ interface StageState {
   startedAt: number
   /** S1 墙钟起点（会话首个工具调用；首次 confirm 不重置，重调 confirm 才重置）。 */
   wallClockStartAt: number
+  /** S1 墙钟豁免累计（`skill` 加载耗时；槽位 skill 是执行必需品，不计入墙钟）。 */
+  wallClockExemptMs: number
   /** 是否已收到过 `confirm_intent_card`（确认前只跑墙钟，不计次也不拦截）。 */
   confirmed: boolean
   activeStage: StageId
@@ -279,7 +287,7 @@ interface StageState {
    * 参数/路线/计费等执行前守卫在 `tools/execute` 里拒收时，由 post-execute 按它退回额度
    * （被拒的调用不该扣阶段预算）。
    */
-  lastCharge?: { name: string; stage: StageId; pre: boolean; knowledge: boolean; web?: boolean } | undefined
+  lastCharge?: { name: string; stage: StageId; pre: boolean; knowledge: boolean; web?: boolean; skill?: boolean } | undefined
 }
 
 const states = new Map<string, StageState>()
@@ -295,7 +303,7 @@ const FALLBACK_KEY = '_current'
 export const STAGE_UNLOCK_BONUS = 4
 
 function emptyCounter(): StageCounter {
-  return { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0, webResearch: 0, bonus: 0 }
+  return { delivered: false, nonKnowledge: 0, preDelivery: 0, knowledgeReads: 0, webResearch: 0, skillLoads: 0, bonus: 0 }
 }
 
 function emptyStages(): Record<StageId, StageCounter> {
@@ -309,7 +317,12 @@ function emptyStages(): Record<StageId, StageCounter> {
 }
 
 function newState(now: number): StageState {
-  return { startedAt: now, wallClockStartAt: now, confirmed: false, activeStage: 'S1', stages: emptyStages() }
+  return { startedAt: now, wallClockStartAt: now, wallClockExemptMs: 0, confirmed: false, activeStage: 'S1', stages: emptyStages() }
+}
+
+/** S1 已耗墙钟（扣除 skill 加载豁免）。 */
+function wallElapsedMs(state: StageState, now: number): number {
+  return Math.max(0, now - state.wallClockStartAt - state.wallClockExemptMs)
 }
 
 function nextUndeliveredAfterS1(state: StageState): StageId {
@@ -381,6 +394,7 @@ function cloneState(state: StageState): StageState {
   return {
     startedAt: state.startedAt,
     wallClockStartAt: state.wallClockStartAt,
+    wallClockExemptMs: state.wallClockExemptMs,
     confirmed: state.confirmed,
     activeStage: state.activeStage,
     stages,
@@ -410,6 +424,7 @@ function stageBalanceLine(state: StageState, stage: StageId): string {
     `${STAGE_INFO[stage].name}（${stage}）非分册调用 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
     `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
     `联网 ${String(counter.webResearch)}/${String(limits.webResearch)}`,
+    `技能 ${String(counter.skillLoads)}（不计额度）`,
   ]
   if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
   return parts.join('，')
@@ -425,8 +440,8 @@ function exhaustedHint(
   const counter = state.stages[stage]
   const lines = [`· 阶段预算：${stageBalanceLine(state, stage)}。`]
   if (wall !== undefined) {
-    const elapsed = Math.max(0, Math.round((now - wall.openedAt) / 1000))
-    lines.push(`· 墙钟：已 ${String(elapsed)}s / 上限 ${String(Math.round(wall.ms / 1000))}s（S1 从会话首个工具调用起算）。`)
+    const elapsed = Math.round(wallElapsedMs(state, now) / 1000)
+    lines.push(`· 墙钟：已 ${String(elapsed)}s / 上限 ${String(Math.round(wall.ms / 1000))}s（S1 从会话首个工具调用起算，skill 加载耗时不计数）。`)
   }
   if (counter.bonus === 0) {
     lines.push(
@@ -496,7 +511,10 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     state.startedAt = now
     state.lastCharge = undefined
     // CV-525：首次确认不重置墙钟起点（会话首个工具调用起算）；重调确认才重置墙钟。
-    if (!firstConfirm) state.wallClockStartAt = now
+    if (!firstConfirm) {
+      state.wallClockStartAt = now
+      state.wallClockExemptMs = 0
+    }
     return ALLOW
   }
 
@@ -512,8 +530,18 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
 
   const s1 = state.stages.S1
 
+  // 2026-12-22：`skill` 加载是执行必需品（体裁壳 / 槽位 skill），不占分册额度、不被墙钟拦：
+  // 单独计 `skillLoads`（只回显不拒收），且其耗时由 `finishSkillLoadTiming` 从 S1 墙钟里扣除。
+  if (name === 'skill') {
+    const skillStage: StageId = s1.delivered ? state.activeStage : 'S1'
+    const counter = state.stages[skillStage]
+    counter.skillLoads += 1
+    state.lastCharge = { name, stage: skillStage, pre: false, knowledge: false, skill: true }
+    return ALLOW
+  }
+
   // 墙钟只属于 S1，且先于一切分支：超时后连读分册也拒收（否则分册阅读可以把上限拉长）。
-  if (!s1.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS) {
+  if (!s1.delivered && wallElapsedMs(state, now) >= STORYBOARD_TIMEOUT_MS) {
     return blockVerdict('S1', 'wall', state, now)
   }
 
@@ -593,6 +621,10 @@ export function refundStageCharge(name: string, sessionKey?: string): boolean {
   }
   if (charge.web === true) {
     if (counter.webResearch > 0) counter.webResearch -= 1
+    return true
+  }
+  if (charge.skill === true) {
+    if (counter.skillLoads > 0) counter.skillLoads -= 1
     return true
   }
   if (counter.nonKnowledge > 0) counter.nonKnowledge -= 1
@@ -681,7 +713,7 @@ function isStageExhausted(state: StageState, stage: StageId, now: number): boole
   const readsExhausted = counter.knowledgeReads >= base.knowledgeReads
   const webExhausted = counter.webResearch >= base.webResearch
   const preExhausted = !counter.delivered && counter.preDelivery >= base.preDelivery
-  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  const wallExpired = stage === 'S1' && !counter.delivered && wallElapsedMs(state, now) >= STORYBOARD_TIMEOUT_MS
   return callsExhausted || readsExhausted || webExhausted || preExhausted || wallExpired
 }
 
@@ -717,7 +749,10 @@ export function noteRealUserMessage(sessionKey: string | undefined, text: string
 function grantStageBonus(state: StageState, stage: StageId, now: number, wallExpired: boolean): void {
   const counter = state.stages[stage]
   counter.bonus = STAGE_UNLOCK_BONUS
-  if (wallExpired) state.wallClockStartAt = now
+  if (wallExpired) {
+    state.wallClockStartAt = now
+    state.wallClockExemptMs = 0
+  }
 }
 
 /**
@@ -734,7 +769,7 @@ export function unlockStageBudget(sessionKey?: string, now: number = Date.now())
   const stage = currentStageOf(state)
   const counter = state.stages[stage]
   const base = STAGE_BUDGET_LIMITS[stage]
-  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  const wallExpired = stage === 'S1' && !counter.delivered && wallElapsedMs(state, now) >= STORYBOARD_TIMEOUT_MS
   if (counter.bonus !== 0 || !isStageExhausted(state, stage, now)) return null
   grantStageBonus(state, stage, now, wallExpired)
   lastExtendAt.set(key, now)
@@ -778,7 +813,7 @@ export function extendStageBudgetOnUserRequest(
   if (counter.bonus !== 0) {
     return { ok: false, reason: '本阶段已追加过额度（每阶段一次），不能再次追加；请直接推进本阶段交付物，或按回执说明修完 blocker 后交付。' }
   }
-  const wallExpired = stage === 'S1' && !counter.delivered && now - state.wallClockStartAt >= STORYBOARD_TIMEOUT_MS
+  const wallExpired = stage === 'S1' && !counter.delivered && wallElapsedMs(state, now) >= STORYBOARD_TIMEOUT_MS
   if (!isStageExhausted(state, stage, now)) {
     return { ok: false, reason: '本阶段额度尚未用完，无需追加；直接继续执行刚才的操作即可。' }
   }
@@ -826,10 +861,11 @@ export function stageBudgetEcho(sessionKey?: string, now: number = Date.now()): 
     `${STAGE_INFO[stage].name}（${stage}）非分册 ${String(counter.nonKnowledge)}/${String(limits.nonKnowledge)}`,
     `分册 ${String(counter.knowledgeReads)}/${String(limits.knowledgeReads)}`,
     `联网 ${String(counter.webResearch)}/${String(limits.webResearch)}`,
+    `技能 ${String(counter.skillLoads)}（不计额度）`,
   ]
   if (!counter.delivered) parts.push(`交付前窗口 ${String(counter.preDelivery)}/${String(limits.preDelivery)}`)
   if (stage === 'S1' && !s1.delivered) {
-    const remain = Math.max(0, Math.ceil((STORYBOARD_TIMEOUT_MS - (now - state.wallClockStartAt)) / 1000))
+    const remain = Math.max(0, Math.ceil((STORYBOARD_TIMEOUT_MS - wallElapsedMs(state, now)) / 1000))
     parts.push(`墙钟余 ${String(remain)}s`)
   }
   if (counter.bonus > 0) parts.push(`已加额 +${String(counter.bonus)}`)
@@ -875,10 +911,37 @@ export function stageBudgetStagesSnapshot(sessionKey?: string): {
   return { present: true, activeStage: state.activeStage, stages }
 }
 
+/**
+ * `skill` 加载耗时豁免（2026-12-22）：把 `skill` 工具调用的墙钟耗时从 S1 墙钟里扣掉。
+ *
+ * 为什么：S1 墙钟本来就用于防「意图卡后无休止调研」，而加载体裁壳 / 槽位 skill 是门禁
+ * 要求的执行必需品 —— 模型花 10 秒读一个 30KB 的 skill 不该被墙钟惩罚。只豁免
+ * `skill` 工具本身的执行耗时（不含模型思考时间），其余调用照旧计入。
+ *
+ * 接线：`bash-command-policy.ts` 在 pre-execute 对 `skill` 调 `beginSkillLoadTiming`，
+ * post-execute 调 `finishSkillLoadTiming`（成功 / 失败都记）。
+ */
+const skillLoadStartedAt = new Map<string, number>()
+
+export function beginSkillLoadTiming(sessionKey?: string, now: number = Date.now()): void {
+  skillLoadStartedAt.set(keyOfSession(sessionKey), now)
+}
+
+export function finishSkillLoadTiming(sessionKey?: string, now: number = Date.now()): void {
+  const key = keyOfSession(sessionKey)
+  const startedAt = skillLoadStartedAt.get(key)
+  if (startedAt === undefined) return
+  skillLoadStartedAt.delete(key)
+  const state = states.get(key)
+  if (state === undefined) return
+  state.wallClockExemptMs += Math.max(0, now - startedAt)
+}
+
 /** 测试用：清空全部会话的阶段状态。 */
 export function resetStageBudgetForTests(): void {
   states.clear()
   pendingConfirmRollbacks.clear()
   lastExtendAt.clear()
   userMessages.clear()
+  skillLoadStartedAt.clear()
 }

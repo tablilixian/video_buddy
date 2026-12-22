@@ -23,6 +23,7 @@
  */
 import { throwError } from './error-system.js'
 import './errors/catalog.js'
+import { CODE_DURATION_POLICY, resolveShotDurationFromAudio } from './duration-policy.js'
 import type {
   StoryboardSections,
   StoryboardShot,
@@ -146,9 +147,26 @@ function applyShotPatch(shot: StoryboardShot, patch: StoryboardShotPatch): Story
 }
 
 /**
+ * 2026-12-22 · audio-first 实测镜长锁（纯函数，返回拒收理由；null = 放行）。
+ *
+ * 仅对**存在已配旁白实测值**（`shot.narrationMeasuredSec > 0`，由 TTS 实测回写写入）的镜强制：
+ * patch 后的镜长必须等于「实测 + 尾长，按帧向上取整」—— 禁止把实测镜长改回旧估算值
+ * （改小会截旁白尾、改大留空白，且与旁白实测分叉）。没有实测值的镜不受影响。
+ */
+function measuredDurationRejectReason(original: StoryboardShot, updated: StoryboardShot): string | null {
+  const measuredSec = original.narrationMeasuredSec
+  if (typeof measuredSec !== 'number' || !(measuredSec > 0)) return null
+  const expected = resolveShotDurationFromAudio(measuredSec, CODE_DURATION_POLICY)
+  if (expected === undefined) return null
+  if (Math.abs(updated.duration - expected) <= 0.05) return null
+  return `镜 ${original.id} 的镜长已由旁白实测锁定：实测 ${measuredSec.toFixed(2)}s + 尾 ${CODE_DURATION_POLICY.tailSec.toFixed(1)}s = ${expected.toFixed(2)}s（audio-first 自动回写），`
+    + `不能通过 patch 改成 ${updated.duration.toFixed(2)}s。要改镜长请重新配旁白（tts_narration 会按新实测自动写回故事板）。`
+}
+
+/**
  * 应用局部修订。返回新 sections；不改入参。
  *
- * @throws 目标 shot 不存在 / 字段值非法 / §07 素材 name 不存在 —— 一律拒收，不"尽量理解"。
+ * @throws 目标 shot 不存在 / 字段值非法 / §07 素材 name 不存在 / 实测镜长被改回 —— 一律拒收，不"尽量理解"。
  */
 export function applyStoryboardPatch(
   sections: StoryboardSections,
@@ -167,6 +185,8 @@ export function applyStoryboardPatch(
   let nextShots = scene.shots
   if (input.shot !== undefined) {
     const updated = applyShotPatch(original, input.shot)
+    const reject = measuredDurationRejectReason(original, updated)
+    if (reject !== null) throwError('CS-USER-ERR', { message: reject })
     nextShots = scene.shots.map((shot, i) => i === shotIndex ? updated : shot)
     lines.push(`分镜 ${input.shotId}：`, ...updatedLines(original, updated))
   }

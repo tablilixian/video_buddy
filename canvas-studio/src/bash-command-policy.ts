@@ -29,7 +29,9 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
-import { finishStoryboardStage, judgeStageBudget, recordStageToolResult, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
+import { beginSkillLoadTiming, finishStoryboardStage, finishSkillLoadTiming, judgeStageBudget, recordStageToolResult, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
+import { intentGenreOfArgs } from './intent-genre.js'
+import { judgeSkillGate, noteIntentGenre, noteSkillResult, skillNameOfArgs } from './skill-gate.js'
 import { shrinkToolResult } from './context-budget.js'
 import { STUDIO_ERROR_INFO_NAME, appendClockLine, wasPreGuardRejected } from './tool-error-boundary.js'
 import { bashAssemblyNote, isManualAssemblyCommand, readPipelineFacts } from './web-native/bypass-notes.js'
@@ -76,6 +78,18 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         ctx.logger.warn(`[canvas-studio] 拒绝执行上游 CLI：${exec.name}`)
         return { kind: 'deny', reason: verdict.reason, info: AGENT_DENY_INFO }
       }
+      // 2026-12-22：skill 加载门禁（体裁壳 + 能力槽位）。放在预算之前：被门禁拒掉的调用
+      // 不应扣阶段预算，也不该走到任何计费。只拦「没尝试加载」，加载失败一次即放行。
+      const skillSessionKey = sessionIdOf(exec)
+      const skillVerdict = judgeSkillGate(exec.name, exec.arguments, {
+        creationSession,
+        sessionKey: skillSessionKey,
+      })
+      if (skillVerdict.block) {
+        ctx.logger.warn(`[canvas-studio] skill 未加载，拒收：${exec.name}`)
+        return { kind: 'deny', reason: skillVerdict.reason, info: AGENT_DENY_INFO }
+      }
+      if (creationSession && exec.name === 'skill') beginSkillLoadTiming(skillSessionKey)
       // P1-4 / CV-524：阶段预算（五阶段）判定放在**最后** —— 被前面守卫拒掉的调用（源码禁读 /
       // cd 守卫 / 上游 CLI 策略）不能扣预算额度：CV-525 真机会话里一次被 cd 守卫拒掉的 bash
       // 扣掉了 S2 最后一次额度，紧接着真正需要的 ffmpeg 抽帧验证被拒。
@@ -103,11 +117,21 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       const sessionKey = sessionIdOf(exec)
       const isError = (result as { isError?: boolean }).isError === true
       let unlockNote: string | null = null
+      // 2026-12-22：skill 加载结果记账（成功 / 失败都记，门禁据此判定；失败一次即降级放行）
+      // + 加载耗时从 S1 墙钟扣除。
+      if (exec.name === 'skill') {
+        finishSkillLoadTiming(sessionKey)
+        const skillName = skillNameOfArgs(exec.arguments)
+        if (skillName !== undefined) noteSkillResult(sessionKey, skillName, !isError)
+      }
       // CV-527：confirm_intent_card 失败 ⇒ 回滚 pre-execute 对 S1 的改动（首次确认失败后
       // 重试不得被当成「重调确认」重置墙钟与计数）；成功则丢弃回滚快照。
       if (exec.name === 'confirm_intent_card') {
         if (isError) rollbackFailedConfirmIntentCard(sessionKey)
-        else settleConfirmIntentCard(sessionKey)
+        else {
+          settleConfirmIntentCard(sessionKey)
+          noteIntentGenre(sessionKey, intentGenreOfArgs(exec.arguments))
+        }
       }
       if (exec.name === 'write_storyboard' && isError !== true) {
         finishStoryboardStage(sessionIdOf(exec))

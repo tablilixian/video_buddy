@@ -30,7 +30,7 @@ import { throwError } from './error-system.js'
 import { bitrateMbps, parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality, type RenderReceipt } from './web-native/render-receipt.js'
 import { renderShot, type RenderShotDeps, type RenderShotOutcome, type RenderShotRequest } from './web-native/render-shot.js'
 import { createRenderWindowFactory, displayScaleFactor, shellUrlOf } from './web-native/render-window.js'
-import { readShot, readShotDeclaration, shotPaths, writeShot } from './web-native/workspace.js'
+import { readShot, readShotDeclaration, shotPaths, updateShotSecondsDeclaration, writeShot } from './web-native/workspace.js'
 import { loadHtmlDocument } from './web-native/document.js'
 import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
 import { recheckShot } from './web-native/script-recheck.js'
@@ -154,29 +154,39 @@ export async function assertShotIdInStoryboard(
 }
 
 /**
- * audio-first（PR1 2026-12-17）：读故事板该镜当前时长。
+ * audio-first（PR1 2026-12-17）：读故事板该镜当前时长与旁白实测标记。
  *
  * TTS 实测回写后，故事板 `shot.duration` 是镜长的权威值（音频 + 尾长）；
  * `web_write_shot_html` 缺省 `shotSeconds` 时优先用它，避免模型按旧估算写页面声明。
+ * `measuredSec` 存在（`shot.narrationMeasuredSec > 0`）⇒ 该镜镜长已被实测锁定，
+ * 显式传入的 `shotSeconds` 不采用（禁止把实测镜长改回去）。
  */
-async function storyboardShotDurationOf(
+async function storyboardShotDurationInfoOf(
   deps: { readonly registry: WebNativeToolDeps['registry'] },
   projectId: string,
   shotId: string,
-): Promise<number | undefined> {
+): Promise<{ readonly duration?: number; readonly measuredSec?: number }> {
   try {
     const registry = deps.registry as unknown as { storyboardFile?: unknown }
-    if (typeof registry.storyboardFile !== 'function') return undefined
+    if (typeof registry.storyboardFile !== 'function') return {}
     const loaded = await loadStoryboard(deps.registry, projectId)
-    if (loaded.status !== 'ok') return undefined
+    if (loaded.status !== 'ok') return {}
     for (const scene of loaded.document.sections['04_storyboard'].scenes) {
       for (const shot of scene.shots) {
-        if (typeof shot.id === 'string' && shot.id.trim() === shotId && shot.duration > 0) return shot.duration
+        if (typeof shot.id === 'string' && shot.id.trim() === shotId) {
+          const measuredSec = typeof shot.narrationMeasuredSec === 'number' && shot.narrationMeasuredSec > 0
+            ? shot.narrationMeasuredSec
+            : undefined
+          return {
+            ...(shot.duration > 0 ? { duration: shot.duration } : {}),
+            ...(measuredSec === undefined ? {} : { measuredSec }),
+          }
+        }
       }
     }
-    return undefined
+    return {}
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -217,7 +227,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ],
           description: '可选：与页面 `data-bind` 一一对应的变量表（只放字符串/数字/布尔；嵌套对象按 a.b 路径绑定）。传对象或它的 JSON 字符串都行（字符串会自动解析）',
         },
-        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒）。缺省优先取故事板该镜当前时长（audio-first：TTS 实测回写后的权威值），再退页面 data-shot-seconds —— 两者都没有则后续渲染会拒' },
+        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒）。缺省取故事板该镜当前时长（audio-first：TTS 实测回写后的权威值），再退页面 data-shot-seconds。**该镜已有旁白实测时传入值不采用**（镜长由实测 + 尾长锁定，以故事板为准）' },
         width: { type: 'number' as const, description: '可选：目标画幅宽（与 height 成对给；缺省用页面 data-canvas）' },
         height: { type: 'number' as const, description: '可选：目标画幅高' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
@@ -248,10 +258,15 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const budget = judgeRewriteBudget(await readMetrics(projectDir), shotId)
         const script = typeof a.script === 'string' && a.script.trim() !== '' ? a.script : undefined
         const dataJson = normalizeObjectContainerParam('dataJson', a.dataJson, '{ "键": "值" }')
-        // audio-first（PR1）：显式 shotSeconds 优先；缺省取故事板当前镜长（TTS 实测回写后的权威值）。
+        // audio-first（PR1）：缺省取故事板当前镜长（TTS 实测回写后的权威值）；
+        // 2026-12-22：已配旁白实测的镜（narrationMeasuredSec > 0）镜长已锁定 —— 显式 shotSeconds
+        // 不采用（禁止把实测镜长改回去）；未实测的镜仍允许显式指定。
         const explicitSeconds = parseShotSeconds(a.shotSeconds, 'shotSeconds')
-        const storyboardSeconds = await storyboardShotDurationOf(deps, projectId, shotId)
-        const effectiveSeconds = explicitSeconds ?? storyboardSeconds
+        const sbShotInfo = await storyboardShotDurationInfoOf(deps, projectId, shotId)
+        const storyboardSeconds = sbShotInfo.duration
+        const measuredLocked = sbShotInfo.measuredSec !== undefined
+        let effectiveSeconds = explicitSeconds ?? storyboardSeconds
+        if (measuredLocked && storyboardSeconds !== undefined) effectiveSeconds = storyboardSeconds
         const result = await writeShot({
           projectDir,
           projectId,
@@ -264,6 +279,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ...(canvas === undefined ? {} : { canvas }),
           ...(a.fps === undefined ? {} : { fps: Number(a.fps) }),
         })
+        // 实测锁定的镜：页面上若自己写了不同的 data-shot-seconds，统一改回故事板实测值
+        // （否则页面声明与权威镜长分叉，渲染仍按故事板锁值，但读页面的人会误判）。
+        if (measuredLocked && storyboardSeconds !== undefined) {
+          await updateShotSecondsDeclaration({
+            projectDir, projectId, shotId, shotSeconds: storyboardSeconds,
+          }).catch(() => null)
+        }
         void recordMetricsEvent(deps.registry.projectDir(projectId), {
           ts: Date.now(), kind: 'write', shotId, ok: result.ok, firstWrite,
           ...(result.ok ? {} : {
@@ -284,7 +306,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           if (explicitSeconds === undefined) {
             lines.push(`⏱ 镜时长缺省取故事板当前镜长 ${storyboardSeconds.toFixed(2)}s（audio-first：TTS 实测回写值；页面 data-shot-seconds 请与之一致）。`)
           } else if (Math.abs(explicitSeconds - storyboardSeconds) > 0.1) {
-            lines.push(`⚠ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板镜长 ${storyboardSeconds.toFixed(2)}s（TTS 实测回写后的权威值）不一致：确认是否故意；否则请改回 ${storyboardSeconds.toFixed(2)}s 或先同步故事板。`)
+            if (measuredLocked) {
+              lines.push(`⏱ 镜时长按故事板实测锁定值 ${storyboardSeconds.toFixed(2)}s 写入（传入 ${explicitSeconds.toFixed(2)}s 未采用：该镜旁白已实测，镜长 = 实测 + 尾长，以故事板权威值为准）。`)
+            } else {
+              lines.push(`ℹ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板当前镜长 ${storyboardSeconds.toFixed(2)}s 不同（该镜尚未记录旁白实测，按传入值写入镜页）。`)
+            }
           }
         }
         // 3D 脚本镜的改稿闭环：WN-10 的错误要连「怎么改」一起回，不能只报规则 id。
@@ -376,7 +402,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const canvas = explicitCanvas ?? declaration.canvas ?? DEFAULT_CANVAS
         const fps = a.fps === undefined ? 30 : Number(a.fps)
         // 镜时长只解析一次：原来在 request 里调了两次 parseShotSeconds，分片分支还要用第三次。
-        const resolvedShotSeconds = parseShotSeconds(a.shotSeconds, 'shotSeconds') ?? declaration.shotSeconds
+        // 2026-12-22：该镜已有旁白实测（narrationMeasuredSec > 0）⇒ 镜长锁定以故事板为准，
+        // 显式 shotSeconds 不采用（防止渲染参数把实测镜长改回去）。
+        const measuredInfo = await storyboardShotDurationInfoOf(deps, projectId, shotId)
+        const storyboardLockedSeconds = measuredInfo.measuredSec !== undefined ? measuredInfo.duration : undefined
+        const resolvedShotSeconds = storyboardLockedSeconds
+          ?? (parseShotSeconds(a.shotSeconds, 'shotSeconds') ?? declaration.shotSeconds)
         const withCover = a.withCover !== false
         const withSnapshot = a.withSnapshot !== false
         const paths = shotPaths(projectDir, projectId, shotId)
@@ -744,7 +775,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           description: '可选：逐镜旁白数组（CV-502 · N1）—— 每项 `{ path, shotId }`，按 `shotId` 在 `shotIds` 里的镜起点自动落位。'
             + '`tts_narration` 的每段产物直接传进来即可，不必先手工拼成一个文件；与 `narrationPath` 互斥。'
             + '`path` 是**本地绝对路径**（`<项目目录>/assets/<clips[i].nodeId>.mp3`），不是 url / @ref / 节点 id；`shotId` = 该段 `shotRef`（须在 `shotIds` 里）。'
-            + '同一镜只能给一段；旁白长于该镜会提示（不拦截、给出超窗百分比；代码路线 TTS 实测 ±15% 且 ≤20s 内会自动回写镜长）',
+            + '同一镜只能给一段；旁白长于该镜会提示（不拦截、给出超窗百分比；代码路线 audio-first 下镜长已按 TTS 实测自动回写）',
         },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频**绝对路径**（`<项目目录>/assets/<music_generation 回执的 nodeId>.mp3`，或 `cut_audio` 产物节点同理）' },
         bgmVolume: {
@@ -922,8 +953,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             const overPct = windowSec > 0 ? Math.round((durationSec / windowSec - 1) * 100) : 0
             lines.push(
               `⚠ 镜 \`${spec.shotId}\` 旁白 ${durationSec.toFixed(1)}s 长于该镜 ${windowSec.toFixed(1)}s（超 ${String(overPct)}%），`
-              + '会压到下一镜开头（不拦截；CV-526 代码路线 TTS 实测在 ±15% 且 ≤20s 内已自动回写镜长，此镜仍未对齐：'
-              + '裁短旁白 / 传 speed 重配 / 用 write_storyboard patch 加长该镜后重渲）',
+              + '会压到下一镜开头（不拦截；audio-first 下镜长已按旁白实测自动回写，若本镜仍偏短通常是镜页 data-shot-seconds 未同步——仅提示，渲染照常输出）',
             )
           }
         }

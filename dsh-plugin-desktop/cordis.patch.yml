@@ -221,6 +221,11 @@
             name: '@deepseek-ai/dsh-skill-filesystem'
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+            # 2026-12-22：catalog 描述上限 500 → 1024（与 canvas-studio 注册侧 DESCRIPTION_LIMIT 对齐）。
+            # 500 会砍掉 9 个 skill description 尾部的触发词与负向路由语（如 minimalist-product-ad /
+            # voiceover-writing），而 description 是模型在 catalog 中选择 skill 的唯一依据。
+            config:
+              catalogDescriptionMaxLength: 1024
           # Canvas 的 web_search / web_fetch 由 @deepseek-ai/dsh-tool-web 提供。
           # 搜索 provider 走免 key 的 dsh-free-search（ddg 等免费引擎；它会在
           # runtime 把 base 默认的 deepseek-official 接管成自己的 provider，

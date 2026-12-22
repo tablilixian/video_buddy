@@ -163,10 +163,10 @@ test('CV-525 #7：墙钟从会话首个工具调用起算，首次 confirm 不�
   assert.equal(judgeStageBudget('write_note', { title: 't' }, base({ now: 1_000_000 })).block, false)
   // 200 秒后才确认意图卡：首次 confirm 不重置墙钟
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_200_000 })).block, false)
-  // 距首个工具调用满 300 秒 ⇒ 墙钟超时（距 confirm 只有 100 秒）
-  const late = judgeStageBudget('bash', { command: 'echo x' }, base({ now: 1_300_000 }))
+  // 距首个工具调用满 420 秒 ⇒ 墙钟超时（距 confirm 只有 220 秒）
+  const late = judgeStageBudget('bash', { command: 'echo x' }, base({ now: 1_420_000 }))
   assert.equal(late.block, true, '墙钟必须按首个工具调用起算')
-  assert.match(late.reason, /墙钟：已 300s \/ 上限 300s/u)
+  assert.match(late.reason, /墙钟：已 420s \/ 上限 420s/u)
   assert.match(late.reason, /从会话首个工具调用起算/u)
 })
 
@@ -187,10 +187,10 @@ test('CV-525 #7：意图卡确认前不计次、不拦截；重调 confirm 才�
   // 重调 confirm：重置 S1 计数与墙钟（起点改为 1_100_000）
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_100_000 })).block, false)
   assert.equal(stageBudgetSnapshot('s-cv525').counted, 0)
-  // 距重调 confirm 299s 仍放行（按旧起点已超时 399s，若没重置会被拒）
-  assert.equal(judgeStageBudget('bash', { command: 'echo ok' }, base({ now: 1_399_000 })).block, false)
-  // 满 300s 拒收
-  assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_400_000 })).block, true)
+  // 距重调 confirm 419s 仍放行（按旧起点已超时 519s，若没重置会被拒）
+  assert.equal(judgeStageBudget('bash', { command: 'echo ok' }, base({ now: 1_519_000 })).block, false)
+  // 满 420s 拒收
+  assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_520_000 })).block, true)
 })
 
 // ── #6 解锁通道 + 余额回显 ──
@@ -256,7 +256,7 @@ test('CV-525 #6：回执末尾回显阶段预算余额（含墙钟余秒 / 已�
 
   judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_000 }))
   const echo = stageBudgetEcho('s-cv525', 1_010_000)
-  assert.match(echo, /^· 阶段预算：故事板（S1）非分册 0\/3 · 分册 0\/12 · 联网 0\/10 · 交付前窗口 0\/3 · 墙钟余 290s$/u)
+  assert.match(echo, /^· 阶段预算：故事板（S1）非分册 0\/3 · 分册 0\/12 · 联网 0\/10 · 技能 0（不计额度） · 交付前窗口 0\/3 · 墙钟余 410s$/u)
 
   for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
     judgeStageBudget('bash', { command: 'echo x' }, base())

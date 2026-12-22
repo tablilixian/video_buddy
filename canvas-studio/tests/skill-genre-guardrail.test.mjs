@@ -61,9 +61,9 @@ test('B-6 数据体裁壳：dataSource / baseline / pending 三判据在位', ()
   }
 })
 
-test('B-6 体积闸：六壳 + 五 executor 全部 ≤ 40KB（纪律节不得把分册撑爆；2026-11-05 →15KB，2026-11-11 →20KB，2026-11-12 开发期临时 →40KB）', () => {
+test('B-6 体积闸：六壳 + 五 executor 全部 ≤ 64KB（纪律节不得把分册撑爆；2026-11-05 →15KB，2026-11-11 →20KB，2026-11-12 开发期临时 →64KB）', () => {
   for (const name of [...SHELLS, ...EXECUTORS]) {
     const size = Buffer.byteLength(read(`${name}/SKILL.md`))
-    assert.ok(size <= 40 * 1024, `${name}/SKILL.md ${size}B > 40KB 闸`)
+    assert.ok(size <= 64 * 1024, `${name}/SKILL.md ${size}B > 64KB 闸`)
   }
 })

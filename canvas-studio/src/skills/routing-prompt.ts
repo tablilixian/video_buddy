@@ -59,20 +59,35 @@ export const SKILL_ROUTING_SECTION_TEXT = `## VideoBuddy 创作任务路由（�
 - 若你在读到本段之前已经提问或调用过工具：立即停止当前即兴流程，向用户说明「已加载创作规范，按规范重走需求澄清」，然后从该规范的需求澄清重新开始。
 - 若加载失败：重试一次；两次仍失败，则向用户声明「未按原版 skill 细节执行」，并按你已知的最佳流程继续，不要卡住。
 
-## 意图卡之前的加载纪律（路线锁，CV-500）
+## 意图卡之前的加载纪律（路线锁，2026-12-22 修订）
 
-- 调 \`confirm_intent_card\` 之前**只允许**加载 ${CREATION_SKILL_NAME} 这一个 skill。**不要**提前加载路线专用知识 skill —— 典型是 \`code-driven-explainer\` 与 \`explainer-format-director\`：它们讲的是 Remotion manifest 分支，一旦意图卡把路线判成 web-native 逐镜 HTML，这些知识会把你拽去读 62KB 的 manifest 契约、手写 \`build/manifest.json\`，被工具拒收后再改回来（真机实测：一步没产出、净返工 14 分钟）。
+- 意图卡之前**禁止提前加载路线专用知识 skill**：典型是 \`code-driven-explainer\` 与 manifest 契约分册（\`manifest-contract.md\` 等）——它们讲的是 Remotion manifest 分支，一旦意图卡把路线判成 web-native 逐镜 HTML，这些知识会把你拽去读 62KB 的 manifest 契约、手写 \`build/manifest.json\`，被工具拒收后再改回来（真机实测：一步没产出、净返工 14 分钟）。**体裁壳（\`*-format-director\`）与能力槽位 skill 不受此限，且应当在意图卡之前或意图卡之后立即加载**。
 - 「科普 / 讲解 / 知识短片」这类**体裁触发词不足以决定路线**。体裁回答「给谁看、怎么讲」，路线回答「用什么工具出片」，后者由意图卡定。
 - 意图卡请**显式填 \`route\`**：**优先 \`web-native\`**（逐镜 HTML，代码路线）；**生成路线**（canvas / H3 AI 生成视频）留空或写 \`canvas\`（默认即生成路线，工具层不锁路线，时长按生成口径算）；\`mixed\`（同片逐镜混排）仅确有需要时用；**\`remotion\`（manifest）默认不选**——它在实测中返工多、收效差，只在 manifest 模板 / 数据图表精确排版确有必要、且 web-native 与生成路线都不满足时才用。填了 \`web-native\` / \`remotion\` / \`mixed\` 工具层就会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不做判断（时长口径按生成路线）。
-- 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
+- 意图卡请**显式填 \`genre\`**（product / brand / social / explainer / dataviz / drama / style / none）：六大体裁由宿主校验对应体裁壳是否已加载；风格链（3D 动画 / 手绘 / MV / 纸艺等）或不确定写 \`style\` / \`none\`。回执会按 \`genre\` + \`route\` 直接点名「下一步必须加载的 skill」，照做即可，不用自己去 catalog 里猜。
+- 路线确定之后，再按需加载该路线的知识 skill（\`code-driven-explainer\` 只给叙事结构、**不要**据它写 \`build/manifest.json\`）。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
 
-## 步骤门：每个阶段只交付当前步骤的结果（P0-2 · 2026-12-15 真机复盘）
+## 能力槽位绑定表（写提示词 / 调生成工具前必须加载，宿主会拒收未加载的调用）
 
-- **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ 故事板（\`write_storyboard\`）→ 落地 → 逐镜 HTML / 配音 / 混音。上一阶段的结果交付之前，不做下一阶段的调研。
-- **意图卡之后，下一个动作必须是 \`write_storyboard\`**：放手跑模式下短稿一笔九节齐传并带 \`awaitingLanding:true\`；逐步确认模式分笔写、收尾笔带 \`awaitingLanding:true\`。**自检**：意图卡之后工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」（真机 session-88feed01：34 分钟、43 步、46 次 bash 全在读插件源码，故事板一次没调）。
-- **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`（知识型另加 \`structure-patterns.md\` / \`knowledge-sources.md\`，并先加载 \`explainer-format-director\`）；参数/返回契约查 \`tool-contracts.md\` §1。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看（\`toolchain.md\` 只留能力槽位绑定表与平台事实清单，可按需查）。
+| 槽位 | 必须加载的 skill | 对应生成工具（未加载对应 skill 会被直接拒收） |
+|---|---|---|
+| \`image-t2i\` | \`krea2-turbo-writing\` | \`image_generate\`（无参考图）/ \`image_generate_withtxt\` / \`character_sheet\` |
+| \`image-edit\` | \`krea2-edit-writing\` | \`image_generate\`（带 filename / filenames 参考图） |
+| \`video-prompt\` | \`h3-prompt-writing\` | \`video_generate\` / \`video_composite\` |
+| \`audio-voice\` | \`voiceover-writing\` | \`tts_voiceover\` / \`tts_narration\` |
+| \`audio-music\` | \`music-prompt-writing\` | \`music_generation\` |
+| \`camera-language\` | \`cinematic-moves\` | 运镜词汇（可选，不单独设门禁） |
+
+- 上表与 \`skills/canvas-studio-creation/references/toolchain.md\` §能力槽位绑定表同源，宿主按同一张表门禁；写任何提示词前**先 \`skill(name=…)\` 加载对应 skill** 再调生成工具。
+- 加载失败（名字写错等）会记一次失败并**自动降级放行**，不要反复重试同一个失败名；\`skill\` 加载本身不计分册额度、不计入 S1 墙钟。
+
+## 步骤门：每个阶段只交付当前步骤的结果（P0-2 · 2026-12-15 真机复盘；2026-12-22 修订）
+
+- **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ **加载体裁壳与所需槽位 skill** → 故事板（\`write_storyboard\`）→ 落地 → 逐镜 HTML / 配音 / 混音。上一阶段的结果交付之前，不做下一阶段的调研。
+- **意图卡之后，下一个动作必须是 \`write_storyboard\` 的前置 = 完成意图卡回执点名的 skill 加载**：放手跑模式下短稿一笔九节齐传并带 \`awaitingLanding:true\`；逐步确认模式分笔写、收尾笔带 \`awaitingLanding:true\`。六大体裁未加载对应 \`*-format-director\` 时 \`write_storyboard\` 会被宿主拒收（\`genre=style/none\` 不拦）。**自检**：意图卡之后非 skill 加载的工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」（真机 session-88feed01：34 分钟、43 步、46 次 bash 全在读插件源码，故事板一次没调）。
+- **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`（知识型另加 \`structure-patterns.md\` / \`knowledge-sources.md\`，并先加载 \`explainer-format-director\`）；参数/返回契约查 \`tool-contracts.md\` §1；能力槽位绑定表见 \`toolchain.md\` §能力槽位绑定表（必查）。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看。
 - **工具链按阶段读对应分册（P1-3）**：素材生成 → \`toolchain-shots.md\`；配音 / 配乐 / 字幕 → \`toolchain-voice.md\`；manifest / 渲染 / 拼片 / web-native → \`toolchain-assemble.md\`；参考素材登记与拆解参考片 → \`toolchain-storyboard.md\`。不要通读全部。
-- **阶段预算（P1-4 / CV-524 / CV-525，五阶段都有）**：墙钟从会话首个工具调用起算（首次 \`confirm_intent_card\` 不重置起点，重调才重置）；意图卡之后到首个**成功**的 \`write_storyboard\` 之间，除读 skill 分册外**最多 3 次**其他工具调用（墙钟上限 300 秒）；**读分册 / 加载 skill 合计最多 12 次**（超限连读分册也会被拒收）。故事板落地后进入下游阶段，**只卡非分册、非交付调用次数**（不再卡墙钟）：S2 素材与逐镜 / S3 声音与文案 / S4 合成交付 / S5 质检，每阶段交付前产出闸 3 次（S5 2 次）、阶段总闸 S2 12 / S3 8 / S4 10 / S5 3，分册读取上限 8（S5 4）。**交付物成功即解锁产出闸**（交付不重置总闸）；超限时工具层直接拒收，并在回执里点名本阶段的交付物与分册与当前余额；收到拒收立刻交付本阶段成果，不要继续调研。若确实需要更多额度，可调用 \`ask_user_choice\` 向用户说明原因并申请，用户答复后本阶段自动追加 4 次额度（每阶段一次；S1 墙钟超时同时重置墙钟）；工具回执末行会回显当前阶段预算余额。步骤与分册导航见 \`skills/canvas-studio-creation/references/step-cards.md\`。
+- **阶段预算（P1-4 / CV-524 / CV-525，五阶段都有）**：墙钟从会话首个工具调用起算（首次 \`confirm_intent_card\` 不重置起点，重调才重置；\`skill\` 加载耗时不计入墙钟）；意图卡之后到首个**成功**的 \`write_storyboard\` 之间，除读 skill 分册与加载 skill 外**最多 3 次**其他工具调用（墙钟上限 420 秒）；**读分册最多 12 次**，\`skill\` 加载单独计数（\`技能 N（不计额度）\`，不占分册额度、不拒收）。故事板落地后进入下游阶段，**只卡非分册、非交付调用次数**（不再卡墙钟）：S2 素材与逐镜 / S3 声音与文案 / S4 合成交付 / S5 质检，每阶段交付前产出闸 3 次（S5 2 次）、阶段总闸 S2 12 / S3 8 / S4 10 / S5 3，分册读取上限 8（S5 4）。**交付物成功即解锁产出闸**（交付不重置总闸）；超限时工具层直接拒收，并在回执里点名本阶段的交付物与分册与当前余额；收到拒收立刻交付本阶段成果，不要继续调研。若确实需要更多额度，可调用 \`ask_user_choice\` 向用户说明原因并申请，用户答复后本阶段自动追加 4 次额度（每阶段一次；S1 墙钟超时同时重置墙钟）；工具回执末行会回显当前阶段预算余额。步骤与分册导航见 \`skills/canvas-studio-creation/references/step-cards.md\`。
 - **禁止读插件源码**：\`canvas-studio\` 的 \`src/\` / \`lib/\` / \`scripts/\` / \`tests/\` / \`docs/\` 是插件实现，禁止用 \`bash\` / \`read\` / \`grep\` 读取（运行时会被直接拒绝）。缺什么契约就查 \`tool-contracts.md\` 与 \`quick-reference.md\`；预检失败按 \`web_write_shot_html\` 回执点名的 WN 规则就地改 HTML，不要翻实现。
 
 本段只约束创作任务的执行顺序，不改变你的身份、语气与能力范围。`

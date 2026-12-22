@@ -23,6 +23,7 @@ const {
 const { registerBashCommandPolicy } = await import(`${LIB}bash-command-policy.js`)
 const { wrapStudioToolDefinition, wasPreGuardRejected, STUDIO_ERROR_INFO_NAME } = await import(`${LIB}tool-error-boundary.js`)
 const { parseRenderRoute, resetSpecGateForTests, specGateSnapshot } = await import(`${LIB}spec-gate.js`)
+const { noteSkillResult } = await import(`${LIB}skill-gate.js`)
 const { normalizeStoryboard, validateForSeed } = await import(`${LIB}contracts/storyboard.js`)
 
 const KEY = 's-cv527'
@@ -55,10 +56,10 @@ test('CV-527 #2：首次确认失败后重试仍按首次确认算（墙钟不�
   assert.equal(rollbackFailedConfirmIntentCard(KEY), true)
   assert.equal(stageBudgetEcho(KEY, 1_010_000), null, '回滚后仍未确认意图卡')
 
-  // 重试成功：墙钟仍从 1_000_000 起算（距首个工具调用已 30s ⇒ 余 270s，而不是 300s）
+  // 重试成功：墙钟仍从 1_000_000 起算（距首个工具调用已 30s ⇒ 余 390s，而不是 420s）
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_030_000 })).block, false)
   settleConfirmIntentCard(KEY)
-  assert.match(stageBudgetEcho(KEY, 1_030_000), /墙钟余 270s/u)
+  assert.match(stageBudgetEcho(KEY, 1_030_000), /墙钟余 390s/u)
 })
 
 test('CV-527 #2：重调确认失败不抹掉已累计的 S1 计数与墙钟', () => {
@@ -72,7 +73,7 @@ test('CV-527 #2：重调确认失败不抹掉已累计的 S1 计数与墙钟', (
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_100_000 })).block, false)
   assert.equal(rollbackFailedConfirmIntentCard(KEY), true)
   assert.equal(stageBudgetSnapshot(KEY).counted, 2, '失败的确认不能清掉计数')
-  // 墙钟未被重置：距 1_000_000 满 300s 仍拒
+  // 墙钟未被重置：距 1_000_000 满 420s 仍拒
   assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_000_000 + STORYBOARD_TIMEOUT_MS })).block, true)
 })
 
@@ -103,6 +104,7 @@ test('CV-527 #4：被执行前守卫拒收的普通调用退回预算额度', as
   const accept = async () => ({ kind: 'accept' })
 
   assert.equal((await pre(execOf('confirm_intent_card', {}), accept)).kind, 'accept')
+  noteSkillResult('s-cv527-wire', 'h3-prompt-writing', true) // 2026-12-22：video_generate 已受槽位门禁约束
   const exec = execOf('video_generate', { apikey: 'x' })
   assert.equal((await pre(exec, accept)).kind, 'accept')
   assert.equal(stageBudgetSnapshot('s-cv527-wire').counted, 1, 'pre-execute 先计次')

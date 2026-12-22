@@ -6,7 +6,9 @@
  * 2. 纯函数：`resolveShotDurationFromAudio` = 实测 + 0.7s 尾长，按 30fps 帧向上取整；生成路线返回 undefined；
  * 3. 判定：`planShotDurationFromAudio` 不再按 ±15% 拦截 —— 偏差再大也写回；过短 / 超 20s 只告警；
  * 4. 回写：故事板镜长 + frames / §03 duration / 镜页 data-shot-seconds / landed.amendments 同步；
- * 5. 总时长按实测重算，与目标偏差 >10% 给告警（不阻断）。
+ * 5. 2026-12-22：总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）；
+ * 6. 2026-12-22：实测镜长锁定（patch / web_write_shot_html 显式 shotSeconds 不得改回）；
+ * 7. 2026-12-22：严格时长显式标记（meta.strictDuration）退回 planned 口径。
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,13 +20,16 @@ import {
   CODE_DURATION_POLICY,
   GENERATION_DURATION_POLICY,
   audioFirstEnabled,
+  durationWarningsForStoryboard,
+  judgeAudioFirstTargetDrift,
   planShotDurationFromAudio,
   resolveDurationPolicy,
   resolveShotDurationFromAudio,
 } from '../lib/duration-policy.js'
-import { createStoryboard, emptyStoryboardSections } from '../lib/contracts/storyboard.js'
+import { createStoryboard, emptyStoryboardSections, normalizeStoryboard, validateForSeed } from '../lib/contracts/storyboard.js'
 import { applyNarrationDurationWriteback } from '../lib/narration-duration-writeback.js'
 import { defineWebNativeTools } from '../lib/host-tools-web-native.js'
+import { applyStoryboardPatch } from '../lib/storyboard-patch.js'
 import { saveStoryboard } from '../lib/storyboard-store.js'
 
 function shot(id, duration, over = {}) {
@@ -149,20 +154,24 @@ test('audio-first 回写：故事板 / §03 / 镜页声明 / landed.amendments �
       clips: [{ duration: 7.4 }],
       policy: CODE_DURATION_POLICY,
     })
-    // 7.4 + 0.7 = 8.1s；目标 5s → 偏差 62% 告警
+    // 7.4 + 0.7 = 8.1s；原目标 5s → 偏差 62%（>30%）：采纳实测 + 仅提示，不出红/阻断
     assert.ok(outcome.notes.some((line) => line.includes('镜 S1-Sh1 镜长 8.00s → 8.10s')), outcome.notes.join('\n'))
     assert.ok(outcome.notes.some((line) => line.includes('音频 7.40s + 尾 0.7s')), outcome.notes.join('\n'))
-    assert.ok(outcome.warnings.some((line) => line.includes('总时长按旁白实测为 8.1s') && line.includes('偏差 62%')), outcome.warnings.join('\n'))
+    assert.ok(outcome.warnings.some((line) => line.includes('总时长按旁白实测为 8.10s') && line.includes('偏差 62%') && line.includes('超出 ±30%') && line.includes('仅提示，不阻断')), outcome.warnings.join('\n'))
 
     const saved = JSON.parse(readFileSync(join(dir, 'storyboard.json'), 'utf8'))
     const updatedShot = saved.sections['04_storyboard'].scenes[0].shots[0]
     assert.equal(updatedShot.duration, 8.1)
     assert.equal(updatedShot.frames, 243)
+    assert.equal(updatedShot.narrationMeasuredSec, 7.4, '写回时记旁白实测值（供 patch / 显式写入锁镜长）')
+    assert.equal(saved.meta.targetDuration, 8.1, '总时长目标按实测同步')
     assert.equal(saved.sections['03_narration'].lines[0].duration, 7.4)
+    assert.equal(saved.sections['03_narration'].lines[0].measured, true)
     assert.match(readFileSync(join(shotDir, 'index.html'), 'utf8'), /data-shot-seconds="8\.1"/u)
     const amendments = saved.landed.amendments
     assert.equal(amendments.length, 1)
     assert.match(amendments[0].lines[0], /镜 S1-Sh1 镜长按旁白实测确定：计划 8\.00s → 音频 7\.40s \+ 尾 0\.7s = 8\.10s（audio-first 自动）/u)
+    assert.ok(amendments[0].lines.some((line) => line.includes('目标总时长按旁白实测同步：5.00s → 8.10s')), amendments[0].lines.join('\n'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -253,8 +262,189 @@ test('web_write_shot_html：缺省 shotSeconds 取故事板镜长（TTS 回写�
     assert.ok(!explicitSame.text.includes('不一致'), explicitSame.text)
 
     const explicitDiff = await write.execute({ shotId: 'S1-Sh1', html, shotSeconds: 5 }, exec)
-    assert.match(explicitDiff.text, /⚠ 镜时长 5\.00s 与故事板镜长 8\.10s（TTS 实测回写后的权威值）不一致/u, explicitDiff.text)
+    assert.match(explicitDiff.text, /ℹ 镜时长 5\.00s 与故事板当前镜长 8\.10s 不同（该镜尚未记录旁白实测/u, explicitDiff.text)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+
+test('2026-12-22 目标漂移判定：≤10% 静默 / 10–30% 提示 / >30% 仅提示（均采纳）；非法输入 undefined', () => {
+  const silent = judgeAudioFirstTargetDrift(10, 10.9)
+  assert.equal(silent?.tier, 'silent')
+  assert.equal(silent?.adopt, true)
+  assert.equal(silent?.nextTargetSec, 10.9)
+
+  const note = judgeAudioFirstTargetDrift(10, 12)
+  assert.equal(note?.tier, 'note')
+  assert.equal(note?.adopt, true)
+  assert.equal(note?.nextTargetSec, 12)
+
+  const hint = judgeAudioFirstTargetDrift(10, 15)
+  assert.equal(hint?.tier, 'hint')
+  assert.equal(hint?.adopt, true)
+  assert.equal(hint?.driftRatio, 0.5)
+
+  assert.equal(judgeAudioFirstTargetDrift(0, 10), undefined)
+  assert.equal(judgeAudioFirstTargetDrift(10, 0), undefined)
+})
+
+test('2026-12-22 回写：目标 10–30% 同步目标 + plan（非阻断提示）；≤10% 静默同步不出提示', async () => {
+  const mk = (targetDuration, audioSec, id) => {
+    const dir = mkdtempSync(join(tmpdir(), id))
+    const sections = {
+      ...emptyStoryboardSections(),
+      '02_visual': { tokens: [{ k: '色彩', v: '冷调' }] },
+      '03_narration': { lines: [{ id: 'V1', text: '字'.repeat(37), duration: 10, shotRef: 'S1-Sh1' }] },
+      '04_storyboard': { scenes: [{ id: 'S1', title: '开场', shots: [shot('S1-Sh1', 10, { narrationRef: 'V1' })] }] },
+    }
+    const doc = createStoryboard({ projectId: 'p1', title: 't', meta: { genre: '科普', targetDuration, aspect: '16:9' }, sections })
+    writeFileSync(join(dir, 'storyboard.json'), JSON.stringify(doc), 'utf8')
+    const shotDir = join(dir, 'web-native', 'S1-Sh1')
+    mkdirSync(shotDir, { recursive: true })
+    writeFileSync(join(shotDir, 'index.html'), '<body data-shot-seconds="10"></body>', 'utf8')
+    const synced = []
+    const registry = {
+      storyboardFile: () => join(dir, 'storyboard.json'),
+      projectDir: () => dir,
+      readCanvas: async () => ({ nodes: [] }),
+      setPlanTargetDuration: async (_projectId, next) => { synced.push(next); return { from: targetDuration, to: next } },
+    }
+    return { dir, registry, synced }
+  }
+
+  // 10 → 11.7 (+17%)：note 区间
+  const a = mk(10, 11, 'audio-first-target-note-')
+  try {
+    const outcome = await applyNarrationDurationWriteback({
+      registry: a.registry, projectId: 'p1', lineRefs: ['S1-Sh1'], lineCardIds: [undefined],
+      clips: [{ duration: 11 }], policy: CODE_DURATION_POLICY,
+    })
+    const saved = JSON.parse(readFileSync(join(a.dir, 'storyboard.json'), 'utf8'))
+    assert.equal(saved.meta.targetDuration, 11.7)
+    assert.deepEqual(a.synced, [11.7], '项目规格目标时长同步到实测')
+    assert.ok(outcome.warnings.some((line) => line.includes('偏差 17%') && line.includes('仅提示，不阻断') && !line.includes('超出 ±30%')), outcome.warnings.join('\n'))
+    assert.ok(!outcome.warnings.some((line) => line.includes('删') || line.includes('重配')), '不能有诱导重试文案')
+  } finally {
+    rmSync(a.dir, { recursive: true, force: true })
+  }
+
+  // 10 → 10.7 (+7%)：silent 区间，无提示但仍同步
+  const b = mk(10, 10, 'audio-first-target-silent-')
+  try {
+    const outcome = await applyNarrationDurationWriteback({
+      registry: b.registry, projectId: 'p1', lineRefs: ['S1-Sh1'], lineCardIds: [undefined],
+      clips: [{ duration: 10 }], policy: CODE_DURATION_POLICY,
+    })
+    const saved = JSON.parse(readFileSync(join(b.dir, 'storyboard.json'), 'utf8'))
+    assert.equal(saved.meta.targetDuration, 10.7)
+    assert.deepEqual(b.synced, [10.7])
+    assert.deepEqual(outcome.warnings, [], '±10% 内静默，不出提示')
+  } finally {
+    rmSync(b.dir, { recursive: true, force: true })
+  }
+})
+
+test('2026-12-22 实测镜长锁定：patch 不得把 narrationMeasuredSec 的镜长改回；无实测的镜可改', () => {
+  const sections = {
+    ...emptyStoryboardSections(),
+    '03_narration': { lines: [{ id: 'V1', text: '旁白', duration: 7.4, shotRef: 'S1-Sh1', measured: true }] },
+    '04_storyboard': {
+      scenes: [{
+        id: 'S1', title: '开场',
+        shots: [
+          shot('S1-Sh1', 8.1, { narrationRef: 'V1', narrationMeasuredSec: 7.4 }),
+          shot('S1-Sh2', 8, {}),
+        ],
+      }],
+    },
+  }
+  // 实测 7.4 + 0.7 = 8.1 → 改回 5 或 10 都拒收
+  assert.throws(() => applyStoryboardPatch(sections, { shotId: 'S1-Sh1', shot: { duration: 5 } }), /旁白实测锁定/)
+  assert.throws(() => applyStoryboardPatch(sections, { shotId: 'S1-Sh1', shot: { duration: 10 } }), /实测 7\.40s \+ 尾 0\.7s = 8\.10s/)
+  // 保持实测镜长（例如只改 visual / duration 仍 8.1）放行
+  const ok = applyStoryboardPatch(sections, { shotId: 'S1-Sh1', shot: { duration: 8.1, visual: '新画面' } })
+  assert.equal(ok.sections['04_storyboard'].scenes[0].shots[0].visual, '新画面')
+  assert.equal(ok.sections['04_storyboard'].scenes[0].shots[0].narrationMeasuredSec, 7.4, '既有实测标记保留')
+  // 没有实测标记的镜不受锁
+  const free = applyStoryboardPatch(sections, { shotId: 'S1-Sh2', shot: { duration: 5 } })
+  assert.equal(free.sections['04_storyboard'].scenes[0].shots[1].duration, 5)
+})
+
+test('2026-12-22 web_write_shot_html：已配旁白实测的镜强制作物/页面用故事板实测镜长，显式 shotSeconds 不采用', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'audio-first-web-lock-'))
+  try {
+    const storyboardFile = join(dir, 'storyboard.json')
+    const sections = {
+      ...emptyStoryboardSections(),
+      '03_narration': { lines: [{ id: 'V1', text: '旁白', duration: 7.4, shotRef: 'S1-Sh1', measured: true }] },
+      '04_storyboard': {
+        scenes: [{ id: 'S1', title: '开场', shots: [shot('S1-Sh1', 8.1, { narrationRef: 'V1', narrationMeasuredSec: 7.4 })] }],
+      },
+    }
+    await saveStoryboard(
+      { storyboardFile: () => storyboardFile },
+      'p1',
+      createStoryboard({
+        projectId: 'p1', title: '测试片',
+        meta: { genre: '科普短片', targetDuration: 8.1, aspect: '16:9' }, sections,
+      }),
+    )
+    const registry = {
+      storyboardFile: () => storyboardFile,
+      projectDir: () => dir,
+      readCanvas: async () => ({ version: 4, nodes: [] }),
+      assetsDir: () => join(dir, 'assets'),
+      list: async () => [{ id: 'p1', name: '测试', dir }],
+      getProject: async () => ({ id: 'p1', plan: {} }),
+    }
+    const tools = defineWebNativeTools({ registry, resolveProjectId: async () => 'p1', port: 1234 })
+    const write = tools.find((tool) => tool.name === 'web_write_shot_html')
+    const html = '<!DOCTYPE html><html><head><link rel="stylesheet" href="./tokens.css"></head><body data-canvas="1920x1080" data-shot-seconds="5"><div>hello</div></body></html>'
+    const locked = await write.execute({ shotId: 'S1-Sh1', html, shotSeconds: 5 }, { agent: { session: { header: { cwd: dir } } } })
+    assert.match(locked.text, /镜时长按故事板实测锁定值 8\.10s 写入（传入 5\.00s 未采用/u, locked.text)
+    assert.match(readFileSync(join(dir, 'web-native', 'S1-Sh1', 'index.html'), 'utf8'), /data-shot-seconds="8\.1"/u, '页面自己的声明也被改回实测镜长')
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  }
+})
+
+test('2026-12-22 严格时长标记：meta.strictDuration 归一化保留；策略退回 planned；按稿控字数告警', () => {
+  const normalized = normalizeStoryboard({
+    projectId: 'p1', title: 't',
+    meta: { genre: '科普', targetDuration: 10, aspect: '16:9', strictDuration: true },
+    sections: emptyStoryboardSections(),
+  })
+  assert.equal(normalized?.meta.strictDuration, true)
+  const plain = normalizeStoryboard({
+    projectId: 'p1', title: 't',
+    meta: { genre: '科普', targetDuration: 10, aspect: '16:9' },
+    sections: emptyStoryboardSections(),
+  })
+  assert.equal(plain?.meta.strictDuration, undefined)
+
+  assert.equal(resolveDurationPolicy('web-native', true, true).durationAuthority, 'planned')
+  assert.equal(resolveDurationPolicy('web-native', true, false).durationAuthority, 'audio')
+  assert.equal(resolveDurationPolicy('web-native', true, true).tailSec, 0)
+
+  const sections = {
+    ...emptyStoryboardSections(),
+    '02_visual': { tokens: [{ k: '色彩', v: '冷调' }] },
+    '03_narration': { lines: [{ id: 'V1', text: '字'.repeat(40), duration: 5, shotRef: 'S1-Sh1' }] },
+    '04_storyboard': { scenes: [{ id: 'S1', title: '开场', shots: [shot('S1-Sh1', 5, { narrationRef: 'V1' })] }] },
+  }
+  const audioWarnings = durationWarningsForStoryboard(sections, { route: 'web-native' }).join('\n')
+  assert.ok(!audioWarnings.includes('旁白 V1（40 字）估算'), audioWarnings)
+  const strictWarnings = durationWarningsForStoryboard(sections, { route: 'web-native', strictDuration: true }).join('\n')
+  assert.ok(strictWarnings.includes('旁白 V1（40 字）估算 8.0s'), strictWarnings)
+  assert.ok(strictWarnings.includes('删到约'), strictWarnings)
+
+  const strictDoc = createStoryboard({
+    projectId: 'p1', title: 't',
+    meta: { genre: '科普', targetDuration: 5, aspect: '16:9', strictDuration: true },
+    sections,
+  })
+  const strictValid = validateForSeed(strictDoc, { route: 'web-native' }).warnings.join('\n')
+  assert.ok(strictValid.includes('旁白 V1（40 字）估算'), strictValid)
 })

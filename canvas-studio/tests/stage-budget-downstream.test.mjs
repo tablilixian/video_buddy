@@ -198,7 +198,8 @@ test('CV-524：分册读取按阶段计上限（S2 第 9 次被拒，回执点�
   assert.ok(over.reason.startsWith(stageKnowledgeRejectText('S2')))
   assert.match(over.reason, /阶段预算：/u)
   assert.match(over.reason, /image_generate/u)
-  assert.equal(judgeStageBudget('skill', { name: 'x' }, base()).block, true)
+  // 2026-12-22：skill 加载不占分册额度，分册打满后仍放行
+  assert.equal(judgeStageBudget('skill', { name: 'x' }, base()).block, false)
 })
 
 test('CV-524：重调 confirm_intent_card 只重置 S1，S2–S5 状态保留', () => {

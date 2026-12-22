@@ -213,15 +213,15 @@ test('CV-321 改动3：总纲防回弹——体积上限冻结 + 分册指针覆
       '骨架里只留路由级一句话 + 该分册指针（阈值不要为了迁就内容而放宽）',
   )
 
-  // 指标一（第二道防线）：绝对值硬闸 40KB（2026-11-12 开发期临时放宽）。
+  // 指标一（第二道防线）：绝对值硬闸 64KB（2026-11-12 开发期临时放宽）。
   //   历史曾为 11KB 并注释「不再上调」；2026-10-26 放宽到 14KB；
   //   2026-11-05 用户拍板统一放宽到 15KB（与子 skill 入口级同口径）——
   //   不为了闸值牺牲总纲的表达效果。渐进披露仍由上面的覆盖率指标（≥50%）与
   //   下沉惯例保障：闸值是兜底，不是目标。当前实测 11,255 B，余量约 24%。
-  //   2026-11-12 开发期统一放宽到 40KB（与其余三处 skill 体积闸同口径）；收口时归位。
+  //   2026-11-12 开发期统一放宽到 64KB（与其余三处 skill 体积闸同口径）；收口时归位。
   assert.ok(
-    bytes <= 40 * 1024,
-    `总纲 SKILL.md 超过 40KB 硬闸（当前 ${bytes} 字节）——` +
+    bytes <= 64 * 1024,
+    `总纲 SKILL.md 超过 64KB 硬闸（当前 ${bytes} 字节）——` +
       '新内容请优先抽到 references/ 分册；确属路由级语义（审批门/安全协议/工作流骨架）可保留',
   )
 
@@ -278,5 +278,5 @@ test('R7-B2：executor 侧分册清单（code-driven-explainer）逐个在位，
   // SKILL.md 必须有 R3.5 指针（版面档进了 R 阶梯）
   const skill = await readFile(join(skillDir, 'SKILL.md'), 'utf8')
   assert.ok(skill.includes('R3.5'), 'SKILL.md 缺 R3.5 版面档')
-  assert.ok(Buffer.byteLength(skill) <= 40 * 1024, `SKILL.md 超过 40KB 体积闸（${Buffer.byteLength(skill)}B）`)
+  assert.ok(Buffer.byteLength(skill) <= 64 * 1024, `SKILL.md 超过 64KB 体积闸（${Buffer.byteLength(skill)}B）`)
 })

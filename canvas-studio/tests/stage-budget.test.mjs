@@ -12,11 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  judgeStageBudget, finishStoryboardStage, resetStageBudgetForTests, stageBudgetSnapshot,
-  STORYBOARD_CALL_BUDGET, STORYBOARD_TIMEOUT_MS, STORYBOARD_KNOWLEDGE_READ_BUDGET,
-  STAGE_BUDGET_REJECT_TEXT, STAGE_KNOWLEDGE_REJECT_TEXT,
-} from '../lib/stage-budget.js'
+import { judgeStageBudget, finishStoryboardStage, resetStageBudgetForTests, stageBudgetSnapshot, STORYBOARD_CALL_BUDGET, STORYBOARD_TIMEOUT_MS, STORYBOARD_KNOWLEDGE_READ_BUDGET, STAGE_BUDGET_REJECT_TEXT, STAGE_KNOWLEDGE_REJECT_TEXT, beginSkillLoadTiming, finishSkillLoadTiming, stageBudgetStagesSnapshot } from '../lib/stage-budget.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const base = (over = {}) => ({ creationSession: true, sessionKey: 's-budget-test', now: 1_000_000, ...over })
@@ -80,7 +76,7 @@ test('P1-4：超限后 write_storyboard 与读 skill 分册仍放行；成功交
   assert.equal(judgeStageBudget('bash', { command: 'echo after' }, base()).block, false, '交付后恢复无预算')
 })
 
-test('P1-4：读分册 / 加载 skill 有 8 次上限（连读分册不能绕过预算）', () => {
+test('P1-4：读分册有 12 次上限（连读分册不能绕过预算）；skill 加载不占分册额度且不被拒', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
   for (let i = 0; i < STORYBOARD_KNOWLEDGE_READ_BUDGET; i += 1) {
@@ -88,13 +84,34 @@ test('P1-4：读分册 / 加载 skill 有 8 次上限（连读分册不能绕过
     assert.equal(verdict.block, false, `第 ${i + 1} 次读分册应放行`)
   }
   assert.equal(stageBudgetSnapshot('s-budget-test').knowledgeReads, STORYBOARD_KNOWLEDGE_READ_BUDGET)
-  const over = judgeStageBudget('skill', { name: 'code-driven-explainer' }, base())
-  assert.equal(over.block, true, '第 9 次知识读取必须被拒')
+  const over = judgeStageBudget('read', { file_path: 'skills/x/references/a.md' }, base())
+  assert.equal(over.block, true, '第 13 次分册读取必须被拒')
   assert.ok(over.reason.startsWith(STAGE_KNOWLEDGE_REJECT_TEXT), '知识读取拒收沿用原文案 + 余额/解锁尾部')
   assert.match(over.reason, /阶段预算：/u)
   assert.match(over.reason, /write_storyboard/u, '拒收回执必须点名交付动作')
+  // 2026-12-22：skill 加载不占分册额度、不拒收（槽位 skill 是执行必需品）
+  const skill = judgeStageBudget('skill', { name: 'code-driven-explainer' }, base())
+  assert.equal(skill.block, false, 'skill 加载不被分册上限拒收')
+  assert.equal(stageBudgetSnapshot('s-budget-test').knowledgeReads, STORYBOARD_KNOWLEDGE_READ_BUDGET, 'skill 不计入 knowledgeReads')
   // 交付通道仍开
   assert.equal(judgeStageBudget('write_storyboard', {}, base()).block, false)
+})
+
+test('2026-12-22：skill 加载耗时从 S1 墙钟扣除，加载后仍有余量', () => {
+  resetStageBudgetForTests()
+  let now = 1_000_000
+  const at = () => ({ ...base(), now })
+  judgeStageBudget('confirm_intent_card', {}, at())
+  beginSkillLoadTiming('s-budget-test', now)
+  judgeStageBudget('skill', { name: 'product-format-director' }, at())
+  now += 100_000
+  finishSkillLoadTiming('s-budget-test', now)
+  // 已耗 100s 全是 skill 加载耗时 ⇒ 墙钟耗时应为 0，再等 350s（总 450s）也不该超时
+  now += 350_000
+  assert.equal(judgeStageBudget('write_storyboard', {}, at()).block, false, 'skill 加载耗时不占墙钟')
+  // 不加豁免时已超 420s；验证豁免计入且生效
+  const stages = stageBudgetStagesSnapshot('s-budget-test')
+  assert.equal(stages.stages.S1.skillLoads, 1, 'skill 加载单独计数')
 })
 
 test('P1-4：项目内裸 `references/` 路径不免费（必须位于 /skills/ 下才算知识读取）', () => {

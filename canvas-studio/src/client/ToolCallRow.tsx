@@ -36,6 +36,11 @@ const DETAIL_MAX_PX = 180
  * @returns the tool row.
  */
 export function ToolCallRow(props: ToolCallViewProps) {
+  // 2026-12-22 用户验收：网页预览不再对用户展示，对话流里也不再出现「打开网页预览」
+  // 工具行（历史会话同样生效）。必须在所有 Hook 之前短路；keyed 槽仍被本组件接管，
+  // 所以不会回落上游的英文 GenericToolCard；上游 .callRow 外壳无 padding/margin，
+  // 返回 null 不留空白。工具能力（agent 自检回执）未动。
+  if (props.toolName === 'web_preview_open') return null
   const { toolName, block, openFile } = props
   const { t, snapshot } = useStudioUi()
   const presentation = presentationOf(toolName)

@@ -37,6 +37,17 @@ test('后台不注册 capture：client 不再监听 web_preview_open 事件', ()
     '不展示弹层时也不该维护 localStorage 预览台账')
 })
 
+test('对话流不显示「打开网页预览」工具行（历史会话同样生效）', () => {
+  const row = read('client/ToolCallRow.tsx')
+  const hit = row.search(/if\s*\(props\.toolName\s*===\s*'web_preview_open'\)\s*return\s*null/)
+  assert.notEqual(hit, -1, 'ToolCallRow 必须对 web_preview_open 返回 null，隐藏对话流工具行')
+  const firstHook = Math.min(
+    ...['useState(', 'useStudioUi('].map(name => row.indexOf(name)).filter(at => at >= 0),
+  )
+  assert.ok(firstHook >= 0 && hit < firstHook,
+    '短路必须在所有 Hook 之前，违反 Hook 规则会把整条对话流打挂')
+})
+
 test('工具能力保留：web_preview_open 仍在工具表内', () => {
   assert.match(read('host-tools-web-native.ts'), /name:\s*'web_preview_open'/,
     '只砍展示面，agent 自检用的工具能力必须保留')

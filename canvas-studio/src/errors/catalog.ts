@@ -485,8 +485,9 @@ const SPECS: CanvasErrorSpec[] = [
     // 两个触发点共用一条链（generate.ts requireDramaAuth / dramaPost·upload 的
     // 401 拦截）：① 未登录就发起消耗型请求（鉴权闸 fail-fast，未发网络请求）；
     // ② 后端验签拒绝（HTTP 401）。客户端收到该码后**静默** refreshSession()
-    // 重推一次（占位节点移除、不标红），agent 按恢复提示原样重试；续期失败或
-    // 短窗内再次 401 才弹登录窗 —— 用户视角应是无感的（token 过期自愈）。
+    // 并等 Host 缓存落地（合并并发刷新、吸收旧 token 迟到 401；占位节点移除、
+    // 不标红），agent 按恢复提示原样重试；仅续期/推送失败或新 token 持续被拒
+    // 才弹登录窗 —— 用户视角应是无感的（token 过期自愈）。
     code: 'CS-AUTH-001',
     module: 'AUTH',
     severity: 'S2',
@@ -495,7 +496,7 @@ const SPECS: CanvasErrorSpec[] = [
     channel: 'conversation',
     userMessage: '本次操作需要登录（未登录或登录态已失效）。',
     devMessage: 'drama auth required: {detail}',
-    recoveryHint: '客户端会自动续期登录态并重推；续期完成后请**原样重试**本工具调用。若登录窗口已弹出，请提示用户完成登录后再重试。',
+    recoveryHint: '客户端已自动续期登录态并同步到宿主；请**原样重试**本工具调用。若登录窗口已弹出，请提示用户完成登录后再重试。',
   },
 
   // ── BILL 订阅与积分（方案 `订阅与积分接入方案-20261102.md` §7 G1 门禁）──

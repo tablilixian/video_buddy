@@ -17,6 +17,7 @@
  */
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js'
 import { fetchPendingAuthCallback, pushAuthSession, startAuthLoopback } from '../api.js'
+import { onAppFocus } from '../refresh-signal.js'
 import { zh as uiZh } from '../studio-ui-dicts.js'
 
 /** 登录态。`unconfigured` = 设置里 Supabase 未配置（入口降级隐藏）。 */
@@ -80,9 +81,31 @@ const SIGNIN_TIMEOUT_MS = 5 * 60 * 1000
 /** 回调轮询间隔：本机 loopback，1s 足够灵敏且无压力。 */
 const POLL_INTERVAL_MS = 1000
 
+/** Host 推送失败时的有限重试次数 / 间隔（ack 闭环，避免静默丢推送）。 */
+const PUSH_RETRY_COUNT = 2
+const PUSH_RETRY_DELAY_MS = 150
+/** 续期刚落地时，允许吸收多少个「旧 token 在途请求」迟到的 401。 */
+const STALE_AUTH_ERROR_BUDGET = 8
+/** 静默续期的有界窗口：60s 内超过 3 次 = 新 token 仍被拒，转弹登录窗。 */
+const RENEW_WINDOW_MS = 60_000
+const RENEW_MAX_PER_WINDOW = 3
+/** 后台节流下 autoRefreshToken 定时器可能被压后，显式补扫的间隔。 */
+const AUTH_SESSION_CHECK_MS = 5 * 60 * 1000
+
 let client: SupabaseClient | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let pollDeadline = 0
+/** 合并并发 refreshSession：refresh token 是一次性轮换的，不容许两个持有者同时刷。 */
+let inFlightRefresh: Promise<boolean> | null = null
+/** 最近一次成功推给 Host 的 access token（用于识别「刷新没换到新 token」）。 */
+let lastPushedToken: string | null = null
+/** 本轮续期后剩余的「迟到 401」吸收额度。 */
+let staleAuthErrorBudget = 0
+let renewWindowStart = 0
+let renewCountInWindow = 0
+/** 登出 / 重配时递增，作废在途的续期与推送（防旧会话回灌）。 */
+let authEpoch = 0
+let visibilityPushInstalled = false
 let state: AuthState = {
   status: 'unconfigured',
   user: null,
@@ -125,18 +148,26 @@ function userOf(session: Session): AuthUser {
   return { userId: session.user.id, email, name, isDefaultName: rawName === '' && emailPrefix === '' }
 }
 
-/** 四时机推送：把最新会话覆盖进 Host 内存缓存（SIGNED_OUT 清空）。 */
-function pushSession(event: string, session: Session | null): void {
-  if (session === null) {
-    void pushAuthSession(event, null).catch(() => undefined)
-    return
-  }
-  void pushAuthSession(event, {
+/** 四时机推送：把最新会话覆盖进 Host 内存缓存（SIGNED_OUT 清空）；有限重试并返回是否落地。 */
+async function pushSession(event: string, session: Session | null): Promise<boolean> {
+  const payload = session === null ? null : {
     accessToken: session.access_token,
     expiresAt: typeof session.expires_at === 'number' ? session.expires_at : null,
     userId: session.user.id,
     email: userOf(session).email,
-  }).catch(() => undefined) // 推送失败不阻塞登录态（Host 重启后由下一次时机补上）
+  }
+  for (let attempt = 0; attempt <= PUSH_RETRY_COUNT; attempt += 1) {
+    try {
+      await pushAuthSession(event, payload)
+      if (payload !== null) lastPushedToken = payload.accessToken
+      return true
+    } catch {
+      if (attempt < PUSH_RETRY_COUNT) {
+        await new Promise((resolve) => { setTimeout(resolve, PUSH_RETRY_DELAY_MS) })
+      }
+    }
+  }
+  return false
 }
 
 /** 初始化（幂等）：建 supabase client + 订阅 auth 事件 + 恢复既有会话。 */
@@ -157,8 +188,11 @@ export function initAuthStore(config: { supabaseUrl: string; supabasePublishable
     },
   })
   client.auth.onAuthStateChange((event, session) => {
-    pushSession(event, session)
+    void pushSession(event, session)
     if (event === 'SIGNED_OUT') {
+      authEpoch += 1
+      staleAuthErrorBudget = 0
+      lastPushedToken = null
       stopPolling()
       setState({ status: 'signed-out', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
       return
@@ -172,7 +206,7 @@ export function initAuthStore(config: { supabaseUrl: string; supabasePublishable
   // 触发同一 setState，这里显式再走一次是无害幂等）。
   void client.auth.getSession().then(({ data }) => {
     if (data.session !== null) {
-      pushSession('INITIAL_SESSION', data.session)
+      void pushSession('INITIAL_SESSION', data.session)
       setState({ status: 'signed-in', user: userOf(data.session), error: null, notice: null, errorModel: null, noticeModel: null })
     } else {
       setState({ status: 'signed-out', user: null, error: null, notice: null, errorModel: null, noticeModel: null })
@@ -349,20 +383,62 @@ export function requireSignIn(): boolean {
 // ── P2 401 自愈链（2026-10-15）───────────────────────────────────────────────
 
 /**
- * 静默续期：工具报 `CS-AUTH-001` 时由客户端调用 —— 刷新会话并重推 Host（不弹窗、
- * 不改 UI 状态；TOKEN_REFRESHED 推送后 agent 按恢复提示原样重试工具调用）。
- * 返回 false = 无法静默续期（未配置 / 无会话 / 刷新失败），调用方应转弹登录窗。
+ * 静默续期：工具报 `CS-AUTH-001` 时由客户端调用 —— 刷新会话并**等待 Host 推送落地**。
+ *
+ * 闭环四件事（2026-12-22）：
+ * ① 合并并发 refreshSession（refresh token 一次性轮换，并发刷会互相作废）；
+ * ② 推送带有限重试、await 确认落地后才返回 true —— 否则「续期成功」早于 Host
+ *    缓存更新，agent 立刻重试仍带旧 token，第二个 401 直接弹窗；
+ * ③ 成功后续发 `consumeStaleAuthErrorBudget` 额度，吸收旧 token 在途请求的迟到 401；
+ * ④ 60s 内成功续期超 3 次 = 新 token 不被后端认可，放弃静默转弹登录窗（有界，不无限循环）。
+ *
+ * 返回 false = 无法静默续期（未配置 / 无会话 / 刷新或推送失败 / 换不到新 token），
+ * 调用方应转弹登录窗。
  */
 export async function refreshAuthSessionSilently(): Promise<boolean> {
   if (client === null) return false
+  if (inFlightRefresh !== null) return inFlightRefresh
+  const task = (async (): Promise<boolean> => {
+    const epoch = authEpoch
+    const tokenBefore = lastPushedToken
+    try {
+      const { data, error } = await client!.auth.refreshSession()
+      if (epoch !== authEpoch) return false
+      if (error !== null || data.session === null) return false
+      const token = data.session.access_token
+      // onAuthStateChange 可能已抢先推送成功；以「最终 token 是否落地」为准。
+      const pushed = await pushSession('TOKEN_REFRESHED', data.session)
+      if (epoch !== authEpoch) return false
+      if ((!pushed && lastPushedToken !== token) || token === tokenBefore) return false
+      const now = Date.now()
+      if (now - renewWindowStart > RENEW_WINDOW_MS) {
+        renewWindowStart = now
+        renewCountInWindow = 0
+      }
+      renewCountInWindow += 1
+      if (renewCountInWindow > RENEW_MAX_PER_WINDOW) {
+        staleAuthErrorBudget = 0
+        return false
+      }
+      staleAuthErrorBudget = STALE_AUTH_ERROR_BUDGET
+      return true
+    } catch {
+      return false
+    }
+  })()
+  inFlightRefresh = task
   try {
-    const { data, error } = await client.auth.refreshSession()
-    if (error !== null || data.session === null) return false
-    pushSession('TOKEN_REFRESHED', data.session)
-    return true
-  } catch {
-    return false
+    return await task
+  } finally {
+    inFlightRefresh = null
   }
+}
+
+/** 续期刚落地时，消费一个「旧 token 在途请求的迟到 401」吸收额度；无额度返回 false。 */
+export function consumeStaleAuthErrorBudget(): boolean {
+  if (staleAuthErrorBudget <= 0) return false
+  staleAuthErrorBudget -= 1
+  return true
 }
 
 /**
@@ -382,12 +458,36 @@ export function requestLoginPrompt(): void {
   loginPromptHandler?.()
 }
 
-/** visibilitychange 补推：休眠唤醒后 token 可能已被 autoRefreshToken 换新，覆盖一次。 */
-export function installAuthVisibilityPush(): void {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || client === null) return
-    void client.auth.getSession().then(({ data }) => {
-      if (data.session !== null) pushSession('TOKEN_REFRESHED', data.session)
-    }).catch(() => undefined)
+/**
+ * `CS-AUTH-001` 的唯一自愈入口（工具事件通道与画布节点重试通道共用）：
+ * 已登录 → 静默续期并等 Host 落地（吸收旧 token 的迟到 401）；
+ * 未登录 / 续期失败 / 新 token 持续被拒 → 才弹登录窗。
+ */
+export function handleAuthRequiredError(): void {
+  if (getAuthState().status !== 'signed-in') {
+    requestLoginPrompt()
+    return
+  }
+  if (consumeStaleAuthErrorBudget()) return
+  void refreshAuthSessionSilently().then((renewed) => {
+    if (!renewed) requestLoginPrompt()
   })
+}
+
+/**
+ * 回到应用 / 定时补推：复用全应用统一的 `onAppFocus`（focus + visibilitychange，1s 去重），
+ * 外加 5 分钟定时扫一次 —— Electron 主窗口未关 `backgroundThrottling`，后台时
+ * autoRefreshToken 定时器可能被节流，回到前台或定时扫描能把最新会话补推给 Host。
+ */
+export function installAuthVisibilityPush(): void {
+  if (visibilityPushInstalled) return
+  visibilityPushInstalled = true
+  const sync = (): void => {
+    if (client === null || state.status !== 'signed-in') return
+    void client.auth.getSession().then(({ data }) => {
+      if (data.session !== null) void pushSession('TOKEN_REFRESHED', data.session)
+    }).catch(() => undefined)
+  }
+  onAppFocus(sync)
+  setInterval(sync, AUTH_SESSION_CHECK_MS)
 }

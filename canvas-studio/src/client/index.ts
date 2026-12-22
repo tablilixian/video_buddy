@@ -93,7 +93,7 @@ import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi } from './contracts.js'
 import { registerQuestionChatNode } from './question-capture.js'
 // P2 401 自愈链：登录态读取 / 静默续期 / 弹登录窗桥（实现见 auth-store.ts）。
-import { getAuthState, refreshAuthSessionSilently, requestLoginPrompt, requireSignIn } from './auth/auth-store.js'
+import { handleAuthRequiredError, requireSignIn } from './auth/auth-store.js'
 import { CanvasStudioError, asCanvasError, getErrorSpec, isDevMode, resolveDevModeFromProcess, routeError, setDevMode, throwError } from '../error-system.js'
 import { nodeFailureEvent, type RetryOutcome } from '../failure-event.js'
 // CV-505 P0-1：重试旁路也要带错误码（此前只写 cause.message，码被丢掉 ⇒ 画布无法分级）。
@@ -2364,24 +2364,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   }
 }
   ctx.effect(() => {
-    // P2 401 自愈链：工具报 CS-AUTH-001（未登录 / 登录态失效 / token 过期）时的
-    // 客户端半边 —— 已登录则**静默** refreshSession 重推 Host 一次（agent 按恢复
-    // 提示原样重试，用户无感）；未登录 / 续期失败 / 60s 窗内再次 401（= 续期后的
-    // 重试仍被拒）才弹登录窗。窗口去重的判据是「上次静默续期时间」：第二次进来
-    // 说明重试也没救回来，继续静默只会无限失败循环。
-    const AUTH_SELF_HEAL_WINDOW_MS = 60_000
-    let lastAuthSelfHealAt = 0
-    const handleAuthError = (): void => {
-      const status = getAuthState().status
-      if (status !== 'signed-in' || Date.now() - lastAuthSelfHealAt < AUTH_SELF_HEAL_WINDOW_MS) {
-        requestLoginPrompt()
-        return
-      }
-      lastAuthSelfHealAt = Date.now()
-      void refreshAuthSessionSilently().then((renewed) => {
-        if (!renewed) requestLoginPrompt()
-      })
-    }
+    // P2 401 自愈链：工具报 CS-AUTH-001 时统一走 auth-store 的唯一自愈入口
+    //（静默续期 + 等 Host 落地 + 吸收迟到 401；与画布节点重试通道同源）。
     // P4+：捕获画布工具产物。生成的节点由 Host 在落盘时写入 canvas.json（单一
     // 真相源）；这里只在该项目被选中时触发画布重载，不再依赖解析事件渲染文本
     // 里的 URL（后端异常 / 渲染差异时不可靠）。工具调用开始先放一个「生成中」
@@ -2391,7 +2375,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       reloadCanvas,
       getSelectedProjectId: () => resolveActiveProjectId(),
       // P2：CS-AUTH-001 的占位移除在 definition 内完成，这里只负责续期/弹窗。
-      onAuthError: () => { handleAuthError() },
+      onAuthError: () => { handleAuthRequiredError() },
       // F3：本轮失败/成功事件累计，轮末统一结算成 turnFailures（见 syncSessionActivity）。
       onToolFailure: (projectId, failure) => {
         recordTurnToolEvent(projectId, { type: 'failure', ...failure })
@@ -2683,12 +2667,13 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       reportRetry('ok')
     } catch (cause) {
       // 闸被绕过时的兜底（登录态在请求在飞期间失效 / 推送竞态）：`CS-AUTH-001` 是
-      // **可恢复态**，语义与工具通道一致 —— 弹登录窗、**不写 node.error**
-      //（把「需要登录」标成「生成失败」会让用户以为节点坏了、去点重试而不是登录；
-      // asset-capture 对同码也是移除占位、不标红）。只收起加载态，别的什么都不动。
+      // **可恢复态**，语义与工具通道一致 —— 走唯一自愈入口（静默续期，失败才弹窗）、
+      // **不写 node.error**（把「需要登录」标成「生成失败」会让用户以为节点坏了、
+      // 去点重试而不是登录；asset-capture 对同码也是移除占位、不标红）。
+      // 只收起加载态，别的什么都不动。
       if (isAuthRequiredError(cause)) {
         storeInstance.actions.updateNode(projectId, nodeId, { isLoading: false, loadingSince: undefined })
-        requestLoginPrompt()
+        handleAuthRequiredError()
         reportRetry('failed', AUTH_REQUIRED_CODE)
         return
       }

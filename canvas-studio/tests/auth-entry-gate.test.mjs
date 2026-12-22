@@ -93,7 +93,8 @@ test('画布节点重试：闸在 isReplayable 之后、写 isLoading 之前', (
   const catchAt = body.indexOf('isAuthRequiredError(cause)')
   assert.ok(catchAt > 0, 'retryNode 的 catch 必须认 CS-AUTH-001（闸被绕过时的兜底：请求在飞期间登录态失效）')
   const branch = body.slice(catchAt, body.indexOf('return', catchAt))
-  assert.match(branch, /requestLoginPrompt\(\)/, '认码后必须弹登录窗')
+  assert.match(branch, /handleAuthRequiredError\(\)/,
+    '认码后必须走唯一自愈入口（已登录静默续期，失败才弹窗；不得直接弹登录窗逼用户手动操作）')
   assert.match(branch, /isLoading: false/, '认码后必须收起加载态')
   assert.doesNotMatch(branch, /error:/,
     '认码后不得写 node.error —— 把「需要登录」标成「生成失败」会让用户去点重试而不是登录')

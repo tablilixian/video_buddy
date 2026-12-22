@@ -12,7 +12,7 @@
 export interface StudioAuthSession {
   /** Supabase access token（JWT，未过期；过期由 client 刷新后重推）。 */
   accessToken: string
-  /** token 过期时间（epoch 秒，来自 JWT exp；仅作诊断展示，不做本地判活）。 */
+  /** token 过期时间（epoch 秒，来自 JWT exp；用于防乱序覆盖，不做本地判活）。 */
   expiresAt: number | null
   /** Supabase user id（计费账号标识）。 */
   userId: string
@@ -22,8 +22,18 @@ export interface StudioAuthSession {
 
 let current: StudioAuthSession | null = null
 
+/** 同账号下明显更旧的推送不得覆盖较新的缓存（并发 push 乱序兜底，单位秒）。 */
+const STALE_SESSION_SKEW_SECONDS = 5
+
 /** 覆盖当前会话缓存（client 在 boot / SIGNED_IN / TOKEN_REFRESHED 时机推送）。 */
 export function setAuthSession(session: StudioAuthSession): void {
+  if (
+    current !== null
+    && current.userId === session.userId
+    && current.expiresAt !== null
+    && session.expiresAt !== null
+    && session.expiresAt + STALE_SESSION_SKEW_SECONDS < current.expiresAt
+  ) return
   current = session
 }
 

@@ -14,6 +14,7 @@
  */
 import { asCanvasError, isDevMode, routeError, throwError } from '../error-system.js'
 import { EFFECT_TEST_CASE_TIMEOUT_MS, EFFECT_TEST_START_TIMEOUT_MS, type TestDriver } from '../test-driver.js'
+import { awaitTurnWithAutopilot, finishTurnGates, type AutoPilotRuntime } from '../test-autopilot-driver.js'
 import type { StudioProject } from '../contracts/project.js'
 import type { AutoTestRunState, ProjectStoreState } from './project-store.js'
 import { EXPERIMENT_6RUN_LABEL, experiment6Cases } from '../experiment-6run.js'
@@ -27,6 +28,8 @@ export interface ExperimentDeps {
   refreshProjects(): Promise<void>
   openProject(project: StudioProject): Promise<boolean>
   driver: TestDriver
+  /** 测试编排专用「模拟用户」驱动（批次 E）：代答挂起问题 + 代点确认落地 / 关键帧。 */
+  autopilot: AutoPilotRuntime
   /** 唯一聊天发送实现（sendChatText），由 index.ts 注入。 */
   send(sessionId: string, text: string): Promise<boolean>
   isStopRequested(): boolean
@@ -79,7 +82,8 @@ export async function runExperiment6(deps: ExperimentDeps): Promise<void> {
       if (!await deps.send(sessionId, item.prompt)) {
         throwError('CS-EFFECT-004', { detail: 'conversation service undefined' })
       }
-      await deps.driver.waitAgentTurn(sessionId, EFFECT_TEST_CASE_TIMEOUT_MS)
+      await awaitTurnWithAutopilot(deps.autopilot, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
+      await finishTurnGates(deps.autopilot, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
       done += 1
       appendLog(`${item.id}（${item.group}）回合结束，成片与转录留在项目目录`, 'pass')
     } catch (cause) {

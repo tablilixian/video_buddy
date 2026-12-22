@@ -46,6 +46,9 @@ import { installStudioLocale } from './studio-locale.js'
 // REQ-021：回合空闲判据等编排等待原语（与自动测试场景执行器共用的唯一实现；
 // BUG-014 起落 src/ 根供单测直连，见 test-driver.ts 头注）。
 import { createTestDriver, EFFECT_TEST_CASE_TIMEOUT_MS, EFFECT_TEST_START_TIMEOUT_MS } from '../test-driver.js'
+// 批次 E（2026-12-22）：测试编排专用「模拟用户」驱动（替代已移除的 auto 模式）。
+// 只被 runEffectTests / runAutoTestScenario / runExperiment6 调用，不进生产路径。
+import { awaitTurnWithAutopilot, finishTurnGates, type AutoPilotRuntime } from '../test-autopilot-driver.js'
 // REQ-021：场景定义 / 检查点断言库 / 报告构造（纯函数模块，src/ 根，单测直连）。
 import { AUTO_TEST_CHECKPOINTS, runAutoTestCheckpoints } from '../auto-test-checkpoints.js'
 import { scenarioCheckpointErrors, type AutoTestScenario } from '../auto-test-scenarios.js'
@@ -2101,6 +2104,25 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   }
 
   /**
+   * 测试编排专用「模拟用户」驱动（2026-12-22 · 批次 E）：替代已移除的 auto 执行模式。
+   * 只在三个无人值守入口（runEffectTests / runAutoTestScenario / runExperiment6）启用，
+   * 生产路径不调用 —— 它模拟用户答卡片 / 点确认落地 / 点确认关键帧，门禁对测试同样真实
+   * （未落地仍拦产线工具）。决策规则见 `src/test-autopilot.ts`。
+   */
+  const autopilotRuntime: AutoPilotRuntime = {
+    driver: testDriver,
+    workflowOf: (projectId) => getStudioWorkflow(projectId),
+    answerQuestion: async (projectId, value) => {
+      const workflow = await answerStudioQuestion(projectId, value)
+      storeInstance.actions.setWorkflow(projectId, workflow)
+      return workflow
+    },
+    confirmKeyframes: async (projectId) => { await confirmKeyframes(projectId) },
+    landStoryboard: async (projectId) => { await landStoryboard(projectId) },
+    log: (message) => { ctx.logger.info(message) },
+  }
+
+  /**
    * REQ-022 版本操作的统一收尾：`bump` 一次 rev 让开着的覆盖层按新内容重渲染。
    *
    * 刻意**不**在这里顺手重拉版本列表 —— 列表由版本面板自己持有时更简单（面板关着时
@@ -2973,12 +2995,10 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             storeInstance.actions.setCreating(false)
           }
         }
-        // 一键效果测试（2026-09-02）：串行编排「建项目 → 放手跑 → 发测试指令 → 等
-        // 回合空闲」。会话绑定等待与回合空闲判据抽在 test-driver.ts（REQ-021 起
-        // 与自动测试场景执行器共用同一份实现）；question 类阻塞由 ask_user_choice
-        // 超时自动结算，approval 类弹窗没有客户端 API 可自动批准——超时即记失败，
-        // 由人工接管。产物与报告由 Host 落盘（canvas.json / 效果测试报告.md），
-        // 编排只负责驱动与进度回写。
+        // 一键效果测试（2026-09-02）：串行编排「建项目 → 发测试指令 → 等回合空闲（测试驱动
+        // 代答挂起问题）→ 收口门禁（代点确认落地 / 确认关键帧）」。会话绑定等待与回合空闲
+        // 判据抽在 test-driver.ts（REQ-021 起与自动测试场景执行器共用同一份实现）。产物与
+        // 报告由 Host 落盘（canvas.json / 效果测试报告.md），编排只负责驱动与进度回写。
         const runEffectTests = async (round: string, cases: readonly string[]): Promise<void> => {
           if (storeInstance.getSnapshot().effectTest?.running) return
           if (cases.length === 0) return
@@ -3001,7 +3021,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
               if (!await sendChatText(sessionId, `跑效果测试 ${caseId}（记为 ${round}）`)) {
                 throwError('CS-EFFECT-004', { detail: 'conversation service undefined' })
               }
-              await testDriver.waitAgentTurn(sessionId, EFFECT_TEST_CASE_TIMEOUT_MS)
+              await awaitTurnWithAutopilot(autopilotRuntime, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
+              await finishTurnGates(autopilotRuntime, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
               const snapshot = storeInstance.getSnapshot().effectTest
               storeInstance.actions.patchEffectTest({ done: [...(snapshot?.done ?? []), label] })
             } catch (cause) {
@@ -3100,6 +3121,12 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
             appendLog('会话已绑定项目目录，开始逐条发送剧本')
             for (let turn = 0; turn < scenario.scriptTurns.length; turn += 1) {
               if (autoTestStopRequested) break
+              // 发送前先收口上一轮遗留的门禁（turn 0 是全新项目、尚无故事板，不做必败的
+              // 落地尝试；其余轮次覆盖「上轮落地被阻断后重试 / 挂起问题代答」）。
+              if (turn > 0) {
+                await finishTurnGates(autopilotRuntime, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
+                if (autoTestStopRequested) break
+              }
               const turnText = scenario.scriptTurns[turn]!
               const turnName = turn === 0 ? '创意剧本' : `追加指令 ${turn}`
               storeInstance.actions.patchAutoTest({ currentStep: `第 ${turn + 1} 轮：发送${turnName}，等待 agent 回合结束（上限 50 分钟）` })
@@ -3108,7 +3135,12 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
               if (!await sendChatText(sessionId, turnText)) {
                 throwError('CS-EFFECT-004', { detail: 'conversation service undefined' })
               }
-              await testDriver.waitAgentTurn(sessionId, EFFECT_TEST_CASE_TIMEOUT_MS)
+              await awaitTurnWithAutopilot(autopilotRuntime, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
+              if (autoTestStopRequested) break
+              // 回合结束先收口门禁（代点「确认落地」/「确认关键帧」并等续跑回合结束），
+              // 再拉持久化快照跑断言 —— 断言看到的是阶段二推进后的最终态。
+              storeInstance.actions.patchAutoTest({ currentStep: `第 ${turn + 1} 轮：收口门禁（代点确认落地 / 确认关键帧），等待续跑回合结束` })
+              await finishTurnGates(autopilotRuntime, sessionId, project.id, EFFECT_TEST_CASE_TIMEOUT_MS)
               if (autoTestStopRequested) break
               appendLog(`第 ${turn + 1} 轮（${turnName}）回合结束，拉取持久化快照跑机器断言`)
               // 检查点只用持久化状态（拍板口径）：画布文档 / 产物历史 / 队列快照，
@@ -3187,6 +3219,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         const experimentDeps: ExperimentDeps = {
           store: storeInstance, createProject: (label) => createStudioProject(label),
           refreshProjects, openProject, driver: testDriver, send: sendChatText,
+          autopilot: autopilotRuntime,
           isStopRequested: () => autoTestStopRequested,
           clearStopRequested: () => { autoTestStopRequested = false },
         }

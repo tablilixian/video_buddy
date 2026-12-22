@@ -177,15 +177,12 @@ export function describeStudioDefaults(defaults: StudioDefaults): string {
 }
 
 /**
- * 推荐项挑选的**唯一实现**：带「推荐」标记的优先，否则首项。
+ * 推荐项挑选（唯一实现已抽到 `recommended-option.ts`，这里 re-export 保持既有导入面）。
  *
- * 工具描述要求 agent 把推荐项写成「xxx（推荐）」，所以这是**问题维度内**的默认值；
- * 而项目规格是**跨问题**的硬约束。两者都给模型，让它自己判断该听谁的（README 的
- * 「选哪一个」类问题以选项为准，「多长」类问题以规格为准）。
- *
- * 超时 / 清除 / 失败兜底共用本函数 —— 各写一遍的话，同一份推荐项会在不同
- * 兜底路径上给出不同答案。
+ * 超时 / 清除 / 失败兜底 / 测试编排代答共用同一份实现 —— 各写一遍的话，同一份
+ * 推荐项会在不同兜底路径上给出不同答案。
  */
+export { recommendedOptionOf } from './recommended-option.js'
 /**
  * S4（2026-11-28 拍 3）：从意图卡**用户确认**的答案里解析目标时长（秒）。
  *
@@ -204,10 +201,6 @@ export function intentCardDurationSeconds(answers: unknown): number | undefined 
   if (match === null) return undefined
   const seconds = Number(match[1])
   return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined
-}
-
-export function recommendedOptionOf(options: readonly string[]): string | undefined {
-  return options.find((option) => option.includes('推荐')) ?? options[0]
 }
 
 /**

@@ -80,11 +80,13 @@ test('scripts/ 下不得出现会被 node --test 默认发现命中的文件名'
 })
 
 test('src/ 下被测试发现命中的文件收敛为已知集合（ratchet）', () => {
-  // 唯一在案的一个：`src/test-driver.ts` —— 被类型剥离下的默认发现命中，仅
-  // import 解析失败（零副作用、不碰网络），故暂留；它的名字锚在 5 份历史文档
-  // （tracking-closed / archive-cv / effect-tests 报告）里，改名会制造 doc 漂移。
-  // 若将来要清掉它，**改这个名单即可**（改名后本断言会要求名单同步收紧）。
-  const KNOWN = ['src/test-driver.ts']
+  // 在案的两个：`src/test-driver.ts`（REQ-021 起）与 `src/test-autopilot.ts` /
+  // `src/test-autopilot-driver.ts`（批次 E，2026-12-22 取代 auto 执行模式）—— 被类型
+  // 剥离下的默认发现命中，仅 import 解析失败（零副作用、不碰网络）；它们的名字锚在
+  // 方案文档与 5 份历史文档（tracking-closed / archive-cv / effect-tests 报告）里，
+  // 改名会制造 doc 漂移。若将来要清掉，**改这个名单即可**（改名后本断言会要求名单
+  // 同步收紧）。
+  const KNOWN = ['src/test-autopilot-driver.ts', 'src/test-autopilot.ts', 'src/test-driver.ts']
   const inSrc = HITS.filter((p) => p.startsWith('src/'))
   assert.deepEqual(
     inSrc,

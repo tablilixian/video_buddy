@@ -367,3 +367,11 @@ test('质检 CLI 的整片 strip 会落一张拼条图', async () => {
   assert.match(stdout, /code video 质检/u)
   assert.match(stdout, /整片拼条/u)
 })
+
+test('stripOutputPath：--out 未传（空串）时回落到 build/code-video-strip.jpg（session-bebec564 拼条失败）', async () => {
+  const { stripOutputPath } = await import('../skills/canvas-studio-creation/tools/code-video-check.mjs')
+  const root = '/tmp/proj'
+  assert.equal(stripOutputPath(root, ''), join(root, 'build', 'code-video-strip.jpg'), '空串必须按缺省处理')
+  assert.equal(stripOutputPath(root, undefined), join(root, 'build', 'code-video-strip.jpg'), 'undefined 走缺省')
+  assert.equal(stripOutputPath(root, '/tmp/out.jpg'), '/tmp/out.jpg', '显式 --out 保留')
+})

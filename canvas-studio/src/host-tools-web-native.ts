@@ -446,7 +446,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           ? [resolvedTemplate !== undefined
             ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
             : script === undefined
-              ? '下一步：先 `web_preview_open({ shotId })` 核对构图；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+              ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
               : '下一步：先 `web_preview_open({ shotId })` 核对；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
           : [
             '**该镜当前不会被渲染**（预检有 error）。逐条改完再写一次即可 —— 不要为了过预检把 `data-bind` 删掉改成硬编码文案。',

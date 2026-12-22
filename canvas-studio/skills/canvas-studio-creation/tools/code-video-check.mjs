@@ -613,6 +613,16 @@ export async function inspectFilm(videoPath, { ffmpegPath, frameSeconds = 0.2, m
 /* ------------------------------------------------------------------ 整片拼条 */
 
 /**
+ * 拼条图落点：`--out` 没传（空串 / undefined）时回落到 `build/code-video-strip.jpg`。
+ *
+ * 2026-12-22（真机 session-bebec564）：CLI 传 `stripOut: argOf('--out', '')`，空串
+ * 走 `??` 不回退 → ffmpeg 输出路径为空 →「整片拼条：生成失败」。空串必须按缺省处理。
+ */
+export function stripOutputPath(root, stripOut) {
+  return typeof stripOut === 'string' && stripOut !== '' ? stripOut : join(root, 'build', 'code-video-strip.jpg')
+}
+
+/**
  * 整片 strip 计划：每镜取首 / 中 / 尾三帧，拼成一张拼条。
  * 首尾各留 0.12s 余量，避免取到切点上的过渡帧。
  */
@@ -1061,7 +1071,7 @@ export async function checkProject(projectDir, options = {}) {
   let strip = null
   if (options.strip === true && existsSync(filmPath)) {
     const plan = planStrip(shots)
-    const outPath = options.stripOut ?? join(root, 'build', 'code-video-strip.jpg')
+    const outPath = stripOutputPath(root, options.stripOut)
     try {
       strip = await renderStrip(filmPath, plan, outPath)
     } catch (error) {
@@ -1130,7 +1140,7 @@ async function main() {
   }
   const report = await checkProject(project, {
     strip: args.includes('--strip'),
-    stripOut: argOf('--out', ''),
+    stripOut: argOf('--out', '') || undefined,
     frames: !args.includes('--no-frames'),
   })
   if (args.includes('--json')) {

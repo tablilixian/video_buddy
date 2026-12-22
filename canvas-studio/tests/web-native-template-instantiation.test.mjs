@@ -235,3 +235,19 @@ test('template 参数也受镜号故事板校验约束：故事板里没有的�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('手写 HTML 分支的「下一步」回执同样要求三帧预览（session-bebec564 只开 1 帧）', async () => {
+  const { dir, write, exec } = await makeHarness([shot('S1-Sh1', 20)])
+  try {
+    const html = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>t</title>'
+      + '<style>body{margin:0;background:#101820;color:#fff}</style></head>'
+      + '<body data-shot-seconds="20"><div style="position:absolute;inset:0;display:grid;place-items:center"><h1>测试镜</h1></div></body></html>'
+    const result = await write.execute({ shotId: 'S1-Sh1', html }, exec)
+    const text = result.text
+    // 真机：手写分支回执只写「先 web_preview_open({ shotId }) 核对构图」，模型就每镜只开 1 帧。
+    // 两个分支必须给同一口径（三帧 = 0 / 中段 / 末段前）。
+    assert.match(text, /下一步：先 `web_preview_open\(\{ shotId, atFrame \}\)` 看三帧（0 \/ 中段 \/ 末段前）/u)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

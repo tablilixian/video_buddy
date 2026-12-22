@@ -635,13 +635,16 @@ export function prepareH3IrPrompt(text: string, opts: AssertH3IrPromptOptions): 
 }
 
 // ---------------------------------------------------------------------------
-// CV-156：模式判定的「双轨」错位识别
+// CV-156 / CV-269：模式判定与模板错位识别
 //
-// 工具侧按**素材数量**推模式（1 图=I2VA / 2 图=FL2VA / ≥3 图=Ref2VA），
-// h3-prompt-writing 技能按**素材角色**判（首帧/尾帧/首尾帧/通用参考）。
-// 两者不一致时，validateH3Ir 会派生出一堆「段名混用 / 缺段 / 对齐行不符」
-// 的 ERROR —— 格式问题全是**症状**，真因是模式选错了。
-// 下面三个导出给 assertH3IrPrompt 与校验 CLI 共用，避免提示文案两处漂移。
+// CV-269 工具拆分后，模式**由工具身份固定**（选工具 = 选模式）：
+//   video_generate = 首尾帧通道（无图 T2VA / 仅首帧 I2VA / filename+filenameTail FL2VA）
+//   video_composite = 多参考通道（恒 Ref2VA，filenames 1~9 张通用参考）
+// h3-prompt-writing 的模板（三段式 vs 六段式）按素材角色写；两者不一致时，
+// validateH3Ir 会派生出一堆「段名混用 / 缺段 / 对齐行不符」的 ERROR ——
+// 格式问题全是**症状**，真因是模板 / 工具选错了。
+// 下面两个导出给 assertH3IrPrompt 与校验 CLI 共用，避免提示文案两处漂移。
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
 /** 六段式（Ref2VA）独有的段名 —— 三段式模板不会出现。 */
@@ -656,31 +659,24 @@ export function detectIrTemplate(text: string): 'base' | 'ref' | null {
 }
 
 /**
- * 工具侧「图片数量 → 预检模式」的唯一权威映射。
+ * 模式由工具身份固定的说明（报错提示与工具描述共用，防两处漂移）。
  *
- * **只按图片数判**：带参考音频 / 参考视频时由调用方（host-tools）直接指定
- * Ref2VA —— 官方参考模式（r2v）与帧模式互斥，与图片数无关。
+ * CV-269 拆分后「选工具 = 选模式」，不再按图片数量推断。
  */
-export function modeByPictureCount(pictures: number): IrMode {
-  if (pictures >= 3) return 'Ref2VA'
-  if (pictures === 2) return 'FL2VA'
-  if (pictures === 1) return 'I2VA'
-  return 'T2VA'
-}
-
-/** 数量 → 模式的语言说明（工具描述与报错提示共用，防两处漂移）。 */
-export const COUNT_MODE_HINT =
-  '1 图 = 首帧 I2VA（第 1 张即首帧）；2 图 = 首尾帧 FL2VA（第 1 张首帧、第 2 张尾帧）；'
-  + '≥3 图 = 多参考 Ref2VA（第 N 张即 `<Picture N>`，位次就是 filenames 的顺序）；'
-  + '带 audioRefs / videoRefs 时一律按 Ref2VA'
+export const MODE_IDENTITY_HINT =
+  '模式由工具身份固定（选工具 = 选模式）：video_generate 无图 = T2VA、1 图 = 首帧 I2VA、'
+  + '首帧 + 尾帧（filename + filenameTail）= FL2VA；video_composite 恒为 Ref2VA'
+  + '（1~9 张通用参考，第 N 张即 `<Picture N>`，参考 ≥3 张效果更稳）'
 
 /**
  * 模式 / 模板错位提示；两者一致时返回 null。
  *
  * 错位的方向有两类，处理方式完全不同：
- * - 写成六段式但被判成三段式模式 → 语义多半是「参考图 + 首帧」，而 skill
- *   硬约束禁止混用 → **正解是拆两步**（先出关键帧，再单图走 I2VA）。
- * - 写成三段式但被判成 Ref2VA → 补齐六段式，或把参考图减到 ≤2 张。
+ * - 写成六段式（Ref2VA）但工具按身份是 T2VA / I2VA / FL2VA（video_generate 首尾帧通道）
+ *   → 语义多半是「参考图 + 首帧」，而 skill 硬约束禁止混用 → **正解是拆两步**
+ *   （先出关键帧，再单图走 I2VA）；要多参考合成请改用 video_composite。
+ * - 写成三段式但工具是 video_composite（恒 Ref2VA）→ 补齐六段式；要纯文生 / 首帧 /
+ *   首尾帧书挡请改用 video_generate。
  */
 export function irModeMismatchHint(
   mode: IrMode,
@@ -691,18 +687,18 @@ export function irModeMismatchHint(
   const n = pictures ?? 0
   if (mode !== 'Ref2VA' && template === 'ref') {
     return `⚠ 真因很可能是**模式选错**，不是格式写错：你写的是 Ref2VA **六段式**，`
-      + `而工具按素材数量把本镜判成 **${mode}**（本镜 ${n} 张图）。`
+      + `而本工具按工具身份预检为 **${mode}**（本镜 ${n} 张图）。`
       + 'h3-prompt-writing 的硬约束是 FL2VA/I2VA/L2VA 与 Ref2VA **互斥**：'
       + '锁首帧与参考风格**只能两步走**。若本镜语义是「风格参考 + 首帧」，'
       + '请先用风格参考出关键帧（image_generate），再把该关键帧**单图**走 I2VA；'
-      + '或把参考图补齐到 ≥3 张，才走 Ref2VA 多参考合成。'
+      + '若要多参考合成，请改用 video_composite 传 filenames（1~9 张，参考 ≥3 张更稳，恒 Ref2VA）。'
   }
   if (mode === 'Ref2VA' && template === 'base') {
     return `⚠ 真因很可能是**模式选错**，不是格式写错：你写的是**三段式**，`
-      + `而工具按素材数量把本镜判成 **Ref2VA**（本镜 ${n} 张图，≥3 图即多参考合成）。`
+      + `而 video_composite 恒按 **Ref2VA** 多参考预检（本镜 ${n} 张图）。`
       + 'Ref2VA 必须六段式：subject_definitions → summary → retention_analysis → '
       + 'detailed_description → overall_soundscape → non_diegetic_music。'
-      + '也可以把参考图减到 ≤2 张，改走 I2VA / FL2VA（三段式 + 对齐行）。'
+      + '要纯文生视频 / 单首帧 / 首尾帧书挡请改用 video_generate（无图 T2VA / 单图 I2VA / filename+filenameTail FL2VA）。'
   }
   return null
 }
@@ -716,9 +712,10 @@ export interface AssertH3IrPromptOptions {
   audios?: number
   allowTransitions?: boolean
   /**
-   * CV-156 ③：调用方的**显式模式声明**（工具入参 irMode）。与 `mode`（按素材
-   * 数量推断）不一致时**立即**报错 —— 端点路由由素材数量决定，声明改变不了它，
-   * 提前拦截好过让一堆段名/对齐行 ERROR 去猜真因。
+   * CV-156 ③：调用方的**显式模式声明**（旧工具入参 irMode，已随 CV-269 移除，
+   * 仅重放 / 诊断路径保留）。与 `mode`（工具身份固定）不一致时**立即**报错 ——
+   * 端点路由由工具通道决定（选工具 = 选模式），声明改变不了它，提前拦截好过
+   * 让一堆段名/对齐行 ERROR 去猜真因。
    */
   declaredMode?: IrMode
 }
@@ -744,11 +741,11 @@ export function assertH3IrPrompt(text: string, opts: AssertH3IrPromptOptions): s
       declared: opts.declaredMode,
       actual: opts.mode,
       rich:
-        `IR 模式声明与素材位次不一致：你声明了 irMode=${opts.declaredMode}，但本调用的素材位次按数量判是 ${opts.mode}`
-        + `（本镜 ${opts.pictures ?? 0} 张图、${opts.audios ?? 0} 段音频；${COUNT_MODE_HINT}）。`
-        + 'Drama 后端的端点由素材数量决定，IR 模板必须与之一致，声明改变不了路由。两条出路：'
+        `IR 模式声明与工具身份不一致：你声明了 irMode=${opts.declaredMode}，但本工具按身份预检为 ${opts.mode}`
+        + `（本镜 ${opts.pictures ?? 0} 张图、${opts.audios ?? 0} 段音频；${MODE_IDENTITY_HINT}）。`
+        + 'Drama 后端的端点由工具通道决定（选工具 = 选模式），IR 模板必须与之一致，声明改变不了路由。两条出路：'
         + `① 按 ${opts.mode} 的模板改写 IR；② 若本镜语义是「风格参考 + 首帧」，只能两步走`
-        + '（先用参考图出关键帧，再把关键帧单图走 I2VA）；2 张通用参考走不了 Ref2VA，需补到 ≥3 张。',
+        + '（先用参考图出关键帧，再把关键帧单图走 I2VA）；要多参考合成请改用 video_composite。',
     })
   }
   const report = validateH3Ir(text, opts)
@@ -764,8 +761,8 @@ export function assertH3IrPrompt(text: string, opts: AssertH3IrPromptOptions): s
       `prompt 疑似 H3-Context-IR 简报（mode=${report.mode}, duration=${report.duration}s, pictures=${opts.pictures ?? 0}），`
       + `但本地预检发现 ${report.errors.length} 处 ERROR，已取消本次生成：\n`
       + `${lines.join('\n')}\n`
-      + `模式提醒：本预检的模式是**按素材数量**推出来的（${COUNT_MODE_HINT}），`
-      + '而 h3-prompt-writing 是按**素材角色**判模式。两者不一致时，上面这些段名 / 对齐行 ERROR 多半只是派生症状。\n'
+      + `模式提醒：本预检的模式由**工具身份**固定（${MODE_IDENTITY_HINT}），`
+      + '而 h3-prompt-writing 的模板按**素材角色**写（首帧 / 尾帧 / 首尾帧 / 通用参考）。两者不一致时，上面这些段名 / 对齐行 ERROR 多半只是派生症状。\n'
       + (hint !== null ? `${hint}\n` : '')
       + '请按 h3-prompt-writing 技能的五步 Workflow 修正后重试；若本镜不需要 IR 格式，也可改用纯文本提示词。'
       + (report.warnings.length > 0 ? `\n（另有 ${report.warnings.length} 条 WARN 软警告，不阻断生成。）` : ''),

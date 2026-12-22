@@ -10,7 +10,7 @@
  * 从 1 个阶段扩到 5 个阶段：
  *
  * - S1 故事板期 / S2 素材与逐镜期 / S3 声音与文案期 / S4 合成交付期 / S5 质检期；
- * - **S1 交付前**口径与旧版一致（所有非知识非控制调用计入 S1，墙钟 300s；CV-525 起从会话首个工具调用起算）；
+ * - **S1 交付前**口径与旧版一致（所有非知识非控制调用计入 S1，墙钟 420s；2026-12-22 前为 300s；CV-525 起从会话首个工具调用起算）；
  * - **S1 交付后**工具按静态映射归属自己的阶段（交付物 / 阶段专属工具）；未映射的
  *   通用工具计入「当前活跃阶段」（初始 S2，调用阶段专属工具时切换），**不再用
  *   「最小未交付阶段」**——web-native 不调 `image_generate` 也能走完，不会被 S2 卡死；
@@ -18,7 +18,7 @@
  *   {@link recordStageToolResult} 记交付（失败交付按 1 次非分册非交付调用计入）；
  * - **产出闸**：首次交付前，非分册非交付调用有上限（S1–S4 3 次、S5 2 次）；首次
  *   交付后退出产出闸（改稿 / 返工合法）；**阶段总闸不因交付重置**（交付动作不计次）；
- * - **墙钟**：只有 S1 有 300s（对含分册读取在内的所有调用生效；CV-525 起从会话首个工具调用起算）；S2–S5 不设墙钟
+ * - **墙钟**：只有 S1 有 420s（2026-12-22 前为 300s；对含分册读取在内的所有调用生效；CV-525 起从会话首个工具调用起算）；S2–S5 不设墙钟
  *   （实测单镜渲染可达 355s，卡墙钟必然误杀正常产出）；
  * - **控制 / 免计次**：`confirm_intent_card` / `write_storyboard` / `ask_user_choice` /
  *   `write_note` / `submit_keyframes_for_approval` / `web_preview_open` 永远放行；
@@ -164,7 +164,7 @@ for (const stage of STAGE_ORDER) {
 /** 故事板阶段允许的「非分册工具调用」次数（兼容旧导出）。 */
 export const STORYBOARD_CALL_BUDGET = STAGE_BUDGET_LIMITS.S1.preDelivery
 /** 故事板阶段墙钟上限（毫秒）。 */
-export const STORYBOARD_TIMEOUT_MS = STAGE_BUDGET_LIMITS.S1.wallClockMs ?? 300_000
+export const STORYBOARD_TIMEOUT_MS = STAGE_BUDGET_LIMITS.S1.wallClockMs ?? 420_000
 /** 故事板阶段「读分册 / 加载 skill」调用上限（次）。 */
 export const STORYBOARD_KNOWLEDGE_READ_BUDGET = STAGE_BUDGET_LIMITS.S1.knowledgeReads
 
@@ -641,7 +641,7 @@ export function settleConfirmIntentCard(sessionKey?: string): void {
  * `confirm_intent_card` 执行失败 ⇒ 回滚 pre-execute 对 S1 做的状态改动（CV-527）。
  *
  * 真机用例 1：首次确认因 `fields` 项数超限失败（回执墙钟余 233s），紧接着重试成功
- * 却显示「墙钟余 300s」—— 失败的确认把 `confirmed` 置了 true，重试被当成「重调确认」
+ * 却显示「墙钟余 300s」（当时上限 300s；2026-12-22 起 420s）—— 失败的确认把 `confirmed` 置了 true，重试被当成「重调确认」
  * 重置了墙钟。回滚后重试仍是首次确认，墙钟继续从会话首个工具调用起算。
  */
 export function rollbackFailedConfirmIntentCard(sessionKey?: string): boolean {

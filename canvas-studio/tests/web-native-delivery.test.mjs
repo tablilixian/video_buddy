@@ -99,6 +99,32 @@ test('时长失配：进 blockers、deliverable 为假、final.mp4 不被覆盖'
   }
 })
 
+test('2026-12-22 分级：非 strict 偏差 ≤30% 只给 ℹ、成片照常交付；strictDuration 仍拒', async () => {
+  const note = fixture()
+  try {
+    const out = await deliverWebNativeFilm(baseInput(note.dir, note.filmPath, { durationSec: 34, targetDurationSec: 30 }))
+    assert.notEqual(out.result, null)
+    assert.equal(out.result.durationMismatch, true)
+    assert.equal(out.result.rejected, false, '34 vs 30 = 13.3% ≤ 30% 不得阻断交付')
+    assert.equal(existsSync(join(note.dir, 'deliver', 'final.mp4')), true)
+    assert.match(out.lines.join('\n'), /ℹ 时长提示/u)
+    assert.ok(!out.lines.some((line) => line.startsWith('❌')), out.lines.join(' / '))
+  } finally {
+    rmSync(note.dir, { recursive: true, force: true })
+  }
+
+  const strict = fixture()
+  try {
+    const out = await deliverWebNativeFilm(baseInput(strict.dir, strict.filmPath, { durationSec: 34, targetDurationSec: 30, strictDuration: true }))
+    assert.notEqual(out.result, null)
+    assert.equal(out.result.rejected, true, 'strictDuration 下 ≤30% 仍阻断')
+    assert.equal(existsSync(join(strict.dir, 'deliver', 'final.mp4')), false)
+    assert.match(out.lines.join('\n'), /❌ 时长断言/u)
+  } finally {
+    rmSync(strict.dir, { recursive: true, force: true })
+  }
+})
+
 test('成片缺失：只回一行告警、不抛、不误判成片已坏', async () => {
   const { dir } = fixture()
   try {

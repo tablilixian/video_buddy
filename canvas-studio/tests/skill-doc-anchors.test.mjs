@@ -157,6 +157,45 @@ test('禁死指针：非 vendor skill 文档不得链接 `docs/**.md`（创作�
   assert.deepEqual(dead, [], `skill 文档仍指向被守卫封死的 docs/（模型照读必被拒）：\n${dead.join('\n')}`)
 })
 
+test('禁读源码口径：分册不教唆 grep src，也不留 src/*.ts 源码路径（P0 #3）', () => {
+  const toolchain = readFileSync(join(CREATION_REF, 'toolchain.md'), 'utf8')
+  assert.match(toolchain, /不要 grep \/ find \/ read `canvas-studio\/src`/u, '第 14 条必须明写不要查 src')
+  assert.match(toolchain, /会被工具层直接拒收/u, '必须说明后果（被拒收），不是建议')
+  assert.ok(!toolchain.includes('探查宿主实现只查 `canvas-studio/` 子目录'), '第 14 条旧口径不得回潮')
+  const leaks = []
+  for (const file of readdirSync(CREATION_REF).filter((f) => f.endsWith('.md'))) {
+    const lines = readFileSync(join(CREATION_REF, file), 'utf8').split('\n')
+    lines.forEach((line, i) => {
+      if (/`src\/[A-Za-z0-9_./-]+\.ts`/u.test(line)) leaks.push(`${file}:${i + 1}`)
+    })
+  }
+  assert.deepEqual(leaks, [], `分册残留源码路径（创作会话读 src 会被拒收）：\n${leaks.join('\n')}`)
+})
+
+test('旧口径清理（P1 #13~#15）：墙钟 420s、shotSeconds 实测锁定、tts_narration 按路线拆写', () => {
+  const stepCards = readFileSync(join(CREATION_REF, 'step-cards.md'), 'utf8')
+  assert.ok(stepCards.includes('墙钟 420s'), 'step-cards 墙钟必须写 420s')
+  assert.ok(!stepCards.includes('墙钟 300s'), 'step-cards 不得残留 300s')
+  const contracts = readFileSync(join(CREATION_REF, 'tool-contracts.md'), 'utf8')
+  const assemble = readFileSync(join(CREATION_REF, 'toolchain-assemble.md'), 'utf8')
+  const voice = readFileSync(join(CREATION_REF, 'toolchain-voice.md'), 'utf8')
+  for (const [name, text] of [['tool-contracts.md', contracts], ['toolchain-assemble.md', assemble], ['step-cards.md', stepCards]]) {
+    assert.ok(!/差\s*>0\.1s\s*会告警/u.test(text), `${name} 仍写旧告警口径（显式 shotSeconds 差 >0.1s 会告警）`)
+  }
+  assert.ok(contracts.includes('已实测镜忽略显式传入'), 'tool-contracts §2.1 必须写已实测镜忽略显式 shotSeconds')
+  assert.ok(contracts.includes('已实测镜忽略显式 `shotSeconds`'), 'tool-contracts §2.3 必须写已实测镜忽略显式 shotSeconds')
+  assert.ok(assemble.includes('已实测镜忽略显式 `shotSeconds`'), 'toolchain-assemble 必须写已实测镜忽略显式 shotSeconds')
+  const row = voice.split('\n').find((line) => line.startsWith('| tts_narration |'))
+  assert.ok(row !== undefined, 'toolchain-voice 缺 tts_narration 行')
+  assert.ok(row.includes('web-native** 不用 `voiceOver[]`'), '必须写 web-native 不用 voiceOver')
+  assert.ok(row.includes('`fps` = **成片 fps**'), 'fps 必须写 = 成片 fps')
+  assert.ok(!row.includes('**必须与 manifest meta.fps 相同**'), '旧口径「fps 必须与 manifest meta.fps 相同」不得回潮')
+  assert.ok(row.includes('不按镜窗口预检拒收'), '代码路线必须写明不按镜窗口预检拒收')
+  assert.ok(row.includes('0.7s 尾长'), '代码路线必须写实测 + 0.7s 尾长回写')
+  assert.ok(row.includes('仅生成路线'), '仅生成路线保留窗口预检')
+  assert.ok(contracts.includes('代码路线 audio-first**：只给 `ℹ` 提示、不拒收'), 'tool-contracts §3.1 必须写代码路线不拒收')
+})
+
 test('契约面覆盖：tool-contracts.md 覆盖 web-native / 故事板主链 9 个工具', () => {
   const text = readFileSync(join(CREATION_REF, 'tool-contracts.md'), 'utf8')
   for (const tool of [

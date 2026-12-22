@@ -175,6 +175,17 @@ test('消费侧：客户端必须从 question-result 引入判定，不得自己
 
 // ── 四、skill 层：豁免必须写在强制框架之前 ──────────────────────────────────
 
+test('clarification.md / SKILL.md：放手跑下 confirm_intent_card 必调（不得与 ask_user_choice 一起禁掉）', () => {
+  const raw = readFileSync(
+    new URL('../skills/canvas-studio-creation/references/clarification.md', import.meta.url), 'utf8',
+  )
+  assert.ok(!raw.includes('`ask_user_choice` 与 `confirm_intent_card` **一律不调用**'), '旧口径不得回潮（意图卡不调 write_storyboard 会被拒收）')
+  assert.match(raw, /`confirm_intent_card` 必调/u, '放手跑必须明写 confirm_intent_card 必调')
+  assert.match(raw, /宿主自动采用默认/u, '必须说明放手跑下宿主自动采用默认（不弹窗、不阻塞）')
+  const skill = readFileSync(new URL('../skills/canvas-studio-creation/SKILL.md', import.meta.url), 'utf8')
+  assert.match(skill, /`confirm_intent_card` \*\*必调\*\*/u, '总纲放手跑模式必须写明 confirm_intent_card 必调')
+})
+
 test('clarification.md：放手跑短路必须排在「开始策划前用 ask_user_choice」之前', () => {
   const raw = readFileSync(
     new URL('../skills/canvas-studio-creation/references/clarification.md', import.meta.url), 'utf8',

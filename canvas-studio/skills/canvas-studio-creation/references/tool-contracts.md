@@ -104,7 +104,7 @@ write_storyboard({
 | `html` | 是 | 整份 HTML（含 `<!DOCTYPE html>`）；骨架照抄 `web-native-authoring.md` §2 |
 | `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径） |
 | `script` | 否 | 仅 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }` |
-| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；显式传入且与故事板差 >0.1s 会告警；帧率缺省 30fps） |
+| `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；**已实测镜忽略显式传入**（按故事板锁定值写入，页面 `data-shot-seconds` 一并改回）；未实测镜与故事板当前镜长不同时按传入值写入并给 `ℹ` 提示；帧率缺省 30fps） |
 
 - 落点：`<项目目录>/web-native/<shotId>/index.html`（+ `data.json`、自动生成 `tokens.css` 与随包字体）。
 - 返回：`text`（预检逐条 + 绑定摘要 + 下一步）。**预检不过也会写入**：按回执点名的 WN 规则改 HTML 再写一次。
@@ -126,14 +126,14 @@ write_storyboard({
 ### 2.3 `web_render_shot`
 
 参数：`shotId`（必填，须与故事板逐字一致）；`quality` = `draft`（1x 快草稿）/ `standard`（2x crf23）/ `high`（2x crf18 交付，缺省）；
-`shotSeconds` / `width` / `height` / `fps`；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
+`shotSeconds` / `width` / `height` / `fps`（**已实测镜忽略显式 `shotSeconds`**，以故事板锁定值为准；未实测镜与故事板镜长不同时按传入值渲染并给 `ℹ` 提示）；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
 
-- **定稿一次到位**：预览构图用 `web_preview_open`；定稿直接缺省 `high` 渲一次（回执自带抽帧评审拼版图，可 `read_image` 自查）。
+- **定稿一次到位**：预览构图用 `web_preview_open`；定稿直接缺省 `high` 渲一次（回执自带抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）。
   **不要「先 draft 再 high」**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
 - 若已渲过草稿镜：直接 `web_render_timeline({ shotIds, quality: "high" })` 会自动把草稿镜升级，不必逐镜再调 `web_render_shot high`。
 返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
-- **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面（抽帧评审拼版图/评审大图只落盘给 agent 自查，不落画布）；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
+- **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面（抽帧评审拼版图/评审大图只落盘给 agent 核对 acceptance：只读观察、不据此重渲，不落画布）；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
 - **顺序**：逐镜 `web_render_shot` → 音频定稿 → `web_render_timeline`；不要反过来补 shot（timeline 不写渲染指纹，后补 `web_render_shot` 会重渲该镜）。
 
 ---
@@ -150,7 +150,7 @@ write_storyboard({
 | `startFrame` | 否 | 第一段起始帧（缺省 0） |
 | `gapSeconds` | 否 | 全局段间隔（秒） |
 | `speed` / `pitchSemitones` | 否 | 0.5–2.0 / -12~+12 |
-| `maxSeconds` | 否 | 合成前预算上限（秒）；超了直接拒收且不合成 |
+| `maxSeconds` | 否 | 合成前预算上限（秒）；缺省取交付目标时长，两者都有取更严。**生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0`**：估算超 15% 直接拒收且不合成；**代码路线 audio-first**：只给 `ℹ` 提示、不拒收（镜长与目标随实测走） |
 
 **返回（`NarrationToolResult`，没有 `path` 字段！）**：
 
@@ -169,12 +169,10 @@ write_storyboard({
   例：`clips[0].nodeId = "4445595b-…"` ⇒ `/…/projects/<项目名>/assets/4445595b-….mp3`。
   （`clips[].url` 是同源 URL `/canvas-studio/assets/<projectId>/<nodeId>.mp3`，**不能**直接当 `path` 传。）
 - 同批同文本+音色+镜位命中缓存 → 复用旧节点（`cacheHits`），不重复扣额度。
-- **先定稿再合成**：合成前按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把台词一次定稿；
-  估超会被预检拒收（**0 额度**，回执告诉「最多约 N 字」），按它改完再一次合成。
-  **不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）。
-  - **代码路线 audio-first（默认）**：不按镜窗口拦截；只对 >60 字（偏长，不拦截）与 <8 字（知识点太薄）提示。
+- **按路线定稿（2026-12-22 重写）**：本工具会真合成、花额度，调用前按所属路线把台词一次定稿。
+  - **代码路线 audio-first（默认）**：不按镜窗口拦截；只对 >60 字（偏长，不拦截）与 <8 字（知识点太薄）提示；总时长预算估算超出只给中性 `ℹ` 提示（不拒收、不阻断，镜长与目标随实测同步）。
     **带 `shotRef` 合成后按实测秒数 + 0.7s 尾长（按 `fps` 帧向上取整）无条件自动写回**故事板 `shot.duration` / `shot.frames` / §03 旁白句 `duration`，并同步镜页 `data-shot-seconds`；回执给写回明细（计划 → 实测 + 尾）与 amendments；过短 <1.5s / 过长 >20s 只告警。**因此代码路线应在 `web_write_shot_html` 之前先跑本工具**（W0 旁白先行），再用回写后的镜长写页面。
-  - **生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按镜窗口预检，超窗 15% 合成前拒收；实测 ±15% 且 ≤20s 内才回写。
+  - **生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0` 回退**：按每镜窗口 + 预算预检语速（本项目实测字/秒，无样本约 5 字/秒）；超窗或超预算 15% 合成前拒收（**0 额度**，回执告诉「最多约 N 字」），按它改完一次定稿；**不要先合短稿再扩写重配**（session-3db418cc 先 52 字 → 扩 95 字被拒 → 缩 73 字重配，多花 95 秒 + 一轮）；实测 ±15% 且 ≤20s 内才回写镜长。
   - **本地 TTS 兜底（2026-12-17）**：远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS（先 edge 本地 OpenAI 兼容服务 `CANVAS_STUDIO_LOCAL_TTS_URL`，再 macOS `say`），回执带 warnings 与 `localTts` 标记；账单类错误（CS-BILL-*）不兜底、直接报错。**不要用 bash 自己调 TTS / say / edge-tts 绕过本工具**（那样不走额度、缓存与写回）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
 

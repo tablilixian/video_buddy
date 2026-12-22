@@ -37,6 +37,8 @@ export interface ComposeDeliveryInput {
   readonly audioComposition: 'none' | string
   /** 目标时长（`resolveDeliveryTargetDuration` 的结果；null = 不判时长）。 */
   readonly targetDurationSec: number | null
+  /** 故事板 `meta.strictDuration === true`（严格时长口径；缺省 false = 偏差 ≤30% 只提示不阻断）。 */
+  readonly strictDuration?: boolean
   /** 用户确认过的时长基准（S4）；缺省不写。 */
   readonly baselineTargetDurationSec?: number
   /** PROGRESS 的「已知未决」原文；null = 未填。 */
@@ -74,6 +76,7 @@ export async function deliverComposedVideo(input: ComposeDeliveryInput): Promise
       // 拼装不写版本锚点（那是 render_composition 的职责），卡里版本号交回磁盘真值。
       anchorVersion: null,
       targetDurationSec: input.targetDurationSec,
+      strictDuration: input.strictDuration === true,
       ...(input.baselineTargetDurationSec === undefined ? {} : { baselineTargetDurationSec: input.baselineTargetDurationSec }),
       openIssues: input.openIssues,
       loudness: {

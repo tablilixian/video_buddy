@@ -163,6 +163,16 @@ test('Q1/Q2/Q5：内容自检、重复渲边界与首稿自评都写进了 skill
   assert.match(body, /❌/u, 'Q5：自评要允许标记缺项并重写')
 })
 
+test('CV-507 对齐：评审大图可读但只核对不重渲（§7.7 / §7.8 / Q2 / SKILL 工程卫生）', async () => {
+  const body = await readFile(BOOKLET, 'utf8')
+  const selfReview = body.slice(body.indexOf('### 7.7'), body.indexOf('### 7.8'))
+  assert.match(selfReview, /只核对、不重渲/u, '§7.7 必须写清自评只核对不重渲')
+  assert.match(selfReview, /不得据此发起重渲/u, '§7.7 必须禁止凭评审图目测发起重渲')
+  const skill = await readFile(SKILL, 'utf8')
+  assert.match(skill, /不得据此发起重渲/u, 'SKILL 工程卫生例外必须写明不据此重渲')
+  assert.match(skill, /逐帧原图仍禁读/u, '例外不得放开逐帧原图')
+})
+
 test('T-24 分册骨架必须真过闸（抽出来配真 tokens.css 跑全规则预检）', async () => {
   const body = await readFile(BOOKLET, 'utf8')
   const skeleton = skeletonOf(body)

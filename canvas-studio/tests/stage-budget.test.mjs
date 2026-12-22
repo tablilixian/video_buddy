@@ -3,7 +3,7 @@
  *
  * 状态机口径：`confirm_intent_card` 起点 → **成功**的 `write_storyboard` 终点（由
  * `tools/post-execute` 调 `finishStoryboardStage` 清状态；失败的交付调用不清预算）；
- * 期间非分册工具 ≤3 次、墙钟 ≤300s（CV-525 起从会话首个工具调用起算）、读分册 / 加载 skill ≤12 次，超限 deny。
+ * 期间非分册工具 ≤3 次、墙钟 ≤420s（2026-12-22 起；此前 300s；CV-525 起从会话首个工具调用起算）、读分册 / 加载 skill ≤12 次，超限 deny。
  *
  * 运行：corepack yarn workspace canvas-studio test:smoke
  */
@@ -130,7 +130,8 @@ test('P1-4：墙钟超时同样触发拒收（不需要调用次数用满），�
   judgeStageBudget('confirm_intent_card', {}, base())
   const late = base({ now: 1_000_000 + STORYBOARD_TIMEOUT_MS })
   const verdict = judgeStageBudget('bash', { command: 'echo slow' }, late)
-  assert.equal(verdict.block, true, '墙钟超过 300s 必须拒收')
+  assert.equal(STORYBOARD_TIMEOUT_MS, 420_000, '2026-12-22 起墙钟上限 420s')
+  assert.equal(verdict.block, true, '墙钟超过 420s 必须拒收')
   assert.ok(verdict.reason.startsWith(STAGE_BUDGET_REJECT_TEXT), '墙钟拒收沿用 S1 原文案 + 余额/解锁尾部')
   assert.match(verdict.reason, /墙钟：已/u)
   // 读 skill 分册不是超时后继续耗时的后门

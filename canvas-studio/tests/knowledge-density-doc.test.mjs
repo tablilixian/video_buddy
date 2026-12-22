@@ -48,3 +48,13 @@ test('剧本密度指标与意图卡信息骨架都在册', () => {
     assert.ok(intent.includes(marker), `intent-card.md 缺 ${marker}`)
   }
 })
+
+test('知识型入口分流（P0 #4）：只加载 explainer-format-director；code-driven-explainer 仅 remotion/mixed', () => {
+  const clarification = readFileSync(join(CREATION, 'references', 'clarification.md'), 'utf8')
+  assert.ok(!clarification.includes('加载 `code-driven-explainer` 并走它的流程'), '第 6 条旧口径不得回潮（路线锁禁止意图卡前加载它）')
+  assert.match(clarification, /`code-driven-explainer` 仅 `route=remotion\/mixed` 才加载/u, '必须写清 code-driven-explainer 的加载前提')
+  const route6 = clarification.slice(clarification.indexOf('6. **知识型图文短片'), clarification.indexOf('**决胜条款'))
+  assert.match(route6, /explainer-format-director/u, '第 6 条必须先指到体裁壳 explainer-format-director')
+  assert.match(route6, /structure-patterns\.md/u, '第 6 条必须指到共享结构分册')
+  assert.match(route6, /knowledge-sources\.md/u, '第 6 条必须指到知识来源分册')
+})

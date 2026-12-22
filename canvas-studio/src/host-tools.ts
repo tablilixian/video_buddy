@@ -23,7 +23,7 @@ import { withParamFixHint } from './param-fix-hints.js'
 // REQ-022（CV-293）：拍摄定稿 —— 形状与判定在 contracts/storyboard.ts，
 // 落盘在 storyboard-store.ts，渲染在 storyboard-render.ts（工具只负责收参 + 组装 + 落盘）。
 import { loadStoryboard, saveStoryboard, updateStoryboard } from './storyboard-store.js'
-import { resolveDeliveryTargetDuration } from './delivery-target.js'
+import { resolveDeliveryStrictDuration, resolveDeliveryTargetDuration } from './delivery-target.js'
 import { landStoryboard } from './storyboard-land.js'
 import { assertStoryboardLanded, enforceAssetReadinessEnabled, withStoryboardGate } from './storyboard-gate.js'
 import { sectionsFromShotCards } from './storyboard-adopt.js'
@@ -1505,7 +1505,7 @@ export function assertSpotFrameCount(frames: readonly unknown[], limit: number =
  * 时长，而 `host-tools-web-native.ts` 已经 import 本文件 —— 反向 import 会成环。
  * 口径与自愈逻辑一个字没动，这里只把它留在本文件的导出面上。
  */
-export { resolveDeliveryTargetDuration }
+export { resolveDeliveryStrictDuration, resolveDeliveryTargetDuration }
 
 /**
  * `value` 是不是**本项目画布上真实存在**的节点 id（CS-USER-002 的唯一判据）。
@@ -2674,7 +2674,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'extract_last_frame',
       description:
-        '抽取画布上某个视频片段的**真实末帧**（该片段的结束画面），用于「同场景连续镜头」的像素级衔接：把上一镜的末帧当作下一镜的首帧输入。传 videoUrl（video_generate / video_composite 返回的 url 字段）；返回末帧图的 url 与 filename —— 该 filename 可直接填进 video_generate 的 filename（首帧）或 video_composite 的 filenames（首尾帧的第一张）。末帧图会落到画布并标记为 frame 参考（可用 @ref 引用）。只在衔接语义为 chain（与上一镜同场景连续）时调用；跨时空硬切（cut）不要链帧。',
+        '抽取画布上某个视频片段的**真实末帧**（该片段的结束画面），用于「同场景连续镜头」的像素级衔接：把上一镜的末帧当作下一镜的首帧输入。传 videoUrl（video_generate / video_composite 返回的 url 字段）；返回末帧图的 url 与 filename —— 该 filename 可直接填进 video_generate 的 filename（首帧）或 video_composite 的 filenames[0]（chain 链帧放第一张）。末帧图会落到画布并标记为 frame 参考（可用 @ref 引用）。只在衔接语义为 chain（与上一镜同场景连续）时调用；跨时空硬切（cut）不要链帧。',
       parameters: {
         videoUrl: { type: 'string' as const, required: true, description: '视频片段的同源 URL（video_generate / video_composite 工具返回的 url 字段）' },
       },
@@ -3049,7 +3049,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-155：同 video_generate —— 收句柄，不收产物名。
         filenames: { type: 'array' as const, required: true, description: '参考图的**句柄**数组，1~9 张（upload_image 返回，或 @ref[显示名]——Host 会把画布节点上的产物名自动换成句柄）。⚠️ 生成工具结果里的产物名不能直接传。**顺序即 `<Picture N>` 的位次**（第 N 张 = `<Picture N>`，锁定角色/场景/风格锚点）。**两张图不再解释为首尾帧插值**（CV-269 拆分后本工具恒为多参考通道；要首尾帧书挡请用 video_generate 传 filename + filenameTail）。**写 IR 简报时每一张参考图都应在简报里出现一次**：要么单独立 `<Picture N>` 条目（充当某镜关键帧/构图锚点时），要么在对应 `<Subject N>` 里 inline 注明出处（如「…in <Picture 3>」）——跳号意味着有一张素材压根没被引用；漏引只出一句提示、**不阻断生成**，但那张参考图对本次生成也就没起作用了' },
         aspectRatio: { type: 'string' as const, enum: ['16:9', '9:16', '1:1'], description: '宽高比，默认 16:9。16:9 横屏 / 9:16 竖屏 / 1:1 方幅（1:1 已放行提交；后台联调就绪前可能被静默降级，成片画幅以实际产物为准）' },
-        duration: { type: 'number' as const, description: '视频时长（秒），默认 10；生成单元硬边界 5–15（fal 下限 5s，更短会被钳到 5 并提示）；常规展示 5–8 / 信息密集 8–10 / 长镜头 10–15（故事板写 longShotReason、prompt 单一连续运镜不切镜）；>15 用 segments 拆段。两张图走首尾帧插值，三张及以上走多参考图合成' },
+        duration: { type: 'number' as const, description: '视频时长（秒），默认 10；生成单元硬边界 5–15（fal 下限 5s，更短会被钳到 5 并提示）；常规展示 5–8 / 信息密集 8–10 / 长镜头 10–15（故事板写 longShotReason、prompt 单一连续运镜不切镜）；>15 用 segments 拆段。本工具恒为多参考通道（1~9 张；参考 ≥3 张效果更稳）' },
         model: { type: 'string' as const, enum: ['h3', 'seedance2'], description: '【占坑·待接入】视频模型选择：默认 h3（当前后端统一走 FL2VA/REF2VA，即 H3 技术路线）；seedance2 尚未接入，传了会收到提示并按 h3 生成' },
         resolution: { type: 'string' as const, enum: RESOLUTION_ENUM, description: RESOLUTION_PARAM_DESC },
         generateAudio: { type: 'boolean' as const, description: '原生音轨开关（对应官方 / 上游 skill 的 generate_audio）。不传 = 保留后端默认行为（实测 H3 默认就产出随画同步的原生音轨，含台词/音效/环境声，不是后期配音）；传 false = 静音。注意后端**没有**该字段（业务 API 会 400 拒收 generate_audio），所以静音是在产物落盘后用 ffmpeg 去掉音轨实现的，速度为流拷贝、画质无损；ffmpeg 不可用时会保留原音轨并明确回 warning' },
@@ -3989,6 +3989,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(a.speed !== undefined ? { speed: a.speed } : {}),
           ...(a.pitchSemitones !== undefined ? { pitchSemitones: a.pitchSemitones } : {}),
           ...(maxSeconds === undefined ? {} : { maxSeconds, budgetKey: projectId }),
+          // 2026-12-22：代码路线 audio-first 下预算估算超出只给中性 ℹ 回执、不拒收；
+          // 生成路线 / strictDuration / AUDIO_FIRST=0 退回 planned 口径（保留预检拒收）。
+          audioFirst: durationPolicy.durationAuthority === 'audio',
         })
         if (windowCheck.warnings.length > 0) narration.warnings.push(...windowCheck.warnings)
         // 2026-12-17：配音稿与故事板 §03 文本对齐（模型常在配音阶段重写更长稿；落地后 §03 没法用 patch 改）。
@@ -4265,6 +4268,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           fps: result.fps ?? 30,
           audioComposition: result.audioComposition,
           targetDurationSec: await resolveDeliveryTargetDuration(registry, projectId),
+          strictDuration: await resolveDeliveryStrictDuration(registry, projectId),
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
           // CV-500 P1-3：PROGRESS.md 优先（模型手写的真值），回落 anchor-state.json。
           // B2-3：读的是上面可能刚代写进去的那几条。
@@ -4676,6 +4680,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           try {
             // REQ-041 F4：时长断言按「故事板优先、plan 自愈」判（唯一实现点）。
             const target = await resolveDeliveryTargetDuration(registry, projectId)
+            // 2026-12-22：故事板 meta.strictDuration === true ⇒ 时长失配仍阻断；缺省 false 偏差 ≤30% 只给 ℹ。
+            const strictDuration = await resolveDeliveryStrictDuration(registry, projectId)
             // S4：时长基准进交付卡（「片子超长」判据的历史锚点；缺省不传 = 老项目无基准）。
             const baselineTarget = (await registry.getProject(projectId))?.plan?.baselineTargetDuration
             const finalSource = resolveAssetPathIn(registry.assetsDir(projectId), job.assetFile)
@@ -4700,6 +4706,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               manifestHash: createHash('sha256').update(JSON.stringify(renderManifest)).digest('hex').slice(0, 16),
               anchorVersion,
               targetDurationSec: target,
+              strictDuration,
               ...(typeof baselineTarget === 'number' && baselineTarget > 0
                 ? { baselineTargetDurationSec: baselineTarget }
                 : {}),
@@ -4727,6 +4734,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               deliveredWithGaps: false,
               durationMismatch: false,
               deltaSec: null,
+              durationDowngraded: false,
+              durationNotes: [],
               rejected: false,
               blockers: [],
               finalIsStale: false,

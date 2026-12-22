@@ -52,8 +52,8 @@ import { muxWebNativeFilm } from './web-native/mux.js'
 // CV-500 收尾：HTML 路线的权威交付面（写 deliver/final.mp4 + card.json）。
 import { deliverWebNativeFilm } from './web-native-delivery.js'
 // CV-525：交付闸唯一判据（未决项只收交付 blocker）。
-import { deliverDurationToleranceSec, evaluateLoudnessGate } from './deliverable.js'
-import { resolveDeliveryTargetDuration } from './delivery-target.js'
+import { deliverDurationToleranceSec, evaluateLoudnessGate, shouldDowngradeDurationMismatch } from './deliverable.js'
+import { resolveDeliveryStrictDuration, resolveDeliveryTargetDuration } from './delivery-target.js'
 import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues } from './render-anchor.js'
 import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
@@ -190,6 +190,29 @@ async function storyboardShotDurationInfoOf(
   }
 }
 
+/**
+ * 镜时长回执提示（纯函数，2026-12-22）：显式 `shotSeconds` 与故事板当前镜长不一致时给一句说明。
+ *
+ * - 已实测镜（`narrationMeasuredSec > 0`）：镜长已锁定，按故事板值写入 / 渲染，传入值未采用（`⏱`）；
+ * - 未实测镜：按传入值写入 / 渲染，只给 `ℹ` 提示。
+ * 未传或一致（差 ≤0.1s）返回 undefined。
+ */
+export function shotSecondsOverrideNote(input: {
+  readonly explicitSeconds: number | undefined
+  readonly storyboardSeconds: number | undefined
+  readonly measuredLocked: boolean
+  readonly action?: '写入' | '渲染'
+}): string | undefined {
+  const { explicitSeconds, storyboardSeconds, measuredLocked } = input
+  if (explicitSeconds === undefined || storyboardSeconds === undefined) return undefined
+  if (Math.abs(explicitSeconds - storyboardSeconds) <= 0.1) return undefined
+  const action = input.action ?? '写入'
+  if (measuredLocked) {
+    return `⏱ 镜时长按故事板实测锁定值 ${storyboardSeconds.toFixed(2)}s ${action}（传入 ${explicitSeconds.toFixed(2)}s 未采用：该镜旁白已实测，镜长 = 实测 + 尾长，以故事板权威值为准）。`
+  }
+  return `ℹ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板当前镜长 ${storyboardSeconds.toFixed(2)}s 不同（该镜尚未记录旁白实测，按传入值${action === '写入' ? '写入镜页' : '渲染'}）。`
+}
+
 export function defineWebNativeTools(deps: WebNativeToolDeps) {
   return [
     defineTool({
@@ -305,12 +328,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (storyboardSeconds !== undefined) {
           if (explicitSeconds === undefined) {
             lines.push(`⏱ 镜时长缺省取故事板当前镜长 ${storyboardSeconds.toFixed(2)}s（audio-first：TTS 实测回写值；页面 data-shot-seconds 请与之一致）。`)
-          } else if (Math.abs(explicitSeconds - storyboardSeconds) > 0.1) {
-            if (measuredLocked) {
-              lines.push(`⏱ 镜时长按故事板实测锁定值 ${storyboardSeconds.toFixed(2)}s 写入（传入 ${explicitSeconds.toFixed(2)}s 未采用：该镜旁白已实测，镜长 = 实测 + 尾长，以故事板权威值为准）。`)
-            } else {
-              lines.push(`ℹ 镜时长 ${explicitSeconds.toFixed(2)}s 与故事板当前镜长 ${storyboardSeconds.toFixed(2)}s 不同（该镜尚未记录旁白实测，按传入值写入镜页）。`)
-            }
+          } else {
+            const overrideNote = shotSecondsOverrideNote({ explicitSeconds, storyboardSeconds, measuredLocked, action: '写入' })
+            if (overrideNote !== undefined) lines.push(overrideNote)
           }
         }
         // 3D 脚本镜的改稿闭环：WN-10 的错误要连「怎么改」一起回，不能只报规则 id。
@@ -352,13 +372,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**路由（§2.4，先判再动手）**：' + WEB_ROUTE_SUMMARY
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
         + '`quality`: `high`（默认，2x 直出，交付档）/ `standard`（2x，crf23）/ `draft`（1x 原生，仅临时看节奏）。'
-        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 自查）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）；若已渲过 draft，交给 `web_render_timeline({ shotIds, quality: "high" })` 一次自动升级，不必逐镜再调 high。'
+        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）；若已渲过 draft，交给 `web_render_timeline({ shotIds, quality: "high" })` 一次自动升级，不必逐镜再调 high。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。'
         + '**无变更不重渲**：三份源文件 + 渲染参数指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（须先由 web_write_shot_html 写过）' },
         quality: { type: 'string' as const, description: 'high | standard | draft（缺省 high）。预览用 web_preview_open，不要用 draft 替代预览；定稿一次 high 出片，不要 draft→high 重复渲' },
-        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒），须与 data.json 的绑定一致；缺省读页面 data-shot-seconds' },
+        shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒），须与 data.json 的绑定一致；缺省读页面 data-shot-seconds。**该镜已有旁白实测时忽略显式传入**（以故事板锁定值为准）；未实测镜与故事板镜长不同时按传入值渲染并给 ℹ 提示' },
         width: { type: 'number' as const, description: '可选：画幅宽（缺省用页面 data-canvas）' },
         height: { type: 'number' as const, description: '可选：画幅高' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
@@ -405,9 +425,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 2026-12-22：该镜已有旁白实测（narrationMeasuredSec > 0）⇒ 镜长锁定以故事板为准，
         // 显式 shotSeconds 不采用（防止渲染参数把实测镜长改回去）。
         const measuredInfo = await storyboardShotDurationInfoOf(deps, projectId, shotId)
-        const storyboardLockedSeconds = measuredInfo.measuredSec !== undefined ? measuredInfo.duration : undefined
-        const resolvedShotSeconds = storyboardLockedSeconds
-          ?? (parseShotSeconds(a.shotSeconds, 'shotSeconds') ?? declaration.shotSeconds)
+        const measuredLocked = measuredInfo.measuredSec !== undefined
+        const storyboardLockedSeconds = measuredLocked ? measuredInfo.duration : undefined
+        const explicitShotSeconds = parseShotSeconds(a.shotSeconds, 'shotSeconds')
+        const resolvedShotSeconds = storyboardLockedSeconds ?? (explicitShotSeconds ?? declaration.shotSeconds)
         const withCover = a.withCover !== false
         const withSnapshot = a.withSnapshot !== false
         const paths = shotPaths(projectDir, projectId, shotId)
@@ -507,6 +528,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         } else {
           lines.push(outcome.note)
         }
+        // 2026-12-22：显式 shotSeconds 与故事板镜长不一致时给一句说明（已实测镜不采用 / 未实测镜 ℹ 提示）。
+        const shotSecondsNote = shotSecondsOverrideNote({
+          explicitSeconds: explicitShotSeconds,
+          storyboardSeconds: measuredInfo.duration,
+          measuredLocked,
+          action: '渲染',
+        })
+        if (shotSecondsNote !== undefined) lines.push(shotSecondsNote)
         if (quality.quality === 'draft' && outcome.ok) {
           lines.push('（draft 草稿档：只用于临时看节奏/排查；定稿成片请直接 `web_render_timeline({ shotIds, quality: "high", ... })` —— 它只把草稿镜按 high 重渲、正式档复用，不必逐镜再调 `web_render_shot high`。）')
         }
@@ -622,14 +651,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
               }
               if (snapshotNote !== undefined) {
-                // 2026-12-21 用户验收：抽帧评审拼版图 / 2×2 评审大图是 **agent 自检用** 的
-                // 伴随图，不再落成画布节点 —— 用户不需要在分镜托盘里看到它们。文件仍落盘
-                // （`build/web-native/<shotId>-snapshot*.jpg`），回执直接给磁盘路径，agent
-                // 照旧 `read_image(file_path=…)` 自查。
-                lines.push(`抽帧拼版图已出：\`${snapshotPath}\`（agent 自检用，不落画布；人眼判接缝与残影，机器不判质量）`)
+                // 2026-12-21 用户验收：抽帧评审拼版图 / 2×2 评审大图是 **agent 核对 acceptance 用** 的
+                // 伴随图（CV-507：只读观察、不据此重渲），不再落成画布节点 —— 用户不需要在分镜
+                // 托盘里看到它们。文件仍落盘（`build/web-native/<shotId>-snapshot*.jpg`），回执直接
+                // 给磁盘路径，agent 照旧 `read_image(file_path=…)` 对照 acceptance 逐条核对。
+                lines.push(`抽帧拼版图已出：\`${snapshotPath}\`（agent 核对 acceptance 用：只读观察、不据此重渲；不落画布）`)
                 // CV-502 · Q3：大格图看「要素是否可见 / 几何是否成立」，缩略图看不清不等于没问题。
                 if (snapshotNote.largeMontagePath !== undefined) {
-                  lines.push(`评审大图已出：\`${largeSnapshotPath}\`（单格 960px，看原分辨率关键区；agent 自检用，不落画布）`)
+                  lines.push(`评审大图已出：\`${largeSnapshotPath}\`（单格 960px，看原分辨率关键区；agent 核对 acceptance 用：只读观察、不据此重渲；不落画布）`)
                 }
               }
             } catch (cause) {
@@ -1080,13 +1109,21 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 读入口早就有（B2-3 的缺口是**写**），所以这里补写；写不进去就阻断并点名。
         const openIssuesBefore = readDeliveryOpenIssues(projectDir)
         const deliveryTargetSec = await resolveDeliveryTargetDuration(deps.registry, projectId)
+        // 2026-12-22：故事板 meta.strictDuration === true ⇒ 时长失配仍算 blocker；缺省 false 偏差 ≤30%
+        // 只给 ℹ 提示（与 deliverable.ts 的 shouldDowngradeDurationMismatch 同一判据，不重复写一套）。
+        const deliveryStrictDuration = await resolveDeliveryStrictDuration(deps.registry, projectId).catch(() => false)
         // CV-525：自动写入「已知未决」的只收**交付 blocker**（时长断言 / 音轨 / 真峰 / 响度闸）。
         // mux / 切点自检 / 旁白覆盖等回执告警不进未决项——它们由回执告知模型，由模型决定是否写。
         const deliveryBlockers: string[] = []
         if (deliveryTargetSec !== null) {
           const delta = Math.round((filmDurationSec - deliveryTargetSec) * 10) / 10
           const durationToleranceSec = deliverDurationToleranceSec(deliveryTargetSec)
-          if (Math.abs(delta) > durationToleranceSec) {
+          const downgraded = shouldDowngradeDurationMismatch({
+            deltaSec: delta,
+            targetDurationSec: deliveryTargetSec,
+            strictDuration: deliveryStrictDuration,
+          })
+          if (Math.abs(delta) > durationToleranceSec && !downgraded) {
             deliveryBlockers.push(
               `时长断言：成片 ${filmDurationSec.toFixed(1)}s 与目标 ${String(deliveryTargetSec)}s 相差 ${String(delta)}s`
               + `（容忍 ±${String(durationToleranceSec)}s）`,
@@ -1129,6 +1166,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           fps: typeof result.fps === 'number' ? result.fps : fps,
           hasAudio: hasAudioSource,
           targetDurationSec: deliveryTargetSec,
+          strictDuration: deliveryStrictDuration,
           // CV-525：自动落画布时的节点标题（成片归属清楚，不让用户看到一坨 build 文件名）。
           canvasTitle: projectName === '' ? '成片' : `${projectName} · 成片`,
           ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),

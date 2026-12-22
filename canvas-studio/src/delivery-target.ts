@@ -36,3 +36,18 @@ export async function resolveDeliveryTargetDuration(
   await registry.setPlanTargetDuration(projectId, storyboardTarget).catch(() => null)
   return storyboardTarget
 }
+
+/**
+ * 故事板 `meta.strictDuration === true`（严格按时长口径）读取（只读，不写盘）。
+ *
+ * 2026-12-22：交付时长断言按它分级 —— 默认（false）偏差 ≤30% 只给 `ℹ` 提示、不阻断交付；
+ * 仅 strictDuration 或偏差 >30% 才进 blockers。读不到 / 无故事板 / 解析失败一律 false。
+ */
+export async function resolveDeliveryStrictDuration(
+  registry: ProjectRegistry,
+  projectId: string,
+): Promise<boolean> {
+  return loadStoryboard(registry, projectId)
+    .then((load) => load.status === 'ok' && load.document.meta.strictDuration === true)
+    .catch(() => false)
+}

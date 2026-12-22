@@ -93,11 +93,21 @@ export interface NarrationParams {
   /**
    * 目标时长上限（秒）——**预检用**，不改变成片时长。
    *
-   * 超了就抛错且**一段都不合成**（额度一分不花）。真机 2026-12-03：26.2s 旁白配 20s
-   * 目标，合成完才在混音阶段被拒，两段额度和两张卡白花；随后缩短重配 18.7s 才过。
-   * 这个参数就是为那一次加的：先在纸上算，别在账上算。
+   * 默认（生成路线 / `strictDuration` / `AUDIO_FIRST=0`）：超了就抛错且**一段都不合成**
+   * （额度一分不花）。真机 2026-12-03：26.2s 旁白配 20s 目标，合成完才在混音阶段被拒，
+   * 两段额度和两张卡白花；随后缩短重配 18.7s 才过。这个参数就是为那一次加的：先在纸上算，
+   * 别在账上算。
+   *
+   * 代码路线 audio-first（{@link audioFirst} = true）下它只用于给中性 `ℹ` 提示，不拒收。
    */
   maxSeconds?: number
+  /**
+   * 代码路线 audio-first（2026-12-17 口径，2026-12-22 补回执文案）：
+   * 旁白实测是时长权威 —— 预算估算超出只给中性确定性 `ℹ` 提示，**不拒收、不记拆批台账**，
+   * 也不教「提速 / 删到约 N 字 / 改目标时长 / 重配」重试（镜长与目标随实测回写与同步）。
+   * 缺省 false = 旧口径（生成路线 / `strictDuration` / `AUDIO_FIRST=0` 保留预算预检拒收）。
+   */
+  audioFirst?: boolean
   /**
    * 拆批台账的键（= 项目 id）。给了才做「拆成多次调用合计不放宽预算」的判定；
    * 不给 = 无状态（单测 / 旧调用方）。
@@ -376,7 +386,7 @@ function projectedSeconds(entry: BudgetLedgerEntry, lines: readonly NarrationLin
   return carried + here
 }
 
-/** 单批超预算的拒收文案（必须带「额度没花」与三条出路，并堵住换工具与拆批两条绕路）。 */
+/** 单批超预算的拒收文案（旧口径：生成路线 / strictDuration / AUDIO_FIRST=0；代码路线 audio-first 不走这里）。 */
 function budgetRejectMessage(budget: NarrationBudgetVerdict): string {
   const rateNote = budget.rateSource === 'measured'
     ? `本项目已合成配音的实测语速 ${budget.charsPerSecond.toFixed(2)} 字/秒`
@@ -395,7 +405,7 @@ function budgetRejectMessage(budget: NarrationBudgetVerdict): string {
     + `（估算落在目标的 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 以内会放行并带警告；真实时长以合成后的 ffprobe 为准）`
 }
 
-/** 拆批累计超预算的拒收文案。 */
+/** 拆批累计超预算的拒收文案（旧口径：生成路线 / strictDuration / AUDIO_FIRST=0；audio-first 不记台账）。 */
 function splitRejectMessage(budget: NarrationBudgetVerdict, carriedSeconds: number, entry: BudgetLedgerEntry): string {
   const usedSeconds = Math.max(0, carriedSeconds - budget.estimate.totalSeconds)
   return `拆批累计超预算：目标 ${budget.targetSeconds.toFixed(1)}s，本会话此前已配约 ${usedSeconds.toFixed(1)}s，`
@@ -545,26 +555,43 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   if (params.maxSeconds !== undefined) {
     const budget = judgeNarrationBudget({ texts, targetSeconds: params.maxSeconds, ...gapInput, ...rateInput })
     const budgetKey = params.budgetKey
-    ledger = budgetKey === undefined ? undefined : liveLedgerEntry(budgetKey, params.maxSeconds, Date.now())
-    if (budget.tier === 'over') {
-      // 单批就超 ⇒ 这是一份**新稿**：台账从这次拒收起重新记（此前批次不算在这份稿子上）。
-      if (budgetKey !== undefined) {
-        budgetLedger.set(budgetKey, { targetSeconds: params.maxSeconds, takes: new Map(), unassignedSeconds: 0, updatedAt: Date.now() })
+    if (params.audioFirst === true) {
+      // 2026-12-22（代码路线 audio-first）：旁白实测是时长权威 —— 预算估算超了也只给中性
+      // 确定性回执（不拒收、不记拆批台账、不教「提速 / 删字 / 改目标 / 重配」重试）。
+      if (budget.tier === 'over') {
+        const overPercent = Math.round((budget.overBySeconds / budget.targetSeconds) * 100)
+        tolerantNote = `时长提示（audio-first）：估算 ${budget.estimate.totalSeconds.toFixed(1)}s，`
+          + `超出当前目标 ${budget.targetSeconds.toFixed(1)}s 共 ${budget.overBySeconds.toFixed(1)}s（超 ${String(overPercent)}%）`
+          + ' —— 代码路线 audio-first 下旁白实测是时长权威：本次照常合成，镜长按实测 + 尾长自动写回、'
+          + '总时长目标随实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断），无需改稿或再次调用。'
+      } else if (budget.tier === 'tolerant') {
+        const overPercent = Math.round((budget.overBySeconds / budget.targetSeconds) * 100)
+        tolerantNote = `预算贴线：估算 ${budget.estimate.totalSeconds.toFixed(1)}s，目标 ${budget.targetSeconds.toFixed(1)}s`
+          + `（超 ${String(overPercent)}%，在 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 放行带内）`
+          + ' —— 真实时长以合成后的 ffprobe 为准；代码路线 audio-first 下镜长与目标随实测同步，照常合成。'
       }
-      throwError('CS-AGENT-FIX', { message: budgetRejectMessage(budget) })
-    }
-    if (ledger !== undefined) {
-      const carried = projectedSeconds(ledger, lines, budget.estimate, params.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS)
-      if (carried > budget.limitSeconds) {
-        // 累计超 ⇒ 台账**不动**：清掉它等于「再被拒一次就又能配一批」。
-        throwError('CS-AGENT-FIX', { message: splitRejectMessage(budget, carried, ledger) })
+    } else {
+      ledger = budgetKey === undefined ? undefined : liveLedgerEntry(budgetKey, params.maxSeconds, Date.now())
+      if (budget.tier === 'over') {
+        // 单批就超 ⇒ 这是一份**新稿**：台账从这次拒收起重新记（此前批次不算在这份稿子上）。
+        if (budgetKey !== undefined) {
+          budgetLedger.set(budgetKey, { targetSeconds: params.maxSeconds, takes: new Map(), unassignedSeconds: 0, updatedAt: Date.now() })
+        }
+        throwError('CS-AGENT-FIX', { message: budgetRejectMessage(budget) })
       }
-    }
-    if (budget.tier === 'tolerant') {
-      const overPercent = Math.round((budget.overBySeconds / budget.targetSeconds) * 100)
-      tolerantNote = `预算贴线：估算 ${budget.estimate.totalSeconds.toFixed(1)}s，目标 ${budget.targetSeconds.toFixed(1)}s`
-        + `（超 ${String(overPercent)}%，在 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 放行带内）`
-        + ' —— 真实时长以合成后的 ffprobe 为准；若混音阶段超长，提速或删句后重配。'
+      if (ledger !== undefined) {
+        const carried = projectedSeconds(ledger, lines, budget.estimate, params.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS)
+        if (carried > budget.limitSeconds) {
+          // 累计超 ⇒ 台账**不动**：清掉它等于「再被拒一次就又能配一批」。
+          throwError('CS-AGENT-FIX', { message: splitRejectMessage(budget, carried, ledger) })
+        }
+      }
+      if (budget.tier === 'tolerant') {
+        const overPercent = Math.round((budget.overBySeconds / budget.targetSeconds) * 100)
+        tolerantNote = `预算贴线：估算 ${budget.estimate.totalSeconds.toFixed(1)}s，目标 ${budget.targetSeconds.toFixed(1)}s`
+          + `（超 ${String(overPercent)}%，在 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 放行带内）`
+          + ' —— 真实时长以合成后的 ffprobe 为准；若混音阶段超长，提速或删句后重配。'
+      }
     }
   }
   const anchorSource: NarrationAnchorSource = params.voice?.refaudio !== undefined ? 'given' : 'first-line'

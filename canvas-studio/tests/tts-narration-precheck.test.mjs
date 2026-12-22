@@ -374,3 +374,48 @@ test('S5 接线：tts_narration 把实测语速回调与 budgetKey 交给 genera
   assert.match(source, /budgetKey:\s*projectId/u, '不传 budgetKey = 拆批累计判定不生效')
   assert.match(source, /拆成多次调用不放宽预算/u, '工具描述必须说清拆批不放宽预算')
 })
+
+// ── 2026-12-22：代码路线 audio-first 中性确定性回执（P1 #16） ──
+
+test('2026-12-22 代码路线 audio-first：预算估算超出只给中性 ℹ 回执（不拒收、不记拆批台账、不诱导重试）', async () => {
+  resetNarrationBudgetLedger()
+  const { calls, deps } = harness()
+  const result = await generateNarration(deps, { lines: [{ text: chars(140) }], fps: 30, maxSeconds: 20, audioFirst: true, budgetKey: 'p-af' })
+  assert.equal(calls.length, 1, 'audio-first 下超预算照常合成，不拒收')
+  const note = result.warnings.find((line) => line.includes('audio-first'))
+  assert.ok(note !== undefined, `必须带一条 audio-first 中性提示：${result.warnings.join(' / ')}`)
+  assert.match(note, /28\.0s/u)
+  assert.match(note, /本次照常合成/u)
+  assert.match(note, /无需改稿或再次调用/u)
+  assert.ok(!/提速|删到约|改目标时长|重配|额度未花|三选一|不要改用/u.test(note), `不许诱导重试：${note}`)
+
+  // 拆批也不拒收（audio-first 不记台账）
+  const second = await generateNarration(deps, { lines: [{ text: chars(60) }], fps: 30, maxSeconds: 20, audioFirst: true, budgetKey: 'p-af' })
+  assert.equal(second.clips.length, 1)
+  assert.equal(calls.length, 2)
+})
+
+test('2026-12-22 代码路线 audio-first：预算贴线提示不再教「提速或删句后重配」', async () => {
+  resetNarrationBudgetLedger()
+  const { deps } = harness()
+  const result = await generateNarration(deps, { lines: [{ text: chars(114) }], fps: 30, maxSeconds: 20, audioFirst: true })
+  const note = result.warnings.find((line) => /预算贴线/u.test(line))
+  assert.ok(note !== undefined, result.warnings.join(' / '))
+  assert.match(note, /照常合成/u)
+  assert.ok(!/提速|删句|重配/u.test(note), `旧诱导文案不得回潮：${note}`)
+})
+
+test('2026-12-22 对照：未传 audioFirst（生成路线 / strictDuration / AUDIO_FIRST=0）保留旧预检拒收与出路', async () => {
+  resetNarrationBudgetLedger()
+  const { calls, deps } = harness()
+  await assert.rejects(
+    () => generateNarration(deps, { lines: [{ text: chars(140) }], fps: 30, maxSeconds: 20 }),
+    (error) => /提速/u.test(error.message) && /额度未花/u.test(error.message),
+  )
+  assert.equal(calls.length, 0)
+})
+
+test('2026-12-22 接线守卫：tts_narration 按 durationAuthority 是否 audio 传 audioFirst（源码守卫）', () => {
+  const source = readFileSync(resolve(HERE, '../src/host-tools.ts'), 'utf8')
+  assert.match(source, /audioFirst:\s*durationPolicy\.durationAuthority === 'audio'/u, '不按路线传 audioFirst = 代码路线仍按旧文案拒收')
+})

@@ -28,7 +28,7 @@ import {
 } from '../lib/duration-policy.js'
 import { createStoryboard, emptyStoryboardSections, normalizeStoryboard, validateForSeed } from '../lib/contracts/storyboard.js'
 import { applyNarrationDurationWriteback } from '../lib/narration-duration-writeback.js'
-import { defineWebNativeTools } from '../lib/host-tools-web-native.js'
+import { defineWebNativeTools, shotSecondsOverrideNote } from '../lib/host-tools-web-native.js'
 import { applyStoryboardPatch } from '../lib/storyboard-patch.js'
 import { saveStoryboard } from '../lib/storyboard-store.js'
 
@@ -408,6 +408,19 @@ test('2026-12-22 web_write_shot_html：已配旁白实测的镜强制作物/页�
     await new Promise((resolve) => setTimeout(resolve, 80))
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
+})
+
+test('2026-12-22 web_render_shot 镜时长提示（纯函数）：已实测镜传入不采用；未实测镜不同给 ℹ', () => {
+  assert.match(
+    String(shotSecondsOverrideNote({ explicitSeconds: 5, storyboardSeconds: 8.1, measuredLocked: true, action: '渲染' })),
+    /⏱ 镜时长按故事板实测锁定值 8\.10s 渲染（传入 5\.00s 未采用/u,
+  )
+  assert.match(
+    String(shotSecondsOverrideNote({ explicitSeconds: 5, storyboardSeconds: 8.1, measuredLocked: false, action: '渲染' })),
+    /ℹ 镜时长 5\.00s 与故事板当前镜长 8\.10s 不同（该镜尚未记录旁白实测，按传入值渲染/u,
+  )
+  assert.equal(shotSecondsOverrideNote({ explicitSeconds: 8.1, storyboardSeconds: 8.1, measuredLocked: true, action: '渲染' }), undefined, '一致 ≤0.1s 不出提示')
+  assert.equal(shotSecondsOverrideNote({ explicitSeconds: undefined, storyboardSeconds: 8.1, measuredLocked: false, action: '渲染' }), undefined, '未传不出提示')
 })
 
 test('2026-12-22 严格时长标记：meta.strictDuration 归一化保留；策略退回 planned；按稿控字数告警', () => {

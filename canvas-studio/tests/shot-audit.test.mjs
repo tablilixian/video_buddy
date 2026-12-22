@@ -163,6 +163,7 @@ test('纪律守卫：SKILL 明文禁止生成后自主质检 + qc_shot opt-in', 
   const skill = await readFile(new URL('../skills/canvas-studio-creation/SKILL.md', import.meta.url), 'utf8')
   assert.ok(skill.includes('禁止生成后自主质检画面'), 'SKILL 工程卫生必须有禁检条目（CV-507）')
   assert.ok(skill.includes('禁止基于目测结论发起重出'), '必须禁止目测触发重出（D3）')
+  assert.ok(skill.includes('不得据此发起重渲'), 'web-native 评审图例外必须写明不据此重渲（与 CV-507 对齐）')
   assert.ok(skill.includes('裁决权在用户'), '视觉裁决权必须明文交还用户（D4）')
   const hostTools = await readFile(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
   assert.ok(hostTools.includes('opt-in：仅当用户明确要求'), 'qc_shot 必须降级为 opt-in（D5）')

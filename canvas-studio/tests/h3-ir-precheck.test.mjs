@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { assertH3IrPrompt, looksLikeH3Ir, detectIrTemplate, irModeMismatchHint, modeByPictureCount, prepareH3IrPrompt } from '../lib/h3-ir-validate.js'
+import { assertH3IrPrompt, looksLikeH3Ir, detectIrTemplate, irModeMismatchHint, prepareH3IrPrompt } from '../lib/h3-ir-validate.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const OFFICIAL_IR = JSON.parse(readFileSync(join(HERE, 'fixtures', 'official_ir.json'), 'utf8'))
@@ -121,17 +121,16 @@ test('CV-156：detectIrTemplate 只认模板形态，不认模式', () => {
   assert.equal(detectIrTemplate('summary: [keyframe completion] foo'), 'ref')
 })
 
-test('CV-156：modeByPictureCount 是数量→模式的唯一映射', () => {
-  assert.equal(modeByPictureCount(0), 'T2VA')
-  assert.equal(modeByPictureCount(1), 'I2VA')
-  assert.equal(modeByPictureCount(2), 'FL2VA')
-  assert.equal(modeByPictureCount(3), 'Ref2VA')
-  assert.equal(modeByPictureCount(6), 'Ref2VA')
+test('CV-269：模式由工具身份固定（按图片数量推模式的旧映射已退役）', () => {
+  const ir = readFileSync(join(HERE, '..', 'lib', 'h3-ir-validate.js'), 'utf8')
+  assert.equal(ir.includes('modeByPictureCount'), false, '旧的按图片数量推模式函数应已移除')
+  assert.ok(ir.includes('MODE_IDENTITY_HINT'), '应保留工具身份固定的模式说明（报错文案唯一来源）')
+  assert.ok(ir.includes('video_composite 恒为 Ref2VA'), '说明必须写明 video_composite 恒 Ref2VA')
 })
 
-test('CV-156：六段式 IR 按 2 图（FL2VA）预检 → 报错点出「模式选错」并给两步走方案', () => {
-  // 这正是实测踩到的形态：Agent 以「风格参考 + 首帧」语义（Ref2VA）写六段式，
-  // 传 2 张图 → 工具按数量解成 FL2VA → 一堆段名/对齐行 ERROR。
+test('CV-156 / CV-269：六段式 IR 落到 FL2VA 工具身份 → 报错点出「模式选错」并给两步走方案', () => {
+  // 实测踩到的形态：Agent 以「风格参考 + 首帧」语义（Ref2VA）写六段式，
+  // 却走了 video_generate（无 filenameTail ⇒ 工具身份 I2VA / FL2VA）→ 一堆段名/对齐行 ERROR。
   assert.throws(
     () => assertH3IrPrompt(A3.ir_output, { mode: 'FL2VA', duration: 5, pictures: 2 }),
     (err) => {
@@ -141,19 +140,22 @@ test('CV-156：六段式 IR 按 2 图（FL2VA）预检 → 报错点出「模式
       assert.ok(err.message.includes('六段式'), '应点出作者用的是六段式模板')
       assert.ok(err.message.includes('FL2VA'), '应说明工具判成了什么模式')
       assert.ok(err.message.includes('两步'), '应给出拆两步的正解')
+      assert.ok(err.message.includes('请改用 video_composite 传 filenames'), '应给出「改用 video_composite 多参考」的正解')
+      assert.ok(!err.message.includes('2 张通用参考走不了 Ref2VA'), '不得残留两图走不了 Ref2VA 的旧口径')
       return true
     },
   )
 })
 
-test('CV-156：三段式 IR 按 ≥3 图（Ref2VA）预检 → 指引改六段式或减图', () => {
+test('CV-156 / CV-269：三段式 IR 落到 Ref2VA 工具身份（video_composite）→ 指引改六段式或改用 video_generate', () => {
   assert.throws(
-    () => assertH3IrPrompt(A1.ir_output, { mode: 'Ref2VA', duration: 10, pictures: 3 }),
+    () => assertH3IrPrompt(A1.ir_output, { mode: 'Ref2VA', duration: 10, pictures: 2 }),
     (err) => {
       assert.ok(err.message.includes('模式选错'))
       assert.ok(err.message.includes('Ref2VA'), '应说明工具判成了 Ref2VA')
       assert.ok(err.message.includes('subject_definitions'), '应给出六段式段名清单')
-      assert.ok(err.message.includes('≤2 张'), '应给出「减图」这条出路')
+      assert.ok(err.message.includes('video_generate'), '应给出「改用 video_generate」这条出路')
+      assert.ok(!err.message.includes('≤2 张'), '不得再教「减到 ≤2 张」——2 张图走 video_composite 仍是 Ref2VA')
       return true
     },
   )
@@ -176,7 +178,8 @@ test('CV-156（CV-269 拆分后）：位次写死在工具描述里，模式由�
   // 拆分后「选工具 = 选模式」：工具描述不再引用数量→模式映射文案（旧节点重放的
   // 诊断提示仍保留在 h3-ir-validate 一处权威）。
   assert.equal(tools.includes('COUNT_MODE_HINT'), false, '工具描述不许再引用 COUNT_MODE_HINT（模式推断已随拆分退役）')
-  assert.ok(ir.includes('1 图 = 首帧 I2VA'), 'COUNT_MODE_HINT 应在 h3-ir-validate 里定义（重放路径诊断仍用）')
+  assert.ok(ir.includes('1 图 = 首帧 I2VA'), 'MODE_IDENTITY_HINT 应在 h3-ir-validate 里定义（报错诊断用）')
+  assert.ok(ir.includes('MODE_IDENTITY_HINT'), '模式说明常量必须存在')
 })
 
 // ---------------- CV-156 ③：irMode 显式声明（fail-fast 模式核对） ----------------
@@ -197,7 +200,8 @@ test('CV-156 ③：声明与位次不一致 → fail-fast 报「模式声明不�
       assert.ok(err.message.includes('irMode=I2VA'), '应回显声明值')
       assert.ok(err.message.includes('FL2VA'), '应说明按位次判成了什么')
       assert.ok(err.message.includes('两步走'), '应给「风格参考 + 首帧两步走」出路')
-      assert.ok(err.message.includes('端点由素材数量决定'), '应说明声明改变不了路由')
+      assert.ok(err.message.includes('端点由工具通道决定'), '应说明声明改变不了路由（选工具 = 选模式）')
+      assert.ok(!err.message.includes('2 张通用参考走不了 Ref2VA'), '不得再残留两图走不了 Ref2VA 的旧口径')
       return true
     },
   )

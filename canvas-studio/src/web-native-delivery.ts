@@ -45,6 +45,8 @@ export interface WebNativeDeliveryInput {
    */
   readonly hasAudio: boolean
   readonly targetDurationSec: number | null
+  /** 故事板 `meta.strictDuration === true`（严格时长口径；缺省 false = 偏差 ≤30% 只提示不阻断）。 */
+  readonly strictDuration?: boolean
   readonly baselineTargetDurationSec?: number
   readonly openIssues: string | null
   /** CV-525：自动落画布节点时的标题（缺省 `成片`）。 */
@@ -118,6 +120,7 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
       // 拼片不写版本锚点（那是 render_composition 的职责），卡里版本号交回磁盘真值。
       anchorVersion: null,
       targetDurationSec: input.targetDurationSec,
+      strictDuration: input.strictDuration === true,
       ...(input.baselineTargetDurationSec === undefined ? {} : { baselineTargetDurationSec: input.baselineTargetDurationSec }),
       openIssues: input.openIssues,
       loudness: {

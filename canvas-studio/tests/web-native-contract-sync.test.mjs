@@ -123,6 +123,19 @@ test('S3 skill 四处不再把 web_render_timeline 说成「只做拼接、音�
 
 // ── S2 接线守卫：timeline 的旧产物判定必须带上 data.json / tokens.css ──
 
+test('2026-12-22 镜时长口径（P1 #14）：web_render_shot 描述写明已实测镜忽略显式 shotSeconds；回执走统一 helper', () => {
+  const { description } = toolBlock('web_render_shot')
+  assert.match(description, /核对 acceptance/u, 'CV-507：评审图只核对不重渲')
+  assert.ok(!description.includes('read_image` 自查'), '旧「可 read_image 自查」不得回潮')
+  assert.match(SOURCE, /shotSeconds: \{ type: 'number' as const, description: '[^']*该镜已有旁白实测时忽略显式传入/u, 'web_render_shot 的 shotSeconds 参数描述必须写已实测镜忽略显式传入')
+  assert.match(SOURCE, /shotSecondsOverrideNote\(\{/u, '回执提示必须走 shotSecondsOverrideNote')
+  assert.match(SOURCE, /action: '渲染'/u, 'web_render_shot 必须用「渲染」口径的提示')
+  // 2026-12-22 交付时长分级接线（#12）：web_render_timeline 的 blocker 与 deliverable 同一判据
+  assert.match(SOURCE, /shouldDowngradeDurationMismatch\(\{/u, 'web_render_timeline 的 deliveryBlockers 必须复用同一降级判据')
+  assert.match(SOURCE, /strictDuration: deliveryStrictDuration/u, '必须把故事板 strictDuration 传给 deliverWebNativeFilm')
+  assert.match(SOURCE, /Math\.abs\(delta\) > durationToleranceSec && !downgraded/u, '降级后不得再往 deliveryBlockers 里推时长断言（否则会被写进未决项）')
+})
+
 test('S2 接线：web_render_timeline 调 judgeSegmentReuse 时传入 dataMtimeMs 与 tokensMtimeMs', () => {
   const start = SOURCE.indexOf('judgeSegmentReuse({')
   assert.ok(start >= 0, '找不到 judgeSegmentReuse 的调用')

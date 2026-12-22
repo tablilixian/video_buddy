@@ -15,8 +15,10 @@
  * - **复制不改节点**：画布节点 url 仍指向 assets/<uuid>.mp4，deliver/ 是复制副本
  *   （落节点逻辑零改动，卡点 K1）；card.json 记 assetFile 与节点 id 建立对应；
  * - **时长断言**（#15 的落地口）：|actual − plan.targetDuration| 超出容忍（绝对下限 2s 与
- *   目标 10% 取大，CV-527 放宽）⇒ card.json 标 `durationMismatch` 并进 blockers（不覆盖
- *   final.mp4——已渲好的片子不陪葬，D4）；
+ *   目标 10% 取大，CV-527 放宽）⇒ card.json 标 `durationMismatch`；
+ *   2026-12-22 起按用户口径分级：默认（`meta.strictDuration !== true`）偏差 ≤30% 降级为
+ *   `ℹ` 提示、**不进 blockers**（成片照常交付）；仅 `meta.strictDuration === true` 或
+ *   偏差 >30% 才进 blockers（不覆盖 final.mp4——已渲好的片子不陪葬，D4）；
  * - **handoff 倒逼**（#2，D3）：未决项读 PROGRESS「已知未决」段（宿主锚点已保留模型
  *   手写段），为空 ⇒ card.json 标 `deliveredWithGaps` + 回执硬提醒——不加新审批门。
  *
@@ -45,6 +47,32 @@ export const DELIVER_DURATION_TOLERANCE_RATIO = 0.1
 export function deliverDurationToleranceSec(targetSec: number): number {
   const target = Number.isFinite(targetSec) && targetSec > 0 ? targetSec : 0
   return Math.max(DELIVER_DURATION_TOLERANCE_SEC, Math.round(target * DELIVER_DURATION_TOLERANCE_RATIO * 10) / 10)
+}
+
+/**
+ * 非 strict 时长提示带：偏差 ≤30% 时降级为 `ℹ` 提示、不阻断交付（2026-12-22 用户口径）。
+ *
+ * 与 `judgeAudioFirstTargetDrift` 的 ±30% 同口径：默认只提示，仅 `meta.strictDuration === true`
+ * 或偏差 >30% 才进 blockers。
+ */
+export const DELIVER_DURATION_GRACE_RATIO = 0.3
+
+/**
+ * 时长失配是否降级为 `ℹ` 提示（纯函数，反向变异靶）。
+ *
+ * - `strictDuration === true` ⇒ 不降级（严格时长口径仍阻断）；
+ * - 目标 / 偏差无法判定（null 或非正目标）⇒ 不降级（保守走阻断）；
+ * - 默认口径且 |偏差| / 目标 ≤30% ⇒ 降级。
+ */
+export function shouldDowngradeDurationMismatch(input: {
+  readonly deltaSec: number | null
+  readonly targetDurationSec: number | null
+  readonly strictDuration?: boolean | undefined
+}): boolean {
+  if (input.strictDuration === true) return false
+  const target = input.targetDurationSec
+  if (input.deltaSec === null || target === null || !Number.isFinite(target) || !(target > 0)) return false
+  return Math.abs(input.deltaSec) / target <= DELIVER_DURATION_GRACE_RATIO
 }
 
 /**
@@ -178,6 +206,11 @@ export interface DeliverableInput {
   anchorVersion: number | null
   targetDurationSec: number | null
   /**
+   * 故事板 `meta.strictDuration === true`（严格按时长口径）：时长失配即使偏差 ≤30% 也进
+   * blockers。缺省 false = 默认口径（偏差 ≤30% 降级为 `ℹ` 提示、不阻断交付）。
+   */
+  strictDuration?: boolean
+  /**
    * S4（2026-11-28 拍 3）：时长基准（意图卡确认值 / 首笔写回锁定）。**缺省不写**——
    * 老项目没有基准时不假装有。进卡后「片子超长」判据有了历史锚点（不再只跟被
    * 写回的 targetDurationSec 比——那是被内容牵着走的值）。
@@ -209,6 +242,10 @@ export interface DeliverableResult {
   durationMismatch: boolean
   /** 实际 − 目标（秒，一位小数）；target 缺省时 null。 */
   deltaSec: number | null
+  /** 时长失配已按默认口径降级为 `ℹ` 提示（未进 blockers，成片照常交付）。 */
+  durationDowngraded: boolean
+  /** 降级时的 `ℹ` 提示行（回执逐条输出；无降级为空数组）。 */
+  durationNotes: string[]
   /**
    * A1：响度闸拒绝了这次交付 ⇒ **没有**覆盖写 `deliver/final.mp4`（卡照写）。
    * 成片本身在 `assets/` 与画布节点上，不受影响；`finalIsStale` 说明磁盘上的
@@ -249,6 +286,10 @@ export interface DeliveryCard {
     deltaSec: number | null
     toleranceSec: number
     durationMismatch: boolean
+    /** 严格时长口径（`meta.strictDuration === true`）。 */
+    strictDuration: boolean
+    /** 时长失配是否已降级为 `ℹ` 提示（非 strict 且偏差 ≤30%）。 */
+    downgraded: boolean
   }
   /**
    * A1：交付裁决。`deliverable=false` ⇒ `deliver/final.mp4` **没有被本次覆盖**
@@ -291,6 +332,13 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
     ? DELIVER_DURATION_TOLERANCE_SEC
     : deliverDurationToleranceSec(input.targetDurationSec)
   const durationMismatch = deltaSec !== null && Math.abs(deltaSec) > toleranceSec
+  const strictDuration = input.strictDuration === true
+  const durationDowngraded = durationMismatch && shouldDowngradeDurationMismatch({
+    deltaSec,
+    targetDurationSec: input.targetDurationSec,
+    strictDuration,
+  })
+  const durationNotes: string[] = []
   // REQ-041 F5：版本号以**磁盘上的最新快照**为准，不信调用方手里那份（它可能是写锚点
   // 之前读的，真机就写出「卡 v7 / 快照 v8」）。目录为空时才回落到入参。
   const anchorVersion = currentAnchorVersion(input.projectDir) ?? input.anchorVersion
@@ -309,12 +357,26 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
   // 仍在 assets/ 与画布节点上，不陪葬（沿用 D4）。
   const blockers: string[] = [...(gate?.blockers ?? [])]
   if (durationMismatch) {
-    blockers.push(
-      `时长断言：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
-      + `（容忍 ±${String(toleranceSec)}s）—— 这不是目标片长的成片，deliver/final.mp4 **未覆盖**。`
-      + '两条修法：① 缺的段补进**同一份** manifest 再渲（多镜混编请走 compose_video 统一拼装）；'
-      + '② 目标时长本来就变了 ⇒ 更新项目目标时长后再交付',
-    )
+    const target = input.targetDurationSec ?? 0
+    const overPercent = target > 0 ? Math.round((Math.abs(deltaSec ?? 0) / target) * 100) : 100
+    if (durationDowngraded) {
+      // 2026-12-22：非 strict 且偏差 ≤30% ⇒ 只给 ℹ 提示，不进 blockers、不挡交付。
+      durationNotes.push(
+        `时长提示：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
+        + `（容忍 ±${String(toleranceSec)}s；偏差 ${String(overPercent)}% ≤ 30%，默认口径只提示、不阻断交付）`
+        + ' —— 成片照常交付；若用户明确要求严格按目标时长，请在故事板写 `meta.strictDuration:true` 后再交付',
+      )
+    } else {
+      const reason = strictDuration
+        ? '故事板 meta.strictDuration:true 严格时长口径'
+        : `偏差 ${String(overPercent)}% 超过 30% 提示带`
+      blockers.push(
+        `时长断言：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
+        + `（容忍 ±${String(toleranceSec)}s；${reason}）—— 这不是目标片长的成片，deliver/final.mp4 **未覆盖**。`
+        + '两条修法：① 缺的段补进**同一份** manifest 再渲（多镜混编请走 compose_video 统一拼装）；'
+        + '② 目标时长本来就变了 ⇒ 更新项目目标时长后再交付',
+      )
+    }
   }
   const rejected = blockers.length > 0
   const finalIsStale = rejected && existsSync(finalPath)
@@ -347,6 +409,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
         deltaSec,
         toleranceSec,
         durationMismatch,
+        strictDuration,
+        downgraded: durationDowngraded,
       },
       verdict: {
         // CV-500 批 D1：不再只看响度闸 —— 时长断言也在 blockers 里。
@@ -381,6 +445,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       deliveredWithGaps,
       durationMismatch,
       deltaSec,
+      durationDowngraded,
+      durationNotes,
       rejected,
       blockers,
       finalIsStale,
@@ -395,6 +461,8 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       deliveredWithGaps,
       durationMismatch,
       deltaSec,
+      durationDowngraded,
+      durationNotes,
       rejected,
       blockers,
       finalIsStale,
@@ -423,7 +491,9 @@ export function deliveryReceiptLines(result: DeliverableResult | null): string[]
   // A1/D1：硬 blocker 逐条 ❌（响度/音轨/时长；每条自带修法）—— 理由不能只躺在 card.json 里
   for (const blocker of result.blockers) lines.push(`❌ ${blocker}`)
   for (const warning of result.loudness?.warnings ?? []) lines.push(`⚠️ ${warning}`)
-  // 2026-12-03：删掉这里的「时长断言」二次播报 —— D1 之后时长失配**必然**进 `blockers`，
+  // 2026-12-22：非 strict 且偏差 ≤30% 的时长失配走 ℹ 提示（不进 blockers，成片照常交付）。
+  for (const note of result.durationNotes) lines.push(`ℹ ${note}`)
+  // 2026-12-03：删掉这里的「时长断言」二次播报 —— D1 之后未降级的时长失配**必然**进 `blockers`，
   // 上面那个 for 已经用 ❌ 打过一遍（带 deltaSec、容忍值与两条修法）。同一事实播报两次，
   // 读的人会以为有两个问题。判据本身没动，只是不再重复说（`durationMismatch` 字段照旧写卡）。
   if (result.deliveredWithGaps) {

@@ -3,7 +3,7 @@
 - 本册所有分册与本文件同目录：`skills/canvas-studio-creation/references/`。
 - 读分册**必须用绝对路径**（路径里要带 `/skills/` 段，如 `…/skills/canvas-studio-creation/references/toolchain-shots.md`）；裸 `references/` 或项目内同名目录会被算成非分册调用，吃掉阶段预算。
 - 唯一权威链：本册（步骤级）→ `references/toolchain.md`（阶段级）→ `references/toolchain-*.md`（工具参数）→ `references/tool-contracts.md`（字段级）→ `references/quick-reference.md`（症状）。
-- 阶段预算（代码硬闸）：S1 故事板期（交付前 3 次 / 分册 12 次 / 墙钟 300s，从会话首个工具调用起算）→ S2 素材与逐镜期（产出闸 3 / 总闸 12 / 分册 8）→ S3 声音与文案期（3 / 8 / 8）→ S4 合成交付期（3 / 10 / 8）→ S5 质检期（2 / 3 / 4）。交付物成功即解锁产出闸；下游不卡墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。预算耗尽可调 `ask_user_choice` 申请加额（每阶段一次 +4 次），回执末行回显余额。
+- 阶段预算（代码硬闸）：S1 故事板期（交付前 3 次 / 分册 12 次 / 墙钟 420s，从会话首个工具调用起算）→ S2 素材与逐镜期（产出闸 3 / 总闸 12 / 分册 8）→ S3 声音与文案期（3 / 8 / 8）→ S4 合成交付期（3 / 10 / 8）→ S5 质检期（2 / 3 / 4）。交付物成功即解锁产出闸；下游不卡墙钟；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。预算耗尽可调 `ask_user_choice` 申请加额（每阶段一次 +4 次），回执末行回显余额。
 - 时长口径（CV-526 · audio-first 2026-12-17，按路线）：**代码路线（web-native/remotion/mixed）**一知识点一镜，写故事板时镜长是**估算占位**（旁白按目标时长分配、每镜 ≥30 字），落地后**先合成旁白**（`tts_narration` 逐段 `shotRef`），按实测秒数 + 0.7s 尾长、按 fps 帧向上取整**无条件自动写回**镜长（同步 §03 旁白句 `duration`、`shot.frames`、镜页 `data-shot-seconds`，不再有 ±15% 拦截；过短 <1.5s / 过长 >20s 只提示）；总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）；已实测镜镜长锁定（patch / 显式 `shotSeconds` 不得改回）；用户明确要求严格时长时写 `meta.strictDuration:true`；`write_storyboard` 回执的「⏱ 时长估算」仅预览；`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径。**生成路线（canvas/H3）**生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收，实测 ±15% 且 ≤20s 自动回写；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`），账单类错误不兜。
 
 ## 主链：11 步（编号沿用总纲）
@@ -21,13 +21,13 @@
 | 6a 关键帧确认（条件门） | 用户确认 | `submit_keyframes_for_approval` | — | 仅出过关键帧才走（免计次） | 用户点「确认关键帧」 | —（审批门） |
 | 7 上传 | 素材句柄 `asset_id` | `upload_image` | `references/toolchain-shots.md` §阶段二工具表 | 逐镜图已出（逐个等结果） | `asset_id` 回执 | S2 |
 | 8 文案策划 | 「文案」节点（对白 / 音效 / 字幕） | `write_script` | `references/toolchain-shots.md` §文案小节 | 「是否需要配音」已定 | 节点回执 | S3 |
-| 9 逐镜视频 | 视频片段节点 | `video_composite` · `video_generate` | `references/shot-format.md` §逐镜视频 · `references/toolchain-shots.md` §视频生成参数现状 | ≥3 张参考图；逐镜显式 `generateAudio=true`；返工传 `replaces` | 节点回执 | S2 |
+| 9 逐镜视频 | 视频片段节点 | `video_composite` · `video_generate` | `references/shot-format.md` §逐镜视频 · `references/toolchain-shots.md` §视频生成参数现状 | 参考 ≥3 张更稳（`video_composite` 1~9 张恒 Ref2VA；首尾帧用 `video_generate`）；逐镜显式 `generateAudio=true`；返工传 `replaces` | 节点回执 | S2 |
 | 10 成片合成 | 成片 mp4 + 交付卡 | `compose_video` · `render_composition` · `web_render_timeline` | `references/shot-format.md` §成片合成 · `references/toolchain-assemble.md` §阶段四工具表 · `references/layout-recipes.md` | 已落地；路线与意图卡一致（路线锁） | 渲染回执 | S4 |
 | 11 质检报告（opt-in） | 质检报告 | `qc_shot` | `references/toolchain-assemble.md` · `references/tool-contracts.md` §1 | 成片已出 **且** 用户明确要求 | 报告 | S5 |
 
 ## web-native 分支（`route=web-native` 或逐镜走 HTML 时，替换第 4–10 步的逐镜生成/合成）
 
-> **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef 合成 → 实测时长自动写回镜长）→ W1 写 HTML（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM（旁白已定稿）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白、再按回写后的镜长写页面（`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长；显式传了且与故事板差 >0.1s 会告警）。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、首帧封面只由 `web_render_shot` 产生（抽帧评审拼版图/评审大图只落盘、不落画布，回执给路径）；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
+> **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 逐段 shotRef 合成 → 实测时长自动写回镜长）→ W1 写 HTML（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM（旁白已定稿）→ W5 web_render_timeline 一次拼片混音交付 → W6 只探 deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白、再按回写后的镜长写页面（`web_write_shot_html` 不传 `shotSeconds` 自动取故事板当前镜长；已实测镜忽略显式传入并回执说明、页面 `data-shot-seconds` 一并改回；未实测镜与故事板镜长不同时按传入值写入并给 `ℹ` 提示）。**W3 不能跳过**：分镜托盘里的逐镜片段、版本链、首帧封面只由 `web_render_shot` 产生（抽帧评审拼版图/评审大图只落盘、不落画布，回执给路径）；`web_render_timeline` 只复用/补渲并拼成片、写交付卡，**不把逐镜 mp4 落画布、不绑托盘**。**返工环**：改某镜 → W1（覆盖同 id）→ W2 → W3（该镜新版本）→ W5（其余镜复用、重拼重混）。顺序不要反：先 W5 再补 W3 会因 timeline 不写渲染指纹而重渲该镜。
 
 | 步 | 产出物 | 主用工具 | 本步该读的分册（相对 skill 根） | 门禁 | 完成信号 | 阶段 |
 |---|---|---|---|---|---|---|

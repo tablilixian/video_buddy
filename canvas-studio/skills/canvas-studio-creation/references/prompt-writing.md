@@ -12,7 +12,7 @@
 
 ### 含文字图片：Qwen 一步直出（CV-270 + R-P1-03，必须遵守）
 
-**首选路径（一步直出）**：纯文生图且 prompt 含**要显示到画面上的文字**（引号框住、未被否定）时，Host 逐次调用**现算路由**（R-P1-03，`src/model-route.ts`）自动走 **Qwen 文字渲染链路**（`image.qwen-image-2.1`）——中文逐字正确（探针实测《剑归江湖》四字无错字，约 20s 比 Krea2 慢，无字图不要走）。调 `image_generate` 或 `image_generate_withtxt` **等价**：端点由 Host 按提示词现算，你不必为选端点纠结。命中本路径时产物已是逐字正确，文字仍错时带修正后的文字规格重出（无修复兜底）。
+**首选路径（一步直出）**：纯文生图且 prompt 含**要显示到画面上的文字**（引号框住、未被否定）时，Host 逐次调用**现算路由**（R-P1-03）自动走 **Qwen 文字渲染链路**（`image.qwen-image-2.1`）——中文逐字正确（探针实测《剑归江湖》四字无错字，约 20s 比 Krea2 慢，无字图不要走）。调 `image_generate` 或 `image_generate_withtxt` **等价**：端点由 Host 按提示词现算，你不必为选端点纠结。命中本路径时产物已是逐字正确，文字仍错时带修正后的文字规格重出（无修复兜底）。
 
 **无自动兜底（迁移 2026-11-22）**：Boogu 改字特化已下线，CV-212 自动修复链随之退役——出图文字仍错时，agent 用 `image_generate_withtxt` 重出（带修正后的文字规格句）。
 
@@ -21,7 +21,7 @@
 
 #### 检测算法（agent 与 host 工具共用）
 
-实现位置：`src/text-detection.ts`（单测在 `tests/text-detection.test.mjs`）：
+检测算法（Host 侧实现，agent 只按下列判据理解行为）：
 
 | 函数 | 作用 |
 |---|---|
@@ -90,8 +90,8 @@ skill 加载失败时**不要卡流程** —— 按下面的降级骨架自行�
 
 生成视频（video_generate / video_composite）前**必须先用 `skill` 工具加载 `h3-prompt-writing`**，并按模式读该 skill 资源目录下的对应 references 文件——不要凭记忆或一句话摘要写 prompt：
 
-- **Ref2VA 多参考（video_composite ≥3 张）**：读 h3-prompt-writing 的 `ref-en.txt`，按六段式写。
-- **FL2VA（video_generate 单图 / video_composite 两图首尾帧）**：读 h3-prompt-writing 的 `base-en.txt`。
+- **Ref2VA 多参考（video_composite，1~9 张；参考 ≥3 张更稳）**：读 h3-prompt-writing 的 `ref-en.txt`，按六段式写。
+- **FL2VA / I2VA / T2VA（video_generate：`filename` + `filenameTail` 首尾帧 FL2VA / 仅 `filename` 单首帧 I2VA / 无图 T2VA）**：读 h3-prompt-writing 的 `base-en.txt`。
 
 对白标签、说话人 ID、运镜词汇、镜头切分等基础语法两种模式共用，以上游 references 为准。
 
@@ -104,4 +104,4 @@ skill 加载失败时**不要卡流程** —— 按下面的降级骨架自行�
 5. `overall_soundscape:` 1–4 句环境音与动作音总结。
 6. `non_diegetic_music:` 1–3 句 BGM（乐器/速度/强弱变化，不写情绪词；无则 N/A）。
 
-**FL2VA 降级骨架（h3-prompt-writing 加载失败时用，勿卡流程）**：首行对齐指令——video_generate 单首帧固定 `For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.`；video_composite 两图首尾帧固定 `How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.`（S.SS = 时长两位小数）。随后空行 + 三字段：`integrated_multimodal_description:`（沿时间轴的画面/动作/运镜/台词）、`overall_soundscape:`（环境音 1–4 句）、`non_diegetic_music:`（BGM 1–3 句，无则 N/A）；总长控制在 200 词内，对白用 `<d>[语言]原话</d>` 逐字保留不翻译。降级骨架只覆盖 FL2VA；要走 Ref2VA 而加载失败时，按上方六段式骨架写，并在回复开头说明「未按完整规范执行（skill 加载失败）」。
+**FL2VA 降级骨架（h3-prompt-writing 加载失败时用，勿卡流程）**：首行对齐指令——video_generate 单首帧（I2VA）固定 `For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.`；首帧 + 尾帧（`filename` + `filenameTail`，FL2VA）固定 `How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.`（S.SS = 时长两位小数）。随后空行 + 三字段：`integrated_multimodal_description:`（沿时间轴的画面/动作/运镜/台词）、`overall_soundscape:`（环境音 1–4 句）、`non_diegetic_music:`（BGM 1–3 句，无则 N/A）；总长控制在 200 词内，对白用 `<d>[语言]原话</d>` 逐字保留不翻译。降级骨架只覆盖 FL2VA；要走 Ref2VA 而加载失败时，按上方六段式骨架写，并在回复开头说明「未按完整规范执行（skill 加载失败）」。

@@ -155,27 +155,28 @@ test('消费侧：客户端必须从 question-result 引入判定，不得自己
 
 // ── 四、skill 层：豁免必须写在强制框架之前 ──────────────────────────────────
 
-test('clarification.md / SKILL.md：放手跑下 confirm_intent_card 必调（不得与 ask_user_choice 一起禁掉）', () => {
+test('clarification.md / SKILL.md：意图卡必调且真实阻塞（不得与 ask_user_choice 一起禁掉）', () => {
   const raw = readFileSync(
     new URL('../skills/canvas-studio-creation/references/clarification.md', import.meta.url), 'utf8',
   )
   assert.ok(!raw.includes('`ask_user_choice` 与 `confirm_intent_card` **一律不调用**'), '旧口径不得回潮（意图卡不调 write_storyboard 会被拒收）')
-  assert.match(raw, /`confirm_intent_card` 必调/u, '放手跑必须明写 confirm_intent_card 必调')
-  assert.match(raw, /宿主自动采用默认/u, '必须说明放手跑下宿主自动采用默认（不弹窗、不阻塞）')
+  assert.match(raw, /`confirm_intent_card`\s*(?:\*\*)?必调/u, '阶段一必须明写 confirm_intent_card 必调')
+  assert.match(raw, /真实弹卡阻塞/u, '必须说明意图卡真实阻塞（不是静默采用默认）')
+  assert.match(raw, /不计入提问预算/u, '必须说明意图卡不计入 ≤3 提问预算')
   const skill = readFileSync(new URL('../skills/canvas-studio-creation/SKILL.md', import.meta.url), 'utf8')
-  assert.match(skill, /`confirm_intent_card` \*\*必调\*\*/u, '总纲放手跑模式必须写明 confirm_intent_card 必调')
+  assert.match(skill, /`confirm_intent_card` 必调/u, '总纲必须写明 confirm_intent_card 必调')
 })
 
-test('clarification.md：放手跑短路必须排在「开始策划前用 ask_user_choice」之前', () => {
+test('clarification.md：阶段一提问限量必须排在「开始策划前用 ask_user_choice」之前', () => {
   const raw = readFileSync(
     new URL('../skills/canvas-studio-creation/references/clarification.md', import.meta.url), 'utf8',
   )
-  const shortCircuitAt = raw.indexOf('放手跑（auto）下本文件')
+  const budgetAt = raw.indexOf('## 阶段一提问限量（意图卡之外 ≤3 问）')
   const hardCommandAt = raw.indexOf('开始策划前用 **ask_user_choice 工具**确认')
-  assert.ok(shortCircuitAt >= 0, '必须有放手跑整节作废的显式声明')
-  assert.ok(hardCommandAt >= 0, '硬命令仍应在（它是 confirm 模式的主路径）')
+  assert.ok(budgetAt >= 0, '必须有阶段一提问限量的显式声明')
+  assert.ok(hardCommandAt >= 0, '硬命令仍应在（它是意图卡之外逐项提问的主路径）')
   assert.ok(
-    shortCircuitAt < hardCommandAt,
-    '豁免写在强制框架之后等于没写 —— 实测模型就是照着后面的硬命令提问的',
+    budgetAt < hardCommandAt,
+    '限量说明写在强制框架之后等于没写 —— 实测模型就是照着后面的硬命令无限提问的',
   )
 })

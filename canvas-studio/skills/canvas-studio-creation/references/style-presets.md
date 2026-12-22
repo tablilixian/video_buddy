@@ -56,7 +56,7 @@
 - **字幕（CV-213 默认不开）**：视频生成路径默认**不**叠加字幕 / 字幕条 / 时间轴文字。即使上游 skill 流程里有字幕步骤，agent 在画布上默认跳过——除非用户显式开口要字幕。字幕 / 对白 / 广告词 / 旁白文案默认走 write_script 落到「文案」节点（成片详情展示），**默认不烧录进画面**；用户明确要硬字幕时调 `subtitle_burn`（真实工具）传视频节点 + cues 字幕数组烧录，样式默认中英双行（英白上 / 中米黄下 / 黑描边）。
 - 背景音乐：`music_generation`（真实工具，Drama txt2audio / Yue2）可生成 BGM——产物音频节点作 `compose_video` 的 `bgmNodeId` 混音；写法先加载技能 `music-prompt-writing`，时长按 toolchain「BGM 时长铁律」。
 - 旁白 TTS：`tts_voiceover`（CV-271 起为真实工具，Drama txt2speech / VoxCPM2）可合成配音音频——写法先加载技能 `voiceover-writing`；⚠️ 配音节点**不能作 `bgmNodeId`**（compose 只挂 BGM），要进成片走视频工具的 `audioRefs`（先 `cut_audio` 裁到 ≤15s）。若上游 skill 流程以旧口径调用配音获取降级指引，现在会直接拿到真实音频。
-- 「确认图」类风格（如合作游戏开场）：直接复用第 5 步定妆锚点 + 逐步确认门禁，先出确认图让用户拍板再生成。
+- 「确认图」类风格（如合作游戏开场）：直接复用第 5 步定妆锚点 + 阶段一确认（意图卡 / 样张确认），先出确认图让用户拍板再生成。
 
 ## 画风表达（0.7.0 对拍：不再有 style 参数）
 

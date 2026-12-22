@@ -34,11 +34,11 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 
 ## 工作流
 
-0. **先问清（confirm 模式）**：**只打断用户一次**——把「只有用户能答」的项合并进总纲的
+0. **先问清（阶段一意图卡与提问预算）**：**只打断用户一次**——把「只有用户能答」的项合并进总纲的
    一次性意图卡（`canvas-studio-creation/references/intent-card.md`）。**音色人格**是科普片最常见的一项
    （未指定**不得**自行从资产库挑，审美归用户，缺省用 tts 缺省锚并交付时说明）。
-   逐项 `ask_user_choice` 仅为降级路径（≤3 问）。实测有会话拖到第 33 步才问，答案一变全返工。
-   **auto 模式不问也不弹卡**（按默认值继续、假设写进 `write_note`）；这是需求澄清，**不是审批门**。
+   逐项 `ask_user_choice` 仅为降级路径（计入阶段一 ≤3 提问预算）。实测有会话拖到第 33 步才问，答案一变全返工。
+   推不出的要素自列假设并写进 `write_note`；这是需求澄清，**不是审批门**。
 
 1. **取真值**：`list_shots` 读每个视频片段的**真实时长**（素材轨时长的唯一合法来源）；`list_references` 取角色 / 风格资产卡与图片。有旁白时以 `tts_voiceover` 结果里的真值时长为准。
 2. **组装 `CompositionManifest`**：**先 `scaffold_manifest({ title, durationSeconds })` 拿骨架**（已含顶层 `id`、`meta`、片头片尾与时长自洽），再往 `tracks` 里加你的轨。**先挑卡再动手，不要从空 tracks 发明镜头**：整片结构用 `scaffold_manifest` 的
@@ -54,7 +54,7 @@ description: 代码驱动科普成片规范（canvas-studio 的 render_compositi
 产物可继续手改（不是二选一）→ `references/template-usage.md`。
 手写整份也行，但**先读 `references/manifest-contract.md` 顶部速查表**（四类首轮高频坑）与硬约束（顶层 `id` 必填最常见）。`meta` + `tracks` + 可选 `audio`。
 **大 manifest 禁止手写（RQ-18，REQ-038）**：目标超过 **40 轨**（或超过 3 个镜头/段）时，禁止逐条手写轨 —— 必须走 `scaffold_manifest` 的 `recipe`（片型配方，卡自动长出完整版式）或按 `references/content-spec.md` 的 spec schema 填空生成；同构元素（logo 墙 / 截图墙 / 标签行）一律用聚合原语 `logoWall` / `assetGrid` / `chipRow` / `codePanel` / `ticker`（一条轨顶 N 条），不要逐条摆 `image`。手搓 265 轨的历史（playsout 复刻）产出过 3 个真 bug 且不可维护 —— 结构要由数据（spec / recipe / 卡）生成，人不写轨。
-3. **方案预览（可选，非审批门；与第 0 步分工：第 0 步问"事实"，这里给"方案"）**：用 `ask_user_choice` 给出成片结构预览——**轨道时序表**（video 轨须同时显示「声明时长 / 真值」两列）与可调项（时长档位 / 字幕粒度 / 卡片取舍）供用户挑；措辞按「可选方案」写，**不要写成流程门**。用户不挑就按推荐方案默认。放手跑模式跳过本步。
+3. **方案预览（可选，非审批门；与第 0 步分工：第 0 步问"事实"，这里给"方案"）**：用 `ask_user_choice` 给出成片结构预览——**轨道时序表**（video 轨须同时显示「声明时长 / 真值」两列）与可调项（时长档位 / 字幕粒度 / 卡片取舍）供用户挑；措辞按「可选方案」写，**不要写成流程门**。用户不挑就按推荐方案默认；用户已点名方案或不关心可调项时跳过本步（默认假设写进回复）。
 4. **先出片，再丰富**（下节 R0–R6）：拿到骨架就渲一版 `quality:"draft"`，之后每轮只加一层、每轮都出片 → 见下一节。**不要等 manifest 写完才渲**。
    **骨架落盘后的下一条命令必须是 `render_composition`**（禁止顺序倒置）：画幅 / 字号 / 版式不对**都是 spec 的问题**，改 spec 重跑 `scaffold_manifest`；**不许**此时去读或改宿主源码、也不许另写一份生成器 / 手搓 manifest 来「绕过版式限制」。真机有过 13:22→15:02 共 100 分钟零出片：全部时间用于「发现画幅是 1920×1080 而非竖屏 ⇒ 决定重写渲染层 ⇒ 反复 grep 源码 ⇒ 一次没落笔」—— 它手上那份 manifest 其实早已合法可渲。口径见 `references/content-spec.md` 的「出片优先（M1 硬规则）」。
 5. **调 `render_composition({ manifest })`**：放行由该工具自身承担（与 `compose_video` 同口径），本 skill **不设门**。**不要传 `projectId`**。

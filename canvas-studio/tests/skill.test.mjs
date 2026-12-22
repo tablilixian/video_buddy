@@ -70,9 +70,10 @@ test('skill 内容：覆盖工具链与 upload 核心规则', () => {
   assert.ok(full.includes('shotRefs'), '缺少分镜卡关联指引')
 })
 
-test('skill 内容：包含 P7 审批门禁协议、五要素点选澄清与 H3 提示词规范', () => {
-  assert.ok(full.includes('逐步确认'), '缺少执行模式说明')
-  assert.ok(full.includes('放手跑'), '缺少放手跑模式说明')
+test('skill 内容：包含两阶段与确认门、五要素点选澄清与 H3 提示词规范', () => {
+  assert.ok(full.includes('两阶段与确认门'), '缺少两阶段与确认门说明')
+  assert.ok(full.includes('阶段一 · 故事板阶段'), '缺少阶段一说明')
+  assert.ok(full.includes('阶段二 · 落地后阶段'), '缺少阶段二说明')
   assert.ok(full.includes('批准'), '缺少审批等待说明')
   for (const element of ['时长', '画幅', '风格', '节奏', '受众']) {
     assert.ok(full.includes(element), `缺少澄清要素 ${element}`)

@@ -173,6 +173,10 @@ const EXEMPT = new Map(Object.entries({
   //         CV-435 读图能力恢复后 toolchain.md §7 与 code-driven-explainer 分册把
   //         read_image 定为画面取证首选，skill 层必须能点名它；注册面在运行时，非本仓。
   'runtime-native-tools': ['read_image'],
+  // ── 组 9：工作流状态名（workflow.state 枚举值，不是工具）。
+  //         2026-12-22 移除执行模式后总纲改按两阶段描述，`keyframe_review`（阶段二
+  //         关键帧待审态）写进 SKILL.md 正文；它是 contracts/project.ts 的状态值。
+  'workflow-state-names': ['keyframe_review'],
 }))
 
 /** 展开成词 → 理由的扁平表。 */

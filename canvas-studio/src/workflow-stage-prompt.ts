@@ -4,7 +4,7 @@
  *   「项目记录（projects.json）绝对路径」注入 system prompt，让 agent 无需翻源码 /
  *   猜目录就能确定现在在哪个阶段、该做什么。
  *
- * 2026-12-22：执行模式（confirm / auto）已移除，本小节从「注入执行模式」改为
+ * 2026-12-22：模式开关（confirm / auto）已移除，本小节从「注入模式」改为
  * 「注入当前阶段」——阶段由 `workflow.state` 派生（storyboarding = 阶段一；
  * executing / keyframe_review = 阶段二），会话中期会变化（落地、关键帧提交 / 确认 /
  * 打回），且这些写路径不发事件 —— 所以 `routes.ts` 在状态变更后调用

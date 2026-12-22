@@ -40,7 +40,7 @@
 | 工具 | 用途 | 关键参数 |
 | --- | --- | --- |
 | ask_user_choice | 点选式提问（澄清阶段必用） | question、options[]（推荐项加「（推荐）」）、allowFreeText?（缺省开启自由输入框，false 隐藏）、multiSelect?（true 为多选，答案以「、」拼接） |
-| confirm_intent_card | **一次性字段级意图卡**（2026-11-05，阶段一唯一打断；细则见 `references/intent-card.md`） | `fields`（JSON 字符串，1–12 项：key/label/value/source/reason?/confidence?/kind?）、`question?`；五段分区 explicit / inferred / conflict / needsUser / defaults，卡片逐字段可编辑、一次提交。答案以 JSON 字符串回流；放手跑不弹卡、超时按默认值继续 |
+| confirm_intent_card | **一次性字段级意图卡**（2026-11-05，阶段一唯一打断；细则见 `references/intent-card.md`） | `fields`（JSON 字符串，1–12 项：key/label/value/source/reason?/confidence?/kind?）、`question?`；五段分区 explicit / inferred / conflict / needsUser / defaults，卡片逐字段可编辑、一次提交。答案以 JSON 字符串回流；**必调且真实阻塞**（阶段一唯一计划内打断；超时按默认值继续） |
 | submit_keyframes_for_approval | 关键帧提交确认（**REQ-022 后唯一的对话流审批门**）（**条件门**：仅当本镜逐镜出图（按需、默认不出）实际产出过关键帧时才提交；一张都没出则跳过直接进第 9 步） | summary? |
 | write_note | **过程便签**（REQ-036 复刻提效批三）：把中间成果落成画布 sticky 卡（拆解表 / 映射草案 / 素材清单 / 待定项与风险），用户可见可改；`list_references` 的 `notes` 会把它读回来，下一阶段不必重新推理上一轮结论。**与 write_script 的区别**：后者是成片文案（受故事板落地闸约束、被 compose 当 scriptId 消费），本工具不参与渲染、不受任何闸约束、随时可写。复刻流程的拆解检查点**必须**用它 | title（短标题 ≤20 字）、text（正文，一行一条便于对照）、anchorNodeId?（锚到哪个节点右侧）、sourceIds?（血缘） |
 | list_library_assets | **列资产库**（P1-2，2026-10-26，只读）：拿 `lib:<id>` 句柄。要复用角色的定妆照、场景概念图、或**音色锚**时先调它——`refaudio: "lib:<id>"` 是目前跨会话复用同一音色的唯一可靠手段（资产库有人能改名/试听/删除，比自建音色槽稳） | category?（character / scene / prop / group / voice；`voice` = 音色）、q?（关键词：名称/描述/标签）、limit?（缺省 50，截断时 `truncated=true`——看到 true 说明还有更多，别当成全部） |

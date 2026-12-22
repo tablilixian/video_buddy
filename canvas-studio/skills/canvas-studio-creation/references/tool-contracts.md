@@ -63,7 +63,7 @@
 | `baseRevision` | 数字：填**上一笔回执里的 `revision=`**（CAS 乐观写回）；首笔不传 |
 | `mode` / `patch` | 落地后改分镜才用 `mode:"patch"` + `patch:"{…}"`；规划期不要传 |
 
-最小示例（15s 科普、两镜、放手跑一笔写完）：
+最小示例（15s 科普、两镜、短稿一笔写完）：
 
 ```json
 write_storyboard({
@@ -82,8 +82,7 @@ write_storyboard({
 ```
 
 - 返回：`text` —— 落盘结果 + **`revision=N`**（下一笔 `baseRevision=N`）+ 落地状态 / 阻断项清单。
-- 放手跑模式：阻断项清零且 `awaitingLanding:true` ⇒ Host **自动落地**（画布出现分镜卡）。
-- 逐步确认模式：等用户在覆盖层点「确认落地」，**不要重试**。
+- 落地门禁：`write_storyboard` 只落盘、**不会自动落地**；阻断项清零且 `awaitingLanding:true` 时 Host 结束本回合，等用户在覆盖层点「确认落地」，**不要重试**（画布出现分镜卡 = 用户已确认落地）。
 - 阻断项常见来源：`assets` 里有 `status:"pending"`、总时长与 `meta.targetDuration` 不符、分镜缺 `promptEn`/`acceptance`、旁白缺 `shotRef`。
 - **内容密度体检**（按路线两套口径，确定性计数）：回执单列「内容密度体检 N 条」+ **「信息覆盖表」**，点名到节。
   - **代码路线（audio-first 2026-12-17）**：按预计镜长（字数 ÷ 5.0 字/秒 + 0.7s 尾）逐镜给出「旁白 N 字 ≈ 音频 Xs → 预计镜长 Ys · 因果句 N ← 偏薄（需 ≥30 字，还差 N 字）」；判据 = 每镜 ≥30 字、整片 ≥4.0 字/秒、每镜 ≥1 句因果/转折、要点词面覆盖 ≥35%。**§03 薄旁白（<30 字且计划镜长 ≥4s）进阻断项、阻断落地**（按「还差 N 字」一次补齐，可多镜一起补）；计划镜长 <4s 的短钩子/转场镜只提示不阻断；§00 骨架（`memoryPoint`/`structure`/`keyPoints`）与 §04 `acceptance` 仅知识型片检查、只提示不阻断。

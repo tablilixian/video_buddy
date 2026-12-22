@@ -10,7 +10,7 @@
 | 事项 | 取值 | 落点 |
 |---|---|---|
 | **人声/纯器乐** | 对白片/口播 → 人声路径；氛围片 → 纯器乐 | `music_generation` 的 lyrics 留空（自动 `[Instrumental]`） |
-| **有没有旁白** | 有字幕/台词 → 必配（逐步确认模式问用户，放手跑按形态默认：对白片必配、纯图文卡不配） | 结论写进 storyboard 的 `narration` / `sound` |
+| **有没有旁白** | 有字幕/台词 → 必配（阶段一在意图卡 / 声音规划里定死，可 `ask_user_choice` 问，计入 ≤3 提问预算；按形态默认：对白片必配、纯图文卡不配） | 结论写进 storyboard 的 `narration` / `sound` |
 | **BGM 目标时长** | = 预计成片总时长（余量梯度见 toolchain-voice.md「BGM 时长铁律」） | `music_generation` 的 `duration` |
 
 ## 二、两条路线

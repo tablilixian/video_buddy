@@ -68,8 +68,13 @@ test('project-store：写入码 + 载入时剥除（含 error 同一处）', () 
   assert.match(src, /errorCode: code/, 'markPendingError 必须把码落到节点上')
   assert.match(
     src,
+    /const next = normalizeLoadedCanvasNodes\(nodes\)/,
+    'setNodes 必须走共享载入清洗（落库与重载判变同源）',
+  )
+  assert.match(
+    sourceOf('canvas-node-diff.ts'),
     /error: _error, errorCode: _errorCode/,
-    'setNodes 载入清洗必须把 errorCode 与 error 一起剥掉（否则瞬态字段会污染单一事实源）',
+    '载入清洗必须把 errorCode 与 error 一起剥掉（否则瞬态字段会污染单一事实源）',
   )
 })
 

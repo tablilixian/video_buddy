@@ -382,7 +382,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         width: { type: 'number' as const, description: '可选：画幅宽（缺省用页面 data-canvas）' },
         height: { type: 'number' as const, description: '可选：画幅高' },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
-        withCover: { type: 'boolean' as const, description: '可选：是否顺手落首帧 PNG 当封面（缺省 true）' },
+        withCover: { type: 'boolean' as const, description: '可选：是否顺手出首帧 PNG 做空白自检（缺省 true；PNG 落盘给回执路径，不落画布节点）' },
         withSnapshot: {
           type: 'boolean' as const,
           description: '可选：是否出抽帧评审拼版图（缺省 true，约 +1s；拼版图 ≤25 格，人眼一次扫完接缝与残影）',
@@ -642,13 +642,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               }
               lines.push(`已绑分镜托盘：\`${bound.nodeId}\` → ${trayLabel}（${versionNote}）`)
               if (withCover && existsSync(coverPath)) {
-                const cover = await attachCanvasAsset(deps.registry, projectId, {
-                  path: coverPath,
-                  kind: 'image',
-                  title: `${shotId} 封面`,
-                  shotRefs: [trayRef],
-                }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
-                lines.push(`首帧封面已落卡：\`${cover.nodeId}\``)
+                // 2026-12-22 用户验收：首帧封面不再落成画布节点（分镜托盘只留成片）。
+                // PNG 仍落盘供上面的 `measureCoverageOfPng` 首帧自检，回执直接给磁盘路径。
+                lines.push(`首帧封面已出：\`${coverPath}\`（首帧自检用；不落画布）`)
               }
               if (snapshotNote !== undefined) {
                 // 2026-12-21 用户验收：抽帧评审拼版图 / 2×2 评审大图是 **agent 核对 acceptance 用** 的

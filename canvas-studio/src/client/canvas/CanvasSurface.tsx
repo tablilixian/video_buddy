@@ -1,6 +1,6 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
-import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, computeShotSegmentSlots, fitsViewport, isAgentReviewNode, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
+import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, computeShotSegmentSlots, fitsViewport, isAgentReviewNode, isShotCoverNode, MAX_VIEW_SCALE, MIN_VIEW_SCALE, revealOffsetOf, singleMemberGroupOf, type FitResult } from '../../canvas-view.js'
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
 import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
@@ -14,17 +14,6 @@ import { CanvasNode, type ResizeCorner } from './CanvasNode.js'
 import { SegmentCell } from './SegmentCell.js'
 import { Minimap } from './Minimap.js'
 import { NodeActionBar } from './NodeActionBar.js'
-// CV-500：网页预览入口 —— 只订阅「有没有可重开的记录」这个布尔，不订阅请求本身
-// （订阅请求会让每次拖动都重渲染整张画布）。
-import {
-  getWebPreviewVersion,
-  hasAnyWebPreview,
-  hasWebPreviewForNodeTitle,
-  reopenLastWebPreview,
-  reopenWebPreviewForNodeTitle,
-  subscribeWebPreview,
-  webPreviewShotNoOfTitle,
-} from '../../web-preview-store.js'
 import { NodeInputCard } from './NodeInputCard.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
@@ -1345,6 +1334,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     () => nodes.filter(node => node.visible !== false
       // 2026-12-21：agent 自检评审图（抽帧评审 / 评审大图）永不展示给用户（存量也过滤）。
       && !isAgentReviewNode(node)
+      && !isShotCoverNode(node)
       // REQ-040 B：历程模式**不在此过滤**废弃节点——它们要进布局函数参与版本
       // 堆栈折叠（foldSuperseded），折叠与否由 showDeprecated 开关决定
       // （关 = 折叠成角标，开 = 平铺回显旧行为）；自由画布维持 BUG-020 原口径。
@@ -1499,15 +1489,6 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   }, [view.x, view.y, view.scale, surfaceSize.width, surfaceSize.height])
 
   /**
-   * 网页预览状态版本号 —— **必须订版本号，不能只订布尔**（B3-2 的坑）。
-   *
-   * `hasAnyWebPreview()` 第一次开预览就永远为 true，之后「第 5 镜来了新预览」不会
-   * 触发重渲染 ⇒ 选中的第 5 镜卡片上的按钮停在旧状态（该出现时不出现）。
-   * 版本号是单调递增的 number，天然是 `useSyncExternalStore` 要求的稳定快照。
-   */
-  const webPreviewVersion = useSyncExternalStore(subscribeWebPreview, getWebPreviewVersion)
-
-  /**
    * 就近工具条的目标节点 —— 只有「单选一个可见节点、且没有指针按在节点上」时才出现。
    *
    * 多选时不出：整队拖动与「这一张要不要重试」在同一帧里是两种解释，工具条浮在
@@ -1523,28 +1504,6 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     // ordered，成员与 visibleNodes 相同，行为不变）。
     return waterfallNodes.find(node => node.id === target) ?? null
   }, [selectedNodeIds, primaryDragId, waterfallNodes])
-
-  /**
-   * 工具条上「网页预览」按钮指向哪一次预览（B3-2）。
-   *
-   * 三级判据，顺序不能换：
-   * ① 选中节点的 `sbRef` 镜 id（`S2-Sh1`）或标题镜号（`分镜 3` / `S3 开场`）在台账里
-   *    **这一镜**有记录 ⇒ 按镜重开（第 3 镜的卡绝不会打开第 1 镜的网页）；
-   * ② 标题里有镜号但这一镜没有记录 ⇒ 不显示 —— 摆一个点了没反应的按钮比没有更糟；
-   * ③ 标题里没有镜号（角色图 / 场景图这类非分镜卡）⇒ 回退「重开最近一次」，
-   *    与 B3-2 之前的行为一致，否则这些卡会平白丢掉唯一入口。
-   *
-   * `web_preview_open` 只有模型能调（工具侧意图），UI 不伪造调用 —— 所以「没有记录」
-   * 只能是不显示，不能是按钮自己去开一个新的。
-   */
-  const actionBarWebPreview = useMemo((): { readonly shotNo: number } | 'last' | null => {
-    if (actionBarNode === null) return null
-    const title = actionBarNode.title
-    const shotNo = webPreviewShotNoOfTitle(title)
-    if (shotNo !== undefined) return hasWebPreviewForNodeTitle(title, actionBarNode.sbRef) ? { shotNo } : null
-    return hasAnyWebPreview() ? 'last' : null
-    // webPreviewVersion 是台账变化的唯一信号，显式进依赖。
-  }, [actionBarNode, webPreviewVersion])
 
   /**
    * REQ-041：工具条要「这张分镜卡当前这一段」的 URL。段不是节点产物（不写
@@ -2086,14 +2045,6 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           {...(onNodeOpenPlayback !== undefined ? { onOpenPlayback: onNodeOpenPlayback } : {})}
           {...(onNodeAddToLibrary !== undefined ? { onAddToLibrary: onNodeAddToLibrary } : {})}
           {...(onNodeDownload !== undefined ? { onDownload: onNodeDownload } : {})}
-          {...(actionBarWebPreview === 'last'
-            ? { onOpenWebPreview: () => { void reopenLastWebPreview() } }
-            : actionBarWebPreview !== null
-              ? {
-                  webPreviewShotNo: actionBarWebPreview.shotNo,
-                  onOpenWebPreview: () => { void reopenWebPreviewForNodeTitle(actionBarNode.title, actionBarNode.sbRef) },
-                }
-              : {})}
         />
       )}
       {/* REQ-029 拍板⑧（CV-281 Step 5）：节点输入框卡 = 唯一编辑面 —— 单击节点与

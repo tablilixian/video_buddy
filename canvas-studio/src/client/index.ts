@@ -25,8 +25,6 @@ import { DEFAULT_RESOLUTION_ID, DEFAULT_VIDEO_RESOLUTION_ID, normalizeResolution
 import type { LibAnchorRef, LibraryAsset, LibraryCreateRequest, LibraryUpdateRequest } from '../contracts/asset-library.js'
 import { createAssetCaptureDefinition } from '../asset-capture.js'
 // CV-500/T-27：web_preview_open 的结果只开弹层，不落卡、不触发画布重载。
-import { createWebPreviewCaptureDefinition } from '../web-preview-capture.js'
-import { openWebPreview } from '../web-preview-store.js'
 import { isRenderSettledTool } from '../render-settled-tools.js'
 import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。
@@ -76,6 +74,7 @@ import { VISIBLE_CATALOG } from '../skill-catalog.js'
 import { runExperiment6 as runExperiment6Impl, type ExperimentDeps } from './experiment-runner.js'
 import { bytesToBase64 } from '../encoding.js'
 import { BRIEF_NODE_TOOL, activeSkillsOf, createProjectStore, isTransientNode, viewOf } from './project-store.js'
+import { sameCanvasNodes } from '../canvas-node-diff.js'
 import { installStudioStyles } from './styles.js'
 import { StudioFrame } from './StudioFrame.js'
 import { ProjectContextBar } from './ProjectContextBar.js'
@@ -333,12 +332,25 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
 
   // 载入结果（节点 + 视图）统一进 store：视图缺失（v3 之前的文档）时保持
   // 默认视口并标记 saved=false，帧层会对内容适配一次视野。
+  //
+  // 2026-12-22 降闪：磁盘 view 的落盘有 400ms 防抖（StudioFrame VIEW_SAVE_DEBOUNCE_MS），
+  // 产物落盘触发的 reload 原先无条件 setView(loaded.view)，会把内存视口硬拉回
+  // 400ms 前的状态 —— 用户刚拖动 / 缩放完，画布就跳一下。改为每个项目只在
+  // **首次从磁盘载入**时采用磁盘 view；此后内存 view 是唯一真相，最终由 persist 落盘。
+  // 节点表仍每次重载（setNodes 内做引用级 diff，内容同构时零重渲染）。
+  const viewLoadedProjects = new Set<string>()
   const applyLoadedCanvas = (
     projectId: string,
     loaded: { nodes: readonly StudioCanvasNode[]; view: StudioCanvasView | null },
   ): void => {
-    storeInstance.actions.setNodes(projectId, loaded.nodes)
+    // 内容判变：磁盘与当前 store 同构时连 setNodes 都不调，store 不产生通知，
+    // 同轮多次 reload（生成中占位 → 结算、工具结果 → onToolFinished）不会反复重渲染。
+    if (!sameCanvasNodes(storeInstance.getSnapshot().nodes[projectId], loaded.nodes)) {
+      storeInstance.actions.setNodes(projectId, loaded.nodes)
+    }
+    if (viewLoadedProjects.has(projectId)) return
     storeInstance.actions.setView(projectId, loaded.view ?? {}, loaded.view !== undefined)
+    viewLoadedProjects.add(projectId)
   }
 
   // 画布读写串行化（验收反馈 2026-08-25「删除后重开又出现」）：删除的保存
@@ -2530,10 +2542,9 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         notifySegmentMediaRefresh(projectId)
       },
     }))
-    const disposeWebPreview = ctx.uiConversation.events.register(
-      createWebPreviewCaptureDefinition(openWebPreview),
-    )
-    return () => { disposeCapture(); disposeWebPreview() }
+    // 2026-12-22 用户验收：网页预览弹层不再展示，故不再注册 capture / 落 localStorage 台账；
+    // `web_preview_open` 工具能力本身保留（agent 自检回执照旧）。
+    return () => { disposeCapture() }
   }, 'canvas-studio: reload canvas on generated assets')
 
   // Drama 异步任务恢复（后端 0.5.0）：启动时先探一次队列快照——若 Host 正在

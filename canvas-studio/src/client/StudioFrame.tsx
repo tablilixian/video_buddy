@@ -44,7 +44,6 @@ import { VideoPlayerModal } from './canvas/VideoPlayerModal.js'
 import { AudioPlayerModal } from './canvas/AudioPlayerModal.js'
 import { ImagePreviewModal } from './canvas/ImagePreviewModal.js'
 // CV-500/T-27：web_preview_open 触发的逐镜网页预览浮层（模块级 store 订阅）。
-import { WebPreviewModal } from './canvas/WebPreviewModal.js'
 // CV-311：故事板「点开看原图」的应用内缩放浮层（点图放大不再跳系统浏览器）。
 import { ImageZoomModal } from './canvas/ImageZoomModal.js'
 import { CanvasContextMenu } from './canvas/CanvasContextMenu.js'
@@ -59,7 +58,7 @@ import type { StudioCanvasNode, StudioCanvasView } from '../contracts/canvas.js'
 // CV-220：生成队列投影 → 遮罩文案（与 Host 侧同一份纯函数）。
 import { generationQueueNote } from '../queue-view.js'
 import type { StudioAudioComposition } from '../contracts/canvas.js'
-import { deriveTimelineOrder, isAgentReviewNode, isAuxiliaryNode, type FitResult } from '../canvas-view.js'
+import { deriveTimelineOrder, isAgentReviewNode, isAuxiliaryNode, isShotCoverNode, type FitResult } from '../canvas-view.js'
 import { deriveWorkflowStage, WORKFLOW_STAGE_KEYS } from '../workflow-stage.js'
 import { resolveComposeSelection, composedSourceIds } from '../compose-selection.js'
 import type { AudioTimeline } from '../audio-timeline.js'
@@ -572,7 +571,7 @@ export function StudioFrame(props: StudioFrameProps) {
   const visibleNodes = useMemo(
     () => nodes.filter(node => {
       // 2026-12-21：agent 自检评审图（抽帧评审 / 评审大图）不给用户看，也不占布局槽位。
-      if (isAgentReviewNode(node)) return false
+      if (isAgentReviewNode(node) || isShotCoverNode(node)) return false
       // D-1：辅助卡默认收起（开关恢复）。
       if (isAuxiliaryNode(node) && !showAuxiliary) return false
       // CV-244 + CV-511：废弃素材默认收起（灰显语义见 retired 字段注释）；
@@ -2523,7 +2522,7 @@ export function StudioFrame(props: StudioFrameProps) {
           {view.layersOpen && (
             <aside className="csCanvasLayers">
               <LayerPanel
-                nodes={nodes.filter(node => !isAgentReviewNode(node))}
+                nodes={nodes.filter(node => !isAgentReviewNode(node) && !isShotCoverNode(node))}
                 selectedNodeIds={selectedNodeIds}
                 onSelect={(id, multi) => {
                   actions.selectNode(id, multi)
@@ -3533,7 +3532,6 @@ export function StudioFrame(props: StudioFrameProps) {
           />
         )
       })()}
-      <WebPreviewModal />
       {menu !== null && projectId !== null && (
         <CanvasContextMenu
           ref={menuRef}

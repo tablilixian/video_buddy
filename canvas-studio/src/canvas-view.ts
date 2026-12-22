@@ -691,7 +691,7 @@ function planShotTrayRow(members: readonly StudioCanvasNode[]): ShotTrayPlan | n
  */
 function arrangeCanvas(allNodes: readonly StudioCanvasNode[]): ArrangeResult {
   // agent 自检用的评审图（抽帧评审 / 评审大图）不参与布局：不占槽位、不撑托盘宽。
-  const nodes = allNodes.filter(node => !isAgentReviewNode(node))
+  const nodes = allNodes.filter(node => !isAgentReviewNode(node) && !isShotCoverNode(node))
   const positions = new Map<string, { x: number; y: number }>()
   if (nodes.length === 0) return { positions, shotLanes: [] }
   const byId = new Map(nodes.map((node) => [node.id, node]))
@@ -1510,6 +1510,18 @@ export function isAgentReviewNode(node: StudioCanvasNode): boolean {
   if (node.toolName !== undefined && node.toolName !== 'attach_canvas_asset') return false
   const title = node.title ?? ''
   return /(?:^|\s)抽帧评审（[^）]*格）\s*$/u.test(title) || /(?:^|\s)评审大图（2×2）\s*$/u.test(title)
+}
+
+/**
+ * 2026-12-22 用户验收：`web_render_shot` 落的首帧封面也不在分镜托盘显示。
+ * 产生路径已停止把封面落成画布节点（PNG 仍落盘供首帧自检，回执给磁盘路径）；
+ * 这里按标题识别**存量节点**，与 `isAgentReviewNode` 并列过滤，数据不删不改。
+ * `render-version.ts` 的 `isRenderCompanion` 仍认封面，旧封面照旧随新成片被取代。
+ */
+export function isShotCoverNode(node: StudioCanvasNode): boolean {
+  if (node.kind !== 'image') return false
+  if (node.toolName !== undefined && node.toolName !== 'attach_canvas_asset') return false
+  return /^S\d+-Sh\d+ 封面$/u.test(node.title ?? '')
 }
 
 /**

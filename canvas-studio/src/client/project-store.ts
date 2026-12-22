@@ -25,13 +25,12 @@ import { clampViewScale, computeArrangeLayout } from '../canvas-view.js'
 // 与 Host 侧、成片、占位各写各的；现在四处共用本模块。
 import { PLACEMENT_GRID, deriveNodePlacement, placeSequence } from '../canvas-placement.js'
 // CV-177：托盘几何 / 载入规范化 / 整理排版 —— 与 Host 侧 attachShotGroup 同一份纯函数。
-import { groupBoxOf, healShotCardGeometry, isAgentReviewNode, isShotMaterialGroup, normalizeGroupBoxes, tidyGroupLayout } from '../canvas-view.js'
+import { groupBoxOf, isAgentReviewNode, isShotCoverNode, isShotMaterialGroup, tidyGroupLayout } from '../canvas-view.js'
 import { isDeprecatedNode } from '../shot-versions.js'
 import type { StudioCaptureAsset } from '../asset-capture.js'
-// CV-217：历史遗留的占位文案 / 占位剧本节点判定（模型「先占位后回填」的产物，
-// 内容整篇是「占位」二字）。载入清洗时一并丢弃，用户不必手动删。
-import { isStubTextNode } from '../text-guard.js'
 import { studioUiT } from './studio-locale.js'
+import { isTransientNode, normalizeLoadedCanvasNodes, reuseUnchangedNodes } from '../canvas-node-diff.js'
+export { isTransientNode }
 import type { StudioProject, StudioProjectGroup, StudioWorkflow } from '../contracts/project.js'
 import type { LibraryAsset } from '../contracts/asset-library.js'
 // REQ-005 v1.3：首页规格草稿类型（受控控件 ProjectSpecChips 的草稿形状；type-only
@@ -94,17 +93,6 @@ export function newNodeId(): string {
   const cryptoObj = globalThis.crypto
   if (cryptoObj !== undefined && typeof cryptoObj.randomUUID === 'function') return cryptoObj.randomUUID()
   return `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-/**
- * 客户端瞬态节点判定：生成中的占位（isLoading / `pending-*` id）以及没有产物
- * URL 的 agent 媒体节点。它们只应存在于内存 —— 持久化前必须剔除，载入时也要
- * 丢弃（否则一次生成中途的保存就会让画布永久残留「黑块」节点）。
- */
-export function isTransientNode(node: StudioCanvasNode): boolean {
-  return node.isLoading === true
-    || node.id.startsWith('pending-')
-    || ((node.kind === 'image' || node.kind === 'video' || node.kind === 'audio') && node.url === undefined)
 }
 
 /**
@@ -811,15 +799,12 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         // 瞬态字段一并剥离），避免「生成中黑块」在重启后永久残留。
         // CV-217：同时丢弃模型写下的「占位文案 / 占位剧本」节点——它们已由
         // Host 侧守卫拦在新写入之外，这里负责把此前跑出来的历史垃圾清掉。
-        const clean = nodes
-          .filter(node => !isTransientNode(node) && !isStubTextNode(node))
-          .map(node => {
-            const { isLoading: _isLoading, progress: _progress, error: _error, errorCode: _errorCode, ...rest } = node
-            return rest as StudioCanvasNode
-          })
         // 2026-11-25：先把被旧版本写坏尺寸的分镜卡恢复成文本卡尺寸（段视频自然
         // 尺寸被写进卡片的存量数据），再清托盘几何 —— 否则大卡会把整理布局撑宽。
-        draft.nodes = { ...draft.nodes, [projectId]: normalizeGroupBoxes(healShotCardGeometry(clean)) }
+        const next = normalizeLoadedCanvasNodes(nodes)
+        // 产物落盘触发的整表重载：字段全等的节点复用旧引用，内容同构时整表复用，
+        // 避免 CanvasNode 的 memo 全灭、.csNode 入场动效重播造成的「闪一下」。
+        draft.nodes = { ...draft.nodes, [projectId]: reuseUnchangedNodes(draft.nodes[projectId], next) }
       },
       setView: (draft, projectId, patch, saved) => {
         const current = draft.views[projectId] ?? { view: VIEW_DEFAULTS, saved: false }
@@ -1278,7 +1263,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
         // 作废成员的去处：**原地不动**（不排、不进框宽）。默认态根本看不见；用户
         // 真要翻历史时「各版本摊开」比「叠在一起」更好读。边界：全部成员都作废 ⇒
         // 直接不动这个托盘（框既不塌成空框，也不消失）。
-        const members = allMembers.filter(node => !isDeprecatedNode(node) && !isAgentReviewNode(node))
+        const members = allMembers.filter(node => !isDeprecatedNode(node) && !isAgentReviewNode(node) && !isShotCoverNode(node))
         if (members.length === 0) return
         const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
         draft.history = history.history
@@ -1324,6 +1309,7 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           // CV-244：成员表同样只取可见成员——组框不跟着隐藏成员的旧坐标跑。
           const members = result.filter(n => n.parentId === node.id
             && !isAgentReviewNode(n)
+            && !isShotCoverNode(n)
             && (visibleSet === undefined || visibleSet.has(n.id)))
           if (members.length === 0) continue
           // A-10：同「整理托盘」——分镜素材组走角色分列，其余网格。

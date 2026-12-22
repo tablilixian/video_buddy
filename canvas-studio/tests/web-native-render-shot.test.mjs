@@ -522,7 +522,7 @@ test('T-20 seek runtime 注入：插在 </body> 前、幂等、无 body 时追�
 })
 
 // ── 2026-12-03 复查：`ok:false`（丢帧 / seek 回执未过）仍会自动绑分镜托盘 ──
-// 绑卡等于宣布「这就是这一镜的成片」，封面与拼版图也跟着落卡；而回执同时写着「需重跑」。
+// 绑卡等于宣布「这就是这一镜的成片」；而回执同时写着「需重跑」。
 test('T-22 绑卡前置：不完整的成片不许成为「这一镜的成片」', () => {
   assert.equal(judgeBindableRender({ ok: true, cancelled: false, receipt: { frames: 900 } }).bind, true)
 

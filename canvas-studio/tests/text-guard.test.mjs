@@ -215,19 +215,21 @@ test('接线：错误文案复用同一句纪律，且带上「没准备好就�
 test('接线：客户端载入清洗必须真的过滤占位节点（光修写入只管新项目）', () => {
   const src = codeOnly(readSource('../src/client/project-store.ts'))
   assert.match(
-    src,
-    /import\s*\{[^}]*isStubTextNode[^}]*\}\s*from\s*'\.\.\/text-guard\.js'/,
-    'project-store 必须从 text-guard 引入判定（不得自己再写一份）',
+    codeOnly(readSource('../src/canvas-node-diff.ts')),
+    /import\s*\{[^}]*isStubTextNode[^}]*\}\s*from\s*'\.\/text-guard\.js'/,
+    '载入清洗必须从 text-guard 引入判定（不得自己再写一份）',
   )
   // 锚实现签名而不是裸 'setNodes:' —— 后者会先命中接口里的类型声明（:170），
   // 那段里当然没有过滤逻辑，断言会假红。
   const at = src.indexOf('setNodes: (draft, projectId, nodes)')
   assert.notEqual(at, -1, 'setNodes 是读盘唯一入口')
   const segment = src.slice(at, at + 900)
-  assert.ok(
-    segment.includes('isStubTextNode(node)'),
-    'setNodes 的载入清洗必须把占位节点滤掉 —— 否则历史画布上的垃圾卡永远清不掉',
-  )
-  assert.ok(segment.includes('isTransientNode(node)'), '原有的瞬态清洗不得被这次改动挤掉')
-  assert.ok(segment.includes('normalizeGroupBoxes(healShotCardGeometry(clean))'), '原有的托盘几何规范化不得被挤掉（2026-11-25 起先修复分镜卡尺寸）')
+  assert.ok(segment.includes('normalizeLoadedCanvasNodes(nodes)'),
+    'setNodes 必须走共享的载入清洗（与重载判变同源，避免口径漂移）')
+  // 清洗实现已抽到 canvas-node-diff.ts，与判变共用一份。
+  const norm = codeOnly(readSource('../src/canvas-node-diff.ts'))
+  assert.ok(norm.includes('isStubTextNode(node)'),
+    '载入清洗必须把占位节点滤掉 —— 否则历史画布上的垃圾卡永远清不掉')
+  assert.ok(norm.includes('isTransientNode(node)'), '原有的瞬态清洗不得被这次改动挤掉')
+  assert.ok(norm.includes('normalizeGroupBoxes(healShotCardGeometry(clean))'), '原有的托盘几何规范化不得被挤掉（2026-11-25 起先修复分镜卡尺寸）')
 })

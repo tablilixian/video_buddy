@@ -85,10 +85,16 @@ test('CV-177 契约：托盘几何只有一份实现 —— 两处调用方都�
     !/GROUP_PADDING/.test(GENERATE_CODE),
     'generate.ts 不得再自己定义内边距常量 —— 那是几何的第二份实现',
   )
-  // client：手动编组 + 整理 + 载入规范化。
+  // client：手动编组 + 整理 + 载入规范化（2026-12-22 载入清洗抽到 canvas-node-diff.ts，
+  // 与重载判变共用一份；几何唯一实现仍在 canvas-view.ts）。
   assert.match(
-    STORE_CODE, /import \{[^}]*\bgroupBoxOf\b[^}]*\bhealShotCardGeometry\b[^}]*\bisShotMaterialGroup\b[^}]*\bnormalizeGroupBoxes\b[^}]*\btidyGroupLayout\b[^}]*\} from '\.\.\/canvas-view\.js'/,
-    'project-store.ts 必须从 canvas-view 取这几件事（isShotMaterialGroup 是 A-10 的分镜组判别；healShotCardGeometry 是载入自愈）',
+    STORE_CODE, /import \{[^}]*\bgroupBoxOf\b[^}]*\bisShotMaterialGroup\b[^}]*\btidyGroupLayout\b[^}]*\} from '\.\.\/canvas-view\.js'/,
+    'project-store.ts 必须从 canvas-view 取这几件事（isShotMaterialGroup 是 A-10 的分镜组判别）',
+  )
+  assert.match(
+    codeOnly(readSource('../src/canvas-node-diff.ts')),
+    /import \{ healShotCardGeometry, normalizeGroupBoxes \} from '\.\/canvas-view\.js'/,
+    '载入自愈与托盘几何规范化必须从 canvas-view 唯一源引入',
   )
   assert.match(STORE_CODE, /const box = groupBoxOf\(members\)/, 'groupSelected 必须调 groupBoxOf')
   assert.ok(
@@ -102,8 +108,12 @@ test('CV-177：载入清洗必须规范化老托盘几何（否则抓取带会�
   // 「头部带盖住图片顶部 24px」——而且只有老项目会这样，最容易被当成
   // 「某些项目显示不对」而不是「几何没迁移」。
   assert.match(
-    STORE_CODE, /normalizeGroupBoxes\(healShotCardGeometry\(clean\)\)/,
-    'setNodes 必须对载入节点跑 normalizeGroupBoxes（2026-11-25 起先跑 healShotCardGeometry）',
+    codeOnly(readSource('../src/canvas-node-diff.ts')), /normalizeGroupBoxes\(healShotCardGeometry\(clean\)\)/,
+    '载入清洗必须对载入节点跑 normalizeGroupBoxes（2026-11-25 起先跑 healShotCardGeometry）',
+  )
+  assert.match(
+    STORE_CODE, /const next = normalizeLoadedCanvasNodes\(nodes\)/,
+    'setNodes 必须走同一份载入清洗（落库与判变同源）',
   )
   assert.ok(
     !/export function boundsOf/.test(STORE_CODE),

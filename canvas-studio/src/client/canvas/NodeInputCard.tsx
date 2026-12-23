@@ -1169,62 +1169,71 @@ export function NodeInputCard(props: NodeInputCardProps) {
               )
             })}
           </div>
-          <button
-            type="button"
-            className={atMax ? 'csRefAdd full' : 'csRefAdd'}
-            disabled={!canEdit || busy}
-            title={!canEdit
-              ? t('refAddTitleNoEdit')
-              : atMax ? t('vinAtMaxBlocked', { count: refCap }) : t('refAddTitle')}
-            onClick={() => { setRefMenu(previous => (previous === null ? 'canvas' : null)) }}
-          >
-            <span className="csRefAddPlus">+</span>
-            <span className="csRefAddCount">{refCount}/{refCap}</span>
-          </button>
-          {refMenu !== null && (
-            <div className="csRefMenuPop">
-              {refMenu === 'canvas' || refMenu === 'library' ? (
-                <>
-                  <div className="csRefMenuHead">
-                    <span>{refMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}</span>
-                    <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setRefMenu(null) }}>‹</button>
-                  </div>
-                  {menuCandidates.length === 0
-                    ? <div className="csRefMenuHint">{t('vinNoCandidates')}</div>
-                    : menuCandidates.map(candidate => (
-                      <button
-                        type="button"
-                        className="csRefMenuItem"
-                        key={candidate.ref}
-                        disabled={busy || atMax}
-                        title={atMax ? t('refAtMaxTitle', { count: refCap }) : candidate.label}
-                        onClick={() => { void resolveAndCommit([candidate.ref]) }}
-                      >
-                        <img className="csRefMenuItemThumb" src={candidate.url} alt="" />
-                        <span className="csRefMenuItemLabel">{candidate.label}</span>
-                      </button>
-                    ))}
-                </>
-              ) : (
-                <>
-                  <button type="button" className="csRefMenuItem" disabled title={t('vinLocalPendingTitle')}>{t('vinLocalPending')}</button>
-                  <button
-                    type="button"
-                    className="csRefMenuItem"
-                    disabled={!canEdit || busy || (libraryAssets ?? []).length === 0}
-                    onClick={() => { setRefMenu('library') }}
-                  >{t('vinChooseAsset')}</button>
-                  <button
-                    type="button"
-                    className="csRefMenuItem"
-                    disabled={!canEdit || busy}
-                    onClick={() => { setRefMenu('canvas') }}
-                  >{t('vinCanvasImport')}</button>
-                  <div className="csRefMenuHint">{t('vinLimitRefBlocked', { cap: refCap })}</div>
-                </>
-              )}
-            </div>
-          )}
+          {/* CV-553：添加瓦片与弹层包在同一个 relative 容器里 —— 旧实现弹层直接挂在
+              .csInputCardRefs 下，绝对定位的包含块是整张卡（.csNodeInputCard），
+              于是「从画布导入」列表掉到了整张卡的下方；现在贴着 + 瓦片正下方展开。 */}
+          <div className="csRefAddWrap">
+            <button
+              type="button"
+              className={atMax ? 'csRefAdd full' : 'csRefAdd'}
+              disabled={!canEdit || busy}
+              title={!canEdit
+                ? t('refAddTitleNoEdit')
+                : atMax ? t('vinAtMaxBlocked', { count: refCap }) : t('refAddTitle')}
+              onClick={() => { setRefMenu(previous => (previous === null ? 'canvas' : null)) }}
+            >
+              <span className="csRefAddPlus">+</span>
+              <span className="csRefAddCount">{refCount}/{refCap}</span>
+            </button>
+            {refMenu !== null && (
+              <div className="csRefMenuPop">
+                {refMenu === 'canvas' || refMenu === 'library' ? (
+                  <>
+                    <div className="csRefMenuHead">
+                      <span>{refMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}</span>
+                      <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setRefMenu(null) }}>‹</button>
+                    </div>
+                    {menuCandidates.length === 0
+                      ? <div className="csRefMenuHint">{t('vinNoCandidates')}</div>
+                      : menuCandidates.map(candidate => (
+                        <button
+                          type="button"
+                          className="csRefMenuItem"
+                          key={candidate.ref}
+                          disabled={busy || atMax}
+                          title={atMax ? t('refAtMaxTitle', { count: refCap }) : candidate.label}
+                          onClick={() => { void resolveAndCommit([candidate.ref]) }}
+                        >
+                          <img className="csRefMenuItemThumb" src={candidate.url} alt="" />
+                          <span className="csRefMenuItemLabel">{candidate.label}</span>
+                          {/* CV-553：20px 小图看不清 —— 悬停/聚焦时在菜单右侧浮出大图（纯 CSS）。 */}
+                          <span className="csRefMenuItemPreview" aria-hidden="true">
+                            <img src={candidate.url} alt="" />
+                          </span>
+                        </button>
+                      ))}
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="csRefMenuItem" disabled title={t('vinLocalPendingTitle')}>{t('vinLocalPending')}</button>
+                    <button
+                      type="button"
+                      className="csRefMenuItem"
+                      disabled={!canEdit || busy || (libraryAssets ?? []).length === 0}
+                      onClick={() => { setRefMenu('library') }}
+                    >{t('vinChooseAsset')}</button>
+                    <button
+                      type="button"
+                      className="csRefMenuItem"
+                      disabled={!canEdit || busy}
+                      onClick={() => { setRefMenu('canvas') }}
+                    >{t('vinCanvasImport')}</button>
+                    <div className="csRefMenuHint">{t('vinLimitRefBlocked', { cap: refCap })}</div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
       {busy && <div className="csRefMenuHint">{t('refResolving')}</div>}

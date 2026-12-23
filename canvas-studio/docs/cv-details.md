@@ -3785,3 +3785,16 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5610 项 / 通过 5609 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/client/index.ts`、`src/client/styles.ts`、`src/client/studio-ui-dicts.ts`、`tests/agent-send-cv552.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；脉冲依赖上游输入框发送按钮的 aria-label（「发送 / Send」），若上游改文案会退化为仅 toast 提示（不影响功能）。
+
+#### CV-553 · 2026-12-23 「增加参考图」弹出列表定位 + 悬停大图预览
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户验收图片编辑卡截图反馈两点：① 点「+ 3/4」弹出的「从画布导入」列表位置不对 —— 掉在整张输入卡下方，应在图片加号附近；② 列表里的缩略图（20px）太小看不清，希望鼠标悬停时显示稍大的缩略图。根因：`.csRefMenuPop` 直接挂在 `.csInputCardRefs` 下，而该容器没有 `position: relative`，绝对定位包含块成了整张卡 `.csNodeInputCard`，于是 `top: calc(100% + 11px)` 跑到整卡下方、`left: 0` 贴整卡左边。
+- **实现**：
+  1. **定位**：`NodeInputCard.tsx` 图片参考托盘新增 `.csRefAddWrap`（`position: relative; display: inline-flex`）把 + 瓦片与 `.csRefMenuPop` 包在同一包含块，弹层贴瓦片正下方展开（`top: calc(100% + 9px); left: 0`），尖角 `::after` 移到 `left: 33px` 对准 76px 瓦片中心。
+  2. **悬停预览**：候选行新增 `.csRefMenuItemPreview`（`aria-hidden`，同一 `candidate.url`），CSS 默认 `display: none`，`.csRefMenuItem:hover` / `:focus-visible` 时在菜单右侧浮出 176px 大图（`object-fit: contain`、`pointer-events: none` 不拦点击）；列表小缩略图 20px → 24px；亮色主题补预览浮层覆盖（背景 / 边框 / 阴影 / 图底）。
+  3. **测试**：新增 `tests/ref-add-menu-cv553.test.mjs`（3 条：wrap 结构与闭合、候选行预览元素、样式锚定 + hover 规则 + 亮色覆盖）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5613 项 / 通过 5612 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/client/canvas/NodeInputCard.tsx`、`src/client/styles.ts`、`tests/ref-add-menu-cv553.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；音频卡的参考菜单（`.csAudRefMenuWrap`）本就锚定在自身瓦片上，未动；视频托盘菜单仍锚定在 `.csTrayGroup`（不是整卡），未动。

@@ -11999,29 +11999,43 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 }
 .csRefItem:hover .csRefItemRm:not(:disabled) { opacity: 1; }
 .csRefItemRm:disabled { cursor: default; }
-/* 三来源菜单（演示 .pop.ref-menu：向下弹出、168px、尖角朝上）。 */
+/* 三来源菜单（演示 .pop.ref-menu：向下弹出、168px、尖角朝上）。
+   CV-553：弹层锚定在「+ 添加瓦片」正下方（.csRefAddWrap = relative 容器）；
+   旧实现挂在 .csInputCardRefs 下，包含块是整张卡，列表掉到整张卡下方。 */
+.csRefAddWrap { position: relative; display: inline-flex; flex: 0 0 auto; }
 .csRefMenuPop {
-  position: absolute; top: calc(100% + 11px); left: 0; width: 168px; z-index: 40;
+  position: absolute; top: calc(100% + 9px); left: 0; width: 168px; z-index: 40;
   background: #1a1e25; border: 1px solid #2d343f; border-radius: 12px; padding: 5px;
   box-shadow: 0 26px 64px rgba(0, 0, 0, .74);
   display: flex; flex-direction: column; gap: 2px;
 }
 .csRefMenuPop::after {
-  content: ""; position: absolute; top: -6px; left: 21px; width: 10px; height: 10px;
+  content: ""; position: absolute; top: -6px; left: 33px; width: 10px; height: 10px;
   background: #1a1e25; border-left: 1px solid #2d343f; border-top: 1px solid #2d343f;
   transform: rotate(45deg); border-top-left-radius: 2px;
 }
 .csRefMenuHead { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; font-size: 11px; color: #9aa2ae; }
 .csRefMenuHead .csInputCardIb { width: 24px; height: 24px; }
 .csRefMenuItem {
+  position: relative;
   height: 33px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border-radius: 8px;
   border: 0; background: transparent; color: #e9ecf1; font-size: 13px; font-weight: 500;
   cursor: pointer; font-family: inherit; text-align: left; min-width: 0;
 }
 .csRefMenuItem:hover:not(:disabled) { background: #262c35; }
 .csRefMenuItem:disabled { color: #525a66; cursor: not-allowed; }
-.csRefMenuItemThumb { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; flex: 0 0 auto; }
+.csRefMenuItemThumb { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; flex: 0 0 auto; }
 .csRefMenuItemLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* CV-553：候选缩略图 24px 看不清 —— 悬停 / 键盘聚焦时在菜单右侧浮出大图（纯 CSS，不拦点击）。 */
+.csRefMenuItemPreview {
+  display: none; position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+  width: 176px; height: 176px; padding: 4px; border-radius: 12px; z-index: 60;
+  background: #1a1e25; border: 1px solid #2d343f; box-shadow: 0 18px 44px rgba(0, 0, 0, .6);
+  pointer-events: none;
+}
+.csRefMenuItemPreview img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 8px; background: #0f1216; }
+.csRefMenuItem:hover .csRefMenuItemPreview,
+.csRefMenuItem:focus-visible .csRefMenuItemPreview { display: block; }
 .csRefMenuHint { font-size: 10.5px; color: #6b737f; letter-spacing: .3px; padding: 7px 9px 4px; }
 .csRefMenuError { font-size: 11px; color: #fbbf24; padding: 4px 2px 0; }
 .csInputCardPromptWrap { position: relative; }
@@ -14248,6 +14262,8 @@ body:not([data-ds-dark-theme]) .csRefMenuHead { color: #45475c; }
 body:not([data-ds-dark-theme]) .csRefMenuItem { color: #14141f; }
 body:not([data-ds-dark-theme]) .csRefMenuItem:hover:not(:disabled) { background: #f1f0fa; }
 body:not([data-ds-dark-theme]) .csRefMenuItem:disabled { color: #a8a6bd; }
+body:not([data-ds-dark-theme]) .csRefMenuItemPreview { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); box-shadow: 0 18px 44px rgba(60, 45, 140, 0.18); }
+body:not([data-ds-dark-theme]) .csRefMenuItemPreview img { background: #f1f0fa; }
 body:not([data-ds-dark-theme]) .csRefMenuHint { color: #7d8098; }
 body:not([data-ds-dark-theme]) .csChipPop { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); box-shadow: 0 20px 50px rgba(60, 45, 140, 0.16); }
 body:not([data-ds-dark-theme]) .csChipPop::after { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); }

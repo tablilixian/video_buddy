@@ -13,7 +13,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  judgeStageBudget, finishStoryboardStage, resetStageBudgetForTests, stageBudgetStagesSnapshot,
+  judgeStageBudget, markStoryboardDelivered, resetStageBudgetForTests, stageBudgetSnapshot,
 } from '../lib/stage-budget.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -107,10 +107,11 @@ test('CV-524 路径纪律可执行：读本章卡绝对路径命中知识读取�
   resetStageBudgetForTests()
   const opts = { creationSession: true, sessionKey: 's-card', now: 1_000_000 }
   judgeStageBudget('confirm_intent_card', {}, opts)
-  finishStoryboardStage('s-card')
   const verdict = judgeStageBudget('read', { file_path: join(REF, 'step-cards.md') }, opts)
   assert.equal(verdict.block, false)
-  const snap = stageBudgetStagesSnapshot('s-card')
-  assert.equal(snap.stages.S2.knowledgeReads, 1, '命中 /skills/ 应计知识读取')
-  assert.equal(snap.stages.S2.nonKnowledge, 0, '不应耗非分册预算')
+  const snap = stageBudgetSnapshot('s-card')
+  assert.equal(snap.knowledgeReads, 1, '命中 /skills/ 应计分册读取')
+  assert.equal(snap.counted, 0, '不应耗普通调用额度')
+  markStoryboardDelivered('s-card')
+  assert.equal(stageBudgetSnapshot('s-card').phase, 'phase2')
 })

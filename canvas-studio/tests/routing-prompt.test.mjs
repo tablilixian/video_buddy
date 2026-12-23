@@ -95,7 +95,8 @@ test('2026-12-22 系统提示词：意图卡要填 genre、回执点名必须加
     assert.ok(text.includes(skill), `槽位表缺 ${skill}`)
   }
   assert.match(text, /会被直接拒收/u, '必须告诉模型宿主会拒收未加载的生成调用')
-  assert.match(text, /420 秒/u, 'S1 墙钟上限文案应更新为 420 秒')
+  assert.match(text, /阶段二（首个成功 `write_storyboard` 或故事板落地后）无次数配额/u, '缺两阶段口径')
+  assert.ok(!/420\s*秒/u.test(text), '系统提示词不得抄额度数字（以回执余额为准）')
   assert.ok(text.includes('加载单独计数'), '要说明 skill 加载不占分册额度')
 })
 

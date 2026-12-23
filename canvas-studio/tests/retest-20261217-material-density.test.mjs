@@ -15,7 +15,7 @@ import {
 } from '../lib/contracts/storyboard.js'
 import { densityLandingBlockers, knowledgeDensityReport } from '../lib/contracts/storyboard-density.js'
 import {
-  isWebResearchCall, judgeStageBudget, resetStageBudgetForTests, stageBudgetStagesSnapshot,
+  isWebResearchCall, judgeStageBudget, resetStageBudgetForTests, stageBudgetSnapshot,
 } from '../lib/stage-budget.js'
 import { applyNarrationTextWriteback } from '../lib/narration-text-writeback.js'
 import { createStudioTools } from '../lib/host-tools.js'
@@ -35,26 +35,26 @@ test('2026-12-17 联网调研：web 工具 + bash curl/wget/python HTTP 都进 w
   assert.equal(isWebResearchCall('read', { file_path: 'storyboard.json' }), false)
 })
 
-test('2026-12-17 bash 抓取不再挤占 S1/S2 产出闸与交付前窗口', () => {
+test('2026-12-17 bash 抓取只进 webResearch 池，不占阶段一普通调用额度', () => {
   resetStageBudgetForTests()
   const key = 's-1217-budget'
   const base = (now) => ({ creationSession: true, sessionKey: key, now })
   judgeStageBudget('confirm_intent_card', {}, base(1_000_000))
-  const before = stageBudgetStagesSnapshot(key)
-  // S1 内连续 5 次 bash curl：全部进 webResearch，不走 nonKnowledge / preDelivery
+  const before = stageBudgetSnapshot(key)
+  // 阶段一内连续 5 次 bash curl：全部进 webResearch，不计普通调用（counted）
   for (let i = 0; i < 5; i += 1) {
     const verdict = judgeStageBudget('bash', { command: `curl -sS https://example.com/${i} -o /tmp/${i}.html` }, base(1_000_000 + i))
     assert.equal(verdict.block, false, `第 ${i} 次 curl 不应被拒`)
   }
-  const afterWeb = stageBudgetStagesSnapshot(key)
-  assert.equal(afterWeb.stages.S1.webResearch, 5, '5 次 curl 计入 webResearch')
-  assert.equal(afterWeb.stages.S1.nonKnowledge, before.stages.S1.nonKnowledge, '不占阶段产出额度')
-  assert.equal(afterWeb.stages.S1.preDelivery, before.stages.S1.preDelivery, '不占交付前窗口')
-  // 普通 bash 仍照旧计产出
+  const afterWeb = stageBudgetSnapshot(key)
+  assert.equal(afterWeb.webResearch, 5, '5 次 curl 计入 webResearch')
+  assert.equal(afterWeb.knowledgeReads, before.knowledgeReads, '联网不计分册读取')
+  assert.equal(afterWeb.counted, before.counted, '不占普通调用额度')
+  // 普通 bash 仍计普通调用
   judgeStageBudget('bash', { command: 'ffmpeg -version' }, base(1_001_000))
-  const afterPlain = stageBudgetStagesSnapshot(key)
-  assert.equal(afterPlain.stages.S1.nonKnowledge, afterWeb.stages.S1.nonKnowledge + 1)
-  assert.equal(afterPlain.stages.S1.preDelivery, afterWeb.stages.S1.preDelivery + 1)
+  const afterPlain = stageBudgetSnapshot(key)
+  assert.equal(afterPlain.counted, afterWeb.counted + 1)
+  assert.equal(afterPlain.webResearch, afterWeb.webResearch, '普通 bash 不进联网池')
   resetStageBudgetForTests()
 })
 

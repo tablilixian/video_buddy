@@ -70,7 +70,8 @@ test('P2-2 坏会话：无故事板 + 读源码 6 次 + compaction 被如实统�
   const gate = judgeGate(metrics)
   assert.equal(gate.pass, false)
   const failed = gate.checks.filter((check) => !check.pass).map((check) => check.id)
-  assert.deepEqual(failed.sort(), ['source-read-calls', 'storyboard-produced'])
+  // 2026-12-23：6 次读源码同时计入阶段一普通调用池（>3），门禁多红一条 phase1-calls
+  assert.deepEqual(failed.sort(), ['phase1-calls', 'source-read-calls', 'storyboard-produced'])
 })
 
 test('P2-2 CLI：好会话 --gate --json --theme 通过并输出可解析报告', () => {

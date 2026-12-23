@@ -68,6 +68,8 @@ import { disposeRenderHost, ensureRenderHost, renderHostSnapshot, touchRenderHos
 import { installRenderHostWiring, uninstallRenderHostWiring } from './render-host/wiring.js'
 import { isActiveShot, isComposeProduct } from './shot-versions.js'
 import { normalizeCanvasView } from './canvas-view.js'
+import { noteUserCanvasAction } from './stage-budget.js'
+import { userCanvasEditSessionOf } from './canvas-save-signal.js'
 // REQ-041 L1：段产物只读清单（分镜卡出画面的数据来源）。
 import { readSegmentMedia } from './segment-media.js'
 import { storageInfoSnapshot } from './storage-info.js'
@@ -2557,6 +2559,8 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           nodes?: unknown
           view?: unknown
           removedIds?: unknown
+          editCause?: unknown
+          sessionId?: unknown
         }
         if (typeof body.projectId !== 'string' || !Array.isArray(body.nodes)) {
           sendJson(res, 400, { error: '缺少 projectId 或 nodes' })
@@ -2585,6 +2589,10 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           author: 'client',
           ...(removedIds !== undefined && removedIds.length > 0 ? { removedIds } : {}),
         })
+        // 2026-12-23：仅当客户端显式标了 editCause:'user'（用户直接改画布）且带合法
+        // sessionId 时，等同一条用户新消息清空三条熔断计数；视口保存 / 系统回写不触发。
+        const userEditSessionId = userCanvasEditSessionOf(body)
+        if (userEditSessionId !== undefined) noteUserCanvasAction(userEditSessionId)
         // B-1 定案（2026-10-03）：删除节点的无引用文件**直接物理删**（无回退口径
         // ——客户端撤销栈已随删除清空，两段式 .trash 失去存在理由）；有引用的
         // 留在盘上（归引用它的节点）。仍不阻塞保存。删除的文件同步给历史条目

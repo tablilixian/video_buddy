@@ -1,15 +1,13 @@
 /**
- * 2026-12-19：用户明确要求继续时的阶段额度追加（`extend_stage_budget` / `extendStageBudgetOnUserRequest`）。
+ * 2026-12-23 阶段预算收敛：用户明确要求继续 / 放开预算时的授权（`extend_stage_budget`）。
  *
- * 口径：
- * - agent 判断用户意图后调用 `extend_stage_budget`，`userQuote` 必须逐字出现在「上次加额之后」
- *   的真人用户消息里（`noteRealUserMessage` 记录）；Host 核对通过才追加 4 次（每阶段一次）；
- * - 未打满 / 原话对不上 / 已追加过 ⇒ 拒收（CS-AGENT-FIX，对话流灰行），且不消耗本阶段机会；
- * - 旧授权不能跨阶段复用：新阶段必须等用户再次表态（新消息）；
- * - S1 墙钟超时被用户授权解锁时同时重置墙钟起点；
+ * 口径（拍板 D2）：
+ * - `userQuote` 必须逐字出现在最近记录的真人群用户消息里（`noteRealUserMessage`）；
+ * - 核对通过 ⇒ `authorized = true`（**本会话余下**）：阶段一配额与墙钟不再拦、F2 停用，
+ *   F1/F3 仍生效；不要求已打满（允许预付授权——真机 61cd4c72 5527s 的「尚未用完无需追加」已废止）；
+ * - 已授权后重复调用返回成功（`alreadyAuthorized`），不再当作拒收；
+ * - `ask_user_choice` 仅在阶段一确实打满（或墙钟超时）时答复才授权；普通提问无副作用；
  * - 工具是控制类：撞墙状态下仍放行、不计次。
- *
- * 从 ../lib/*.js 导入 —— 先 build 再跑。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,20 +15,21 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  extendStageBudgetOnUserRequest, finishStoryboardStage, judgeStageBudget, noteRealUserMessage,
-  recordStageToolResult, resetStageBudgetForTests, stageBudgetEcho, stageBudgetStagesSnapshot,
-  STAGE_BUDGET_LIMITS, STAGE_UNLOCK_BONUS, STORYBOARD_TIMEOUT_MS, unlockStageBudget,
+  authorizeStageBudgetIfStuck, extendStageBudgetOnUserRequest, judgeStageBudget,
+  noteRealUserMessage, resetStageBudgetForTests, stageBudgetEcho, stageBudgetSnapshot,
 } from '../lib/stage-budget.js'
+import { STAGE_BUDGET_POLICY } from '../lib/stage-budget-policy.js'
 import { createStudioTools } from '../lib/host-tools.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const KEY = 's-extend-test'
+const LIMITS = STAGE_BUDGET_POLICY.phase1
 const base = (over = {}) => ({ creationSession: true, sessionKey: KEY, now: 1_000_000, ...over })
 
-/** 把当前阶段（S1）非分册额度打满并触发一次拒收。 */
-function exhaustS1(now = 1_000_000) {
+/** 把阶段一非分册调用额度打满并触发一次拒收。 */
+function exhaustPhase1(now = 1_000_000) {
   judgeStageBudget('confirm_intent_card', {}, base({ now }))
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
+  for (let i = 0; i < LIMITS.calls; i += 1) {
     assert.equal(judgeStageBudget('bash', { command: `echo ${String(i)}` }, base({ now })).block, false)
   }
   const blocked = judgeStageBudget('bash', { command: 'echo over' }, base({ now }))
@@ -38,7 +37,7 @@ function exhaustS1(now = 1_000_000) {
   return blocked
 }
 
-test('extend：未进入创作流程 / 未打满时拒收，且不消耗机会', () => {
+test('extend：未进入创作流程拒收；未打满也允许预付授权（修复「尚未用完无需追加」）', () => {
   resetStageBudgetForTests()
   noteRealUserMessage(KEY, '继续搜索', 1_000_000)
   const noState = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_000_000)
@@ -46,19 +45,26 @@ test('extend：未进入创作流程 / 未打满时拒收，且不消耗机会',
   assert.match(noState.reason, /意图卡未确认/u)
 
   judgeStageBudget('confirm_intent_card', {}, base())
-  const notExhausted = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_000_000)
-  assert.equal(notExhausted.ok, false)
-  assert.match(notExhausted.reason, /尚未用完/u)
-  assert.equal(stageBudgetStagesSnapshot(KEY).stages.S1.bonus, 0, '未打满不得加额')
+  // 未打满、甚至没做任何调用：用户已明确表态 ⇒ 允许授权（预付）
+  const prepay = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_000_000)
+  assert.equal(prepay.ok, true, '未打满也要允许授权（不能要求先撞墙）')
+  assert.equal(prepay.alreadyAuthorized, false)
+  assert.equal(prepay.phase, 'phase1')
+  assert.equal(stageBudgetSnapshot(KEY).authorized, true)
 
-  exhaustS1()
-  const ok = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_000_000)
-  assert.equal(ok.ok, true, '之前未打满的尝试不消耗机会，打满后仍可追加')
+  // 授权后：次数与墙钟都不再拦
+  for (let i = 0; i < LIMITS.calls * 3; i += 1) {
+    assert.equal(judgeStageBudget('bash', { command: `echo ${String(i)}` }, base()).block, false)
+  }
+  const late = base({ now: 1_000_000 + LIMITS.wallClockMs * 3 })
+  assert.equal(judgeStageBudget('bash', { command: 'echo late' }, late).block, false, '已授权跳过墙钟')
+  assert.match(stageBudgetEcho(KEY, late) ?? '', /已授权放开/u)
 })
 
-test('extend：userQuote 必须逐字出现在真人用户消息里（改写 / 编造 / 无消息都拒收）', () => {
+test('extend：userQuote 必须逐字出现在真人用户消息里（改写 / 编造 / 无消息都拒收且不授权）', () => {
   resetStageBudgetForTests()
-  exhaustS1()
+  exhaustPhase1()
+  assert.equal(stageBudgetSnapshot(KEY).authorized, false)
 
   const noMessage = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_000_000)
   assert.equal(noMessage.ok, false)
@@ -71,80 +77,65 @@ test('extend：userQuote 必须逐字出现在真人用户消息里（改写 / �
   const empty = extendStageBudgetOnUserRequest(KEY, '   ', 1_002_000)
   assert.equal(empty.ok, false)
   assert.match(empty.reason, /不能为空/u)
-  assert.equal(stageBudgetStagesSnapshot(KEY).stages.S1.bonus, 0, '核对失败不得加额')
+  assert.equal(stageBudgetSnapshot(KEY).authorized, false, '核对失败不得授权')
+  assert.equal(judgeStageBudget('bash', { command: 'echo over2' }, base()).block, true, '未授权仍按阶段一配额拦')
 
   const ok = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_003_000)
   assert.equal(ok.ok, true)
-  assert.equal(ok.stage, 'S1')
-  assert.equal(ok.bonus, STAGE_UNLOCK_BONUS)
+  assert.equal(ok.alreadyAuthorized, false)
   assert.equal(ok.quote, '继续搜索')
-  assert.equal(stageBudgetStagesSnapshot(KEY).stages.S1.bonus, STAGE_UNLOCK_BONUS)
-
-  // 加额后紧接的调用放行（+4 次）
-  for (let i = 0; i < STAGE_UNLOCK_BONUS; i += 1) {
-    assert.equal(judgeStageBudget('bash', { command: `echo bonus ${String(i)}` }, base({ now: 1_003_000 })).block, false)
-  }
-  assert.match(stageBudgetEcho(KEY, 1_003_000), /已加额 \+4/u, '回执回显已加额')
-
-  // 每阶段一次
-  const again = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_004_000)
-  assert.equal(again.ok, false)
-  assert.match(again.reason, /已追加过额度/u)
+  assert.equal(stageBudgetSnapshot(KEY).authorized, true)
+  assert.equal(judgeStageBudget('bash', { command: 'echo after-auth' }, base({ now: 1_003_000 })).block, false)
 })
 
-test('extend：旧授权不能跨阶段复用，新阶段要等用户再次表态', () => {
+test('extend：已授权后重复调用返回成功（已放开），不再当拒收', () => {
   resetStageBudgetForTests()
-  exhaustS1()
-  noteRealUserMessage(KEY, '继续搜索', 1_001_000)
-  assert.equal(extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_002_000).ok, true)
-
-  // 交付 S1 → 进入 S2 并打满 S2 总闸
-  judgeStageBudget('write_storyboard', {}, base({ now: 1_003_000 }))
-  finishStoryboardStage(KEY)
-  recordStageToolResult('image_generate', true, KEY)
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S2.nonKnowledge; i += 1) {
-    assert.equal(judgeStageBudget('bash', { command: `echo s2 ${String(i)}` }, base({ now: 1_004_000 })).block, false)
-  }
-  assert.equal(judgeStageBudget('bash', { command: 'echo s2 over' }, base({ now: 1_004_000 })).block, true)
-
-  const stale = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_005_000)
-  assert.equal(stale.ok, false, 'S1 用过的授权不能复用到 S2')
-
-  noteRealUserMessage(KEY, '继续读取，把镜头做准', 1_006_000)
-  const fresh = extendStageBudgetOnUserRequest(KEY, '继续读取', 1_007_000)
-  assert.equal(fresh.ok, true)
-  assert.equal(fresh.stage, 'S2')
+  exhaustPhase1()
+  noteRealUserMessage(KEY, '额度管够，按你的设计做完', 1_001_000)
+  assert.equal(extendStageBudgetOnUserRequest(KEY, '额度管够', 1_002_000).ok, true)
+  const again = extendStageBudgetOnUserRequest(KEY, '额度管够', 1_003_000)
+  assert.equal(again.ok, true, '重复调用必须成功语义')
+  assert.equal(again.alreadyAuthorized, true)
+  assert.equal(again.phase, 'phase1')
 })
 
-test('extend：S1 墙钟超时被用户授权解锁时重置墙钟起点', () => {
+test('extend：阶段一墙钟超时被授权后直接放行（无需等重置墙钟）', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_000 }))
-  const lateNow = 1_000_000 + STORYBOARD_TIMEOUT_MS
+  const lateNow = 1_000_000 + LIMITS.wallClockMs
   assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: lateNow })).block, true)
   noteRealUserMessage(KEY, '继续，做完它', lateNow - 1_000)
-  const extended = extendStageBudgetOnUserRequest(KEY, '继续', lateNow)
-  assert.equal(extended.ok, true)
+  const ext = extendStageBudgetOnUserRequest(KEY, '继续', lateNow)
+  assert.equal(ext.ok, true)
   assert.equal(judgeStageBudget('bash', { command: 'echo after' }, base({ now: lateNow + 1_000 })).block, false)
 })
 
-test('extend：ask_user_choice 通道解锁后，同一批旧用户消息不能再次用于 extend（机会已用）', () => {
+test('ask_user_choice 授权：未打满不生效；阶段一打满时答复即放开', () => {
   resetStageBudgetForTests()
-  exhaustS1()
-  noteRealUserMessage(KEY, '继续搜索', 1_001_000)
-  // 模拟用户点了 ask_user_choice 卡片（post-execute 调 unlockStageBudget 的路径）
-  assert.notEqual(unlockStageBudget(KEY, 1_002_000), null)
-  const reused = extendStageBudgetOnUserRequest(KEY, '继续搜索', 1_003_000)
-  assert.equal(reused.ok, false)
-  assert.match(reused.reason, /已追加过额度/u)
+  judgeStageBudget('confirm_intent_card', {}, base())
+  assert.equal(authorizeStageBudgetIfStuck(KEY, 1_000_000), false, '未打满不生效')
+  assert.equal(stageBudgetSnapshot(KEY).authorized, false)
+
+  for (let i = 0; i < LIMITS.calls; i += 1) {
+    assert.equal(judgeStageBudget('bash', { command: `echo ${String(i)}` }, base()).block, false)
+  }
+  assert.equal(judgeStageBudget('bash', { command: 'echo over' }, base()).block, true)
+  assert.equal(authorizeStageBudgetIfStuck(KEY, 1_000_000), true, '打满后答复应授权')
+  assert.equal(authorizeStageBudgetIfStuck(KEY, 1_000_000), false, '不重复返回 true')
+  for (let i = 0; i < LIMITS.calls * 2; i += 1) {
+    assert.equal(judgeStageBudget('bash', { command: `echo bonus ${String(i)}` }, base()).block, false, '授权后应放行')
+  }
+  // 阶段二（已落地）不再触发授权（本来就无配额）
+  resetStageBudgetForTests()
+  assert.equal(authorizeStageBudgetIfStuck(KEY, 1_000_000), false, '无状态不授权')
 })
 
-test('extend：工具注册在控制类（撞墙后仍放行、不计次）且执行成功/拒收口径正确', async () => {
+test('extend：工具注册在控制类（撞墙后仍放行、不计次）且执行成功 / 拒收口径正确', async () => {
   resetStageBudgetForTests()
-  exhaustS1()
+  exhaustPhase1()
   assert.equal(judgeStageBudget('extend_stage_budget', { userQuote: '继续搜索' }, base({ now: 1_000_000 })).block, false,
     '撞墙状态下控制工具仍放行')
-  assert.equal(stageBudgetStagesSnapshot(KEY).stages.S1.nonKnowledge, STAGE_BUDGET_LIMITS.S1.nonKnowledge,
-    'extend_stage_budget 不计入非分册预算')
+  assert.equal(stageBudgetSnapshot(KEY).counted, LIMITS.calls, 'extend_stage_budget 不计入非分册预算')
 
   const tool = createStudioTools({ list: async () => [] }, 0).find((definition) => definition.name === 'extend_stage_budget')
   assert.ok(tool, 'extend_stage_budget 必须已注册')
@@ -158,16 +149,17 @@ test('extend：工具注册在控制类（撞墙后仍放行、不计次）且�
 
   noteRealUserMessage(KEY, '继续搜索', 1_001_000)
   const result = await tool.execute({ userQuote: '继续搜索' }, exec)
-  assert.match(result.text, /追加 4 次额度/u)
+  assert.match(result.text, /放开本会话余下的阶段一预算/u)
   assert.match(result.text, /依据用户原话：「继续搜索」/u, '回执必须留授权原话（知情权）')
+  const again = await tool.execute({ userQuote: '继续搜索' }, exec)
+  assert.match(again.text, /已经放开/u, '重复调用返回成功提示，不是拒收')
 })
 
-test('extend 接线守卫：index.ts 记录真人 user/message；host-tools 展开 defineBudgetTools', () => {
+test('extend 接线守卫：index.ts 记录真人 user/message；host-tools 展开 defineBudgetTools；策略表含控制工具', () => {
   const indexSrc = readFileSync(join(HERE, '../src/index.ts'), 'utf8')
   assert.match(indexSrc, /noteRealUserMessage\(session\.header\.id/u, 'index.ts 必须在 session/event 里记录真人消息')
   assert.match(indexSrc, /source\?\.kind !== 'user'/u, '只认 source.kind === user 的真人消息')
   const hostSrc = readFileSync(join(HERE, '../src/host-tools.ts'), 'utf8')
   assert.match(hostSrc, /\.\.\.defineBudgetTools\(\)/u, 'host-tools.ts 必须注册预算控制工具组')
-  const stageSrc = readFileSync(join(HERE, '../src/stage-budget.ts'), 'utf8')
-  assert.match(stageSrc, /'extend_stage_budget'/u, 'stage-budget.ts 的 CONTROL_TOOLS 必须包含 extend_stage_budget')
+  assert.ok(STAGE_BUDGET_POLICY.tools.control.includes('extend_stage_budget'), '策略表控制类必须包含 extend_stage_budget')
 })

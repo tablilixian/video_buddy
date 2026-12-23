@@ -11,6 +11,7 @@ import { normalizeCanvasView } from '../canvas-view.js'
 import type { SegmentMediaItem } from '../contracts/segment-media.js'
 import { buildRenderCommitFrame } from '../render-protocol.js'
 import { generationParamsOf } from '../node-params.js'
+import { buildStudioCanvasSaveBody, type StudioCanvasSaveOptions } from '../canvas-save-signal.js'
 // REQ-043（CV-521）：重写响应里的六段结构（与发送组装同一个类型）。
 import type { VideoPromptSpec } from '../prompt-spec.js'
 import { normalizeGenerateQueueSnapshot, type GenerateQueueSnapshot } from '../queue-view.js'
@@ -1005,12 +1006,18 @@ export async function cutStudioAudio(
   }))
 }
 
-/** Persist a project's full canvas node list plus the current viewport state. */
+/**
+ * Persist a project's full canvas node list plus the current viewport state.
+ *
+ * 2026-12-23：`options.editCause === 'user'` 仅由用户直接改画布的保存传（Host 据此清熔断计数）；
+ * 视口保存与后台回写不传。`sessionId` 由调用方补当前会话 id（Host 用它定位会话状态）。
+ */
 export async function saveStudioCanvas(
   projectId: string,
   nodes: readonly StudioCanvasNode[],
   view: StudioCanvasView,
   removedIds?: readonly string[],
+  options?: StudioCanvasSaveOptions,
   signal?: AbortSignal,
 ): Promise<void> {
   await readJson<{ ok: boolean }>(await fetch('/canvas-studio/canvas', {
@@ -1018,12 +1025,7 @@ export async function saveStudioCanvas(
     headers: { 'content-type': 'application/json' },
     // CV-242：removedIds 是「显式删除」协议——服务端 preserved 据此排除已删节点，
     // 否则整档覆盖保存会把删除的节点在磁盘上复活。
-    body: JSON.stringify({
-      projectId,
-      nodes,
-      view,
-      ...(removedIds !== undefined && removedIds.length > 0 ? { removedIds } : {}),
-    }),
+    body: JSON.stringify(buildStudioCanvasSaveBody(projectId, nodes, view, removedIds, options)),
     ...(signal === undefined ? {} : { signal }),
   }))
 }

@@ -208,8 +208,8 @@ export interface StudioProjectListInjected {
   uploadLibraryMedia(id: string, file: File, label?: string): Promise<LibraryAsset>
   /** 创建示例项目（建项目 + 预置画布节点，onboarding 欢迎屏入口）。 */
   createSampleProject(): Promise<void>
-  /** Persist the selected project's canvas node list to the Host. */
-  persistCanvas(projectId: string): Promise<void>
+  /** Persist the selected project's canvas node list to the Host. `options.editCause:'user'` 仅用户直接改画布时传。 */
+  persistCanvas(projectId: string, options?: { editCause?: 'user' }): Promise<void>
   /**
    * CV-114：把画布素材插成右侧聊天输入框里的**真引用 chip**（与打 `@` 选中
    * 候选同一产物）。上游引用管线不可用 / 当前无会话 / 素材不在画布上时返回

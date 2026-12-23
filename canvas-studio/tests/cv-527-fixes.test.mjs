@@ -16,10 +16,12 @@ import '../lib/errors/catalog.js'
 
 const LIB = new URL('../lib/', import.meta.url).pathname
 const {
-  judgeStageBudget, finishStoryboardStage, recordStageToolResult, refundStageCharge,
+  judgeStageBudget, refundStageCharge,
   rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho,
-  stageBudgetSnapshot, stageBudgetStagesSnapshot, resetStageBudgetForTests, STORYBOARD_TIMEOUT_MS,
+  stageBudgetSnapshot, resetStageBudgetForTests,
 } = await import(`${LIB}stage-budget.js`)
+const { STAGE_BUDGET_POLICY } = await import(`${LIB}stage-budget-policy.js`)
+const LIMITS = STAGE_BUDGET_POLICY.phase1
 const { registerBashCommandPolicy } = await import(`${LIB}bash-command-policy.js`)
 const { wrapStudioToolDefinition, wasPreGuardRejected, STUDIO_ERROR_INFO_NAME } = await import(`${LIB}tool-error-boundary.js`)
 const { parseRenderRoute, resetSpecGateForTests, specGateSnapshot } = await import(`${LIB}spec-gate.js`)
@@ -74,7 +76,7 @@ test('CV-527 #2：重调确认失败不抹掉已累计的 S1 计数与墙钟', (
   assert.equal(rollbackFailedConfirmIntentCard(KEY), true)
   assert.equal(stageBudgetSnapshot(KEY).counted, 2, '失败的确认不能清掉计数')
   // 墙钟未被重置：距 1_000_000 满 420s 仍拒
-  assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_000_000 + STORYBOARD_TIMEOUT_MS })).block, true)
+  assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_000_000 + LIMITS.wallClockMs })).block, true)
 })
 
 // ── #4 守卫拒收退款 ──
@@ -119,10 +121,10 @@ test('CV-527 #4：被执行前守卫拒收的普通调用退回预算额度', as
   assert.equal(wasPreGuardRejected(exec), true)
   await post(exec, { isError: true, content: [{ type: 'text', text: 'Error: 未知参数' }] }, accept)
   assert.equal(stageBudgetSnapshot('s-cv527-wire').counted, 0, '被守卫拒收的调用不得扣预算')
-  assert.equal(stageBudgetStagesSnapshot('s-cv527-wire').stages.S1.preDelivery, 0)
+  assert.equal(stageBudgetSnapshot('s-cv527-wire').fuse.failStreak, 0, '被守卫拒收不记 F1 失败')
 })
 
-test('CV-527 #4：被路线锁拒收的交付物不记失败交付次（不出现 4/3 越界）', async () => {
+test('CV-527 #4：被路线锁拒收的调用不记入熔断（守卫拒收无副作用；连拒多次也不触发 F1）', async () => {
   resetStageBudgetForTests()
   const handlers = captureHandlers()
   const pre = handlers.get('tools/pre-execute')
@@ -133,31 +135,37 @@ test('CV-527 #4：被路线锁拒收的交付物不记失败交付次（不出�
   const confirmExec = execOf('confirm_intent_card', {})
   await wrapStudioToolDefinition({ name: 'confirm_intent_card', execute: async () => ({ text: 'ok' }) })
     .execute({}, confirmExec)
-  // 走完 S1：write_storyboard 成功
+  // 走完阶段一：write_storyboard 成功 ⇒ 阶段二
   assert.equal((await pre(execOf('write_storyboard', {}), accept)).kind, 'accept')
   const sbExec = execOf('write_storyboard', {})
   await wrapStudioToolDefinition({ name: 'write_storyboard', execute: async () => ({ text: 'ok' }) })
     .execute({}, sbExec)
   await post(sbExec, { isError: false, content: [{ type: 'text', text: 'ok' }] }, accept)
-  assert.equal(stageBudgetStagesSnapshot('s-cv527-wire').stages.S1.delivered, true)
+  assert.equal(stageBudgetSnapshot('s-cv527-wire').phase, 'phase2')
 
-  // S2 交付一次进入 S4 语境：直接构造 render_composition 被路线锁拒
+  // 路线锁设为 web-native：render_composition 被路线锁拒收
   const routeExec = execOf('confirm_intent_card', {})
   await wrapStudioToolDefinition({ name: 'confirm_intent_card', execute: async () => ({ text: 'ok' }) })
     .execute({ route: 'web-native', fields: '[]' }, routeExec)
   assert.equal(specGateSnapshot('s-cv527-wire').route, 'web-native')
 
-  const renderExec = execOf('render_composition', {})
-  await assert.rejects(
-    () => wrapStudioToolDefinition({ name: 'render_composition', execute: async () => ({ text: 'ok' }) })
-      .execute({}, renderExec),
-    (error) => error.code === 'CS-AGENT-FIX',
+  for (let i = 0; i < 3; i += 1) {
+    const renderExec = execOf('render_composition', {})
+    assert.equal((await pre(renderExec, accept)).kind, 'accept')
+    await assert.rejects(
+      () => wrapStudioToolDefinition({ name: 'render_composition', execute: async () => ({ text: 'ok' }) })
+        .execute({}, renderExec),
+      (error) => error.code === 'CS-AGENT-FIX',
+    )
+    assert.equal(wasPreGuardRejected(renderExec), true)
+    await post(renderExec, { isError: true, content: [{ type: 'text', text: 'Error: 路线锁' }] }, accept)
+  }
+  assert.equal(stageBudgetSnapshot('s-cv527-wire').fuse.failStreak, 0, '被守卫拒收不得记 F1 失败')
+  assert.equal(
+    judgeStageBudget('render_composition', {}, base({ sessionKey: 's-cv527-wire' })).block,
+    false,
+    '3 次路线锁拒收后同参调用不应触发同参失败熔断',
   )
-  assert.equal(wasPreGuardRejected(renderExec), true)
-  await post(renderExec, { isError: true, content: [{ type: 'text', text: 'Error: 路线锁' }] }, accept)
-  const stages = stageBudgetStagesSnapshot('s-cv527-wire').stages
-  assert.equal(stages.S4.nonKnowledge, 0, '被拒的 render_composition 不得扣 S4 次数')
-  assert.equal(stages.S4.preDelivery, 0)
 })
 
 test('CV-527 #4：预算耗尽 deny 带 CS-AGENT-FIX 结构化错误身份（画布不留红卡）', async () => {

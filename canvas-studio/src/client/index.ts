@@ -18,6 +18,7 @@ import type { StudioProject, StudioProjectPlan } from '../contracts/project.js'
 // REQ-005 / CV-256：首页对话式创建的自动命名（纯函数，放 src/ 根 —— Host tsconfig
 // 排除 client/，纯函数必须写在根目录才能被 tests/project-naming.test.mjs 直连）。
 import { dedupeProjectName, summarizeName } from '../project-naming.js'
+import type { StudioCanvasSaveOptions } from '../canvas-save-signal.js'
 // REQ-005 v1.3（变体 A）：lobby 认领时把规格草稿组装成预置规格（与规格行同一份实现）。
 // REQ-028：首页规格草稿的组装与映射真值（纯模块，tests/lobby-spec.test.mjs 直连）。
 import { buildLobbyPlan } from '../lobby-spec.js'
@@ -376,13 +377,22 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     }
   })
 
-  /** 画布持久化（排队执行；剔除瞬态占位节点）。与 props.persistCanvas 同一语义。 */
-  const persistCanvasQueued = (projectId: string): Promise<void> => enqueueCanvasIo(async () => {
+  /**
+   * 画布持久化（排队执行；剔除瞬态占位节点）。与 props.persistCanvas 同一语义。
+   * 2026-12-23：`options.editCause === 'user'` 只随用户直接改画布的保存上送（Host 清熔断计数）；
+   * `sessionId` 自动取当前会话供 Host 定位预算状态（取不到则不传）。
+   */
+  const persistCanvasQueued = (projectId: string, options?: StudioCanvasSaveOptions): Promise<void> => enqueueCanvasIo(async () => {
     const snapshot = storeInstance.getSnapshot()
     const nodes = (snapshot.nodes[projectId] ?? []).filter(node => !isTransientNode(node))
     // CV-242：随保存上送「显式删除」账本，成功后清账（失败保留，下次保存补送）。
     const removedIds = snapshot.pendingRemovedIds[projectId] ?? []
-    await saveStudioCanvas(projectId, nodes, viewOf(snapshot, projectId).view, removedIds)
+    const sessionId = currentSessionIdOf(sessionSvc.list.getSnapshot())
+    const saveOptions: StudioCanvasSaveOptions = {
+      ...(options?.editCause === 'user' ? { editCause: 'user' as const } : {}),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    }
+    await saveStudioCanvas(projectId, nodes, viewOf(snapshot, projectId).view, removedIds, saveOptions)
     if (removedIds.length > 0) storeInstance.actions.clearRemovedNodes(projectId, removedIds)
   })
 
@@ -2794,12 +2804,17 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
         // 持久化走同一条串行队列：快照在执行时刻取（而非调用时刻），
         // 并剔除瞬态占位节点 —— 生成中的占位绝不落盘（「黑色生成中图残留」
         // 的根因），队列保证最后一次保存写的永远是最新状态。
-        const persistCanvas = (projectId: string): Promise<void> => enqueueCanvasIo(async () => {
+        const persistCanvas = (projectId: string, options?: StudioCanvasSaveOptions): Promise<void> => enqueueCanvasIo(async () => {
           const snapshot = storeInstance.getSnapshot()
           const nodes = (snapshot.nodes[projectId] ?? []).filter(node => !isTransientNode(node))
           // CV-242：与 persistCanvasQueued 同一删除账本协议（上送 + 成功清账）。
           const removedIds = snapshot.pendingRemovedIds[projectId] ?? []
-          await saveStudioCanvas(projectId, nodes, viewOf(snapshot, projectId).view, removedIds)
+          const sessionId = currentSessionIdOf(sessionSvc.list.getSnapshot())
+          const saveOptions: StudioCanvasSaveOptions = {
+            ...(options?.editCause === 'user' ? { editCause: 'user' as const } : {}),
+            ...(sessionId === undefined ? {} : { sessionId }),
+          }
+          await saveStudioCanvas(projectId, nodes, viewOf(snapshot, projectId).view, removedIds, saveOptions)
           if (removedIds.length > 0) storeInstance.actions.clearRemovedNodes(projectId, removedIds)
         })
         /** 画布为空时预置示例节点（onboarding 示例项目 / dev-seed 共用），幂等。 */

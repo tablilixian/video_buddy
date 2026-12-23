@@ -29,7 +29,7 @@ import type { PostToolDecision, ToolExecutionSuccess } from '@deepseek-ai/dsh-to
 import { judgeBashCommand } from './bash-policy.js'
 import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
-import { beginSkillLoadTiming, finishStoryboardStage, finishSkillLoadTiming, judgeStageBudget, recordStageToolResult, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho, unlockStageBudget } from './stage-budget.js'
+import { authorizeStageBudgetIfStuck, beginSkillLoadTiming, discardStageAttempt, finishSkillLoadTiming, judgeStageBudget, markStoryboardDelivered, recordToolOutcome, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho } from './stage-budget.js'
 import { intentGenreOfArgs, type SkillGenre } from './intent-genre.js'
 import { judgeSkillGate, noteIntentGenre, noteSkillResult, skillNameOfArgs } from './skill-gate.js'
 import { shrinkToolResult } from './context-budget.js'
@@ -141,8 +141,8 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
     () => ctx.root.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
       const creationSession = exec.agent?.session?.header?.agentPreset === 'canvas'
       if (!creationSession) return await next()
-      // P1-4 修正 + CV-524：交付只认成功。write_storyboard 成功 → 结束 S1（清预算并切
-      // 活跃阶段）；其余交付物成功 / 失败（失败按 1 次非交付调用计）由 recordStageToolResult 处理。
+      // P1-4 修正 + CV-524：交付只认成功。write_storyboard 成功 → 切到阶段二；
+      // 被守卫拒收的调用退回阶段一额度且不进入熔断记账；其余结果记熔断计数。
       const sessionKey = sessionIdOf(exec)
       const isError = (result as { isError?: boolean }).isError === true
       let unlockNote: string | null = null
@@ -162,24 +162,23 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
           noteIntentGenre(sessionKey, intentGenreOfArgs(exec.arguments))
         }
       }
-      if (exec.name === 'write_storyboard' && isError !== true) {
-        finishStoryboardStage(sessionIdOf(exec))
-      } else if (isError && wasPreGuardRejected(exec)) {
-        // CV-527：被参数 / 路线锁 / 计费等执行前守卫拒收的调用没有副作用，不扣阶段预算
-        // （交付物失败也不记次；普通调用退回 pre-execute 已计入的那一笔）。
+      if (isError && wasPreGuardRejected(exec)) {
+        // CV-527：被参数 / 路线锁 / 计费等执行前守卫拒收的调用没有副作用，不扣阶段一额度，
+        // 也不进入熔断记账（清掉 pre-execute 留下的尝试标记）。
         refundStageCharge(exec.name, sessionKey)
+        discardStageAttempt(exec.name, sessionKey)
       } else {
         const ok = !isError
-        recordStageToolResult(exec.name, ok, sessionKey)
-        // CV-525：用户通过 ask_user_choice 答复 = 同意加额（每阶段一次，只在真的打满时生效）。
-        if (exec.name === 'ask_user_choice' && ok) {
-          const unlocked = unlockStageBudget(sessionKey)
-          if (unlocked !== null) {
-            unlockNote = `· 已为 ${unlocked.stage} 阶段追加 ${String(unlocked.bonus)} 次额度（当前上限 ${String(unlocked.limit)} 次，每阶段一次）。`
-          }
+        recordToolOutcome(exec.name, exec.arguments, ok, sessionKey)
+        // 阶段一 → 阶段二的唯一切点：write_storyboard **成功**（失败不切）。
+        if (exec.name === 'write_storyboard' && ok) markStoryboardDelivered(sessionKey)
+        // 2026-12-23：ask_user_choice 答复只在阶段一「确实打满」时才放开本会话阶段一预算，
+        // 普通提问不产生授权副作用。
+        if (exec.name === 'ask_user_choice' && ok && authorizeStageBudgetIfStuck(sessionKey)) {
+          unlockNote = '· 已按用户答复放开本会话阶段一预算（次数与墙钟不再拦截；同参失败与同目标重复仍熔断）。'
         }
       }
-      // CV-525：回执尾部回显当前阶段余额（模型自己控节奏，而不是突然撞墙）。
+      // 阶段一未授权时回执尾部回显余额与墙钟；阶段二无配额（返回 null，不追加行）。
       const echo = stageBudgetEcho(sessionKey)
       const extraLines = [unlockNote, echo].filter((line): line is string => line !== null && line !== '')
       const baseContent = extraLines.length === 0

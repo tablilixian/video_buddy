@@ -174,8 +174,10 @@ test('禁读源码口径：分册不教唆 grep src，也不留 src/*.ts 源码�
 
 test('旧口径清理（P1 #13~#15）：墙钟 420s、shotSeconds 实测锁定、tts_narration 按路线拆写', () => {
   const stepCards = readFileSync(join(CREATION_REF, 'step-cards.md'), 'utf8')
-  assert.ok(stepCards.includes('墙钟 420s'), 'step-cards 墙钟必须写 420s')
+  assert.ok(!stepCards.includes('墙钟 420s'), 'step-cards 不得回写具体墙钟数字（两阶段口径：数值以回执为准）')
   assert.ok(!stepCards.includes('墙钟 300s'), 'step-cards 不得残留 300s')
+  assert.ok(stepCards.includes('阶段一') && stepCards.includes('阶段二'), 'step-cards 必须写两阶段口径')
+  assert.ok(stepCards.includes('extend_stage_budget'), 'step-cards 必须写明用户表态时调 extend_stage_budget')
   const contracts = readFileSync(join(CREATION_REF, 'tool-contracts.md'), 'utf8')
   const assemble = readFileSync(join(CREATION_REF, 'toolchain-assemble.md'), 'utf8')
   const voice = readFileSync(join(CREATION_REF, 'toolchain-voice.md'), 'utf8')

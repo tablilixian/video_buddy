@@ -130,8 +130,8 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   // 2026-12-05：真人音色模板发现（商业成片唯一合规的 refaudio 来源）。
   list_voice_templates: { tier: 'B', title: '查音色模板', icon: '音' },
   ask_user_choice: { tier: 'A', title: '向你提问', icon: '?' },
-  // 2026-12-19：按用户明确要求追加阶段额度（每阶段一次 +4）——用户可见的授权记录行。
-  extend_stage_budget: { tier: 'B', title: '追加额度', icon: '额' },
+  // 2026-12-23：按用户明确要求放开本会话阶段一预算 —— 用户可见的授权记录行。
+  extend_stage_budget: { tier: 'B', title: '放开预算', icon: '额' },
   // 阶段一一次性字段级意图卡（35→5 轮次预算）。
   confirm_intent_card: { tier: 'A', title: '核对意图卡', icon: '意' },
   // REQ-022：下面三个工具已下线（剧本门/分镜门随「拍摄定稿」删除）。
@@ -534,7 +534,7 @@ const TOOL_TITLE_EN: Readonly<Record<string, string>> = {
   打开网页: 'Open webpage',
   打开网页预览: 'Open webpage preview',
   执行命令: 'Run command',
-  追加额度: 'Extend quota',
+  放开预算: 'Unlock budget',
   批量配音排帧: 'Batch dubbing timing',
   抠透明底: 'Remove background',
   抽取末帧: 'Extract last frame',

@@ -162,7 +162,7 @@ test('2026-12-19：agent-only / AI 可自愈拒收在对话流降级为中性灰
 
   // 追加额度工具：B 档 + 摘要带用户原话（授权记录）
   assert.equal(presentationOf('extend_stage_budget')?.tier, 'B')
-  assert.equal(presentationTitleOf('extend_stage_budget', 'en'), 'Extend quota')
+  assert.equal(presentationTitleOf('extend_stage_budget', 'en'), 'Unlock budget')
   assert.equal(summaryOf('extend_stage_budget', JSON.stringify({ userQuote: '继续搜索' })), '按你的要求「继续搜索」')
 })
 

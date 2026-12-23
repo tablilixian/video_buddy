@@ -24,8 +24,8 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const { muxArgs, muxWebNativeFilm, planMux } = await import('../lib/web-native/mux.js')
 const { runFfmpeg, resolveFfmpegPath } = await import('../lib/ffmpeg-run.js')
 const {
-  judgeStageBudget, recordStageToolResult, resetStageBudgetForTests, stageBudgetStagesSnapshot,
-  STAGE_DELIVERABLES,
+  judgeStageBudget, markStoryboardDelivered, recordToolOutcome, resetStageBudgetForTests,
+  stageBudgetEcho, stageBudgetSnapshot,
 } = await import('../lib/stage-budget.js')
 const { judgeSourceProbe } = await import('../lib/source-read-policy.js')
 
@@ -92,23 +92,28 @@ test('CV-529 ①：真混音超长 BGM 不拖长成片（5s BGM + 2s 画面 → 
 
 // ── ③ S2 交付物含 video_generate ──
 
-test('CV-529 ③：S2 交付物含 video_generate —— 4 镜片第 4 次生成不再撞 preDelivery 3/3', () => {
-  assert.ok(STAGE_DELIVERABLES.S2.includes('video_generate'), 'S2 交付物表必须登记 video_generate')
+test('CV-529 ③：阶段二无次数配额 —— 4 镜片第 4 次 video_generate 不再撞产出闸', () => {
   resetStageBudgetForTests()
-  const base = (over = {}) => ({ creationSession: true, sessionKey: 's-529', now: 1_000_000, ...over })
+  const base = () => ({ creationSession: true, sessionKey: 's-529', now: 1_000_000 })
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base()).block, false)
   assert.equal(judgeStageBudget('write_storyboard', {}, base()).block, false)
-  recordStageToolResult('write_storyboard', true, 's-529')
-  // S2 里先用掉 3 次非交付调用（产出闸 preDelivery=3 已满），第 4 次调 video_generate 仍须放行且计交付。
+  recordToolOutcome('write_storyboard', {}, true, 's-529')
+  markStoryboardDelivered('s-529')
+  // 阶段二：先用掉 3 次非交付调用（旧口径的产出闸已不存在），第 4 次 video_generate 仍须放行。
   for (let i = 0; i < 3; i += 1) {
     assert.equal(judgeStageBudget('bash', { command: `echo ${String(i)}` }, base()).block, false)
-    recordStageToolResult('bash', true, 's-529')
+    recordToolOutcome('bash', { command: `echo ${String(i)}` }, true, 's-529')
   }
-  const verdict = judgeStageBudget('video_generate', { prompt: 'x' }, base())
-  assert.equal(verdict.block, false, `video_generate 作为 S2 交付物不应被产出闸拦：${JSON.stringify(verdict)}`)
-  recordStageToolResult('video_generate', true, 's-529')
-  assert.equal(stageBudgetStagesSnapshot('s-529').stages.S2.delivered, true, 'video_generate 成功即算 S2 交付')
-  assert.equal(stageBudgetStagesSnapshot('s-529').stages.S2.nonKnowledge, 3, '交付物不计非分册非交付次数')
+  for (let i = 0; i < 4; i += 1) {
+    const args = { nodeId: `shot-${String(i)}`, prompt: 'x' }
+    const verdict = judgeStageBudget('video_generate', args, base())
+    assert.equal(verdict.block, false, `阶段二 video_generate 不应被拦：${JSON.stringify(verdict)}`)
+    recordToolOutcome('video_generate', args, true, 's-529')
+  }
+  const snap = stageBudgetSnapshot('s-529')
+  assert.equal(snap.phase, 'phase2', '成功 write_storyboard 后进入阶段二')
+  assert.equal(snap.fuse.failStreak, 0)
+  assert.equal(stageBudgetEcho('s-529'), null, '阶段二不回显预算行')
 })
 
 // ── ④ skills 目录守卫：cd 到 skills 目录本身要放行，读源码仍拒 ──

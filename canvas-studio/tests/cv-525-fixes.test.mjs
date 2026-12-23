@@ -6,7 +6,7 @@
  *   2. 成片自动落画布（成功写 nodeId、失败回退 + 告警、WORKFLOW_TOOLS 刷新）；
  *   3. 预算计数顺序（被 cd 守卫拒掉的调用不扣额度）与 post-execute 解锁/回显接线；
  *   4. 墙钟从首个工具调用起算（首次 confirm 不重置、重调 confirm 重置）；
- *   6. 预算解锁通道（ask_user_choice → +4）与余额回显；
+ *   6. 预算授权通道（ask_user_choice 打满时 / extend_stage_budget 引原话 → 本会话放开）与余额回显；
  *   8. outputName 规范化。
  */
 import { test } from 'node:test'
@@ -26,10 +26,10 @@ const { normalizeTimelineOutputName } = await import(join(LIB, 'web-native/timel
 const { deliverWebNativeFilm } = await import(join(LIB, 'web-native-delivery.js'))
 const { WORKFLOW_TOOLS } = await import(join(LIB, 'asset-capture.js'))
 const {
-  judgeStageBudget, finishStoryboardStage, recordStageToolResult, unlockStageBudget,
-  stageBudgetEcho, stageBudgetSnapshot, stageBudgetStagesSnapshot, resetStageBudgetForTests,
-  STORYBOARD_TIMEOUT_MS, STAGE_UNLOCK_BONUS, STAGE_BUDGET_LIMITS,
+  authorizeStageBudgetIfStuck, extendStageBudgetOnUserRequest, judgeStageBudget, markStoryboardDelivered,
+  noteRealUserMessage, stageBudgetEcho, stageBudgetSnapshot, resetStageBudgetForTests,
 } = await import(join(LIB, 'stage-budget.js'))
+const { STAGE_BUDGET_POLICY } = await import(join(LIB, 'stage-budget-policy.js'))
 const { registerBashCommandPolicy } = await import(join(LIB, 'bash-command-policy.js'))
 
 const base = (over = {}) => ({ creationSession: true, sessionKey: 's-cv525', now: 1_000_000, ...over })
@@ -166,8 +166,8 @@ test('CV-525 #7：墙钟从会话首个工具调用起算，首次 confirm 不�
   // 距首个工具调用满 420 秒 ⇒ 墙钟超时（距 confirm 只有 220 秒）
   const late = judgeStageBudget('bash', { command: 'echo x' }, base({ now: 1_420_000 }))
   assert.equal(late.block, true, '墙钟必须按首个工具调用起算')
-  assert.match(late.reason, /墙钟：已 420s \/ 上限 420s/u)
-  assert.match(late.reason, /从会话首个工具调用起算/u)
+  assert.match(late.reason, /墙钟已超过 420 秒/u)
+  assert.match(late.reason, /阶段预算：故事板（S1）/u)
 })
 
 test('CV-525 #7：意图卡确认前不计次、不拦截；重调 confirm 才重置 S1 计数与墙钟', () => {
@@ -179,10 +179,10 @@ test('CV-525 #7：意图卡确认前不计次、不拦截；重调 confirm 才�
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_010 })).block, false)
   assert.equal(stageBudgetSnapshot('s-cv525').counted, 0, '确认前的调用不计入 S1 非分册预算')
 
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
+  for (let i = 0; i < LIMITS.calls; i += 1) {
     assert.equal(judgeStageBudget('bash', { command: 'echo x' }, base({ now: 1_000_010 + i })).block, false)
   }
-  assert.equal(stageBudgetSnapshot('s-cv525').counted, STAGE_BUDGET_LIMITS.S1.nonKnowledge)
+  assert.equal(stageBudgetSnapshot('s-cv525').counted, LIMITS.calls)
 
   // 重调 confirm：重置 S1 计数与墙钟（起点改为 1_100_000）
   assert.equal(judgeStageBudget('confirm_intent_card', {}, base({ now: 1_100_000 })).block, false)
@@ -193,62 +193,46 @@ test('CV-525 #7：意图卡确认前不计次、不拦截；重调 confirm 才�
   assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: 1_520_000 })).block, true)
 })
 
-// ── #6 解锁通道 + 余额回显 ──
+// ── #6 授权（2026-12-23：由「每阶段一次 +4」改为「本会话余下放开」）+ 余额回显 ──
 
-test('CV-525 #6：预算打满后 ask_user_choice 答复追加 +4（每阶段一次），未打满不生效', () => {
+const LIMITS = STAGE_BUDGET_POLICY.phase1
+
+test('CV-525 #6（2026-12-23 修订）：阶段一打满后 ask_user_choice 答复 ⇒ 本会话放开（不再 +4）', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
-  assert.equal(unlockStageBudget('s-cv525', 1_000_000), null, '未打满不生效')
-
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
+  assert.equal(authorizeStageBudgetIfStuck('s-cv525', 1_000_000), false, '未打满不生效')
+  for (let i = 0; i < LIMITS.calls; i += 1) {
     assert.equal(judgeStageBudget('bash', { command: 'echo x' }, base()).block, false)
   }
   assert.equal(judgeStageBudget('bash', { command: 'echo over' }, base()).block, true)
 
-  const unlocked = unlockStageBudget('s-cv525', 1_000_000)
-  assert.deepEqual(unlocked, {
-    stage: 'S1', bonus: STAGE_UNLOCK_BONUS,
-    limit: STAGE_BUDGET_LIMITS.S1.nonKnowledge + STAGE_UNLOCK_BONUS,
-  })
-  assert.equal(unlockStageBudget('s-cv525', 1_000_000), null, '每阶段只解锁一次')
-  assert.equal(stageBudgetStagesSnapshot('s-cv525').stages.S1.bonus, STAGE_UNLOCK_BONUS)
-
-  for (let i = 0; i < STAGE_UNLOCK_BONUS; i += 1) {
-    assert.equal(judgeStageBudget('bash', { command: 'echo bonus' }, base()).block, false, '加额后应可继续')
+  assert.equal(authorizeStageBudgetIfStuck('s-cv525', 1_000_000), true)
+  assert.equal(stageBudgetSnapshot('s-cv525').authorized, true)
+  for (let i = 0; i < LIMITS.calls * 3; i += 1) {
+    assert.equal(judgeStageBudget('bash', { command: 'echo after' }, base()).block, false, '授权后本会话余下不再按次数拒')
   }
-  const again = judgeStageBudget('bash', { command: 'echo over2' }, base())
-  assert.equal(again.block, true)
-  assert.match(again.reason, /本阶段加额机会已用完/u)
-  assert.equal(unlockStageBudget('s-cv525', 1_000_000), null)
+  assert.equal(authorizeStageBudgetIfStuck('s-cv525', 1_000_000), false, '不重复授权')
 })
 
-test('CV-525 #6：S1 墙钟超时解锁同时重置墙钟；下游阶段也可解锁总闸', () => {
+test('CV-525 #6（2026-12-23 修订）：阶段一墙钟超时授权后直接放行；阶段二无次数配额', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_000 }))
-  const lateNow = 1_000_000 + STORYBOARD_TIMEOUT_MS
+  const lateNow = 1_000_000 + LIMITS.wallClockMs
   assert.equal(judgeStageBudget('bash', { command: 'echo late' }, base({ now: lateNow })).block, true)
-  const wallUnlock = unlockStageBudget('s-cv525', lateNow)
-  assert.equal(wallUnlock?.stage, 'S1')
-  // 解锁后墙钟从现在重新计时，紧接着的调用应放行
-  assert.equal(judgeStageBudget('bash', { command: 'echo after-unlock' }, base({ now: lateNow + 1_000 })).block, false)
+  noteRealUserMessage('s-cv525', '继续做完', lateNow - 1_000)
+  assert.equal(extendStageBudgetOnUserRequest('s-cv525', '继续做完', lateNow).ok, true)
+  assert.equal(judgeStageBudget('bash', { command: 'echo after' }, base({ now: lateNow + 1_000 })).block, false)
 
-  // 下游：S1 交付后进入 S2，记一次 S2 交付（退出产出闸），打满总闸后解锁
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
   judgeStageBudget('write_storyboard', {}, base())
-  finishStoryboardStage('s-cv525')
-  recordStageToolResult('image_generate', true, 's-cv525')
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S2.nonKnowledge; i += 1) {
-    assert.equal(judgeStageBudget('bash', { command: 'echo s2' }, base()).block, false)
+  markStoryboardDelivered('s-cv525')
+  for (let i = 0; i < LIMITS.calls * 5; i += 1) {
+    assert.equal(judgeStageBudget('bash', { command: `echo s2 ${String(i)}` }, base()).block, false, '阶段二无次数配额')
   }
-  assert.equal(judgeStageBudget('bash', { command: 'echo s2-over' }, base()).block, true)
-  const s2Unlock = unlockStageBudget('s-cv525', 1_000_000)
-  assert.equal(s2Unlock?.stage, 'S2')
-  assert.equal(s2Unlock?.limit, STAGE_BUDGET_LIMITS.S2.nonKnowledge + STAGE_UNLOCK_BONUS)
-  assert.equal(judgeStageBudget('bash', { command: 'echo s2-bonus' }, base()).block, false)
 })
 
-test('CV-525 #6：回执末尾回显阶段预算余额（含墙钟余秒 / 已加额 / 切换阶段）', () => {
+test('CV-525 #6（2026-12-23 修订）：回执末尾回显阶段一余额（含墙钟余秒 / 授权放开）；阶段二不回显', () => {
   resetStageBudgetForTests()
   assert.equal(stageBudgetEcho('s-cv525', 1_000_000), null, '无状态不回显')
   judgeStageBudget('write_note', {}, base({ now: 1_000_000 }))
@@ -256,25 +240,24 @@ test('CV-525 #6：回执末尾回显阶段预算余额（含墙钟余秒 / 已�
 
   judgeStageBudget('confirm_intent_card', {}, base({ now: 1_000_000 }))
   const echo = stageBudgetEcho('s-cv525', 1_010_000)
-  assert.match(echo, /^· 阶段预算：故事板（S1）非分册 0\/3 · 分册 0\/12 · 联网 0\/10 · 技能 0（不计额度） · 交付前窗口 0\/3 · 墙钟余 410s$/u)
+  assert.equal(
+    echo,
+    `· 阶段预算：故事板（S1）非分册 0/${String(LIMITS.calls)} · 分册 0/${String(LIMITS.knowledgeReads)} · 联网 0/${String(LIMITS.webResearch)} · 技能 0（不计额度） · 墙钟余 410s`,
+  )
 
-  for (let i = 0; i < STAGE_BUDGET_LIMITS.S1.nonKnowledge; i += 1) {
+  for (let i = 0; i < LIMITS.calls; i += 1) {
     judgeStageBudget('bash', { command: 'echo x' }, base())
   }
-  unlockStageBudget('s-cv525', 1_010_000)
-  const withBonus = stageBudgetEcho('s-cv525', 1_010_000)
-  assert.match(withBonus, /非分册 3\/7/u)
-  assert.match(withBonus, /已加额 \+4/u)
+  noteRealUserMessage('s-cv525', '额度管够', 1_010_000)
+  extendStageBudgetOnUserRequest('s-cv525', '额度管够', 1_010_000)
+  assert.match(stageBudgetEcho('s-cv525', 1_010_000), /已授权放开/u)
 
-  // S1 交付后回显切到 S2，不再带墙钟
   judgeStageBudget('write_storyboard', {}, base())
-  finishStoryboardStage('s-cv525')
-  const s2Echo = stageBudgetEcho('s-cv525', 1_010_000)
-  assert.match(s2Echo, /素材与逐镜（S2）/u)
-  assert.doesNotMatch(s2Echo, /墙钟余/u)
+  markStoryboardDelivered('s-cv525')
+  assert.equal(stageBudgetEcho('s-cv525', 1_010_000), null, '阶段二不回显预算行')
 })
 
-// ── #3 / #6 接线：pre-execute 顺序 + post-execute 解锁与回显 ──
+// ── #3 / #6 接线：pre-execute 顺序 + post-execute 授权与回显 ──
 
 function captureHandlers() {
   const handlers = new Map()
@@ -293,7 +276,7 @@ const execOf = (name, args, id = 's-cv525-wire') => ({
   agent: { session: { header: { agentPreset: 'canvas', id, cwd: '/tmp' } } },
 })
 
-test('CV-525 #3/#6 接线：被 cd 守卫拒掉的调用不扣预算；post-execute 回显余额并处理解锁', async () => {
+test('CV-525 #3/#6 接线：被 cd 守卫拒掉的调用不扣预算；post-execute 回显余额并处理授权', async () => {
   resetStageBudgetForTests()
   const handlers = captureHandlers()
   const pre = handlers.get('tools/pre-execute')
@@ -302,17 +285,16 @@ test('CV-525 #3/#6 接线：被 cd 守卫拒掉的调用不扣预算；post-exec
   const accept = async () => ({ kind: 'accept' })
 
   assert.equal((await pre(execOf('confirm_intent_card', {}), accept)).kind, 'accept')
-  // 被 cd 守卫拒掉的调用不能扣预算（此前它会吃掉 S2 最后一次额度）
+  // 被 cd 守卫拒掉的调用不能扣预算（此前它会吃掉阶段一最后一次额度）
   const deniedCd = await pre(execOf('bash', { command: 'cd web-native && ls' }), accept)
   assert.equal(deniedCd.kind, 'deny')
   assert.equal(stageBudgetSnapshot('s-cv525-wire').counted, 0, '被拒调用不扣额度')
-  assert.equal(stageBudgetStagesSnapshot('s-cv525-wire').stages.S1.nonKnowledge, 0)
 
   // 正常调用计 1 次
   assert.equal((await pre(execOf('bash', { command: 'echo hi' }), accept)).kind, 'accept')
   assert.equal(stageBudgetSnapshot('s-cv525-wire').counted, 1)
 
-  // post-execute 回执末尾追加余额回显
+  // post-execute 回执末尾追加阶段一余额回显
   const echoDecision = await post(
     execOf('write_note', { title: 't' }),
     { content: [{ type: 'text', text: 'ok' }], isError: false },
@@ -322,8 +304,8 @@ test('CV-525 #3/#6 接线：被 cd 守卫拒掉的调用不扣预算；post-exec
   const echoText = echoDecision.content.map(block => block.text).join('\n')
   assert.match(echoText, /· 阶段预算：故事板（S1）/u)
 
-  // 打满 S1 后 ask_user_choice 成功 → post-execute 解锁 +4
-  for (let i = 0; i < 2; i += 1) {
+  // 打满阶段一后 ask_user_choice 成功 → 授权放开本会话阶段一预算
+  for (let i = 0; i < LIMITS.calls - 1; i += 1) {
     assert.equal((await pre(execOf('bash', { command: 'echo more' }), accept)).kind, 'accept')
   }
   assert.equal((await pre(execOf('bash', { command: 'echo over' }), accept)).kind, 'deny')
@@ -333,8 +315,8 @@ test('CV-525 #3/#6 接线：被 cd 守卫拒掉的调用不扣预算；post-exec
     accept,
   )
   const unlockText = unlockDecision.content.map(block => block.text).join('\n')
-  assert.match(unlockText, /已为 S1 阶段追加 4 次额度/u)
-  assert.match(unlockText, /已加额 \+4/u)
+  assert.match(unlockText, /已按用户答复放开本会话阶段一预算/u)
+  assert.match(unlockText, /已授权放开/u)
   assert.equal((await pre(execOf('bash', { command: 'echo after-unlock' }), accept)).kind, 'accept',
-    '解锁后应放行下一调用')
+    '授权后应放行下一调用')
 })

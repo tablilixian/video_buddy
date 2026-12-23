@@ -19,8 +19,11 @@
  *   - 故事板之前工具调用 ≤ 6 次（`--max-calls-before-storyboard` 可改）
  *   - 读源码 0 次
  *   - 已出成片时：会话开始→web_render_timeline ≤ 8 分钟（`--max-timeline-ms` 可改）
- *   - 下游阶段非分册、非交付调用数（CV-524，阈值 CV-525 校准）：S2 ≤12 / S3 ≤8 / S4 ≤10 / S5 ≤3
- *     （`--max-s2-calls` / `--max-s3-calls` / `--max-s4-calls` / `--max-s5-calls` 可改）
+ *   - 阶段一（故事板期，2026-12-23 收敛）：非分册非联网调用 ≤ 3、分册 ≤ 12、联网 ≤ 10
+ *     （缺省取自 `STAGE_BUDGET_POLICY.phase1`，`--max-phase1-calls` / `--max-knowledge-reads` /
+ *     `--max-web-research` 可改）
+ *   - 三熔断未触发：同参连续失败 < 3、连续探测 < 40、同目标成功 ≤ 3（缺省取自 `fuse`）
+ *   - 阶段二无次数配额（仅输出指标 `phase2Calls`，不设门禁）
  *
  * 用法：
  *   node scripts/benchmark-creation.mjs <session.jsonl[.zstd]> [选项]
@@ -33,10 +36,9 @@
  *     --max-storyboard-ms N     覆盖故事板耗时阈值（缺省 90000）
  *     --max-calls-before-storyboard N  覆盖调用数阈值（缺省 6）
  *     --max-timeline-ms N       覆盖成片耗时阈值（缺省 480000）
- *     --max-s2-calls N          覆盖 S2 素材与逐镜阶段非分册调用阈值（缺省 12）
- *     --max-s3-calls N          覆盖 S3 声音与文案阶段阈值（缺省 8）
- *     --max-s4-calls N          覆盖 S4 合成交付阶段阈值（缺省 10）
- *     --max-s5-calls N          覆盖 S5 质检阶段阈值（缺省 3）
+ *     --max-phase1-calls N      覆盖阶段一普通调用阈值（缺省 3）
+ *     --max-knowledge-reads N   覆盖阶段一分册读取阈值（缺省 12）
+ *     --max-web-research N      覆盖阶段一联网调研阈值（缺省 10）
  *
  * 例（改 skill / 提示词前后各跑一次，对比同一主题）：
  *   node scripts/benchmark-creation.mjs ~/.videobuddy/sessions/.../session.v4.jsonl.zstd \
@@ -44,53 +46,60 @@
  *   node scripts/benchmark-creation.mjs <新会话> --baseline /tmp/run-before.json
  */
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+
+/**
+ * 与 `src/stage-budget-policy.ts` 的 `STAGE_BUDGET_POLICY` 同值的镜像（2026-12-23 两阶段收敛）。
+ * 基准脚本保持 standalone（不依赖已构建的 lib），测试比对两份一致。
+ */
+export const BENCHMARK_POLICY = {
+  phase1: { calls: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 420_000 },
+  fuse: { sameArgsFailures: 3, probeStreak: 40, sameTargetSuccesses: 3 },
+  tools: {
+    control: [
+      'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',
+      'submit_keyframes_for_approval', 'web_preview_open', 'extend_stage_budget',
+    ],
+    probe: [
+      'bash', 'shell', 'persistent_bash', 'read', 'read_image', 'grep', 'glob', 'ls',
+      'media_probe', 'web_search', 'web_fetch', 'web_image_search',
+      'image2vl', 'video2vl', 'inspect_image',
+    ],
+    cost: [
+      'tts_narration', 'tts_voiceover', 'music_generation', 'image_generate', 'image_generate_withtxt',
+      'video_generate', 'video_composite', 'web_render_shot', 'render_composition',
+      'web_render_timeline', 'compose_video',
+    ],
+    web: ['web_search', 'web_fetch', 'web_image_search'],
+    knowledgeRead: ['read', 'grep', 'glob', 'ls', 'bash', 'shell'],
+  },
+  patterns: {
+    knowledgePath: /\/skills\/|(?:^|["'\s])skills\//u,
+    toolsDirPath: /\/skills\/[^/"'\s]+\/tools\/|(?:^|["'\s])skills\/[^/"'\s]+\/tools\//u,
+    webBashFetch: /\b(?:curl|wget|yt-dlp)\b/u,
+    webBashScript: /\b(?:python3?|node|ruby|perl)\b[\s\S]*?(?:\b(?:urllib|requests\.|httpx|axios|node-fetch)\b|https?:\/\/)/u,
+  },
+}
 
 const DEFAULT_LIMITS = {
   maxStoryboardMs: 90_000,
   maxCallsBeforeStoryboard: 6,
   maxTimelineMs: 480_000,
-  maxStageCalls: { S2: 12, S3: 8, S4: 10, S5: 3 },
+  maxPhase1Calls: BENCHMARK_POLICY.phase1.calls,
+  maxKnowledgeReads: BENCHMARK_POLICY.phase1.knowledgeReads,
+  maxWebResearch: BENCHMARK_POLICY.phase1.webResearch,
+  maxSameArgsFailStreak: BENCHMARK_POLICY.fuse.sameArgsFailures,
+  maxProbeStreak: BENCHMARK_POLICY.fuse.probeStreak,
+  maxTargetSuccesses: BENCHMARK_POLICY.fuse.sameTargetSuccesses,
 }
 
-/**
- * 与 `src/stage-budget.ts` 同一张工具→阶段映射表（CV-524；测试比对两份一致）。
- * 基准脚本保持 standalone（不依赖已构建的 lib），所以这里维护一份镜像常量。
- */
-export const STAGE_DELIVERABLES = {
-  S1: ['write_storyboard'],
-  S2: [
-    'character_sheet', 'character_generate', 'image_generate', 'video_generate', 'video_composite', 'upload_image',
-    'download_video', 'download_image', 'web_attach_shot_asset',
-    'web_write_shot_html', 'web_render_shot',
-  ],
-  S3: ['tts_narration', 'tts_voiceover', 'music_generation', 'subtitle_burn', 'write_script'],
-  S4: ['render_composition', 'web_render_timeline', 'compose_video'],
-  S5: ['qc_shot'],
-}
-export const STAGE_OWNED_TOOLS = {
-  S1: [],
-  S2: ['image_matting', 'image_crop'],
-  S3: ['cut_audio', 'analyze_beats', 'snap_cuts_to_beats', 'list_voice_templates', 'asr2txt'],
-  S4: [
-    'scaffold_manifest', 'validate_manifest', 'patch_spec_section', 'patch_segment_tracks',
-    'rerender_segment', 'list_templates', 'list_recipes', 'list_cards', 'video_rerender',
-  ],
-  S5: [],
-}
-const CONTROL_TOOLS = new Set([
-  'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',
-  'submit_keyframes_for_approval', 'web_preview_open',
-])
-const DELIVERABLE_STAGE = new Map()
-const OWNED_STAGE = new Map()
-for (const [stage, tools] of Object.entries(STAGE_DELIVERABLES)) {
-  for (const tool of tools) DELIVERABLE_STAGE.set(tool, stage)
-}
-for (const [stage, tools] of Object.entries(STAGE_OWNED_TOOLS)) {
-  for (const tool of tools) OWNED_STAGE.set(tool, stage)
-}
+const CONTROL_TOOLS = new Set(BENCHMARK_POLICY.tools.control)
+const PROBE_TOOLS = new Set(BENCHMARK_POLICY.tools.probe)
+const COST_TOOLS = new Set(BENCHMARK_POLICY.tools.cost)
+const WEB_TOOLS = new Set(BENCHMARK_POLICY.tools.web)
+const KNOWLEDGE_READ_TOOLS = new Set(BENCHMARK_POLICY.tools.knowledgeRead)
 
 function fail(message) {
   console.error(`✗ ${message}`)
@@ -105,7 +114,7 @@ function parseArgs(argv) {
     json: false,
     out: null,
     baseline: null,
-    limits: { ...DEFAULT_LIMITS, maxStageCalls: { ...DEFAULT_LIMITS.maxStageCalls } },
+    limits: { ...DEFAULT_LIMITS },
   }
   const need = (i, flag) => {
     const value = argv[i + 1]
@@ -119,13 +128,12 @@ function parseArgs(argv) {
     else if (arg === '--theme') { opts.theme = need(i, arg); i += 1 }
     else if (arg === '--out') { opts.out = need(i, arg); i += 1 }
     else if (arg === '--baseline') { opts.baseline = need(i, arg); i += 1 }
-    else if (arg === '--max-storyboard-ms') { opts.limits.maxStoryboardMs = Number(need(i, arg)); i += 1 }
-    else if (arg === '--max-calls-before-storyboard') { opts.limits.maxCallsBeforeStoryboard = Number(need(i, arg)); i += 1 }
-    else if (arg === '--max-timeline-ms') { opts.limits.maxTimelineMs = Number(need(i, arg)); i += 1 }
-    else if (/^--max-s[2-5]-calls$/u.test(arg)) {
-      const stage = arg.slice('--max-'.length, '--max-s2'.length).toUpperCase()
-      opts.limits.maxStageCalls[stage] = Number(need(i, arg)); i += 1
-    }
+    else if (arg === '--max-storyboard-ms') { opts.merged.maxStoryboardMs = Number(need(i, arg)); i += 1 }
+    else if (arg === '--max-calls-before-storyboard') { opts.merged.maxCallsBeforeStoryboard = Number(need(i, arg)); i += 1 }
+    else if (arg === '--max-timeline-ms') { opts.merged.maxTimelineMs = Number(need(i, arg)); i += 1 }
+    else if (arg === '--max-phase1-calls') { opts.limits.maxPhase1Calls = Number(need(i, arg)); i += 1 }
+    else if (arg === '--max-knowledge-reads') { opts.limits.maxKnowledgeReads = Number(need(i, arg)); i += 1 }
+    else if (arg === '--max-web-research') { opts.limits.maxWebResearch = Number(need(i, arg)); i += 1 }
     else if (arg.startsWith('--')) fail(`未知选项：${arg}`)
     else if (opts.input === null) opts.input = arg
     else fail(`多余的位置参数：${arg}`)
@@ -134,11 +142,7 @@ function parseArgs(argv) {
     fail('用法: node scripts/benchmark-creation.mjs <session.jsonl[.zstd]> [--theme <主题>] [--gate] [--json] [--out <file>] [--baseline <file>]')
   }
   for (const [key, value] of Object.entries(opts.limits)) {
-    if (key === 'maxStageCalls') continue
     if (!Number.isFinite(value) || value < 0) fail(`阈值 ${key} 不是合法数字`)
-  }
-  for (const [stage, value] of Object.entries(opts.limits.maxStageCalls)) {
-    if (!Number.isFinite(value) || value < 0) fail(`阈值 maxStageCalls.${stage} 不是合法数字`)
   }
   return opts
 }
@@ -180,8 +184,6 @@ function messageText(message) {
     .join('\n')
 }
 
-const PROBE_TOOLS = new Set(['bash', 'shell', 'read', 'glob', 'grep', 'write', 'edit', 'multi_edit', 'ls'])
-const KNOWLEDGE_READ_TOOLS = new Set(['read', 'grep', 'glob', 'ls', 'bash', 'shell'])
 const SOURCE_PATH_RE = /canvas-studio\/(?:src|lib|scripts|tests|docs)(?=[/\s"'`]|$)/u
 const PLUGIN_CD_RE = /(?:^|[\s;&|"'])cd\s+[^\s;&|"']*canvas-studio(?=[\s;&|"']|$)/u
 
@@ -194,7 +196,78 @@ const PLUGIN_CD_RE = /(?:^|[\s;&|"'])cd\s+[^\s;&|"']*canvas-studio(?=[\s;&|"']|$
 export function isKnowledgeCall(name, argsText) {
   if (name === 'skill') return true
   if (!KNOWLEDGE_READ_TOOLS.has(name)) return false
-  return /\/skills\//u.test(argsText) || /(?:^|["'\s])skills\//u.test(argsText)
+  if (argsText === '') return false
+  if (BENCHMARK_POLICY.patterns.toolsDirPath.test(argsText)) return false
+  return BENCHMARK_POLICY.patterns.knowledgePath.test(argsText)
+}
+
+/** 与运行时 `isWebResearchCall`（`stage-budget-policy.ts`）同口径。 */
+export function isWebResearchCall(name, argsText) {
+  if (WEB_TOOLS.has(name)) return true
+  if (name !== 'bash' && name !== 'shell' && name !== 'persistent_bash') return false
+  if (argsText.trim() === '') return false
+  return BENCHMARK_POLICY.patterns.webBashFetch.test(argsText)
+    || BENCHMARK_POLICY.patterns.webBashScript.test(argsText)
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue)
+  if (value !== null && typeof value === 'object') {
+    const sorted = {}
+    for (const key of Object.keys(value).sort()) sorted[key] = stableValue(value[key])
+    return sorted
+  }
+  return value
+}
+
+function canonicalArgs(args) {
+  try {
+    const text = JSON.stringify(stableValue(args ?? {}))
+    return typeof text === 'string' ? text : '{}'
+  } catch {
+    return '{}'
+  }
+}
+
+/** 与运行时 `argsHash` 同口径：sha1(tool + '\n' + canonicalArgs)。 */
+function argsHash(tool, args) {
+  return createHash('sha1').update(`${tool}\n${canonicalArgs(args)}`).digest('hex')
+}
+
+function nonEmptyString(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+/** 与运行时 `targetKeyOf` 同口径（F3 同目标键）。 */
+export function targetKeyOf(tool, args) {
+  if (args !== null && typeof args === 'object') {
+    const shot = nonEmptyString(args.shotId) ?? nonEmptyString(args.shotRef)
+    if (shot !== undefined) return `${tool}|shot:${shot}`
+    if (Array.isArray(args.lines)) {
+      for (const line of args.lines) {
+        if (line === null || typeof line !== 'object') continue
+        const ref = nonEmptyString(line.shotRef)
+        if (ref !== undefined) return `${tool}|shot:${ref}`
+      }
+    }
+    const nodeId = nonEmptyString(args.nodeId)
+    if (nodeId !== undefined) return `${tool}|node:${nodeId}`
+    const path = nonEmptyString(args.path) ?? nonEmptyString(args.videoPath)
+    if (path !== undefined) return `${tool}|path:${path}`
+  }
+  const digest = createHash('sha1').update(canonicalArgs(args)).digest('hex')
+  return `${tool}|args:${digest}`
+}
+
+function parseArgsObject(argsText) {
+  try {
+    const parsed = JSON.parse(argsText)
+    return parsed === null || typeof parsed !== 'object' ? {} : parsed
+  } catch {
+    return {}
+  }
 }
 
 function isSourceReadCall(name, argsText) {
@@ -306,50 +379,72 @@ export function analyzeEvents(events) {
     }
   }
 
-  // CV-524：下游阶段非分册、非交付调用数（静态映射 + 活跃阶段；交付只认成功）
-  const stageCounts = { S1: 0, S2: 0, S3: 0, S4: 0, S5: 0 }
-  const stageDelivered = { S1: false, S2: false, S3: false, S4: false, S5: false }
-  let activeStage = 'S1'
-  let stageStarted = false
+  // 2026-12-23 两阶段：阶段一（故事板期）按 policy 计三池 + 三条熔断计数；
+  // 阶段二（首个成功 write_storyboard 后）无配额，只统计调用量。
+  const phase1 = { calls: 0, knowledgeReads: 0, webResearch: 0 }
+  const fuse = { maxSameArgsFailStreak: 0, maxProbeStreak: 0, maxTargetSuccesses: 0 }
+  const failStreaks = new Map()
+  let lastFailHash
+  let failStreak = 0
+  let probeStreak = 0
+  const targetSuccess = new Map()
+  let confirmed = false
+  let storyboardDelivered = false
+  let phase2Calls = 0
   for (const call of calls) {
-    if (call.name === 'confirm_intent_card') {
-      stageStarted = true
-      stageDelivered.S1 = false
-      activeStage = 'S1'
-      continue
-    }
-    if (!stageStarted) continue
     const result = call.callId === null ? undefined : results.get(call.callId)
     const failed = result !== undefined && result.isError === true
-    if (call.name === 'write_storyboard') {
-      if (!stageDelivered.S1) {
-        if (failed) stageCounts.S1 += 1
-        else {
-          stageDelivered.S1 = true
-          activeStage = 'S2'
+    const ok = result !== undefined && result.isError !== true
+    const argsObj = parseArgsObject(call.argsText)
+    const isControl = CONTROL_TOOLS.has(call.name)
+
+    if (call.name === 'confirm_intent_card') {
+      confirmed = true
+      continue
+    }
+    if (!confirmed) continue
+
+    // 熔断记账（阶段一 / 阶段二均生效；控制类不进入熔断）
+    if (!isControl) {
+      const hash = argsHash(call.name, argsObj)
+      if (failed) {
+        failStreak = lastFailHash === hash ? failStreak + 1 : 1
+        lastFailHash = hash
+        failStreaks.set(hash, failStreak)
+        if (failStreak > fuse.maxSameArgsFailStreak) fuse.maxSameArgsFailStreak = failStreak
+      } else if (ok) {
+        if (lastFailHash === hash) {
+          failStreak = 0
+          lastFailHash = undefined
         }
       }
-      continue
-    }
-    if (CONTROL_TOOLS.has(call.name)) continue
-    if (isKnowledgeCall(call.name, call.argsText)) continue
-    if (!stageDelivered.S1) {
-      // S1 交付前：非知识非控制调用一律计 S1（与 stage-budget 旧口径一致）
-      stageCounts.S1 += 1
-      continue
-    }
-    const deliverableStage = DELIVERABLE_STAGE.get(call.name)
-    if (deliverableStage !== undefined) {
-      if (failed) stageCounts[deliverableStage] += 1
-      else {
-        stageDelivered[deliverableStage] = true
-        if (deliverableStage !== 'S1') activeStage = deliverableStage
+      if (PROBE_TOOLS.has(call.name)) {
+        probeStreak += 1
+        if (probeStreak > fuse.maxProbeStreak) fuse.maxProbeStreak = probeStreak
+      } else if (ok) {
+        probeStreak = 0
       }
+      if (ok && COST_TOOLS.has(call.name)) {
+        const target = targetKeyOf(call.name, argsObj)
+        const count = (targetSuccess.get(target) ?? 0) + 1
+        targetSuccess.set(target, count)
+        if (count > fuse.maxTargetSuccesses) fuse.maxTargetSuccesses = count
+      }
+    }
+
+    if (call.name === 'write_storyboard' && !failed && !storyboardDelivered) {
+      storyboardDelivered = true
       continue
     }
-    const ownedStage = OWNED_STAGE.get(call.name)
-    if (ownedStage !== undefined) activeStage = ownedStage
-    stageCounts[activeStage] += 1
+    if (isControl) continue
+    if (!storyboardDelivered) {
+      if (call.name === 'skill') continue
+      if (isKnowledgeCall(call.name, call.argsText)) phase1.knowledgeReads += 1
+      else if (isWebResearchCall(call.name, call.argsText)) phase1.webResearch += 1
+      else phase1.calls += 1
+      continue
+    }
+    phase2Calls += 1
   }
 
   return {
@@ -380,38 +475,38 @@ export function analyzeEvents(events) {
       timeToTimelineMs: timelineCall !== undefined && timelineCall.time !== null
         ? timelineCall.time - startedAt
         : null,
-      stageS2Calls: stageCounts.S2,
-      stageS3Calls: stageCounts.S3,
-      stageS4Calls: stageCounts.S4,
-      stageS5Calls: stageCounts.S5,
+      phase1Calls: phase1.calls,
+      phase1KnowledgeReads: phase1.knowledgeReads,
+      phase1WebResearch: phase1.webResearch,
+      phase2Calls,
+      fuseMaxSameArgsFailStreak: fuse.maxSameArgsFailStreak,
+      fuseMaxProbeStreak: fuse.maxProbeStreak,
+      fuseMaxTargetSuccesses: fuse.maxTargetSuccesses,
     },
   }
 }
 
 /** 门禁判定（纯函数）：返回 { pass, checks }。 */
-export function judgeGate(metrics, limits = DEFAULT_LIMITS) {
+export function judgeGate(metrics, limits = {}) {
+  const merged = { ...DEFAULT_LIMITS, ...(limits ?? {}) }
   const checks = []
   const add = (id, label, pass, actual, limit) => checks.push({ id, label, pass, actual, limit })
   add('storyboard-produced', '产出故事板（write_storyboard ≥1 次）', metrics.hasStoryboard, metrics.hasStoryboard ? 'yes' : 'no', 'write_storyboard ≥1')
   if (metrics.hasStoryboard) {
-    add('time-to-storyboard', '意图卡→首个故事板耗时', metrics.timeToStoryboardMs <= limits.maxStoryboardMs, metrics.timeToStoryboardMs, `≤${limits.maxStoryboardMs}ms`)
-    add('calls-before-storyboard', '故事板前工具调用数', metrics.callsBeforeStoryboard <= limits.maxCallsBeforeStoryboard, metrics.callsBeforeStoryboard, `≤${limits.maxCallsBeforeStoryboard}`)
+    add('time-to-storyboard', '意图卡→首个故事板耗时', metrics.timeToStoryboardMs <= merged.maxStoryboardMs, metrics.timeToStoryboardMs, `≤${merged.maxStoryboardMs}ms`)
+    add('calls-before-storyboard', '故事板前工具调用数', metrics.callsBeforeStoryboard <= merged.maxCallsBeforeStoryboard, metrics.callsBeforeStoryboard, `≤${merged.maxCallsBeforeStoryboard}`)
   }
   add('source-read-calls', '读插件源码次数', metrics.sourceReadCalls === 0, metrics.sourceReadCalls, '=0')
   if (metrics.hasTimeline && metrics.timeToTimelineMs !== null) {
-    add('time-to-timeline', '会话开始→出成片耗时', metrics.timeToTimelineMs <= limits.maxTimelineMs, metrics.timeToTimelineMs, `≤${limits.maxTimelineMs}ms`)
+    add('time-to-timeline', '会话开始→出成片耗时', metrics.timeToTimelineMs <= merged.maxTimelineMs, metrics.timeToTimelineMs, `≤${merged.maxTimelineMs}ms`)
   }
-  // CV-524：下游阶段非分册、非交付调用数（与 stage-budget 阶段总闸同值）
-  const stageLimits = limits.maxStageCalls ?? DEFAULT_LIMITS.maxStageCalls
-  for (const [stage, key, label] of [
-    ['S2', 'stageS2Calls', 'S2 素材与逐镜阶段非分册调用数'],
-    ['S3', 'stageS3Calls', 'S3 声音与文案阶段非分册调用数'],
-    ['S4', 'stageS4Calls', 'S4 合成交付阶段非分册调用数'],
-    ['S5', 'stageS5Calls', 'S5 质检阶段非分册调用数'],
-  ]) {
-    const actual = metrics[key] ?? 0
-    add(`stage-calls-${stage}`, label, actual <= stageLimits[stage], actual, `≤${stageLimits[stage]}`)
-  }
+  // 2026-12-23 两阶段：阶段一三池配额上限（缺省取 policy）+ 三熔断未触发；阶段二不设门禁
+  add('phase1-calls', '阶段一非分册非联网调用数', (metrics.phase1Calls ?? 0) <= merged.maxPhase1Calls, metrics.phase1Calls ?? 0, `≤${merged.maxPhase1Calls}`)
+  add('phase1-knowledge-reads', '阶段一分册读取次数', (metrics.phase1KnowledgeReads ?? 0) <= merged.maxKnowledgeReads, metrics.phase1KnowledgeReads ?? 0, `≤${merged.maxKnowledgeReads}`)
+  add('phase1-web-research', '阶段一联网调研次数', (metrics.phase1WebResearch ?? 0) <= merged.maxWebResearch, metrics.phase1WebResearch ?? 0, `≤${merged.maxWebResearch}`)
+  add('fuse-same-args-failures', '同参连续失败未触发熔断', (metrics.fuseMaxSameArgsFailStreak ?? 0) <= merged.maxSameArgsFailStreak, metrics.fuseMaxSameArgsFailStreak ?? 0, `≤${merged.maxSameArgsFailStreak}`)
+  add('fuse-probe-streak', '连续探测未触发熔断', (metrics.fuseMaxProbeStreak ?? 0) <= merged.maxProbeStreak, metrics.fuseMaxProbeStreak ?? 0, `≤${merged.maxProbeStreak}`)
+  add('fuse-same-target', '同目标重复生成未触发熔断', (metrics.fuseMaxTargetSuccesses ?? 0) <= merged.maxTargetSuccesses, metrics.fuseMaxTargetSuccesses ?? 0, `≤${merged.maxTargetSuccesses}`)
   return { pass: checks.every((check) => check.pass), checks }
 }
 
@@ -437,18 +532,22 @@ function printHuman(report, baseline) {
   console.log(`  预检：web_write_shot_html ${m.preflightRounds} 轮（失败 ${m.preflightFailedRounds} 轮）`)
   console.log(`  上下文：compaction ${m.compactionCount} 次 / ${formatMs(m.compactionMs)} ｜ LLM 等待 ${formatMs(m.llmWaitMs)}`)
   console.log(`  成片：${m.hasTimeline ? `yes（${formatMs(m.timeToTimelineMs)}）` : '未产出（无 web_render_timeline）'}`)
-  console.log(`  下游阶段非分册调用：S2 ${m.stageS2Calls} ｜ S3 ${m.stageS3Calls} ｜ S4 ${m.stageS4Calls} ｜ S5 ${m.stageS5Calls}`)
+  console.log(`  阶段一（故事板期）：调用 ${m.phase1Calls} ｜ 分册 ${m.phase1KnowledgeReads} ｜ 联网 ${m.phase1WebResearch}`)
+  console.log(`  阶段二（无配额）：调用 ${m.phase2Calls}`)
+  console.log(`  熔断峰值：同参连续失败 ${m.fuseMaxSameArgsFailStreak} ｜ 连续探测 ${m.fuseMaxProbeStreak} ｜ 同目标成功 ${m.fuseMaxTargetSuccesses}`)
   console.log('')
   if (baseline !== null) {
     const base = baseline.metrics ?? baseline
     console.log('与基线对比（当前 - 基线）：')
     const countKeys = new Set([
       'callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls', 'preflightFailedRounds',
-      'stageS2Calls', 'stageS3Calls', 'stageS4Calls', 'stageS5Calls',
+      'phase1Calls', 'phase1KnowledgeReads', 'phase1WebResearch', 'phase2Calls',
+      'fuseMaxSameArgsFailStreak', 'fuseMaxProbeStreak', 'fuseMaxTargetSuccesses',
     ])
     for (const key of [
       'timeToStoryboardMs', 'callsBeforeStoryboard', 'nonKnowledgeCallsBeforeStoryboard', 'sourceReadCalls',
-      'preflightFailedRounds', 'stageS2Calls', 'stageS3Calls', 'stageS4Calls', 'stageS5Calls',
+      'preflightFailedRounds', 'phase1Calls', 'phase1KnowledgeReads', 'phase1WebResearch', 'phase2Calls',
+      'fuseMaxSameArgsFailStreak', 'fuseMaxProbeStreak', 'fuseMaxTargetSuccesses',
       'compactionMs', 'llmWaitMs', 'timeToTimelineMs', 'durationMs',
     ]) {
       const now = m[key]

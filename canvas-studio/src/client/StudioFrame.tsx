@@ -1091,10 +1091,14 @@ export function StudioFrame(props: StudioFrameProps) {
       actions.setFailed(cause instanceof Error ? cause.message : t('failCanvasSave'), studioErrorCodeOf(cause))
     })
   }, [projectId, actions, persistCanvas])
+  // 2026-12-23：用户直接改画布（拖节点 / 改文字 / 增删 / 撤销重做…）标 `editCause:'user'`，
+  // Host 据此清熔断计数；视口防抖的 `persist` 与系统回写不标。
   const persistAfter = useCallback((mutate: () => void): void => {
     mutate()
-    persist()
-  }, [persist])
+    if (projectId !== null) void persistCanvas(projectId, { editCause: 'user' }).catch((cause) => {
+      actions.setFailed(cause instanceof Error ? cause.message : t('failCanvasSave'), studioErrorCodeOf(cause))
+    })
+  }, [projectId, actions, persistCanvas])
 
   // 新节点落地只写坐标，不自动平移/缩放画布 —— 视口只响应用户的缩放、拖动、
   // 适配视野与整理布局等主动操作（2026-12-23 用户拍板：新产出不抢镜头）。

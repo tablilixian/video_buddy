@@ -512,9 +512,8 @@ test('零视频模型分流③：clarification.md §入口分流 第 6 条给出
 
 /** 反向豁免：**只登记「确属本仓工具、但有意不进 skill 层」的名字**，按理由分组。 */
 const REVERSE_EXEMPT = new Map(Object.entries({
-  // 2026-12-19：阶段预算控制类工具 —— 由预算拒收回执（stage-budget.ts 的 exhaustedHint）
-  // 在撞墙那一刻点名，不写进 skill 主流程（否则等于鼓励模型提前申请额度）。
-  'budget-control': ['extend_stage_budget'],
+  // 2026-12-23：`extend_stage_budget` 已写入 step-cards.md / toolchain.md（放开预算口径），
+  // 原 2026-12-19 的 budget-control 豁免随之过期移除；后续新增豁免在此登记并写明理由。
 }))
 
 test('CV-404：注册面每个工具必须在 skills/ 出现 ≥1 次（工具加了 skill 没更 = 红）', () => {

@@ -186,4 +186,4 @@
 - **卡片别盖住导航**：首屏卡从 `top: 300px` 往下放；顶栏与角标各占自己的区域。
 - **图别拉伸**：`img { object-fit: cover }` 或 `contain`，不要同时写死宽高与不设 `object-fit`。
 - **末帧别空**：三帧预览的最后一帧必须还能看见主体与文案（靠 R3 推近或末段小动作）。
-- **改稿循环**：`web_write_shot_html` 覆盖写同一 `shotId` → `web_preview_open` 三帧（`0` / 中段 / 末帧前）→ 定稿 `web_render_shot({ shotId, quality: "high" })`；不先渲 `draft`。
+- **改稿循环**：`web_write_shot_html` 覆盖写同一 `shotId` → 定稿 `web_render_shot({ shotId, quality: "high" })` → `read_image` 看回执拼版图（一镜一次）；不先渲 `draft`。`web_preview_open` 是给用户看的弹层（回执只有地址、模型看不到图），不要拿它当自查。

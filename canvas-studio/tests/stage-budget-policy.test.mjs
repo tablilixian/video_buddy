@@ -21,7 +21,7 @@ test('策略表：阶段一四项数值与三条熔断阈值均为正数；不�
   assert.equal(p.phase1.webResearch, 10)
   assert.equal(p.phase1.wallClockMs, 420_000)
   assert.equal(p.fuse.sameArgsFailures, 3)
-  assert.equal(p.fuse.probeStreak, 40)
+  assert.equal(p.fuse.probeStreak, 15)
   assert.equal(p.fuse.sameTargetSuccesses, 3)
 })
 

@@ -10,7 +10,7 @@
 | `web_fetch` 返回登录墙 / 验证页 | 需要登录或反爬 | 不绕过；请用户提供截图或文案，或只用公开页面能确认的事实 |
 | 不知道官网配色 | `web_fetch` 不返回 CSS 与截图 | `download_image` 下官网 logo / 图标 / OG 图 → `inspect_image` 的 `colors` / `sample` 取近似色；非 PNG 用 `read_image` 目测 |
 | `download_image` 报「不是可识别的图片」 | 链接指向网页、SVG 或视频 | 换图片直链（png / jpg / webp / gif / bmp）；SVG logo 找官网 PNG 形态（apple-touch-icon、og:image）或请用户上传 |
-| `download_video` 报不支持该站点 | 它只支持抖音 / B 站 / YouTube 视频页白名单 | 官网自托管视频不要拿它试；请用户在画布上传视频文件，再用节点 id 调 `web_attach_shot_asset` |
+| `download_video` 报不支持该站点 | 它只支持抖音 / B 站 / YouTube 视频页白名单 | 官网自托管视频不要拿它试：官网公开 mp4 直链用 `bash curl -L` 下到 `<项目目录>/assets/` 再 `web_attach_shot_asset(path=…)`；拿不到直链请用户在画布上传，再用节点 id 接入 |
 | 预检 WN-04「资产不存在」 | 直接写了 `./assets/x.png` 但没搬素材 | 先 `web_attach_shot_asset({ shotId, nodeId | assetUrl | path })`，用回执给的相对引用再写 `src` |
 | 透明叠层带底色 / 边缘发黑 | 叠加层不是透明 PNG，或复制时被压平 | `inspect_image({ filePath, mode: "profile" })` 确认色彩类型为 RGBA；不是透明图就不要做三层叠层，改静态卡片 |
 | 卡片里的图被拉伸变形 | 写死宽高又没设 `object-fit` | `.card img { width: 100%; height: 100%; object-fit: cover; }` 或 `contain` |

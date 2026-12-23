@@ -7,10 +7,10 @@
 
 | 阶段 | 本 skill 要做的事 | 出口 |
 |---|---|---|
-| 阶段一 · 故事板阶段 | 抓站点事实 → 取品牌色 → `confirm_intent_card`（`route: "web-native"`，`genre: "brand"` 或 `"product"`）→ 加载体裁壳 → `write_storyboard` 九节 | 拍摄定稿落盘；覆盖层「确认落地」由 Host 路由，审批语义归总纲 |
-| 阶段二 · 落地后阶段 | `tts_narration` 旁白先行 → `web_write_shot_html` → `web_preview_open` 三帧 → `web_render_shot` → `music_generation` → `web_render_timeline` → `media_probe` | 成片 `deliver/final.mp4` + 交付卡 |
+| 阶段一 · 故事板阶段 | 抓站点事实 → 取品牌色 → `confirm_intent_card`（`route: "web-native"`，`genre` 默认 `"product"`）→ 加载对应体裁壳 → `write_storyboard` 九节 | 拍摄定稿落盘；覆盖层「确认落地」由 Host 路由，审批语义归总纲 |
+| 阶段二 · 落地后阶段 | `tts_narration` 旁白先行 → `web_write_shot_html` → `web_render_shot` → `music_generation` → `web_render_timeline` → `media_probe` | 成片 `deliver/final.mp4` + 交付卡 |
 
-- **体裁壳**：官网是品牌 / 公司站（品牌气质、公司叙事为主）⇒ `genre: "brand"` + `brand-format-director`；官网是产品 / SaaS 站（功能、界面、卖点为主）⇒ `genre: "product"` + `product-format-director`。两壳同时命中时按总纲澄清分册的体裁壳互斥判据裁决。
+- **体裁壳**：按总纲 `clarification.md` §体裁壳互斥判据 裁决——官网素材真实、要展示功能 / 界面 / 能力 ⇒ `genre: "product"` + `product-format-director`（**默认**）；只有官网只有品牌叙事、没有产品功能页才 `genre: "brand"` + `brand-format-director`。不要按「网站推广 = 品牌宣传」的字面直觉选 brand。
 - **路线**：意图卡 `route` 明确填 `web-native`，否则工具层不锁路线，后续 `web_write_shot_html` 会被拒收或时长按生成口径算。
 - **提问预算**：站点事实能从官网抓到的（定位、能力、数字、网址）不要问用户；只在「时长 / 画幅 / 语言」这类只有用户能定的点上用 `ask_user_choice`，且守总纲的阶段一提问限量。
 
@@ -56,7 +56,7 @@
 
 ```json
 {
-  "meta": { "genre": "品牌宣传短片", "targetDuration": 42, "aspect": "16:9", "audience": "官网访客" },
+  "meta": { "genre": "product", "targetDuration": 42, "aspect": "16:9", "audience": "官网访客" },
   "creative": {
     "brief": "把 example.com 的官网内容做成一条推广片：一句话定位 → 首屏 → 三个核心能力 → 一个可核对数字 → CTA",
     "memoryPoint": "看完记住这个网站能替访客做成哪一件事",

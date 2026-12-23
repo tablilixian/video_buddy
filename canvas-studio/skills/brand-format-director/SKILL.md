@@ -1,6 +1,6 @@
 ---
 name: brand-format-director
-description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品牌宣传片 / brand promo / 新品发布 / 官网展示 / 应用与店铺宣传 / 社媒品牌推广 / logo 短片」类需求，先用定向三问对齐（素材现实 / 投放场景 / 时长画幅语言），再按链路路由表把任务分派给下游 executor（brand-promo-video-generator 风格链 / code-driven-explainer 动效图形链）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「素材现实 / 投放场景 / 时长画幅语言」三问。本 skill 只做定向与调度，不复述素材纪律与节拍细则；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：品牌宣传、品牌片、brand promo、新品发布、宣传片、logo 短片。不适用：已有真实产品、以功能/卖点/结构展示为主 ⇒ product-format-director。
+description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品牌宣传片 / brand promo / 新品发布 / 应用与店铺宣传 / 社媒品牌推广 / logo 短片」类需求，先用定向三问对齐（素材现实 / 投放场景 / 时长画幅语言），再按链路路由表把任务分派给下游 executor（brand-promo-video-generator 风格链 / code-driven-explainer 动效图形链）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「素材现实 / 投放场景 / 时长画幅语言」三问。本 skill 只做定向与调度，不复述素材纪律与节拍细则；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：品牌宣传、品牌片、brand promo、新品发布、宣传片、logo 短片。不适用：已有真实产品、以功能/卖点/结构展示为主，或给一个官网链接要展示官网内容（首屏/能力/界面/站点视频）⇒ product-format-director（叠加 site-promo-video）。
 ---
 
 # 品牌宣传体裁编排（brand-format-director）
@@ -17,7 +17,7 @@ description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品
 开工前对齐三件事（推不出的在阶段一 ≤3 提问预算内用 `ask_user_choice` 问，或自列假设并写进回复 / 便签；项目已有时长/画幅预设则沿用预设，不重复问）。**可与 §2 的路由选择合并成一次提问**：
 
 1. **素材现实**：手里有什么授权素材（logo / 产品图 / 界面截图 / 包装 / 实拍）？身份承载资产不齐 → **停下索要授权原件，绝不生成貌似合理的替代品**（brand-promo 第一底线）。
-2. **投放场景与受众**：新品发布 / 官网 / 社媒 / 应用商店？决定语言口径（品牌资产语言优先，不机械跟对话语言）与语气。
+2. **投放场景与受众**：新品发布 / 官网品牌页 / 社媒 / 应用商店？决定语言口径（品牌资产语言优先，不机械跟对话语言）与语气。
 3. **期望时长与画幅**（缺省 15s / 30s / 60s 三档 + 16:9 或 9:16）。
 
 问完即在回复中复述定向结论（素材现实 / 场景 / 时长画幅语言）再开工。
@@ -32,7 +32,6 @@ description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品
 |---|---|---|
 | 真实素材为主（logo / 产品 / 界面 / 实拍感） | `brand-promo-video-generator`（总纲标准视频链 + 品牌风格纪律） | 要写实质感、授权素材在手 |
 | 抽象动效图形 / 动态排版 / 色彩状态（零实拍素材） | `code-driven-explainer`（Remotion 精排，`render_composition`） | 无素材预算或纯 motion graphics，文案与色板驱动 |
-| 官网链接 / 落地页推广（给一个网址，要展示官网真实内容：首屏、能力、界面、站点视频） | 叠加 `site-promo-video`（知识叠加包：官网信息提取 + 逐镜 HTML 配方，走总纲 web-native 标准链路） | 手里是一个网址、要「把网站内容展示出来」；缺截图时用官网可下载素材或用户上传 |
 
 **降级路径**：实拍素材不齐 → 概念化叙事（明确不冒充官方产品证据）或退 Remotion 动效图形链。
 

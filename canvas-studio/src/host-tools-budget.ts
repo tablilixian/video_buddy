@@ -8,8 +8,8 @@
  * 改用 `ask_user_choice` 询问。
  *
  * 工具本身是控制类（`stage-budget-policy.ts` 的 `tools.control`）：永远放行、不计次。
- * 核对通过后 `authorized = true`（本会话余下）：跳过阶段一全部配额与墙钟、停用 F2；
- * 同参失败与同目标重复生成两条熔断仍生效。不要求「已打满」才允许预付授权；
+ * 核对通过后 `authorized = true`（本会话余下）：跳过阶段一全部配额与墙钟；三条熔断
+ * （含 F2 无进展空转）仍生效。不要求「已打满」才允许预付授权；
  * 已授权后重复调用返回成功提示（不改判拒收）。
  */
 import { defineTool } from '@deepseek-ai/dsh-tools'

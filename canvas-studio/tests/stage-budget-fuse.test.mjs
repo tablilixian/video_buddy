@@ -2,7 +2,7 @@
  * 2026-12-23 阶段预算收敛：全阶段三条熔断（F1 同参失败 / F2 无进展空转 / F3 同目标重复生成）。
  *
  * 熔断不是配额：命中只说明「在死循环或重复烧钱」，拒收回执点名工具与目标；用户新动作
- * （真人消息 / 手动改画布）清空计数；`authorized` 停用 F2，F1/F3 仍生效。
+ * （真人消息 / 手动改画布）清空计数；`authorized` 只放开阶段一配额与墙钟，三条熔断（含 F2）仍生效。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -88,17 +88,19 @@ test('F2：连续只读/探测调用达阈值后拒收；成功写入/生成/交
   assert.equal(judgeStageBudget('bash', { command: 'ls dir3' }, base()).block, false)
 })
 
-test('F2：阶段一已授权 / extend 授权后停用（F1/F3 仍生效）', () => {
+test('F2：授权只放配额与墙钟，不关停 F2（授权后持续探测仍熔断）', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())
   noteRealUserMessage(KEY, '额度管够，继续做完', 1_000_100)
   assert.equal(extendStageBudgetOnUserRequest(KEY, '额度管够', 1_000_200).ok, true)
-  for (let i = 0; i < FUSE.probeStreak * 2; i += 1) {
+  for (let i = 0; i < FUSE.probeStreak; i += 1) {
     const args = { command: `ls auth/${String(i)}` }
-    assert.equal(judgeStageBudget('bash', args, base()).block, false, '已授权不触发 F2')
+    assert.equal(judgeStageBudget('bash', args, base()).block, false, `第 ${i + 1} 次探测应放行`)
     recordToolOutcome('bash', args, true, KEY)
   }
-  // F3 仍生效（阶段二同样——见 F3 用例）
+  const blocked = judgeStageBudget('bash', { command: 'ls auth/over' }, base())
+  assert.equal(blocked.block, true, '已授权后连续探测同样熔断（授权只放配额与墙钟，不是允许空转）')
+  assert.match(blocked.reason, /只读\/探测调用无产出/u)
 })
 
 // ── F3 同目标重复生成 ──

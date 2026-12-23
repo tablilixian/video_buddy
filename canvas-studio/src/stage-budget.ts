@@ -13,11 +13,11 @@
  *   也不回显预算行。
  * - **全阶段三条熔断**（防死循环 / 重复烧钱，不是配额）：
  *   - F1 同一工具 + 同一规范化参数连续失败达阈值；
- *   - F2 连续只读/探测调用（期间无成功写入/生成/交付）达阈值；用户授权后停用；
+ *   - F2 连续只读/探测调用（期间无成功写入/生成/交付）达阈值；**授权后仍生效**（无进展空转不属于花钱额度）；
  *   - F3 同一昂贵工具 + 同一目标键成功达阈值。
  * - **授权**：`extend_stage_budget` 原话核对通过，或阶段一打满时 `ask_user_choice`
- *   答复 ⇒ `authorized = true`（本会话余下）：跳过阶段一全部配额与墙钟、停用 F2，
- *   仍保留 F1/F3。不要重复追加。
+ *   答复 ⇒ `authorized = true`（本会话余下）：跳过阶段一全部配额与墙钟；三条熔断（含 F2）仍生效。
+ *   不要重复追加。
  * - **用户动作**：真人用户消息 / 手动改画布（`noteUserCanvasAction`）清空三条熔断计数；
  *   不重置阶段一配额、不设 `authorized`。
  *
@@ -311,9 +311,9 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
       return { block: true, reason: fuseRejectReason('sameTarget', name, args, state, target, successes) }
     }
   }
-  // F2：连续只读/探测调用无产出（授权后停用）。
+  // F2：连续只读/探测调用无产出（授权不豁免：授权只放配额与墙钟，不是允许空转）。
   const probe = PROBE_TOOLS.has(name)
-  if (!state.authorized && probe && fuse.probeStreak >= POLICY.fuse.probeStreak) {
+  if (probe && fuse.probeStreak >= POLICY.fuse.probeStreak) {
     return { block: true, reason: fuseRejectReason('probeStreak', name, args, state) }
   }
 
@@ -524,7 +524,7 @@ export type StageExtendOutcome =
  * 用户明确要求继续 / 放开预算时的授权（`extend_stage_budget` 的判定主体）。
  *
  * `userQuote` 必须逐字出现在最近记录的真人用户消息里；核对通过即置 `authorized`
- * （本会话余下，跳过阶段一配额与墙钟、停用 F2；F1/F3 仍生效）。不再要求「已打满」
+ * （本会话余下，跳过阶段一配额与墙钟；三条熔断含 F2 仍生效）。不再要求「已打满」
  * （允许预付授权），已授权后重复调用返回 `alreadyAuthorized`（成功语义，不当作拒收）。
  */
 export function extendStageBudgetOnUserRequest(
@@ -569,7 +569,7 @@ export function stageBudgetEcho(sessionKey?: string, now: number = Date.now()): 
   const state = states.get(keyOfSession(sessionKey))
   if (state === undefined || !state.confirmed) return null
   if (state.phase === 'phase2') return null
-  if (state.authorized) return '· 阶段预算：故事板（S1）已授权放开（次数与墙钟不再拦截；同参失败与同目标重复仍熔断）'
+  if (state.authorized) return '· 阶段预算：故事板（S1）已授权放开（次数与墙钟不再拦截；三条熔断含无进展空转仍生效）'
   return `· 阶段预算：${phase1Balance(state, now)}`
 }
 

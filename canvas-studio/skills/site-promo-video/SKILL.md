@@ -15,7 +15,7 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 
 - 用户给出一个网址（官网 / 落地页 / SaaS / 应用官网 / 产品官网 / 活动页），要「做一段推广视频」「把网站内容更好地展示出来」「官网宣传片」「网站介绍视频」。
 - 已有官网链接与可下载的官网素材（logo、图标、首屏图、界面截图、站点视频），要一条 15–60s 的推广片。
-- 体裁壳 `brand-format-director` / `product-format-director` 定向三问里「素材现实 = 官网链接」的分支：壳照常先加载做定向，本 skill 作为执行知识叠加。
+- 体裁壳 `product-format-director`（按 `canvas-studio-creation/references/clarification.md` 互斥判据：官网素材真实、要展示功能/能力 ⇒ `product`；只有官网只有品牌叙事、无产品功能页才 `brand-format-director`）定向三问里「素材现实 = 官网链接」的分支：壳照常先加载做定向，本 skill 作为执行知识叠加。
 
 **不用**：
 
@@ -27,8 +27,8 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 
 1. **抓站点事实**：`web_fetch` 读官网首页（必要时再读 1 个关键子页），记下品牌名、一句话定位、3–4 个核心能力、可核对的数字、CTA 与网址；`web_search` 只用来补官网查不到的公开事实。
 2. **取品牌视觉**：下载官网 logo / 图标 / OG 图，用 `inspect_image` 取主色与点缀色，写进 tokens（近似即可，不编造精确色值）。
-3. **写分镜**：按 `canvas-studio-creation` 阶段一调 `confirm_intent_card`（`route` 填 `web-native`，`genre` 按体裁填 `brand` 或 `product`）→ 加载体裁壳 → `write_storyboard`。场景按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」展开，细则见 `references/workflow-and-storyboard.md`。
-4. **逐镜 HTML**：`tts_narration` 旁白先行定镜长 → `web_write_shot_html` 写每镜（`data-bind` + `dataJson`、只动 CSS 动画）→ `web_preview_open` 三帧 → `web_render_shot`。配方见 `references/motion-recipes.md`。
+3. **写分镜**：按 `canvas-studio-creation` 阶段一调 `confirm_intent_card`（`route` 填 `web-native`，`genre` 默认填 `product`——按互斥判据：真实官网素材 + 功能/能力展示 ⇒ `product`；纯品牌叙事官网才 `brand`）→ 加载对应体裁壳 → `write_storyboard`。场景按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」展开，细则见 `references/workflow-and-storyboard.md`。
+4. **逐镜 HTML**：`tts_narration` 旁白先行定镜长 → `web_write_shot_html` 写每镜（`data-bind` + `dataJson`、只动 CSS 动画）→ `web_render_shot`（定稿直接 high；`web_preview_open` 可选，仅给用户弹层看）。配方见 `references/motion-recipes.md`。
 5. **出声与交付**：`music_generation` 出 BGM → `web_render_timeline` 一次拼片混音 → 只对成片调一次 `media_probe`。见 `references/sound-and-delivery.md`。
 
 ## 站点信息提取（官网 → 可用素材与事实）
@@ -85,7 +85,7 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 - 素材一律本地相对路径 `./assets/…`：先 `web_attach_shot_asset` 搬进镜目录，再写 `src`；页面零外链、零音频。
 - **站点视频真实播放**：`<video src="./assets/site-demo.mp4" muted playsinline preload="auto" data-wn-start="0" data-wn-end="6" data-wn-delay="0.4"></video>`——必须 `muted`；宿主逐帧对 `<video>` 做 `currentTime` seek，不要依赖 `autoplay`。带 `loop` 在 `[start, end)` 内循环，不带则播到出点定格。
 - 面板叠层（底图 + 视频 + 透明 UI 层）：底图 `<img>` 垫底、`<video muted>` 居中、透明 UI PNG `<img>` 绝对定位在上层（`pointer-events:none`）；透明 PNG 用 `web_attach_shot_asset` 原样复制，alpha 不丢。
-- 每镜先 `web_preview_open` 三帧（`0` / 中段 / 末帧前）核对构图与文字溢出，定稿直接 `web_render_shot({ shotId, quality: "high" })`，不要先渲 `draft`。可抄的 CSS 配方与叠层写法见 `references/motion-recipes.md`。
+- 模型自查画面**只能**靠 `web_render_shot` 回执的评审拼版图 `read_image`（一镜一次、只读观察，不据此反复重渲）；`web_preview_open` 回执只有地址、模型看不到图，它是给用户看的弹层，不要拿它当自查。定稿直接 `web_render_shot({ shotId, quality: "high" })`，不要先渲 `draft`。可抄的 CSS 配方与叠层写法见 `references/motion-recipes.md`。
 
 ## 声音与交付
 
@@ -104,10 +104,10 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 6. 站点视频必须 `muted`，片段用 `data-wn-start` / `data-wn-end` / `data-wn-delay` 控；逐帧由宿主 seek，不依赖 `autoplay`。
 7. 旁白先行定镜长；已实测镜的镜长锁定，不再手改。
 8. 只调一次 `web_render_timeline`；不手写 ffmpeg 拼片或混音；不在页面上画字幕。
-9. 改稿走 `web_preview_open` 三帧，不先渲 `draft`；逐镜 `web_render_shot` 不可跳过。
+9. 模型自查走 `web_render_shot` 的评审拼版图 `read_image`（`web_preview_open` 是给用户看的弹层，回执不含图）；不先渲 `draft`；逐镜 `web_render_shot` 不可跳过。
 10. 交付前复述未决项：官网未提供的数字、缺的素材、未做的画面自检。
 
-## 工程纪律（与六体裁统一）
+## 工程纪律（与其他创作 skill 统一）
 
 - **画面判据取证层级**：本地图片（官网素材、用户截图）首选 `read_image(file_path=…)` 看图本身；精确颜色 / 坐标 / alpha 用 `inspect_image`；`image2vl` / `video2vl` 是后端 VLM 文字转述，仅保底且**不可当事实**，降级必须明写「未做画面自检」。
 - **交付前复述未决项**：渲染回执的体检告警逐条状态（回执「体检 N 条」段与落盘清单）、未核源的官网事实、缺的素材——没做的明说，不冒充结论。

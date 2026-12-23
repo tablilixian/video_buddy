@@ -38,7 +38,7 @@ export interface StageBudgetPolicy {
   readonly fuse: {
     /** F1：同一工具 + 同一规范化参数连续失败达此次数后，下一次同参调用拒收。 */
     readonly sameArgsFailures: number
-    /** F2：连续只读/探测调用（期间无成功写入/生成/交付）达此次数后拒收；授权后停用。 */
+    /** F2：连续只读/探测调用（期间无成功写入/生成/交付）达此次数后拒收；授权不豁免。 */
     readonly probeStreak: number
     /** F3：同一昂贵工具 + 同一目标键成功达此次数后，下一次调用拒收。 */
     readonly sameTargetSuccesses: number
@@ -76,7 +76,7 @@ export const STAGE_BUDGET_POLICY: StageBudgetPolicy = {
   },
   fuse: {
     sameArgsFailures: 3,
-    probeStreak: 40,
+    probeStreak: 15,
     sameTargetSuccesses: 3,
   },
   tools: {

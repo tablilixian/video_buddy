@@ -56,7 +56,7 @@ import { pathToFileURL } from 'node:url'
  */
 export const BENCHMARK_POLICY = {
   phase1: { calls: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 420_000 },
-  fuse: { sameArgsFailures: 3, probeStreak: 40, sameTargetSuccesses: 3 },
+  fuse: { sameArgsFailures: 3, probeStreak: 15, sameTargetSuccesses: 3 },
   tools: {
     control: [
       'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',

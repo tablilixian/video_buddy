@@ -107,7 +107,7 @@ test('守卫：旧五阶段符号在 src 全量清零（不得回潮）', () => 
 
 test('守卫：阶段一/熔断数值只存在于 stage-budget-policy.ts（源码检索）', () => {
   const policy = read('src/stage-budget-policy.ts')
-  for (const anchor of ['calls: 3', 'knowledgeReads: 12', 'webResearch: 10', 'wallClockMs: 420_000', 'sameArgsFailures: 3', 'probeStreak: 40', 'sameTargetSuccesses: 3']) {
+  for (const anchor of ['calls: 3', 'knowledgeReads: 12', 'webResearch: 10', 'wallClockMs: 420_000', 'sameArgsFailures: 3', 'probeStreak: 15', 'sameTargetSuccesses: 3']) {
     assert.ok(policy.includes(anchor), `策略表缺 ${anchor}`)
   }
   const budget = read('src/stage-budget.ts')

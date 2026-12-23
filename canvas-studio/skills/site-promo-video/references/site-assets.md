@@ -39,7 +39,7 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 
 ## 4 视频素材：让官网视频真实播放
 
-**前提**：镜页里的视频文件必须已经在项目里（用户上传成画布视频节点，或项目资产目录里有文件）。`download_video` 只支持抖音 / B 站 / YouTube 视频页白名单，官网自托管的 mp4 直链不在白名单，不要拿它硬试；官网视频的常规路径是**请用户在画布上传该视频**（或提供文件），再用节点 id 接入。
+**前提**：镜页里的视频文件必须已经在项目里（用户上传成画布视频节点，或项目资产目录里有文件）。`download_video` 只支持抖音 / B 站 / YouTube 视频页白名单，官网自托管的 mp4 直链不在白名单，不要拿它硬试；官网视频两条路：**官网公开 mp4 直链用 `bash curl -L` 下到 `<项目目录>/assets/` 再 `web_attach_shot_asset(path=…)`**（见 4.3），或请用户在画布上传该视频后用节点 id 接入。
 
 ### 4.1 三种 `videoMode`
 
@@ -66,8 +66,9 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 ### 4.3 站点视频没有本地文件时
 
 1. 先看用户是否已上传（`list_references` / 画布视频节点）；有就按 4.1 `copy` 接入。
-2. 没有就请用户上传官网视频文件——一句话说清「要哪个页面上的哪段视频」，不要自己去爬站。
-3. 用户拿不到视频：改用 `poster` 静图 + CSS 缓慢推近，或把这一镜改成纯排版 / 文案镜。
+2. 官网自托管的公开 `.mp4` 直链（页面 `<video src>` 或 `web_fetch` 拿到的地址）：本 skill 的授权就是「推广该官网」，可直接用 `bash curl -L <url> -o <项目目录>/assets/<name>.mp4` 下载，再 `web_attach_shot_asset({ shotId, path: "<项目目录>/assets/<name>.mp4", videoMode: "copy" })` 入镜——只下官网自己的公开演示素材，不搬第三方/付费/需登录内容；`download_video` 只收抖音 / B 站 / YouTube 视频页，不要拿它试官网直链。
+3. 抓不到直链 / 要登录：请用户上传文件，不绕过登录墙。
+4. 用户拿不到视频：改用 `poster` 静图 + CSS 缓慢推近，或把这一镜改成纯排版 / 文案镜。
 
 ## 5 面板叠层（底图 + 视频 + 透明 UI 层）
 

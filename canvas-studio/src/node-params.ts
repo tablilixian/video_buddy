@@ -361,7 +361,9 @@ export const REFERENCE_SLOTS: Readonly<Record<string, ReferenceSlot>> = {
   video_generate: { keys: ['filename'], required: false, max: 1, ordered: false },
   image_fix: { keys: ['filename'], required: true, max: 1, ordered: false },
   character_generate: { keys: ['filename'], required: true, max: 1, ordered: false },
-  character_sheet: { keys: ['filename'], required: true, max: 1, ordered: false },
+  // 四视图节点的参数是 `{image, step:'four-view'}`（不是 filename）—— 槽位键必须
+  // 跟真实参数对齐，否则读路径恒 0 张、写回还会多写一个生成链不读的 filename 键。
+  character_sheet: { keys: ['image'], required: true, max: 1, ordered: false },
 }
 
 /**
@@ -426,6 +428,9 @@ export function referenceNamesOf(raw: string | undefined): readonly string[] {
     if (!names.includes(value)) names.push(value)
   }
   push(params.filename)
+  // 四视图（character_sheet）的参考位键是 `image`，只认 step 哨兵避免误读其它工具的
+  // 同名键（如分析类工具的 image URL）。
+  if (params.step === 'four-view') push(params.image)
   for (const key of LEGACY_REFERENCE_KEYS) push(params[key])
   if (Array.isArray(params.filenames)) params.filenames.forEach(push)
   return names
@@ -455,7 +460,8 @@ export function withReferenceNames(
   for (const key of slot.keys) delete next[key]
   for (const key of LEGACY_REFERENCE_KEYS) delete next[key]
   if (unique.length === 1) {
-    const single = slot.keys.includes('filename') ? 'filename' : 'filenames'
+    // 单值键 = 槽位声明的非数组键（filename / image / …）；只有纯数组槽才写 filenames。
+    const single = slot.keys.find(key => key !== 'filenames') ?? 'filenames'
     next[single] = single === 'filenames' ? [...unique] : unique[0]
   } else   if (unique.length > 1) {
     next.filenames = [...unique]
@@ -479,6 +485,7 @@ export function allReferenceHandlesOf(raw: string | undefined): readonly string[
     if (!out.includes(value)) out.push(value)
   }
   push(params.filename)
+  if (params.step === 'four-view') push(params.image)
   push(params.filenameTail)
   for (const key of LEGACY_REFERENCE_KEYS) push(params[key])
   for (const key of ['filenames', 'videoRefs', 'audioRefs']) {

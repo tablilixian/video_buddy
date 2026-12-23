@@ -106,9 +106,9 @@ test('REQ-029 卡托盘（Step 3）：数据契约与 ReferenceSlotEditor 同源
 
 test('REQ-029 卡 chips（Step 4）：参数挂卡走同一写回通路，拍板口径落位', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
-  // 模型（拍板④）：默认自动 + 高级三选（后端真实能力名），写 modelOverride。
-  assert.match(card, /MODEL_OPTIONS[\s\S]*?value: 'textRender'[\s\S]*?value: 'krea2'/, '高级手动必须用后端真实能力名（textRender/krea2）')
-  assert.match(card, /commitPrompt\('modelOverride', option\.value\)/, '模型选择必须写 modelOverride 参数')
+  // 2026-12-23 改版：图片只留参考图 / 提示词 / 画幅 / 清晰度 —— 模型三选从卡片移除。
+  assert.doesNotMatch(card, /MODEL_OPTIONS/, '模型三选已从图片卡片移除')
+  assert.doesNotMatch(card, /commitPrompt\('modelOverride', option\.value\)/, '模型覆盖不再有卡片入口')
   // 画幅档位（拍板⑤⑥）：比例 3 种数据驱动 + 清晰度展示名走共享映射，写 aspectRatio/resolution。
   assert.match(card, /ASPECT_OPTIONS: readonly \{ value: string; labelKey: StudioUiKey \}\[\] = \[\n?\s*\{ value: '16:9'[\s\S]*?\{ value: '1:1'/, '比例清单必须只上后端 3 种（数据驱动）')
   assert.match(card, /from '\.\.\/\.\.\/resolution-display\.js'/, '档位展示名必须消费共享映射 resolution-display')
@@ -408,24 +408,25 @@ test('REQ-032 Step 2 面板样式：层色落位 + 无反引号/无新插值/无
   )
 })
 
-test('2026-12-15 手动素材不弹卡：cardNode 统一口径过滤（三条入口全覆盖）', async () => {
+test('2026-12-23 图片三形态分流：cardNode 不再过滤手动素材，按 imageCardModeOf 选卡', async () => {
   const surface = await read('src/client/canvas/CanvasSurface.tsx')
-  // 必须引入判据纯函数（不是组件里内联 if —— 单一实现点才有行为断言入口）。
-  assert.match(
-    surface,
-    /import \{ computeNudge, isManualImportAsset \} from '\.\.\/\.\.\/canvas-actions\.js'/,
-    '必须复用 canvas-actions.isManualImportAsset 判据',
-  )
-  // 过滤点在 cardNode 的 useMemo 里（三条开卡入口的唯一汇聚口径），不是某个 set 调用点。
+  // 判据纯函数 + 两张新卡必须真的接进画布。
+  assert.match(surface, /import \{ imageCardModeOf \} from '\.\.\/\.\.\/image-card-mode\.js'/, '必须复用 image-card-mode.imageCardModeOf 判据')
+  assert.match(surface, /import \{ ImageAgentCard \} from '\.\/ImageAgentCard\.js'/, '必须引入「交给 agent 处理」卡')
+  assert.match(surface, /import \{ ImageSheetCard \} from '\.\/ImageSheetCard\.js'/, '必须引入四视图轻量卡')
+  assert.match(surface, /<ImageAgentCard/, '必须在 JSX 里真的渲染 agent 卡')
+  assert.match(surface, /<ImageSheetCard/, '必须在 JSX 里真的渲染四视图卡')
+  // cardNode 统一口径（三条开卡入口的唯一汇聚点）：不再按 isManualImportAsset 返回 null。
   const cardBlock = surface.match(/const cardNode = useMemo\([\s\S]*?\n  \)/)?.[0] ?? ''
   assert.ok(cardBlock.length > 0, '必须定位到 cardNode 的 useMemo 块')
-  assert.match(cardBlock, /isManualImportAsset\(found\)/, 'cardNode 必须过手动素材判据')
-  assert.match(cardBlock, /if \(found === null \|\| isManualImportAsset\(found\)\) return null/, '手动素材必须不渲染输入卡')
-  // 判据在 waterfall 投影之前 —— 素材在历程模式下也不能借投影节点复活出卡。
-  assert.ok(
-    cardBlock.indexOf('isManualImportAsset(found)') < cardBlock.indexOf('waterfallLayout.boxes.get'),
-    '素材判据必须在 waterfall 投影之前',
-  )
+  assert.match(cardBlock, /if \(found === null\) return null/, 'cardNode 只过滤节点不存在（手动素材走 agent 卡）')
+  assert.equal(cardBlock.includes('isManualImportAsset'), false, '手动素材不得再被过滤出卡')
+  // 形态分流：sheet → 轻量卡、agent → agent 卡、其余（含 video/audio）→ NodeInputCard。
+  assert.match(surface, /const imageMode = cardNode\.kind !== 'image'[\s\S]*?: agentModeNodeId === cardNode\.id \? 'agent' : imageCardModeOf\(cardNode\)/, '图片形态必须按 imageCardModeOf 分流')
+  assert.match(surface, /if \(imageMode === 'sheet'\)[\s\S]*?<ImageSheetCard/, 'sheet 形态必须渲染四视图轻量卡')
+  assert.match(surface, /if \(imageMode === 'agent'\)[\s\S]*?<ImageAgentCard/, 'agent 形态必须渲染交给 agent 卡')
+  // 四视图卡来源行 → 定位并打开来源节点。
+  assert.match(surface, /const handleOpenCardSource = useCallback\(\(id: string\): void => \{\n\s*onSelectNode\(id\)\n\s*setInputCardNodeId\(id\)\n\s*setPromptEditNodeId\(null\)\n\s*revealNodes\(\[id\]\)/, '来源行必须选中 + 带进视野 + 打开来源节点卡')
 })
 
 test('CV-536 历程模式单击节点唤起输入卡：只读投影不丢开卡', async () => {

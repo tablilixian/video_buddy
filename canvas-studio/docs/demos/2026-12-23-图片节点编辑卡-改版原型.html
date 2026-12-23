@@ -1,0 +1,1513 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>图片节点编辑卡 · 改版原型</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef0f5;
+    --canvas: #f6f7fa;
+    --dot: rgba(15, 17, 23, 0.12);
+    --surface: #ffffff;
+    --surface-2: #f3f5f9;
+    --surface-3: #e8ebf1;
+    --line: rgba(15, 17, 23, 0.09);
+    --line-strong: rgba(15, 17, 23, 0.2);
+    --text: #14141f;
+    --text-2: #4b4e63;
+    --text-3: #858a9c;
+    --accent: #de7a12;
+    --accent-soft: rgba(222, 122, 18, 0.1);
+    --accent-border: rgba(222, 122, 18, 0.36);
+    --accent-contrast: #ffffff;
+    --warn: #b45309;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --shadow: 0 22px 56px rgba(20, 20, 40, 0.16), 0 2px 6px rgba(20, 20, 40, 0.06);
+    --node-shadow: 0 10px 26px rgba(20, 20, 40, 0.1);
+    --overlay: rgba(8, 10, 14, 0.62);
+    --media-ink: #f3f5fa;
+    --ok: #15803d;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #090b10;
+    --canvas: #0e1117;
+    --dot: rgba(255, 255, 255, 0.07);
+    --surface: #161a1f;
+    --surface-2: #1e222a;
+    --surface-3: #2b323d;
+    --line: #252a33;
+    --line-strong: #39424f;
+    --text: #e9ecf1;
+    --text-2: #9aa2ae;
+    --text-3: #6b737f;
+    --accent: #ffb066;
+    --accent-soft: rgba(255, 176, 102, 0.13);
+    --accent-border: rgba(255, 176, 102, 0.32);
+    --accent-contrast: #161a1f;
+    --warn: #e8bc63;
+    --warn-soft: rgba(232, 188, 99, 0.12);
+    --shadow: 0 26px 70px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --node-shadow: 0 14px 38px rgba(0, 0, 0, 0.45);
+    --overlay: rgba(8, 10, 14, 0.66);
+    --media-ink: #e9ecf1;
+    --ok: #4ade80;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  .topbar h1 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+  }
+  .topbar .sub {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .topbar .spacer { flex: 1; }
+  .theme-switch {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .theme-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .theme-switch button.on {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+    font-weight: 600;
+  }
+
+  /* ---------- 画布 ---------- */
+  .canvas-wrap { padding: 18px 22px 40px; overflow-x: auto; }
+  .canvas {
+    position: relative;
+    min-width: 1400px;
+    height: 1160px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+    overflow: hidden;
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+  }
+  .canvas-hint {
+    position: absolute;
+    left: 22px;
+    top: 18px;
+    font-size: 12px;
+    color: var(--text-3);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .canvas-hint b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- 节点 ---------- */
+  .node {
+    position: absolute;
+    z-index: 2;
+    border-radius: 14px;
+    border: 1.5px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--node-shadow);
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+    overflow: hidden;
+    user-select: none;
+  }
+  .node:hover { border-color: var(--line-strong); }
+  .node.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft), var(--node-shadow);
+  }
+  .node-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    min-width: 0;
+  }
+  .node-badge {
+    flex: 0 0 auto;
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+  }
+  .node-badge.neutral {
+    color: var(--text-2);
+    background: var(--surface-2);
+    border-color: var(--line);
+  }
+  .node-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .node-media {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    background: #0d1016;
+  }
+  .node-media svg { display: block; width: 100%; height: 100%; }
+  .node-size {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    color: var(--media-ink);
+    background: var(--overlay);
+    letter-spacing: 0.2px;
+  }
+  .node-role {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: var(--media-ink);
+    background: var(--overlay);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .node-role i {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--role-color, #60a5fa);
+    display: inline-block;
+  }
+  .edge-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: var(--accent);
+    opacity: 0.55;
+    z-index: 1;
+  }
+
+  /* ---------- 节点上方操作条 ---------- */
+  .action-bar {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    z-index: 20;
+    white-space: nowrap;
+  }
+  .action-bar button {
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .action-bar button:hover { background: var(--surface-2); color: var(--text); }
+  .action-bar[hidden] { display: none; }
+
+  /* ---------- 编辑卡 ---------- */
+  .card {
+    position: absolute;
+    width: 700px;
+    max-width: calc(100vw - 32px);
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    animation: cardIn 0.22s cubic-bezier(0.22, 0.9, 0.3, 1);
+  }
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .card-x {
+    position: absolute;
+    top: 11px;
+    right: 11px;
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 5;
+  }
+  .card-x:hover { background: var(--surface-2); color: var(--text); }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-right: 36px;
+    min-width: 0;
+    margin-bottom: 10px;
+    min-height: 24px;
+  }
+  .chip-src {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+  }
+  .chip-src.neutral {
+    color: var(--text-2);
+    background: var(--surface-2);
+    border-color: var(--line);
+  }
+  .head-op {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .head-dot { color: var(--text-3); font-size: 12px; }
+  .head-meta {
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .modified-pill {
+    flex: 0 0 auto;
+    margin-left: 2px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: var(--warn);
+    background: var(--warn-soft);
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  }
+
+  /* 参考图托盘 */
+  .refs {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .ref-strip { display: flex; gap: 9px; }
+  .ref-item {
+    position: relative;
+    width: 54px;
+    height: 54px;
+    border-radius: 11px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    flex: 0 0 auto;
+    overflow: hidden;
+  }
+  .ref-thumb { position: absolute; inset: 0; }
+  .ref-ix {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    font-size: 9px;
+    text-align: center;
+    padding: 2px 0;
+    color: #f3f5fa;
+    background: rgba(8, 10, 14, 0.66);
+    letter-spacing: 0.2px;
+    transition: opacity 0.15s ease;
+  }
+  .ref-x {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 17px;
+    height: 17px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(6, 8, 11, 0.82);
+    color: #e9ecf1;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .ref-item:hover .ref-x { opacity: 1; }
+  .ref-item:hover .ref-ix { opacity: 0; }
+  .ref-add-wrap { position: relative; }
+  .ref-add {
+    width: 54px;
+    height: 54px;
+    border-radius: 11px;
+    border: 1.5px dashed var(--line-strong);
+    background: transparent;
+    color: var(--text-3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .ref-add .plus { font-size: 15px; line-height: 1; }
+  .ref-add .count { font-size: 9.5px; letter-spacing: 0.2px; }
+  .ref-add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .ref-add:disabled { cursor: not-allowed; opacity: 0.6; }
+  .ref-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    width: 196px;
+    padding: 5px;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ref-menu[hidden] { display: none; }
+  .ref-menu button {
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    padding: 8px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .ref-menu button:hover { background: var(--surface-2); }
+  .menu-hint { font-size: 10.5px; color: var(--text-3); padding: 6px 9px 4px; line-height: 1.5; }
+
+  /* 提示词 */
+  .prompt {
+    width: 100%;
+    min-height: 96px;
+    max-height: 190px;
+    resize: vertical;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.68;
+    padding: 2px 2px 6px;
+    caret-color: var(--accent);
+  }
+  .prompt::placeholder { color: var(--text-3); }
+  .prompt-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 22px;
+    margin-top: 2px;
+  }
+  .prompt-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--warn);
+    flex-wrap: wrap;
+  }
+  .prompt-state[hidden] { display: none; }
+  .prompt-state .dot-warn {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--warn);
+    flex: 0 0 auto;
+  }
+  .prompt-tip { font-size: 11px; color: var(--text-3); }
+  .prompt-tip[hidden] { display: none; }
+  .link-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--text-2);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+  .link-btn:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+  .final-row {
+    padding: 2px 2px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .final-row .link-btn { color: var(--text-3); font-size: 11.5px; text-decoration: none; }
+  .final-row .link-btn:hover { color: var(--text); }
+  .final-row .muted { color: var(--text-3); }
+  .final-preview {
+    margin-top: 8px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 11px;
+    line-height: 1.65;
+    color: var(--text-2);
+    max-height: 170px;
+    overflow-y: auto;
+  }
+  .final-preview[hidden] { display: none; }
+  .fp-row { display: flex; gap: 8px; margin-bottom: 4px; }
+  .fp-key { flex: 0 0 62px; text-align: right; color: var(--text-3); }
+  .fp-val { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+  .fp-val.none { color: var(--text-3); font-style: italic; }
+  .fp-foot { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--text-3); display: flex; gap: 12px; flex-wrap: wrap; }
+
+  /* 底栏 */
+  .card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .foot-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .foot-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .pop-wrap { position: relative; display: inline-flex; }
+  .pill {
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .pill:hover { color: var(--text); }
+  .pill.on { background: var(--surface-3); color: var(--text); border-color: var(--line-strong); }
+  .pill .caret { opacity: 0.65; font-size: 10px; }
+  .pop {
+    position: absolute;
+    bottom: calc(100% + 9px);
+    left: 0;
+    width: 236px;
+    padding: 6px;
+    border-radius: 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .pop[hidden] { display: none; }
+  .pop-label { font-size: 10.5px; color: var(--text-3); padding: 6px 9px 2px; letter-spacing: 0.3px; }
+  .pop-opts { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 5px 5px; }
+  .pop-opt {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .pop-opt:hover { background: var(--surface-2); color: var(--text); }
+  .pop-opt.on {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    font-weight: 600;
+  }
+  .credit {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    white-space: nowrap;
+  }
+  .credit b { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .send {
+    height: 34px;
+    padding: 0 15px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+    transition: transform 0.12s ease, opacity 0.15s ease;
+  }
+  .send:hover:not(:disabled) { transform: translateY(-1px); }
+  .send:active:not(:disabled) { transform: translateY(0); }
+  .send:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
+  .send .arrow { font-size: 14px; line-height: 1; }
+
+  /* 轻量卡（四视图） */
+  .card.card-lite {
+    width: 460px;
+    padding: 13px 15px 13px;
+  }
+  .lite-from {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 9px 10px;
+    margin: 2px 0 9px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .lite-from:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+  .lite-from-thumb {
+    width: 62px;
+    height: 62px;
+    border-radius: 9px;
+    overflow: hidden;
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+  }
+  .lite-from-thumb svg { width: 100%; height: 100%; display: block; }
+  .lite-from-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .lite-from-label { font-size: 10.5px; color: var(--text-3); letter-spacing: 0.2px; }
+  .lite-from-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lite-from-meta { font-size: 11px; color: var(--text-3); }
+  .lite-from-link { flex: 0 0 auto; font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+  .lite-desc { font-size: 12px; line-height: 1.65; color: var(--text-2); padding: 0 2px 2px; margin-bottom: 2px; }
+  .muted-small { font-size: 11.5px; color: var(--text-3); }
+
+  /* 交给 agent 处理卡（上传 / 下载 / 抽帧 / 其它图片） */
+  .card.card-agent {
+    width: 560px;
+    padding: 13px 15px 13px;
+  }
+  .lite-from.static { cursor: default; }
+  .lite-from.static:hover { border-color: var(--line); background: var(--surface-2); }
+  .agent-prompt {
+    min-height: 76px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    margin-bottom: 9px;
+    transition: border-color 0.15s ease;
+  }
+  .agent-prompt:focus { border-color: var(--accent-border); }
+  .agent-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .agent-chip {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  }
+  .agent-chip:hover { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translate(-50%, 14px);
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow);
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 100;
+    max-width: min(520px, calc(100vw - 32px));
+    text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>图片节点编辑卡 · 改版原型</h1>
+  <span class="sub">单击节点看不同来源的行为 · 亮暗模式可切换</span>
+  <span class="spacer"></span>
+  <div class="theme-switch" id="themeSwitch">
+    <button data-theme="light">浅色</button>
+    <button data-theme="dark" class="on">深色</button>
+  </div>
+</div>
+
+<div class="canvas-wrap">
+  <div class="canvas" id="canvas">
+    <div class="canvas-hint"><b>单击节点</b>：生成图 → 完整编辑卡；四视图 → 仅重新生成；上传 / 下载 / 抽帧 → 交给 agent 处理</div>
+    <svg class="edge-layer" id="edgeLayer" aria-hidden="true"></svg>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============ 示例数据 ============ */
+  var nodes = {
+    gen: {
+      id: 'gen',
+      kind: 'editable',
+      x: 80, y: 70, width: 340, mediaH: 191,
+      title: '图 1 是 ReelsBuddy 官网主视觉',
+      badge: '参考',
+      sizeText: '1920 × 1088',
+      roleText: '参考 · 构图',
+      roleColor: '#60a5fa',
+      srcLabel: 'AI 生成',
+      opLabel: '图生图',
+      meta: '参考 1 张 · 12-23 10:12',
+      prompt: '参考图 1 是 ReelsBuddy 官网官方主视觉：保留图中的品牌字标 "ReelsBuddy"、"BY PLAYSOUT"、墨黑底色、右侧漂浮的彩色圆角卡片（橙、墨绿、蓝、青、米白）与左侧官方版面布局，不要改动 logo 字形和品牌配色。把这张官网主视觉改造成一张 16:9 电影感棚拍效果图：让右侧的彩色卡片组像实体亚克力/玻璃卡一样悬浮在黑色哑光桌面上方，卡片边缘有细腻玻璃反光与倒影；一道品牌橙色轮廓光从右后方扫过卡片与桌面，左侧屏幕区域带柔和的青色辉光；浅景深微距质感，35mm 变形宽银幕镜头，细微胶片颗粒，高对比暗调，右侧卡片层有轻微景深虚化。保持画面干净，不要出现多余的文字或水印。',
+      refs: [{ label: '参考图 1', grad: 'ref-a' }],
+      refCap: 4,
+      aspect: '16:9',
+      res: '720P',
+      ui: { draft: null, showFinal: false, specOpen: false, refMenuOpen: false }
+    },
+    design: {
+      id: 'design',
+      kind: 'editable',
+      x: 460, y: 70, width: 240, mediaH: 135,
+      title: '林晚 · 角色设计图',
+      badge: '参考',
+      sizeText: '1920 × 1080',
+      roleText: '参考 · 角色',
+      roleColor: '#f87171',
+      srcLabel: 'AI 生成',
+      opLabel: '文生图',
+      meta: '12-23 10:08',
+      prompt: '角色设计图：25 岁女性林晚，齐肩黑色短发，清冷气质，浅灰风衣，白色内搭，纯色浅灰背景，正面半身，柔光棚拍质感，高细节。',
+      refs: [],
+      refCap: 4,
+      aspect: '16:9',
+      res: '720P',
+      ui: { draft: null, showFinal: false, specOpen: false, refMenuOpen: false }
+    },
+    sheet: {
+      id: 'sheet',
+      kind: 'regenerate',
+      x: 760, y: 70, width: 280, mediaH: 158,
+      title: '角色 · 林晚（四视图）',
+      badge: '定妆照',
+      sizeText: '1808 × 1024',
+      roleText: '角色',
+      roleColor: '#f87171',
+      srcLabel: 'AI 生成',
+      opLabel: '角色四视图',
+      meta: '12-23 10:10 · 固定价',
+      price: 30,
+      source: { nodeId: 'design', name: '林晚 · 角色设计图', meta: '1920 × 1080 · 12-23 10:08' }
+    },
+    upload: {
+      id: 'upload',
+      kind: 'agent',
+      x: 1100, y: 70, width: 240, mediaH: 135,
+      title: '上传素材 · 场景参考',
+      badge: '上传',
+      sizeText: '1280 × 720',
+      roleText: '参考 · 场景',
+      roleColor: '#a78bfa',
+      srcLabel: '用户上传',
+      meta: '12-23 09:40'
+    },
+    download: {
+      id: 'download',
+      kind: 'agent',
+      x: 80, y: 900, width: 240, mediaH: 135,
+      title: '下载图 · 参考海报',
+      badge: '下载',
+      sizeText: '1024 × 1536',
+      roleText: '参考 · 风格',
+      roleColor: '#34d399',
+      srcLabel: 'agent 下载',
+      meta: '12-23 09:52'
+    },
+    frame: {
+      id: 'frame',
+      kind: 'agent',
+      x: 460, y: 900, width: 240, mediaH: 135,
+      title: '末帧 · 镜头 03',
+      badge: '末帧',
+      sizeText: '1920 × 1080',
+      roleText: '帧',
+      roleColor: '#22d3ee',
+      srcLabel: '抽末帧',
+      meta: '12-23 10:02'
+    }
+  };
+
+  var state = { selected: null, theme: 'dark' };
+  var canvas = document.getElementById('canvas');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+  }
+
+  /* ============ 节点缩略图 SVG ============ */
+  function mediaSvg(id) {
+    if (id === 'gen') {
+      return '<svg viewBox="0 0 340 191" preserveAspectRatio="xMidYMid slice">'
+        + '<defs>'
+        + '<linearGradient id="gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2a2a"/><stop offset="0.55" stop-color="#0e1a1f"/><stop offset="1" stop-color="#2a1608"/></linearGradient>'
+        + '<radialGradient id="gB" cx="0.82" cy="0.45" r="0.6"><stop offset="0" stop-color="#ff8a3d" stop-opacity="0.55"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/></radialGradient>'
+        + '</defs>'
+        + '<rect width="340" height="191" fill="url(#gA)"/><rect width="340" height="191" fill="url(#gB)"/>'
+        + '<rect x="196" y="28" width="64" height="44" rx="7" fill="#e0622b" opacity="0.9" transform="rotate(8 228 50)"/>'
+        + '<rect x="252" y="40" width="54" height="40" rx="7" fill="#2f6f66" opacity="0.9" transform="rotate(-6 279 60)"/>'
+        + '<rect x="226" y="66" width="58" height="48" rx="8" fill="#1c2a33" stroke="#f0c9a0" stroke-opacity="0.35" transform="rotate(5 255 90)"/>'
+        + '<rect x="186" y="96" width="50" height="42" rx="7" fill="#3b5bd0" opacity="0.88" transform="rotate(-9 211 117)"/>'
+        + '<rect x="238" y="118" width="58" height="38" rx="7" fill="#c9a37a" opacity="0.85" transform="rotate(6 267 137)"/>'
+        + '<text x="20" y="42" fill="#f3f5fa" font-size="11" font-weight="700" font-family="Arial, sans-serif">RB ReelsBuddy</text>'
+        + '<text x="20" y="86" fill="#f3f5fa" font-size="19" font-weight="800" font-family="Arial, sans-serif">From an idea to a</text>'
+        + '<text x="20" y="108" fill="#f3f5fa" font-size="19" font-weight="800" font-family="Arial, sans-serif">finished creation.</text>'
+        + '<rect x="20" y="132" width="120" height="4" rx="2" fill="#ff8a3d" opacity="0.7"/>'
+        + '<rect x="20" y="146" width="86" height="4" rx="2" fill="#ffffff" opacity="0.22"/>'
+        + '</svg>';
+    }
+    if (id === 'design') {
+      return '<svg viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">'
+        + '<defs><linearGradient id="gF" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2b52"/><stop offset="1" stop-color="#182338"/></linearGradient></defs>'
+        + '<rect width="240" height="135" fill="url(#gF)"/>'
+        + '<path d="M74 135 Q80 94 120 94 Q160 94 166 135 Z" fill="#2c3e5c"/>'
+        + '<circle cx="120" cy="56" r="23" fill="#f2d3bd"/>'
+        + '<path d="M95 56 Q95 22 120 22 Q145 22 145 56 L147 82 Q120 94 93 82 Z" fill="#1f1a2b"/>'
+        + '<circle cx="120" cy="57" r="21" fill="#f2d3bd"/>'
+        + '<path d="M99 50 Q102 26 120 26 Q138 26 141 50 Q131 38 120 38 Q109 38 99 50 Z" fill="#1f1a2b"/>'
+        + '<circle cx="112" cy="58" r="1.8" fill="#2b2233"/><circle cx="128" cy="58" r="1.8" fill="#2b2233"/>'
+        + '<path d="M114 68 Q120 72 126 68" stroke="#b56b6b" stroke-width="1.4" fill="none" stroke-linecap="round"/>'
+        + '</svg>';
+    }
+    if (id === 'sheet') {
+      return '<svg viewBox="0 0 280 158" preserveAspectRatio="xMidYMid slice">'
+        + '<rect width="280" height="158" fill="#e9ecf1"/>'
+        + '<g fill="#2b3140">'
+        + '<circle cx="70" cy="42" r="12"/><rect x="56" y="58" width="28" height="46" rx="10"/>'
+        + '<circle cx="140" cy="42" r="12"/><rect x="126" y="58" width="28" height="46" rx="10"/>'
+        + '<circle cx="210" cy="42" r="12"/><rect x="196" y="58" width="28" height="46" rx="10"/>'
+        + '</g>'
+        + '<g fill="#7b8496" opacity="0.5">'
+        + '<rect x="48" y="112" width="44" height="4" rx="2"/><rect x="118" y="112" width="44" height="4" rx="2"/><rect x="188" y="112" width="44" height="4" rx="2"/>'
+        + '</g>'
+        + '</svg>';
+    }
+    if (id === 'upload') {
+      return '<svg viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">'
+        + '<defs><linearGradient id="gC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b4a6b"/><stop offset="1" stop-color="#8f6b4a"/></linearGradient></defs>'
+        + '<rect width="240" height="135" fill="url(#gC)"/>'
+        + '<path d="M0 100 L60 58 L110 92 L160 52 L240 104 L240 135 L0 135 Z" fill="#1c2230" opacity="0.72"/>'
+        + '<circle cx="186" cy="34" r="16" fill="#ffd9a8" opacity="0.85"/>'
+        + '</svg>';
+    }
+    if (id === 'download') {
+      return '<svg viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">'
+        + '<defs><linearGradient id="gD" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1c3f"/><stop offset="1" stop-color="#0f2a3a"/></linearGradient></defs>'
+        + '<rect width="240" height="135" fill="url(#gD)"/>'
+        + '<circle cx="120" cy="64" r="38" fill="none" stroke="#7dd3fc" stroke-opacity="0.5" stroke-width="2"/>'
+        + '<path d="M92 70 L120 42 L148 70 L134 70 L134 92 L106 92 L106 70 Z" fill="#a78bfa" opacity="0.85"/>'
+        + '</svg>';
+    }
+    return '<svg viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">'
+      + '<defs><linearGradient id="gE" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f2530"/><stop offset="1" stop-color="#26404a"/></linearGradient></defs>'
+      + '<rect width="240" height="135" fill="url(#gE)"/>'
+      + '<rect x="26" y="30" width="188" height="78" rx="8" fill="none" stroke="#22d3ee" stroke-opacity="0.45" stroke-width="1.5"/>'
+      + '<text x="120" y="76" text-anchor="middle" fill="#cffafe" font-size="12" font-family="Arial, sans-serif">LAST FRAME</text>'
+      + '</svg>';
+  }
+
+  /* ============ 渲染节点 ============ */
+  function renderNodes() {
+    Object.keys(nodes).forEach(function (id) {
+      var n = nodes[id];
+      var el = document.createElement('div');
+      el.className = 'node';
+      el.dataset.id = id;
+      el.style.left = n.x + 'px';
+      el.style.top = n.y + 'px';
+      el.style.width = n.width + 'px';
+      el.innerHTML = ''
+        + '<div class="node-head">'
+        + '  <span class="node-badge' + (n.badge === '上传' || n.badge === '下载' || n.badge === '末帧' ? ' neutral' : '') + '">' + n.badge + '</span>'
+        + '  <span class="node-title">' + n.title + '</span>'
+        + '</div>'
+        + '<div class="node-media" style="height:' + n.mediaH + 'px">'
+        +    mediaSvg(id)
+        + '  <span class="node-size">' + n.sizeText + '</span>'
+        + '  <span class="node-role"><i style="--role-color:' + n.roleColor + '"></i>' + n.roleText + '</span>'
+        + '</div>';
+      if (n.source) el.title = '四视图来源：' + n.source.name;
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        selectNode(id);
+      });
+      canvas.appendChild(el);
+    });
+  }
+
+  function nodeEl(id) { return canvas.querySelector('.node[data-id="' + id + '"]'); }
+
+  /* ============ 来源连线（四视图 ← 角色设计图） ============ */
+  function renderEdges() {
+    var svg = document.getElementById('edgeLayer');
+    if (!svg) return;
+    svg.setAttribute('viewBox', '0 0 ' + canvas.clientWidth + ' ' + canvas.clientHeight);
+    var from = nodeEl('design');
+    var to = nodeEl('sheet');
+    if (!from || !to) { svg.innerHTML = ''; return; }
+    var x1 = from.offsetLeft + from.offsetWidth;
+    var y1 = from.offsetTop + from.offsetHeight * 0.62;
+    var x2 = to.offsetLeft;
+    var y2 = to.offsetTop + to.offsetHeight * 0.62;
+    var mx = (x1 + x2) / 2;
+    svg.innerHTML = ''
+      + '<path d="M' + x1 + ' ' + y1 + ' C ' + mx + ' ' + y1 + ', ' + mx + ' ' + y2 + ', ' + (x2 - 6) + ' ' + y2 + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
+      + '<circle cx="' + x1 + '" cy="' + y1 + '" r="3" fill="currentColor"/>'
+      + '<path d="M' + (x2 - 8) + ' ' + (y2 - 4.5) + ' L' + (x2 - 1) + ' ' + y2 + ' L' + (x2 - 8) + ' ' + (y2 + 4.5) + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
+  }
+
+  /* ============ 操作条 ============ */
+  var actionBar = document.createElement('div');
+  actionBar.className = 'action-bar';
+  actionBar.hidden = true;
+  actionBar.innerHTML = ''
+    + '<button data-act="ref">引用到对话</button>'
+    + '<button data-act="lib">添加到资产库</button>'
+    + '<button data-act="preview">预览</button>'
+    + '<button data-act="download">下载</button>';
+  canvas.appendChild(actionBar);
+  actionBar.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    ev.stopPropagation();
+    var label = btn.textContent;
+    toast('（原型演示）' + label);
+  });
+
+  function placeActionBar(id) {
+    var el = nodeEl(id);
+    if (!el) return;
+    var w = 272;
+    var left = el.offsetLeft + el.offsetWidth / 2 - w / 2;
+    left = Math.max(12, Math.min(left, canvas.clientWidth - w - 12));
+    actionBar.style.left = left + 'px';
+    actionBar.style.top = Math.max(8, el.offsetTop - 44) + 'px';
+    actionBar.hidden = false;
+  }
+
+  /* ============ 选中逻辑 ============ */
+  function selectNode(id) {
+    var n = nodes[id];
+    if (!n) return;
+    state.selected = id;
+    canvas.querySelectorAll('.node').forEach(function (el) {
+      el.classList.toggle('selected', el.dataset.id === id);
+    });
+    removeCard();
+    placeActionBar(id);
+    if (n.kind === 'editable') {
+      renderEditCard(n);
+    } else if (n.kind === 'regenerate') {
+      renderLiteCard(n);
+    } else if (n.kind === 'agent') {
+      renderAgentCard(n);
+    } else {
+      toast(n.reason);
+    }
+  }
+
+  function clearSelection() {
+    state.selected = null;
+    canvas.querySelectorAll('.node.selected').forEach(function (el) { el.classList.remove('selected'); });
+    actionBar.hidden = true;
+    removeCard();
+  }
+
+  function removeCard() {
+    var old = canvas.querySelector('.card');
+    if (old) old.remove();
+  }
+
+  function anchorCard(card, n) {
+    var el = nodeEl(n.id);
+    var w = card.offsetWidth || 700;
+    var left = el.offsetLeft + el.offsetWidth / 2 - w / 2;
+    left = Math.max(16, Math.min(left, canvas.clientWidth - w - 16));
+    card.style.left = left + 'px';
+    card.style.top = (el.offsetTop + el.offsetHeight + 14) + 'px';
+  }
+
+  /* ============ 完整编辑卡 ============ */
+  var refGrads = ['ref-a', 'ref-b', 'ref-c', 'ref-d'];
+  var refStyles = {
+    'ref-a': 'linear-gradient(135deg,#0e2a2a,#e0622b 55%,#1c2a33)',
+    'ref-b': 'linear-gradient(135deg,#2a1c3f,#3b5bd0 60%,#0f2a3a)',
+    'ref-c': 'linear-gradient(135deg,#2f6f66,#8f6b4a 70%,#1c2230)',
+    'ref-d': 'linear-gradient(135deg,#3b4a6b,#a78bfa 65%,#0f2530)'
+  };
+
+  var PRICE_TABLE = {
+    '720P': { '16:9': 21, '9:16': 21, '1:1': 14 },
+    '1080P': { '16:9': 42, '9:16': 42, '1:1': 28 }
+  };
+
+  function renderEditCard(n) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.id = 'editCard';
+    card.innerHTML = ''
+      + '<button class="card-x" aria-label="关闭">×</button>'
+      + '<div class="card-head">'
+      + '  <span class="chip-src">' + n.srcLabel + '</span>'
+      + '  <span class="head-op">' + n.opLabel + '</span>'
+      + '  <span class="head-dot">·</span>'
+      + '  <span class="head-meta" id="headMeta"></span>'
+      + '  <span class="modified-pill" id="modPill" hidden>已修改</span>'
+      + '</div>'
+      + '<div class="refs">'
+      + '  <div class="ref-strip" id="refStrip"></div>'
+      + '  <div class="ref-add-wrap">'
+      + '    <button class="ref-add" id="refAddBtn"><span class="plus">+</span><span class="count" id="refCount">1/4</span></button>'
+      + '    <div class="ref-menu" id="refMenu" hidden>'
+      + '      <button data-src="canvas">从画布选择</button>'
+      + '      <button data-src="library">从资产库选择</button>'
+      + '      <div class="menu-hint">原型演示：点选会添加一张示例参考图</div>'
+      + '    </div>'
+      + '  </div>'
+      + '</div>'
+      + '<textarea class="prompt" id="promptInput" spellcheck="false"></textarea>'
+      + '<div class="prompt-foot">'
+      + '  <div class="prompt-state" id="promptState" hidden><span class="dot-warn"></span>已修改，重新生成将使用新内容 <button class="link-btn" id="restoreBtn">恢复原设置</button></div>'
+      + '  <div class="prompt-tip" id="promptTip">⌘ / Ctrl + Enter 重新生成 · Enter 换行</div>'
+      + '</div>'
+      + '<div class="final-row"><button class="link-btn" id="finalToggle">查看最终提示词 ▾ <span class="muted" id="finalCount"></span></button><button class="link-btn" id="toAgentBtn">更多处理交给 agent…</button></div>'
+      + '<div class="final-preview" id="finalPreview" hidden></div>'
+      + '<div class="card-foot">'
+      + '  <div class="foot-left">'
+      + '    <div class="pop-wrap">'
+      + '      <button class="pill" id="specBtn"></button>'
+      + '      <div class="pop" id="specPop" hidden>'
+      + '        <div class="pop-label">画幅</div><div class="pop-opts" id="aspectOpts"></div>'
+      + '        <div class="pop-label">清晰度</div><div class="pop-opts" id="resOpts"></div>'
+      + '      </div>'
+      + '    </div>'
+      + '  </div>'
+      + '  <div class="foot-right">'
+      + '    <span class="credit" id="creditChip">✦ <b id="priceNum"></b> · 预估</span>'
+      + '    <button class="send" id="sendBtn"><span id="sendLabel">重新生成</span><span class="arrow">↑</span></button>'
+      + '  </div>'
+      + '</div>';
+
+    canvas.appendChild(card);
+    anchorCard(card, n);
+
+    var promptInput = card.querySelector('#promptInput');
+    var modPill = card.querySelector('#modPill');
+    var promptState = card.querySelector('#promptState');
+    var promptTip = card.querySelector('#promptTip');
+    var restoreBtn = card.querySelector('#restoreBtn');
+    var finalToggle = card.querySelector('#finalToggle');
+    var finalCount = card.querySelector('#finalCount');
+    var finalPreview = card.querySelector('#finalPreview');
+    var specBtn = card.querySelector('#specBtn');
+    var specPop = card.querySelector('#specPop');
+    var refStrip = card.querySelector('#refStrip');
+    var refAddBtn = card.querySelector('#refAddBtn');
+    var refCount = card.querySelector('#refCount');
+    var refMenu = card.querySelector('#refMenu');
+    var priceNum = card.querySelector('#priceNum');
+    var sendBtn = card.querySelector('#sendBtn');
+    var headMeta = card.querySelector('#headMeta');
+    var toAgentBtn = card.querySelector('#toAgentBtn');
+
+    if (n.ui.draft === null) n.ui.draft = n.prompt;
+    promptInput.value = n.ui.draft;
+
+    // 原始设置快照：提示词、参考图、画幅、清晰度 —— 四项任一变化都算「已修改」
+    if (!n.orig) {
+      n.orig = {
+        prompt: n.prompt,
+        refs: n.refs.map(function (r) { return r.grad; }),
+        aspect: n.aspect,
+        res: n.res
+      };
+    }
+
+    function currentPrompt() { return promptInput.value; }
+    function isModified() {
+      if (currentPrompt() !== n.orig.prompt) return true;
+      if (n.aspect !== n.orig.aspect || n.res !== n.orig.res) return true;
+      if (n.refs.length !== n.orig.refs.length) return true;
+      for (var i = 0; i < n.refs.length; i++) {
+        if (n.refs[i].grad !== n.orig.refs[i]) return true;
+      }
+      return false;
+    }
+    function finalText() { return currentPrompt(); }
+
+    function calcPrice() {
+      var base = PRICE_TABLE[n.res][n.aspect];
+      return Math.floor(base * (n.refs.length > 0 ? 1.25 : 1));
+    }
+
+    function renderRefs() {
+      refStrip.innerHTML = '';
+      n.refs.forEach(function (ref, i) {
+        var item = document.createElement('div');
+        item.className = 'ref-item';
+        item.innerHTML = ''
+          + '<div class="ref-thumb" style="background:' + refStyles[ref.grad] + '"></div>'
+          + '<span class="ref-ix">参考图 ' + (i + 1) + '</span>'
+          + '<button class="ref-x" aria-label="移除参考图 ' + (i + 1) + '">×</button>';
+        item.querySelector('.ref-x').addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          n.refs.splice(i, 1);
+          renderRefs();
+          sync();
+        });
+        refStrip.appendChild(item);
+      });
+      refCount.textContent = n.refs.length + '/' + n.refCap;
+      refAddBtn.disabled = n.refs.length >= n.refCap;
+    }
+
+    function renderSpecOpts() {
+      var aspectOpts = card.querySelector('#aspectOpts');
+      var resOpts = card.querySelector('#resOpts');
+      aspectOpts.innerHTML = '';
+      resOpts.innerHTML = '';
+      ['16:9', '9:16', '1:1'].forEach(function (a) {
+        var b = document.createElement('button');
+        b.className = 'pop-opt' + (n.aspect === a ? ' on' : '');
+        b.textContent = a;
+        b.addEventListener('click', function () { n.aspect = a; renderSpecOpts(); sync(); });
+        aspectOpts.appendChild(b);
+      });
+      ['720P', '1080P'].forEach(function (r) {
+        var b = document.createElement('button');
+        b.className = 'pop-opt' + (n.res === r ? ' on' : '');
+        b.textContent = r;
+        b.addEventListener('click', function () { n.res = r; renderSpecOpts(); sync(); });
+        resOpts.appendChild(b);
+      });
+    }
+
+    function sync() {
+      var modified = isModified();
+      modPill.hidden = !modified;
+      promptState.hidden = !modified;
+      promptTip.hidden = modified;
+
+      headMeta.textContent = (n.refs.length > 0 ? '参考 ' + n.refs.length + ' 张 · ' : '') + n.sizeText + ' · 12-23 10:12';
+      specBtn.textContent = n.aspect + ' · ' + n.res + ' ▾';
+      priceNum.textContent = String(calcPrice());
+      var ft = finalText();
+      finalCount.textContent = '· ' + ft.length + ' 字';
+      sendBtn.title = modified ? '将按修改后的设置重新生成' : '按当前设置重新生成';
+      sendBtn.querySelector('#sendLabel').textContent = modified ? '应用并重新生成' : '重新生成';
+
+      if (!finalPreview.hidden) renderFinalPreview();
+    }
+
+    function renderFinalPreview() {
+      var ft = finalText();
+      finalPreview.innerHTML = ''
+        + '<div class="fp-row"><span class="fp-key">提示词</span><span class="fp-val">' + (ft || '（空）') + '</span></div>'
+        + '<div class="fp-foot"><span>共 ' + ft.length + ' 字</span><span>实际发送 = 提示词全文，逐字一致</span></div>';
+    }
+
+    promptInput.addEventListener('input', function () {
+      n.ui.draft = promptInput.value;
+      sync();
+    });
+    promptInput.addEventListener('keydown', function (ev) {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        submit();
+      }
+    });
+    restoreBtn.addEventListener('click', function () {
+      n.ui.draft = n.orig.prompt;
+      promptInput.value = n.orig.prompt;
+      n.aspect = n.orig.aspect;
+      n.res = n.orig.res;
+      n.refs = n.orig.refs.map(function (grad, i) { return { label: '参考图 ' + (i + 1), grad: grad }; });
+      renderRefs();
+      renderSpecOpts();
+      sync();
+      promptInput.focus();
+    });
+    finalToggle.addEventListener('click', function () {
+      n.ui.showFinal = !n.ui.showFinal;
+      finalPreview.hidden = !n.ui.showFinal;
+      finalToggle.innerHTML = (n.ui.showFinal ? '收起最终提示词 ▴ ' : '查看最终提示词 ▾ ') + '<span class="muted" id="finalCount">· ' + finalText().length + ' 字</span>';
+      finalCount = card.querySelector('#finalCount');
+      if (n.ui.showFinal) renderFinalPreview();
+    });
+    specBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      n.ui.specOpen = !n.ui.specOpen;
+      specPop.hidden = !n.ui.specOpen;
+      specBtn.classList.toggle('on', n.ui.specOpen);
+    });
+    refAddBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      n.ui.refMenuOpen = !n.ui.refMenuOpen;
+      refMenu.hidden = !n.ui.refMenuOpen;
+    });
+    refMenu.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('button');
+      if (!btn) return;
+      ev.stopPropagation();
+      if (n.refs.length < n.refCap) {
+        var grad = refGrads[n.refs.length % refGrads.length];
+        n.refs.push({ label: '参考图 ' + (n.refs.length + 1), grad: grad });
+        renderRefs();
+        sync();
+        toast('已添加参考图 ' + n.refs.length + '（原型演示）');
+      }
+      n.ui.refMenuOpen = false;
+      refMenu.hidden = true;
+    });
+
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      if (!ev.target.closest('.ref-add-wrap')) {
+        n.ui.refMenuOpen = false;
+        refMenu.hidden = true;
+      }
+      if (!ev.target.closest('.pop-wrap')) {
+        n.ui.specOpen = false;
+        specPop.hidden = true;
+        specBtn.classList.remove('on');
+      }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      clearSelection();
+    });
+    toAgentBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      removeCard();
+      renderAgentCard(n);
+    });
+
+    function submit() {
+      if (sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      var label = sendBtn.querySelector('#sendLabel');
+      label.textContent = '生成中…';
+      var cost = calcPrice();
+      toast('已提交重新生成 · 预计消耗 ' + cost + ' 积分（原型演示）');
+      setTimeout(function () {
+        sendBtn.disabled = false;
+        sync();
+      }, 1200);
+    }
+    sendBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      submit();
+    });
+
+    renderRefs();
+    renderSpecOpts();
+    sync();
+  }
+
+  /* ============ 轻量卡（四视图） ============ */
+  function renderLiteCard(n) {
+    var card = document.createElement('div');
+    card.className = 'card card-lite';
+    var src = n.source || {};
+    card.innerHTML = ''
+      + '<button class="card-x" aria-label="关闭">×</button>'
+      + '<div class="card-head">'
+      + '  <span class="chip-src">' + n.srcLabel + '</span>'
+      + '  <span class="head-op">' + n.opLabel + '</span>'
+      + '  <span class="head-dot">·</span>'
+      + '  <span class="head-meta">' + n.meta + '</span>'
+      + '</div>'
+      + '<button class="lite-from" id="liteFrom" title="定位到来源图片">'
+      + '  <span class="lite-from-thumb">' + mediaSvg('design') + '</span>'
+      + '  <span class="lite-from-info">'
+      + '    <span class="lite-from-label">四视图来源图片</span>'
+      + '    <span class="lite-from-name">' + src.name + '</span>'
+      + '    <span class="lite-from-meta">' + src.meta + '</span>'
+      + '  </span>'
+      + '  <span class="lite-from-link">查看 ›</span>'
+      + '</button>'
+      + '<div class="lite-desc">这张四视图由上面的角色设计图按当前资产卡的描述生成，本身没有可编辑的提示词。要改形象描述，请回到这张图或对话里更新资产卡；这里可以直接按最新资产卡重新生成。</div>'
+      + '<div class="card-foot">'
+      + '  <div class="foot-left"><span class="muted-small">按资产卡当前描述生成 · 固定价</span></div>'
+      + '  <div class="foot-right">'
+      + '    <span class="credit">✦ <b>' + n.price + '</b> · 预估</span>'
+      + '    <button class="send" id="sheetSend"><span>重新生成</span><span class="arrow">↑</span></button>'
+      + '  </div>'
+      + '</div>';
+
+    canvas.appendChild(card);
+    anchorCard(card, n);
+
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.querySelector('.card-x').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      clearSelection();
+    });
+    card.querySelector('#liteFrom').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (src.nodeId) selectNode(src.nodeId);
+    });
+    var btn = card.querySelector('#sheetSend');
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.querySelector('span').textContent = '生成中…';
+      toast('已按当前资产卡重新生成角色四视图 · 固定 ' + n.price + ' 积分（原型演示）');
+      setTimeout(function () {
+        btn.disabled = false;
+        btn.querySelector('span').textContent = '重新生成';
+      }, 1200);
+    });
+  }
+
+  /* ============ 交给 agent 处理卡（上传 / 下载 / 抽帧 / 其它图片） ============ */
+  var AGENT_INTENTS = [
+    { label: '提取角色', text: '把这张图里的角色提取出来，保留原本的造型和配色，输出干净的角色设定图。' },
+    { label: '抠透明底', text: '把这张图的主体抠出来，去掉背景，输出透明底 PNG。' },
+    { label: '裁出主体', text: '把这张图里的主体裁出来，去掉多余留白，保持原始清晰度。' },
+    { label: '换风格重绘', text: '参考这张图的构图和主体，换一种风格重绘一版。' },
+    { label: '高清修复', text: '对这张图做高清修复，补足细节，不要改变内容。' },
+    { label: '扩图', text: '把这张图向外扩展一圈画面，自然补全周围场景。' }
+  ];
+
+  function renderAgentCard(n) {
+    var card = document.createElement('div');
+    card.className = 'card card-agent';
+    card.id = 'agentCard';
+    var chipsHtml = AGENT_INTENTS.map(function (it, i) {
+      return '<button class="agent-chip" data-ix="' + i + '">' + it.label + '</button>';
+    }).join('');
+    card.innerHTML = ''
+      + '<button class="card-x" aria-label="关闭">×</button>'
+      + '<div class="card-head">'
+      + '  <span class="chip-src neutral">' + n.srcLabel + '</span>'
+      + '  <span class="head-op">交给 agent 处理</span>'
+      + '  <span class="head-dot">·</span>'
+      + '  <span class="head-meta">' + n.meta + '</span>'
+      + '</div>'
+      + '<div class="lite-from static">'
+      + '  <span class="lite-from-thumb">' + mediaSvg(n.id) + '</span>'
+      + '  <span class="lite-from-info">'
+      + '    <span class="lite-from-label">将以这张图作为参考图 1 交给 agent</span>'
+      + '    <span class="lite-from-name">' + n.title + '</span>'
+      + '    <span class="lite-from-meta">' + n.sizeText + ' · ' + n.srcLabel + '</span>'
+      + '  </span>'
+      + '</div>'
+      + '<textarea class="prompt agent-prompt" id="agentInput" spellcheck="false" placeholder="想怎么处理这张图？比如：把图里的角色提取出来、去掉背景、裁出主体…"></textarea>'
+      + '<div class="agent-chips" id="agentChips">' + chipsHtml + '</div>'
+      + '<div class="prompt-foot">'
+      + '  <div class="prompt-tip">Enter 换行 · ⌘ / Ctrl + Enter 发送给 agent</div>'
+      + '</div>'
+      + '<div class="card-foot">'
+      + '  <div class="foot-left"><span class="muted-small">积分按 agent 实际选用的工具结算 · 结果生成新节点，原图不变</span></div>'
+      + '  <div class="foot-right">'
+      + '    <button class="send" id="agentSend"><span>发送给 agent</span><span class="arrow">↑</span></button>'
+      + '  </div>'
+      + '</div>';
+
+    canvas.appendChild(card);
+    anchorCard(card, n);
+
+    var input = card.querySelector('#agentInput');
+    var sendBtn = card.querySelector('#agentSend');
+
+    function syncSend() {
+      sendBtn.disabled = input.value.trim() === '';
+    }
+    function send() {
+      var text = input.value.trim();
+      if (text === '' || sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      sendBtn.querySelector('span').textContent = '发送中…';
+      toast('已交给 agent 处理：把「' + n.title + '」作为参考图 1，并附上你的说明（原型演示）');
+      setTimeout(function () {
+        sendBtn.querySelector('span').textContent = '发送给 agent';
+        syncSend();
+      }, 1200);
+    }
+
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.querySelector('.card-x').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      clearSelection();
+    });
+    card.querySelector('#agentChips').addEventListener('click', function (ev) {
+      var chip = ev.target.closest('.agent-chip');
+      if (!chip) return;
+      ev.stopPropagation();
+      input.value = AGENT_INTENTS[Number(chip.dataset.ix)].text;
+      input.focus();
+      syncSend();
+    });
+    input.addEventListener('input', syncSend);
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+        ev.preventDefault();
+        send();
+      }
+    });
+    sendBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      send();
+    });
+    syncSend();
+  }
+
+  /* ============ 主题切换 ============ */
+  document.getElementById('themeSwitch').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    var theme = btn.dataset.theme;
+    state.theme = theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    document.querySelectorAll('#themeSwitch button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.theme === theme);
+    });
+  });
+
+  /* ============ 空白处点击取消选中 ============ */
+  canvas.addEventListener('click', function () {
+    if (state.selected !== null) clearSelection();
+  });
+
+  renderNodes();
+  renderEdges();
+  selectNode('gen');
+})();
+</script>
+</body>
+</html>

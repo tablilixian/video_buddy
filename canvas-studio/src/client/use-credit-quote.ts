@@ -77,6 +77,7 @@ function fingerprintOf(params: CreditQuoteParams): string {
     params.aspectRatio ?? '',
     params.hasImages === true ? 'ref' : 'text',
     params.duration === undefined ? '' : String(Math.round(params.duration)),
+    params.videoTool ?? '',
     params.videoMode ?? '',
     params.audioFn ?? '',
     params.modelOverride ?? '',

@@ -4,7 +4,7 @@ import { centerViewOf, computeFitView, computeShotBoxes, computeShotLanes, compu
 import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport, type WaterfallStage } from '../../canvas-waterfall.js'
 import { aspectTierOf, NODE_CHROME_HEIGHT, tierRatioOf } from '../../canvas-aspect.js'
 import { buildEdgePath, sourceAnchor } from '../../canvas-geometry.js'
-import { computeNudge, isManualImportAsset } from '../../canvas-actions.js'
+import { computeNudge } from '../../canvas-actions.js'
 import { calculateSnap, clamp, contentBounds, screenToWorld } from './canvas-math.js'
 import { createFrameCoalescer, mergeLatestPoint, type FrameCoalescer } from '../../canvas-gesture-raf.js'
 import { viewportWorldRect } from '../../canvas-cull.js'
@@ -15,6 +15,9 @@ import { SegmentCell } from './SegmentCell.js'
 import { Minimap } from './Minimap.js'
 import { NodeActionBar } from './NodeActionBar.js'
 import { NodeInputCard } from './NodeInputCard.js'
+import { ImageAgentCard } from './ImageAgentCard.js'
+import { ImageSheetCard } from './ImageSheetCard.js'
+import { imageCardModeOf } from '../../image-card-mode.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
@@ -340,6 +343,11 @@ export interface CanvasSurfaceProps {
    * 秒回 `{url, assetFile}`（**不建节点**）；调用方存 `local:<assetFile>`。缺省静默。
    */
   onUploadMedia?(file: File): Promise<{ url: string; assetFile: string } | null>
+  /**
+   * 2026-12-23：图片「交给 agent 处理」卡 —— 节点引用 chip + 用户说明填进对话
+   * 输入框并聚焦（不自动提交）。缺省则卡片发送按钮不可用。
+   */
+  onSendToAgent?(nodeId: string, text: string): boolean
 }
 
 /**
@@ -494,6 +502,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onFitClamped,
     onToast,
     onUploadMedia,
+    onSendToAgent,
   } = props
   const { t: uiT } = useStudioUi()
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] })
@@ -1559,13 +1568,16 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   // REQ-029 拍板⑧（CV-281 Step 5）：输入框卡成为**唯一编辑面** —— 就地浮层退役，
   // 宿主经 promptEditNodeId（CV-272 两入口）打开的也走本卡（两路 id 并一个口径）。
   const cardNodeId = inputCardNodeId ?? promptEditNodeId ?? null
+  // 2026-12-23：图片卡片三形态（完整编辑 / 四视图轻量 / 交给 agent）——
+  // 形态判据在根级纯函数 imageCardModeOf，这里只落「编辑卡手动切 agent」这一态。
+  const [agentModeNodeId, setAgentModeNodeId] = useState<string | null>(null)
+  useEffect(() => { setAgentModeNodeId(null) }, [cardNodeId])
   const cardNode = useMemo(
     () => {
       const found = cardNodeId === null ? null : nodes.find(node => node.id === cardNodeId) ?? null
-      // 2026-12-15：手动上传的媒体素材不弹输入卡（发送键恒灰、只能当素材用）。
-      // 三条开卡入口（单击 / 右键改词 / 卡面改词）都汇到 cardNodeId 这一个口径，
-      // 在这里过滤 ⇒ 一处生效、三条全覆盖；节点仍照常选中，操作条能力不受影响。
-      if (found === null || isManualImportAsset(found)) return null
+      // 2026-12-23：手动素材不再过滤出卡 —— 由卡片形态分流（无提示词的图片走
+      // 「交给 agent 处理」卡，仍不弹提示词编辑卡）。三条开卡入口都汇到 cardNodeId。
+      if (found === null) return null
       // REQ-036：历程模式下输入框卡锚到**投影节点**（存储节点查不到布局坐标）。
       if (waterfallLayout === null) return found
       const box = waterfallLayout.boxes.get(found.id)
@@ -1603,6 +1615,14 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
       scale: current.scale,
     })
   }, [])
+
+  /** 2026-12-23：四视图卡「来源图片」行 —— 选中 + 带进视野 + 打开来源节点的卡。 */
+  const handleOpenCardSource = useCallback((id: string): void => {
+    onSelectNode(id)
+    setInputCardNodeId(id)
+    setPromptEditNodeId(null)
+    revealNodes([id])
+  }, [onSelectNode, revealNodes, setPromptEditNodeId])
 
   /**
    * CV-284：带进视野 —— 装得下就照旧平移（revealNodes），装不下改走
@@ -2040,27 +2060,63 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           CV-272 两入口（右键「修改提示词」/ 工具条「改提示词」经 promptEditNodeId
           受控 id）都打开本卡；就地浮层（NodePromptEditor）已退役删除。
           渲染在画布层之外（同原浮层理由：缩放会变形）。 */}
-      {cardNode !== null && (
-        <NodeInputCard
-          node={cardNode}
-          view={view}
-          viewport={surfaceSize}
-          bottomInset={detailInset}
-          form={cardNode.kind === 'video' ? 'video' : cardNode.kind === 'audio' ? 'audio' : 'image'}
-          allNodes={allNodes ?? nodes}
-          onUpdateNode={onUpdateNode}
-          onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
-          {...(onRetry !== undefined ? { onRetry } : {})}
-          {...(onToast !== undefined ? { onToast } : {})}
-          {...(onUploadMedia !== undefined ? { onUploadMedia } : {})}
-          {...(onNodeOpenPreview !== undefined ? { onOpenPreview: node => { onNodeOpenPreview(node) } } : {})}
-          {...(libraryAssets !== undefined ? { libraryAssets } : {})}
-          {...(onResolveRefs !== undefined ? { onResolveRefs } : {})}
-          {...(resolutionInheritByKind[cardNode.kind === 'video' ? 'video' : 'image'] !== undefined
-            ? { resolutionInherit: resolutionInheritByKind[cardNode.kind === 'video' ? 'video' : 'image'] }
-            : {})}
-        />
-      )}
+      {cardNode !== null && (() => {
+        // 2026-12-23：图片三形态分流 —— 完整编辑（有提示词）/ 四视图轻量 / 交给 agent。
+        // 编辑卡点「更多处理交给 agent…」临时切到 agent 形态（只影响当前节点）。
+        const imageMode = cardNode.kind !== 'image'
+          ? null
+          : agentModeNodeId === cardNode.id ? 'agent' : imageCardModeOf(cardNode)
+        if (imageMode === 'sheet') {
+          return (
+            <ImageSheetCard
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onRetry !== undefined ? { onRetry } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (imageMode === 'agent') {
+          return (
+            <ImageAgentCard
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        return (
+          <NodeInputCard
+            node={cardNode}
+            view={view}
+            viewport={surfaceSize}
+            bottomInset={detailInset}
+            form={cardNode.kind === 'video' ? 'video' : cardNode.kind === 'audio' ? 'audio' : 'image'}
+            allNodes={allNodes ?? nodes}
+            onUpdateNode={onUpdateNode}
+            onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+            onMoreToAgent={(id: string) => { setAgentModeNodeId(id) }}
+            {...(onRetry !== undefined ? { onRetry } : {})}
+            {...(onToast !== undefined ? { onToast } : {})}
+            {...(onUploadMedia !== undefined ? { onUploadMedia } : {})}
+            {...(onNodeOpenPreview !== undefined ? { onOpenPreview: node => { onNodeOpenPreview(node) } } : {})}
+            {...(libraryAssets !== undefined ? { libraryAssets } : {})}
+            {...(onResolveRefs !== undefined ? { onResolveRefs } : {})}
+            {...(resolutionInheritByKind[cardNode.kind === 'video' ? 'video' : 'image'] !== undefined
+              ? { resolutionInherit: resolutionInheritByKind[cardNode.kind === 'video' ? 'video' : 'image'] }
+              : {})}
+          />
+        )
+      })()}
       {/* BUG-020：废弃节点显示开关（画布右下浮层）。仅当画布上确有废弃节点时
           出现——正常流程的画布不该多出一个永远用不上的控件。屏幕固定层画，
           不进 transform 层（理由同工具条：缩放会糊）。 */}

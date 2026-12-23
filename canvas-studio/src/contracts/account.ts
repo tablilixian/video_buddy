@@ -71,7 +71,7 @@ export interface CreditQuoteParams {
    * 请求体空）。不传按 `image_generate` 处理（文生 / 图生按面积）。判错这一维会让
    * 角色卡报出 26.42、实扣 30。
    */
-  readonly imageTool?: 'image_generate' | 'image_generate_withtxt' | 'character_generate'
+  readonly imageTool?: 'image_generate' | 'image_generate_withtxt' | 'character_generate' | 'character_sheet'
   /** 视频时长（秒）；music 也用它当请求时长。 */
   readonly duration?: number
   /**

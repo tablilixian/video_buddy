@@ -65,6 +65,11 @@ export interface PromptEditorHandle {
    * 不提交、不换档，用户退格即删；发送/保存时走同一条 commit 通路落字段。
    */
   appendText(text: string): void
+  /**
+   * 2026-12-23：把草稿整体设回指定文本（图片编辑卡「恢复原设置」回填原提示词）。
+   * 只动草稿，不提交 —— 写回仍只走 `onCommit` 一条口径。
+   */
+  setDraft(text: string): void
 }
 
 /**
@@ -163,7 +168,7 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
   }, [stage, focusOpen, segEditing])
 
   // 内部 commit 暴露给持有 ref 的宿主（画布浮层的「保存并重试」先落字段再重试）。
-  useImperativeHandle(ref, () => ({ commit, appendText }))
+  useImperativeHandle(ref, () => ({ commit, appendText, setDraft: setDraftValue }))
 
   const commit = (): void => {
     if (draft !== value) onCommit(draft)
@@ -177,6 +182,10 @@ export const PromptEditor = forwardRef<PromptEditorHandle, PromptEditorProps>(fu
       const trimmed = previous.replace(/[\s，,]+$/u, '')
       return trimmed.length === 0 ? text : `${trimmed}，${text}`
     })
+  }
+  const setDraftValue = (text: string): void => {
+    if (disabled) return
+    setDraft(text)
   }
   const cancel = (): void => {
     setDraft(value)

@@ -57,6 +57,9 @@ export type ImageRouteTool =
   | 'image_generate'
   | 'image_generate_withtxt'
   | 'character_generate'
+  // 四视图（character_sheet）与 character_generate 同走 image2character 固定价；
+  // 不登记会让报价按 image_generate 面积算（报 26.42 而实扣 30）。
+  | 'character_sheet'
 
 /** 路由理由码：随结果进 warnings / 日志，出问题可回答「为什么走了这条链路」。 */
 export type ModelRouteReason =
@@ -119,6 +122,7 @@ export const DEFAULT_IMAGE_MODEL_CODES = {
 export function routeImageModel(request: ModelRouteRequest): ModelRoute {
   switch (request.tool) {
     case 'character_generate':
+    case 'character_sheet':
       return { ...MODEL_ROUTE_TABLE.character4v, reason: 'character-4v' }
   }
   if (request.hasReferences) {

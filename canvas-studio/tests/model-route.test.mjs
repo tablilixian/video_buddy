@@ -94,6 +94,17 @@ test('character_generate 按工具语义固定路由（image_fix 已下线）', 
   )
 })
 
+test('CV-549 character_sheet（四视图重生成）与 character_generate 同一条固定路由（不吃设置覆盖）', () => {
+  assert.deepEqual(
+    route({ tool: 'character_sheet', prompt: '' }),
+    { model: 'image.krea2', operation: 'image2character', reason: 'character-4v' },
+  )
+  // 带参考图 / 节点级覆盖 / 设置页都压不过工具语义（否则四视图重生成会按图生图报价 26.42，实扣 30）。
+  assert.equal(route({ tool: 'character_sheet', prompt: '', hasReferences: true }).reason, 'character-4v')
+  assert.equal(route({ tool: 'character_sheet', prompt: '', setting: 'image.qwen-image-2.1' }).model, 'image.krea2')
+  assert.equal(route({ tool: 'character_sheet', prompt: '', override: 'textRender' }).operation, 'image2character')
+})
+
 test('守卫：两个图像工具 description 都插值了路由摘要（一处事实两处消费）', () => {
   const hostTools = read('src/host-tools.ts')
   const hits = hostTools.split('ROUTE_SUMMARY').length - 1

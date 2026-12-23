@@ -162,3 +162,24 @@ test('REQ-003 读写往返：写进去的形态能被读回来（同一份规则
   const raw2 = withReferenceNames(raw, slot, ['b.png'])
   assert.deepEqual(referenceNamesOf(raw2), ['b.png'])
 })
+
+test('CV-549 四视图槽（character_sheet）：键是 image（不是 filename），读写同槽', () => {
+  const slot = REFERENCE_SLOTS.character_sheet
+  assert.deepEqual(slot?.keys, ['image'], '四视图参数只有 {image, step}，槽位键必须对齐真实入参')
+  assert.equal(slot?.max, 1)
+  assert.equal(slot?.required, true)
+
+  // 读：只认 step 哨兵（避免误读其它工具同名的 image 键）。
+  assert.deepEqual(referenceNamesOf(params({ image: 'ref.png', step: 'four-view' })), ['ref.png'])
+  assert.deepEqual(referenceNamesOf(params({ image: 'ref.png' })), [], '无 four-view 哨兵不读 image 键')
+  assert.deepEqual(referenceNamesOf(params({ filename: 'a.png' })), ['a.png'], '其它工具的 filename 槽不受影响')
+
+  // 写：换图写 image 键，step 哨兵原样保留；清空被必填槽拒绝。
+  const swapped = withReferenceNames(params({ image: 'old.png', step: 'four-view', extra: 1 }), slot, ['new.png'])
+  assert.notEqual(swapped, null)
+  const swappedObj = JSON.parse(swapped)
+  assert.equal(swappedObj.image, 'new.png')
+  assert.equal(swappedObj.step, 'four-view')
+  assert.equal(swappedObj.extra, 1)
+  assert.equal(withReferenceNames(params({ image: 'old.png', step: 'four-view' }), slot, []), null, '必填单槽不许清空')
+})

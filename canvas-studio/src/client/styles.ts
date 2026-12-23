@@ -13806,6 +13806,183 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
   }
 }
 
+/* ================= 2026-12-23：图片节点三形态卡（改版原型定稿） =================
+   编辑卡头部 / 已修改提示 / 最终提示词预览 + 四视图轻量卡 + 「交给 agent 处理」卡。
+   新增类全部走 --cs-* 令牌（brand.ts 明暗双轨），不写死色值；暗色下取令牌暗轨
+   （与既有卡片深色族同观感），亮色下自动切到浅色轨。 */
+
+.csCardHead {
+  display: flex; align-items: center; gap: 7px; padding-right: 36px;
+  min-width: 0; min-height: 24px; margin-bottom: 10px;
+}
+.csSrcChip {
+  flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: var(--cs-accent, #ffb066);
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+  border: 1px solid var(--cs-accent-border, rgba(255, 176, 102, .32));
+}
+.csSrcChipNeutral {
+  color: var(--cs-text-2, #9aa2ae);
+  background: var(--cs-surface-3, #1e222a);
+  border-color: var(--cs-border, #252a33);
+}
+.csCardHeadOp { font-size: 12px; font-weight: 600; color: var(--cs-text, #e9ecf1); white-space: nowrap; }
+.csCardHeadDot { color: var(--cs-muted, #6b737f); font-size: 12px; }
+.csCardHeadMeta {
+  font-size: 11px; color: var(--cs-muted, #6b737f); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.csCardModPill {
+  flex: 0 0 auto; margin-left: 2px; font-size: 10px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; color: var(--cs-warn, #fbbf24);
+  background: color-mix(in srgb, var(--cs-warn, #fbbf24) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cs-warn, #fbbf24) 40%, transparent);
+}
+.csCardPromptFoot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; min-height: 22px; margin-top: 2px;
+}
+.csCardPromptState {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 11.5px; color: var(--cs-warn, #fbbf24);
+}
+.csCardDotWarn { width: 6px; height: 6px; border-radius: 50%; background: var(--cs-warn, #fbbf24); flex: 0 0 auto; }
+.csCardPromptTip { font-size: 11px; color: var(--cs-muted, #6b737f); }
+.csCardLink {
+  border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px;
+  color: var(--cs-text-2, #9aa2ae); cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--cs-border-strong, #39424f); text-underline-offset: 3px;
+}
+.csCardLink:hover { color: var(--cs-accent, #ffb066); text-decoration-color: var(--cs-accent, #ffb066); }
+.csCardLinkMuted {
+  border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px;
+  color: var(--cs-muted, #6b737f); cursor: pointer;
+}
+.csCardLinkMuted:hover { color: var(--cs-text, #e9ecf1); }
+.csCardMuted { color: var(--cs-muted, #6b737f); }
+.csCardFinalRow {
+  padding: 2px 2px 0; display: flex; align-items: center;
+  justify-content: space-between; gap: 10px;
+}
+.csCardFinalPreview {
+  margin-top: 8px; padding: 9px 10px; border-radius: 10px;
+  background: var(--cs-surface-3, #1e222a);
+  border: 1px solid var(--cs-border, #252a33);
+  font-size: 11px; line-height: 1.65; color: var(--cs-text-2, #9aa2ae);
+  max-height: 170px; overflow-y: auto;
+}
+.csCardFinalLine { display: flex; gap: 8px; margin-bottom: 4px; }
+.csCardFinalKey { flex: 0 0 62px; text-align: right; color: var(--cs-muted, #6b737f); }
+.csCardFinalVal { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.csCardFinalFoot { display: flex; gap: 10px; flex-wrap: wrap; font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csInputSendWide {
+  width: auto; min-width: 0; height: 34px; border-radius: 999px; padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.csInputSendArrow { font-size: 15px; line-height: 1; }
+
+/* 四视图轻量卡 / 交给 agent 处理卡共用的参考行。 */
+.csCardRefRow {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 9px 10px; border-radius: 12px;
+  border: 1px solid var(--cs-border, #252a33);
+  background: var(--cs-surface-2, #141420);
+  color: inherit; font: inherit;
+}
+button.csCardRefRow { cursor: pointer; transition: border-color .15s, background .15s; }
+button.csCardRefRow:hover {
+  border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+  background: var(--cs-surface-3, #1e222a);
+}
+.csCardRefRowStatic { cursor: default; }
+.csCardRefThumb {
+  width: 40px; height: 40px; border-radius: 9px; overflow: hidden; flex: 0 0 auto;
+  background: var(--cs-surface-3, #1e222a); border: 1px solid var(--cs-border, #252a33);
+  display: block;
+}
+.csCardRefThumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.csCardRefInfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.csCardRefLabel { font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csCardRefName {
+  font-size: 13px; font-weight: 600; color: var(--cs-text, #e9ecf1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.csCardRefMeta { font-size: 11px; color: var(--cs-muted, #6b737f); }
+.csCardRefLink { font-size: 11.5px; color: var(--cs-accent, #ffb066); flex: 0 0 auto; white-space: nowrap; }
+.csCardDesc { font-size: 12.5px; line-height: 1.65; color: var(--cs-text-2, #9aa2ae); margin-top: 10px; }
+.csCardFootNote { font-size: 11px; line-height: 1.5; color: var(--cs-muted, #6b737f); }
+
+/* 「交给 agent 处理」卡输入区。 */
+.csAgentInput {
+  width: 100%; box-sizing: border-box; min-height: 86px; max-height: 190px; resize: vertical;
+  margin-top: 10px; padding: 9px 10px; border-radius: 12px;
+  border: 1px solid var(--cs-border, #252a33);
+  background: var(--cs-surface-2, #141420); color: var(--cs-text, #e9ecf1);
+  font: inherit; font-size: 14px; line-height: 1.6; outline: none;
+  caret-color: var(--cs-accent, #ffb066);
+}
+.csAgentInput::placeholder { color: var(--cs-muted, #6b737f); }
+.csAgentInput:focus { border-color: var(--cs-accent-border, rgba(255, 176, 102, .32)); }
+.csAgentChips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.csAgentChip {
+  border: 1px solid var(--cs-border, #252a33); background: transparent;
+  color: var(--cs-text-2, #9aa2ae); font: inherit; font-size: 11.5px;
+  padding: 4px 9px; border-radius: 999px; cursor: pointer; transition: .15s;
+}
+.csAgentChip:hover {
+  color: var(--cs-accent, #ffb066);
+  border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+
+/* 亮色主题覆盖：既有输入卡族（image/video/audio）的暗色字面量在亮色下换成浅色轨；
+   暗色 1:1 规格原样保留在上方不动。 */
+body:not([data-ds-dark-theme]) .csNodeInputCard {
+  background: linear-gradient(180deg, #ffffff 0%, #f7f6fc 100%);
+  border-color: rgba(22, 22, 40, 0.12);
+  box-shadow: 0 20px 50px rgba(60, 45, 140, 0.16), inset 0 1px 0 var(--cs-line-hi);
+  color: #14141f;
+}
+body:not([data-ds-dark-theme]) .csInputCardIb { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csInputCardIb:hover { background: #efedf7; color: #14141f; }
+body:not([data-ds-dark-theme]) .csInputCardFoot { border-top-color: rgba(22, 22, 40, 0.08); }
+body:not([data-ds-dark-theme]) .csInputPill { color: #45475c; background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csInputPillOn { background: #e7e4f7; color: #14141f; border-color: #d5d0ef; }
+body:not([data-ds-dark-theme]) .csInputPillAccent { color: #b45f10; background: rgba(217, 138, 31, 0.12); border-color: rgba(217, 138, 31, 0.3); }
+body:not([data-ds-dark-theme]) .csInputCredits { color: #a35a12; background: rgba(217, 138, 31, 0.12); border-color: rgba(217, 138, 31, 0.3); }
+body:not([data-ds-dark-theme]) .csInputCredits .csInputCreditsNum { color: #c26a10; }
+body:not([data-ds-dark-theme]) .csInputCreditsStale { color: #7d7a86; background: rgba(120, 115, 130, 0.1); border-color: rgba(120, 115, 130, 0.28); }
+body:not([data-ds-dark-theme]) .csInputCreditsStale .csInputCreditsNum { color: #6b6875; }
+body:not([data-ds-dark-theme]) .csRefAdd { border-color: #cfcbe4; color: #7d8098; }
+body:not([data-ds-dark-theme]) .csRefAdd.full { border-color: #dcd9ea; color: #a8a6bd; }
+body:not([data-ds-dark-theme]) .csRefItem { border-color: rgba(22, 22, 40, 0.12); background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csRefItemBroken { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csRefMenuPop,
+body:not([data-ds-dark-theme]) .csRefMenuPop::after { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); }
+body:not([data-ds-dark-theme]) .csRefMenuPop { box-shadow: 0 20px 50px rgba(60, 45, 140, 0.16); }
+body:not([data-ds-dark-theme]) .csRefMenuHead { color: #45475c; }
+body:not([data-ds-dark-theme]) .csRefMenuItem { color: #14141f; }
+body:not([data-ds-dark-theme]) .csRefMenuItem:hover:not(:disabled) { background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csRefMenuItem:disabled { color: #a8a6bd; }
+body:not([data-ds-dark-theme]) .csRefMenuHint { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csChipPop { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); box-shadow: 0 20px 50px rgba(60, 45, 140, 0.16); }
+body:not([data-ds-dark-theme]) .csChipPop::after { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); }
+body:not([data-ds-dark-theme]) .csChipPopSection { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csChipMenuItem { color: #14141f; }
+body:not([data-ds-dark-theme]) .csChipMenuItem:hover:not(:disabled) { background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csChipMenuItemOn { background: #e7e4f7; }
+body:not([data-ds-dark-theme]) .csChipMenuItemHint { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csModeTabs { background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csModeTab { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csModeTab:hover { color: #14141f; }
+body:not([data-ds-dark-theme]) .csModeTab.on { background: #ffffff; color: #14141f; }
+body:not([data-ds-dark-theme]) .csTrayHint,
+body:not([data-ds-dark-theme]) .csTrayGroupLabel b { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csTrayGroupLabel { color: #45475c; }
+body:not([data-ds-dark-theme]) .csAudioChip { color: #45475c; }
+body:not([data-ds-dark-theme]) .csAudioChip:hover { color: #14141f; }
+
 `
 
 /** Inject the studio stylesheet once per browser lifetime. */

@@ -93,8 +93,12 @@ interface SessionInputShellLike {
    *  传 span 会 CAS 失败/越界 —— 技能卡 / 案例填词在已有提示词时插不进去）。 */
   readonly actions?: {
     captureInsertion(): { readonly start: number; readonly end: number; readonly draftRev: number }
+    /** 2026-12-23：在指定 span 写纯文本（同 rev CAS；chip + 说明一起填时用）。 */
+    insertText?(text: string, span: { readonly start: number; readonly end: number; readonly draftRev: number }): boolean
   }
   insertReference(reference: unknown, span: { readonly start: number; readonly end: number; readonly draftRev: number }): boolean
+  /** 旧 facade 顶层入口（actions 缺失时兜底）。 */
+  insertText?(text: string, span: { readonly start: number; readonly end: number; readonly draftRev: number }): boolean
 }
 
 interface ConversationInputLike {
@@ -462,13 +466,63 @@ export function insertAssetChip(
   sessionId: string | undefined,
   asset: AssetHandle,
 ): boolean {
-  return insertOccurrence(ctx, sessionId, {
+  return insertOccurrence(ctx, sessionId, assetChipReference(asset))
+}
+
+/** 画布素材 chip 的引用描述（与 `@` 选中候选同一产物）。 */
+function assetChipReference(asset: AssetHandle): Record<string, unknown> {
+  return {
     source: CANVAS_ASSET_SOURCE,
     ref: asset.nodeId,
     label: asset.handle,
     appearance: 'file',
     clipboardText: formatRefToken(asset.nodeId),
-  })
+  }
+}
+
+/**
+ * 2026-12-23：把画布素材 chip + 一段说明一起填进当前会话输入框（图片「交给
+ * agent 处理」卡）。不自动提交 —— 与「引用到对话 / 填充提示词」同一纪律：
+ * 不替用户按回车。
+ *
+ * 两步都走同一 rev CAS：先插 chip（带分隔空格），再用 chip 之后的实时插入点
+ * `insertText` 写说明；任一步不可用 / 失败返回 false，由调用方提示重试。
+ */
+export function insertAssetChipWithText(
+  ctx: ClientContext,
+  sessionId: string | undefined,
+  asset: AssetHandle,
+  text: string,
+): boolean {
+  if (sessionId === undefined) return false
+  try {
+    const conversation = ctx.get('conversation') as unknown as { input?: ConversationInputLike } | undefined
+    const shell = conversation?.input?.shell?.(sessionId)
+    if (shell === undefined) return false
+    const state = shell.state.getSnapshot()
+    const actions = shell.actions
+    const spanAtInsertion = (): { start: number; end: number; draftRev: number } => {
+      if (actions !== undefined && typeof actions.captureInsertion === 'function') {
+        const captured = actions.captureInsertion()
+        return { start: captured.end, end: captured.end, draftRev: captured.draftRev }
+      }
+      const caret = composerCaret()
+      const at = caret === null ? state.draft.length : Math.min(Math.max(caret, 0), state.draft.length)
+      return { start: at, end: at, draftRev: state.draftRev }
+    }
+    const body = text.trim()
+    const insertText = actions !== undefined && typeof actions.insertText === 'function'
+      ? actions.insertText.bind(actions)
+      : typeof shell.insertText === 'function'
+        ? shell.insertText.bind(shell)
+        : undefined
+    if (body !== '' && insertText === undefined) return false
+    if (shell.insertReference(assetChipReference(asset), spanAtInsertion()) !== true) return false
+    if (body === '' || insertText === undefined) return true
+    return insertText(body, spanAtInsertion()) === true
+  } catch {
+    return false
+  }
 }
 
 /**

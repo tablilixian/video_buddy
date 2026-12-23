@@ -145,3 +145,19 @@ test('parseQuoteParams：只认三种 kind，其余字段做形状校验（不�
   assert.equal(parsed.videoMode, 'omni')
   assert.equal(parsed.hasImages, undefined, '只认 true（字符串 "true" 不算）')
 })
+
+test('图片报价：四视图重生成（character_sheet）同走 image2character 固定价（CV-549）', () => {
+  const req = quoteRequestFor({ kind: 'image', imageTool: 'character_sheet', hasImages: true, resolution: '1080p' })
+  assert.equal(req.model, 'image.krea2')
+  assert.equal(req.operation, 'image2character')
+  assert.deepEqual(req.input, {}, '四视图卡与生成链同一份固定价（空 input）；按面积报会报成图生图价')
+})
+
+test('parseQuoteParams：imageTool 白名单收 character_sheet（四视图卡报价），未知值丢弃（CV-549）', () => {
+  assert.equal(parseQuoteParams({ kind: 'image', imageTool: 'character_sheet' }).imageTool, 'character_sheet')
+  for (const tool of ['image_generate', 'image_generate_withtxt', 'character_generate']) {
+    assert.equal(parseQuoteParams({ kind: 'image', imageTool: tool }).imageTool, tool)
+  }
+  assert.equal(parseQuoteParams({ kind: 'image', imageTool: 'image_fix' }).imageTool, undefined, '已下线工具不能穿透到报价')
+  assert.equal(parseQuoteParams({ kind: 'image', imageTool: 42 }).imageTool, undefined)
+})

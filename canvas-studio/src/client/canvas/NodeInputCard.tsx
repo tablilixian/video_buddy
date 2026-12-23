@@ -39,6 +39,8 @@ import { BriefEditor } from './BriefEditor.js'
 import { RigPicker } from './RigPicker.js'
 import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
+import { ImageEditFinalRow, ImageEditHeader, ImageEditPromptFoot } from './ImageCardChrome.js'
+import { imageEditModifiedOf, imageEditSnapshotOf, restoreImageEditRaw, type ImageEditSnapshot } from '../../image-card-mode.js'
 import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
 /** 输入框卡形态（REQ-031 拍板「同组件两形态」；REQ-032 加 audio 第三形态）：image = CV-281 既有；video = REQ-031；audio = 本需求。 */
@@ -72,6 +74,8 @@ export interface NodeInputCardProps {
   onUploadMedia?(file: File): Promise<{ url: string; assetFile: string } | null>
   /** 关闭（× / Esc / 选中移走共用的出口）。 */
   onClose(): void
+  /** 2026-12-23：图片编辑卡「更多处理交给 agent…」—— 把当前节点切到「交给 agent 处理」卡。 */
+  onMoreToAgent?(nodeId: string): void
   /**
    * 档位继承来源（2026-10-27）：节点自己没点过清晰度时的生效值来自哪。
    *
@@ -290,13 +294,6 @@ interface TrayCategory {
   readonly cap: number
 }
 
-/** 模型「高级」三选（拍板④：后端真实能力名；图生图/修复车道由链路自动决定）。 */
-const MODEL_OPTIONS: readonly { value: string; labelKey: StudioUiKey; hintKey: StudioUiKey }[] = [
-  { value: '', labelKey: 'vinModelAuto', hintKey: 'vinModelAutoHint' },
-  { value: 'textRender', labelKey: 'vinModelTextRender', hintKey: 'vinModelTextRenderHint' },
-  { value: 'krea2', labelKey: 'vinModelKrea', hintKey: 'vinModelKreaHint' },
-]
-
 /** 画幅三选（拍板⑤：后端 enum 只有这三种；清单数据驱动，扩 enum 时加行）。 */
 const ASPECT_OPTIONS: readonly { value: string; labelKey: StudioUiKey }[] = [
   { value: '16:9', labelKey: 'vinAspectWide' },
@@ -367,8 +364,9 @@ type VideoMode = 'fl' | 'omni'
 
 export function NodeInputCard(props: NodeInputCardProps) {
   const { t, snapshot } = useStudioUi()
-  const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onToast, onUploadMedia, onClose } = props
+  const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onToast, onUploadMedia, onClose, onMoreToAgent } = props
   const form: InputCardForm = props.form ?? 'image'
+  const isImage = form === 'image'
   const isVideo = form === 'video'
   const isAudio = form === 'audio'
   const rootRef = useRef<HTMLDivElement>(null)
@@ -992,7 +990,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
     setOpenPop(previous => (previous === pop ? null : pop))
   }
   const modelOverride = promptValueOf(node, 'modelOverride')
-  const modelLabel = t(MODEL_OPTIONS.find(option => option.value === modelOverride)?.labelKey ?? 'vinModelAuto')
   const aspectRatio = promptValueOf(node, 'aspectRatio') || '16:9'
   /**
    * 生效档位（2026-10-27）：走唯一 resolver —— 节点显式 > 项目预置 > 设置页 > 出厂。
@@ -1014,6 +1011,35 @@ export function NodeInputCard(props: NodeInputCardProps) {
     ? t('vinFollowPlan')
     : resolutionResolved.source === 'settings' ? t('vinFollowDefault') : null
   const specLabel = `${aspectRatio} · ${resolutionFollow === null ? '' : `${resolutionFollow} `}${resolutionDisplay(resolution).label}`
+  // 2026-12-23 改版：原始设置快照（提示词 / 参考图 / 画幅 / 清晰度）—— 任一变化 =「已修改」。
+  // 快照按节点 id 记在 ref 里（卡片打开时一次），直到重新生成 / 关卡重开才重置。
+  const originRef = useRef<ImageEditSnapshot | null>(null)
+  if (originRef.current === null || originRef.current.nodeId !== node.id) {
+    originRef.current = imageEditSnapshotOf(node, props.resolutionInherit)
+  }
+  const imagePromptDraft = fieldDrafts['prompt'] ?? promptValueOf(node, 'prompt')
+  const imageModified = isImage && originRef.current !== null && originRef.current.nodeId === node.id && imageEditModifiedOf(originRef.current, {
+    nodeId: node.id,
+    prompt: imagePromptDraft,
+    aspectRaw: promptValueOf(node, 'aspectRatio'),
+    resolutionRaw: promptValueOf(node, 'resolution'),
+    resolutionId: resolution,
+    refs: names,
+  })
+  /** 恢复原设置：一次写回提示词 / 参考图 / 画幅 / 清晰度，并把编辑器草稿回填为原提示词。 */
+  const restoreImageOriginal = (): void => {
+    const origin = originRef.current
+    if (origin === null) return
+    const next = restoreImageEditRaw(rawRef.current, origin, slot)
+    if (next === null) {
+      setError(t('refErrorUnparseable'))
+      return
+    }
+    rawRef.current = next
+    onUpdateNode(node.id, { generationPrompt: next })
+    fieldRefs.current.get('prompt')?.setDraft(origin.prompt)
+    setError(null)
+  }
   /**
    * 视频节点的「升档重出」候选（严格更高档）。
    *
@@ -1065,13 +1091,16 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // 图片按**面积**计价 ⇒ 只需要档位 + 画幅 + 有没有参考图（参考会改走 image2image，
   // 同尺寸 ×1.25）；prompt 只影响模型路由（Krea2 / Qwen 同价）。
   const promptText = promptValueOf(node, 'prompt')
-  // 工具名只认这三条（角色四视图固定 30，与面积无关）；其余（历史 image_fix 等）按
-  // 文生/图生处理 —— 那些链路已下线，报个价总比不报好。
+  // 工具名只认这四条（角色四视图固定价，与面积无关）；其余（历史 image_fix 等）按
+  // 文生/图生处理 —— 那些链路已下线，报个价总比不报好。四视图重生成走轻量卡
+  // （ImageSheetCard）自带固定价参数，这里补映射是为了节点类型/报价口径不分叉。
   const imageTool = node.toolName === 'character_generate'
     ? 'character_generate' as const
-    : node.toolName === 'image_generate_withtxt'
-      ? 'image_generate_withtxt' as const
-      : 'image_generate' as const
+    : node.toolName === 'character_sheet'
+      ? 'character_sheet' as const
+      : node.toolName === 'image_generate_withtxt'
+        ? 'image_generate_withtxt' as const
+        : 'image_generate' as const
   const imageQuoteParams: CreditQuoteParams = {
     kind: 'image',
     prompt: promptText,
@@ -1321,6 +1350,9 @@ export function NodeInputCard(props: NodeInputCardProps) {
         )}
         <button type="button" className="csInputCardIb" aria-label={t('setClose')} onClick={closeKeepingDraft}>×</button>
       </div>
+
+      {/* 图片编辑卡头部（2026-12-23 改版）：来源 chip + 操作名 + 元信息 + 已修改胶囊。 */}
+      {isImage && <ImageEditHeader node={node} refCount={refCount} modified={imageModified} />}
 
       {/* video 形态头部（演示主态）：模式 Tab + 原生音频开关 + 模式说明行。 */}
       {isVideo && (
@@ -1780,7 +1812,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             onCommit={next => { commitPrompt(field.key, next) }}
             autoEdit
             bare
-            onEnterSend={send}
+            {...(isImage ? { onCmdEnter: send } : { onEnterSend: send })}
             {...(seed.current !== undefined && seed.current.prompt[field.key] !== undefined
               ? { seedDraft: seed.current.prompt[field.key] }
               : {})}
@@ -1788,7 +1820,17 @@ export function NodeInputCard(props: NodeInputCardProps) {
             onDraftChange={next => { reportField(field.key, next) }}
           />
         ))}
+        {isImage && <ImageEditPromptFoot modified={imageModified} onRestore={restoreImageOriginal} />}
       </div>
+      )}
+
+      {isImage && brief === null && (
+        <ImageEditFinalRow
+          prompt={imagePromptDraft}
+          cameraPrefix={cameraPrefix}
+          stylePrefix={stylePrefix}
+          {...(onMoreToAgent !== undefined ? { onMoreToAgent: () => { onMoreToAgent(node.id) } } : {})}
+        />
       )}
 
       {/* CV-515（REQ-042 阶段 2 / P1 痛点）：中文场景描述槽（视频节点专属）。
@@ -1805,7 +1847,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
           预览漏传任何一个，预览就与真实发送不一致。
           REQ-043（CV-519）：brief 通道下前缀**已退场**，提示条同退（它展示的正是
           前缀拼装结果，留着就是展示一个不再发生的行为）。 */}
-      {brief === null && !isAudio && (
+      {isVideo && brief === null && (
       <StyleHintBar
         stylePrefix={stylePrefix}
         cameraPrefix={cameraPrefix}
@@ -1825,31 +1867,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
       {form === 'image' ? (
       <div className="csInputCardFoot">
         <div className="csInputCardFootLeft">
-          <span className="csInputSel">
-            <button
-              type="button"
-              className={openPop === 'model' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-              title={t('vinModelTitleImage')}
-              onClick={() => { togglePop('model') }}
-            >
-              {modelLabel} <span className="csInputPillCaret">▾</span>
-            </button>
-            {openPop === 'model' && (
-              <span className="csChipPop">
-                {MODEL_OPTIONS.map(option => (
-                  <button
-                    type="button"
-                    className={modelOverride === option.value ? 'csChipMenuItem csChipMenuItemOn' : 'csChipMenuItem'}
-                    key={option.value || 'auto'}
-                    onClick={() => { commitPrompt('modelOverride', option.value); setOpenPop(null) }}
-                  >
-                    <span className="csChipMenuItemLabel">{t(option.labelKey)}</span>
-                    <span className="csChipMenuItemHint">{t(option.hintKey)}</span>
-                  </button>
-                ))}
-              </span>
-            )}
-          </span>
           <span className="csInputSel">
             <button
               type="button"
@@ -1907,50 +1924,25 @@ export function NodeInputCard(props: NodeInputCardProps) {
               </span>
             )}
           </span>
-          <span className="csInputSel">
-            <button
-              type="button"
-              className={openPop === 'style' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-              title={t('vinStyleTitleImage')}
-              onClick={() => { togglePop('style') }}
-            >
-              {styleLabel} <span className="csInputPillCaret">▾</span>
-            </button>
-            {openPop === 'style' && (
-              <StylePicker selectedId={styleId} onSelect={selectStyle} />
-            )}
-          </span>
-          <span className="csInputSel">
-            <button
-              type="button"
-              className={openPop === 'camera' ? 'csInputPill csInputPillOn' : cameraOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-              title={t('vinCameraTitle')}
-              aria-haspopup="dialog"
-              aria-expanded={openPop === 'camera'}
-              disabled={!canEdit || busy || node.isLoading === true}
-              onClick={() => { togglePop('camera') }}
-            >
-              {cameraLabel} <span className="csInputPillCaret">▾</span>
-            </button>
-            {openPop === 'camera' && cameraPopNode(t('vinCameraSubImage'))}
-          </span>
         </div>
         <div className="csInputCardFootRight">
-          <span className="csInputPill csInputPillIcon" title={t('vinEnhanceTitle')}>✦</span>
           {/* 预估：服务端报价（图片按像素面积计价；值精确，展示与视频同尺取整）。 */}
           <CreditChip params={imageQuoteParams} hint={t('vinQuoteImageHint')} />
           <button
             type="button"
-            className="csInputSend"
+            className="csInputSend csInputSendWide"
             disabled={!canSend}
             title={!canSend
               ? onRetry === undefined
                 ? t('vinSendNoRetry')
                 : node.isLoading === true ? t('vinSendBusy') : t('vinSendNotReplayable')
-              : t('vinSendTitle')}
+              : imageModified ? t('vinSendTitleImageModified') : t('vinSendTitleImage')}
             aria-label={t('vinSend')}
             onClick={send}
-          >↑</button>
+          >
+            <span>{imageModified ? t('vinSendApply') : t('vinSendRegenerate')}</span>
+            <span className="csInputSendArrow">↑</span>
+          </button>
         </div>
       </div>
       ) : form === 'audio' ? (

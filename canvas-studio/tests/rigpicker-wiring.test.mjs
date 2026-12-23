@@ -74,7 +74,8 @@ test('RigPicker 接线：两个入口各挂一次，tone 不许互换，开关�
   // 总开关删除：开关与清空写的是同一个结果（R3）。
   assert.doesNotMatch(card, /csCameraToggle/, '旧总开关的类名不许留在组件里')
   assert.doesNotMatch(card, /aria-checked=\{cameraOn\}/, '摄像机开关必须删除（关闭 = 清空；音频歌词那个 switch 与本组件无关）')
-  // a11y：两处 chip 都要 aria-haspopup + aria-expanded（R14）。
-  assert.equal((card.match(/aria-haspopup="dialog"/g) ?? []).length, 2, '两处摄像机 chip 都要声明 dialog 弹出')
-  assert.equal((card.match(/aria-expanded=\{openPop === 'camera'\}/g) ?? []).length, 2, '两处 chip 都要报告展开态')
+  // a11y：摄像机 chip 要 aria-haspopup + aria-expanded（R14）。
+  // 2026-12-23 图片编辑卡改版：image 侧摄像机 chip 已移除，只剩 video 侧一处。
+  assert.equal((card.match(/aria-haspopup="dialog"/g) ?? []).length, 1, '摄像机 chip 要声明 dialog 弹出（video 侧唯一入口）')
+  assert.equal((card.match(/aria-expanded=\{openPop === 'camera'\}/g) ?? []).length, 1, 'chip 要报告展开态')
 })

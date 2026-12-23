@@ -217,6 +217,12 @@ export interface StudioProjectListInjected {
    */
   insertAssetChip(nodeId: string): boolean
   /**
+   * 2026-12-23：把画布素材 chip + 一段说明一起填进当前会话输入框并聚焦
+   * （图片「交给 agent 处理」卡）。不自动提交 —— 用户可再改再回车。
+   * 管线不可用 / 无会话 / 素材不在画布上返回 false，由卡片提示降级。
+   */
+  insertAgentTask(nodeId: string, text: string): boolean
+  /**
    * CV-124：把技能插成输入框里的**真引用 chip**（`/` 菜单 /「使用」按钮同一
    * 产物，显示 `⚡短标题`，整体可删）。管线不可用 / 无会话时返回 false，
    * 调用方降级为纯文本提示词注入。

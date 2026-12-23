@@ -70,7 +70,7 @@ import { deriveNodePlacement, resolvePendingSourceIds } from '../canvas-placemen
 import { formatRefToken, uniqueTitle } from '../reference-token.js'
 import { buildAssetHandles } from '../reference-handle.js'
 import type { AssetHandle } from '../reference-handle.js'
-import { insertAssetChip, insertSkillChip, registerCanvasAssetSourceWhenReady, registerCanvasSkillSourceWhenReady, registerLibAssetSourceWhenReady, insertLibChip } from './reference-source.js'
+import { insertAssetChip, insertAssetChipWithText, insertSkillChip, registerCanvasAssetSourceWhenReady, registerCanvasSkillSourceWhenReady, registerLibAssetSourceWhenReady, insertLibChip } from './reference-source.js'
 // CV-532：入参是技能条目本身（用户导入的技能不在内置目录里，不能按名反查）。
 import type { SkillRefEntry } from '../skill-chip.js'
 import { VISIBLE_CATALOG } from '../skill-catalog.js'
@@ -909,6 +909,18 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     try {
       composerShell()?.focus()
     } catch { /* 输入管线不可用：无焦点可还 */ }
+  }
+  /**
+   * 2026-12-23：图片「交给 agent 处理」卡 —— 把节点引用 chip + 用户说明填进
+   * 当前会话输入框并聚焦（不自动提交）。管线不可用 / 节点不在画布上返回 false，
+   * 由卡片提示用户改走工具条「引用到对话」。
+   */
+  const insertAgentTask = (nodeId: string, text: string): boolean => {
+    const asset = activeAssetHandles().find((item) => item.nodeId === nodeId)
+    if (asset === undefined) return false
+    const ok = insertAssetChipWithText(ctx, currentSessionId(), asset, text)
+    if (ok) focusComposer()
+    return ok
   }
 
   // CV-023 创意捕获（方案 A）：项目会话第一条真人消息自动落为「创意」文本
@@ -3388,6 +3400,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
           getDirectoryPicker: () => ({ pick: () => ctx.uiWorkspace.pickDirectory() }),
           // CV-114：把素材插成聊天输入框里的真 chip（不可用时降级纯文本）。
           insertAssetChip: insertAssetChipForNode,
+          // 2026-12-23：素材 chip + 说明一起填进输入框（图片「交给 agent 处理」卡）。
+          insertAgentTask,
           // CV-124：把技能插成聊天输入框里的真 chip（同上降级策略）。
           insertSkillChip: insertSkillChipEntry,
           insertLibChip: insertLibChipForId,

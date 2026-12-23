@@ -452,7 +452,7 @@ export function StudioFrame(props: StudioFrameProps) {
     fetchStoryboardVersions, archiveStoryboardVersion, restoreStoryboardVersion, renameStoryboardVersion, fetchStoryboardDiff,
     activateSkill, deactivateSkill, actions, runEffectTests, runAutoTestScenario, runExperiment6, stopAutoTest, cleanupTestProjects,
     createGroup, renameGroup, deleteGroup, moveProjectToGroup,
-    settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, subscribeTheme, insertAssetChip, insertSkillChip,
+    settingsScope, getCredentials, getModelApi, getDirectoryPicker, theme, subscribeTheme, insertAssetChip, insertAgentTask, insertSkillChip,
     fillComposerText, focusComposer,
     refreshLibrary, createLibraryAsset, updateLibraryAsset, deleteLibraryAsset, uploadLibraryMedia, insertLibChip,
     // REQ-005 / CV-256：回首页（创意提交改走宿主发送拦截，v1.3 变体 A）。
@@ -1645,6 +1645,11 @@ export function StudioFrame(props: StudioFrameProps) {
         : formatClipboardResult(clipboardResultModel(result), studioUiT()))
     })
   }
+  /**
+   * 2026-12-23：图片「交给 agent 处理」卡 —— 节点引用 chip + 用户说明填进
+   * 对话输入框并聚焦（不自动提交）。false 时卡片自己出失败提示。
+   */
+  const handleSendToAgent = (nodeId: string, text: string): boolean => insertAgentTask(nodeId, text)
   const handleReferenceToChat = (node: StudioCanvasNode): void => {
     // CV-114：优先插成输入框里的真 chip（与打 @ 选中候选同一产物，带文件图标、
     // 独立可删、hover 可出缩略图）。不可用时降级为纯文本 @ref 注入。
@@ -2365,6 +2370,7 @@ export function StudioFrame(props: StudioFrameProps) {
             onToast={pushToast}
             onUploadMedia={handleUploadMediaForRef}
             onNodeReferenceToChat={handleReferenceToChat}
+            onSendToAgent={handleSendToAgent}
             onNodeDownload={id => {
               // REQ-031 F4：工具条 video 三项之「下载」——复用右键菜单同一 Host 通路。
               const target = nodes.find(candidate => candidate.id === id)

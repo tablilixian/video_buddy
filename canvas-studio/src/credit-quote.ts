@@ -200,7 +200,7 @@ export function parseQuoteParams(value: unknown): CreditQuoteParams | null {
     ...(resolution !== undefined ? { resolution } : {}),
     ...(aspectRatio !== undefined ? { aspectRatio } : {}),
     ...(raw['hasImages'] === true ? { hasImages: true } : {}),
-    ...(imageTool === 'image_generate' || imageTool === 'image_generate_withtxt' || imageTool === 'character_generate'
+    ...(imageTool === 'image_generate' || imageTool === 'image_generate_withtxt' || imageTool === 'character_generate' || imageTool === 'character_sheet'
       ? { imageTool }
       : {}),
     ...(duration !== undefined ? { duration } : {}),

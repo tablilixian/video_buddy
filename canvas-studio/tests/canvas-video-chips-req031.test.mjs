@@ -92,7 +92,9 @@ test('REQ-031 摄像机标记 chip：开启后挂输入框上方，× 移除', a
   // 四轴收敛一并改写 —— 术语统一为 机身 / 镜头 / 焦距 / 光圈，副文案补上「四轴齐全才拼串」
   // 这条前缀通道的真实语义（空轴补默认，不允许部分填充）。
   assert.match(card, /<RigPicker\n\s+tone="dark"\n\s+channel="prefix"/, '两处摄像机 chip 必须挂同一个 RigPicker（不许再有第二套四列实现）')
-  assert.match(card, /cameraPopNode\(t\('vinCameraSubImage'\)\)/, 'image 副文案必须写清「四轴齐全才拼串」')
+  // 2026-12-23 图片编辑卡改版：image 侧去掉摄像机 / 风格 / 模型 chip，只留画幅·清晰度；
+  // 摄像机面板保留在 video 侧（副文案 vinCameraSubVideo）。
+  assert.doesNotMatch(card, /cameraPopNode\(t\('vinCameraSubImage'\)\)/, 'image 侧不得再挂摄像机 chip（只留画幅/清晰度）')
   assert.match(card, /cameraPopNode\(t\('vinCameraSubVideo'\)\)/, 'video 副文案必须写清「改完立即生效」与「四轴齐全才拼串」')
   const uiDicts = await read('src/client/studio-ui-dicts.ts')
   assert.match(uiDicts, /vinCameraSubImage: '参数作为标记挂在输入框，与预设风格叠加生效 · 四轴齐全才拼串'/, 'image 副文案真值必须保留')
@@ -106,10 +108,11 @@ test('REQ-031 运镜 chip：Step 3 转真（影片设置面板接入，占位禁
   assert.match(card, /csChipPop csFilmPop/, '影片设置弹层必须挂 csFilmPop（688px 居中形态）')
 })
 
-test('REQ-031 image 形态零改动：既有 chips 分支原样保留', async () => {
+test('REQ-031 底栏双分支：2026-12-23 图片编辑卡精简（去掉模型/风格/摄像机），video 分支保留', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
-  assert.match(card, /MODEL_OPTIONS: readonly \{ value: string; labelKey: StudioUiKey; hintKey: StudioUiKey \}\[\]/, 'image 模型高级三选仍在')
-  assert.match(card, /commitPrompt\('modelOverride', option\.value\)/, 'image 模型覆盖通路不变')
+  // 2026-12-23 改版：图片只留参考图 / 提示词 / 画幅 / 清晰度 —— 模型不再让用户选。
+  assert.doesNotMatch(card, /MODEL_OPTIONS/, 'image 模型三选已从卡片移除')
+  assert.doesNotMatch(card, /commitPrompt\('modelOverride', option\.value\)/, '模型覆盖不再有卡片入口（既有参数仍透传给报价）')
   assert.match(card, /<CreditChip params=\{imageQuoteParams\}/, 'image 积分读数必须走服务端报价（前端价目表 2026-11-24 退役）')
   // 双分支结构：image 走条件分支，video 走新分支。
   assert.match(card, /\{form === 'image' \? \(/, '底栏必须按形态双分支')

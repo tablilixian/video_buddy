@@ -829,6 +829,10 @@ const CLIENT_TSX = readdirSync(new URL('../src/client/', import.meta.url), { rec
 /** 宿主（dsh）写在 html / 宿主组件元素上的属性，不由本仓的 .tsx 写入。 */
 const HOST_INJECTED_DATA_ATTRS = new Set([
   'ds-dark-theme',
+  // 2026-12-23：输入卡亮色覆盖用 `body:not([data-ds-dark-theme])` —— 该属性由
+  // 宿主 ThemePresenter 与 client/index.ts 的 applyThemeToDom（toggleAttribute）
+  // 写入 body，不在 .tsx 字面量里。
+  'data-ds-dark-theme',
   // REQ-005 v1.3：宿主 ConversationRoot 根节点的 phase 标记（hero/active/settling，
   // ConversationRoot.tsx:187）—— 两个下拉的 CSS 隐藏用它收作用域。
   'data-phase',

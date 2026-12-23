@@ -979,6 +979,32 @@ export async function splitStudioVideo(
   }))
 }
 
+/** CV-550：音频裁剪卡「重新裁剪」回执（Host 本地 ffmpeg 裁出，节点由客户端落）。 */
+export interface StudioAudioCutPayload {
+  readonly url: string
+  readonly assetFile: string
+  readonly duration: number
+  readonly start: number
+  readonly end: number
+  readonly warnings?: readonly string[]
+}
+
+/** 裁剪画布上已有音频节点的一段（起点/终点单位秒，左闭右开）。 */
+export async function cutStudioAudio(
+  projectId: string,
+  sourceNodeId: string,
+  start: number,
+  end: number,
+  signal?: AbortSignal,
+): Promise<StudioAudioCutPayload> {
+  return readJson<StudioAudioCutPayload>(await fetch('/canvas-studio/cut-audio', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ projectId, sourceNodeId, start, end }),
+    ...(signal === undefined ? {} : { signal }),
+  }))
+}
+
 /** Persist a project's full canvas node list plus the current viewport state. */
 export async function saveStudioCanvas(
   projectId: string,

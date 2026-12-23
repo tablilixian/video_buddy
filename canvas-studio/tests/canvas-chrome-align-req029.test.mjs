@@ -144,12 +144,10 @@ test('CV-285 卡布局宽反推：视觉宽 ≤ 92% 可视区，字号不缩只�
   const card = await read('src/client/canvas/NodeInputCard.tsx')
   // 反推式：布局宽 = min(演示 760, 92%可视区/effScale) —— k>1 时若不除掉 k，
   // 760×k×z 会整卡甩出视口（夹取只能居中、救不了两侧裁切）。
-  // REQ-032 加 audio 第三形态：卡宽 792（audio）/ 760（image·video），视口占比 0.93/0.92。
-  assert.match(
-    card,
-    /const cardWidthMax = isAudio \? CHROME_CARD_WIDTH_AUDIO : CHROME_CARD_WIDTH/,
-    '卡宽必须按形态取 792（audio）/ 760（image·video）',
-  )
+  // CV-550：音频卡拆成独立组件（useCardPlacement 792 / 0.93）；NodeInputCard 只剩 760 / 0.92。
+  assert.match(card, /const cardWidthMax = CHROME_CARD_WIDTH\n\s*const cardViewportRatio = 0\.92/, 'NodeInputCard 卡宽 760 / 0.92')
+  const audioCard = await read('src/client/canvas/AudioInputCard.tsx')
+  assert.match(audioCard, /useCardPlacement\(\{ node, view, viewport, bottomInset, widthMax: CHROME_CARD_WIDTH_AUDIO, viewportRatio: 0\.93 \}\)/, '音频编辑卡宽 792 / 0.93')
   assert.match(
     card,
     /const layoutWidth = Math\.min\(cardWidthMax, \(viewport\.width \* cardViewportRatio\) \/ Math\.max\(effScale, 1e-6\)\)/,

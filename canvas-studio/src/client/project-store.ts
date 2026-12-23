@@ -500,6 +500,12 @@ export type ProjectStoreActions = {
    */
   addAudioNode: (draft: ProjectStoreState, projectId: string, url: string, title?: string, filename?: string, at?: { x: number; y: number }) => void
   /**
+   * CV-550：音频裁剪卡「重新裁剪」落新卡。`toolName: 'cut_audio'` 让卡片按
+   * 裁剪形态渲染（源音频 + 区间可改），`sourceIds` 指向被裁的源节点，
+   * `generationPrompt` 存 `{ start, end }` 供重开回填区间。
+   */
+  addAudioCutNode: (draft: ProjectStoreState, projectId: string, asset: { url: string; title: string; duration: number; start: number; end: number; sourceNodeId: string }) => void
+  /**
    * CV-241 D2：上传的**文字文件**落素材 chip（`kind: 'text'`，与图片 import 同级）。
    * `url` 指向同源落盘文件（详情只读预览 + 惰性 promote 兜底）；`body` 是截前
    * 4000 字符的可读正文。不设 toolName / referenceRole —— 它不是生成产物也不是
@@ -1431,6 +1437,40 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           draft.selectedNodeIds = [node.id]
           draft.selectedNodeId = node.id
         }
+      },
+      /**
+       * CV-550：音频裁剪卡「重新裁剪」落新卡。位置走同一个 `deriveNodePlacement`
+       * （以源音频节点为锚），尺寸用 NODE_SIZE.audio。`toolName: 'cut_audio'`
+       * 是卡片判裁剪形态的判据（见 audio-card-mode 的 audioCardModeOf）。
+       */
+      addAudioCutNode: (draft, projectId, asset) => {
+        const existing = draft.nodes[projectId]
+        if (existing === undefined) return
+        const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
+        draft.history = history.history
+        draft.historyIndex = history.historyIndex
+        const size = NODE_SIZE.audio
+        const position = deriveNodePlacement(existing, [asset.sourceNodeId], size.width, size.height)
+        const node: StudioCanvasNode = {
+          id: newNodeId(),
+          kind: 'audio',
+          title: asset.title,
+          url: asset.url,
+          x: position.x,
+          y: position.y,
+          width: size.width,
+          height: size.height,
+          createdAt: Date.now(),
+          duration: asset.duration,
+          toolName: 'cut_audio',
+          origin: 'manual',
+          sourceIds: [asset.sourceNodeId],
+          operationType: 'import',
+          generationPrompt: JSON.stringify({ start: asset.start, end: asset.end }),
+        }
+        draft.nodes = { ...draft.nodes, [projectId]: [...existing, node] }
+        draft.selectedNodeIds = [node.id]
+        draft.selectedNodeId = node.id
       },
       /**
        * 2026-09-22：上传的本地音频落卡。位置走同一个 `deriveNodePlacement`（唯一落点

@@ -362,6 +362,10 @@ const UI_COMPONENTS = [
   '../src/client/canvas/ImageAgentCard.tsx',
   '../src/client/canvas/ImageSheetCard.tsx',
   '../src/client/canvas/ImageCardChrome.tsx',
+  '../src/client/canvas/AudioInputCard.tsx',
+  '../src/client/canvas/AudioCutCard.tsx',
+  '../src/client/canvas/AudioAgentCard.tsx',
+  '../src/client/canvas/AudioCardChrome.tsx',
   '../src/client/canvas/StylePicker.tsx',
   '../src/client/LobbySpecRow.tsx',
   '../src/client/LobbyPopover.tsx',
@@ -1070,6 +1074,7 @@ const P6C_BRIEF = read('../src/client/canvas/BriefEditor.tsx')
 const P6C_NODE_INPUT = read('../src/client/canvas/NodeInputCard.tsx')
 const P6C_FILM_SETUP = read('../src/client/canvas/FilmSetupPanel.tsx')
 const P6C_VOICE_POP = read('../src/client/canvas/VoiceLayerPop.tsx')
+const P6C_AUDIO_INPUT = read('../src/client/canvas/AudioInputCard.tsx')
 
 test('P6c：视觉风格展示名英文化，但中文名 / prompt 前缀真值不动', () => {
   assert.match(P6C_STYLES, /export const VISUAL_STYLE_NAMES_EN:/)
@@ -1101,9 +1106,12 @@ test('P6c：音色面板的生成类型 / 层名 / 维度名按语言渲染，�
   assert.match(P6C_VOICE, /export function audioLayerDisplayName\(/)
   assert.match(P6C_VOICE, /export function audioDimDisplayName\(/)
   assert.match(P6C_VOICE, /words: \[[^\]]*'[^']*[\u4e00-\u9fa5]/, '词条是注入模型的内容真值，必须保持中文')
-  assert.match(P6C_NODE_INPUT, /audioFnDisplayName\(audio\.fn, snapshot\.active\)/)
-  assert.match(P6C_NODE_INPUT, /audioFnDisplayName\(item\.k, snapshot\.active\)/)
-  assert.match(P6C_NODE_INPUT, /audioLayerDisplayName\(layer as AudioLayer, snapshot\.active\)/)
+  // CV-550：音频卡从 NodeInputCard 拆到 AudioInputCard；生成类型 / 层名走字典键与
+  // audioLayerDisplayName，维度名由 VoiceLayerPop 的 audioDimDisplayName 渲染。
+  assert.match(P6C_AUDIO_INPUT, /const FN_LABEL_KEYS: Readonly<Record<AudioFn, StudioUiKey>>/)
+  assert.match(P6C_AUDIO_INPUT, /const FN_SUB_KEYS: Readonly<Record<AudioFn, StudioUiKey>>/)
+  assert.match(P6C_AUDIO_INPUT, /const fnLabel = \(fn: AudioFn\): string => t\(FN_LABEL_KEYS\[fn\]\)/)
+  assert.match(P6C_AUDIO_INPUT, /audioLayerDisplayName\(layer, snapshot\.active\)/)
   assert.match(P6C_VOICE_POP, /audioDimDisplayName\(d, snapshot\.active\)/)
 })
 

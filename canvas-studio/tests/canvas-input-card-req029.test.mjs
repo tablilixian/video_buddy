@@ -145,11 +145,16 @@ test('REQ-029 卡 chips（Step 4）：参数挂卡走同一写回通路，拍板
 
 test('REQ-029 卡 chips（Step 4）：发送 = 先落字段再走既有重试链路', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
+  const audioCard = await read('src/client/canvas/AudioInputCard.tsx')
   const surface = await read('src/client/canvas/CanvasSurface.tsx')
-  // REQ-032 Step 3 在 onToast 之后插了 onUploadMedia 透传行，其余相邻关系不变。
-  assert.match(surface, /\{\.\.\.\(onRetry !== undefined \? \{ onRetry \} : \{\}\)\}\n\s*\{\.\.\.\(onToast !== undefined \? \{ onToast \} : \{\}\)\}\n\s*\{\.\.\.\(onUploadMedia !== undefined \? \{ onUploadMedia \} : \{\}\)\}\n\s*\{\.\.\.\(onNodeOpenPreview/, '宿主必须把重试链路透传给卡片')
+  // CV-550：音频卡拆到 AudioInputCard（onToast / onUploadMedia 只透传给音频卡），
+  // NodeInputCard 仍拿重试链路。
+  assert.match(surface, /<AudioInputCard[\s\S]*?\{\.\.\.\(onRetry !== undefined \? \{ onRetry \} : \{\}\)\}\n\s*\{\.\.\.\(onToast !== undefined \? \{ onToast \} : \{\}\)\}\n\s*\{\.\.\.\(onUploadMedia !== undefined \? \{ onUploadMedia \} : \{\}\)\}/, '画布必须把重试 / toast / 上传链路透传给音频编辑卡')
+  assert.match(surface, /<NodeInputCard[\s\S]*?\{\.\.\.\(onRetry !== undefined \? \{ onRetry \} : \{\}\)\}/, 'NodeInputCard 仍须拿到重试链路')
   assert.match(card, /const canSend = onRetry !== undefined && node\.isLoading !== true && isReplayable\(node\)/, '发送判据 = 有重试链路 + 非生成中 + 可重放')
   assert.match(card, /deleteEditorDraft\(node\.id\)\n\s*onClose\(\)/, '发送成功后清草稿并关闭（保存并重试同款）')
+  assert.match(audioCard, /const canSend = onRetry !== undefined && node\.isLoading !== true && isReplayable\(node\)/, '音频卡发送判据必须同一条红线')
+  assert.match(audioCard, /commitAudio\(next\)\n\s*onRetry\?\.\(node\.id\)\n\s*onClose\(\)/, '音频卡发送必须先落字段再重试')
 })
 
 test('REQ-029 共享映射上提：lobby-spec 再导出保持兼容，卡片直连 resolution-display', async () => {
@@ -169,98 +174,112 @@ test('REQ-029 共享映射上提：lobby-spec 再导出保持兼容，卡片直�
 
 // ==================== REQ-032 / CV-287 Step 1：audio 形态 ====================
 
-test('REQ-032 audio 接线：kind 判定 + onToast 透传 + 卡宽 792/0.93', async () => {
+test('REQ-032 audio 接线：五形态分流 + 三张卡 + 卡宽 792/0.93', async () => {
   const surface = await read('src/client/canvas/CanvasSurface.tsx')
   const frame = await read('src/client/StudioFrame.tsx')
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  const mode = await read('src/audio-card-mode.ts')
+  const inputCard = await read('src/client/canvas/AudioInputCard.tsx')
+  const cutCard = await read('src/client/canvas/AudioCutCard.tsx')
+  const agentCard = await read('src/client/canvas/AudioAgentCard.tsx')
   const aspect = await read('src/canvas-aspect.ts')
-  // form 三路判定：audio 节点必须进 audio 形态。
-  assert.match(surface, /form=\{cardNode\.kind === 'video' \? 'video' : cardNode\.kind === 'audio' \? 'audio' : 'image'\}/, 'form 判定必须三路')
+  // 判据纯函数：voice / design / music / cut / agent。
+  assert.match(mode, /export type AudioCardMode = 'voice' \| 'design' \| 'music' \| 'cut' \| 'agent'/, '五形态联合必须齐全')
+  assert.match(mode, /export function audioCardModeOf\(/, '必须有五形态判据 audioCardModeOf')
+  // 画布五形态分流：audio 节点不再进 NodeInputCard。
+  assert.match(surface, /import \{ audioCardModeOf \} from '\.\.\/\.\.\/audio-card-mode\.js'/)
+  assert.match(surface, /import \{ AudioInputCard \} from '\.\/AudioInputCard\.js'/)
+  assert.match(surface, /import \{ AudioCutCard \} from '\.\/AudioCutCard\.js'/)
+  assert.match(surface, /import \{ AudioAgentCard \} from '\.\/AudioAgentCard\.js'/)
+  assert.match(surface, /const audioMode = cardNode\.kind === 'audio'\n\s*\? \(agentModeNodeId === cardNode\.id \? 'agent' : audioCardModeOf\(cardNode\)\)\n\s*: null/, '音频五形态分流必须在 NodeInputCard 之前')
+  assert.match(surface, /if \(audioMode === 'cut'\) \{\n\s*return \(\n\s*<AudioCutCard/, 'cut 走轻量裁剪卡')
+  assert.match(surface, /if \(audioMode === 'agent'\) \{\n\s*return \(\n\s*<AudioAgentCard/, 'agent 走交给 agent 卡')
+  assert.match(surface, /if \(audioMode !== null\) \{\n\s*return \(\n\s*<AudioInputCard/, '其余走编辑卡')
+  assert.match(surface, /form=\{cardNode\.kind === 'video' \? 'video' : 'image'\}/, 'NodeInputCard 只剩 image/video 两路')
   // toast 出口：card → surface → frame pushToast（画布层不认识 toast）。
-  assert.match(card, /onToast\?\(message: string\): void/, '卡片必须暴露 onToast prop')
+  assert.match(inputCard, /onToast\?\(message: string\): void/, '编辑卡必须暴露 onToast prop')
+  assert.match(cutCard, /onToast\?\(message: string\): void/, '裁剪卡必须暴露 onToast prop')
+  assert.match(agentCard, /onToast\?\(message: string\): void/, 'agent 卡必须暴露 onToast prop')
   assert.match(surface, /onToast\?\(message: string\): void/, '画布层必须透传 onToast')
-  assert.match(surface, /\{\.\.\.\(onToast !== undefined \? \{ onToast \} : \{\}\)\}/, '画布层必须条件透传 onToast 给卡片')
   assert.match(frame, /onToast=\{pushToast\}/, 'frame 必须把 pushToast 接给画布层')
-  // 卡宽：audio 792/0.93vw，image/video 760/0.92vw。
+  // 卡宽：编辑 / 裁剪 792/0.93，agent 560/0.92。
   assert.match(aspect, /export const CHROME_CARD_WIDTH_AUDIO = 792/, 'audio 卡宽常量必须 = 演示 792')
-  assert.match(card, /const cardWidthMax = isAudio \? CHROME_CARD_WIDTH_AUDIO : CHROME_CARD_WIDTH/, '卡宽必须按形态切 792/760')
-  assert.match(card, /const cardViewportRatio = isAudio \? 0\.93 : 0\.92/, '视口占比必须按形态切 0.93/0.92')
+  assert.match(inputCard, /widthMax: CHROME_CARD_WIDTH_AUDIO, viewportRatio: 0\.93/, '编辑卡宽 792 / 0.93')
+  assert.match(cutCard, /widthMax: CHROME_CARD_WIDTH_AUDIO, viewportRatio: 0\.93/, '裁剪卡宽 792 / 0.93')
+  assert.match(agentCard, /widthMax: 560, viewportRatio: 0\.92/, 'agent 卡宽 560 / 0.92')
 })
 
 test('REQ-032 audio 参数：整体重建写回（不 spread 旧键）+ 双分支校验 + 发送重写', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
-  // 整体重建：fn 切换原子重写键形（CS-PARAM-001 防线）——写回口唯一。
-  assert.match(card, /function buildAudioPrompt\(state: AudioCardState\): string/, '必须有 buildAudioPrompt 整体重建')
-  assert.match(card, /commitAudio = \(next: AudioCardState, toastText\?: string\): void => \{\n\s*setAudio\(next\)\n\s*const raw = buildAudioPrompt\(next\)/, '写回必须经 buildAudioPrompt 整体重建')
-  assert.match(card, /if \(rawRef\.current !== raw\) \{/, '串一致必须跳过写回（不留空撤销快照）')
-  assert.match(card, /onUpdateNode\(node\.id, \{ toolName: audioFnToolName\(next\.fn\), generationPrompt: raw \}\)/, '写回必须同步 toolName')
-  // 解析：蛇形优先、fn 缺失按 toolName 推断、[Instrumental] 读作无歌词。
-  assert.match(card, /function parseAudioState\(raw: string \| undefined, toolName: string \| undefined\): AudioCardState/, '必须有 parseAudioState')
-  assert.match(card, /hostLyrics === INSTRUMENTAL_LYRICS \? '' : hostLyrics/, 'host 器乐哨兵必须读作无歌词')
-  assert.match(card, /toolName === 'music_generation' \? 'music' : 'voice'/, 'fn 缺失必须按 toolName 推断')
-  // 双分支校验（按钮 + 发送防御）：music 描述必填 / voice·design 正文必填。
-  assert.match(card, /audio\.fn === 'music'\n\s*\? \(audio\.free\.trim\(\) === '' \? t\('vinIssueMusicDesc'\) : null\)\n\s*: \(audio\.body\.trim\(\) === '' \? t\('vinIssueSpeechBody'\) : null\)/, '双分支必填校验必须落位')
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
+  const state = await read('src/client/canvas/audio-card-state.ts')
+  // 卡态模块（CV-550 从 NodeInputCard 拆出）：解析 + 整体重建写回唯一入口。
+  assert.match(state, /export function buildAudioPrompt\(state: AudioCardState\): string/, '必须有 buildAudioPrompt 整体重建')
+  assert.match(state, /export function parseAudioState\(raw: string \| undefined, toolName: string \| undefined\): AudioCardState/, '必须有 parseAudioState')
+  assert.match(state, /hostLyrics === INSTRUMENTAL_LYRICS \? '' : hostLyrics/, 'host 器乐哨兵必须读作无歌词')
+  assert.match(state, /toolName === 'music_generation' \? 'music' : 'voice'/, 'fn 缺失必须按 toolName 推断')
+  // 配乐写盘（CV-550 A1）：caption_prompt = 英文 tags 成品（预览与发送同源），
+  // voice_free = 自由描述原文（重开回填）。
+  assert.match(state, /params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free/, '配乐必须写 caption_prompt 成品 + voice_free 原文')
+  assert.match(state, /const musicFree = audioParamStringPresent\(raw, \['voice_free', 'voiceFree'\]\)/, '配乐自由段必须优先读 voice_free')
+  assert.match(state, /musicFree !== null \? musicFree : audioParamString\(raw, \['caption_prompt', 'prompt'\]\)/, '缺省才回退 caption_prompt/prompt')
+  assert.match(state, /export function musicCaptionOf\(state: Pick<AudioCardState, 'sel' \| 'free' \| 'lyricsOn'>\): string \{\n\s*return musicPromptTextOf\(musicTagsOf\(state\.sel, state\.free, !state\.lyricsOn\)\)/, 'musicCaptionOf 必须与 musicTagsOf 同源')
+  // 写回口：commitAudio 串一致跳过、同步 toolName。
+  assert.match(card, /const commitAudio = \(next: AudioCardState, toastText\?: string\): void => \{\n\s*setAudio\(next\)\n\s*const raw = buildAudioPrompt\(next\)\n\s*if \(rawRef\.current !== raw\) \{\n\s*rawRef\.current = raw\n\s*onUpdateNode\(node\.id, \{ toolName: audioFnToolName\(next\.fn\), generationPrompt: raw \}\)/, '写回必须经 buildAudioPrompt 整体重建并同步 toolName')
+  // 双分支校验（配乐描述成品必填 / 配音·设计正文必填）。
+  assert.match(card, /const audioIssue: string \| null = audio\.fn === 'music'\n\s*\? \(musicCaptionOf\(audio\)\.trim\(\) === '' \? t\('vinIssueMusicDesc'\) : null\)\n\s*: \(audio\.body\.trim\(\) === '' \? t\('vinIssueSpeechBody'\) : null\)/, '双分支必填校验必须落位')
   assert.match(await read('src/client/studio-ui-dicts.ts'), /vinIssueMusicDesc: '先描述一下这首歌的风格与情绪'[\s\S]*?vinIssueSpeechBody: '先写要合成的正文'/, '双分支必填校验文案真值必须保留')
-  // Step 3 发送重写：music 写 duration=D-MusicDur、design 清 ref、voice 原样（§六）。
-  assert.match(card, /const next: AudioCardState = audio\.fn === 'music'\s*\n\s*\? \{ \.\.\.audio, duration: audioEst, ref: null \}\s*\n\s*: audio\.fn === 'voice'\s*\n\s*\? audio\s*\n\s*: \{ \.\.\.audio, ref: null \}\s*\n\s*commitAudio\(next\)/, '发送必须按 fn 三路重写后再 commit')
+  // 发送三路重写：music 写有效时长且清 ref / design 清 ref / voice 原样。
+  assert.match(card, /const next: AudioCardState = audio\.fn === 'music'\n\s*\? \{ \.\.\.audio, duration: audioMusicDuration, ref: null \}\n\s*: audio\.fn === 'voice'\n\s*\? audio\n\s*: \{ \.\.\.audio, ref: null \}/, '发送必须按 fn 三路重写')
+  assert.match(card, /commitAudio\(next\)\n\s*onRetry\?\.\(node\.id\)\n\s*onClose\(\)/, '发送红线顺序：先落字段再重试')
   assert.match(card, /disabled=\{!canSend \|\| audioIssue !== null\}/, '发送按钮必须叠 audioIssue 禁用')
-  // 红线不许破：判据唯一 isReplayable、先落字段再重试。
   assert.match(card, /const canSend = onRetry !== undefined && node\.isLoading !== true && isReplayable\(node\)/, 'canSend 红线必须原样')
-  assert.match(card, /commitAll\(\)\n\s*onRetry\?\.\(node\.id\)/, '发送红线顺序必须原样')
 })
 
-test('REQ-032 audio 交互：fn 切换/清空/歌词确定走 toast，文本域 blur 才落参数', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
-  // fn 切换：toast 报所切功能 + 参数原子重写（switchAudioFn 调 commitAudio）。
-  assert.match(card, /commitAudio\(\{ \.\.\.audio, fn: next \}, t\('vinToastFn', \{ name: audioFnDisplayName\(next, snapshot\.active\) \}\)\)/, 'fn 切换必须 toast + 整体重写')
+test('REQ-032 audio 交互：类型切换 / 清空 / 文本域 blur / 配乐词条与时长', async () => {
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
+  const dicts = await read('src/client/studio-ui-dicts.ts')
+  // 类型切换（CV-550）：配音 ↔ 音色设计直接切（同属 TTS，字段保留）；跨配乐弹确认层并清空不互通字段。
+  assert.match(card, /commitAudio\(\{ \.\.\.audio, fn: next \}, t\('vinAudToastSwitched', \{ name: t\(FN_LABEL_KEYS\[next\]\) \}\)\)/, '配音/设计互切必须 toast + 保留字段')
+  assert.match(card, /const crossesMusic = next === 'music' \|\| audio\.fn === 'music'/, '跨配乐必须走确认层判据')
+  assert.match(card, /\{ \.\.\.EMPTY_STATE, fn: next, shotNodeIds: audio\.shotNodeIds \}/, '跨配乐确认后必须整组清空（仅保留 shotNodeIds）')
+  assert.match(card, /role="dialog" aria-modal="true"/, '确认层必须是 dialog')
+  assert.match(card, /className="csAudDialogMask"/, '确认层遮罩类必须落位')
   // 清空双分支文案。
-  assert.match(card, /commitAudio\(\{ \.\.\.audio, free: '', lyrics: '', lyricsOn: false \}, t\('vinToastClearedMusic'\)\)/, 'music 清空必须含歌词')
-  assert.match(card, /commitAudio\(\{ \.\.\.audio, sel: \{\}, free: '', body: '' \}, t\('vinToastClearedSpeech'\)\)/, 'voice/design 清空必须含词条+正文')
-  // 歌词确定：剥尾空白 + 有词自动开开关 + 字数 toast。
-  assert.match(card, /const lyrics = lyricsDraft\.replace\(\/\\s\+\$\/, ''\)/, '确定必须剥尾空白')
-  assert.match(card, /lyricsOn: lyrics !== '' \? true : audio\.lyricsOn/, '有词必须自动开开关')
-  assert.match(card, /t\('vinToastLyricsSaved', \{ count: stripWs\(lyrics\)\.length \}\)/, '保存 toast 必须带字数')
-  assert.match(await read('src/client/studio-ui-dicts.ts'), /vinToastLyricsSaved: '歌词已保存（\{count\} 字）'/, '保存 toast 文案真值必须保留')
+  assert.match(card, /commitAudio\(\{ \.\.\.audio, sel: \{\}, free: '', lyrics: '', lyricsOn: false \}, t\('vinToastClearedMusic'\)\)/, '配乐清空必须含歌词')
+  assert.match(card, /commitAudio\(\{ \.\.\.audio, sel: \{\}, free: '', body: '' \}, t\('vinToastClearedSpeech'\)\)/, '配音/设计清空必须含词条+正文')
   // 文本域纪律：onChange 只进内存态，blur 才 commit（updateNode 逐键会拆 undo）。
   assert.match(card, /onChange=\{event => \{ setAudio\(previous => \(\{ \.\.\.previous, free: event\.target\.value \}\)\) \}\}/, '自由段 onChange 只进内存态')
   assert.match(card, /onBlur=\{\(\) => \{ commitAudio\(audio\) \}\}/, '文本域必须 blur 才落参数')
-  // Esc 在文本域内关卡也要落一次（keyDown 先于 blur）。
-  assert.match(card, /if \(isAudio\) commitAudio\(audio\)/, 'closeKeepingDraft 必须补落 audio 参数')
+  // Esc 在文本域内关卡也要落一次（closeCard）。
+  assert.match(card, /const closeCard = \(\): void => \{\n\s*commitAudio\(audio\)\n\s*onClose\(\)\n\s*\}/, 'closeCard 必须补落 audio 参数')
   // 词条 ×：单删一词、层空删键。
-  assert.match(card, /removeAudioTok = \(dim: string, word: string\): void => \{/, '必须有词条删除口')
+  assert.match(card, /const removeAudioTok = \(dim: string, word: string\): void => \{/, '必须有词条删除口')
   assert.match(card, /if \(words\.length > 0\) sel\[dim\] = words\n\s*else delete sel\[dim\]/, '层空必须删键')
   // 描述区分隔符：层内「，」跨层「；」。
   assert.match(card, /sep = item\.t === 'tok' && prevL !== null && item\.L !== prevL \? '；' : '，'/, '跨层必须「；」层内「，」')
-  // 音乐/语音显隐：music 隐藏 cap/body/layer-row/lyric 行，非 music 隐藏 music-wrap。
-  assert.match(card, /\{isAudio && \(\n\s*<div className="csAudioBody">/, 'audio 主体必须渲染')
-  assert.match(card, /\{audio\.fn !== 'music' \? \(\n\s*<div className="csAudioCapWrap">/, '非 music 必须渲染描述区')
-  assert.match(card, /\{audio\.fn !== 'music' && \(\n\s*<div className="csAudioBodyWrap">/, '非 music 必须渲染正文区')
-  assert.match(card, /\{audio\.fn === 'music' && \(\n\s*<span className="csAudioLyricSel">/, 'music 必须渲染歌词行')
-  assert.match(card, /\{audio\.fn !== 'music' && \(\n\s*<div className="csAudioLayerRow">/, '非 music 必须渲染层 pill 行')
-  // Step 1 四 pill 占位已被 Step 2 真接线取代（pill 可点开层面板）。
-  // fn 菜单无对勾（演示口径：仅 .on 高亮 + aria-checked）。只查 audio fn 菜单块，
-  // 不全文断言 —— image 模型弹层（csModelCheck）本就有对勾。
-  assert.match(card, /aria-checked=\{item\.k === audio\.fn\}/, 'fn 菜单项必须 aria-checked')
-  const fnMenuBlock = card.slice(card.indexOf('csAudioFnMenus'), card.indexOf('csAudioLayerRow'))
-  assert.equal(fnMenuBlock.includes('✓'), false, 'fn 菜单块不许出现对勾字符（演示无对勾）')
-  assert.equal(fnMenuBlock.includes('csModelCheck'), false, 'fn 菜单块不许复用模型对勾类')
-  // 积分读数附时长估算（2026-11-24 起读数走服务端报价，时长仍要说清）。
-  assert.match(card, /t\('vinQuoteAudio', \{ seconds: audioEst \}\)/, '积分 hint 必须带预计秒数')
-  assert.match(await read('src/client/studio-ui-dicts.ts'), /vinQuoteAudio: '预计约 \{seconds\} 秒（音乐按时长计价；语音合成 \/ 音色设计为固定价）'/, '积分 hint 文案真值必须保留')
-  assert.match(card, /<CreditChip\n\s+params=\{audioQuoteParams\}/, 'audio chip 必须交给报价组件')
-  // 正文 placeholder 按 fn 分支。
-  assert.match(card, /const audioBodyPlaceholder = audio\.fn === 'design' \? t\('vinPlaceholderDesign'\) : t\('vinPlaceholderVoice'\)/, 'placeholder 必须按 fn 分支')
-  // 托盘/prompt 区对 audio 跳过。
-  assert.match(card, /\{isAudio \? null : isVideo \? \(/, 'audio 必须跳过参考托盘')
-  // REQ-043（CV-520）：条件里多了 `brief === null` —— 走母语意图通道的视频节点
-  // 由 BriefEditor 接管提示词区，不再渲染英文 PromptEditor。audio 仍然必须跳过。
-  assert.match(
-    card,
-    /\{brief === null && !isAudio && \(\n\s*<div className="csInputCardPromptWrap">/,
-    'audio 必须跳过 PromptEditor 区（且母语通道下视频节点也跳过）',
-  )
-  // act 区 audio 清空钮。
-  assert.match(card, /\{isAudio && \(\n\s*<button\n\s*type="button"\n\s*className="csInputCardIb"\n\s*title=\{audio\.fn === 'music' \? t\('vinClearMusic'\) : t\('vinClearSpeech'\)\}/, 'act 区必须有 audio 清空钮')
+  // 配乐形态：中文词条 → 英文 tags；纯器乐开关 + 排除词；最终提示词预览 = 发送。
+  assert.match(card, /MUSIC_TAG_DIMS\.map\(dim =>/, '配乐描述必须渲染 MUSIC_TAG_DIMS 词条')
+  assert.match(card, /const musicTags = useMemo\(\n\s*\(\) => \(audio\.fn === 'music' \? musicTagsOf\(audio\.sel, audio\.free, !audio\.lyricsOn\) : \[\]\),/, '配乐 tags 必须由 musicTagsOf 同源')
+  assert.match(card, /className=\{audio\.lyricsOn \? 'csAudSwitch' : 'csAudSwitch on'\}\n\s*role="switch"\n\s*aria-checked=\{!audio\.lyricsOn\}/, '纯器乐开关必须落位')
+  assert.match(card, /\{audio\.lyricsOn && \(\n\s*<section className="csAudSec">/, '歌词区必须按 lyricsOn 显隐')
+  assert.match(card, /\{musicTags\.length > 0 \? musicPromptTextOf\(musicTags\) : t\('vinAudFinalEmpty'\)\}/, '最终提示词预览必须同源 musicTags')
+  // 配乐时长显式可改（1–300s，步进 ±5，预设 15/30/60/90）；报价与提交同一个值。
+  assert.match(card, /const audioMusicDuration = audio\.duration \?\? \(audioEst > 0 \? audioEst : DURATION_FALLBACK\)/, '配乐时长必须显式优先')
+  assert.match(card, /const setMusicDuration = \(next: number\): void => \{\n\s*commitAudio\(\{ \.\.\.audio, duration: clampDuration\(next\) \}\)/, '时长改动必须写显式 duration')
+  assert.match(card, /const MUSIC_PRESETS = \[15, 30, 60, 90\] as const/, '时长预设必须 15/30/60/90')
+  assert.match(card, /t\('vinAudFootQuoteMusic', \{ seconds: audioMusicDuration \}\)/, '配乐报价文案必须带同一时长')
+  // 配音：参考音色置顶 + 高级折叠（语速 / 音高）。
+  assert.match(card, /const refSlotVisible = audio\.fn === 'voice'/, '参考音色必须仅配音渲染')
+  assert.match(card, /\{refSection\}\n\s*\{audio\.fn === 'voice' \? bodySection\(false\) : null\}/, '参考音色必须置顶为一等行')
+  assert.match(card, /const advancedSection = \(/, '高级折叠必须存在')
+  assert.match(card, /min=\{SPEED_MIN\}\n\s*max=\{SPEED_MAX\}/, '语速滑杆必须落位')
+  assert.match(card, /min=\{PITCH_MIN\}\n\s*max=\{PITCH_MAX\}/, '音高滑杆必须落位')
+  // fn 菜单：aria-checked 高亮，无对勾。
+  assert.match(card, /aria-checked=\{kind === audio\.fn\}/, '类型菜单项必须 aria-checked')
+  // 积分读数 / 双分支必填 / 正文 placeholder。
+  assert.match(card, /t\('vinQuoteAudio', \{ seconds: audioEst \}\)/, '配音积分 hint 必须带预计秒数')
+  assert.match(dicts, /vinQuoteAudio: '预计约 \{seconds\} 秒（音乐按时长计价；语音合成 \/ 音色设计为固定价）'/, '积分 hint 文案真值必须保留')
+  assert.match(card, /<CreditChip params=\{audioQuoteParams\} hint=\{quoteHint\} \/>/, '音频 chip 必须交给报价组件')
+  assert.match(card, /const speechBodyPlaceholder = audio\.fn === 'design' \? t\('vinPlaceholderDesign'\) : t\('vinPlaceholderVoice'\)/, '正文 placeholder 必须按 fn 分支')
 })
 
 test('REQ-032 audio 样式：csAudio* 类与演示色板落位（无反引号/无新插值）', async () => {
@@ -295,11 +314,11 @@ test('REQ-032 audio 样式：csAudio* 类与演示色板落位（无反引号/�
 // ==================== REQ-032 / CV-287 Step 2：四层设置面板 ====================
 
 test('REQ-032 Step 2 面板接线：pill 可点开层 + .has 选中态 + 同一时刻一层', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
   const pop = await read('src/client/canvas/VoiceLayerPop.tsx')
   // 单一 openPop：层键带前缀 `layer:<L>`，天然满足「同一时刻只开一个」。
-  assert.match(card, /type ChipPop =\n[\s\S]*?\| `layer:\$\{AudioLayer\}`/, 'openPop 必须能表示任一层')
-  assert.match(card, /setOpenPop\(open \? null : `layer:\$\{layer\}`\)/, 'pill 点击必须开/关本层')
+  assert.match(card, /type AudioPop = 'type' \| 'ref' \| `layer:\$\{AudioLayer\}` \| null/, 'openPop 必须能表示任一层')
+  assert.match(card, /onClick=\{\(\) => \{ togglePop\(`layer:\$\{layer\}`\) \}\}/, 'pill 点击必须开/关本层')
   // 本层有词 → pill 高亮（演示 .lpill.has accent 口径）。
   assert.match(card, /const has = layerDims\(layer\)\.some\(d => \(audio\.sel\[d\.k\] \?\? \[\]\)\.length > 0\)/, 'has 必须由本层各维选中数推导')
   assert.match(card, /\(has \? ' csAudioLayerPillHas' : ''\)/, 'has 必须落到 pill 类名')
@@ -321,7 +340,7 @@ test('REQ-032 Step 2 面板接线：pill 可点开层 + .has 选中态 + 同一�
 })
 
 test('REQ-032 Step 2 选词语义：再点取消 / many 上限拒绝 + toast / one·seg 替换 / 互斥组', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
   // 语义集中在 chooseAudioWord，控件只报事件。
   assert.match(card, /const chooseAudioWord = \(dimKey: string, word: string\): void =>/, '必须有选词口')
   // 再点取消。
@@ -342,7 +361,7 @@ test('REQ-032 Step 2 选词语义：再点取消 / many 上限拒绝 + toast / o
 })
 
 test('REQ-032 Step 2 滑杆与清空：写档位词不写数字 / 回拖删键 / 清空只动本层', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
   const pop = await read('src/client/canvas/VoiceLayerPop.tsx')
   // 滑杆写档位词（永不写数字下标）。
   assert.match(card, /const setAudioSlide = \(dimKey: string, stop: string \| null\): void =>/, '必须有滑杆口')
@@ -352,7 +371,7 @@ test('REQ-032 Step 2 滑杆与清空：写档位词不写数字 / 回拖删键 /
   assert.match(pop, /const mid = Math\.floor\(max \/ 2\)/, '默认必须落在中档')
   assert.match(pop, /const shown = idx < 0 \? mid : idx/, 'range 值必须默认中档')
   // 清空本层：只删本层键，不动自由段 / 正文 / 其他层。
-  assert.match(card, /const clearAudioLayer = \(layer: AudioLayer\): void =>/, '必须有本层清空口')
+  assert.match(card, /const clearAudioLayer = \(layer: AudioLayer\): void => \{/, '必须有本层清空口')
   assert.match(card, /for \(const d of layerDims\(layer\)\) \{/, '清空必须只遍历本层维度')
   assert.match(card, /if \(!touched\) return/, '本层无词必须跳过写回（不留空撤销快照）')
   // 控件三种 brand 全渲染（seg / grid / slide）。

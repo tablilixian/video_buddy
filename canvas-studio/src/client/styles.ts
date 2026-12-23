@@ -13936,6 +13936,276 @@ button.csCardRefRow:hover {
   background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
 }
 
+/* ================= 2026-12-23：音频节点卡（CV-550 改版原型定稿） =================
+   编辑卡（配乐 / 配音 / 音色设计）+ 轻量裁剪卡 + 「交给 agent」卡共用 .csAudCard 族。
+   新增类全部走 --cs-* 令牌（brand.ts 明暗双轨）：暗色取令牌暗轨，亮色在下方覆盖。
+   不新增 @keyframes、不写反引号、不写插值表达式。 */
+
+.csAudCard .csAudBody { display: flex; flex-direction: column; gap: 12px; }
+.csAudSec { display: flex; flex-direction: column; gap: 7px; }
+.csAudSecLabel {
+  display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; font-weight: 600;
+  color: var(--cs-text-2, #9aa2ae);
+}
+.csAudMuted { font-weight: 400; font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csAudStar { color: var(--cs-accent, #ffb066); font-size: 11px; }
+
+.csAudRefRow {
+  display: flex; align-items: center; gap: 9px; padding: 8px 9px; border-radius: 12px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+}
+.csAudRefRowEmpty { border-style: dashed; }
+.csAudRefRowStatic { cursor: default; }
+.csAudRefTile {
+  width: 32px; height: 32px; flex: 0 0 auto; border-radius: 9px; display: grid; place-items: center;
+  background: var(--cs-surface-3, #1e222a); color: var(--cs-accent, #ffb066); font-size: 15px;
+}
+.csAudRefInfo { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.csAudRefName {
+  font-size: 12.5px; font-weight: 600; color: var(--cs-text, #e9ecf1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.csAudRefMeta { font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csAudRefBtn {
+  flex: 0 0 auto; border: 1px solid var(--cs-border, #252a33); background: transparent;
+  color: var(--cs-text-2, #9aa2ae); font: inherit; font-size: 11.5px; padding: 4px 9px;
+  border-radius: 999px; cursor: pointer; transition: .15s; white-space: nowrap;
+}
+.csAudRefBtn:hover:not(:disabled) {
+  color: var(--cs-accent, #ffb066);
+  border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+.csAudRefBtn:disabled { color: var(--cs-muted, #6b737f); cursor: default; }
+.csAudRefX {
+  border: 0; background: transparent; color: var(--cs-muted, #6b737f); cursor: pointer;
+  font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 6px;
+}
+.csAudRefX:hover { color: var(--cs-text, #e9ecf1); }
+.csAudRefMenuWrap { position: relative; flex: 0 0 auto; }
+.csAudRefMenu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 5; min-width: 208px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+  box-shadow: var(--cs-card-shadow, 0 20px 50px rgba(0, 0, 0, .45));
+}
+.csAudRefMenuItem {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  border: 0; background: transparent; color: var(--cs-text, #e9ecf1); font: inherit;
+  font-size: 12px; padding: 7px 8px; border-radius: 8px; cursor: pointer;
+}
+.csAudRefMenuItem:hover:not(:disabled) { background: var(--cs-surface-3, #1e222a); }
+.csAudRefMenuItem.on { color: var(--cs-accent, #ffb066); background: var(--cs-accent-soft, rgba(255, 176, 102, .13)); }
+.csAudRefMenuItem:disabled { color: var(--cs-muted, #6b737f); cursor: default; }
+.csAudRefMenuHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 6px; font-size: 10.5px; color: var(--cs-muted, #6b737f);
+}
+.csAudRefMenuHint { padding: 4px 8px 2px; font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csAudRefMenuEmpty { padding: 8px; font-size: 11.5px; color: var(--cs-muted, #6b737f); }
+.csAudRefMenuLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.csAudRefWave { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.csAudRefWave i { display: block; width: 2px; border-radius: 2px; background: var(--cs-accent, #ffb066); height: 8px; }
+.csAudRefWave i:nth-child(2n) { height: 14px; }
+.csAudRefWave i:nth-child(3n) { height: 5px; }
+.csAudRefWave.sm { height: 12px; }
+
+.csAudDims { display: flex; flex-direction: column; gap: 7px; }
+.csAudDimRow { display: flex; align-items: flex-start; gap: 10px; }
+.csAudDimName { flex: 0 0 46px; font-size: 11px; color: var(--cs-muted, #6b737f); padding-top: 4px; }
+.csAudDimWords { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.csAudWord {
+  border: 1px solid var(--cs-border, #252a33); background: transparent; color: var(--cs-text-2, #9aa2ae);
+  font: inherit; font-size: 11.5px; padding: 4px 9px; border-radius: 999px; cursor: pointer; transition: .15s;
+}
+.csAudWord:hover { color: var(--cs-text, #e9ecf1); border-color: var(--cs-border-strong, #39424f); }
+.csAudWord.on {
+  color: var(--cs-accent, #ffb066); border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+
+.csAudTextarea {
+  width: 100%; box-sizing: border-box; min-height: 56px; max-height: 170px; resize: vertical;
+  padding: 8px 10px; border-radius: 11px; border: 1px solid var(--cs-border, #252a33);
+  background: var(--cs-surface-2, #141420); color: var(--cs-text, #e9ecf1);
+  font: inherit; font-size: 13px; line-height: 1.6; outline: none;
+  caret-color: var(--cs-accent, #ffb066);
+}
+.csAudTextarea::placeholder { color: var(--cs-muted, #6b737f); }
+.csAudTextarea:focus { border-color: var(--cs-accent-border, rgba(255, 176, 102, .32)); }
+.csAudTextareaInBox { border: 0; background: transparent; padding: 4px 2px; min-height: 30px; resize: none; }
+.csAudSpeech { min-height: 110px; }
+.csAudSubline { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+
+.csAudSwitchRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.csAudSwitchText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.csAudSwitchText span { font-size: 12px; font-weight: 600; color: var(--cs-text, #e9ecf1); }
+.csAudSwitchText small { font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+.csAudSwitch {
+  flex: 0 0 auto; width: 36px; height: 20px; border-radius: 999px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-3, #1e222a);
+  position: relative; cursor: pointer; padding: 0; transition: .15s;
+}
+.csAudSwitch i {
+  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--cs-muted, #6b737f); transition: .15s;
+}
+.csAudSwitch.on {
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+  border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+}
+.csAudSwitch.on i { left: 18px; background: var(--cs-accent, #ffb066); }
+
+.csAudFinalBox {
+  padding: 8px 10px; border-radius: 11px; border: 1px solid var(--cs-border, #252a33);
+  background: var(--cs-surface-2, #141420); color: var(--cs-text, #e9ecf1);
+  font-size: 11.5px; line-height: 1.6; word-break: break-word; max-height: 130px; overflow-y: auto;
+}
+.csAudFinalEmpty { color: var(--cs-muted, #6b737f); border-style: dashed; }
+.csAudFinalFoot { display: flex; justify-content: space-between; gap: 10px; font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+
+.csAudDurRow { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.csAudStepper {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+}
+.csAudStepper button {
+  width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--cs-text-2, #9aa2ae); font: inherit; font-size: 14px; line-height: 1; cursor: pointer;
+}
+.csAudStepper button:hover { background: var(--cs-surface-3, #1e222a); color: var(--cs-text, #e9ecf1); }
+.csAudStepper input {
+  width: 44px; border: 0; background: transparent; color: var(--cs-text, #e9ecf1);
+  font: inherit; font-size: 13px; font-weight: 600; text-align: center; outline: none;
+  appearance: textfield; -moz-appearance: textfield;
+}
+.csAudStepper input::-webkit-outer-spin-button,
+.csAudStepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.csAudUnit { font-size: 10.5px; color: var(--cs-muted, #6b737f); padding-right: 2px; }
+.csAudPreset {
+  border: 1px solid var(--cs-border, #252a33); background: transparent; color: var(--cs-text-2, #9aa2ae);
+  font: inherit; font-size: 11px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+}
+.csAudPreset.on {
+  color: var(--cs-accent, #ffb066); border-color: var(--cs-accent-border, rgba(255, 176, 102, .32));
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+.csAudHintLine { font-size: 10.5px; line-height: 1.5; color: var(--cs-muted, #6b737f); }
+.csAudHintLine b { font-weight: 600; color: var(--cs-text-2, #9aa2ae); }
+
+.csAudLayerRow { flex-wrap: wrap; }
+.csAudInstructBox {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 8px;
+  border-radius: 11px; border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+}
+.csAudChip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px 2px 8px;
+  border-radius: 999px; font-size: 11.5px; color: var(--cs-text, #e9ecf1);
+  background: var(--cs-surface-3, #1e222a); border: 1px solid var(--cs-border, #252a33);
+}
+.csAudChipX {
+  border: 0; background: transparent; color: var(--cs-muted, #6b737f);
+  cursor: pointer; font-size: 12px; line-height: 1; padding: 0 2px;
+}
+.csAudChipX:hover { color: var(--cs-text, #e9ecf1); }
+.csAudSep { font-size: 11.5px; color: var(--cs-muted, #6b737f); }
+.csAudInstructBox .csAudTextareaInBox { flex: 1 1 160px; min-width: 120px; }
+
+.csAudAdvToggle {
+  display: flex; align-items: center; gap: 6px; align-self: flex-start;
+  border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px;
+  font-weight: 600; color: var(--cs-text-2, #9aa2ae); cursor: pointer;
+}
+.csAudAdvToggle:hover { color: var(--cs-text, #e9ecf1); }
+.csAudAdvBody { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.csAudSliderRow { display: flex; align-items: center; gap: 10px; }
+.csAudSliderLabel { flex: 0 0 42px; font-size: 11px; color: var(--cs-muted, #6b737f); }
+.csAudSliderRow input[type="range"] { flex: 1 1 auto; accent-color: var(--cs-accent, #ffb066); }
+.csAudSliderVal {
+  flex: 0 0 auto; min-width: 46px; text-align: right; font-size: 11px;
+  color: var(--cs-text-2, #9aa2ae);
+}
+
+.csAudHeadLink {
+  border: 0; background: transparent; padding: 0; font: inherit; font-size: 11px;
+  color: var(--cs-accent, #ffb066); cursor: pointer; white-space: nowrap;
+}
+.csAudHeadLink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.csAudTypeWrap { position: relative; margin-left: auto; flex: 0 0 auto; }
+.csAudTypeBtn {
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+  color: var(--cs-text, #e9ecf1); font: inherit; font-size: 11.5px; font-weight: 600;
+  padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+.csAudTypeBtn:hover { border-color: var(--cs-accent-border, rgba(255, 176, 102, .32)); }
+.csAudTypeMenu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 6; min-width: 210px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 12px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+  box-shadow: var(--cs-card-shadow, 0 20px 50px rgba(0, 0, 0, .45));
+}
+.csAudTypeMenu button {
+  display: flex; flex-direction: column; gap: 1px; align-items: flex-start; width: 100%;
+  border: 0; background: transparent; color: var(--cs-text, #e9ecf1); font: inherit;
+  font-size: 12px; text-align: left; padding: 7px 8px; border-radius: 8px; cursor: pointer;
+}
+.csAudTypeMenu button:hover { background: var(--cs-surface-3, #1e222a); }
+.csAudTypeMenu button.on {
+  color: var(--cs-accent, #ffb066); background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+.csAudTypeMenu button small { font-size: 10.5px; color: var(--cs-muted, #6b737f); }
+
+.csAudDialogMask {
+  position: absolute; inset: 0; z-index: 8; display: grid; place-items: center;
+  border-radius: inherit; background: var(--cs-scrim, rgba(0, 0, 0, .55));
+}
+.csAudDialog {
+  width: min(360px, calc(100% - 32px)); padding: 16px 16px 12px; border-radius: 14px;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+  box-shadow: var(--cs-card-shadow, 0 20px 50px rgba(0, 0, 0, .45));
+}
+.csAudDialog h3 { margin: 0 0 6px; font-size: 13.5px; color: var(--cs-text, #e9ecf1); }
+.csAudDialog p { margin: 0 0 12px; font-size: 12px; line-height: 1.6; color: var(--cs-text-2, #9aa2ae); }
+.csAudDialogFoot { display: flex; justify-content: flex-end; gap: 8px; }
+.csAudBtnGhost {
+  border: 1px solid var(--cs-border, #252a33); background: transparent; color: var(--cs-text-2, #9aa2ae);
+  font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+}
+.csAudBtnGhost:hover { color: var(--cs-text, #e9ecf1); }
+.csAudBtnDanger {
+  border: 1px solid var(--cs-accent-border, rgba(255, 176, 102, .32)); background: var(--cs-accent, #ffb066);
+  color: var(--cs-accent-contrast, #1a1206); font: inherit; font-size: 12px; font-weight: 600;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer;
+}
+
+.csAudFoot { align-items: center; }
+.csAudFootLeft { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.csAudFootNote { font-size: 10.5px; line-height: 1.5; color: var(--cs-muted, #6b737f); }
+
+.csAudCutBar {
+  position: relative; height: 54px; border-radius: 11px; overflow: hidden;
+  border: 1px solid var(--cs-border, #252a33); background: var(--cs-surface-2, #141420);
+}
+.csAudCutSel {
+  position: absolute; top: 0; bottom: 0; pointer-events: none;
+  border-left: 1px solid var(--cs-accent, #ffb066);
+  border-right: 1px solid var(--cs-accent, #ffb066);
+  background: var(--cs-accent-soft, rgba(255, 176, 102, .13));
+}
+.csAudWave {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+  gap: 2px; padding: 0 6px; pointer-events: none;
+}
+.csAudWave i { flex: 1 1 0; min-width: 1px; border-radius: 2px; background: var(--cs-border-strong, #39424f); }
+.csAudCutInputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.csAudCutLabel { font-size: 11px; color: var(--cs-muted, #6b737f); }
+.csAudCutTotal { font-size: 11px; font-weight: 600; color: var(--cs-text-2, #9aa2ae); }
+.csAudLocalChip {
+  font-size: 10.5px; color: var(--cs-ok, #34d399); padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--cs-ok, #34d399) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cs-ok, #34d399) 35%, transparent);
+}
+
 /* 亮色主题覆盖：既有输入卡族（image/video/audio）的暗色字面量在亮色下换成浅色轨；
    暗色 1:1 规格原样保留在上方不动。 */
 body:not([data-ds-dark-theme]) .csNodeInputCard {
@@ -13982,6 +14252,64 @@ body:not([data-ds-dark-theme]) .csTrayGroupLabel b { color: #7d8098; }
 body:not([data-ds-dark-theme]) .csTrayGroupLabel { color: #45475c; }
 body:not([data-ds-dark-theme]) .csAudioChip { color: #45475c; }
 body:not([data-ds-dark-theme]) .csAudioChip:hover { color: #14141f; }
+body:not([data-ds-dark-theme]) .csAudRefRow,
+body:not([data-ds-dark-theme]) .csAudTextarea,
+body:not([data-ds-dark-theme]) .csAudFinalBox,
+body:not([data-ds-dark-theme]) .csAudStepper,
+body:not([data-ds-dark-theme]) .csAudInstructBox,
+body:not([data-ds-dark-theme]) .csAudRefMenu,
+body:not([data-ds-dark-theme]) .csAudTypeMenu,
+body:not([data-ds-dark-theme]) .csAudDialog,
+body:not([data-ds-dark-theme]) .csAudCutBar { background: #ffffff; border-color: rgba(22, 22, 40, 0.12); }
+body:not([data-ds-dark-theme]) .csAudRefTile,
+body:not([data-ds-dark-theme]) .csAudChip,
+body:not([data-ds-dark-theme]) .csAudSwitch { background: #f1f0fa; border-color: rgba(22, 22, 40, 0.12); }
+body:not([data-ds-dark-theme]) .csAudRefName,
+body:not([data-ds-dark-theme]) .csAudFinalBox,
+body:not([data-ds-dark-theme]) .csAudChip,
+body:not([data-ds-dark-theme]) .csAudTextarea,
+body:not([data-ds-dark-theme]) .csAudDialog h3,
+body:not([data-ds-dark-theme]) .csAudTypeBtn,
+body:not([data-ds-dark-theme]) .csAudTypeMenu button { color: #14141f; }
+body:not([data-ds-dark-theme]) .csAudSecLabel,
+body:not([data-ds-dark-theme]) .csAudRefBtn,
+body:not([data-ds-dark-theme]) .csAudWord,
+body:not([data-ds-dark-theme]) .csAudPreset,
+body:not([data-ds-dark-theme]) .csAudDialog p,
+body:not([data-ds-dark-theme]) .csAudBtnGhost { color: #45475c; }
+body:not([data-ds-dark-theme]) .csAudMuted,
+body:not([data-ds-dark-theme]) .csAudRefMeta,
+body:not([data-ds-dark-theme]) .csAudSubline,
+body:not([data-ds-dark-theme]) .csAudHintLine,
+body:not([data-ds-dark-theme]) .csAudFinalFoot,
+body:not([data-ds-dark-theme]) .csAudDimName,
+body:not([data-ds-dark-theme]) .csAudCutLabel,
+body:not([data-ds-dark-theme]) .csAudFootNote,
+body:not([data-ds-dark-theme]) .csAudSliderLabel,
+body:not([data-ds-dark-theme]) .csAudRefMenuHint,
+body:not([data-ds-dark-theme]) .csAudRefMenuHead,
+body:not([data-ds-dark-theme]) .csAudRefMenuEmpty,
+body:not([data-ds-dark-theme]) .csAudRefX,
+body:not([data-ds-dark-theme]) .csAudChipX { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csAudRefMenuItem,
+body:not([data-ds-dark-theme]) .csAudRefMenuItem:hover:not(:disabled),
+body:not([data-ds-dark-theme]) .csAudTypeMenu button:hover,
+body:not([data-ds-dark-theme]) .csAudStepper button:hover { color: #14141f; }
+body:not([data-ds-dark-theme]) .csAudRefMenuItem:hover:not(:disabled),
+body:not([data-ds-dark-theme]) .csAudTypeMenu button:hover,
+body:not([data-ds-dark-theme]) .csAudStepper button:hover { background: #f1f0fa; }
+body:not([data-ds-dark-theme]) .csAudWord:hover { color: #14141f; border-color: #cfcbe4; }
+body:not([data-ds-dark-theme]) .csAudWord.on,
+body:not([data-ds-dark-theme]) .csAudPreset.on,
+body:not([data-ds-dark-theme]) .csAudTypeMenu button.on,
+body:not([data-ds-dark-theme]) .csAudRefMenuItem.on { color: #b45f10; background: rgba(217, 138, 31, 0.12); border-color: rgba(217, 138, 31, 0.3); }
+body:not([data-ds-dark-theme]) .csAudRefBtn:hover:not(:disabled) { color: #b45f10; border-color: rgba(217, 138, 31, 0.3); background: rgba(217, 138, 31, 0.12); }
+body:not([data-ds-dark-theme]) .csAudSwitch.on { background: rgba(217, 138, 31, 0.12); border-color: rgba(217, 138, 31, 0.3); }
+body:not([data-ds-dark-theme]) .csAudSwitch.on i { background: #d98a1f; }
+body:not([data-ds-dark-theme]) .csAudCutSel { background: rgba(217, 138, 31, 0.12); border-color: #d98a1f; }
+body:not([data-ds-dark-theme]) .csAudWave i { background: #d5d0ef; }
+body:not([data-ds-dark-theme]) .csAudLocalChip { color: #0f7a5a; background: rgba(16, 138, 102, 0.1); border-color: rgba(16, 138, 102, 0.3); }
+body:not([data-ds-dark-theme]) .csAudDialogMask { background: rgba(22, 22, 40, 0.35); }
 
 `
 

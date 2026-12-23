@@ -17,7 +17,11 @@ import { NodeActionBar } from './NodeActionBar.js'
 import { NodeInputCard } from './NodeInputCard.js'
 import { ImageAgentCard } from './ImageAgentCard.js'
 import { ImageSheetCard } from './ImageSheetCard.js'
+import { AudioInputCard } from './AudioInputCard.js'
+import { AudioCutCard } from './AudioCutCard.js'
+import { AudioAgentCard } from './AudioAgentCard.js'
 import { imageCardModeOf } from '../../image-card-mode.js'
+import { audioCardModeOf } from '../../audio-card-mode.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
@@ -344,10 +348,15 @@ export interface CanvasSurfaceProps {
    */
   onUploadMedia?(file: File): Promise<{ url: string; assetFile: string } | null>
   /**
-   * 2026-12-23：图片「交给 agent 处理」卡 —— 节点引用 chip + 用户说明填进对话
+   * 2026-12-23：图片 / 音频「交给 agent 处理」卡 —— 节点引用 chip + 用户说明填进对话
    * 输入框并聚焦（不自动提交）。缺省则卡片发送按钮不可用。
    */
   onSendToAgent?(nodeId: string, text: string): boolean
+  /**
+   * CV-550：音频裁剪卡「重新裁剪」—— Host 本地 ffmpeg 裁出新资产并落一张新音频节点
+   * （源节点保留）；返回 true = 成功。缺省则按钮禁用。
+   */
+  onCutAudio?(sourceNodeId: string, start: number, end: number): Promise<boolean>
 }
 
 /**
@@ -503,6 +512,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onToast,
     onUploadMedia,
     onSendToAgent,
+    onCutAudio,
   } = props
   const { t: uiT } = useStudioUi()
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] })
@@ -2061,6 +2071,62 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           受控 id）都打开本卡；就地浮层（NodePromptEditor）已退役删除。
           渲染在画布层之外（同原浮层理由：缩放会变形）。 */}
       {cardNode !== null && (() => {
+        // CV-550：音频五形态分流 —— 配音 / 音色设计 / 配乐走编辑卡；cut_audio 走轻量
+        // 裁剪卡；其余无生成参数的音频（上传 / 导入）走「交给 agent」卡。编辑卡点
+        // 「更多处理交给 agent…」临时切到 agent 形态（只影响当前节点）。
+        const audioMode = cardNode.kind === 'audio'
+          ? (agentModeNodeId === cardNode.id ? 'agent' : audioCardModeOf(cardNode))
+          : null
+        if (audioMode === 'cut') {
+          return (
+            <AudioCutCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onCutAudio !== undefined ? { onCutAudio } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (audioMode === 'agent') {
+          return (
+            <AudioAgentCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (audioMode !== null) {
+          return (
+            <AudioInputCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onUpdateNode={onUpdateNode}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              onMoreToAgent={(id: string) => { setAgentModeNodeId(id) }}
+              {...(onRetry !== undefined ? { onRetry } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+              {...(onUploadMedia !== undefined ? { onUploadMedia } : {})}
+              {...(libraryAssets !== undefined ? { libraryAssets } : {})}
+            />
+          )
+        }
         // 2026-12-23：图片三形态分流 —— 完整编辑（有提示词）/ 四视图轻量 / 交给 agent。
         // 编辑卡点「更多处理交给 agent…」临时切到 agent 形态（只影响当前节点）。
         const imageMode = cardNode.kind !== 'image'
@@ -2100,14 +2166,12 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
             view={view}
             viewport={surfaceSize}
             bottomInset={detailInset}
-            form={cardNode.kind === 'video' ? 'video' : cardNode.kind === 'audio' ? 'audio' : 'image'}
+            form={cardNode.kind === 'video' ? 'video' : 'image'}
             allNodes={allNodes ?? nodes}
             onUpdateNode={onUpdateNode}
             onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
             onMoreToAgent={(id: string) => { setAgentModeNodeId(id) }}
             {...(onRetry !== undefined ? { onRetry } : {})}
-            {...(onToast !== undefined ? { onToast } : {})}
-            {...(onUploadMedia !== undefined ? { onUploadMedia } : {})}
             {...(onNodeOpenPreview !== undefined ? { onOpenPreview: node => { onNodeOpenPreview(node) } } : {})}
             {...(libraryAssets !== undefined ? { libraryAssets } : {})}
             {...(onResolveRefs !== undefined ? { onResolveRefs } : {})}

@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
-import { INSTRUMENTAL_LYRICS } from '../../contracts/canvas.js'
 import { libraryMediaUrl } from '../../contracts/asset-library.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
 import type { ResolveRefItem } from '../../contracts/reference.js'
 import { deleteEditorDraft, getEditorDraft, setEditorDraft } from '../../editor-drafts.js'
-import { CHROME_CARD_WIDTH, CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.js'
+import { CHROME_CARD_WIDTH } from '../../canvas-aspect.js'
 import { CHROME_GAP, chromeScaleOf } from '../../canvas-view.js'
 import { FILM_PACES, filmPaceAt, pacingPrefixOf, parseCameraMoves, type CameraMove } from '../../camera-moves.js'
-import { AUDIO_FNS, DIMS, LAYER_ORDER, audioFnDisplayName, audioFnToolName, audioLayerDisplayName, assetFileFromUrl, bodyCharCount, composeItems, composeSpeechInstruct, dimOf, estSecondsOf, layerDims, stripWs, toLocalRef, type AudioCapItem, type AudioFn, type AudioLayer, type VoiceSel } from '../../voice-dims.js'
 import { generationParamOf, isReplayable, parseGenerationParams, promptFieldsOf, promptValueOf, referenceNamesOf, referenceSlotOf, resolveReferenceSummaries, typedRefSourcesOf, withCategorySources, withGenerationParam, withPromptField, withRefSources, withReferenceNames, type PromptField, type TypedRefSource } from '../../node-params.js'
 import { RESOLUTION_DISPLAY, resolutionDisplay, resolutionDisplaysFor, resolutionUpgradeTargets } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
@@ -37,14 +35,14 @@ import {
 import { DEFAULT_RIG, parseRigPrefix, rigParts, rigSummary, rigToPrefix } from '../../camera-rig.js'
 import { BriefEditor } from './BriefEditor.js'
 import { RigPicker } from './RigPicker.js'
-import { VoiceLayerPop } from './VoiceLayerPop.js'
 import { PromptEditor, type PromptEditorHandle } from './PromptEditor.js'
 import { ImageEditFinalRow, ImageEditHeader, ImageEditPromptFoot } from './ImageCardChrome.js'
 import { imageEditModifiedOf, imageEditSnapshotOf, restoreImageEditRaw, type ImageEditSnapshot } from '../../image-card-mode.js'
 import { useStudioUi, type StudioUiKey } from '../studio-locale.js'
 
-/** 输入框卡形态（REQ-031 拍板「同组件两形态」；REQ-032 加 audio 第三形态）：image = CV-281 既有；video = REQ-031；audio = 本需求。 */
-export type InputCardForm = 'image' | 'video' | 'audio'
+/** 输入框卡形态（REQ-031 拍板「同组件两形态」）：image = CV-281 既有；video = REQ-031。
+ * CV-550 起音频节点改走 `AudioInputCard` / `AudioCutCard` / `AudioAgentCard`（五形态分流）。 */
+export type InputCardForm = 'image' | 'video'
 
 /** Props for the node input card (REQ-029/031, the demo-styled editing surface). */
 export interface NodeInputCardProps {
@@ -68,10 +66,6 @@ export interface NodeInputCardProps {
   onUpdateNode(id: string, updates: Partial<StudioCanvasNode>): void
   /** 「发送」的落点 = 既有重试链路（判据唯一走 node-params.isReplayable）；缺省按钮禁用。 */
   onRetry?(id: string): void
-  /** REQ-032：frame 层非阻塞提示（fn 切换 / 清空 / 歌词保存）；缺省静默。 */
-  onToast?(message: string): void
-  /** REQ-032 Step 3：本地上传参考音色（host 落盘返 `{url, assetFile}`，**不建节点**）。缺省 = 本地上传置灰。 */
-  onUploadMedia?(file: File): Promise<{ url: string; assetFile: string } | null>
   /** 关闭（× / Esc / 选中移走共用的出口）。 */
   onClose(): void
   /** 2026-12-23：图片编辑卡「更多处理交给 agent…」—— 把当前节点切到「交给 agent 处理」卡。 */
@@ -158,130 +152,13 @@ const PAUSE_ICON = (
   </svg>
 )
 
-/** 演示 fn 菜单钮的六边形图标（btnClear 族同款 stroke 风格）。 */
-const CUBE_ICON = (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 2.7 20.7 7.4v9.2L12 21.3 3.3 16.6V7.4Z" /><path d="M3.3 7.4 12 12.1l8.7-4.7M12 12.1v9.2" />
-  </svg>
-)
-
-/** 演示清空钮的垃圾桶图标（btnClear 逐字）。 */
-const TRASH_ICON = (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M4.5 6.5h15M9.5 6.5V4.8h5v1.7M7 6.5l.9 13.2h8.2L17 6.5M10.4 10v6.6M13.6 10v6.6" />
-  </svg>
-)
-
 /** 「添加参考图」菜单的三个来源（演示顺序）；local 置灰见偏差登记。 */
 type RefSource = 'local' | 'library' | 'canvas'
 
-/** 底栏弹出层：模型 / 画幅档位 / 风格 / 摄像机 / 影片设置 / 积分 / fn 菜单 / 歌词弹层
-    （同一时刻只开一个）。audio 四层设置面板（REQ-032 Step 2）用 `layer:` 前缀记录
-    打开的是哪一层 —— 单一 openPop 状态，天然满足「同一时刻只开一个」。 */
+/** 底栏弹出层：模型 / 画幅档位 / 风格 / 摄像机 / 影片设置 / 积分（同一时刻只开一个）。 */
 type ChipPop =
-  | 'model' | 'spec' | 'style' | 'camera' | 'film' | 'credit' | 'fn' | 'lyr'
-  | `layer:${AudioLayer}`
+  | 'model' | 'spec' | 'style' | 'camera' | 'film' | 'credit'
   | null
-
-// ==================== audio 形态（REQ-032 / CV-287）：参数解析 / 序列化（模块级纯函数） ====================
-
-/**
- * 音频卡内存态（七元组 + duration/ref 透传）。每次变更**整体从本态重建**参数串
- * （不 spread 旧键 —— CS-PARAM-001「fn 切换残留上一形态的键」的结构性防线）。
- */
-interface AudioCardState {
-  fn: AudioFn
-  sel: VoiceSel
-  free: string
-  body: string
-  lyrics: string
-  lyricsOn: boolean
-  ref: string | null
-  duration: number | null
-}
-
-/** 生成参数里取字符串（snake/camel 兜底链按序找第一个字符串值；缺省 = 空串）。 */
-function audioParamString(raw: string | undefined, keys: readonly string[]): string {
-  for (const key of keys) {
-    const value = generationParamOf(raw, key)
-    if (typeof value === 'string') return value
-  }
-  return ''
-}
-
-/** 生成参数里取选中集（voice_sel 对象：dimKey → string[]；非法形状一律视同未设置）。 */
-function audioParamSel(raw: string | undefined): VoiceSel {
-  for (const key of ['voice_sel', 'voiceSel']) {
-    const value = generationParamOf(raw, key)
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const out: Record<string, readonly string[]> = {}
-      for (const [dim, words] of Object.entries(value as Record<string, unknown>)) {
-        if (Array.isArray(words) && words.every(word => typeof word === 'string')) out[dim] = words as string[]
-      }
-      return out
-    }
-  }
-  return {}
-}
-
-/**
- * 音频参数 → 内存态。读取优先级：蛇形（后端契约 / host 落卡）→ 驼峰（agent
- * pending 工具入参 text/instructPrompt/prompt/lyrics）；fn 缺失按 toolName 推断；
- * 歌词带 host 的 `[Instrumental]` 纯器乐哨兵时读作「无歌词」（CV-130）。
- */
-function parseAudioState(raw: string | undefined, toolName: string | undefined): AudioCardState {
-  const fnRaw = generationParamOf(raw, 'fn')
-  const fn: AudioFn = fnRaw === 'voice' || fnRaw === 'design' || fnRaw === 'music'
-    ? fnRaw
-    : toolName === 'music_generation' ? 'music' : 'voice'
-  const stateLyrics = audioParamString(raw, ['lyrics'])
-  const hostLyrics = audioParamString(raw, ['lyrics_prompt'])
-  const lyrics = stateLyrics !== '' ? stateLyrics : hostLyrics === INSTRUMENTAL_LYRICS ? '' : hostLyrics
-  const lyricsOnRaw = generationParamOf(raw, 'lyrics_on') ?? generationParamOf(raw, 'lyricsOn')
-  const durationRaw = generationParamOf(raw, 'duration')
-  const ref = audioParamString(raw, ['refaudio'])
-  return {
-    fn,
-    sel: audioParamSel(raw),
-    free: fn === 'music'
-      ? audioParamString(raw, ['caption_prompt', 'prompt'])
-      : audioParamString(raw, ['voice_free', 'voiceFree', 'instruct_prompt', 'instructPrompt']),
-    body: audioParamString(raw, ['txt_prompt', 'text']),
-    lyrics,
-    lyricsOn: typeof lyricsOnRaw === 'boolean' ? lyricsOnRaw : lyrics.trim() !== '',
-    ref: ref === '' ? null : ref,
-    duration: typeof durationRaw === 'number' && Number.isFinite(durationRaw) ? durationRaw : null,
-  }
-}
-
-/**
- * 内存态 → `generationPrompt`（整体重建）。键形（方案 §四）：
- * tts = `{fn, voice_sel, txt_prompt, instruct_prompt, voice_free, refaudio?, lyrics_prompt?, lyrics_on}`；
- * music = `{fn, voice_sel, caption_prompt, lyrics_prompt?, duration?, lyrics_on}`。
- * 歌词内容双写：`lyrics`（卡态，关开关也保留）+ `lyrics_prompt`（host 契约，仅
- * 开关开且非空才写 —— 否则 host 重放会把关掉的歌词唱出来）。
- */
-function buildAudioPrompt(state: AudioCardState): string {
-  const params: Record<string, unknown> = {
-    fn: state.fn,
-    voice_sel: state.sel,
-    txt_prompt: state.body,
-    lyrics_on: state.lyricsOn,
-  }
-  if (state.lyrics.trim() !== '') params.lyrics = state.lyrics
-  if (state.lyricsOn && state.lyrics.trim() !== '') params.lyrics_prompt = state.lyrics
-  if (state.ref !== null && state.ref !== '') params.refaudio = state.ref
-  if (state.fn === 'music') {
-    params.caption_prompt = state.free
-    // Step 1 透传既有 duration（host 落卡值；D-MusicDur 由 Step 3 接管为 est 值）
-    if (state.duration !== null) params.duration = state.duration
-  } else {
-    params.voice_free = state.free
-    const instruct = composeSpeechInstruct(state.sel, state.free)
-    if (instruct !== '') params.instruct_prompt = instruct
-  }
-  return JSON.stringify(params)
-}
 
 /** video 托盘分类定义（拍板「同组件两形态」的槽位配置化）。 */
 interface TrayCategory {
@@ -364,11 +241,10 @@ type VideoMode = 'fl' | 'omni'
 
 export function NodeInputCard(props: NodeInputCardProps) {
   const { t, snapshot } = useStudioUi()
-  const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onToast, onUploadMedia, onClose, onMoreToAgent } = props
+  const { node, view, viewport, bottomInset, allNodes, libraryAssets, onResolveRefs, onOpenPreview, onUpdateNode, onRetry, onClose, onMoreToAgent } = props
   const form: InputCardForm = props.form ?? 'image'
   const isImage = form === 'image'
   const isVideo = form === 'video'
-  const isAudio = form === 'audio'
   const rootRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   // 入场动画：演示「未选中态停在锚点上，16px 下坠偏移 + 渐隐」——挂载次帧才挂
@@ -481,11 +357,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
     return parseShotCardText(card.text) === null ? null : card
   }, [isVideo, node.generationPrompt, allNodes])
 
-  /** Esc / × / 选中移走 —— 草稿保留（重开回填），与浮层同一纪律。
-      audio 形态：文本域还没 blur 时 Esc 直接关卡（keyDown 先于 blur），把内存态
-      落一次参数（commitAudio 串一致时自动跳过，不会产生重复撤销快照）。 */
+  /** Esc / × / 选中移走 —— 草稿保留（重开回填），与浮层同一纪律。 */
   const closeKeepingDraft = (): void => {
-    if (isAudio) commitAudio(audio)
     const dirty = promptFields.some(field => fieldDrafts[field.key] !== undefined && fieldDrafts[field.key] !== promptValueOf(node, field.key))
     if (dirty) setEditorDraft(node.id, { prompt: fieldDrafts })
     else deleteEditorDraft(node.id)
@@ -644,229 +517,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
     playingAudioRef.current = el
     setPlayingKey(key)
   }
-
-  // ==================== audio 形态：七元组状态 + 整体重写写回（REQ-032 Step 1） ====================
-  const [audio, setAudio] = useState<AudioCardState>(() => parseAudioState(node.generationPrompt, node.toolName))
-  /** chips 渲染条目（层序遍历 sel，自由段垫底 —— 演示 renderCaption 同序）。 */
-  const audioItems = useMemo(() => composeItems(audio.sel, audio.free), [audio.sel, audio.free])
-  /** 文本域草稿：onChange 只进内存态（updateNode 每次调用都进撤销栈，逐键写回会把
-      undo 拆成单字级）；blur / 离散动作（chips ×、确定、fn 切换、清空）才落参数。 */
-  const [lyricsDraft, setLyricsDraft] = useState(() => audio.lyrics)
-  /** 唯一写回口：整体重建参数串 + 同步 toolName（fn 决定工具；键形随 fn 原子重写）。
-      串与当前一致则跳过写回 —— blur 无改动时不留空的撤销快照。 */
-  const commitAudio = (next: AudioCardState, toastText?: string): void => {
-    setAudio(next)
-    const raw = buildAudioPrompt(next)
-    if (rawRef.current !== raw) {
-      rawRef.current = raw
-      onUpdateNode(node.id, { toolName: audioFnToolName(next.fn), generationPrompt: raw })
-    }
-    if (toastText !== undefined) onToast?.(toastText)
-  }
-  /** 词条 ×（演示 caption click data-rm）：单删一个词，层空则删键。 */
-  const removeAudioTok = (dim: string, word: string): void => {
-    const words = (audio.sel[dim] ?? []).filter(item => item !== word)
-    const sel: Record<string, readonly string[]> = { ...audio.sel }
-    if (words.length > 0) sel[dim] = words
-    else delete sel[dim]
-    commitAudio({ ...audio, sel })
-  }
-  /**
-   * 面板选词（演示 `chooseWord` :1267-1290）：语义全在这里，控件只报事件 ——
-   * - 已选 → 取消（再点一次）；未选且 `many` 满额 → **拒绝 + toast**（不静默丢弃）；
-   * - 未选且 `many` 未满 / `one` / `seg` → 追加；`one`/`seg` 是「替换」（先清再放一个）；
-   * - `excl` 互斥组（lang ↔ dialect）：本次真选中时，清掉同组另一维。
-   */
-  const chooseAudioWord = (dimKey: string, word: string): void => {
-    const dim = dimOf(dimKey)
-    if (dim === null) return
-    const cur = audio.sel[dimKey] ?? []
-    const max = dim.mode === 'many' ? (dim.max ?? 3) : 1
-    let next: readonly string[]
-    if (cur.includes(word)) {
-      next = cur.filter(item => item !== word)
-    } else if (dim.mode === 'many') {
-      if (cur.length >= max) {
-        onToast?.(t('vinToastLimitWords', { name: dim.n, max }))
-        return
-      }
-      next = [...cur, word]
-    } else {
-      next = [word]
-    }
-    const sel: Record<string, readonly string[]> = { ...audio.sel }
-    if (next.length > 0) sel[dimKey] = next
-    else delete sel[dimKey]
-    // 互斥组：本次真的选中了一个词时，同组其余维度一律清空（演示 :1285-1289）。
-    if (next.length > 0 && dim.excl !== undefined) {
-      for (const other of DIMS) {
-        if (other.k !== dimKey && other.excl === dim.excl) delete sel[other.k]
-      }
-    }
-    commitAudio({ ...audio, sel })
-  }
-  /** 滑杆取档（演示 `setSlide` :1292-1297）：写**档位词**永不写数字；回拖到空则删键。 */
-  const setAudioSlide = (dimKey: string, stop: string | null): void => {
-    const sel: Record<string, readonly string[]> = { ...audio.sel }
-    if (stop === null) delete sel[dimKey]
-    else sel[dimKey] = [stop]
-    commitAudio({ ...audio, sel })
-  }
-  /** 清空本层（演示 `.pclr`）：只删本层各维的键，不动自由段/正文/其他层。 */
-  const clearAudioLayer = (layer: AudioLayer): void => {
-    const sel: Record<string, readonly string[]> = { ...audio.sel }
-    let touched = false
-    for (const d of layerDims(layer)) {
-      if (sel[d.k] !== undefined) { delete sel[d.k]; touched = true }
-    }
-    if (!touched) return
-    commitAudio({ ...audio, sel })
-  }
-
-  // ==================== 参考音色槽（REQ-032 Step 3，演示 .ref-slot :932）====================
-  /** 仅 voice 模式渲染（design/music 隐藏槽，但状态保留、发送不带 —— §六）。 */
-  const refSlotVisible = isAudio && audio.fn === 'voice'
-  /**
-   * 三来源候选池：画布 kind==='audio' 且有 url 的节点 + 资产库里带音频媒体的条目 + 本地上传。
-   * 资产库侧**不按分类过滤**（角色/场景资产也可以带音色样本，多一条候选比漏一条好）；
-   * 「音色」分类只是给用户一个专门的收纳 tab。
-   */
-  const audioRefCandidates = useMemo(() => {
-    const fromCanvas = allNodes
-      .filter(candidate => candidate.id !== node.id
-        && candidate.kind === 'audio'
-        && candidate.url !== undefined)
-      .map(candidate => ({
-        ref: candidate.id,
-        label: candidate.title ?? candidate.filename ?? t('refUndefinedName'),
-        url: candidate.url as string,
-        source: 'canvas' as const,
-      }))
-    const fromLibrary = (libraryAssets ?? []).flatMap(asset => {
-      const media = asset.media.find(entry => entry.kind === 'audio')
-      if (media === undefined) return []
-      return [{
-        ref: `lib:${asset.id}`,
-        label: asset.name,
-        url: libraryMediaUrl(asset.id, media.file),
-        assetFile: media.file,
-        source: 'library' as const,
-      }]
-    })
-    return [...fromCanvas, ...fromLibrary]
-  }, [allNodes, libraryAssets, node.id, t])
-
-  /** 已选参考音色的显示名（local: 查不到时退回 basename）。 */
-  const audioRefLabel = audio.ref === null
-    ? null
-    : (audioRefCandidates.find(candidate =>
-        candidate.ref === audio.ref
-        || (candidate.source === 'library' && audio.ref === toLocalRef(candidate.assetFile))
-        || (candidate.source === 'canvas' && audio.ref === toLocalRef(assetFileFromUrl(candidate.url)))
-      )?.label ?? assetFileFromUrl(audio.ref))
-
-  /** 选一个参考音色（单选 0/1）：存 `local:<assetFile>`；再点已选 = 取消。 */
-  const pickAudioRef = (candidate: { ref: string; label: string; url: string; source: 'canvas' | 'library'; assetFile?: string }): void => {
-    const next = candidate.source === 'library'
-      ? toLocalRef(candidate.assetFile ?? assetFileFromUrl(candidate.url))
-      : toLocalRef(assetFileFromUrl(candidate.url))
-    commitAudio({ ...audio, ref: audio.ref === next ? null : next })
-  }
-  /** 清除参考音色（演示 refX :2177）。 */
-  const clearAudioRef = (): void => {
-    if (audio.ref === null) return
-    commitAudio({ ...audio, ref: null }, t('vinToastRefCleared'))
-  }
-  /** 本地上传（B1：**真通道**——accept audio/* → uploadStudioMedia 落盘返 assetFile，不建节点）。 */
-  const uploadAudioRef = async (file: File): Promise<void> => {
-    if (onUploadMedia === undefined) return
-    try {
-      const uploaded = await onUploadMedia(file)
-      if (uploaded === null) return
-      commitAudio({ ...audio, ref: toLocalRef(uploaded.assetFile) })
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('vinUploadRefFailed'))
-    }
-  }
-  /** 参考音色选择器开关（本地上传 / 选择资产 / 画布导入 —— 三来源内联菜单）。 */
-  const [audioRefMenu, setAudioRefMenu] = useState<'src' | 'library' | 'canvas' | null>(null)
-
-  /** fn 切换（演示 setFn）：参数整体按新形态重建，不合并旧键；toast 报所切功能。 */
-  const switchAudioFn = (next: AudioFn): void => {
-    if (next === audio.fn) return
-    setOpenPop(null)
-    commitAudio({ ...audio, fn: next }, t('vinToastFn', { name: audioFnDisplayName(next, snapshot.active) }))
-  }
-  /** 清空（演示 btnClear）：music 清描述+歌词；其余清词条+描述+正文。 */
-  const clearAudio = (): void => {
-    if (audio.fn === 'music') {
-      commitAudio({ ...audio, free: '', lyrics: '', lyricsOn: false }, t('vinToastClearedMusic'))
-    } else {
-      commitAudio({ ...audio, sel: {}, free: '', body: '' }, t('vinToastClearedSpeech'))
-    }
-  }
-  /** 歌词弹层「确定」（演示 lyrOk）：只剥尾空白；有词且开关关着则自动打开开关。 */
-  const confirmLyrics = (): void => {
-    const lyrics = lyricsDraft.replace(/\s+$/, '')
-    setOpenPop(null)
-    commitAudio(
-      { ...audio, lyrics, lyricsOn: lyrics !== '' ? true : audio.lyricsOn },
-      lyrics !== ''
-        ? t('vinToastLyricsSaved', { count: stripWs(lyrics).length })
-        : t('vinToastLyricsEmpty'),
-    )
-  }
-  /** 歌词开关（演示 lyrSw）：关 = 只写开关（歌词文本保留在卡态）；开 = 顺带弹编辑层。 */
-  const toggleLyrics = (): void => {
-    const next = !audio.lyricsOn
-    if (next) {
-      setLyricsDraft(audio.lyrics)
-      setOpenPop('lyr')
-    } else {
-      setOpenPop(null)
-    }
-    commitAudio({ ...audio, lyricsOn: next })
-  }
-  // 双分支口径（演示 est/credit 共用同一 n）：music = 描述+歌词仅去空白（标点
-  // 保留，它们对节奏有贡献）；voice/design = 正文去空白去标点（探针 139 净字真值）。
-  const audioChars = audio.fn === 'music'
-    ? stripWs(audio.free).length + stripWs(audio.lyrics).length
-    : bodyCharCount(audio.body)
-  const audioEst = estSecondsOf(audioChars)
-  /**
-   * 音频预估参数：`music` 按时长（秒 × 1），`voice` / `design` 走 `txt2speech` 固定价。
-   *
-   * 时长取 `audioEst`（发送时 music 正是把它当 duration 提交，见 `send` 的
-   * `D-MusicDur` 分支），所以这里报的价与真正提交的那一次同参数。
-   */
-  const audioQuoteParams: CreditQuoteParams | null = audioEst === 0
-    // 没写正文 = 不可提交，报价也就没有意义（显示 `—` 而不是报一个 0 或固定价）。
-    ? null
-    : audio.fn === 'music'
-      ? { kind: 'audio', audioFn: 'music', prompt: audio.free, lyrics: audio.lyrics, duration: audioEst }
-      : { kind: 'audio', audioFn: audio.fn, prompt: audio.body }
-  // 发送前校验（产品收严：探针实证 host 重放缺 txt_prompt 直接 422 —— voice/design
-  // 正文必填；music 描述必填与演示 generate 同文案）。
-  const audioIssue: string | null = !isAudio ? null
-    : audio.fn === 'music'
-      ? (audio.free.trim() === '' ? t('vinIssueMusicDesc') : null)
-      : (audio.body.trim() === '' ? t('vinIssueSpeechBody') : null)
-  // 描述区条目 + 分隔符（演示 renderCaption :1247-1254）：层内「，」、跨层「；」，
-  // 自由段前导自带标点则不补；自由段永远垫底。
-  const audioCaptionRows: readonly { sep: string | null; item: AudioCapItem }[] = (() => {
-    let prevL: AudioLayer | null = null
-    return audioItems.map((item, index) => {
-      let sep: string | null = null
-      if (index > 0 && !(item.t === 'free' && /^[，,；;。、]/.test(item.s ?? ''))) {
-        sep = item.t === 'tok' && prevL !== null && item.L !== prevL ? '；' : '，'
-      }
-      if (item.t === 'tok') prevL = item.L ?? null
-      return { sep, item }
-    })
-  })()
-  // 自由段前补「，」的前提是前面真有词条（只写自由段时不补前导逗号）
-  const audioFreeSep = audioItems.some(item => item.t === 'tok') && audio.free !== '' && !/^[，,；;。、]/.test(audio.free)
-  const audioBodyPlaceholder = audio.fn === 'design' ? t('vinPlaceholderDesign') : t('vinPlaceholderVoice')
 
   // ==================== image 形态托盘（CV-281 既有路径，零改动） ====================
   const slot = referenceSlotOf(node)
@@ -1204,7 +854,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
 
   // ---- 发送：判据唯一走 isReplayable（红线②）；先落字段再重试（C4 同款）----
   // video 形态发送前追加官方硬规则校验（音频不能唯一 / 合计 12；时长合计由 Host 强校验）。
-  // audio 形态双分支校验（body/caption 必填）+ 参数整体重写后同样落这条链。
   /** 英文是否过期（brief 通道专属；无 brief 的节点恒 false，不参与）。 */
   const briefStale = brief !== null && isBriefStale(node.generationPrompt)
   const canSend = onRetry !== undefined && node.isLoading !== true && isReplayable(node)
@@ -1231,21 +880,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
         setError(t('vinTotalBreakdownError', { total, images, videos, audios, max: VIDEO_CAPS.total }))
         return
       }
-    }
-    if (isAudio) {
-      // 双分支校验（防御性；按钮禁用已拦）+ 参数整体重写（fn 切换原子性 / instruct_prompt 重算）
-      if (audioIssue !== null) {
-        setError(audioIssue)
-        return
-      }
-      // 发送语义（§六）：仅 voice 携带 refaudio（design/music 隐藏槽但状态保留，
-      // 发送不带）；music 带 duration（D-MusicDur：= estSeconds 估算变承诺，探针 4 证实精确生效）。
-      const next: AudioCardState = audio.fn === 'music'
-        ? { ...audio, duration: audioEst, ref: null }
-        : audio.fn === 'voice'
-          ? audio
-          : { ...audio, ref: null }
-      commitAudio(next)
     }
     commitAll()
     onRetry?.(node.id)
@@ -1307,8 +941,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
   // 布局宽按视觉比例反推：视觉宽 = 布局宽×effScale ≤ 可视区宽百分比（演示
   // min(792|760px, 93|92vw) 的同式收敛，只是 vw 要除掉 k——k>1 时不反推会整卡甩出视口）。
   // 字号不缩、只收行宽（与演示窄窗下 min() 收缩同语义）。
-  const cardWidthMax = isAudio ? CHROME_CARD_WIDTH_AUDIO : CHROME_CARD_WIDTH
-  const cardViewportRatio = isAudio ? 0.93 : 0.92
+  const cardWidthMax = CHROME_CARD_WIDTH
+  const cardViewportRatio = 0.92
   const layoutWidth = Math.min(cardWidthMax, (viewport.width * cardViewportRatio) / Math.max(effScale, 1e-6))
 
   return (
@@ -1338,16 +972,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
       }}
     >
       <div className="csInputCardAct">
-        {/* 演示 p-act：audio 形态多一个清空钮（btnClear 逐字）；放大态已按拍板移除。 */}
-        {isAudio && (
-          <button
-            type="button"
-            className="csInputCardIb"
-            title={audio.fn === 'music' ? t('vinClearMusic') : t('vinClearSpeech')}
-            aria-label={t('vinClear')}
-            onClick={clearAudio}
-          >{TRASH_ICON}</button>
-        )}
         <button type="button" className="csInputCardIb" aria-label={t('setClose')} onClick={closeKeepingDraft}>×</button>
       </div>
 
@@ -1382,9 +1006,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
         </div>
       )}
 
-      {/* 参考托盘：image = CV-281 既有单托盘；video = 分类托盘（fl 双槽 / omni 三分类）；
-          audio 不渲染托盘（参考音色 ref-slot 是 Step 3，refaudio 参数已随态透传）。 */}
-      {isAudio ? null : isVideo ? (
+      {/* 参考托盘：image = CV-281 既有单托盘；video = 分类托盘（fl 双槽 / omni 三分类）。 */}
+      {isVideo ? (
         <div className="csInputCardRefs csVideoTray">
           {videoCategories.map(cat => {
             const items = categoryNames(cat)
@@ -1623,148 +1246,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
           </span>
         </div>
       )}
-      {/* audio 形态主体（REQ-032 Step 1，演示 .p-body 1:1）：描述区（词条 chips +
-          自由段 textarea，括号括起）→ 正文 / 音乐描述。层 pill 面板 Step 2 接线。 */}
-      {isAudio && (
-        <div className="csAudioBody">
-          {audio.fn !== 'music' ? (
-            <div className="csAudioCapWrap">
-              {/* 参考音色槽（演示 .ref-slot :932，住在描述框里）：+ ↔ 已选（波形 art +
-                  title）；× 清除 toast；三来源内联菜单（本地上传 / 选择资产 / 画布导入）。 */}
-              {refSlotVisible && (
-                <span className="csAudioRefSlotWrap">
-                  <button
-                    type="button"
-                    className={audio.ref !== null ? 'csAudioRefSlot has' : 'csAudioRefSlot'}
-                    title={audio.ref !== null ? t('vinRefAudioTitle', { label: audioRefLabel ?? '' }) : t('vinRefAudioAdd')}
-                    aria-expanded={audioRefMenu !== null}
-                    onClick={() => { setAudioRefMenu(previous => (previous === null ? 'src' : null)) }}
-                  >
-                    {audio.ref === null
-                      ? <span className="csAudioRefPlus">+</span>
-                      : <span className="csAudioRefWave"><i /><i /><i /><i /><i /><i /><i /><i /></span>}
-                    <span className="csAudioRefLb">{t('vinRefAudioLabel')}</span>
-                    {audio.ref !== null && (
-                      <i
-                        className="csAudioRefX"
-                        role="button"
-                        tabIndex={0}
-                        title={t('vinRefAudioClear')}
-                        aria-label={t('vinRefAudioClear')}
-                        onClick={event => { event.stopPropagation(); clearAudioRef() }}
-                        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.stopPropagation(); clearAudioRef() } }}
-                      >×</i>
-                    )}
-                  </button>
-                  {audioRefMenu !== null && (
-                    <span className="csAudioRefPop">
-                      <span className="csAudioRefPopHead">{t('vinRefAudioHead')}</span>
-                      {audioRefMenu === 'src' ? (
-                        <>
-                          <button
-                            type="button"
-                            className="csAudioRefPopItem"
-                            disabled={onUploadMedia === undefined}
-                            title={onUploadMedia === undefined ? t('vinLocalPending') : t('vinAudioHint')}
-                            onClick={() => {
-                              setAudioRefMenu(null)
-                              const input = document.createElement('input')
-                              input.type = 'file'
-                              input.accept = 'audio/*'
-                              input.onchange = () => { const file = input.files?.[0]; if (file !== undefined) void uploadAudioRef(file) }
-                              input.click()
-                            }}
-                          >{t('vinLocalPending')}</button>
-                          <button
-                            type="button"
-                            className="csAudioRefPopItem"
-                            disabled={(libraryAssets ?? []).length === 0}
-                            onClick={() => { setAudioRefMenu('library') }}
-                          >{t('vinChooseAsset')}</button>
-                          <button
-                            type="button"
-                            className="csAudioRefPopItem"
-                            onClick={() => { setAudioRefMenu('canvas') }}
-                          >{t('vinCanvasImport')}</button>
-                          <span className="csAudioRefPopHint">{t('vinAudioHint')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="csAudioRefPopHead">
-                            {audioRefMenu === 'canvas' ? t('vinImportFromCanvas') : t('vinChooseFromLibrary')}
-                            <button type="button" className="csInputCardIb" aria-label={t('vinBack')} onClick={() => { setAudioRefMenu('src') }}>‹</button>
-                          </span>
-                          {(() => {
-                            const pool = audioRefCandidates.filter(candidate => candidate.source === audioRefMenu)
-                            return pool.length === 0
-                              ? <span className="csAudioRefPopEmpty">{t('vinRefAudioEmpty')}</span>
-                              : pool.map(candidate => (
-                                <button
-                                  type="button"
-                                  key={candidate.ref}
-                                  className={audio.ref === toLocalRef(candidate.source === 'library' ? (candidate.assetFile ?? '') : assetFileFromUrl(candidate.url)) ? 'csAudioRefPopItem on' : 'csAudioRefPopItem'}
-                                  onClick={() => { pickAudioRef(candidate); setAudioRefMenu(null) }}
-                                >
-                                  <span className="csAudioRefWave sm"><i /><i /><i /><i /><i /><i /><i /><i /></span>
-                                  <span className="csAudioRefPopLabel">{candidate.label}</span>
-                                </button>
-                              ))
-                          })()}
-                        </>
-                      )}
-                    </span>
-                  )}
-                </span>
-              )}
-              {audioCaptionRows.map(({ sep, item }, index) => (
-                item.t === 'tok' ? (
-                  <span key={`${item.dim ?? 'x'}-${item.w ?? 'x'}-${String(index)}`}>
-                    {sep !== null && <span className="csAudioSep">{sep}</span>}
-                    <span className="csAudioTok">
-                      {item.w}
-                      <button
-                        type="button"
-                        className="csAudioTokX"
-                        aria-label={t('vinAriaRemoveToken', { word: item.w ?? '' })}
-                        onClick={() => { removeAudioTok(item.dim ?? '', item.w ?? '') }}
-                      >×</button>
-                    </span>
-                  </span>
-                ) : null
-              ))}
-              {audioFreeSep && <span className="csAudioSep">，</span>}
-              <textarea
-                className="csAudioCapFree"
-                value={audio.free}
-                placeholder={audioItems.length === 0 ? t('vinPlaceholderCap') : ''}
-                onChange={event => { setAudio(previous => ({ ...previous, free: event.target.value })) }}
-                onBlur={() => { commitAudio(audio) }}
-              />
-            </div>
-          ) : (
-            <div className="csAudioMusicWrap">
-              <textarea
-                className="csAudioMusicDesc"
-                value={audio.free}
-                placeholder={t('vinPlaceholderMusic')}
-                onChange={event => { setAudio(previous => ({ ...previous, free: event.target.value })) }}
-                onBlur={() => { commitAudio(audio) }}
-              />
-            </div>
-          )}
-          {audio.fn !== 'music' && (
-            <div className="csAudioBodyWrap">
-              <textarea
-                className="csAudioBodyText"
-                value={audio.body}
-                placeholder={audioBodyPlaceholder}
-                onChange={event => { setAudio(previous => ({ ...previous, body: event.target.value })) }}
-                onBlur={() => { commitAudio(audio) }}
-              />
-            </div>
-          )}
-        </div>
-      )}
       {/* REQ-043（CV-520）：走母语意图通道的视频节点 —— 三层结构替换现状提示词区。
           brief 存在才进这条分支；手搓 / 老节点继续走下面的现状 UI（零改动）。 */}
       {brief !== null && (
@@ -1797,7 +1278,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
         </div>
       )}
 
-      {brief === null && !isAudio && (
+      {brief === null && (
       <div className="csInputCardPromptWrap">
         {promptFields.map(field => (
           <PromptEditor
@@ -1945,137 +1426,6 @@ export function NodeInputCard(props: NodeInputCardProps) {
           </button>
         </div>
       </div>
-      ) : form === 'audio' ? (
-        <div className="csInputCardFoot csAudioFoot">
-          <div className="csAudioFootLeft">
-            {/* 节点功能菜单（演示 .fmenus：向上展开，三项 + 对勾高亮，切换即重写工具名）。 */}
-            <div className={openPop === 'fn' ? 'csAudioFnMenus open' : 'csAudioFnMenus'}>
-              <button
-                type="button"
-                className="csAudioFnBtn"
-                aria-haspopup="true"
-                aria-expanded={openPop === 'fn'}
-                title={t('vinFnTitle')}
-                onClick={() => { togglePop('fn') }}
-              >
-                <span className="csAudioFnIcon">{CUBE_ICON}</span>
-                <span>{audioFnDisplayName(audio.fn, snapshot.active)}</span>
-                <svg className="csAudioFnCaret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
-              </button>
-              {openPop === 'fn' && (
-                <div className="csAudioFnPop" role="group" aria-label={t('vinFnAria')}>
-                  {AUDIO_FNS.map(item => (
-                    <button
-                      key={item.k}
-                      type="button"
-                      className={item.k === audio.fn ? 'csAudioFnItem on' : 'csAudioFnItem'}
-                      role="menuitemradio"
-                      aria-checked={item.k === audio.fn}
-                      onClick={() => { switchAudioFn(item.k) }}
-                    >{audioFnDisplayName(item.k, snapshot.active)}</button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {/* 人声歌词（仅音乐生成）：chip 开弹层 + 侧拨开关（演示 .lyr-sel）。 */}
-            {audio.fn === 'music' && (
-              <span className="csAudioLyricSel">
-                <button
-                  type="button"
-                  className={audio.lyricsOn ? 'csInputPill csInputPillAccent' : 'csInputPill'}
-                  onClick={() => {
-                    if (openPop === 'lyr') { setOpenPop(null); return }
-                    setLyricsDraft(audio.lyrics)
-                    setOpenPop('lyr')
-                  }}
-                >
-                  {t('vinLyrics')} <span className="csInputPillCaret">▾</span>
-                </button>
-                <button
-                  type="button"
-                  className={audio.lyricsOn ? 'csAudioLyricSwitch on' : 'csAudioLyricSwitch'}
-                  role="switch"
-                  aria-checked={audio.lyricsOn}
-                  title={t('vinLyricsToggleTitle')}
-                  onClick={toggleLyrics}
-                ><i /></button>
-                {openPop === 'lyr' && (
-                  <span className="csAudioLyrPop">
-                    <span className="csAudioLyrHead">{t('vinLyrics')}</span>
-                    <textarea
-                      className="csAudioLyrText"
-                      value={lyricsDraft}
-                      placeholder={t('vinLyricsPlaceholder')}
-                      onChange={event => { setLyricsDraft(event.target.value) }}
-                    />
-                    <span className="csAudioLyrFoot">
-                      <span className="csAudioLyrHint">{lyricsDraft !== '' ? t('vinLyricsHintFilled', { count: stripWs(lyricsDraft).length }) : t('vinLyricsHintEmpty')}</span>
-                      <button type="button" className="csAudioLyrOk" onClick={confirmLyrics}>{t('vinOk')}</button>
-                    </span>
-                  </span>
-                )}
-              </span>
-            )}
-            {/* 四层层 pill（演示 :991-1020）：点击开/关本层设置面板；本层已选词条则
-                加 .has 高亮（accent 描边）。同一时刻只开一层 —— openPop 是单值。 */}
-            {audio.fn !== 'music' && (
-              <div className="csAudioLayerRow">
-                {LAYER_ORDER.map(layer => {
-                  const open = openPop === `layer:${layer}`
-                  const has = layerDims(layer).some(d => (audio.sel[d.k] ?? []).length > 0)
-                  return (
-                    <span key={layer} className="csInputSel">
-                      <button
-                        type="button"
-                        className={
-                          'csInputPill csAudioLayerPill'
-                          + (open ? ' csInputPillOn' : '')
-                          + (has ? ' csAudioLayerPillHas' : '')
-                        }
-                        aria-expanded={open}
-                        title={t('vinLayerLibTitle', { name: audioLayerDisplayName(layer as AudioLayer, snapshot.active) })}
-                        onClick={() => { setOpenPop(open ? null : `layer:${layer}`) }}
-                      >
-                        {audioLayerDisplayName(layer as AudioLayer, snapshot.active)} <span className="csInputPillCaret">▾</span>
-                      </button>
-                      {open && (
-                        <VoiceLayerPop
-                          layer={layer}
-                          sel={audio.sel}
-                          onChoose={chooseAudioWord}
-                          onSlide={setAudioSlide}
-                          onClear={() => { clearAudioLayer(layer) }}
-                          onClose={() => { setOpenPop(null) }}
-                        />
-                      )}
-                    </span>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-          <div className="csInputCardFootRight">
-            {/* 预估：服务端报价（TTS / 音色设计固定价，音乐按时长）。0 字不报（`—`）。 */}
-            <CreditChip
-              params={audioQuoteParams}
-              hint={audioEst === 0
-                ? t('vinQuoteEmpty')
-                : t('vinQuoteAudio', { seconds: audioEst })}
-            />
-            <button
-              type="button"
-              className="csInputSend"
-              disabled={!canSend || audioIssue !== null}
-              title={!canSend
-                ? onRetry === undefined
-                  ? t('vinSendNoRetry')
-                  : node.isLoading === true ? t('vinSendBusy') : t('vinSendNotReplayable')
-                : audioIssue ?? t('vinSendTitleAudio')}
-              aria-label={t('vinSend')}
-              onClick={send}
-            >↑</button>
-          </div>
-        </div>
       ) : (
         <div className="csInputCardFoot">
           <div className="csInputCardFootLeft">

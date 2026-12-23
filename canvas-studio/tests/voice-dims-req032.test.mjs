@@ -144,12 +144,13 @@ test('REQ-032 Step 3 local: 约定：三来源归一 assetFile，host 剥前缀�
 // ==================== REQ-032 / CV-287 Step 3：参考音色接线 / 时长承诺 ====================
 
 test('REQ-032 Step 3 接线：ref-slot 仅 voice 渲染 + 三来源 + 单选 0/1', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
+  // CV-550：音频编辑卡从 NodeInputCard 拆到 AudioInputCard。
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
   const frame = await read('src/client/StudioFrame.tsx')
   const surface = await read('src/client/canvas/CanvasSurface.tsx')
   // 仅 voice 模式渲染（design/music 隐藏槽，状态保留、发送不带）。
-  assert.match(card, /const refSlotVisible = isAudio && audio\.fn === 'voice'/, 'ref-slot 必须仅 voice 可见')
-  assert.match(card, /\{refSlotVisible && \(/, 'ref-slot 必须按 refSlotVisible 渲染')
+  assert.match(card, /const refSlotVisible = audio\.fn === 'voice'/, 'ref-slot 必须仅 voice 可见')
+  assert.match(card, /const refSection = refSlotVisible && \(/, 'ref-slot 必须按 refSlotVisible 渲染')
   // 候选池：画布 kind==='audio' + 资产库「音色」分类（音频媒体）。
   assert.match(card, /candidate\.kind === 'audio'/, '画布候选必须收音频节点')
   assert.match(card, /entry\.kind === 'audio'/, '资产库候选必须收音频媒体')
@@ -180,16 +181,19 @@ test('REQ-032 Step 3 接线：ref-slot 仅 voice 渲染 + 三来源 + 单选 0/1
 })
 
 test('REQ-032 Step 3 发送语义：仅 voice 带 refaudio + music 带 duration（D-MusicDur）', async () => {
-  const card = await read('src/client/canvas/NodeInputCard.tsx')
-  // music = duration 承诺（= estSeconds 估算变承诺，探针 4 证实精确生效）。
-  assert.match(card, /\{ \.\.\.audio, duration: audioEst, ref: null \}/, 'music 发送必须写 duration=估算且清 ref')
+  const card = await read('src/client/canvas/AudioInputCard.tsx')
+  const state = await read('src/client/canvas/audio-card-state.ts')
+  // CV-550 A3：显式 duration 优先（audioMusicDuration = audio.duration ?? 估算/30s），
+  // 不再用字数估算覆盖用户在卡里设的时长。
+  assert.match(card, /const audioMusicDuration = audio\.duration \?\? \(audioEst > 0 \? audioEst : DURATION_FALLBACK\)/, '音乐时长必须显式优先、缺省才退回字数估算')
+  assert.match(card, /\{ \.\.\.audio, duration: audioMusicDuration, ref: null \}/, 'music 发送必须写有效时长且清 ref')
   // design 隐藏槽：状态保留、发送不带 refaudio（第三分支落 ref: null）。
   assert.match(card, /: audio\.fn === 'voice'\s*\n\s*\? audio\s*\n\s*: \{ \.\.\.audio, ref: null \}/, 'design 发送必须清 ref（隐藏但保留状态，发送不带）')
   // voice 原样带 refaudio（含 local: 前缀，host 侧 Step 4 再 promote）。
   assert.match(card, /const next: AudioCardState = audio\.fn === 'music'/, '发送必须按 fn 三路分支')
   assert.match(card, /commitAudio\(next\)/, 'voice 发送必须原样带 refaudio')
   // 非 music 隐藏 duration（不写 duration 键 —— buildAudioPrompt 已有 fn 分支）。
-  assert.match(card, /params\.duration = state\.duration/, 'duration 必须仅在 music 分支写回')
+  assert.match(state, /if \(state\.fn === 'music'\) \{\n\s*params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free\n\s*if \(state\.duration !== null\) params\.duration = state\.duration/, 'duration 必须仅在 music 分支写回')
 })
 
 // ==================== REQ-032 / CV-287 Step 4：host 转真（local: promote + 副文案 + 标题） ====================
@@ -255,9 +259,12 @@ test('REQ-032 Step 5 audio 字幕条：描述+正文合成一行，仅产物后�
   assert.match(node, /node\.kind === 'audio' && node\.url === undefined/, '字幕条必须仅产物已落时渲染')
   assert.match(node, /csNodeAudioCapstrip/, '字幕条必须挂 csNodeAudioCapstrip 类')
   // 拼装：voice/design = (描述) 正文；music = (描述) ♪ 含人声歌词（歌词开关开着时）。
+  // CV-550 A1：描述/正文/歌词统一走 audioPromptViewOf（新旧两套键形都认）。
   assert.match(node, /hasLyrics \? t\('nodeMusicLyricsBadge'\) : null/, 'music 分支必须拼 ♪ 含人声歌词（走字典）')
-  assert.match(node, /fn === 'music' \? String\(params\.caption_prompt \?\? ''\) : String\(params\.instruct_prompt \?\? ''\)/, '描述源必须按 fn 分支（music=caption_prompt / 其余=instruct_prompt）')
-  assert.match(node, /String\(params\.txt_prompt \?\? ''\)/, '正文源必须取 txt_prompt')
+  assert.match(node, /import \{ audioPromptViewOf \} from '\.\.\/\.\.\/audio-params\.js'/, '字幕条必须走 audioPromptViewOf 键形兼容读取')
+  assert.match(node, /const view = audioPromptViewOf\(node\.generationPrompt, node\.toolName\)/, '字幕条必须按节点工具名解析视图')
+  assert.match(node, /return \{ desc: view\.desc, body: hasLyrics \? t\('nodeMusicLyricsBadge'\) : null \}/, 'music 字幕条必须取视图描述')
+  assert.match(node, /const body = view\.body\n\s*return \{ desc: view\.desc, body: body\.trim\(\) !== '' \? body : null \}/, '正文必须取视图正文')
   // 样式：两行 clamp + 描述在等宽括号里（演示 .capstrip 1:1）。
   assert.match(styles, /\.csNodeAudioCapstrip \{/, '必须有 csNodeAudioCapstrip 样式')
   assert.match(styles, /\.csNodeAudioCapstripParen \{ color: #9ecbff; font-family: ui-monospace, Consolas, monospace; \}/, '括号必须等宽 #9ecbff')

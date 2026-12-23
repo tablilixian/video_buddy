@@ -7,6 +7,7 @@ import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
 import { quantizeTime } from '../../canvas-time.js'
 import { generationParamsOf } from '../../node-params.js'
+import { audioPromptViewOf } from '../../audio-params.js'
 import { bodyCharCount, estSecondsOf } from '../../voice-dims.js'
 import { resolutionDisplay } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
@@ -462,43 +463,41 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
   // REQ-032 F4：audio 生成中副文案 = 读 generationPrompt 回显（缺参回退，不猜）。
   // 三格式（演示 :1781-1785）：voice `{功能} · {参考 X/无参考音色} · {N 词条} · {est}s`、
   // design `{功能} · {N 词条} · {est}s`、music `{功能} · {含人声歌词/纯音乐} · {est}s`。
+  // CV-550 A1：新旧两套键形统一由 audioPromptViewOf 读取（host 落盘节点也能回显）。
   const audioProgSub = (() => {
     if (node.kind !== 'audio' || node.isLoading !== true) return null
-    const params = generationParamsOf(node)
-    if (params === null) return null
-    const fn = params.fn === 'music' ? 'music' : params.fn === 'design' ? 'design' : 'voice'
+    const view = audioPromptViewOf(node.generationPrompt, node.toolName)
+    if (view === null) return null
+    const fn = view.fn
     // 净字口径与语音端一致（estSecondsOf / bodyCharCount，客户端 voice-dims）。
-    const raw = fn === 'music'
-      ? String(params.caption_prompt ?? '') + String(params.lyrics_prompt ?? '')
-      : String(params.txt_prompt ?? '')
+    const raw = fn === 'music' ? view.desc + view.lyrics : view.body
     const est = estSecondsOf(bodyCharCount(raw))
-    const sel = params.voice_sel !== null && typeof params.voice_sel === 'object' && !Array.isArray(params.voice_sel)
-      ? Object.keys(params.voice_sel as Record<string, unknown>).length
+    const params = generationParamsOf(node)
+    const selRaw = params === null ? undefined : params.voice_sel
+    const sel = selRaw !== null && typeof selRaw === 'object' && !Array.isArray(selRaw)
+      ? Object.keys(selRaw as Record<string, unknown>).length
       : 0
     if (fn === 'music') {
-      const vocal = typeof params.lyrics_prompt === 'string' && params.lyrics_prompt.trim() !== '' ? t('nodeMusicVocalLyrics') : t('nodeMusicVocalInstrumental')
+      const vocal = view.lyrics !== '' ? t('nodeMusicVocalLyrics') : t('nodeMusicVocalInstrumental')
       return t('nodeMusicSummary', { vocal, est })
     }
-    const hasRef = typeof params.refaudio === 'string' && params.refaudio !== ''
+    const hasRef = view.ref !== ''
     const ref = fn === 'voice' ? (hasRef ? t('nodeVoiceRefPresent') : t('nodeVoiceRefAbsent')) : null
     const parts = [fn === 'voice' ? t('nodeVoiceModeVoice') : t('nodeVoiceModeDesign'), ref, t('nodeVoiceEntryCount', { count: sel }), `${est}s`].filter(p => p !== null && p !== '')
     return parts.join(' · ')
   })()
   // REQ-032 F3：产物后字幕条（描述+正文 合成一行，读 generationPrompt 回显，缺参回退）。
-  // 仅在产物已落（node.url 有值）时显示；描述取 voice/design=instruct_prompt /
-  // music=caption_prompt，正文取 txt_prompt（voice/design）。
+  // 仅在产物已落（node.url 有值）时显示；键形兼容见 audioPromptViewOf（CV-550 A1）。
   const audioCaption = (() => {
     if (node.kind !== 'audio' || node.url === undefined) return null
-    const params = generationParamsOf(node)
-    if (params === null) return null
-    const fn = params.fn === 'music' ? 'music' : params.fn === 'design' ? 'design' : 'voice'
-    const desc = fn === 'music' ? String(params.caption_prompt ?? '') : String(params.instruct_prompt ?? '')
-    if (fn === 'music') {
-      const hasLyrics = typeof params.lyrics_prompt === 'string' && params.lyrics_prompt.trim() !== ''
-      return { desc, body: hasLyrics ? t('nodeMusicLyricsBadge') : null }
+    const view = audioPromptViewOf(node.generationPrompt, node.toolName)
+    if (view === null) return null
+    if (view.fn === 'music') {
+      const hasLyrics = view.lyrics !== ''
+      return { desc: view.desc, body: hasLyrics ? t('nodeMusicLyricsBadge') : null }
     }
-    const body = String(params.txt_prompt ?? '')
-    return { desc, body: body.trim() !== '' ? body : null }
+    const body = view.body
+    return { desc: view.desc, body: body.trim() !== '' ? body : null }
   })()
   const flipTransform = (node.flipX ? 'scaleX(-1) ' : '') + (node.flipY ? 'scaleY(-1)' : '')
 

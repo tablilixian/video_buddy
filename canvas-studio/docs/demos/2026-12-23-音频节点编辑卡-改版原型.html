@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>音频节点编辑卡 · 改版原型</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef0f5;
+    --canvas: #f6f7fa;
+    --dot: rgba(15, 17, 23, 0.12);
+    --surface: #ffffff;
+    --surface-2: #f3f5f9;
+    --surface-3: #e8ebf1;
+    --line: rgba(15, 17, 23, 0.09);
+    --line-strong: rgba(15, 17, 23, 0.2);
+    --text: #14141f;
+    --text-2: #4b4e63;
+    --text-3: #858a9c;
+    --accent: #0f8fb3;
+    --accent-soft: rgba(15, 143, 179, 0.1);
+    --accent-border: rgba(15, 143, 179, 0.36);
+    --accent-contrast: #ffffff;
+    --warn: #b45309;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.1);
+    --shadow: 0 22px 56px rgba(20, 20, 40, 0.16), 0 2px 6px rgba(20, 20, 40, 0.06);
+    --node-shadow: 0 10px 26px rgba(20, 20, 40, 0.1);
+    --overlay: rgba(8, 10, 14, 0.62);
+    --media-ink: #f3f5fa;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #090b10;
+    --canvas: #0e1117;
+    --dot: rgba(255, 255, 255, 0.07);
+    --surface: #161a1f;
+    --surface-2: #1e222a;
+    --surface-3: #2b323d;
+    --line: #252a33;
+    --line-strong: #39424f;
+    --text: #e9ecf1;
+    --text-2: #9aa2ae;
+    --text-3: #6b737f;
+    --accent: #7dd3fc;
+    --accent-soft: rgba(125, 211, 252, 0.13);
+    --accent-border: rgba(125, 211, 252, 0.32);
+    --accent-contrast: #161a1f;
+    --warn: #e8bc63;
+    --warn-soft: rgba(232, 188, 99, 0.12);
+    --ok: #4ade80;
+    --ok-soft: rgba(74, 222, 128, 0.12);
+    --shadow: 0 26px 70px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --node-shadow: 0 14px 38px rgba(0, 0, 0, 0.45);
+    --overlay: rgba(8, 10, 14, 0.66);
+    --media-ink: #e9ecf1;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  button, input, textarea { font: inherit; }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 30;
+  }
+  .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.2px; }
+  .topbar .sub { font-size: 12px; color: var(--text-3); }
+  .topbar .spacer { flex: 1; }
+  .theme-switch {
+    display: inline-flex; padding: 3px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .theme-switch button {
+    border: 0; background: transparent; color: var(--text-2);
+    font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+  }
+  .theme-switch button.on {
+    background: var(--surface); color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); font-weight: 600;
+  }
+
+  /* ---------- 拍板要点条 ---------- */
+  .decisions {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .decisions span {
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .decisions b { color: var(--accent); font-weight: 600; }
+
+  /* ---------- 画布 ---------- */
+  .canvas-wrap { padding: 18px 22px 12px; overflow-x: auto; }
+  .canvas {
+    position: relative;
+    min-width: 1400px;
+    height: 1580px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+    overflow: hidden;
+  }
+  .canvas-hint {
+    position: absolute; left: 22px; top: 16px;
+    font-size: 12px; color: var(--text-3);
+    display: flex; align-items: center; gap: 8px;
+    pointer-events: none;
+  }
+  .canvas-hint b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- 节点 ---------- */
+  .node {
+    position: absolute; z-index: 2;
+    border-radius: 14px;
+    border: 1.5px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--node-shadow);
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    overflow: hidden;
+    user-select: none;
+  }
+  .node:hover { border-color: var(--line-strong); }
+  .node.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft), var(--node-shadow);
+  }
+  .node-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; min-width: 0; }
+  .node-badge {
+    flex: 0 0 auto; font-size: 10px; padding: 1px 7px; border-radius: 999px;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
+  }
+  .node-badge.neutral { color: var(--text-2); background: var(--surface-2); border-color: var(--line); }
+  .node-title {
+    flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .node-meta { flex: 0 0 auto; font-size: 10.5px; color: var(--text-3); }
+  .node-body { padding: 0 10px 10px; }
+  .wave {
+    display: flex; align-items: center; gap: 2.5px; height: 34px;
+    padding: 0 2px;
+  }
+  .wave i {
+    flex: 1 1 0; border-radius: 2px;
+    background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 45%, transparent));
+    opacity: 0.85;
+  }
+  .node-sub {
+    margin-top: 4px; font-size: 10.5px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .node-shot {
+    padding: 14px 12px 12px; font-size: 12px; color: var(--text-2); line-height: 1.6;
+    background: var(--surface-2);
+  }
+  .node-shot b { display: block; font-size: 12px; color: var(--text); margin-bottom: 4px; }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    position: absolute; width: 700px; max-width: calc(100vw - 32px); z-index: 15;
+    display: flex; flex-direction: column;
+    padding: 14px 16px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    animation: cardIn 0.22s cubic-bezier(0.22, 0.9, 0.3, 1);
+  }
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .card-x {
+    position: absolute; top: 11px; right: 11px; width: 30px; height: 30px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--text-3);
+    font-size: 16px; line-height: 1; cursor: pointer; z-index: 5;
+  }
+  .card-x:hover { background: var(--surface-2); color: var(--text); }
+  .card-head {
+    display: flex; align-items: center; gap: 7px;
+    padding-right: 36px; min-width: 0; margin-bottom: 10px; min-height: 24px;
+  }
+  .chip-src {
+    flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
+  }
+  .chip-src.neutral { color: var(--text-2); background: var(--surface-2); border-color: var(--line); }
+  .head-op { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .head-dot { color: var(--text-3); font-size: 12px; }
+  .head-meta { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head-link {
+    border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--accent);
+    cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent-border); text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .type-btn {
+    margin-left: auto; flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .type-btn:hover { border-color: var(--line-strong); color: var(--text); }
+  .type-menu {
+    position: absolute; top: 40px; right: 42px; z-index: 40;
+    width: 224px; padding: 5px; border-radius: 12px;
+    border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .type-menu button {
+    border: 0; background: transparent; color: var(--text); text-align: left;
+    font-size: 12.5px; padding: 8px 9px; border-radius: 8px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .type-menu button:hover { background: var(--surface-2); }
+  .type-menu button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .type-menu small { font-size: 10.5px; color: var(--text-3); font-weight: 400; }
+
+  /* ---------- 区块 ---------- */
+  .sec { margin-top: 10px; }
+  .sec-label {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; color: var(--text-2);
+    margin-bottom: 6px;
+  }
+  .sec-label .muted { font-weight: 400; color: var(--text-3); }
+  .sec-label .star { color: var(--accent); }
+  .dims { display: flex; flex-direction: column; gap: 7px; }
+  .dim-row { display: flex; align-items: flex-start; gap: 8px; }
+  .dim-name { flex: 0 0 62px; font-size: 11px; color: var(--text-3); padding-top: 4px; }
+  .dim-words { display: flex; flex-wrap: wrap; gap: 5px; }
+  .word {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11.5px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .word:hover { border-color: var(--line-strong); color: var(--text); }
+  .word.on {
+    background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+    font-weight: 600;
+  }
+  .textarea {
+    width: 100%; min-height: 62px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface-2); color: var(--text);
+    padding: 8px 10px; font-size: 13px; line-height: 1.6; outline: 0;
+  }
+  .textarea:focus { border-color: var(--accent-border); background: var(--surface); }
+  .textarea::placeholder { color: var(--text-3); }
+  .textarea.speech { min-height: 76px; font-size: 13.5px; }
+  .subline { margin-top: 4px; font-size: 11px; color: var(--text-3); display: flex; gap: 10px; flex-wrap: wrap; }
+  .subline b { color: var(--text-2); font-weight: 600; }
+
+  /* 纯器乐 / 开关行 */
+  .switch-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--text-2);
+    padding: 7px 10px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .switch-row .grow { flex: 1; }
+  .switch-row small { display: block; font-size: 10.5px; color: var(--text-3); margin-top: 2px; line-height: 1.5; }
+  .switch {
+    position: relative; width: 34px; height: 19px; border-radius: 999px; border: 0;
+    background: var(--surface-3); cursor: pointer; flex: 0 0 auto; transition: background-color 0.15s ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px;
+    border-radius: 50%; background: #fff; transition: transform 0.15s ease;
+  }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(15px); }
+
+  /* 最终提示词预览 */
+  .final-box {
+    margin-top: 8px; padding: 9px 10px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 12px; line-height: 1.65; color: var(--text-2);
+    font-family: ui-monospace, Consolas, monospace;
+    word-break: break-word;
+  }
+  .final-box.empty { color: var(--text-3); font-family: inherit; }
+  .final-foot { margin-top: 5px; font-size: 10.5px; color: var(--text-3); display: flex; justify-content: space-between; gap: 10px; }
+  .link-btn {
+    border: 0; background: transparent; padding: 0; font-size: 11.5px; color: var(--text-2);
+    cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
+  }
+  .link-btn:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+  /* 时长 */
+  .duration-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .stepper {
+    display: inline-flex; align-items: center; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--surface-2); overflow: hidden;
+  }
+  .stepper button {
+    border: 0; background: transparent; color: var(--text-2); width: 30px; height: 30px;
+    font-size: 15px; cursor: pointer;
+  }
+  .stepper button:hover { background: var(--surface-3); color: var(--text); }
+  .stepper input {
+    width: 58px; border: 0; outline: 0; background: transparent; color: var(--text);
+    text-align: center; font-size: 13px; font-weight: 600; padding: 0;
+  }
+  .stepper .unit { font-size: 11px; color: var(--text-3); padding-right: 8px; }
+  .preset {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .preset:hover { border-color: var(--line-strong); color: var(--text); }
+  .preset.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+  .hint-line { font-size: 10.5px; color: var(--text-3); line-height: 1.55; margin-top: 5px; }
+  .hint-line b { color: var(--warn); font-weight: 600; }
+
+  /* 参考音色（配音卡置顶一等行） */
+  .ref-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    position: relative;
+  }
+  .ref-row.empty { border-style: dashed; }
+  .ref-tile {
+    width: 38px; height: 38px; border-radius: 10px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border);
+    font-size: 13px;
+  }
+  .ref-info { flex: 1 1 auto; min-width: 0; }
+  .ref-name { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ref-meta { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .ref-btn {
+    flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface);
+    color: var(--text-2); font-size: 11.5px; padding: 5px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .ref-btn:hover { border-color: var(--accent-border); color: var(--accent); }
+  .ref-x2 {
+    border: 0; background: transparent; color: var(--text-3); font-size: 14px; cursor: pointer;
+    width: 24px; height: 24px; border-radius: 6px;
+  }
+  .ref-x2:hover { background: var(--surface-3); color: var(--text); }
+  .ref-menu {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 40;
+    width: 220px; padding: 5px; border-radius: 12px;
+    border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .ref-menu button {
+    border: 0; background: transparent; color: var(--text); text-align: left;
+    font-size: 12.5px; padding: 8px 9px; border-radius: 8px; cursor: pointer;
+  }
+  .ref-menu button:hover { background: var(--surface-2); }
+  .ref-menu .menu-hint { font-size: 10.5px; color: var(--text-3); padding: 6px 9px 4px; line-height: 1.5; }
+
+  /* 高级折叠 */
+  .adv-toggle {
+    display: flex; align-items: center; gap: 6px;
+    border: 0; background: transparent; padding: 2px 0; cursor: pointer;
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .adv-toggle:hover { color: var(--text); }
+  .adv-body {
+    margin-top: 8px; padding: 10px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .slider-row { display: flex; align-items: center; gap: 10px; }
+  .slider-row label { flex: 0 0 84px; font-size: 11.5px; color: var(--text-2); }
+  .slider-row input[type=range] { flex: 1 1 auto; accent-color: var(--accent); }
+  .slider-val { flex: 0 0 62px; text-align: right; font-size: 11.5px; color: var(--text); font-weight: 600; }
+
+  /* 裁剪卡 */
+  .cut-bar {
+    position: relative; height: 34px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line); overflow: hidden;
+    display: flex; align-items: center;
+  }
+  .cut-bar .wave { width: 100%; height: 22px; padding: 0 8px; }
+  .cut-sel {
+    position: absolute; top: 0; bottom: 0;
+    background: var(--accent-soft); border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
+    pointer-events: none;
+  }
+  .cut-inputs { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+  .cut-inputs .stepper input { width: 70px; }
+  .cut-total { font-size: 11px; color: var(--text-3); }
+  .local-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+    color: var(--ok); background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+  }
+
+  /* agent 卡 */
+  .agent-intents { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .agent-chip {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .agent-chip:hover { border-color: var(--accent-border); color: var(--accent); }
+
+  /* 确认弹层 */
+  .dialog-mask {
+    position: absolute; inset: 0; z-index: 60; border-radius: 20px;
+    background: var(--overlay); display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+  .dialog {
+    width: 360px; max-width: 100%; border-radius: 14px; padding: 16px;
+    background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow);
+  }
+  .dialog h3 { margin: 0 0 6px; font-size: 13.5px; }
+  .dialog p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--text-2); }
+  .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .btn-ghost {
+    border: 1px solid var(--line); background: transparent; color: var(--text-2);
+    font-size: 12px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .btn-ghost:hover { border-color: var(--line-strong); color: var(--text); }
+  .btn-danger {
+    border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn);
+    font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  }
+
+  /* 底栏 */
+  .card-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+  }
+  .foot-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+  .foot-note { font-size: 11px; color: var(--text-3); }
+  .foot-note b { color: var(--text-2); font-weight: 600; }
+  .send-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 0; border-radius: 10px; padding: 7px 14px;
+    background: var(--accent); color: var(--accent-contrast);
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .send-btn:hover { filter: brightness(1.06); }
+  .send-btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+  .send-btn .arrow { font-size: 13px; line-height: 1; }
+
+  /* 说明区 */
+  .notes {
+    padding: 6px 22px 40px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;
+  }
+  .note {
+    padding: 11px 13px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+    font-size: 12px; line-height: 1.65; color: var(--text-2);
+  }
+  .note b { display: block; color: var(--text); font-size: 12.5px; margin-bottom: 3px; }
+  .note code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--accent); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 14px);
+    padding: 9px 16px; border-radius: 10px; font-size: 12.5px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow); opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease; z-index: 80;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>音频节点编辑卡 · 改版原型</h1>
+  <span class="sub">单击节点看五种形态 · 亮暗模式可切换</span>
+  <span class="spacer"></span>
+  <div class="theme-switch" id="themeSwitch">
+    <button data-theme="light">浅色</button>
+    <button data-theme="dark" class="on">深色</button>
+  </div>
+</div>
+
+<div class="decisions">
+  <span><b>①</b> 配乐：中文词条 + 英文 tags 预览</span>
+  <span><b>②</b> 时长显式可改，不再按字数估</span>
+  <span><b>③</b> 参考音色置顶 · 语速/音高折叠</span>
+  <span><b>④</b> 裁剪轻量卡 · 上传交给 agent</span>
+  <span><b>⑤</b> 配音↔音色设计直接切 · 配乐切换需确认</span>
+  <span><b>⑥</b> 旁白显示所属分镜</span>
+  <span><b>⑦</b> 白话术语（配音 / 音色设计 / 配乐）</span>
+</div>
+
+<div class="canvas-wrap">
+  <div class="canvas" id="canvas">
+    <div class="canvas-hint"><b>单击节点</b>：配乐 / 配音 / 音色设计 → 编辑卡；裁剪 → 轻量裁剪卡；上传 → 交给 agent 处理</div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note"><b>① 配乐描述语言</b>词条是中文（用户看得懂），发送时映射成英文 tags；底部「最终提示词」原样展示真正发出去的串，纯器乐自动补 <code>instrumental, no vocals…</code> 排除词。</div>
+  <div class="note"><b>② 配乐时长</b>卡里直接改 1–300s，默认取节点已有值；报价与提交同取这个值，不再被字数估算覆盖。BGM 宁长勿短。</div>
+  <div class="note"><b>③ 参考音色 / 后处理</b>配音卡把参考音色置顶（多段旁白靠它保持同音色）；语速 0.5–2.0× 与音高 ±12 半音收进「高级」，落卡不丢。</div>
+  <div class="note"><b>④ 无提示词音频</b>裁剪是确定性操作 → 轻量卡（源 + 区间 + 重新裁剪，不花积分）；上传音频 → 交给 agent 卡（快捷意图：裁剪 / 转写 / 分析节拍 / 当音色锚）。</div>
+  <div class="note"><b>⑤ 类型切换</b>配音 ↔ 音色设计同属一个模型、字段互通，直接切；切到配乐（或反向）会清空歌词 / 参考音色 / 时长，必须先确认。</div>
+  <div class="note"><b>⑥ 旁白绑镜</b>批量旁白的「属于分镜 N」在卡头显示并可点击定位；不在卡内改绑（改绑会破坏时间线排期）。</div>
+  <div class="note"><b>⑦ 术语</b>界面只说「配音 / 音色设计 / 配乐（BGM）」「旁白」「参考音色」；instruct / system_prompt / 音色锚等写手术语不上界面。</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============ 词条数据 ============ */
+  var MUSIC_DIMS = [
+    { name: '风格', words: [['温暖钢琴', 'warm piano'], ['电影配乐', 'cinematic score'], ['轻快民谣', 'upbeat folk'], ['爵士', 'jazz'], ['Lo-fi', 'lofi'], ['电子', 'electronic']] },
+    { name: '情绪', words: [['治愈', 'healing'], ['温暖', 'warm'], ['怀旧', 'nostalgic'], ['欢快', 'cheerful'], ['空灵', 'ethereal']] },
+    { name: '场景', words: [['清晨', 'morning'], ['咖啡馆', 'cafe'], ['雨夜', 'rainy night'], ['城市夜景', 'city night']] },
+    { name: '乐器', words: [['钢琴', 'piano'], ['弦乐', 'strings'], ['吉他', 'acoustic guitar'], ['鼓', 'drums'], ['合成器', 'synth']] },
+    { name: '节奏', words: [['慢板', 'slow tempo'], ['中速', 'mid tempo'], ['明快', 'upbeat tempo']] }
+  ];
+
+  var VOICE_DIMS = [
+    { layer: 'L1', name: '身份', words: ['男声', '女声', '青年男性', '纪录片旁白', '低沉', '浑厚', '磁性', '沙哑'] },
+    { layer: 'L2', name: '语言', words: ['中文', '英语', '四川话', '粤语'] },
+    { layer: 'L3', name: '声学', words: ['语速偏慢', '语速适中', '语速偏快', '尾音下沉', '音量适中'] },
+    { layer: 'L4', name: '情境', words: ['沉稳', '温柔', '哀伤', '笃定克制', '深夜电台', '无背景噪声'] }
+  ];
+
+  var INSTRUMENTAL_TAGS = ['instrumental', 'no vocals', 'no choir', 'no hum', 'no wordless vocal', 'no vocal pad', 'no ad-libs'];
+
+  var AGENT_INTENTS = [
+    ['裁剪', '把这段音频裁成 15 秒，保留开头'],
+    ['转写', '把这段音频转写成文字'],
+    ['分析节拍', '分析这段音频的节拍，给出 BPM 和卡点时间'],
+    ['当音色锚', '把这段音频存成音色，之后旁白都用这个音色']
+  ];
+
+  /* ============ 示例节点 ============ */
+  var nodes = {
+    music: {
+      kind: 'music', x: 60, y: 64, w: 300,
+      title: 'BGM · 温暖钢琴', badge: '配乐', duration: 30,
+      srcLabel: 'AI 生成', opLabel: '配乐（BGM）', time: '12-23 10:20',
+      descFree: '', sel: { 风格: ['温暖钢琴', '电影配乐'], 情绪: ['治愈'], 乐器: ['钢琴'], 节奏: ['慢板'] },
+      instrumental: true, lyrics: '', lyricsOn: false, showFinal: true,
+      typeMenu: false
+    },
+    voice: {
+      kind: 'voice', x: 480, y: 64, w: 300,
+      title: '旁白 · 分镜 2', badge: '旁白', duration: 4,
+      srcLabel: 'AI 生成', opLabel: '配音', time: '12-23 10:18',
+      shot: '分镜 2',
+      body: '洪水来了，四十昼夜的雨。',
+      ref: { name: '旁白锚 · 林晚', meta: '画布节点 · 00:06 · 女声锚' },
+      sel: { 身份: ['女声', '纪录片旁白', '低沉'], 语言: ['中文'], 声学: ['语速偏慢'], 情境: ['沉稳'] },
+      free: '', speed: 0.9, pitch: -2, advOpen: false,
+      typeMenu: false, refMenu: false
+    },
+    design: {
+      kind: 'design', x: 900, y: 64, w: 300,
+      title: '音色设计 · 纪录片旁白', badge: '音色设计', duration: 5,
+      srcLabel: 'AI 生成', opLabel: '音色设计', time: '12-23 10:10',
+      body: '你好，这里是纪录片旁白。',
+      sel: { 身份: ['青年男性', '浑厚'], 语言: ['中文'], 情境: ['沉稳'] },
+      free: '', speed: null, pitch: null, advOpen: false,
+      typeMenu: false
+    },
+    cut: {
+      kind: 'cut', x: 60, y: 780, w: 300,
+      title: 'BGM · 温暖钢琴 · 裁剪 0–15s', badge: '裁剪', duration: 15,
+      srcLabel: '裁剪', opLabel: '音频裁切', time: '12-23 10:22',
+      sourceName: 'BGM · 温暖钢琴', sourceDuration: 30,
+      start: 0, end: 15
+    },
+    upload: {
+      kind: 'agent', x: 480, y: 780, w: 300,
+      title: '上传素材 · 采访录音', badge: '上传', duration: 72,
+      srcLabel: '用户上传', opLabel: '交给 agent 处理', time: '12-23 09:40',
+      text: ''
+    },
+    shot: {
+      kind: 'shot', x: 900, y: 780, w: 300,
+      title: '分镜 2 · 特写', badge: '分镜', duration: 4,
+      text: '林晚站在雨夜的路灯下，抬头看向镜头。'
+    }
+  };
+
+  var state = { selected: null, theme: 'dark' };
+  var canvas = document.getElementById('canvas');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function bodyChars(s) {
+    return String(s || '').replace(/\s+/g, '').replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').length;
+  }
+
+  function estSeconds(s) {
+    var n = bodyChars(s);
+    return n ? Math.max(1, Math.round(n / 5)) : 0;
+  }
+
+  /* ============ 节点渲染 ============ */
+  function waveSvg(seed) {
+    var bars = [];
+    var x = seed || 1;
+    for (var i = 0; i < 46; i++) {
+      x = (x * 9301 + 49297) % 233280;
+      var h = 18 + Math.round((x / 233280) * 78);
+      bars.push('<i style="height:' + h + '%"></i>');
+    }
+    return '<div class="wave">' + bars.join('') + '</div>';
+  }
+
+  function renderNodes() {
+    Object.keys(nodes).forEach(function (id) {
+      var n = nodes[id];
+      n.id = id;
+      var el = document.createElement('div');
+      el.className = 'node';
+      el.dataset.id = id;
+      el.style.left = n.x + 'px';
+      el.style.top = n.y + 'px';
+      el.style.width = n.w + 'px';
+      if (n.kind === 'shot') {
+        el.innerHTML = '<div class="node-head"><span class="node-badge neutral">分镜</span><span class="node-title">' + esc(n.title) + '</span></div>'
+          + '<div class="node-shot">' + esc(n.text) + '</div>';
+      } else {
+        el.innerHTML = '<div class="node-head">'
+          + '<span class="node-badge' + (n.kind === 'cut' || n.kind === 'agent' ? ' neutral' : '') + '">' + esc(n.badge) + '</span>'
+          + '<span class="node-title">' + esc(n.title) + '</span>'
+          + '<span class="node-meta">' + fmt(n.duration) + '</span>'
+          + '</div>'
+          + '<div class="node-body">' + waveSvg(id.length * 17 + 3)
+          + '<div class="node-sub">' + esc(n.kind === 'music' ? '纯器乐 · 30s' : n.kind === 'voice' ? '念：' + n.body : n.kind === 'design' ? '音色文案：' + n.body : n.kind === 'cut' ? '源：' + n.sourceName : '用户上传 · 可交给 agent 处理') + '</div>'
+          + '</div>';
+      }
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        selectNode(id);
+      });
+      canvas.appendChild(el);
+    });
+  }
+
+  function nodeEl(id) { return canvas.querySelector('.node[data-id="' + id + '"]'); }
+
+  function updateNodeSub(id) {
+    var n = nodes[id];
+    var el = nodeEl(id);
+    if (!el) return;
+    var sub = el.querySelector('.node-sub');
+    if (sub) {
+      sub.textContent = n.kind === 'music' ? (n.instrumental ? '纯器乐' : '含人声歌词') + ' · ' + n.duration + 's'
+        : n.kind === 'voice' ? '念：' + (n.body || '（空）')
+        : n.kind === 'design' ? '音色文案：' + (n.body || '（空）')
+        : '';
+    }
+    var meta = el.querySelector('.node-meta');
+    if (meta) meta.textContent = fmt(n.duration);
+  }
+
+  function removeCard() {
+    var old = canvas.querySelector('.card');
+    if (old) old.remove();
+  }
+
+  function anchorCard(card, n) {
+    var el = nodeEl(n.id);
+    var cardW = 700;
+    var left = Math.min(n.x, canvas.clientWidth - cardW - 8);
+    left = Math.max(8, left);
+    card.style.left = left + 'px';
+    card.style.top = (el.offsetTop + el.offsetHeight + 14) + 'px';
+  }
+
+  function selectNode(id) {
+    var n = nodes[id];
+    if (!n) return;
+    if (n.kind === 'shot') {
+      toast('分镜 2 在时间线里（原型不展开）');
+      return;
+    }
+    state.selected = id;
+    Object.keys(nodes).forEach(function (k) { nodes[k].typeMenu = false; nodes[k].refMenu = false; });
+    canvas.querySelectorAll('.node').forEach(function (el) {
+      el.classList.toggle('selected', el.dataset.id === id);
+    });
+    removeCard();
+    var card;
+    if (n.kind === 'music' || n.kind === 'voice' || n.kind === 'design') card = renderEditCard(id);
+    else if (n.kind === 'cut') card = renderCutCard(id);
+    else card = renderAgentCard(id);
+    card.id = 'openCard';
+    canvas.appendChild(card);
+    anchorCard(card, n);
+  }
+
+  function clearSelection() {
+    state.selected = null;
+    canvas.querySelectorAll('.node.selected').forEach(function (el) { el.classList.remove('selected'); });
+    removeCard();
+  }
+
+  function headHtml(n, extra) {
+    return '<div class="card-head">'
+      + '<span class="chip-src">' + esc(n.srcLabel) + '</span>'
+      + '<span class="head-op">' + esc(n.opLabel) + '</span>'
+      + '<span class="head-dot">·</span>'
+      + '<span class="head-meta">' + esc(extra) + '</span>'
+      + '</div>';
+  }
+
+  /* ============ 编辑卡（配乐 / 配音 / 音色设计） ============ */
+  function renderEditCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<button class="card-x" aria-label="关闭">×</button>' + buildEditInner(id);
+    bindEditCard(card, id);
+    return card;
+  }
+
+  function buildEditInner(id) {
+    var n = nodes[id];
+    var meta = n.kind === 'music'
+      ? '时长 ' + n.duration + 's · ' + n.time
+      : n.kind === 'voice'
+        ? (n.shot ? '旁白 · 属于 ' + n.shot + ' · ' + n.time : n.time)
+        : n.time;
+    var head = '<div class="card-head">'
+      + '<span class="chip-src">' + esc(n.srcLabel) + '</span>'
+      + '<span class="head-op">' + esc(n.opLabel) + '</span>'
+      + '<span class="head-dot">·</span>'
+      + '<span class="head-meta">' + esc(meta) + '</span>'
+      + (n.kind === 'voice' && n.shot ? '<button class="head-link" data-act="goto-shot">查看 ' + esc(n.shot) + '</button>' : '')
+      + '<button class="type-btn" data-act="type-menu">' + esc(n.opLabel) + ' ▾</button>'
+      + '</div>';
+
+    var menu = '';
+    if (n.typeMenu) {
+      menu = '<div class="type-menu">'
+        + typeItem(id, 'voice', '配音', '要念的文本 + 声音描述 + 参考音色')
+        + typeItem(id, 'design', '音色设计', '只描述声音，不带参考音色')
+        + typeItem(id, 'music', '配乐（BGM）', '风格描述 + 歌词 + 时长')
+        + '</div>';
+    }
+
+    var body = '';
+    if (n.kind === 'music') body = musicSections(n);
+    else if (n.kind === 'voice') body = voiceSections(n);
+    else body = designSections(n);
+
+    var foot = '<div class="card-foot"><div class="foot-left">'
+      + (n.kind === 'music'
+        ? '<span class="foot-note">积分：<b>按 ' + n.duration + ' 秒报价</b></span>'
+        : '<span class="foot-note">积分：<b>固定价</b>（按服务端报价）</span>')
+      + '<button class="link-btn" data-act="to-agent">更多处理交给 agent…</button>'
+      + '</div>'
+      + '<button class="send-btn" data-act="send"' + (isSendDisabled(n) ? ' disabled' : '') + '><span>重新生成</span><span class="arrow">↑</span></button>'
+      + '</div>';
+
+    return head + menu + body + foot;
+  }
+
+  function typeItem(id, kind, label, sub) {
+    var n = nodes[id];
+    var on = n.kind === kind ? ' on' : '';
+    return '<button class="' + on + '" data-act="switch-type" data-kind="' + kind + '">' + label + '<small>' + sub + '</small></button>';
+  }
+
+  function isSendDisabled(n) {
+    if (n.kind === 'music') return String(n.descFree || '').trim() === '' && Object.keys(n.sel).every(function (k) { return !n.sel[k] || n.sel[k].length === 0; });
+    return String(n.body || '').trim() === '';
+  }
+
+  function dimsHtml(n, dims, kind) {
+    return '<div class="dims">' + dims.map(function (d) {
+      var sel = n.sel[d.name] || [];
+      var words = d.words.map(function (w) {
+        var label = Array.isArray(w) ? w[0] : w;
+        var on = sel.indexOf(label) >= 0 ? ' on' : '';
+        return '<button class="word' + on + '" data-act="word" data-dim="' + esc(d.name) + '" data-word="' + esc(label) + '">' + esc(label) + '</button>';
+      }).join('');
+      return '<div class="dim-row"><span class="dim-name">' + esc(d.name) + '</span><div class="dim-words">' + words + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function musicTags(n) {
+    var tags = [];
+    MUSIC_DIMS.forEach(function (d) {
+      (n.sel[d.name] || []).forEach(function (w) {
+        var pair = d.words.filter(function (p) { return p[0] === w; })[0];
+        if (pair) tags.push(pair[1]);
+      });
+    });
+    var free = String(n.descFree || '').trim();
+    if (free) tags.push(free);
+    if (n.instrumental) tags = tags.concat(INSTRUMENTAL_TAGS);
+    return tags;
+  }
+
+  function speechInstruct(n) {
+    var parts = [];
+    ['L1', 'L2', 'L3', 'L4'].forEach(function (layer) {
+      var layerWords = [];
+      VOICE_DIMS.forEach(function (d) {
+        if (d.layer !== layer) return;
+        (n.sel[d.name] || []).forEach(function (w) { layerWords.push(w); });
+      });
+      if (layerWords.length) parts.push(layerWords.join('，'));
+    });
+    var free = String(n.free || '').trim();
+    if (free) parts.push(free);
+    return parts.join('；');
+  }
+
+  function musicSections(n) {
+    var tags = musicTags(n);
+    var tagText = tags.join(', ');
+    return '<div class="sec">'
+      + '<div class="sec-label">描述 <span class="muted">中文词条（发送时转成英文 tags）</span></div>'
+      + dimsHtml(n, MUSIC_DIMS, 'music')
+      + '<textarea class="textarea" data-field="descFree" style="margin-top:8px;min-height:48px" placeholder="可选：补充风格、乐器或感觉；直接写英文会原样作为 tags 发送">' + esc(n.descFree) + '</textarea>'
+      + '</div>'
+      + '<div class="sec"><div class="switch-row">'
+      + '<div class="grow">纯器乐（无歌词）<small>会写入 instrumental, no vocals 等排除词；纯器乐属概率性缓解，生成后请试听确认，最多 2 次改词重试</small></div>'
+      + '<button class="switch' + (n.instrumental ? ' on' : '') + '" data-act="toggle-instrumental" aria-label="纯器乐开关"></button>'
+      + '</div></div>'
+      + (n.instrumental ? '' : '<div class="sec"><div class="sec-label">歌词 <span class="muted">留空 = 纯器乐</span></div>'
+        + '<textarea class="textarea" data-field="lyrics" placeholder="要唱的歌词（可含 [Verse] / [Chorus] 结构标记）">' + esc(n.lyrics) + '</textarea></div>')
+      + '<div class="sec">'
+      + '<div class="sec-label">最终提示词 <span class="muted">实际发送给模型的英文 tags</span></div>'
+      + '<div class="final-box' + (tagText ? '' : ' empty') + '" id="musicFinal">' + (tagText ? esc(tagText) : '还没有描述 — 先选几个词条或写一段描述') + '</div>'
+      + '<div class="final-foot"><span>时长与歌词另走 duration / lyrics 字段</span><span>' + tags.length + ' 个 tags</span></div>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">时长 <span class="muted">1–300 秒 · BGM 宁长勿短，建议不短于成片时长</span></div>'
+      + '<div class="duration-row">'
+      + '<div class="stepper">'
+      + '<button data-act="dur-dec">−</button>'
+      + '<input type="number" min="1" max="300" data-field="duration" value="' + n.duration + '" />'
+      + '<span class="unit">秒</span>'
+      + '<button data-act="dur-inc">+</button>'
+      + '</div>'
+      + [15, 30, 60, 90].map(function (d) {
+          return '<button class="preset' + (n.duration === d ? ' on' : '') + '" data-act="dur-preset" data-sec="' + d + '">' + d + 's</button>';
+        }).join('')
+      + '</div>'
+      + '<div class="hint-line">积分与提交都按这个时长；改描述不会再把时长改回字数估算值。</div>'
+      + '</div>';
+  }
+
+  function voiceSections(n) {
+    var refHtml;
+    if (n.ref) {
+      refHtml = '<div class="ref-row">'
+        + '<span class="ref-tile">♪</span>'
+        + '<span class="ref-info"><span class="ref-name">' + esc(n.ref.name) + '</span><span class="ref-meta">' + esc(n.ref.meta) + '</span></span>'
+        + '<button class="ref-btn" data-act="ref-play">▶ 试听</button>'
+        + '<button class="ref-x2" data-act="ref-clear" aria-label="清除参考音色">×</button>'
+        + '</div>';
+    } else {
+      refHtml = '<div class="ref-row empty">'
+        + '<span class="ref-tile">♪</span>'
+        + '<span class="ref-info"><span class="ref-name">未选择参考音色</span><span class="ref-meta">不给参考音色时每次音色可能不同；多段旁白请共用同一个</span></span>'
+        + '<button class="ref-btn" data-act="ref-menu">+ 选择参考音色</button>'
+        + (n.refMenu ? '<div class="ref-menu">'
+            + '<button data-act="ref-pick" data-name="旁白锚 · 林晚" data-meta="画布节点 · 00:06 · 女声锚">画布导入：旁白锚 · 林晚</button>'
+            + '<button data-act="ref-pick" data-name="音色库 · 纪录片男声" data-meta="资产库 · 音色分类 · 00:08">资产库：纪录片男声</button>'
+            + '<button data-act="ref-pick" data-name="本地上传 · 录音.m4a" data-meta="本地上传 · 00:05">本地上传录音…</button>'
+            + '<div class="menu-hint">支持 MP3 / WAV，单个 ≤ 50MB</div>'
+            + '</div>' : '')
+        + '</div>';
+    }
+    var chars = bodyChars(n.body);
+    var est = estSeconds(n.body);
+    var instruct = speechInstruct(n);
+    return '<div class="sec">'
+      + '<div class="sec-label"><span class="star">★</span> 参考音色 <span class="muted">克隆音色；多段旁白靠它保持一致</span></div>'
+      + refHtml
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">正文 <span class="muted">要念的文本</span></div>'
+      + '<textarea class="textarea speech" data-field="body" placeholder="要合成的正文。">' + esc(n.body) + '</textarea>'
+      + '<div class="subline"><span><b>' + chars + '</b> 字</span><span>预计约 <b>' + est + '</b> 秒（按 5 字/秒）</span><span>时长由文本决定，要控速用「高级」里的语速</span></div>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">声音描述 <span class="muted">中文自然语言，直接作为声音设计发送</span></div>'
+      + dimsHtml(n, VOICE_DIMS, 'voice')
+      + '<textarea class="textarea" data-field="free" style="margin-top:8px;min-height:48px" placeholder="可选：补充身份、语气、场景等描述">' + esc(n.free) + '</textarea>'
+      + '<div class="hint-line">实际发送的声音描述：<b style="color:var(--text-2)">' + esc(instruct || '（空）') + '</b></div>'
+      + '</div>'
+      + advSections(n);
+  }
+
+  function designSections(n) {
+    var chars = bodyChars(n.body);
+    var est = estSeconds(n.body);
+    var instruct = speechInstruct(n);
+    return '<div class="sec">'
+      + '<div class="sec-label">声音描述 <span class="muted">中文自然语言，直接作为声音设计发送</span></div>'
+      + dimsHtml(n, VOICE_DIMS, 'design')
+      + '<textarea class="textarea" data-field="free" style="margin-top:8px;min-height:48px" placeholder="可选：补充身份、语气、场景等描述">' + esc(n.free) + '</textarea>'
+      + '<div class="hint-line">实际发送的声音描述：<b style="color:var(--text-2)">' + esc(instruct || '（空）') + '</b></div>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">音色文案 <span class="muted">要念的示例文本（3 秒以上）</span></div>'
+      + '<textarea class="textarea speech" data-field="body" placeholder="音色文案，3 秒以上">' + esc(n.body) + '</textarea>'
+      + '<div class="subline"><span><b>' + chars + '</b> 字</span><span>预计约 <b>' + est + '</b> 秒</span><span>音色设计不带参考音色；要固定音色请切到「配音」</span></div>'
+      + '</div>'
+      + advSections(n);
+  }
+
+  function advSections(n) {
+    var open = n.advOpen;
+    return '<div class="sec">'
+      + '<button class="adv-toggle" data-act="adv-toggle">' + (open ? '▾' : '▸') + ' 高级：语速 / 音高 <span style="color:var(--text-3);font-size:10.5px">（宿主后处理，不额外收费）</span></button>'
+      + (open ? '<div class="adv-body">'
+        + '<div class="slider-row"><label>语速</label>'
+        + '<input type="range" min="0.5" max="2" step="0.05" value="' + (n.speed == null ? 1 : n.speed) + '" data-field="speed" />'
+        + '<span class="slider-val" data-val="speed">' + (n.speed == null ? '1.0×' : Number(n.speed).toFixed(2) + '×') + '</span></div>'
+        + '<div class="slider-row"><label>音高</label>'
+        + '<input type="range" min="-12" max="12" step="1" value="' + (n.pitch == null ? 0 : n.pitch) + '" data-field="pitch" />'
+        + '<span class="slider-val" data-val="pitch">' + (n.pitch == null ? '0 半音' : (n.pitch > 0 ? '+' : '') + n.pitch + ' 半音') + '</span></div>'
+        + '<div class="hint-line">语速 0.5–2.0× 变速不变调；音高 ±12 半音变调不变速。参数随节点保存，改词重发不会丢。</div>'
+        + '</div>' : '')
+      + '</div>';
+  }
+
+  function bindEditCard(card, id) {
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      var act = target.dataset.act;
+      var n = nodes[id];
+
+      if (act === 'word') {
+        var dim = target.dataset.dim;
+        var word = target.dataset.word;
+        var cur = (n.sel[dim] || []).slice();
+        var ix = cur.indexOf(word);
+        if (ix >= 0) cur.splice(ix, 1);
+        else cur.push(word);
+        if (cur.length) n.sel[dim] = cur;
+        else delete n.sel[dim];
+        rerender(card, id);
+        return;
+      }
+      if (act === 'toggle-instrumental') {
+        n.instrumental = !n.instrumental;
+        if (n.instrumental) { n.lyricsOn = false; }
+        rerender(card, id);
+        return;
+      }
+      if (act === 'dur-dec' || act === 'dur-inc') {
+        var next = Math.min(300, Math.max(1, (Number(n.duration) || 30) + (act === 'dur-inc' ? 5 : -5)));
+        n.duration = next;
+        updateNodeSub(id);
+        rerender(card, id);
+        return;
+      }
+      if (act === 'dur-preset') {
+        n.duration = Number(target.dataset.sec);
+        updateNodeSub(id);
+        rerender(card, id);
+        return;
+      }
+      if (act === 'ref-menu') { n.refMenu = !n.refMenu; rerender(card, id); return; }
+      if (act === 'ref-pick') {
+        n.ref = { name: target.dataset.name, meta: target.dataset.meta };
+        n.refMenu = false;
+        rerender(card, id);
+        toast('已选参考音色：' + target.dataset.name);
+        return;
+      }
+      if (act === 'ref-clear') { n.ref = null; rerender(card, id); toast('已清除参考音色'); return; }
+      if (act === 'ref-play') { toast('试听参考音色（原型不播放）'); return; }
+      if (act === 'adv-toggle') { n.advOpen = !n.advOpen; rerender(card, id); return; }
+      if (act === 'goto-shot') { toast('定位到分镜 2（原型不展开）'); return; }
+      if (act === 'to-agent') { toast('已切到「交给 agent」流程（原型不展开）'); return; }
+      if (act === 'type-menu') {
+        Object.keys(nodes).forEach(function (k) { if (nodes[k].typeMenu) nodes[k].typeMenu = false; });
+        n.typeMenu = !n.typeMenu;
+        rerender(card, id);
+        return;
+      }
+      if (act === 'switch-type') {
+        var kind = target.dataset.kind;
+        if (kind === n.kind) { n.typeMenu = false; rerender(card, id); return; }
+        // 配音 ↔ 音色设计：同属一个模型，字段互通 → 直接切
+        if (kind !== 'music' && n.kind !== 'music') {
+          n.typeMenu = false;
+          switchKind(id, kind);
+          toast('已切换为' + (kind === 'design' ? '音色设计' : '配音') + '（正文与描述保留）');
+          rerender(card, id);
+          return;
+        }
+        // 跨到 / 跨出配乐：字段不互通，先确认
+        showSwitchDialog(card, id, kind);
+        return;
+      }
+      if (act === 'send') {
+        if (isSendDisabled(n)) return;
+        if (n.kind === 'music') {
+          toast('已提交：时长 ' + n.duration + 's · 描述 ' + musicTags(n).length + ' 个 tags' + (n.instrumental ? ' · 纯器乐' : ' · 含歌词'));
+        } else {
+          toast('已提交：' + (n.kind === 'design' ? '音色设计' : '配音') + ' · ' + bodyChars(n.body) + ' 字' + (n.kind === 'voice' && n.ref ? ' · 参考音色 ' + n.ref.name : ''));
+        }
+        clearSelection();
+        return;
+      }
+    });
+
+    card.addEventListener('input', function (ev) {
+      var field = ev.target.dataset.field;
+      if (!field) return;
+      var n = nodes[id];
+      if (field === 'duration') {
+        var v = Math.min(300, Math.max(1, Math.round(Number(ev.target.value) || 1)));
+        n.duration = v;
+        updateNodeSub(id);
+        return;
+      }
+      if (field === 'speed') {
+        n.speed = Number(ev.target.value);
+        var sv = card.querySelector('[data-val="speed"]');
+        if (sv) sv.textContent = Number(n.speed).toFixed(2) + '×';
+        return;
+      }
+      if (field === 'pitch') {
+        n.pitch = Number(ev.target.value);
+        var pv = card.querySelector('[data-val="pitch"]');
+        if (pv) pv.textContent = (n.pitch > 0 ? '+' : '') + n.pitch + ' 半音';
+        return;
+      }
+      n[field] = ev.target.value;
+      if (field === 'body' || field === 'lyrics') updateNodeSub(id);
+      syncCard(card, id);
+    });
+
+    card.addEventListener('change', function (ev) {
+      if (ev.target.dataset.field === 'duration') rerender(card, id);
+    });
+
+    card.querySelector('.card-x').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      clearSelection();
+    });
+  }
+
+  function switchKind(id, kind) {
+    var n = nodes[id];
+    n.kind = kind;
+    n.opLabel = kind === 'music' ? '配乐（BGM）' : kind === 'design' ? '音色设计' : '配音';
+    n.badge = kind === 'music' ? '配乐' : kind === 'design' ? '音色设计' : '旁白';
+    if (kind === 'music') {
+      n.lyrics = n.lyrics || '';
+      n.instrumental = n.instrumental !== false;
+      n.descFree = n.descFree || '';
+      n.sel = n.sel || {};
+      if (n.duration == null) n.duration = 30;
+    } else {
+      n.body = n.body || '';
+      n.free = n.free || '';
+      n.sel = n.sel || {};
+      if (n.duration == null) n.duration = 4;
+    }
+    n.typeMenu = false;
+    n.refMenu = false;
+    var el = nodeEl(id);
+    if (el) {
+      var badge = el.querySelector('.node-badge');
+      if (badge) badge.textContent = n.badge;
+    }
+    updateNodeSub(id);
+  }
+
+  function showSwitchDialog(card, id, kind) {
+    var n = nodes[id];
+    var toMusic = kind === 'music';
+    var mask = document.createElement('div');
+    mask.className = 'dialog-mask';
+    mask.innerHTML = '<div class="dialog">'
+      + '<h3>' + (toMusic ? '切换为配乐（BGM）？' : '切换为' + (kind === 'design' ? '音色设计' : '配音') + '？') + '</h3>'
+      + '<p>' + (toMusic
+          ? '配乐与语音不是同一套参数：切换后会清空当前的正文、声音描述、参考音色与语速/音高设置，改为配乐描述、歌词与时长。'
+          : '配乐与语音不是同一套参数：切换后会清空当前的配乐描述、歌词与时长设置，改为正文与声音描述。')
+      + '</p>'
+      + '<div class="dialog-foot">'
+      + '<button class="btn-ghost" data-dlg="cancel">取消</button>'
+      + '<button class="btn-danger" data-dlg="ok">确认切换（清空）</button>'
+      + '</div></div>';
+    mask.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var dlg = ev.target.closest('[data-dlg]');
+      if (!dlg) return;
+      mask.remove();
+      if (dlg.dataset.dlg !== 'ok') return;
+      // 确认后清空不互通字段
+      if (toMusic) {
+        n.body = ''; n.free = ''; n.sel = {}; n.ref = null; n.speed = null; n.pitch = null;
+        n.lyrics = ''; n.instrumental = true; n.descFree = ''; n.duration = 30;
+      } else {
+        n.descFree = ''; n.sel = {}; n.lyrics = ''; n.instrumental = true; n.duration = 4;
+        n.body = ''; n.free = ''; n.ref = null; n.speed = null; n.pitch = null;
+      }
+      switchKind(id, kind);
+      toast('已切换为' + (kind === 'music' ? '配乐' : kind === 'design' ? '音色设计' : '配音') + '，原有不互通设置已清空');
+      rerender(card, id);
+    });
+    card.appendChild(mask);
+  }
+
+  function syncCard(card, id) {
+    var n = nodes[id];
+    if (n.kind === 'music') {
+      var box = card.querySelector('#musicFinal');
+      if (box) {
+        var tags = musicTags(n);
+        box.textContent = tags.length ? tags.join(', ') : '还没有描述 — 先选几个词条或写一段描述';
+        box.classList.toggle('empty', tags.length === 0);
+      }
+      var sendBtn = card.querySelector('[data-act="send"]');
+      if (sendBtn) sendBtn.disabled = isSendDisabled(n);
+    } else {
+      var chars = bodyChars(n.body);
+      var est = estSeconds(n.body);
+      var line = card.querySelector('.subline');
+      if (line) {
+        line.innerHTML = '<span><b>' + chars + '</b> 字</span><span>预计约 <b>' + est + '</b> 秒（按 5 字/秒）</span><span>时长由文本决定，要控速用「高级」里的语速</span>';
+      }
+      var hint = card.querySelector('.hint-line b');
+      if (hint) hint.textContent = speechInstruct(n) || '（空）';
+      var sendBtn2 = card.querySelector('[data-act="send"]');
+      if (sendBtn2) sendBtn2.disabled = isSendDisabled(n);
+    }
+  }
+
+  function rerender(card, id, builder) {
+    var next = builder ? builder(id) : renderEditCard(id);
+    next.style.left = card.style.left;
+    next.style.top = card.style.top;
+    next.id = 'openCard';
+    card.replaceWith(next);
+  }
+
+  /* ============ 轻量裁剪卡 ============ */
+  function renderCutCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    var leftPct = Math.max(0, Math.min(100, (n.start / n.sourceDuration) * 100));
+    var rightPct = Math.max(0, Math.min(100, (n.end / n.sourceDuration) * 100));
+    card.innerHTML = '<button class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, '本地处理 · 不花积分 · ' + n.time)
+      + '<div class="sec">'
+      + '<div class="sec-label">来源音频</div>'
+      + '<div class="ref-row">'
+      + '<span class="ref-tile">♪</span>'
+      + '<span class="ref-info"><span class="ref-name">' + esc(n.sourceName) + '</span><span class="ref-meta">总长 ' + fmt(n.sourceDuration) + ' · 画布节点</span></span>'
+      + '<button class="ref-btn" data-act="src-play">▶ 试听</button>'
+      + '<button class="ref-btn" data-act="src-open">查看源节点</button>'
+      + '</div></div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">裁剪区间 <span class="muted">左闭右开 · 终点超过源长会自动截到末尾</span></div>'
+      + '<div class="cut-bar">'
+      + '<div class="cut-sel" style="left:' + leftPct + '%;width:' + Math.max(0, rightPct - leftPct) + '%"></div>'
+      + waveSvg(91)
+      + '</div>'
+      + '<div class="cut-inputs">'
+      + '<span class="cut-total">起点</span>'
+      + '<div class="stepper"><button data-act="start-dec">−</button><input type="number" min="0" step="0.5" data-field="start" value="' + n.start.toFixed(1) + '" /><span class="unit">秒</span><button data-act="start-inc">+</button></div>'
+      + '<span class="cut-total">终点</span>'
+      + '<div class="stepper"><button data-act="end-dec">−</button><input type="number" min="0" step="0.5" data-field="end" value="' + n.end.toFixed(1) + '" /><span class="unit">秒</span><button data-act="end-inc">+</button></div>'
+      + '<span class="cut-total">产出 <b style="color:var(--text-2)">' + Math.max(0, n.end - n.start).toFixed(1) + ' 秒</b></span>'
+      + '</div>'
+      + '<div class="hint-line">重复裁切互不影响：每次都落一张新卡，源节点保留。</div>'
+      + '</div>'
+      + '<div class="card-foot"><div class="foot-left"><span class="local-chip">本地 ffmpeg · 不花积分</span></div>'
+      + '<button class="send-btn" data-act="recut"><span>重新裁剪</span><span class="arrow">↑</span></button></div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      var act = target.dataset.act;
+      if (act === 'src-play') { toast('试听源音频（原型不播放）'); return; }
+      if (act === 'src-open') { toast('定位到源节点 BGM · 温暖钢琴（原型不展开）'); return; }
+      if (act === 'start-dec' || act === 'start-inc' || act === 'end-dec' || act === 'end-inc') {
+        var step = 0.5;
+        if (act === 'start-dec') n.start = Math.max(0, n.start - step);
+        if (act === 'start-inc') n.start = Math.min(n.sourceDuration - 0.1, n.start + step);
+        if (act === 'end-dec') n.end = Math.max(n.start + 0.1, n.end - step);
+        if (act === 'end-inc') n.end = Math.min(n.sourceDuration, n.end + step);
+        rerender(card, id, renderCutCard);
+        return;
+      }
+      if (act === 'recut') {
+        if (!(n.end > n.start)) { toast('终点必须大于起点'); return; }
+        n.duration = n.end - n.start;
+        updateNodeSub(id);
+        toast('已重新裁剪：' + n.start.toFixed(1) + '–' + n.end.toFixed(1) + 's（本地 ffmpeg，秒级完成）');
+        clearSelection();
+        return;
+      }
+    });
+    card.addEventListener('input', function (ev) {
+      var field = ev.target.dataset.field;
+      if (!field) return;
+      var v = Number(ev.target.value);
+      if (!isFinite(v)) return;
+      if (field === 'start') n.start = Math.min(Math.max(0, v), n.sourceDuration);
+      if (field === 'end') n.end = Math.min(Math.max(0, v), n.sourceDuration);
+    });
+    card.addEventListener('change', function (ev) {
+      if (!ev.target.dataset.field) return;
+      rerender(card, id, renderCutCard);
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 交给 agent 卡 ============ */
+  function renderAgentCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<button class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, n.time)
+      + '<div class="sec">'
+      + '<div class="sec-label">这段音频 <span class="muted">将以它作为引用交给 agent</span></div>'
+      + '<div class="ref-row">'
+      + '<span class="ref-tile">♪</span>'
+      + '<span class="ref-info"><span class="ref-name">' + esc(n.title) + '</span><span class="ref-meta">' + fmt(n.duration) + ' · 用户上传</span></span>'
+      + '<button class="ref-btn" data-act="play">▶ 试听</button>'
+      + '</div></div>'
+      + '<div class="sec">'
+      + '<textarea class="textarea speech" data-field="text" placeholder="说说你想对这段音频做什么…（例如：裁成 15 秒 / 转写成文字 / 分析节拍 / 存成音色）">' + esc(n.text) + '</textarea>'
+      + '<div class="agent-intents">'
+      + AGENT_INTENTS.map(function (it, i) {
+          return '<button class="agent-chip" data-intent="' + i + '">' + esc(it[0]) + '</button>';
+        }).join('')
+      + '</div>'
+      + '<div class="hint-line">快捷意图只把整句填进输入框，不会自动发送；发送后把节点引用和说明放进对话输入框，由你决定什么时候回车。</div>'
+      + '</div>'
+      + '<div class="card-foot"><div class="foot-left"><span class="foot-note">不会自动提交 · 只填入对话输入框</span></div>'
+      + '<button class="send-btn" data-act="send-agent"' + (String(n.text || '').trim() === '' ? ' disabled' : '') + '><span>发送给 agent</span><span class="arrow">↑</span></button></div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var intent = ev.target.closest('[data-intent]');
+      if (intent) {
+        n.text = AGENT_INTENTS[Number(intent.dataset.intent)][1];
+        var ta = card.querySelector('textarea');
+        if (ta) ta.value = n.text;
+        var btn = card.querySelector('[data-act="send-agent"]');
+        if (btn) btn.disabled = false;
+        return;
+      }
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      if (target.dataset.act === 'play') { toast('试听音频（原型不播放）'); return; }
+      if (target.dataset.act === 'send-agent') {
+        if (String(n.text || '').trim() === '') return;
+        toast('已填入对话输入框：引用「' + n.title + '」+ 你的说明');
+        clearSelection();
+      }
+    });
+    card.addEventListener('input', function (ev) {
+      if (ev.target.dataset.field !== 'text') return;
+      n.text = ev.target.value;
+      var btn = card.querySelector('[data-act="send-agent"]');
+      if (btn) btn.disabled = String(n.text || '').trim() === '';
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 主题 / 全局事件 ============ */
+  document.getElementById('themeSwitch').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.querySelectorAll('#themeSwitch button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.theme === state.theme);
+    });
+  });
+
+  canvas.addEventListener('click', function () { clearSelection(); });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    var dlg = canvas.querySelector('.dialog-mask');
+    if (dlg) { dlg.remove(); return; }
+    clearSelection();
+  });
+
+  renderNodes();
+})();
+</script>
+</body>
+</html>

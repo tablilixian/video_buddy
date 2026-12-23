@@ -49,7 +49,7 @@ import { CanvasContextMenu } from './canvas/CanvasContextMenu.js'
 import { CanvasBlankMenu, CanvasEdgeCreateMenu } from './canvas/CanvasBlankMenu.js'
 // REQ-037/CV-407：项目内「待落画布」条的落卡事件（index.ts 侧消费暂存）。
 import { LOBBY_LAND_STASH_EVENT } from './lobby-stash.js'
-import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs } from './api.js'
+import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs, cutStudioAudio } from './api.js'
 import { openProjectFolder } from './open-project-folder.js'
 import type { ResolveRefItem } from '../contracts/reference.js'
 import { classifyFile, type MediaKind } from '../media-extension.js'
@@ -1521,6 +1521,39 @@ export function StudioFrame(props: StudioFrameProps) {
       pushToast(errorToastText(cause, t('failSplitVideo')), 'error')
     }
   }
+  /**
+   * CV-550：音频裁剪卡「重新裁剪」。走本地 ffmpeg（不花积分），成功落一张新卡
+   * （`toolName: 'cut_audio'`，`sourceIds` 指向源音频节点），源节点保留。
+   * 返回是否成功，供裁剪卡决定是否关闭。
+   */
+  const handleCutAudio = async (sourceNodeId: string, start: number, end: number): Promise<boolean> => {
+    if (projectId === null) return false
+    const source = nodes.find(candidate => candidate.id === sourceNodeId)
+    if (source === undefined) {
+      pushToast(t('vinAudCutSourceMissing'), 'error')
+      return false
+    }
+    try {
+      const payload = await cutStudioAudio(projectId, sourceNodeId, start, end)
+      const startLabel = start.toFixed(1).replace(/\.0$/, '')
+      const endLabel = end.toFixed(1).replace(/\.0$/, '')
+      const sourceTitle = source.title ?? studioUiT()('kindAudio')
+      persistAfter(() => actions.addAudioCutNode(projectId, {
+        url: payload.url,
+        title: `${sourceTitle} · ${studioUiT()('vinAudCutTitleSuffix')} ${startLabel}–${endLabel}s`,
+        duration: payload.duration,
+        start: payload.start,
+        end: payload.end,
+        sourceNodeId,
+      }))
+      pushToast(t('vinAudCutDone', { start: startLabel, end: endLabel }))
+      return true
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      pushToast(t('vinAudCutFailed', { message }), 'error')
+      return false
+    }
+  }
   // 视口/面板状态：store 即时合并（画布受控渲染），磁盘保存防抖合并。
   const handleViewChange = useCallback((patch: Partial<StudioCanvasView>): void => {
     if (projectId === null) return
@@ -2371,6 +2404,7 @@ export function StudioFrame(props: StudioFrameProps) {
             onUploadMedia={handleUploadMediaForRef}
             onNodeReferenceToChat={handleReferenceToChat}
             onSendToAgent={handleSendToAgent}
+            onCutAudio={handleCutAudio}
             onNodeDownload={id => {
               // REQ-031 F4：工具条 video 三项之「下载」——复用右键菜单同一 Host 通路。
               const target = nodes.find(candidate => candidate.id === id)

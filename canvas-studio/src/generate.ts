@@ -2265,9 +2265,12 @@ export async function overwriteNodeAsset(
 interface DetachedReplayParams {
   /** 节点级重试锚点（`POST /canvas-studio/generate` 由客户端补上）。 */
   retryOf?: unknown
-  // —— music_generation：Drama txt2audio 请求体（蛇形键）
+  // —— music_generation：Drama txt2audio 请求体（蛇形旧键 + 新键 prompt/lyrics）
   caption_prompt?: unknown
+  prompt?: unknown
   lyrics_prompt?: unknown
+  lyrics?: unknown
+  lyrics_on?: unknown
   duration?: unknown
   // —— character_sheet：`{image, step:'four-view'}`
   image?: unknown
@@ -2275,10 +2278,15 @@ interface DetachedReplayParams {
   // —— extract_last_frame：`{videoUrl, seek}`
   videoUrl?: unknown
   seek?: unknown
-  // —— tts_voiceover（CV-271）：Drama txt2speech 请求体（蛇形键）
+  // —— tts_voiceover（CV-271）：Drama txt2speech 请求体（蛇形旧键 + 新键 prompt/system_prompt）
   txt_prompt?: unknown
+  text?: unknown
   instruct_prompt?: unknown
+  system_prompt?: unknown
   refaudio?: unknown
+  speed?: unknown
+  pitchSemitones?: unknown
+  shotNodeIds?: unknown
 }
 
 /** 从宽松节点参数里取字符串（缺省 / 非字符串一律 undefined）。 */
@@ -2323,12 +2331,17 @@ async function replayDetachedAsset(
   if (target === undefined) throwError('CS-NODE-002', { id: retryOf })
 
   if (tool === 'music_generation') {
-    // 节点上存的键就是 Drama 请求体（蛇形），见 generateMusic 的 generationPrompt。
-    const captionPrompt = textOf(params.caption_prompt)
+    // 节点上存的键是 Drama 请求体：卡态旧键 caption_prompt / lyrics_prompt，或
+    // host 落盘新键 prompt / lyrics（CV-550 A1：两套都认，缺一不可）。
+    const captionPrompt = textOf(params.caption_prompt) ?? textOf(params.prompt)
     if (captionPrompt === undefined || captionPrompt.trim() === '') {
       throwError('CS-PARAM-001', { tool: 'music_generation', param: 'caption_prompt' })
     }
-    const lyrics = textOf(params.lyrics_prompt)
+    // 歌词开关关着（卡态 lyrics_on:false）⇒ 按纯器乐重放，不能把卡态保留的
+    // `lyrics` 又唱出来（buildAudioPrompt 只在开关开时才写 lyrics_prompt）。
+    const lyrics = params.lyrics_on === false
+      ? undefined
+      : textOf(params.lyrics_prompt) ?? textOf(params.lyrics)
     const duration = numberOf(params.duration)
     // 0.7.0 对拍：旧节点参数里可能残留 bpm / keyscale / language / timesignature
     //（Yue2 工作流不消费），重放时直接忽略，不往请求体带。
@@ -2348,17 +2361,27 @@ async function replayDetachedAsset(
   }
 
   if (tool === 'tts_voiceover') {
-    // CV-271：节点上存的键就是 Drama 请求体（蛇形），见 generateSpeech 的 generationPrompt。
-    const text = textOf(params.txt_prompt)
+    // CV-271：节点上存的键是 Drama 请求体；CV-550 A1：卡态旧键 txt_prompt /
+    // instruct_prompt 与 host 落盘新键 prompt / system_prompt 两套都认。
+    const text = textOf(params.txt_prompt) ?? textOf(params.prompt) ?? textOf(params.text)
     if (text === undefined || text.trim() === '') {
       throwError('CS-PARAM-001', { tool: 'tts_voiceover', param: 'txt_prompt' })
     }
-    const instruct = textOf(params.instruct_prompt)
+    const instruct = textOf(params.instruct_prompt) ?? textOf(params.system_prompt)
     const refaudio = textOf(params.refaudio)
+    // CV-550 A2：宿主后处理参数与显式绑镜随参数透传（重试不丢音色/变速/变调/绑镜）。
+    const speed = numberOf(params.speed)
+    const pitchSemitones = numberOf(params.pitchSemitones)
+    const shotNodeIds = Array.isArray(params.shotNodeIds)
+      ? params.shotNodeIds.filter((id): id is string => typeof id === 'string')
+      : undefined
     const result = await generateSpeech(registry, projectId, {
       text,
       ...(instruct !== undefined ? { instructPrompt: instruct } : {}),
       ...(refaudio !== undefined ? { refaudio } : {}),
+      ...(speed !== undefined ? { speed } : {}),
+      ...(pitchSemitones !== undefined ? { pitchSemitones } : {}),
+      ...(shotNodeIds !== undefined && shotNodeIds.length > 0 ? { shotNodeIds } : {}),
       retryOf,
     }, signal)
     return {
@@ -4384,11 +4407,16 @@ export async function generateSpeech(
   // （`generationPrompt.shotNodeIds`，见 shot-versions.ts `shotAnchorCardsOf`）。
   // 只用来看「这条配音当初声明的哪一镜」，**不进请求体**（后端没有该字段）。
   const promptPayload = localTtsEngine === undefined ? body : { ...body, localTts: localTtsEngine }
-  const generationPrompt = JSON.stringify(
-    params.shotNodeIds !== undefined && params.shotNodeIds.length > 0
-      ? { ...promptPayload, shotNodeIds: params.shotNodeIds }
-      : promptPayload,
-  )
+  // CV-550 A2：参考音色（原样存调用方传的形态：`local:` 重试时再 promote，避免存
+  // 会过期的新鲜句柄）、宿主后处理参数、显式绑镜一并随节点落盘 —— 否则编辑卡改词
+  // 重发 / 节点重试会丢音色克隆与变速变调。
+  const generationPrompt = JSON.stringify({
+    ...promptPayload,
+    ...(params.shotNodeIds !== undefined && params.shotNodeIds.length > 0 ? { shotNodeIds: params.shotNodeIds } : {}),
+    ...(params.refaudio !== undefined && params.refaudio !== '' ? { refaudio: params.refaudio } : {}),
+    ...(params.speed !== undefined ? { speed: params.speed } : {}),
+    ...(params.pitchSemitones !== undefined ? { pitchSemitones: params.pitchSemitones } : {}),
+  })
   const directory = registry.assetsDir(projectId)
   await mkdir(directory, { recursive: true })
   // 迁移 B3-2：产物字节已在分支内经 content 端点下载。

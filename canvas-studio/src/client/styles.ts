@@ -14252,6 +14252,16 @@ button.csCardRefRow:hover {
   height: 44px; opacity: 1;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--cs-accent, #ffb066) 32%, transparent);
 }
+.csAudCutProgress {
+  position: absolute; top: 0; bottom: 0; z-index: 1; width: 2px; pointer-events: none;
+  transform: translateX(-50%); background: var(--cs-text, #e9ecf1);
+  box-shadow: 0 0 6px rgba(0, 0, 0, .5);
+}
+.csAudCutProgress::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--cs-text, #e9ecf1); box-shadow: 0 0 6px rgba(0, 0, 0, .5);
+}
 .csAudCutInputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .csAudCutPlay { margin-left: auto; }
 .csAudCutLabel { font-size: 11px; color: var(--cs-muted, #6b737f); }
@@ -14371,6 +14381,10 @@ body:not([data-ds-dark-theme]) .csAudCutHandle::before {
 body:not([data-ds-dark-theme]) .csAudCutHandle:hover::before,
 body:not([data-ds-dark-theme]) .csAudCutHandle.dragging::before {
   box-shadow: 0 0 0 4px rgba(217, 138, 31, 0.28);
+}
+body:not([data-ds-dark-theme]) .csAudCutProgress,
+body:not([data-ds-dark-theme]) .csAudCutProgress::after {
+  background: #14141f; box-shadow: 0 0 6px rgba(60, 45, 140, 0.25);
 }
 body:not([data-ds-dark-theme]) .csAudWave i { background: #d5d0ef; }
 body:not([data-ds-dark-theme]) .csAudWave i.on { background: #d98a1f; }

@@ -65,12 +65,15 @@ export function AudioCutCard(props: AudioCutCardProps) {
   const [busy, setBusy] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [dragging, setDragging] = useState<'start' | 'end' | null>(null)
+  // 试听进度（秒）：播放中逐帧更新，在波形上画播放头；停声 / 结束 / 改区间时清空。
+  const [previewAt, setPreviewAt] = useState<number | null>(null)
   // 输入框草稿：保留用户正在输入的小数中间态（如 "12."），失焦 / 拖动 / 加减号时清掉。
   const [startDraft, setStartDraft] = useState<string | null>(null)
   const [endDraft, setEndDraft] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const barRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<'start' | 'end' | null>(null)
+  const previewRafRef = useRef<number | null>(null)
 
   const sourceId = node.sourceIds[0]
   const source = sourceId === undefined ? undefined : allNodes.find(candidate => candidate.id === sourceId)
@@ -79,7 +82,15 @@ export function AudioCutCard(props: AudioCutCardProps) {
     : Math.max(initial.end, typeof node.duration === 'number' ? node.duration : 0)
   const waveBars = useWaveBars(source?.url, CUT_WAVE_BARS)
 
-  /** 停掉正在播的片段试听（暂停 + 清引用 + 复位按钮态）。 */
+  /** 停掉试听进度的逐帧刷新（停声 / 卸载时调用）。 */
+  const cancelPreviewFrame = (): void => {
+    if (previewRafRef.current !== null) {
+      cancelAnimationFrame(previewRafRef.current)
+      previewRafRef.current = null
+    }
+  }
+
+  /** 停掉正在播的片段试听（暂停 + 清引用 + 复位按钮态 + 收起进度）。 */
   const stopPreview = (): void => {
     const el = audioRef.current
     if (el !== null) {
@@ -87,6 +98,8 @@ export function AudioCutCard(props: AudioCutCardProps) {
       audioRef.current = null
     }
     setPlaying(false)
+    cancelPreviewFrame()
+    setPreviewAt(null)
   }
 
   // 区间改了、来源换了或卡片不可见：立刻停掉旧片段，避免继续播旧选区 / 声音跟着卡片走。
@@ -94,6 +107,10 @@ export function AudioCutCard(props: AudioCutCardProps) {
     return () => {
       audioRef.current?.pause()
       audioRef.current = null
+      if (previewRafRef.current !== null) {
+        cancelAnimationFrame(previewRafRef.current)
+        previewRafRef.current = null
+      }
     }
   }, [])
   useEffect(() => {
@@ -160,6 +177,9 @@ export function AudioCutCard(props: AudioCutCardProps) {
 
   const leftPct = sourceDuration > 0 ? clamp((start / sourceDuration) * 100, 0, 100) : 0
   const rightPct = sourceDuration > 0 ? clamp((end / sourceDuration) * 100, 0, 100) : 0
+  const previewPct = previewAt !== null && sourceDuration > 0
+    ? clamp((previewAt / sourceDuration) * 100, 0, 100)
+    : null
   const selectedBar = (index: number): boolean => {
     if (sourceDuration <= 0) return false
     const middle = ((index + 0.5) / waveBars.length) * sourceDuration
@@ -182,6 +202,7 @@ export function AudioCutCard(props: AudioCutCardProps) {
     const el = new Audio(url)
     audioRef.current = el
     setPlaying(true)
+    setPreviewAt(start)
     const begin = start
     const finish = end
     const finishIfCurrent = (): void => {
@@ -189,6 +210,8 @@ export function AudioCutCard(props: AudioCutCardProps) {
       el.pause()
       audioRef.current = null
       setPlaying(false)
+      cancelPreviewFrame()
+      setPreviewAt(null)
     }
     el.addEventListener('ended', finishIfCurrent)
     el.addEventListener('timeupdate', () => {
@@ -205,6 +228,18 @@ export function AudioCutCard(props: AudioCutCardProps) {
       } catch {
         // 元数据未就绪时个别浏览器会拒设 currentTime，退回从头播。
       }
+      // 逐帧刷新播放头（timeupdate 约 4Hz，短片段会跳格）；到终点由 finishIfCurrent 收尾。
+      const syncPreviewFrame = (): void => {
+        if (audioRef.current !== el) return
+        const now = el.currentTime
+        if (now >= finish - 0.02) {
+          finishIfCurrent()
+          return
+        }
+        setPreviewAt(clamp(now, begin, finish))
+        previewRafRef.current = requestAnimationFrame(syncPreviewFrame)
+      }
+      previewRafRef.current = requestAnimationFrame(syncPreviewFrame)
       void el.play().catch(() => {
         finishIfCurrent()
         onToast?.(t('vinPlayFailed'))
@@ -291,6 +326,9 @@ export function AudioCutCard(props: AudioCutCardProps) {
               />
             ))}
           </div>
+          {previewPct !== null && (
+            <div className="csAudCutProgress" style={{ left: `${previewPct}%` }} aria-hidden="true" />
+          )}
           <button
             type="button"
             tabIndex={-1}

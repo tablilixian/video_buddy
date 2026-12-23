@@ -3842,3 +3842,17 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5643 项 / 通过 5642 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/audio-card-mode.ts`、`src/client/canvas/AudioCutCard.tsx`、`src/client/studio-ui-dicts.ts`、`src/client/styles.ts`、`tests/audio-cut-drag-cv556.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；纯前端交互与纯函数，无新路由 / 无新依赖。
+
+#### CV-557 · 2026-12-23 裁剪卡试听播放进度
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户验收 CV-556 拖动后反馈「手感很好，能再帮忙加一个试听时候的播放进度吗？在波形上显示」。试听只有按钮文案在变，波形上看不到当前播到选区哪个位置。
+- **实现**：
+  1. `AudioCutCard.tsx`：新增 `previewAt`（秒，非播放为 `null`）与 `previewRafRef`；起播即 `setPreviewAt(start)`，`beginPlay` 启动 `requestAnimationFrame` 循环逐帧读 `el.currentTime`，夹在 `[begin, finish]` 写回；到 `finish - 0.02` 调 `finishIfCurrent()`（与 `timeupdate` 双保险）；`stopPreview` / `finishIfCurrent` 取消 rAF 并清空进度；卸载 effect 同步取消 rAF。
+  2. 波形条内、波形之后、手柄之前渲染 `.csAudCutProgress`（`left: previewPct%`，`aria-hidden`，不拦指针）；`previewPct` 由 `previewAt / sourceDuration` 换算并夹在 0–100。
+  3. `styles.ts`：`.csAudCutProgress` 2px 竖线 + `::after` 8px 圆点，`pointer-events: none`、z-index 1（手柄 z-index 2 之下）；亮色主题覆盖为 `#14141f`。
+  4. **测试**：新增 `tests/audio-cut-preview-progress-cv557.test.mjs`（4 条：rAF 逐帧更新与终点自动停；停止/结束/改区间/卸载清理；播放头定位与层序；样式与亮色覆盖）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5653 项 / 通过 5652 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/client/canvas/AudioCutCard.tsx`、`src/client/styles.ts`、`tests/audio-cut-preview-progress-cv557.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；纯前端状态与样式，无新路由 / 无新依赖。

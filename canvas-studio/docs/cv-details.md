@@ -3771,3 +3771,17 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5606 项 / 通过 5605 / 失败 0 / 1 skipped**（`tests/image-crop.test.mjs` 11 条，含新增 4 条：五形态解析、三类拒收、错误码、探测分诊）。
 - **涉及文件**：`src/image-crop.ts`、`src/host-tools-artifact.ts`、`tests/image-crop.test.mjs`、`docs/canvas-studio-tools.md`。
 - **上游依赖 / 遗留**：无上游改动；`image_matting` 的 `filePath` 仍只认绝对路径（本轮未动，按需后续同口径）；问题 1（「发送给 agent」只填输入框不自动发送）按用户要求只讨论未改码。
+
+#### CV-552 · 2026-12-23 「发送给 agent」只填不发（用户拍板方案 A）+ 反馈增强
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：图片卡验收反馈「点击发送 agent 后，agent 收到了，但只是显示到了聊天窗口中，并没有立即发出去执行」。用户拍板先讨论、选 **方案 A**：保留「只填不发」（不替用户按回车，安全、可编辑、不误触积分），把反馈做足 —— 让用户一眼知道「已填入输入框，还差按 Enter 才发出」。
+- **实现**：
+  1. **发送按钮脉冲** `pulseComposerSend()`（`src/client/index.ts`）：`insertAgentTask` 填入 chip + 文本并 `focusComposer()` 后，从当前焦点往上 8 层内找带「发送 / Send」aria-label 的可用按钮，打 `csComposerSendPulse` 类（强制重排以重启连续两次发送的动画，1.8s 后自动摘掉）；找不到 / DOM 结构变化时静默跳过，仍由 toast 兜底。**不调用 submit**（守卫锁死）。
+  2. **样式**：`.csComposerSendPulse` 复用 `csAdvancePulse` 扩散环（0.8s × 2），并在 `prefers-reduced-motion: reduce` 下 `animation: none`。
+  3. **文案（中英双语）**：`vinAgentSentToast` / `vinAudAgentSentToast` 改为「已填入对话输入框（尚未发送）：… 按 Enter 发送给 agent」；`vinAgentTip` 改「… 填入对话输入框（不自动发送）」；`vinAgentFoot` 补「不会自动发送 · 只填入对话输入框」；`vinAudAgentFoot` 保持「不会自动提交 · 只填入对话输入框」。
+  4. **测试**：新增 `tests/agent-send-cv552.test.mjs`（4 条：insertAgentTask 聚焦 + 脉冲且不 submit、样式 + reduced-motion、中英 toast / 底栏 / 提示文案、两张卡 toast + 关卡且不自行提交）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5610 项 / 通过 5609 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/client/index.ts`、`src/client/styles.ts`、`src/client/studio-ui-dicts.ts`、`tests/agent-send-cv552.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；脉冲依赖上游输入框发送按钮的 aria-label（「发送 / Send」），若上游改文案会退化为仅 toast 提示（不影响功能）。

@@ -5822,6 +5822,19 @@ button.csNodeHeadAlert:hover {
 }
 
 /* CV-015：非阻塞 toast（底部居中，逐条堆叠）。 */
+/* CV-552：交给 agent = 只填输入框不自动提交 —— 填入后把上游输入框的「发送」按钮
+   脉冲两下（src/client/index.ts 的 pulseComposerSend 打标），让「内容已就位、
+   只差按回车」看得见。行进语义复用 csAdvancePulse 的扩散环。 */
+.csComposerSendPulse {
+  animation: csAdvancePulse 0.8s var(--cs-ease, ease) 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .csComposerSendPulse {
+    animation: none;
+  }
+}
+
 .csToasts {
   position: fixed;
   left: 50%;

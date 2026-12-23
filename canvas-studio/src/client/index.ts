@@ -911,15 +911,46 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     } catch { /* 输入管线不可用：无焦点可还 */ }
   }
   /**
-   * 2026-12-23：图片「交给 agent 处理」卡 —— 把节点引用 chip + 用户说明填进
-   * 当前会话输入框并聚焦（不自动提交）。管线不可用 / 节点不在画布上返回 false，
-   * 由卡片提示用户改走工具条「引用到对话」。
+   * CV-552（用户拍板方案 A：保持「只填不发」）：填入后把上游输入框的「发送」
+   * 按钮脉冲两下，让「内容已就位、只差按回车」看得见。从当前焦点（输入框编辑器）
+   * 往上找 8 层内带「发送 / Send」aria-label 的可用按钮；找不到 / DOM 结构变化
+   * 时静默跳过（toast 仍会说明「已填入对话输入框（尚未发送）」）。
+   */
+  const pulseComposerSend = (): void => {
+    try {
+      const active = document.activeElement
+      if (!(active instanceof HTMLElement)) return
+      let scope: HTMLElement | null = active
+      for (let depth = 0; scope !== null && depth < 8; depth += 1) {
+        const button = scope.querySelector<HTMLButtonElement>(
+          'button[aria-label*="发送"], button[aria-label*="Send"], button[aria-label*="send"]',
+        )
+        if (button !== null && !button.disabled) {
+          button.classList.remove('csComposerSendPulse')
+          // 强制重排，连续两次发送也能重启动画。
+          void button.offsetWidth
+          button.classList.add('csComposerSendPulse')
+          window.setTimeout(() => { button.classList.remove('csComposerSendPulse') }, 1800)
+          return
+        }
+        scope = scope.parentElement
+      }
+    } catch { /* 上游 DOM 不可用：仅靠 toast 提示 */ }
+  }
+  /**
+   * 2026-12-23：图片 / 音频「交给 agent 处理」卡 —— 把节点引用 chip + 用户说明
+   * 填进当前会话输入框并聚焦（不自动提交）。CV-552：填入后脉冲输入框的发送按钮，
+   * 强化「已填入、尚未发送、按 Enter 发出」的反馈。管线不可用 / 节点不在画布上
+   * 返回 false，由卡片提示用户改走工具条「引用到对话」。
    */
   const insertAgentTask = (nodeId: string, text: string): boolean => {
     const asset = activeAssetHandles().find((item) => item.nodeId === nodeId)
     if (asset === undefined) return false
     const ok = insertAssetChipWithText(ctx, currentSessionId(), asset, text)
-    if (ok) focusComposer()
+    if (ok) {
+      focusComposer()
+      pulseComposerSend()
+    }
     return ok
   }
 

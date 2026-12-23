@@ -761,7 +761,7 @@ export type MusicSchemaCoverage = MustBeNever<MissingInSchema<typeof musicResult
 
 | 参数 | 说明 |
 |---|---|
-| `source` | 项目资产目录内**绝对路径**，或画布资产 URL（`/canvas-studio/assets/...`）。跨项目一律拒 |
+| `source` | **画布图片节点 id 或 `@ref[显示名]`（首选）**、项目 assets 下的图片文件名、画布资产 URL（`/canvas-studio/assets/...`）、项目内绝对路径。跨项目一律拒。不要自己拼 assets 路径（节点 id 不是文件名） |
 | `grid` | `{rows, cols, row, col}`，均分取格，row/col **从 1 起**。拼贴/精灵图首选 |
 | `rect` | `{x, y, w, h}`，像素；x/y 是**左上角**（⚠️ 不是 `inspect_image.region` 的画布百分比中心语义） |
 
@@ -776,8 +776,8 @@ export type MusicSchemaCoverage = MustBeNever<MissingInSchema<typeof musicResult
 `sourceRect`；某一格要**独立当素材** → 先 `image_crop`。
 
 **实现**：`src/image-crop.ts`（`gridToRect` / `rectWithin` / `summarizeCrop` 纯函数 +
-`runImageCrop` 可注入 ffmpeg 与探针）。产物经 `saveLocalAssetBytes` 落资产（历史表 + 保护名单），
-中间文件 `crop-tmp-*.png` 由 `finally` 删除。
+`resolveCropInput` 五形态源解析 + `runImageCrop` 可注入 ffmpeg 与探针）。产物经 `saveLocalAssetBytes` 落资产（历史表 + 保护名单），
+中间文件 `crop-tmp-*.png` 由 `finally` 删除。入参类拒收统一 `CS-AGENT-FIX`（agent 可自愈，对话流灰行「已自动调整，继续执行」，不画红）；文件不存在与「不是图片」报错分开。
 
 ### C11. `write_note`（REQ-036 复刻提效批三）
 

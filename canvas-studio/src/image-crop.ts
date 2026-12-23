@@ -27,12 +27,16 @@
  *    不手搓文件名（手搓 = GC 看不见 + 血缘断）。中间文件落在 assets 目录下的
  *    `crop-tmp-*` 并由 `finally` 删除。
  */
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, rm } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { throwError } from './error-system.js'
 import { probeMediaInfo, resolveFfmpegPath, runFfmpeg } from './ffmpeg-run.js'
 import { decodePng, type DecodedPng } from './inspect-image.js'
 import { isAssetFileName, resolveAssetPathIn } from './asset-path.js'
+import { classifyFile } from './media-extension.js'
+import { findNodeByRef, parseRefTokens, suggestRefCandidates } from './reference-token.js'
+import { assetKeyFromUrl } from './generate.js'
+import type { StudioCanvasNode } from './contracts/canvas.js'
 import type { ProjectRegistry } from './projects.js'
 
 /** 单图裁切超时（与 image_matting 同量级；裁一张图是秒级，5 分钟是宽裕上限）。 */
@@ -61,11 +65,11 @@ const MAX_GRID_SIDE = 24
 function intOrThrow(value: unknown, label: string, min: number): number {
   const num = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(num)) {
-    throwError('CS-USER-ERR', { message: `${label} 必须是数字，收到：${String(value)}` })
+    throwError('CS-AGENT-FIX', { message: `${label} 必须是数字，收到：${String(value)}` })
   }
   const rounded = Math.round(num)
   if (rounded < min) {
-    throwError('CS-USER-ERR', { message: `${label} 必须 ≥ ${min}，收到：${rounded}` })
+    throwError('CS-AGENT-FIX', { message: `${label} 必须 ≥ ${min}，收到：${rounded}` })
   }
   return rounded
 }
@@ -83,12 +87,12 @@ export function gridToRect(grid: CropGrid, width: number, height: number): CropR
   const row = intOrThrow(grid.row, 'grid.row', 1)
   const col = intOrThrow(grid.col, 'grid.col', 1)
   if (rows > MAX_GRID_SIDE || cols > MAX_GRID_SIDE) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `grid.rows / grid.cols 上限 ${MAX_GRID_SIDE}，收到 ${rows}×${cols}；拼贴图通常只有 2–9 格`,
     })
   }
-  if (row > rows) throwError('CS-USER-ERR', { message: `grid.row 超出范围：rows=${rows}，row 只能是 1..${rows}，收到 ${row}` })
-  if (col > cols) throwError('CS-USER-ERR', { message: `grid.col 超出范围：cols=${cols}，col 只能是 1..${cols}，收到 ${col}` })
+  if (row > rows) throwError('CS-AGENT-FIX', { message: `grid.row 超出范围：rows=${rows}，row 只能是 1..${rows}，收到 ${row}` })
+  if (col > cols) throwError('CS-AGENT-FIX', { message: `grid.col 超出范围：cols=${cols}，col 只能是 1..${cols}，收到 ${col}` })
   const cellW = Math.floor(width / cols)
   const cellH = Math.floor(height / rows)
   const x = (col - 1) * cellW
@@ -109,12 +113,12 @@ export function rectWithin(rect: CropRect, width: number, height: number): CropR
   const x = intOrThrow(rect.x, 'rect.x', 0)
   const y = intOrThrow(rect.y, 'rect.y', 0)
   if (x >= width || y >= height) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `裁切起点在图外：源图 ${width}×${height}，收到 x=${x} y=${y}（x 必须 < ${width}，y 必须 < ${height}；rect 的 x/y 是**左上角**像素，不是中心）`,
     })
   }
   if (x + w > width || y + h > height) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `裁切范围超出源图：源图 ${width}×${height}，收到 x=${x} y=${y} w=${w} h=${h}；`
         + `在 x=${x} 处最大 w=${width - x}，在 y=${y} 处最大 h=${height - y}`,
     })
@@ -144,36 +148,114 @@ export function buildCropArgs(srcPath: string, destPath: string, rect: CropRect)
  */
 export function resolveCropSource(source: string, registry: ProjectRegistry, projectId: string): string {
   const raw = source.trim()
-  if (raw === '') throwError('CS-USER-ERR', { message: 'source 不能为空：传源图绝对路径或画布资产 URL' })
+  if (raw === '') throwError('CS-AGENT-FIX', { message: 'source 不能为空：传画布图片节点 id、@ref[显示名]、项目资产文件名、画布资产 URL 或项目内绝对路径' })
   const asset = /\/canvas-studio\/assets\/([^/]+)\/([^/?#]+)(?:\?[^#]*)?$/u.exec(raw)
   if (asset !== null) {
     const assetProject = asset[1]!
     const file = decodeURIComponent(asset[2]!)
     if (assetProject !== projectId) {
-      throwError('CS-USER-ERR', {
+      throwError('CS-AGENT-FIX', {
         message: `资产 URL 属于其它项目（${assetProject}），当前项目是 ${projectId}；跨项目请先导入本项目（上传或素材库）`,
         detail: `cross-project crop source: ${assetProject} != ${projectId}`,
       })
     }
     if (!isAssetFileName(file)) {
-      throwError('CS-USER-ERR', { message: `资产文件名不合法：${file}` })
+      throwError('CS-AGENT-FIX', { message: `资产文件名不合法：${file}` })
     }
     return resolveAssetPathIn(registry.assetsDir(projectId), file)
   }
   if (!isAbsolute(raw)) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `source 既不是绝对路径也不是画布资产 URL：${raw}；请在项目 assets 目录内给绝对路径，或直接用画布资产 URL（/canvas-studio/assets/...）`,
     })
   }
   const localPath = resolve(raw)
   const root = resolve(registry.registryRoot)
   if (!(localPath === root || localPath.startsWith(root + sep))) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `拒绝读取项目目录之外的文件：${localPath}；只允许本项目资产目录内的素材（先把素材放进项目再裁）`,
       detail: 'crop source outside registryRoot',
     })
   }
   return localPath
+}
+
+/**
+ * `image_crop` 的 `source` 入参解析（CV-551）：五种形态都认，与 `cut_audio` /
+ * `subtitle_burn` 的引用解析同一分工 —— 画布节点 id、`@ref[显示名]`、项目 assets
+ * 下的图片文件名、画布资产 URL、项目内绝对路径。
+ *
+ * 为什么必须认节点 id（2026-11-18 真机会话取证）：用户上传「多机位九宫格.png」后说
+ * 「把角色提取出来分成 9 张图」，模型第一次传的就是画布节点 id（`403541e3-…`），
+ * 被旧版 `resolveCropSource` 拒收；模型转而自己拼 assets 路径（把节点 id 当文件名）
+ * 又撞「读不到源图尺寸（ffmpeg 探测失败）」，直到第 4 步 `list_references` 才拿到真
+ * 文件名 `84560171-….png`。两次红错对用户毫无意义 —— 入参解析本来就能一步认领。
+ *
+ * 分工：
+ * - 以 `/` 开头 ⇒ 绝对路径 / 资产 URL，走 `resolveCropSource` 的白名单；
+ * - 裸文件名（带图片扩展名）⇒ 直接当 assets/ 下的文件（不产生源节点）；
+ * - 其余 ⇒ `findNodeByRef`（id 精确优先，标题 / `@ref[...]` / 资产名兜底）取节点
+ *   `url` 的资产文件名。
+ */
+export async function resolveCropInput(
+  value: string,
+  registry: ProjectRegistry,
+  projectId: string,
+): Promise<{ srcPath: string; source: StudioCanvasNode | undefined }> {
+  const raw = value.trim()
+  if (raw === '') {
+    throwError('CS-AGENT-FIX', {
+      message: 'source 不能为空：传画布图片节点 id、@ref[显示名]、项目 assets 下的图片文件名、画布资产 URL 或项目内绝对路径',
+    })
+  }
+  const refTokens = parseRefTokens(raw)
+  if (refTokens.length > 1) {
+    throwError('CS-AGENT-FIX', {
+      message: `source 只接受一个引用，收到 ${String(refTokens.length)} 个：${refTokens.join('、')}；一次裁一张源图。`,
+      detail: `ambiguous crop source refs: ${refTokens.join(',')}`,
+    })
+  }
+  const token = (refTokens[0] ?? raw).trim()
+  if (token.startsWith('/')) {
+    return { srcPath: resolveCropSource(token, registry, projectId), source: undefined }
+  }
+  const assetsDir = registry.assetsDir(projectId)
+  // 带图片扩展名的裸文件名优先当文件（与 cut_audio / subtitle_burn 的 CV-376 / CV-529 同口径）：
+  // 裸节点 id（uuid）形状也过 isAssetFileName，但 classifyFile 判 null，会落到节点查找。
+  if (refTokens.length === 0 && isAssetFileName(token) && classifyFile(token) === 'image') {
+    return { srcPath: resolveAssetPathIn(assetsDir, token), source: undefined }
+  }
+  const nodes = await registry.readCanvas(projectId).then((doc) => doc.nodes).catch(() => [])
+  const node = findNodeByRef(nodes, token)
+  if (node === undefined) {
+    const candidates = suggestRefCandidates(nodes, token)
+    const hint = candidates.length > 0 ? `；相近节点：${candidates.join('、')}` : ''
+    throwError('CS-AGENT-FIX', {
+      message: `画布上没有可引用的图片节点「${token}」，它也不是项目 assets 下的图片文件名${hint}；请传节点 id 本身、@ref[节点标题]，或 assets/ 下的图片文件名（如 <assetId>.png）`,
+      detail: `no crop source node for ref: ${token}`,
+    })
+  }
+  if (node.url === undefined) {
+    throwError('CS-AGENT-FIX', {
+      message: `节点「${node.title}」还没有图片文件（可能尚未生成完成），无法裁切`,
+      detail: `node ${node.id} has no url`,
+    })
+  }
+  const key = assetKeyFromUrl(node.url)
+  if (key === null || !key.startsWith(`${projectId}/`)) {
+    throwError('CS-AGENT-FIX', {
+      message: `节点「${node.title}」的文件不是本项目本地资产，无法裁切；请改用本地上传/生成的图片节点`,
+      detail: `non-local url on node ${node.id}`,
+    })
+  }
+  const file = key.slice(projectId.length + 1)
+  if (classifyFile(file) !== 'image') {
+    throwError('CS-AGENT-FIX', {
+      message: `节点「${node.title}」不是图片（${file}），image_crop 只能裁图片节点`,
+      detail: `non-image node ${node.id}`,
+    })
+  }
+  return { srcPath: resolveAssetPathIn(assetsDir, file), source: node }
 }
 
 /** 自证用摘要：读图给语义，数字给可复算的「裁对了没有」判据。 */
@@ -323,15 +405,29 @@ export async function runImageCrop(
   const sourceWidth = info.width ?? 0
   const sourceHeight = info.height ?? 0
   if (sourceWidth <= 0 || sourceHeight <= 0) {
-    throwError('CS-USER-ERR', {
-      message: `读不到源图尺寸（ffmpeg 探测失败）：${o.srcPath}；确认它是图片文件且未损坏`,
+    // 先分诊「文件根本不存在」与「不是图片/损坏」：旧版一律报「确认它是图片文件且未损坏」，
+    // 真机里模型拼错 assets 路径（把节点 id 当文件名）时被这句误导，又试了一轮才拿到真路径。
+    let exists = true
+    try {
+      await access(o.srcPath)
+    } catch {
+      exists = false
+    }
+    if (!exists) {
+      throwError('CS-AGENT-FIX', {
+        message: `源图文件不存在：${o.srcPath}；若你手上是画布节点 id，直接把它传给 source（或 @ref[节点标题]），不要自己拼 assets 路径`,
+        detail: 'crop source file not found',
+      })
+    }
+    throwError('CS-AGENT-FIX', {
+      message: `读不到源图尺寸（不是图片文件或已损坏）：${o.srcPath}；确认它是 png/jpg/webp 图片`,
       detail: 'probeMediaInfo returned no width/height',
     })
   }
   const hasGrid = o.grid !== undefined
   const hasRect = o.rect !== undefined
   if (hasGrid === hasRect) {
-    throwError('CS-USER-ERR', {
+    throwError('CS-AGENT-FIX', {
       message: `grid 与 rect 必须给且只给一个：拼贴图用 grid（rows/cols/row/col，从 1 起），自由裁切用 rect（x/y 是左上角像素 + w/h）`,
     })
   }

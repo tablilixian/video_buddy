@@ -3756,3 +3756,18 @@
 - **验证**：`tsc -p tsconfig.json` / `tsc -p tsconfig.client.json --emitDeclarationOnly` / `tsc -p tsconfig.remotion.json --noEmit` / `tsdown` / `scripts/verify-client-loader.mjs` / `scripts/run-smoke.mjs` 全通过，smoke **5602 项 / 通过 5601 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/audio-params.ts`、`src/audio-card-mode.ts`、`src/routes.ts`、`src/client/canvas/{AudioInputCard,AudioCutCard,AudioAgentCard,AudioCardChrome}.tsx`、`src/client/canvas/audio-card-state.ts`、`src/client/canvas/{CanvasSurface,NodeInputCard}.tsx`、`src/client/{api,project-store,StudioFrame,studio-ui-dicts,styles}.ts`、`tests/audio-card-cv550.test.mjs`、`tests/{audio-params,canvas-input-card-req029,voice-dims-req032,canvas-video-tray-req031,canvas-chrome-align-req029,studio-locale}.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动（未改 `deepseek-harness/`）；待真机/桌面验收亮暗双主题与五形态交互；老节点不做批量迁移。
+
+#### CV-551 · 2026-12-23 `image_crop` 源解析认画布节点 id / `@ref` + 入参拒收降级
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：图片修改功能验收时用户反馈（2026-11-18 真机会话 `session-61cd4c72`）：上传「多机位九宫格.png」后说「把这张图里的角色提取出来，分成 9 张图放在画布中」，agent 先是报错（红 ✗「裁切素材 失败」×2）、后来又能顺利执行完 9 格。真机取证：step 1 模型传 `image_crop(source="403541e3-…")`（**画布节点 id**）被 `resolveCropSource` 拒收（只认绝对路径 / 资产 URL）；step 2 自拼 `/…/assets/403541e3-….png`（把节点 id 当文件名）→ `probeMediaInfo` 吞错返回无宽高 → 报「读不到源图尺寸（ffmpeg 探测失败）：…；确认它是图片文件且未损坏」（**误导**：其实是文件不存在）；step 3 `list_references` 拿到真资产文件名 `84560171-….png`；step 4 起 9 格全部成功。同仓库 `cut_audio` / `subtitle_burn` 都认节点 id / `@ref` / 裸文件名，唯独 `image_crop` 不认 —— 设计不一致；且这两次报错都是 agent 自己就能修好的入参问题，画成红错用户也不知道怎么操作。
+- **实现**：
+  1. **五形态源解析** `resolveCropInput(value, registry, projectId)`（`src/image-crop.ts`）：画布节点 id / `@ref[显示名]`（`findNodeByRef`，id 精确优先，返回源节点供输出回显）、项目 assets 图片文件名（`isAssetFileName && classifyFile === 'image'` 优先，不产生源节点）、画布资产 URL、项目内绝对路径（后两者沿用 `resolveCropSource` 白名单）；找不到节点时用 `suggestRefCandidates` 给相近节点提示；非本地资产 / 非图片节点分别拒收。
+  2. **探测分诊**：`runImageCrop` 在探针无宽高时先 `access(srcPath)` —— 文件不存在 → 「源图文件不存在：…；直接传节点 id 或 `@ref[标题]`，不要自己拼 assets 路径」；存在但非图片/损坏 → 「读不到源图尺寸（不是图片文件或已损坏）」。
+  3. **错误码降级**：`image_crop` 入参类拒收（`intOrThrow` / `gridToRect` / `rectWithin` / `resolveCropSource` / `resolveCropInput` / 探测失败 / grid-rect 二选一）由 `CS-USER-ERR` 改 `CS-AGENT-FIX`（agent-only，`recoverableBy: 'ai'`）⇒ 对话流 `ToolCallRow` 渲染中性灰行「已自动调整，继续执行」（可展开看原文），不画红、画布不留红占位；ffmpeg 真失败 / 产物为空仍 `CS-USER-ERR`。
+  4. **工具描述**：`image_crop` 的 `source` 参数与描述补「画布图片节点 id / `@ref[标题]` 首选；不要自己拼 assets 路径」；输出增「源节点：标题（id=…）」行（传节点时）。
+  5. **文档**：`docs/canvas-studio-tools.md` C10 `source` 行与实现段同步。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5606 项 / 通过 5605 / 失败 0 / 1 skipped**（`tests/image-crop.test.mjs` 11 条，含新增 4 条：五形态解析、三类拒收、错误码、探测分诊）。
+- **涉及文件**：`src/image-crop.ts`、`src/host-tools-artifact.ts`、`tests/image-crop.test.mjs`、`docs/canvas-studio-tools.md`。
+- **上游依赖 / 遗留**：无上游改动；`image_matting` 的 `filePath` 仍只认绝对路径（本轮未动，按需后续同口径）；问题 1（「发送给 agent」只填输入框不自动发送）按用户要求只讨论未改码。

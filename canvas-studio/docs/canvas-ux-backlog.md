@@ -286,5 +286,7 @@
 | 2026-12-23 | **CV-556** | **裁剪卡波形起止点拖动 + 数字联动（待验收）** —— 选区左右边界加可拖手柄（`.csAudCutHandle`，pointer capture，move 按波形条实际宽度换算 0.1s 吸附写 start/end）；拖动清输入框草稿让下方数字实时跟着变；输入框改 text+decimal 支持小数中间态，输入值与加减号统一走 `clampAudioCutStart`/`clampAudioCutEnd`（最小间隔 0.1s）；纯函数落 `audio-card-mode.ts`；字典补手柄 aria 中英；新增 `tests/audio-cut-drag-cv556.test.mjs` 4 条；smoke 5643 项 0 失败（1 skipped） |
 | 2026-12-23 | **CV-557** | **裁剪卡试听播放进度（待验收）** —— 试听期间 rAF 逐帧读 `el.currentTime` 更新 `previewAt`（夹在 `[start, end]`，到终点自动停），波形上叠 `.csAudCutProgress` 播放头（2px 竖线 + 圆点，不拦指针，亮色覆盖）；停止/结束/改区间/卸载取消 rAF 并清空；新增 `tests/audio-cut-preview-progress-cv557.test.mjs` 4 条；smoke 5653 项 0 失败（1 skipped） |
 
+| 2026-12-23 | **CV-558** | **网站推广片内置技能（待验收）** —— 新增 `skills/site-promo-video/`（knowledge / slot general / marketing / hidden+preview）：入口 `SKILL.md` + 5 篇分册（站点信息提取与分镜、官网素材与降级、逐镜 HTML 配方、旁白配乐与交付、故障排查）；`src/skill-catalog.ts` 同步快照与英文映射；品牌/产品编排壳路由表加官网推广行；`tests/skill-tool-refs` 组 8 豁免补 `web_search` / `web_fetch`；smoke 5653 项 0 红 |
+
 > **更早的逐次变更记录**（2026-08 与 2026-09 全部条目，81 条）已归档到 [`archive/backlog-changelog-2026-08-09.md`](./archive/backlog-changelog-2026-08-09.md)。
 > **纪律（2026-10-13 新立）**：本表只保留最近 30 天，更早的按月份整段搬入 `archive/` 并在此留一行指针；单行红线 ≤2KB（超长行会让 `Read limit` 失效，读 24 行 = 灌 40KB）。

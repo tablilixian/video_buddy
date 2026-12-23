@@ -1,0 +1,123 @@
+---
+name: site-promo-video
+description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产品官网的推广片）的做法与配方：给一个网址，抓官网文案与品牌色、借用官网真实素材（logo、图标、首屏与界面图、站点视频），按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」写分镜，用逐镜 HTML（web-native 路线）让官网首屏与站点视频在成片里真实播放。适用于「给这个网站做一段推广视频 / 官网宣传片 / 网站介绍视频 / 把网站内容更好地展示出来 / website promo / landing page promo」这类请求；也适用于已有官网链接、想更快出片的品牌或产品推广。不适用于：没有真实网站、品牌资产要自造的虚构概念片（走 brand-promo-video-generator）；实拍质感的产品广告（走 minimalist-product-ad-generator）；需要浏览器实况录屏的演示（本技能不提供网页截图工具，只能用手上的官网素材或用户上传的截图与录屏）。
+---
+
+# 网站推广片（site-promo-video）
+
+**定位**：把一个网址变成一条推广短片的知识叠加包。不写外部脚本、不依赖本机浏览器，用 VideoBuddy 自己的工具链出片：`web_fetch` 取站点资料、`download_image` 取官网素材、`web_write_shot_html` 写逐镜 HTML、`tts_narration` + `music_generation` + `web_render_timeline` 出声与交付。
+
+**本 skill 只提供网站推广片的知识与该体裁的特殊约束；流程、审批门禁与工具契约一律以 `canvas-studio-creation` 为准。**
+
+## 何时用 / 何时不用
+
+**用**：
+
+- 用户给出一个网址（官网 / 落地页 / SaaS / 应用官网 / 产品官网 / 活动页），要「做一段推广视频」「把网站内容更好地展示出来」「官网宣传片」「网站介绍视频」。
+- 已有官网链接与可下载的官网素材（logo、图标、首屏图、界面截图、站点视频），要一条 15–60s 的推广片。
+- 体裁壳 `brand-format-director` / `product-format-director` 定向三问里「素材现实 = 官网链接」的分支：壳照常先加载做定向，本 skill 作为执行知识叠加。
+
+**不用**：
+
+- 没有真实网站、品牌资产要自造 ⇒ `brand-promo-video-generator`（风格知识）。
+- 实拍质感的产品广告 / 电商主图视频 ⇒ `minimalist-product-ad-generator`。
+- 需要「真实浏览器里点来点去」的录屏演示：本 skill 不提供网页截图/录屏工具，只走 `references/site-assets.md` 的降级路径。
+
+## 一句话路线（先记这五步）
+
+1. **抓站点事实**：`web_fetch` 读官网首页（必要时再读 1 个关键子页），记下品牌名、一句话定位、3–4 个核心能力、可核对的数字、CTA 与网址；`web_search` 只用来补官网查不到的公开事实。
+2. **取品牌视觉**：下载官网 logo / 图标 / OG 图，用 `inspect_image` 取主色与点缀色，写进 tokens（近似即可，不编造精确色值）。
+3. **写分镜**：按 `canvas-studio-creation` 阶段一调 `confirm_intent_card`（`route` 填 `web-native`，`genre` 按体裁填 `brand` 或 `product`）→ 加载体裁壳 → `write_storyboard`。场景按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」展开，细则见 `references/workflow-and-storyboard.md`。
+4. **逐镜 HTML**：`tts_narration` 旁白先行定镜长 → `web_write_shot_html` 写每镜（`data-bind` + `dataJson`、只动 CSS 动画）→ `web_preview_open` 三帧 → `web_render_shot`。配方见 `references/motion-recipes.md`。
+5. **出声与交付**：`music_generation` 出 BGM → `web_render_timeline` 一次拼片混音 → 只对成片调一次 `media_probe`。见 `references/sound-and-delivery.md`。
+
+## 站点信息提取（官网 → 可用素材与事实）
+
+| 要什么 | 怎么拿 | 落到哪 |
+|---|---|---|
+| 品牌名 / 一句话定位 / 导航项 | `web_fetch({ url })` 返回的 markdown 正文（标题、首屏文案、导航、页脚） | 故事板 `creative.brief` 与画面 `dataJson` |
+| 3–4 个核心能力 / 功能名 | 首页功能段；不够再 `web_fetch` 一个功能子页 | 一镜一个能力（见分镜骨架） |
+| 可核对的数字（用户数、模板数、时长等） | 官网原话；查不到就不写，不编造 | 证据镜 `data-bind` 或改场景镜 |
+| 网址 / CTA 文案 | 首页按钮与页脚 | 结尾 CTA 镜 |
+| logo / 图标 / OG 图 | 官网图片直链（或 `web_search` 找到的官方图）→ `download_image({ url })` | `web_attach_shot_asset` 入镜 |
+| 品牌主色 / 点缀色 | `inspect_image({ filePath, mode: "colors" })` 或 `mode: "sample"`（只收 PNG；非 PNG 用 `read_image` 目测近似） | `tokens.css` 的 `--wn-color-*` |
+| 站点视频 | 用户上传 / 画布视频节点 → `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })` | 镜内 `<video muted ...>` |
+
+- `web_fetch` 返回的是转成 markdown 的正文（脚本、样式、隐藏节点已移除），**拿不到截图、原始 HTML 与 CSS 变量**——别假装看到了页面配色，也别编造精确色值；取色只认 `inspect_image` 的数值或用户给的值。
+- 抓取只做「首页 + 最多 1 个关键子页」；不要把整站正文读进上下文，只留事实表。字段细节、降级路径与版权口径见 `references/site-assets.md`。
+
+## 分镜骨架（16:9 与 9:16）
+
+**16:9（默认约 40–48s，6 镜，每镜 6–8s）**
+
+| 镜 | 目标 | 画面主体 | 文案要点 |
+|---|---|---|---|
+| S1-Sh1 | 钩子 / 冷开场 | 品牌色底 + 一句话定位分两行遮罩升起 | 官网一句话定位（动词开头） |
+| S1-Sh2 | 官网首屏 | 首屏卡片（真实截图或站点视频真实播放）+ 3 个卖点 chips 错峰出现 | 首屏主标题 + 3 个能力词 |
+| S1-Sh3 | 核心能力 A | 界面图 / 截图 + 一句收益 | 一个能力名 + 它替用户省了什么 |
+| S1-Sh4 | 核心能力 B / C | 三张卡片依次点亮（或步骤条推进） | 3 个子能力，每个 ≤6 字 |
+| S1-Sh5 | 证据 / 数据 | 大数字 + 单位 + 一句出处（官网原话）；无官网数字则改「使用场景」镜 | 一个可核对数字 + 出处 |
+| S1-Sh6 | CTA | 网址大字 + 按钮 + logo | 一句行动号召 + 网址 |
+
+**9:16（默认约 30–36s，5 镜，每镜 6–7s）**
+
+| 镜 | 目标 | 画面主体 | 文案要点 |
+|---|---|---|---|
+| S1-Sh1 | 钩子 | 竖屏两行大字定位 + 品牌名小字 | 一句话定位（≤20 字） |
+| S1-Sh2 | 官网首屏 | 首屏卡片居中（高 ≤1100px）+ chips 竖排或 2×2 | 首屏主标题 + 3 个能力词 |
+| S1-Sh3 | 核心能力 | 竖版界面图在上、一句收益在下 | 一个能力名 + 一句收益 |
+| S1-Sh4 | 证据 / 场景 | 大数字卡或一张场景卡 | 可核对数字 + 出处 |
+| S1-Sh5 | CTA | 网址 + 按钮 + logo | 行动号召 + 网址 |
+
+**文案纪律**：
+
+- 画面文字只用官网原话或官网事实的压缩：不改写卖点、不编造数字 / 排名 / 客户 logo。
+- 一句一行：16:9 大字每行 ≤14 字，9:16 每行 ≤10 字；数字与单位拆成两个 `data-bind`。
+- 每镜一个信息点；旁白一镜一段，按代码路线口径每镜 ≥30 字、整片 ≥4.0 字/秒（镜长以 `tts_narration` 实测回写为准）。
+- 语言口径跟官网与投放场景走（官网中文用中文，全球站英文用英文），不机械跟对话语言。
+- 画面内不画字幕（字幕归成片后置层）。完整分镜模板与 `write_storyboard` 字段见 `references/workflow-and-storyboard.md`。
+
+## 逐镜 HTML 要点（web-native 路线）
+
+- `body` 写 `data-canvas="1920x1080"`（竖屏 `1080x1920`）与 `data-shot-seconds`；`<link rel="stylesheet" href="tokens.css">`；颜色与字体只取 `var(--wn-color-*)` / `var(--wn-font-display|body)`。
+- 非 3D 镜**零 `<script>`**：动画只用 CSS `@keyframes` / `animation`，finite 动画撑到镜长 60% 以上；不用 `Math.random()` / `Date.now()` / `setTimeout` / `requestAnimationFrame` 驱动时间。
+- 页面上的每个字、每个数字都走 `data-bind="token"` + 占位 `___`，`dataJson` 与 HTML 放进**同一次** `web_write_shot_html` 调用；嵌套键用 `a.b`。
+- 素材一律本地相对路径 `./assets/…`：先 `web_attach_shot_asset` 搬进镜目录，再写 `src`；页面零外链、零音频。
+- **站点视频真实播放**：`<video src="./assets/site-demo.mp4" muted playsinline preload="auto" data-wn-start="0" data-wn-end="6" data-wn-delay="0.4"></video>`——必须 `muted`；宿主逐帧对 `<video>` 做 `currentTime` seek，不要依赖 `autoplay`。带 `loop` 在 `[start, end)` 内循环，不带则播到出点定格。
+- 面板叠层（底图 + 视频 + 透明 UI 层）：底图 `<img>` 垫底、`<video muted>` 居中、透明 UI PNG `<img>` 绝对定位在上层（`pointer-events:none`）；透明 PNG 用 `web_attach_shot_asset` 原样复制，alpha 不丢。
+- 每镜先 `web_preview_open` 三帧（`0` / 中段 / 末帧前）核对构图与文字溢出，定稿直接 `web_render_shot({ shotId, quality: "high" })`，不要先渲 `draft`。可抄的 CSS 配方与叠层写法见 `references/motion-recipes.md`。
+
+## 声音与交付
+
+- 调 `tts_narration` 前先加载 `voiceover-writing`，调 `music_generation` 前先加载 `music-prompt-writing`（能力槽位门禁）。
+- 旁白**一镜一段**：每项写 `shotRef`（镜 id 与故事板逐字一致），同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次；`fps` 与成片一致（默认 30）。合成后按实测秒数 + 0.7s 尾长自动写回镜长，所以**旁白先于写 HTML**。
+- BGM：`music_generation` 纯器乐（`lyrics` 留空），时长按各镜实测之和生成；超长先 `cut_audio` 裁到成片时长再传 `bgmPath`。
+- 成片：`web_render_timeline({ shotIds, narrations: [{ path, shotId }], bgmPath, bgmVolume, quality: "high" })` 一次拼片混音，自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP）；落 `deliver/final.mp4` 后只调一次 `media_probe`。参数与旁白写法见 `references/sound-and-delivery.md`。
+
+## 硬性规则
+
+1. **官网内容真实**：logo、界面、截图、站点视频一律来自官网或用户授权素材；不用生成模型重绘、近似或补全品牌标识。
+2. **数字与卖点只写官网能核对的**；查不到就改场景镜或写「官网未提供」，不编造。
+3. **没有浏览器截图工具**：不假装截了官网；截图缺就下载官网可下载图、用用户上传的截图 / 录屏，或改纯排版 + 品牌色 + 官网文案（见 `references/site-assets.md`）。
+4. 一镜一个信息点；`data-bind` 与 `dataJson` 同批写，页面不写死正文与数字。
+5. 非 3D 镜页面零 `<script>`、零音频、零外链、零系统字体名。
+6. 站点视频必须 `muted`，片段用 `data-wn-start` / `data-wn-end` / `data-wn-delay` 控；逐帧由宿主 seek，不依赖 `autoplay`。
+7. 旁白先行定镜长；已实测镜的镜长锁定，不再手改。
+8. 只调一次 `web_render_timeline`；不手写 ffmpeg 拼片或混音；不在页面上画字幕。
+9. 改稿走 `web_preview_open` 三帧，不先渲 `draft`；逐镜 `web_render_shot` 不可跳过。
+10. 交付前复述未决项：官网未提供的数字、缺的素材、未做的画面自检。
+
+## 工程纪律（与六体裁统一）
+
+- **画面判据取证层级**：本地图片（官网素材、用户截图）首选 `read_image(file_path=…)` 看图本身；精确颜色 / 坐标 / alpha 用 `inspect_image`；`image2vl` / `video2vl` 是后端 VLM 文字转述，仅保底且**不可当事实**，降级必须明写「未做画面自检」。
+- **交付前复述未决项**：渲染回执的体检告警逐条状态（回执「体检 N 条」段与落盘清单）、未核源的官网事实、缺的素材——没做的明说，不冒充结论。
+
+## 分册（按需读，不要一次全读）
+
+| 分册 | 何时读 |
+|---|---|
+| `references/workflow-and-storyboard.md` | 阶段一写故事板前：站点事实表模板、16:9 / 9:16 分镜表、`write_storyboard` 字段映射、品牌色映射到 tokens |
+| `references/site-assets.md` | 准备素材时：官网图片 / 图标 / 视频的获取与入镜、无截图工具时的降级路径、版权与真实性口径 |
+| `references/motion-recipes.md` | 写逐镜 HTML 时：可抄的 CSS 动画配方、面板叠层、站点视频片段播放、WN 规则速查 |
+| `references/sound-and-delivery.md` | 旁白 / BGM / 成片阶段：旁白写法、配乐提示词、`web_render_timeline` 参数与响度闸、交付清单 |
+| `references/troubleshooting.md` | 回执报错或画面不对时：症状 → 原因 → 修法 |

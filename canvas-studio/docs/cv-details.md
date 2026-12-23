@@ -3856,3 +3856,18 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5653 项 / 通过 5652 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/client/canvas/AudioCutCard.tsx`、`src/client/styles.ts`、`tests/audio-cut-preview-progress-cv557.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；纯前端状态与样式，无新路由 / 无新依赖。
+
+#### CV-558 · 2026-12-23 网站推广片内置技能（site-promo-video）
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户要把「给一个网址做推广视频」的能力从本机用户级 skill 升级为 video_buddy 产品内置技能：面向所有网站、所有用户，在同类任务里更快出片，而不是只服务某一个站点。约束：内置技能走 canvas-studio 技能体系（`skills/<name>/` + `platform.yaml` + `SKILL.md` + `references/`，门禁见 tests/skill-*.test.mjs），且创作会话没有 puppeteer / 本机浏览器截图能力，不能照搬外部脚本流水线。
+- **实现**：
+  1. 新增 `skills/site-promo-video/`（知识型，`role: knowledge`、`slot: general`、`category: marketing`、`hidden: true` + `stage: preview`，无 demo GIF 按 2026-12-18 口径先隐藏展示）。`SKILL.md` 是入口级：何时用/何时不用、五步路线（`web_fetch` 抓站点事实 → `download_image` + `inspect_image` 取素材与品牌色 → `write_storyboard` → 逐镜 HTML → 声音与交付）、站点信息提取表、16:9 六镜与 9:16 五镜骨架、web-native 逐镜 HTML 要点（`data-bind` + `dataJson` 同批、非 3D 零 `<script>`、站点视频 `<video muted>` + `data-wn-start/end/delay` 真实播放）、声音与交付、10 条硬性规则、工程纪律与分册索引；正文含让位声明（流程/审批门禁/工具契约归 `canvas-studio-creation`），与 `role: knowledge` 同口径。
+  2. 5 篇分册：`references/workflow-and-storyboard.md`（两阶段对照、站点事实表、品牌色 → tokens 映射、`write_storyboard` 九节字段映射、16:9/9:16 版式表、自检）、`references/site-assets.md`（图片三来源、`web_attach_shot_asset` 入镜、`videoMode` copy/poster/frames 与片段参数、面板叠层、无截图工具时的降级决策表、素材清点）、`references/motion-recipes.md`（一镜骨架 + R1–R9 可抄 CSS 配方 + WN 规则速查 + 版式避坑）、`references/sound-and-delivery.md`（旁白一镜一段 `shotRef` 写法、配乐提示词、`web_render_timeline` 参数、返工环、交付清单）、`references/troubleshooting.md`（站点抓取 / 素材 / 预检 / 画面 / 故事板 / 声音成片 6 类症状→修法）。
+  3. `src/skill-catalog.ts`：`BUNDLED_CATALOG` 增 `site-promo-video` 条目（与 platform.yaml 逐字段相等），`SKILL_TITLE_EN` / `SKILL_SUMMARY_EN` 补英文映射。
+  4. 路由发现：`brand-format-director` 与 `product-format-director` 的链路路由表各加一行「官网 / 落地页推广 → 叠加 `site-promo-video`（走总纲 web-native 标准链路）」，与意图卡 `genre` 校验不冲突。
+  5. `tests/skill-tool-refs.test.mjs`：EXEMPT 组 8（runtime-native-tools）补 `web_search` / `web_fetch`（harness web 工具包注册的运行时工具，非本仓注册，技能正文需要点名它们）。
+- **验证**：逐步骤 build（`tsdown` + `tsc -p tsconfig.json` + `tsc -p tsconfig.client.json --emitDeclarationOnly`）+ `verify-client-loader.mjs` + `run-smoke.mjs` 全绿：smoke **5653 项 / 通过 5652 / 失败 0 / 1 skipped**；技能/文档门禁专项 104 项全绿（platform-meta / catalog / handoff / role-consistency / progressive-disclosure / doc-anchors / mode-terms-guard / minimax-skill / tool-refs / slots / genre-guardrail / skill-gate / status-shape）。
+- **涉及文件**：`skills/site-promo-video/`（`platform.yaml`、`SKILL.md`、`references/*.md` ×5）、`src/skill-catalog.ts`、`skills/brand-format-director/SKILL.md`、`skills/product-format-director/SKILL.md`、`tests/skill-tool-refs.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动、无新依赖。未做网页截图工具（`web_fetch` 只返回 markdown），截图类素材走官网可下载图或用户上传；待桌面验收（真实会话里以官网链接跑一遍全链路）后转「已完成」。

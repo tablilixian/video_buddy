@@ -28,6 +28,7 @@ description: 产品讲解体裁的 L2 编排壳（format director）。凡「产
 |---|---|---|
 | 高级感产品广告（电商推广 / 新品发布） | `minimalist-product-ad-generator`（H3 视频链 + 锚点照体系） | 有产品图、要苹果风质感、以真实产品动作为主 |
 | 产品走查 / 功能演示（1 张产品图起步） | `code-driven-explainer`（`scaffold_manifest` recipe=`product-walkthrough`） | 要讲清功能与步骤、数据要精确、零视频素材预算 |
+| 官网 / 落地页产品展示（给一个网址，展示产品官网首屏、功能与界面） | 叠加 `site-promo-video`（知识叠加包，走总纲 web-native 标准链路） | 手里是一个网址、要展示官网内容；截图缺时用官网素材或用户上传 |
 
 **降级路径**：产品图不足锚点照体系三张 → 退 walkthrough 链（单图起步）；要混合（广告片 + 功能段）→ 分段各自走链，成片阶段按总纲合成纪律拼装。
 

@@ -32,6 +32,7 @@ description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品
 |---|---|---|
 | 真实素材为主（logo / 产品 / 界面 / 实拍感） | `brand-promo-video-generator`（总纲标准视频链 + 品牌风格纪律） | 要写实质感、授权素材在手 |
 | 抽象动效图形 / 动态排版 / 色彩状态（零实拍素材） | `code-driven-explainer`（Remotion 精排，`render_composition`） | 无素材预算或纯 motion graphics，文案与色板驱动 |
+| 官网链接 / 落地页推广（给一个网址，要展示官网真实内容：首屏、能力、界面、站点视频） | 叠加 `site-promo-video`（知识叠加包：官网信息提取 + 逐镜 HTML 配方，走总纲 web-native 标准链路） | 手里是一个网址、要「把网站内容展示出来」；缺截图时用官网可下载素材或用户上传 |
 
 **降级路径**：实拍素材不齐 → 概念化叙事（明确不冒充官方产品证据）或退 Remotion 动效图形链。
 

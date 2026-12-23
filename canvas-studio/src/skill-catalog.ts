@@ -600,6 +600,19 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     demo: 'minimalist-product-ad-generator.gif',
     h3: true,
   },
+  // CV-558（2026-12-23）：网站推广片 —— 给一个网址的推广片知识叠加包（官网信息提取 + 逐镜 HTML
+  // 配方 + 站点视频真实播放），知识型（只给做法，流程/审批/工具契约归总纲），无 demo GIF 先隐藏展示。
+  {
+    name: 'site-promo-video',
+    title: '网站推广片',
+    summary: '给一个网址：抓官网文案与品牌色、借官网素材，用逐镜 HTML 做出网站推广短片。',
+    category: 'marketing',
+    icon: 'megaphone',
+    hue: 215,
+    featured: false,
+    hidden: true,
+    stage: 'preview',
+  },
   // ---- 视频风格 ----
   // 2026-10-13：圣经题材剧本导演 —— 用户给一个圣经故事名/人物名，拆解成九节拍摄定稿
   // （出处 → 考据 → 主题 → 人物 → 节拍 → 旁白 → 分镜 → 约束）。只做剧本层，止步落地门；
@@ -779,6 +792,7 @@ const SKILL_TITLE_EN: Readonly<Record<string, string>> = {
   'voiceover-writing': 'Voice-over prompts',
   'brand-promo-video-generator': 'Brand promo film',
   'minimalist-product-ad-generator': 'Minimalist product ad',
+  'site-promo-video': 'Website promo film',
   'bible-story-director': 'Bible story screenplay',
   '3d-animation-short-generator': '3D animated short',
   'co-op-game-intro-generator': 'Co-op game intro',
@@ -814,6 +828,7 @@ const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
   'voiceover-writing': 'Seven-dimension voice design (language/gender/age/tone/emotion/pace/dialect), duration control, voice cloning, and film integration boundaries.',
   'brand-promo-video-generator': 'Give a logo, product image, or website link; confirm duration and auto-produce a brand promo film.',
   'minimalist-product-ad-generator': 'Extract selling points from product images for minimalist, high-end storyboards, great for e-commerce hero videos and product launches.',
+  'site-promo-video': 'Give a URL: pull site copy and brand colors, borrow official assets, and build a website promo film shot by shot in HTML.',
   'bible-story-director': 'Give a Bible story or character name and break it into a nine-part storyboard: sources, research, beats, narration, shot list.',
   '3d-animation-short-generator': 'Stylized 3D short film: story idea → character/scene cards → standardized storyboard, end to end.',
   'co-op-game-intro-generator': 'Two-player co-op game menu and intro animation: lock two-player identity cues, confirm with a keyframe first, then expand into a full film.',

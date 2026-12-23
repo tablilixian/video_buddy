@@ -90,20 +90,29 @@ reference / cover / repaint。因此在本产品内：
   **概率性缓解 + 强制验收**，不是保证（原因见 §零；后端没有谱面层人声开关）。
   - **写词（降低概率）**：Caption 不得出现 female vocal / male vocal / choir / breathy 等人声词
     （分册音色质感词表里的「vocal」同样禁用于 BGM），**也不要用易唱化（容易被人声化）的
-    `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming`**——真机
-    session-603d7fe5 写了 `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出
-    无词哼唱 + 合唱垫；要铺底就换成 `warm analog synth, soft strings, felt piano, gentle arpeggio`。
+    `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ambient` / `ooh` / `ah` / `humming`
+    以及长时间连奏弦乐铺底（`soft strings` 这类 legato 长音）**——真机 session-603d7fe5 写了
+    `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出无词哼唱 + 合唱垫。
+    铺底改成**有明确起音**的组合：`warm analog synth arpeggio, plucked strings, marimba, felt piano`
+    （要用弦乐就写 `short pizzicato strings`，别写整段连奏）；可直接抄的纯器乐骨架见
+    `references/caption-lyrics-rules.md` §4。
     **必写排除词**：开头 `instrumental, no vocals`，再补一组排除词
     `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
   - **验收（交付前必做）**：工具**不检测人声**，回执不能当「无人声」的证明。回复用户时写一句
     「BGM 已生成，请试听是否有人声，若有我换乐器重生成」；**用户确认前不得宣称「纯器乐无人声已确认」**，
     成片说明 / 交付话术只写「待试听确认」；没有听音能力时不编造「听起来很干净」类听感结论。
-  - **出了人声（用户反馈 / 试听确认）→ 有界重试**：最多重生成 **2 次**，且必须是**结构性改词**（不是只追加
-    排除词）：删掉所有 pad / ambient / lead synth / 长音铺底与哼唱风险词；换成有明确起音、无持续人声化
-    铺底的组合（如 `solo felt piano`、`plucked strings`、`marimba`、`acoustic guitar`、`light percussion`），
-    主奏写具体乐器。两次后仍有人声 → **停止**，如实告知：当前后端 `txt2audio` 没有乐谱层人声控制
-    （官方 YuE2 纯器乐要在谱面把 Vocal 音符移到 Ins 轨再渲染，本后端未暴露），继续抽卡不能保证；
-    给出选项（换纯器乐素材 / 换配器风格再试一次请用户拍板 / 等后端开放谱面能力），不要烧额度硬抽。
+  - **出了人声（用户反馈 / 试听确认）→ 有界重试**：最多重生成 **2 次**（逐级降配），且必须是**结构性改词**
+    （不是只追加排除词）；工具回执里的「prompt 含易人声化词」清单就是第 1 次要删的词。
+    - **第 1 次（删风险源）**：删光所有 pad / ambient / 长音连奏弦乐 / lead synth 铺底与哼唱风险词，
+      主奏换成有明确起音的乐器（`solo felt piano`、`plucked strings`、`marimba`、`acoustic guitar`）+
+      `light percussion`；保留五维里的风格/情绪/起止形态，重写一条新 prompt 重新调用。
+    - **第 2 次（再降一层）**：只留 1–2 件乐器 + 轻打击（如 `felt piano and light shaker`），
+      删掉全部氛围/合成垫/弦乐铺底描述，明确 BPM 与起止形态（仍保留排除词）。
+    - **两次后仍有人声 → 停止**，如实告知：当前后端 `txt2audio` 没有乐谱层人声控制
+      （官方 YuE2 纯器乐要在谱面把 Vocal 音符移到 Ins 轨再渲染，本后端未暴露），继续抽卡不能保证；
+      给出选项（换纯器乐素材 / 换配器风格再试一次请用户拍板 / 等后端开放谱面能力），不要烧额度硬抽。
+    - 真机两例：① session-603d7fe5 `gentle synth pad` 出无词哼唱；② 批 1 验收 A 写全排除词 + lyrics
+      留空仍出人声 ⇒ 写全排除词只是降概率，不能当「已解决」。
 - **避免互斥描述**（古典弦乐 + 硬核金属会劣化）；要冲突就转译成时间轴演变
   （开头弦乐 → 中段金属 → 结尾 hip-hop）
 - 善用参考式表达：`in the style of 80s synthwave` 能一句话传达复杂美学

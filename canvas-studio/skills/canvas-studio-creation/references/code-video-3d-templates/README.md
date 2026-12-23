@@ -114,6 +114,7 @@ node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --
 ## 已知边界（这批不做，别误当成能力）
 
 - **没有 data-bind**：文案是英文脚本常量，改文案需改源码重打（首轮不做文本注入）。
+- **固定剧情多场景**：每个模板是 24s 连续多场景动画（如 `ev-kurzgesagt-cosmos` = 海上船与彩虹 → 白光束 →「Dispersion」棱镜 → 宇航员看光谱）；单镜缩短只做等比压缩，**不重排场景**。题材对不上就别硬套——真机 session-d1e2d3ec 把钻石题材套进 `ev-kurzgesagt-cosmos`，前 3–4s 出现与主题无关的船镜头。
 - **字体未随包**：canvas 用系统回退字体。同机逐帧确定，跨机字形可能不同；要跨机像素一致得接随包 Noto（与 CSS 模板同款）。
 - **只有 16:9**：模板画幅固定 `1920×1080`（传其它 `width`/`height` 直接拒收），竖屏未验。
 - **模板名只认白名单**：非法名/路径穿越/未知模板在写盘前拒收，不落半截文件。

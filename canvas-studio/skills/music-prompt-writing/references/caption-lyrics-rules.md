@@ -37,10 +37,11 @@
 | 速度 / 节奏 | slow tempo, mid-tempo, fast-paced, groovy, driving, laid-back |
 | 结构提示 | building intro, catchy chorus, dramatic bridge, fade-out ending |
 
-> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22；2026-12-23 修订）**：上表「乐器」里的 `synth pads`，以及
-> `ambient pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming` / `choir` 都可能被渲染成
-> 无词哼唱或合唱垫（session-603d7fe5：`gentle synth pad` + `warm ambient` 出了人声哼唱）。
-> BGM 铺底改用 `warm analog synth` / `soft strings` / `felt piano` / `gentle arpeggio`，
+> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22；2026-12-23 修订；2026-12-23 二修）**：上表「乐器」里的 `synth pads`，以及
+> `ambient pad` / `choir pad` / `vocal pad` / `ambient`（含 `electronic ambient`）/ `ooh` / `ah` / `humming` / `choir`
+> 以及长时间连奏弦乐铺底（`soft strings` 这类 legato 长音）都可能被渲染成无词哼唱或合唱垫
+> （session-603d7fe5：`gentle synth pad` + `warm ambient` 出了人声哼唱）。
+> BGM 铺底改用**有明确起音**的组合：`warm analog synth arpeggio` / `plucked strings`（弦乐短弓/拨弦，别写整段连奏）/ `marimba` / `felt piano` / `gentle arpeggio`，
 > 并必写 `instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
 > **但写全也只能降低概率，不能保证无人声**：官方 YuE2 纯器乐要在乐谱层把 Vocal 音符移到 Ins 轨再渲染，
 > 而我们的 Drama `txt2audio` 未暴露谱面 / ABC / `cot` / 乐器轨参数——所以必须请用户试听确认
@@ -178,6 +179,25 @@ Caption = 整体画像（风格 / 氛围 / 音色），Lyrics = 分镜脚本（�
 
 我们工具的 `lyrics` 留空时会自动填 `[Instrumental]`，所以**纯器乐 BGM 直接不传 lyrics 即可**
 （不要再依赖已退役的 `language` 参数）。
+
+**可直接抄的纯器乐 Caption 骨架**（五维 + 排除词，把 `<…>` 换成题材）：
+
+```text
+instrumental, no vocals, <流派> with <有明确起音的乐器：warm analog synth arpeggio / plucked strings / felt piano / marimba> and light <percussion>, crisp clean pulse, <BPM> BPM, <调性>, <情绪> tone, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs. Story: <一句话剧情>. Scene: <场景声学>. Start: soft arpeggio enters from near silence at 0:00. End: natural decay with 2s fade-out tail.
+```
+
+**风险词 → 安全替换**（第一次改词先做这一张表）：
+
+| 别写（易人声化） | 改写成（有明确起音） |
+|---|---|
+| `ambient` / `electronic ambient` / `ambient pad` | `warm analog synth arpeggio` / `felt piano ostinato` |
+| `synth pad` / `choir pad` / `vocal pad` | `plucked synth arpeggio` / `short pizzicato strings` |
+| `soft strings`（整段连奏） | `plucked strings` / `pizzicato strings` / `staccato strings` |
+| `choir` / `humming` / `ooh` / `ah` / `wordless vocal` | 删掉；要中频铺底写 `warm analog synth` |
+| `female vocal` / `male vocal` / `song` / `singing` | 删掉；纯器乐不写人声词 |
+
+**出了人声的两级重试阶梯**（主文 C-7，最多 2 次）：第 1 次按上表删光风险词、主奏换成有起音乐器；第 2 次再降到
+1–2 件乐器 + 轻打击（如 `felt piano and light shaker`）并删掉全部氛围/合成垫/弦乐铺底；两次后仍有人声就停止并如实告知。
 
 > ⚠️ **能力边界（2026-12-23 对齐官方）**：`[Instrumental]` + 排除词只是**概率性缓解**，不是保证。
 > 官方 YuE2 纯器乐是乐谱层流程——**YuE2 写谱（ABC）→ 把 Vocal 轨音符移入 Ins 轨 → 用修改后的谱重新渲染**

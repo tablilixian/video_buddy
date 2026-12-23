@@ -3664,3 +3664,44 @@
 - **验证**：定向 11 套全绿：`music-prompt-writing` 4、`skill-discipline` 11、`skill-doc-anchors` 6、`skill-progressive-disclosure` 9、`skill-catalog` 13、`skill-tool-refs` 25、`skill-mode-terms-guard` 3、`music-generation` 15、`contract-sync` 16、`status-shape` 6、`file-size-guard` 3；全链 `typecheck → build → verify:loader → test:smoke` 通过 **5577 项 / 通过 5576 / 失败 0 / 1 skipped / 名单外新增 0**。
 - **涉及文件**：`skills/music-prompt-writing/{SKILL.md,references/caption-lyrics-rules.md}`、`src/host-tools.ts`、`docs/canvas-studio-tools.md`、`tests/music-prompt-writing.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **上游依赖 / 遗留**：真正确保无人声需后端在 `audio.yue2` 暴露官方谱面链路（如新增 `txt2instrumental` 或 `instrumental` 开关：YuE2 写谱 → 把 Vocal 音符移入 Ins 轨 → 以修改后的 ABC 重新渲染）；本机 macOS M3 + 后端仅 `txt2audio`，无法实跑官方 `instrumental.py`（Linux + 24GB NVIDIA + 约 7.8GB 权重）。**待验收**：真机复测 BGM 场景确认回执/话术/失败停止生效（或等后端支持后改走官方谱面流程）。
+
+
+#### CV-545 · 2026-12-23 纯器乐客户端侧加强（回执体检 + 骨架/阶梯）+ 脚本镜模板入口可见性修复
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：
+  1. **模板入口不可见（验收 A · session-4c87c29d）**：3 镜全自写 HTML（`web_write_shot_html` 传 `html+dataJson` ×3）、0 次 `list-web-templates.mjs`、0 次 `template`。根因是文档可见性：`web-native-authoring.md`（约 2.7 万字符）整读被截断（留头约 8640 + 尾 2160），「现成模板（优先路径）」块藏在 §2.5 末尾（原 229–247 行，字符 10339 起，恰在省略段内）；grep 标题只见 `## 2.5 3D 镜脚本契约` 与 `## 3`，主 `SKILL.md` 0 处提及 `list-web-templates` / `template`；模型把模板发现与 Remotion `list_templates` 混为一谈。
+  2. **纯器乐 BGM 客户端侧可加强项（验收 A / session-d1e2d3ec）**：CV-544 已把口径改为「概率性缓解 + 试听验收 + 最多 2 次结构性改词」；客户端还能补三件：① 生成回执自动体检 prompt 里残留的易人声化词 / 缺失排除词，别等用户听完再回头查；② 给可直接抄的纯器乐 Caption 骨架与风险词→安全替换表；③ 原推荐里仍含高风险写法（整段连奏 `soft strings`，以及示例里的 `warm ambient` 带出 `ambient`），须把 `ambient` 与整段连奏弦乐纳入风险词并改成有明确起音的组合。
+  3. **模板题材错配（session-d1e2d3ec）**：单镜 16.1s 把 `ev-kurzgesagt-cosmos` 套进钻石题材，前 3–4s 出现无关的船与彩虹镜头——模板是固定剧情的 24s 多场景动画，不重排场景，需在 README 边界写清。
+- **实现**：
+  1. `skills/canvas-studio-creation/references/web-native-authoring.md`：把「现成模板（优先路径）」整块（CLI + 只传 template + 预检 WN-07 预期 + 配额 + 边界）前移为独立 `## 0.5 现成脚本镜模板（优先路径）：程序化矢量 / 3D 场景先查这里`（插在 §0 与 §1 之间，文件字符 1813 起，必在整读头段内），补「固定剧情多场景 / 题材必须匹配 / 缩短只等比压缩不重排场景（session-d1e2d3ec）」；原 §2.5 标题改为 `## 2.5 3D 镜脚本契约与脚本镜模板（…）` 并留「（§0.5）」指针。
+  2. `skills/canvas-studio-creation/SKILL.md` 路线优先级行尾补「**脚本镜模板优先（CV-545）**：机制演示 / 几何动效 / 时空演变这类程序化逐帧场景，先 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型，命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（只传 template），细则见 §0.5 与 README」。
+  3. `skills/canvas-studio-creation/references/code-video-3d-templates/README.md`「已知边界」补「固定剧情多场景」条。
+  4. **纯器乐加强（客户端侧）**：
+     - 新增 `src/music-caption-lint.ts`：`lintInstrumentalCaption(prompt)` 纯函数——先剥 `no vocals / no choir / no vocal pad / no hum / no wordless vocal / no ad-libs …` 否定短语（长短语排前，避免 `no vocal pad` 被 `vocals?` 吃成残留 `pad` 误报），再扫风险词（`ambient` / `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `pad` / `choir` / `vocal(s)` / `voice` / `humming` / `wordless` / `ooh(s)` / `singing`），并查必写排除词 `instrumental` / `no vocals` 是否缺失。
+     - `src/host-tools.ts` `renderMusicResult` 纯器乐分支接入体检：命中风险词回执逐项点名（反引号词表）并指向 C-7 阶梯「删掉这些词做结构性改词（不要只追加排除词），最多重试 2 次」；缺排除词逐项点名；有歌词（非纯器乐）不体检。`music_generation` 描述同步风险词表（补 `ambient` 与整段连奏 `soft strings`）与铺底建议（`warm analog synth arpeggio, plucked strings, felt piano`），注明回执会静态体检。
+     - `skills/music-prompt-writing/SKILL.md` C-7：写词条补 `ambient`、整段连奏 `soft strings` 风险词与有起音替换建议 + 指向骨架；「出了人声」重写为**逐级降配两级阶梯**（第 1 次删风险源换有起音乐器；第 2 次降到 1–2 件乐器 + 轻打击；两次后停止并如实告知），列真机两例（session-603d7fe5 / 批 1 验收 A）。
+     - `skills/music-prompt-writing/references/caption-lyrics-rules.md`：风险词注补 `ambient` 与整段连奏弦乐并改铺底建议；§4 新增「可直接抄的纯器乐 Caption 骨架」「风险词 → 安全替换表」「两级重试阶梯」。
+     - `docs/canvas-studio-tools.md` A10 增「客户端侧加强（CV-545）」块。
+  5. 新增 `tests/music-caption-lint.test.mjs`（4 项）：风险词命中且否定短语不误报、安全骨架零告警、缺排除词逐项点名、`output.render` 回执行为断言（风险词回执含词名与「最多重试 2 次」；缺排除词回执逐项点名；安全 prompt 不误报；有歌词不体检；CV-544 待试听提示仍在）。
+- **验证**：定向 15 套全绿：`music-prompt-writing` 4、`music-caption-lint` 4、`music-generation` 15、`contract-sync` 16、`web-native-authoring` 11、`web-native-contract-sync` 13、`code-video-3d-templates` 4、`code-video-3d-catalog` 3、`skill-discipline` 11、`skill-progressive-disclosure` 9、`skill-catalog` 13、`skill-doc-anchors` 6、`skill-tool-refs` 25、`status-shape` 6、`file-size-guard` 3；全链 `typecheck → build → verify:loader → test:smoke` 通过 **5581 项 / 通过 5580 / 失败 0 / 1 skipped / 名单外新增 0**。
+- **涉及文件**：`skills/canvas-studio-creation/{SKILL.md,references/web-native-authoring.md,references/code-video-3d-templates/README.md}`、`skills/music-prompt-writing/{SKILL.md,references/caption-lyrics-rules.md}`、`src/music-caption-lint.ts`、`src/host-tools.ts`、`docs/canvas-studio-tools.md`、`tests/music-caption-lint.test.mjs`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **上游依赖 / 遗留**：真机验收 A 需用修好的 Skill 文档重跑（模板入口已前移至头段 + SKILL.md 可见）；「无人声保证」仍依赖后端谱面层能力（见 CV-546 需求文档），客户端只做到「降概率 + 回执体检 + 有界重试 + 试听验收」。
+
+
+#### CV-546 · 2026-12-23 音乐纯器乐后端能力需求文档（instrumental 开关 / 两级 plan+render+seed）
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表；待后端排期）
+- **优先级**：P1
+- **需求/问题**：CV-544 复核官方 YuE2 后确认：纯器乐必须由**乐谱层**保证（YuE2 写谱 ABC → Vocal 轨音符移 Ins 轨、Vocal 留休止 → 重渲染），本后端 `txt2audio`（API v0.9.0：`caption_prompt` / `lyrics_prompt` / `duration`，`bpm`/`keyscale`/`language`/`timesignature` 不消费，无 seed）不暴露谱面/乐器轨参数，提示词排除词只能降概率；需要一份给后端的接口需求，把「生成前就保证无 Vocal」的能力补上。
+- **实现**：新增 `docs/plans/音乐纯器乐-后端能力需求-20261223.md`：
+  - §1 背景与三例真机证据（session-603d7fe5 / 批 1 验收 A session-4c87c29d / session-d1e2d3ec）+ 官方口径与环境（Linux + BF16 NVIDIA 24GB 级 + 约 7.8GB 权重，`scripts/instrumental.py`）；
+  - §2 现状接口事实表（v0.9.0 字段与不消费项、无 seed）；
+  - §3 目标（保证级纯器乐 / 向后兼容 / seed 可复现）；
+  - §4 方案：A（P0 推荐）`txt2audio` 加 `instrumental?: boolean`（默认 false，true 走官方 写谱→移 Vocal 音符→重渲染），含请求/响应示例与 `instrumental:true` + 歌词冲突约定；B（P1）两段式 `audio/yue2/plan` + `audio/yue2/render`（`score/abc`、`vocal_to_ins`、`seed`）；C 降级「只用 Ins 轨渲染」；
+  - §5 七条验收（同 caption A/B 各 3 次 3/3 人工试听无人声；高风险词 caption 开 instrumental 仍无人声；`asr2txt` 辅助不成句；时长/非静音比例 ≥80%/非噪声；默认行为向后兼容；30s/60s 耗时分档记录；seed 复现）；
+  - §6 客户端接入影响（`generate.ts` / `music_generation` 描述与回执 / `music-caption-lint.ts` 降级为提示 / skill C-7 升为开关保证 / 测试同批更新）；§7 非目标；§8 风险与替代（GPU 不满足走 B/C；短期无排期维持 CV-544/545）。
+- **验证**：文档类改动，无代码路径；定向 `music-prompt-writing` / `music-caption-lint` / `status-shape` 全绿（同 CV-545）。
+- **涉及文件**：`docs/plans/音乐纯器乐-后端能力需求-20261223.md`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
+- **上游依赖 / 遗留**：待后端评估排期；交付后按文档 §6 做客户端接线并替换试听兜底话术。

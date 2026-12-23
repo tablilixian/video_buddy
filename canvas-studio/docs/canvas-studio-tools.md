@@ -411,6 +411,12 @@
 > prompt 里的排除词只是**概率性缓解，不保证无人声**（真机 session-603d7fe5 与 2026-12-22 批 1 各复现一次）。
 > 工具不检测人声：纯器乐回执带「待试听确认」提示，用户确认前不得宣称已确认无人声；出了人声按
 > `music-prompt-writing` 做结构性改词、最多重试 2 次，仍不行如实说明能力限制并停止。
+>
+> ⚠️ **客户端侧加强（CV-545，2026-12-23）**：纯器乐回执新增静态体检（`src/music-caption-lint.ts`）——prompt 里残留
+> 易人声化词（`ambient` / `synth pad` / `choir` / `vocal` / `humming` …，先剥 `no …` 否定短语再扫）或缺
+> `instrumental`、`no vocals` 必写排除词时，回执逐项点名并指向 C-7 两级重试阶梯；风险词表同步补 `ambient`
+> 与长时间连奏弦乐（`soft strings` 整段连奏），铺底建议改为有明确起音的 `warm analog synth arpeggio / plucked strings /
+> felt piano`（可抄骨架见 `caption-lyrics-rules.md` §4）。体检只提示不拒收，空结果也不代表无人声。
 
 **输出**（独立 `musicResultSchema`）：`{ url, filename, nodeId, duration, declaredDuration, lyrics, attempts }`。
 `duration` 是**落盘后 ffprobe 实测的真实时长**，不是响应里的 `duration`（后者是服务端生成耗时）。

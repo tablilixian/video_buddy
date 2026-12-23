@@ -12550,11 +12550,15 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 .csAudioFnMenus.open .csAudioFnCaret { transform: rotate(180deg); }
 .csAudioFnPop {
   position: absolute; left: 0; bottom: calc(100% + 8px); min-width: 100%; z-index: 40;
+  /* CV-554：min-width:100% + padding + border 在 content-box 下会比触发器宽 12px。 */
+  box-sizing: border-box;
   background: #1a1e25; border: 1px solid #2d343f; border-radius: 12px; padding: 5px;
   box-shadow: 0 26px 60px rgba(0, 0, 0, .72);
   display: flex; flex-direction: column; gap: 2px;
 }
 .csAudioFnItem {
+  /* CV-554：width:100% + 左右 padding 13px，content-box 下 hover 底色会从弹层右缘探出。 */
+  box-sizing: border-box;
   width: 100%; font-family: inherit; font-size: 13px; height: 34px; padding: 0 13px; border: 0; border-radius: 9px;
   background: transparent; color: #9aa2ae; cursor: pointer; text-align: left; white-space: nowrap;
   display: flex; align-items: center; transition: .13s;
@@ -13912,6 +13916,9 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card]::afte
 /* 四视图轻量卡 / 交给 agent 处理卡共用的参考行。 */
 .csCardRefRow {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  /* CV-554：width:100% + padding 10px×2 + border 1px×2 在 content-box 下会多出 22px，
+     整行从卡片右缘突出去 —— 必须 border-box。 */
+  box-sizing: border-box;
   padding: 9px 10px; border-radius: 12px;
   border: 1px solid var(--cs-border, #252a33);
   background: var(--cs-surface-2, #141420);
@@ -14017,6 +14024,8 @@ button.csCardRefRow:hover {
   box-shadow: var(--cs-card-shadow, 0 20px 50px rgba(0, 0, 0, .45));
 }
 .csAudRefMenuItem {
+  /* CV-554：width:100% + 左右 padding 8px，content-box 下 hover 底色会从菜单右缘探出。 */
+  box-sizing: border-box;
   display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
   border: 0; background: transparent; color: var(--cs-text, #e9ecf1); font: inherit;
   font-size: 12px; padding: 7px 8px; border-radius: 8px; cursor: pointer;
@@ -14172,6 +14181,8 @@ button.csCardRefRow:hover {
   box-shadow: var(--cs-card-shadow, 0 20px 50px rgba(0, 0, 0, .45));
 }
 .csAudTypeMenu button {
+  /* CV-554：width:100% + 左右 padding 8px，content-box 下 hover 底色会从菜单右缘探出。 */
+  box-sizing: border-box;
   display: flex; flex-direction: column; gap: 1px; align-items: flex-start; width: 100%;
   border: 0; background: transparent; color: var(--cs-text, #e9ecf1); font: inherit;
   font-size: 12px; text-align: left; padding: 7px 8px; border-radius: 8px; cursor: pointer;

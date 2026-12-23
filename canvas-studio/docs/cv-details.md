@@ -3798,3 +3798,16 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5613 项 / 通过 5612 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/client/canvas/NodeInputCard.tsx`、`src/client/styles.ts`、`tests/ref-add-menu-cv553.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；音频卡的参考菜单（`.csAudRefMenuWrap`）本就锚定在自身瓦片上，未动；视频托盘菜单仍锚定在 `.csTrayGroup`（不是整卡），未动。
+
+#### CV-554 · 2026-12-23 参考行不再探出卡片右缘 + 卡片族盒模型补齐
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户验收「交给 agent 处理」卡截图反馈：参考行（「将以这张图作为参考图 1 交给 agent」那一行）右缘从卡片里突出来。根因：`.csCardRefRow` 写了 `width: 100%` + `padding: 9px 10px` + `border: 1px` 但缺 `box-sizing: border-box`，按 content-box 计算整行宽 = 父内容宽 + 20 + 2，右缘多出 22px。
+- **实现**：
+  1. `.csCardRefRow` 补 `box-sizing: border-box`（四视图轻量卡 / 交给 agent 卡共用同一行样式，一并修复）。
+  2. 同类风险面排查：卡片族里 `width/min-width: 100%` 且带 `padding` / `border` 的控件全部补 `box-sizing: border-box` —— `.csAudioFnPop`（min-width:100% + padding + border）、`.csAudioFnItem`（width:100% + 左右 padding 13px）、`.csAudRefMenuItem`（width:100% + 左右 padding 8px）、`.csAudTypeMenu button`（width:100% + 左右 padding 8px）；此前它们的 hover 底色 / 弹层右缘也会从父容器探出。
+  3. **测试**：新增 `tests/card-ref-row-fit-cv554.test.mjs`（2 条：`.csCardRefRow` 规则必须 border-box；卡片族 `.csCard* / .csAgent* / .csAud*` 里 `width:100%` 带 padding/border 的规则全部必须 border-box）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5615 项 / 通过 5614 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/client/styles.ts`、`tests/card-ref-row-fit-cv554.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；仅样式盒模型，不改任何组件结构。

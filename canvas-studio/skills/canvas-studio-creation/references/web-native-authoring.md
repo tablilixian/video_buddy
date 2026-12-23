@@ -319,7 +319,7 @@ body { font-family: var(--wn-font-body); color: var(--wn-color-fg); background: 
 - 图片、视频一律**本地相对路径**，放在本镜目录里：`<img src="pic.png">`、`<img src="assets/pic.png">`。禁止 `http(s)://`、`//cdn…`、`data:` 之外的远程形态。
 - 引用文件必须真的存在（WN-04 逐个查）。`web_write_shot_html` 只写 HTML 与 `data.json`，**不搬素材** —— 用 `web_attach_shot_asset({ shotId, nodeId|assetUrl|path, ... })` 把图片/视频搬进 `web-native/<shotId>/assets/` 并返回页面可直接写的相对引用（如 `./assets/xxx.png`）。外链图片先 `download_image(url)` 落成本地资产（SSRF 护栏 + 魔数校验 + 画布参考节点）。
 - **图片嵌入**：`<img src="./assets/…">` 或 CSS `url(./assets/…)`（PNG/JPG/WEBP/GIF/BMP 均可；矢量图直接内联 `<svg>`）。
-- **视频嵌入**：`web_attach_shot_asset` 的 `videoMode`：`copy`（缺省，ffmpeg `-c copy -an` 去音轨，页面 `<video src="./assets/…" muted playsinline preload="auto">`，逐帧渲染会对 `<video>` 做 `currentTime` seek，**必须 muted**——WN-09 缺 muted 判 error）；`poster`（抽 `atSec` 一帧 PNG 当静态图，配 CSS 动画，零运行时风险）；`frames`（导帧序列 `f_%04d.jpg`，编号从 1 起，页面用 `steps()` 或 `<img>` 序列播放）。
+- **视频嵌入**：`web_attach_shot_asset` 的 `videoMode`：`copy`（缺省，ffmpeg `-c copy -an` 去音轨，页面 `<video src="./assets/…" muted playsinline preload="auto">`，逐帧渲染会对 `<video>` 做 `currentTime` seek，**必须 muted**——WN-09 缺 muted 判 error）；`poster`（抽 `atSec` 一帧 PNG 当静态图，配 CSS 动画，零运行时风险）；`frames`（导帧序列 `f_%04d.jpg`，编号从 1 起，页面用 `steps()` 或 `<img>` 序列播放）。**`copy` 模式可选片段参数**（源片秒）：`data-wn-start`（入点，缺省 0）/ `data-wn-end`（出点，缺省片长）/ `data-wn-delay`（镜内起始秒，缺省 0，之前停在入点）；带 `loop` 就在 `[start,end)` 内循环，不带则播到出点定格。例：`<video src="./assets/demo.mp4" muted playsinline preload="auto" data-wn-start="12" data-wn-end="17" loop>`。
 - **音频不入镜页**：页面 `<audio>` / WebAudio 由 WN-09 硬拒（页面发声不会进成片）。旁白走 `tts_narration` + `web_render_timeline({ narrations })`，BGM 走 `bgmPath`。
 - 镜目录 `assets/**` 已纳入 `web_render_shot` 指纹与 `web_render_timeline` 复用判据：换素材自动触发该镜重渲。
 - 拿不准就别用图：纯排版 + 动效的镜头本来就更稳，也更快渲。

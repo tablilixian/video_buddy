@@ -277,7 +277,7 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
       ...(width !== undefined ? { width } : {}),
       ...(height !== undefined ? { height } : {}),
       ...(after.duration > 0 ? { durationSec: after.duration } : probe.duration > 0 ? { durationSec: probe.duration } : {}),
-      note: `视频已去音轨复制：页面写 \`<video src="${relativeAssetRef(join(SHOT_ASSET_SUBDIR, outName))}" muted playsinline preload="auto">\`（必须 muted，WN-09 缺 muted 判 error）。逐帧渲染会对 <video> 做 currentTime seek，页面用 CSS 控制裁切/缩放/淡入；声音走 web_render_timeline。`,
+      note: `视频已去音轨复制：页面写 \`<video src="${relativeAssetRef(join(SHOT_ASSET_SUBDIR, outName))}" muted playsinline preload="auto">\`（必须 muted，WN-09 缺 muted 判 error）。逐帧渲染会对 <video> 做 currentTime seek，页面用 CSS 控制裁切/缩放/淡入；只播源片某一段加 data-wn-start/data-wn-end（源片秒）+ 可选 data-wn-delay；加 loop 循环该片段（不加播到出点定格）；声音走 web_render_timeline。`,
     }
   }
   if (mode === 'poster') {

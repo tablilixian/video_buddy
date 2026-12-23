@@ -17,7 +17,7 @@
  */
 import { isIP } from 'node:net'
 import { BlockList } from 'node:net'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { open, readFile, realpath, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
@@ -27,6 +27,7 @@ import { injectSeekRuntime } from './inject-runtime.js'
 import { readThreeIife } from './three-asset.js'
 import { shellCsp, shotCsp } from './csp.js'
 import { shellPageHtml } from './shell-page.js'
+import { parseByteRange, type ByteRange } from '../http-range.js'
 
 /** 放行路由的前缀（`publish` 侧写文件、`route` 侧读文件共用同一个常量）。 */
 export const ROUTE_WEB_NATIVE = '/canvas-studio/web-native'
@@ -120,6 +121,28 @@ export function webNativeAuthority(context: WebNativeRequestContext): URL | unde
   return context.origin === undefined || context.origin === `http://127.0.0.1:${String(context.expectedPort)}`
     ? authority
     : undefined
+}
+
+/**
+ * 按 Range 读文件区间（无 Range 时整读）。区间文件走 `open/read` 只读这一段，避免每个
+ * Range 请求都把整段 mp4 重新读进内存。
+ */
+async function readRangeOrWhole(path: string, range: ByteRange | undefined): Promise<Buffer> {
+  if (range === undefined) return readFile(path)
+  const length = range.end - range.start + 1
+  const buffer = Buffer.allocUnsafe(length)
+  const handle = await open(path, 'r')
+  try {
+    let offset = 0
+    while (offset < length) {
+      const { bytesRead } = await handle.read(buffer, offset, length - offset, range.start + offset)
+      if (bytesRead === 0) break
+      offset += bytesRead
+    }
+    return offset === length ? buffer : buffer.subarray(0, offset)
+  } finally {
+    await handle.close().catch(() => undefined)
+  }
 }
 
 function sendJson(res: ServerResponse, status: number, value: unknown): void {
@@ -256,13 +279,31 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         return
       }
       let data: Buffer
+      let size = 0
+      let range: ByteRange | undefined
       try {
         const info = await stat(fileReal)
         if (info.isDirectory()) {
           sendJson(res, 403, { error: 'web-native path is a directory' })
           return
         }
-        data = await readFile(fileReal)
+        size = info.size
+        if (type.startsWith('text/html')) {
+          data = await readFile(fileReal)
+        } else {
+          // 2026-12-23：媒体文件必须支持 Range/206 —— 否则 `<video>` 的 `seekable` 为 [0,0]、
+          // `currentTime` 被钳死在 0，逐帧 seek 看着「触发过 seeked」实际永远第一帧（真机复现）。
+          // 与 `/canvas-studio/assets` 同一口径（`http-range.ts`）：200 也带 `accept-ranges: bytes`。
+          const parsedRange = parseByteRange(req.headers.range, size)
+          if (parsedRange === 'invalid') {
+            res.statusCode = 416
+            res.setHeader('content-range', `bytes */${size}`)
+            res.end()
+            return
+          }
+          range = parsedRange
+          data = await readRangeOrWhole(fileReal, range)
+        }
       } catch {
         sendJson(res, 404, { error: 'web-native file not found' })
         return
@@ -306,8 +347,14 @@ export function registerWebNativeRoute(deps: RegisterWebNativeRouteDeps): () => 
         // 只给 HTML 下 CSP：CSS/PNG 不需要，也不该多一层解释成本。
         res.setHeader('content-security-policy', shotCsp(origin))
       }
+      res.setHeader('accept-ranges', 'bytes')
       res.setHeader('content-length', String(data.byteLength))
-      res.statusCode = 200
+      if (range === undefined) {
+        res.statusCode = 200
+      } else {
+        res.statusCode = 206
+        res.setHeader('content-range', `bytes ${range.start}-${range.end}/${size}`)
+      }
       res.end(req.method === 'HEAD' ? undefined : data)
     },
   })

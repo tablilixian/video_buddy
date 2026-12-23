@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import {
   READBACK_TOLERANCE_MS,
   SEEK_MESSAGE,
+  VIDEO_READBACK_TOLERANCE_MS,
   WARMUP_TICKS,
   frameCountOf,
   frameToMs,
@@ -144,4 +145,146 @@ test('T-10 与 WN-08 同判据：同一帧连截两次必须逐字节全等（�
   assert.equal(diff.identical, false)
   assert.equal(diff.ratio, 1)
   assert.equal(sameFrameStable(diff), false)
+})
+
+// ── 2026-12-23：视频回读校验 + 片段/循环 seek 行为 ──
+// 真机故障：web-native 路由整文件 200 ⇒ video.seekable=[0,0]、currentTime 恒 0，
+// 但 `seeked` 事件照常触发 ⇒ 旧逻辑「!ok 且漂移 >0.1 才抛」把冻结放行成通过。
+test('2026-12-23 ack 判定：videoSeeked 必须带容差内的 videoDriftMs，否则判失败', () => {
+  const good = JSON.stringify({
+    type: SEEK_MESSAGE.ack, shotId: 's', frame: 0, ok: true,
+    animations: 0, driftMs: 0, videoSeeked: 2, videoDriftMs: 12.5,
+  })
+  const verdict = judgeSeekAck(good, 0)
+  assert.equal(verdict.ok, true, verdict.detail)
+  assert.match(verdict.detail, /视频 2 个回读偏差 12\.50ms/u)
+
+  const missing = JSON.stringify({
+    type: SEEK_MESSAGE.ack, shotId: 's', frame: 0, ok: true,
+    animations: 0, driftMs: 0, videoSeeked: 1,
+  })
+  const missingVerdict = judgeSeekAck(missing, 0)
+  assert.equal(missingVerdict.ok, false)
+  assert.match(missingVerdict.detail, /缺 videoDriftMs/u)
+
+  const drifted = JSON.stringify({
+    type: SEEK_MESSAGE.ack, shotId: 's', frame: 0, ok: true,
+    animations: 0, driftMs: 0, videoSeeked: 1, videoDriftMs: VIDEO_READBACK_TOLERANCE_MS + 1,
+  })
+  const driftedVerdict = judgeSeekAck(drifted, 0)
+  assert.equal(driftedVerdict.ok, false)
+  assert.match(driftedVerdict.detail, /视频回读偏差/u)
+
+  // 无视频的 ack（不带 videoSeeked）保持原判据，不受影响。
+  const noVideo = JSON.stringify({ type: SEEK_MESSAGE.ack, shotId: 's', frame: 0, ok: true, animations: 1, driftMs: 0 })
+  assert.equal(judgeSeekAck(noVideo, 0).ok, true)
+})
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function fakeVideo({ duration = 10, attrs = {}, seekableMax = duration } = {}) {
+  let current = Math.min(0, seekableMax)
+  const listeners = new Map()
+  const video = {
+    readyState: 4,
+    duration,
+    loop: Object.prototype.hasOwnProperty.call(attrs, 'loop'),
+    getAttribute: (name) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+    hasAttribute: (name) => Object.prototype.hasOwnProperty.call(attrs, name),
+    pause() {},
+    addEventListener(name, fn) {
+      if (!listeners.has(name)) listeners.set(name, new Set())
+      listeners.get(name)?.add(fn)
+    },
+    removeEventListener(name, fn) { listeners.get(name)?.delete(fn) },
+    requestVideoFrameCallback(cb) { setTimeout(() => cb(0, {}), 0) },
+  }
+  Object.defineProperty(video, 'currentTime', {
+    get: () => current,
+    set: (value) => {
+      // seekableMax=0 模拟「路由不支持 Range」：赋值被钳回 0（seeked 仍触发）。
+      current = Math.min(Math.max(value, 0), seekableMax)
+      const pending = [...(listeners.get('seeked') ?? [])]
+      setTimeout(() => { for (const fn of pending) fn({}) }, 0)
+    },
+  })
+  return video
+}
+
+function runSeekRuntime(videos) {
+  const acks = []
+  let onMessage
+  const document = {
+    getAnimations: () => [],
+    querySelectorAll: (selector) => (selector === 'video' ? videos : []),
+  }
+  const parent = { postMessage: (message) => { acks.push(message) } }
+  const addEventListener = (type, fn) => { if (type === 'message') onMessage = fn }
+  const requestAnimationFrame = (cb) => { setTimeout(() => cb(0), 0) }
+  const script = seekRuntimeScript('S1-Sh1', false, true)
+  const run = new Function('document', 'parent', 'addEventListener', 'requestAnimationFrame', script)
+  run(document, parent, addEventListener, requestAnimationFrame)
+  return {
+    async seek(timeMs, frame = 0) {
+      const from = acks.length
+      onMessage({ data: { type: SEEK_MESSAGE.seek, shotId: 'S1-Sh1', frame, timeMs, warmup: false } })
+      for (let i = 0; i < 400; i += 1) {
+        if (acks.length > from) return acks[acks.length - 1]
+        await sleep(5)
+      }
+      throw new Error('等待 seek ack 超时')
+    },
+  }
+}
+
+test('2026-12-23 seek runtime：视频片段参数（data-wn-start/end/delay）与 loop 循环、出点定格', async () => {
+  const video = fakeVideo({ duration: 10, attrs: { 'data-wn-start': '3', 'data-wn-end': '5' } })
+  const runtime = runSeekRuntime([video])
+
+  const first = await runtime.seek(0)
+  assert.equal(first.ok, true, first.reason)
+  assert.equal(video.currentTime, 3, '镜内 0s → 入点 3s')
+
+  const mid = await runtime.seek(1500)
+  assert.equal(mid.ok, true, mid.reason)
+  assert.ok(Math.abs(video.currentTime - 4.5) < 1e-6, `2.5s 处应为 4.5，实得 ${video.currentTime}`)
+
+  const beyond = await runtime.seek(9000)
+  assert.equal(beyond.ok, true, beyond.reason)
+  assert.ok(Math.abs(video.currentTime - 4.999) < 0.002, `无 loop 播到出点定格，实得 ${video.currentTime}`)
+  assert.equal(beyond.videoSeeked, 1)
+  assert.ok(beyond.videoDriftMs <= VIDEO_READBACK_TOLERANCE_MS)
+})
+
+test('2026-12-23 seek runtime：loop 在 [start,end) 内循环；data-wn-delay 之前停在入点', async () => {
+  const video = fakeVideo({
+    duration: 10,
+    attrs: { loop: '', 'data-wn-start': '3', 'data-wn-end': '5', 'data-wn-delay': '1' },
+  })
+  const runtime = runSeekRuntime([video])
+
+  await runtime.seek(500)
+  assert.equal(video.currentTime, 3, 'delay 之前停在入点')
+  await runtime.seek(1500)
+  assert.ok(Math.abs(video.currentTime - 3.5) < 1e-6, `delay 后 0.5s → 3.5，实得 ${video.currentTime}`)
+  await runtime.seek(3100)
+  assert.ok(Math.abs(video.currentTime - 3.1) < 1e-6, `绕回窗口开头 3.1，实得 ${video.currentTime}`)
+})
+
+test('2026-12-23 seek runtime：视频回读被钳住 / 参数非法 ⇒ ack.ok=false 明确报错，不再静默', async () => {
+  const frozen = fakeVideo({ duration: 10, seekableMax: 0 })
+  const frozenAck = await runSeekRuntime([frozen]).seek(2500)
+  assert.equal(frozenAck.ok, false, 'currentTime 被钳在 0 时必须拒收')
+  assert.match(frozenAck.reason, /seek 未到位/u)
+  assert.match(frozenAck.reason, /回读 0\.000s/u)
+
+  const badAttr = fakeVideo({ duration: 10, attrs: { 'data-wn-start': 'abc' } })
+  const badAck = await runSeekRuntime([badAttr]).seek(500)
+  assert.equal(badAck.ok, false)
+  assert.match(badAck.reason, /data-wn-start/u)
+
+  const overflow = fakeVideo({ duration: 4, attrs: { 'data-wn-start': '5' } })
+  const overflowAck = await runSeekRuntime([overflow]).seek(500)
+  assert.equal(overflowAck.ok, false)
+  assert.match(overflowAck.reason, /超出片长/u)
 })

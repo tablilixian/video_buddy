@@ -44,6 +44,12 @@ export const WARMUP_TICKS = 60
 /** 回读 `currentTime` 的容差：同帧 seek 的读回偏差应远小于一帧，取 1ms。 */
 export const READBACK_TOLERANCE_MS = 1
 
+/**
+ * 视频回读容差：浏览器可能把 `currentTime` 吸附到最近的视频帧（30fps 一帧 ≈33ms），
+ * 50ms 内都算到位；超过即「seek 被钳住/没到位」（web-native 路由缺 Range 时回读停在 0）。
+ */
+export const VIDEO_READBACK_TOLERANCE_MS = 50
+
 /** 控制桥的消息类型（父页与镜页共用）。 */
 export const SEEK_MESSAGE = {
   seek: 'wn:seek',
@@ -108,29 +114,69 @@ export function seekRuntimeScript(shotId: string, hasThree = false, hasVideo = f
   const videoFns = hasVideo
     ? '  function videoList() { try { return document.querySelectorAll("video") } catch (e) { return [] } }\n'
       + '  function waitVideoEvent(target, name, ms) { return new Promise(function (resolve) { var done = false; function finish(ok) { if (done) return; done = true; target.removeEventListener(name, on); clearTimeout(timer); resolve(ok) } function on() { finish(true) } var timer = setTimeout(function () { finish(false) }, ms); target.addEventListener(name, on, { once: true }) }) }\n'
+      + '  function videoAttrNumber(v, name) {\n'
+      + '    var raw = v.getAttribute(name);\n'
+      + '    if (raw === null || raw.trim() === "") return undefined;\n'
+      + '    var value = Number(raw);\n'
+      + '    if (!isFinite(value)) throw { message: "video 的 " + name + " 不是合法数字：" + raw };\n'
+      + '    return value;\n'
+      + '  }\n'
+      // 片段窗口（源片秒）：data-wn-start / data-wn-end / data-wn-delay + loop。
+      // 镜内时间 0（+ delay）→ 入点；不带 loop 播到出点定格，带 loop 在 [start,end) 内循环。
+      + '  function videoTargetOf(v, i, timeSec, dur) {\n'
+      + '    var startAttr = videoAttrNumber(v, "data-wn-start");\n'
+      + '    var endAttr = videoAttrNumber(v, "data-wn-end");\n'
+      + '    var delayAttr = videoAttrNumber(v, "data-wn-delay");\n'
+      + '    var start = startAttr === undefined ? 0 : startAttr;\n'
+      + '    var delay = delayAttr === undefined ? 0 : delayAttr;\n'
+      + '    if (start < 0) throw { message: "video#" + i + " 的 data-wn-start 不能为负：" + start };\n'
+      + '    if (delay < 0) throw { message: "video#" + i + " 的 data-wn-delay 不能为负：" + delay };\n'
+      + '    if (endAttr !== undefined && endAttr <= 0) throw { message: "video#" + i + " 的 data-wn-end 必须 > 0：" + endAttr };\n'
+      + '    if (dur === undefined) {\n'
+      + '      if (startAttr !== undefined || endAttr !== undefined || delayAttr !== undefined) throw { message: "video#" + i + " 时长未知，无法应用片段参数" };\n'
+      + '      return timeSec;\n'
+      + '    }\n'
+      + '    if (start >= dur) throw { message: "video#" + i + " 的 data-wn-start=" + start + " 超出片长 " + dur.toFixed(3) + "s" };\n'
+      + '    var end = endAttr === undefined || endAttr > dur ? dur : endAttr;\n'
+      + '    if (end <= start) throw { message: "video#" + i + " 片段窗口非法：start=" + start + " end=" + end };\n'
+      + '    var elapsed = timeSec - delay; if (elapsed < 0) elapsed = 0;\n'
+      + '    var looping = v.loop === true || v.hasAttribute("loop");\n'
+      + '    var target;\n'
+      + '    if (looping) {\n'
+      + '      target = start + (elapsed % (end - start));\n'
+      + '    } else {\n'
+      + '      target = start + elapsed;\n'
+      + '      if (target > end - 0.001) target = Math.max(start, end - 0.001);\n'
+      + '    }\n'
+      + '    return target < 0 ? 0 : target;\n'
+      + '  }\n'
+      + '  async function seekOneVideo(v, i, timeSec) {\n'
+      + '    try { v.pause() } catch (e) {}\n'
+      + '    if (v.readyState < 1) { await waitVideoEvent(v, "loadedmetadata", 10000) }\n'
+      + '    if (v.readyState < 1) throw { message: "video#" + i + " 元数据未就绪（需 preload=auto 且素材须落镜目录）" };\n'
+      + '    var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : undefined;\n'
+      + '    var target = videoTargetOf(v, i, timeSec, dur);\n'
+      + '    if (v.readyState < 2) { await waitVideoEvent(v, "loadeddata", 5000) }\n'
+      + '    if (Math.abs(v.currentTime - target) > 0.001) {\n'
+      + '      var seeked = waitVideoEvent(v, "seeked", 3000);\n'
+      + '      try { v.currentTime = target } catch (e) {}\n'
+      + '      await seeked;\n'
+      // 2026-12-23 真机隐藏窗口实测：rVFC 在 6 视频并发时经常不触发，按 500ms 超时等会把
+      // 单帧拖到 ~575ms；去掉等待后 6 个 1080p 视频并发 seek 仅 ~50ms/帧，且截图取到的是
+      // 新帧（seeked + ack 前两拍 rAF 已保证提交；色块视频逐帧核对过）。
+      + '    }\n'
+      + '    var drift = Math.abs(v.currentTime - target);\n'
+      // 无条件校验回读：seeked 事件在 currentTime 被钳回 0 时也会触发，只看事件等于放行冻结视频。
+      + '    if (drift > 0.05) throw { message: "video#" + i + " seek 未到位（目标 " + target.toFixed(3) + "s，回读 " + v.currentTime.toFixed(3) + "s）：检查视频源是否支持 Range（seekable）" };\n'
+      + '    return drift;\n'
+      + '  }\n'
       + '  async function seekVideos(timeSec) {\n'
       + '    var list = videoList();\n'
+      + '    var jobs = [];\n'
+      + '    for (var i = 0; i < list.length; i += 1) jobs.push(seekOneVideo(list[i], i, timeSec));\n'
+      + '    var drifts = await Promise.all(jobs);\n'
       + '    var maxDrift = 0;\n'
-      + '    for (var i = 0; i < list.length; i += 1) {\n'
-      + '      var v = list[i];\n'
-      + '      try { v.pause() } catch (e) {}\n'
-      + '      if (v.readyState < 1) { await waitVideoEvent(v, "loadedmetadata", 10000) }\n'
-      + '      if (v.readyState < 1) throw { message: "video#" + i + " 元数据未就绪（需 preload=auto 且素材须落镜目录）" };\n'
-      + '      var dur = isFinite(v.duration) && v.duration > 0 ? v.duration : undefined;\n'
-      + '      var target = dur === undefined ? timeSec : Math.min(timeSec, Math.max(0, dur - 0.001));\n'
-      + '      if (v.readyState < 2) { await waitVideoEvent(v, "loadeddata", 5000) }\n'
-      + '      if (Math.abs(v.currentTime - target) > 0.04) {\n'
-      + '        var seeked = waitVideoEvent(v, "seeked", 3000);\n'
-      + '        try { v.currentTime = target } catch (e) {}\n'
-      + '        var ok = await seeked;\n'
-      + '        if (!ok && Math.abs(v.currentTime - target) > 0.1) throw { message: "video#" + i + " seek 超时（target=" + target.toFixed(3) + "s）" };\n'
-      + '        if (typeof v.requestVideoFrameCallback === "function") {\n'
-      + '          await new Promise(function (resolve) { var done = false; var timer = setTimeout(function () { if (!done) { done = true; resolve(null) } }, 500); try { v.requestVideoFrameCallback(function () { if (!done) { done = true; clearTimeout(timer); resolve(null) } }) } catch (e) { if (!done) { done = true; clearTimeout(timer); resolve(null) } } });\n'
-      + '        }\n'
-      + '      }\n'
-      + '      var drift = Math.abs(v.currentTime - target);\n'
-      + '      if (drift > maxDrift) maxDrift = drift;\n'
-      + '    }\n'
+      + '    for (var j = 0; j < drifts.length; j += 1) { if (drifts[j] > maxDrift) maxDrift = drifts[j]; }\n'
       + '    return { count: list.length, driftMs: maxDrift * 1000 };\n'
       + '  }\n'
     : ''
@@ -249,11 +295,32 @@ export function judgeSeekAck(raw: string | undefined, expectedFrame: number): Se
       driftMs,
     }
   }
+  // 2026-12-23：视频回读校验 —— 缺 Range 时 currentTime 被钳在 0 而 `seeked` 照样触发，
+  // 只看 ok/driftMs（动画）会把「整片冻结在第一帧」放行成通过。ack 带 videoSeeked 就必须带
+  // 在容差内的 videoDriftMs。
+  const videoSeeked = typeof ack.videoSeeked === 'number' && Number.isFinite(ack.videoSeeked) ? ack.videoSeeked : 0
+  const videoDriftMs = typeof ack.videoDriftMs === 'number' ? ack.videoDriftMs : undefined
+  if (videoSeeked > 0) {
+    if (videoDriftMs === undefined || !Number.isFinite(videoDriftMs)) {
+      return { ok: false, detail: 'seek 回执缺 videoDriftMs（无法证明视频真的到位）', animations, driftMs }
+    }
+    if (videoDriftMs > VIDEO_READBACK_TOLERANCE_MS) {
+      return {
+        ok: false,
+        detail: `视频回读偏差 ${videoDriftMs.toFixed(2)}ms 超过 ${String(VIDEO_READBACK_TOLERANCE_MS)}ms（视频 seek 未到位或源不支持 Range）`,
+        animations,
+        driftMs,
+      }
+    }
+  }
+  const videoNote = videoSeeked > 0
+    ? `；视频 ${String(videoSeeked)} 个回读偏差 ${(videoDriftMs ?? 0).toFixed(2)}ms`
+    : ''
   return {
     ok: true,
-    detail: animations === 0
+    detail: (animations === 0
       ? '静态镜（无动画）seek 到位'
-      : `${String(animations)} 个动画 seek 到位，回读偏差 ${driftMs.toFixed(2)}ms`,
+      : `${String(animations)} 个动画 seek 到位，回读偏差 ${driftMs.toFixed(2)}ms`) + videoNote,
     animations,
     driftMs,
   }

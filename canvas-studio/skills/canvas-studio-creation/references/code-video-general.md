@@ -134,8 +134,8 @@ web_attach_shot_asset({ shotId: "S1-Sh1", nodeId: "<节点 id>" })
 
 - 页面里写 **返回的相对引用**：`./assets/xxx.png`（相对镜目录 `web-native/<shotId>/index.html`）。
 - 外部 http(s) 链接会被拒：先 `download_image` 落成本地资产，再 attach。
-- 视频用 `videoMode: "poster"` 抽一帧静态图最省事（零风险）；`"copy"` 会去音轨，页面必须写
-  `<video … muted playsinline preload="auto">`（WN-09 缺 muted 判 error）。
+- 视频用 `videoMode: "poster"` 抽一帧静态图最省事（零风险）；`"copy"` 去音轨后页面写
+  `<video … muted playsinline preload="auto">`（缺 muted 判 error）；片段用 `data-wn-start`/`data-wn-end`（源片秒）+`data-wn-delay`，`loop` 循环该片段。
 - **音频不进镜页**：旁白走 `tts_narration` + `web_render_timeline({ narrations })`，BGM 走 `bgmPath`。
 
 ## 7 自写镜的交付前检查

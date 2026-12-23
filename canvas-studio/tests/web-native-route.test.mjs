@@ -473,3 +473,64 @@ test('P0-1 解析器：命中走 dirOf，未命中返回 undefined 且**不碰**
   assert.equal(await projectDirOf('ghost'), undefined, '未注册项目必须 undefined（路由据此 404）')
   assert.equal(dirOfCalls, 1, '未命中不许落进 dirOf 的 projects/<id> 安全网回退')
 })
+
+// ── 判据 7（2026-12-23）：媒体 Range / 206 —— `<video>` 可 seek 的前提 ──
+// 真机：整文件 200 不分段 ⇒ `seekable=[0,0]`、`currentTime` 被钳在 0，逐帧渲染永远第一帧。
+test('判据 7：mp4 支持 Range（206 + content-range），无 Range 的 200 也带 accept-ranges', async () => {
+  const full = await call('/canvas-studio/web-native/p1/s1/clip.mp4')
+  assert.equal(full.status, 200)
+  assert.equal(full.headers.get('accept-ranges'), 'bytes', '200 必须带 accept-ranges 才允许 seek')
+  assert.equal(full.headers.get('content-length'), String(MP4_BYTES.length))
+  assert.ok(full.buffer.equals(MP4_BYTES))
+
+  const partial = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=2-5' },
+  })
+  assert.equal(partial.status, 206)
+  assert.equal(partial.headers.get('accept-ranges'), 'bytes')
+  assert.equal(partial.headers.get('content-type'), 'video/mp4')
+  assert.equal(partial.headers.get('content-range'), `bytes 2-5/${MP4_BYTES.length}`)
+  assert.equal(partial.headers.get('content-length'), '4')
+  assert.ok(partial.buffer.equals(MP4_BYTES.subarray(2, 6)), '206 必须只回请求区间字节')
+
+  const openEnded = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=10-' },
+  })
+  assert.equal(openEnded.status, 206)
+  assert.ok(openEnded.buffer.equals(MP4_BYTES.subarray(10)))
+
+  const suffix = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=-3' },
+  })
+  assert.equal(suffix.status, 206)
+  assert.ok(suffix.buffer.equals(MP4_BYTES.subarray(MP4_BYTES.length - 3)))
+
+  const unsatisfiable = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=999-' },
+  })
+  assert.equal(unsatisfiable.status, 416)
+  assert.equal(unsatisfiable.headers.get('content-range'), `bytes */${MP4_BYTES.length}`)
+
+  const head = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    method: 'HEAD',
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=0-3' },
+  })
+  assert.equal(head.status, 206)
+  assert.equal(head.headers.get('content-length'), '4')
+  assert.equal(head.buffer.length, 0, 'HEAD 只回头不回体')
+
+  // HTML 仍整份下发（注入 seek runtime 后长度 ≠ 原文件），不按 Range 切。
+  const html = await call('/canvas-studio/web-native/p1/s1/index.html', {
+    headers: { ...SANDBOX_HEADERS, range: 'bytes=0-3' },
+  })
+  assert.equal(html.status, 200)
+  assert.ok(html.buffer.toString('utf8').includes('data-wn-seek'), 'HTML 必须整份下发并带注入 runtime')
+})
+
+test('判据 7b：Range 请求同样受沙箱 authority 约束（真实 Origin 的 cross-site 仍 403）', async () => {
+  const r = await call('/canvas-studio/web-native/p1/s1/clip.mp4', {
+    headers: { origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', range: 'bytes=0-3' },
+  })
+  assert.equal(r.status, 403)
+  assert.ok(!r.buffer.equals(MP4_BYTES.subarray(0, 4)), '被拒时不得泄漏字节')
+})

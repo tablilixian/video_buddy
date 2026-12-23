@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { parseRenderCommitFrame } from './render-protocol.js'
+import { parseByteRange } from './http-range.js'
 // CV-500：web-native 的路径规则只有一份实现（写通道与放行路由共用，见模块头注释）。
 import { registerWebNativeRoute, resolveProjectDirOf } from './web-native/route.js'
 import type { StudioProject, StudioProjectGroup } from './contracts/project.js'
@@ -546,37 +547,6 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
   res.setHeader('cache-control', 'no-store')
   res.setHeader('x-content-type-options', 'nosniff')
   res.end(body)
-}
-
-/**
- * Parse a single-range `bytes=` header against the asset size. Returns the
- * inclusive byte span, `'invalid'` for an unsatisfiable range (HTTP 416), or
- * `undefined` when the header is absent/malformed (serve the whole file).
- */
-function parseByteRange(
-  header: string | undefined,
-  size: number,
-): { start: number; end: number } | 'invalid' | undefined {
-  if (header === undefined) return undefined
-  const match = /^bytes=(\d*)-(\d*)$/u.exec(header.trim())
-  if (match === null) return undefined
-  const [, rawStart, rawEnd] = match
-  if (rawStart === '' && rawEnd === '') return undefined
-  let start: number
-  let end: number
-  if (rawStart === '') {
-    const suffix = Number(rawEnd)
-    if (!Number.isInteger(suffix) || suffix <= 0) return 'invalid'
-    start = Math.max(0, size - suffix)
-    end = size - 1
-  } else {
-    start = Number(rawStart)
-    end = rawEnd === '' ? size - 1 : Math.min(Number(rawEnd), size - 1)
-  }
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= size) {
-    return 'invalid'
-  }
-  return { start, end }
 }
 
 /** Read a bounded JSON request body, rejecting on abort, oversize, or invalid JSON. */

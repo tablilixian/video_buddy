@@ -167,7 +167,11 @@ test('R4 seek runtime：hasVideo 分支可求值且含 seekVideos；缺省输出
   const withVideo = seekRuntimeScript('shot-01', false, true)
   assert.match(withVideo, /seekVideos/u)
   assert.match(withVideo, /videoSeeked/u)
-  assert.match(withVideo, /requestVideoFrameCallback/u)
+  assert.doesNotMatch(withVideo, /requestVideoFrameCallback/u, '不得逐视频等 rVFC：隐藏窗口里会 500ms 超时（实测 575ms/帧 → 50ms/帧）')
+  assert.match(withVideo, /data-wn-start/u, 'video 分支必须支持片段参数（start/end/delay）')
+  assert.match(withVideo, /data-wn-end/u)
+  assert.match(withVideo, /data-wn-delay/u)
+  assert.match(withVideo, /videoTargetOf/u)
   assert.doesNotThrow(() => new Function(withVideo), 'video 分支脚本必须可直接求值')
 
   const html = '<!DOCTYPE html><html><body><video src="./assets/a.mp4" muted></video></body></html>'

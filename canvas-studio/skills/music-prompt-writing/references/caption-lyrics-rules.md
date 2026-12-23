@@ -37,11 +37,15 @@
 | 速度 / 节奏 | slow tempo, mid-tempo, fast-paced, groovy, driving, laid-back |
 | 结构提示 | building intro, catchy chorus, dramatic bridge, fade-out ending |
 
-> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22）**：上表「乐器」里的 `synth pads`，以及
+> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22；2026-12-23 修订）**：上表「乐器」里的 `synth pads`，以及
 > `ambient pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming` / `choir` 都可能被渲染成
 > 无词哼唱或合唱垫（session-603d7fe5：`gentle synth pad` + `warm ambient` 出了人声哼唱）。
 > BGM 铺底改用 `warm analog synth` / `soft strings` / `felt piano` / `gentle arpeggio`，
 > 并必写 `instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
+> **但写全也只能降低概率，不能保证无人声**：官方 YuE2 纯器乐要在乐谱层把 Vocal 音符移到 Ins 轨再渲染，
+> 而我们的 Drama `txt2audio` 未暴露谱面 / ABC / `cot` / 乐器轨参数——所以必须请用户试听确认
+> （工具不检测人声），确认前不得宣称已确认无人声；出了人声按主文 C-7 结构性改词、最多重试 2 次，
+> 仍不行就如实说明后端能力限制并停止。
 
 形式不敏感：简单风格词、逗号分隔 tags、复杂自然语言描述都行，训练时已兼容。
 
@@ -172,10 +176,16 @@ Caption = 整体画像（风格 / 氛围 / 音色），Lyrics = 分镜脚本（�
 [Outro - fade out]
 ```
 
-配 `language="unknown"`（纯器乐无人声）。我们工具的 `lyrics` 留空时会自动填
-`[Instrumental]`，所以**纯器乐 BGM 直接不传 lyrics 即可**。
+我们工具的 `lyrics` 留空时会自动填 `[Instrumental]`，所以**纯器乐 BGM 直接不传 lyrics 即可**
+（不要再依赖已退役的 `language` 参数）。
 
----
+> ⚠️ **能力边界（2026-12-23 对齐官方）**：`[Instrumental]` + 排除词只是**概率性缓解**，不是保证。
+> 官方 YuE2 纯器乐是乐谱层流程——**YuE2 写谱（ABC）→ 把 Vocal 轨音符移入 Ins 轨 → 用修改后的谱重新渲染**
+> （`multimodal-art-projection/YuE` 仓库 `skills/yue2-music/instrumental/SKILL.md`，要求独立 GPU 环境）；
+> 我们的 Drama `txt2audio` 未暴露谱面 / `cot` / 乐器轨参数，无法在工具内执行这一步。
+> 因此：**交付前必须请用户试听确认无人声**（工具不检测人声；「文件检查不等于确认无人声」）；
+> 确认出了人声就按主文 C-7 **结构性改词、最多重试 2 次**，仍不行就如实说明是后端能力限制并停止重抽，
+> 不得宣称「已保证 / 已确认纯器乐无人声」。后端若开放谱面 / 乐器轨能力，改走官方流程。
 
 ## 5. 完整示例（Caption 与 Lyrics 一致）
 

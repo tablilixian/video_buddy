@@ -71,18 +71,29 @@ test('分册：标签字典与写法规则各自存在且含关键内容', () =>
   }
 })
 
-test('C-7 加严（2026-12-22 session-603d7fe5）：纯器乐 BGM 必须有排除词，且点明易唱化风险词', () => {
-  // 主文硬规则：必须写排除词组合 + 把 ambient pad / synth pad 等列为风险词
+test('C-7（2026-12-22 加严；2026-12-23 对齐官方 YuE2）：排除词只是概率性缓解，必须试听验收 + 结构性改词有界重试', () => {
+  // 主文硬规则：排除词组合 + 易唱化风险词（2026-12-22 加严保留）
   for (const marker of ['no choir', 'no hum', 'no wordless vocal', 'no vocal pad', 'no ad-libs', '易唱化', 'ambient pad', 'synth pad', '请试听是否有人声']) {
-    assert.ok(body.includes(marker), 'music-prompt-writing 主文缺少 C-7 加严要点：' + marker)
+    assert.ok(body.includes(marker), 'music-prompt-writing 主文缺少 C-7 要点：' + marker)
   }
-  // 分册词表：synth pads 必须带风险提示，防止照着词表写出人声哼唱
+  // 官方口径（2026-12-23）：纯器乐靠乐谱层移 Vocal→Ins；本工具无谱面能力 ⇒ 不得承诺无人声、必须验收与有界重试
+  for (const marker of ['乐谱层', 'Vocal', 'Ins', '不能保证无人声', '最多重生成 **2 次**', '待试听确认', '没有听音能力时不编造']) {
+    assert.ok(body.includes(marker), 'music-prompt-writing 主文缺少官方口径要点：' + marker)
+  }
+  // 分册：风险词 + 官方能力边界说明
   const rulesText = readFileSync(join(SKILL_DIR, 'references', 'caption-lyrics-rules.md'), 'utf8')
   assert.match(rulesText, /纯器乐 BGM 的风险词/u, '分册必须标注易唱化风险词')
   assert.match(rulesText, /no choir, no hum, no wordless vocal, no vocal pad/u, '分册必须给排除词组合')
-  // 工具描述：agent 第一手信息，必须带同样的双保险口径
-  const hostTools = readFileSync(join(ROOT, 'src', 'host-tools.ts'), 'utf8')
-  assert.match(hostTools, /instrumental, no vocals`[\s\S]{0,200}no choir, no hum, no wordless vocal/u, 'music_generation 工具描述必须带排除词双保险')
-  assert.match(hostTools, /易唱化词/u, 'music_generation 工具描述必须点明易唱化词')
-})
+  assert.match(rulesText, /乐谱层/u, '分册必须写明官方靠乐谱层移 Vocal→Ins')
+  assert.ok(!rulesText.includes('language="unknown"'), 'language 参数已退役，纯器乐写法不得再提 language="unknown"')
 
+  // 工具描述（agent 第一手信息）与纯器乐回执：必须带边界、验收、有界重试，不得把排除词写成保证
+  const hostTools = readFileSync(join(ROOT, 'src', 'host-tools.ts'), 'utf8')
+  assert.match(hostTools, /instrumental, no vocals`[\s\S]{0,200}no choir, no hum, no wordless vocal/u, 'music_generation 工具描述必须带排除词')
+  assert.match(hostTools, /易唱化词/u, 'music_generation 工具描述必须点明易唱化词')
+  for (const marker of ['不保证无人声', '未暴露谱面', '试听确认', '最多重试 2 次']) {
+    assert.ok(hostTools.includes(marker), 'music_generation 描述/回执缺少官方口径边界：' + marker)
+  }
+  assert.match(hostTools, /纯器乐 BGM 待试听确认/u, '纯器乐回执必须带试听验收提示')
+  assert.ok(!hostTools.includes('必须双保险'), '工具描述不得再把排除词写成「双保险」保证')
+})

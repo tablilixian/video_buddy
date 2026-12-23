@@ -1,6 +1,6 @@
 ---
 name: music-prompt-writing
-description: 音乐生成提示词规范（canvas-studio 的 music_generation 工具 / Drama txt2audio，Yue2 工作流）。凡调用 music_generation 生成 BGM 或歌曲前加载：Caption 与 Lyrics 写法（速度/调性/拍号等音乐特征一律写进 Caption —— 0.7.0 对拍后工具不再有 bpm/keyscale 等元数据参数）、duration 取值边界、纯器乐与有人声两条路径、长音频与抽卡策略；完整标签字典与实战细则见 references/ 分册。
+description: 音乐生成提示词规范（canvas-studio 的 music_generation 工具 / Drama txt2audio，Yue2 工作流）。凡调用 music_generation 生成 BGM 或歌曲前加载：Caption 与 Lyrics 写法（速度/调性/拍号等音乐特征一律写进 Caption —— 0.7.0 对拍后工具不再有 bpm/keyscale 等元数据参数）、duration 取值边界、纯器乐与有人声两条路径、纯器乐试听验收与有界重试（官方 YuE2 的谱面层移声部流程后端未暴露，提示词只能缓解、不能保证无人声）、长音频与抽卡策略；完整标签字典与实战细则见 references/ 分册。
 ---
 
 # 音乐生成提示词规范（Yue2 / txt2audio）
@@ -13,12 +13,32 @@ duration 三个** —— bpm / keyscale / language / timesignature 是请求模�
 **不消费**（工具已不再声明它们）。→ 无法复现、无法续写、无法用参考音频统一音色；
 「抽卡」只能重跑。想做跨片风格统一，只能在 Caption 里把风格标签写死复用。
 
+## 零、纯器乐（无人声）的官方口径与本工具边界（2026-12-23）
+
+**官方怎么做**（`multimodal-art-projection/YuE` 仓库 `skills/yue2-music/instrumental/SKILL.md`）：
+默认走 **`YuE2 写谱（ABC）→ 把 Vocal 轨的全部音符（音高/起音/时值）移到 Ins 轨、Vocal 只留休止 →
+用修改后的谱重新渲染`**；官方自带 `scripts/instrumental.py` 与独立环境要求（Linux、Python 3.10+、
+BF16 NVIDIA 24GB 级 GPU、权重约 7.8GB）。官方明确：**提示词里的 `no vocals` 不够可靠**，纯器乐靠的
+是**乐谱层没有可唱声部**；「文件/格式检查不等于已确认无人声」，「没有听音能力时不编造听感结论」。
+
+**我们这台工具到哪一步**：`music_generation` 走 Drama `txt2audio`（`audio.yue2`），只暴露 text2music
+最小子集（prompt / lyrics / duration 等），**没有** `plan / score / ABC / cot`、`Vocal→Ins`、
+reference / cover / repaint。因此在本产品内：
+
+- 提示词排除词（C-7）只能**降低**出人声概率，**不能保证无人声**——真机两例：session-603d7fe5 的
+  `gentle synth pad` 出了无词哼唱；2026-12-22 批 1 BGM 写全排除词仍出了人声；
+- 正确做法 = **写词降概率（C-7） + 交付前强制试听验收 + 最多 2 次结构性改词重试 + 如实告知**；
+- **不得**对用户宣称「已确认纯器乐无人声 / 已关闭人声 / 已保证无哼唱」；用户确认或听检通过前，
+  交付话术只写「BGM 已生成，请试听确认无人声」；
+- 后端若开放谱面 / 乐器轨能力（或产品接入官方 instrumental 管线），纯器乐改走官方
+  「写谱 → 移 Vocal 音符到 Ins 轨 → 渲染」；在那之前不要假装提示词能做乐谱层的事。
+
 ## 一、先定两件事
 
 1. **时长（CV-209 升级）**：BGM 的 `duration` 按 `canvas-studio-creation/references/toolchain-voice.md` §"BGM 时长铁律"的**余量梯度表**取——**宁可比视频长也不要短**（核心铁律）。音乐短于成片时循环兜底，**禁止变速拉伸**。常见梯度：`<15s` → `T+3`；`15–30s` → `T×1.3`；`30–60s` → `T+8`；`≥60s` → `T×1.2`。≤5 分钟单次生成即可，5min 约耗时 82s。
 2. **人声**：默认纯器乐 → `lyrics` 留空（工具自动填 `[Instrumental]`），Caption 同步写
-   `instrumental, no vocals` 并补排除词 `no choir, no hum, no wordless vocal, no vocal pad`
-   （见 §2.1 硬规则 C-7 条，2026-12-22 加严）；
+   `instrumental, no vocals` 并补排除词 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`
+   （见 §2.1 硬规则 C-7 条；**这是概率性缓解，不保证无人声**，验收与重试见 §零 / C-7）；
    要歌曲才写 lyrics——language 等元数据参数已退役，语言信息直接写进 Caption / lyrics。
 
 ## 二、Caption（prompt 参数）写法
@@ -66,15 +86,24 @@ duration 三个** —— bpm / keyscale / language / timesignature 是请求模�
 - **速度 / 调性 / 拍号直接写进 Caption**（C-6：本条此前误写「禁止写 BPM——走专门参数」，
   与 §2.1 自相矛盾且是 0.6 时代残留——0.7.0 后没有 bpm 等元数据参数，不存在「专门参数」；
   矛盾口径会让 agent 产出「走专门参数」类多余内容）。想让曲子快就写 `upbeat, 128 BPM` 这类速度词
-- **纯器乐 BGM 禁人声（C-7，2026-12-22 加严）**：Caption 不得出现 female vocal / male vocal /
-  choir / breathy 等人声词（分册音色质感词表里的「vocal」同样禁用于 BGM），**也不要用容易被人声化的
-  `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming`**——真机
-  session-603d7fe5 写了 `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出
-  无词哼唱 + 合唱垫；要铺底就换成 `warm analog synth, soft strings, felt piano, gentle arpeggio`。
-  **双保险必写**：开头 `instrumental, no vocals`，再补一组排除词
-  `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。BGM 出了人声时：改 Caption 去掉
-  人声词与易唱化词、补排除词重生成——没有参数能关人声，抽卡前先改词。**交付前提醒用户试听 BGM**：
-  工具不检测人声，回复里写一句「BGM 已生成，请试听是否有人声，若有我改词重生成」
+- **纯器乐 BGM 禁人声（C-7，2026-12-22 加严；2026-12-23 对齐官方口径修订）**：本节是
+  **概率性缓解 + 强制验收**，不是保证（原因见 §零；后端没有谱面层人声开关）。
+  - **写词（降低概率）**：Caption 不得出现 female vocal / male vocal / choir / breathy 等人声词
+    （分册音色质感词表里的「vocal」同样禁用于 BGM），**也不要用易唱化（容易被人声化）的
+    `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ooh` / `ah` / `humming`**——真机
+    session-603d7fe5 写了 `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出
+    无词哼唱 + 合唱垫；要铺底就换成 `warm analog synth, soft strings, felt piano, gentle arpeggio`。
+    **必写排除词**：开头 `instrumental, no vocals`，再补一组排除词
+    `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
+  - **验收（交付前必做）**：工具**不检测人声**，回执不能当「无人声」的证明。回复用户时写一句
+    「BGM 已生成，请试听是否有人声，若有我换乐器重生成」；**用户确认前不得宣称「纯器乐无人声已确认」**，
+    成片说明 / 交付话术只写「待试听确认」；没有听音能力时不编造「听起来很干净」类听感结论。
+  - **出了人声（用户反馈 / 试听确认）→ 有界重试**：最多重生成 **2 次**，且必须是**结构性改词**（不是只追加
+    排除词）：删掉所有 pad / ambient / lead synth / 长音铺底与哼唱风险词；换成有明确起音、无持续人声化
+    铺底的组合（如 `solo felt piano`、`plucked strings`、`marimba`、`acoustic guitar`、`light percussion`），
+    主奏写具体乐器。两次后仍有人声 → **停止**，如实告知：当前后端 `txt2audio` 没有乐谱层人声控制
+    （官方 YuE2 纯器乐要在谱面把 Vocal 音符移到 Ins 轨再渲染，本后端未暴露），继续抽卡不能保证；
+    给出选项（换纯器乐素材 / 换配器风格再试一次请用户拍板 / 等后端开放谱面能力），不要烧额度硬抽。
 - **避免互斥描述**（古典弦乐 + 硬核金属会劣化）；要冲突就转译成时间轴演变
   （开头弦乐 → 中段金属 → 结尾 hip-hop）
 - 善用参考式表达：`in the style of 80s synthwave` 能一句话传达复杂美学

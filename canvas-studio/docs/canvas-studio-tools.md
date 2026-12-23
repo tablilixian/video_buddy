@@ -406,6 +406,12 @@
 
 > 0.7.0 对拍（2026-09-30）：后端 Yue2 工作流**不消费** `bpm` / `keyscale` / `language` / `timesignature`（请求模型里的兼容字段）——工具不再声明这四个参数，节奏 / 调性 / 拍号 / 人声语言**写进 `prompt`**（如「128 BPM」「A minor」「4/4」「中文人声」）。
 
+> ⚠️ **纯器乐边界（CV-544，2026-12-23 对齐官方 YuE2）**：`txt2audio` 没有乐谱 / ABC / `cot` / 乐器轨参数——
+> 官方 `yue2-music/instrumental` 的「YuE2 写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染」在本后端无法执行，
+> prompt 里的排除词只是**概率性缓解，不保证无人声**（真机 session-603d7fe5 与 2026-12-22 批 1 各复现一次）。
+> 工具不检测人声：纯器乐回执带「待试听确认」提示，用户确认前不得宣称已确认无人声；出了人声按
+> `music-prompt-writing` 做结构性改词、最多重试 2 次，仍不行如实说明能力限制并停止。
+
 **输出**（独立 `musicResultSchema`）：`{ url, filename, nodeId, duration, declaredDuration, lyrics, attempts }`。
 `duration` 是**落盘后 ffprobe 实测的真实时长**，不是响应里的 `duration`（后者是服务端生成耗时）。
 

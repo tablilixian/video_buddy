@@ -1148,6 +1148,8 @@ function renderMusicResult(_args: unknown, value: unknown): ContentBlock[] {
       `歌词已随节点上画布（双击节点打开播放器窗口看全文）${firstLine.length > 0 ? `；首行：${firstLine}` : ''}。`
       + '若用户要求改词，重新调用 music_generation 并传入新的 lyrics，不要在对话里贴词交差。',
     )
+  } else {
+    lines.push('⚠️ 纯器乐 BGM 待试听确认：工具不检测人声，提示词无法保证无人声（官方 YuE2 的乐谱层移声部能力后端未暴露）。回复用户时写「请试听是否有人声，若有我换乐器重新生成」；用户确认前不要宣称已确认无人声。')
   }
   if (v.attempts > 1) {
     lines.push(`（首次请求失败，共尝试 ${v.attempts} 次后成功——后端偶发 500，非参数问题。）`)
@@ -3653,7 +3655,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'music_generation',
       description:
-        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；**纯器乐 BGM 的 prompt 必须双保险**：开头 `instrumental, no vocals`，再补 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`，并避开 `ambient pad` / `synth pad` / `choir pad` / `ooh` / `ah` / `humming` 等易唱化词（真机 session-603d7fe5 的 `gentle synth pad` 出过无词哼唱；铺底改用 `warm analog synth, soft strings, felt piano`）；工具不检测人声，生成后提醒用户试听；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
+        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；**纯器乐 BGM 的 prompt 必写排除词（仅是概率性缓解、不保证无人声）**：开头 `instrumental, no vocals`，再补 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`，并避开 `ambient pad` / `synth pad` / `choir pad` / `ooh` / `ah` / `humming` 等易唱化词（真机 session-603d7fe5 的 `gentle synth pad` 出过无词哼唱；铺底改用 `warm analog synth, soft strings, felt piano`）——官方 YuE2 纯器乐是在乐谱层把 Vocal 音符移到 Ins 轨再渲染，本后端 txt2audio 未暴露谱面/ABC/cot 参数，提示词无法保证没人声；工具不检测人声，生成后必须提醒用户试听确认（用户确认前不得宣称已确认无人声），出了人声按 music-prompt-writing 结构性改词最多重试 2 次、仍不行如实告知并停止；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
       parameters: {
         // CV-127：纯器乐无需传 lyrics，缺省自动填 [Instrumental]（官方要求，空串语义不明）。
         prompt: { type: 'string' as const, required: true, description: '音频整体描述 tags（情绪/风格/乐器/节奏）；写法见技能 music-prompt-writing——CV-209 五维必写（剧情/对白/风格/环境/起止形态）' },

@@ -34,11 +34,8 @@ export interface WaterfallStatusBarProps {
   showText: boolean
   /** 「辅助卡」开关现值（宿主 showAuxiliary）。 */
   showAuxiliary: boolean
-  /** 「跟随新产出」开关现值（会话内状态）。 */
-  followNew: boolean
   onToggleShowText(): void
   onToggleShowAuxiliary(): void
-  onToggleFollow(): void
   /** 点击阶段 chip：把对应节带进视野（CanvasSurface 复用 revealNodesOrFit）。 */
   onRevealSection(stage: WaterfallStage): void
 }
@@ -61,7 +58,7 @@ function chipStateClass(section: WaterfallSection): string {
 
 export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement {
   const { t } = useStudioUi()
-  const { stats, sections, shotCount, activityModel, showText, showAuxiliary, followNew, onToggleShowText, onToggleShowAuxiliary, onToggleFollow, onRevealSection } = props
+  const { stats, sections, shotCount, activityModel, showText, showAuxiliary, onToggleShowText, onToggleShowAuxiliary, onRevealSection } = props
   const pct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0
   const activity = activityModel === null
     ? null
@@ -98,15 +95,6 @@ export function WaterfallStatusBar(props: WaterfallStatusBarProps): ReactElement
             onClick={onToggleShowAuxiliary}
           >
             {t('wfAux')}
-          </button>
-          <button
-            type="button"
-            className="csWfBarSwitch"
-            aria-pressed={followNew}
-            title={t('wfFollowTitle')}
-            onClick={onToggleFollow}
-          >
-            {t('wfFollow')}
           </button>
         </div>
       </div>

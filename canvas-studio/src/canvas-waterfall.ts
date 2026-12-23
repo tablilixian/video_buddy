@@ -574,8 +574,9 @@ export function computeWaterfallLayout(
           nodeIds: memberIds,
           // 合成格没有节点，statsOf 会跳过它 —— 计数仍按真实节点读，不会被读成「多一个产物」。
           stats: statsOf(memberIds, byId),
-          /** 内容宽（未统一）：节宽 = 全部托盘取 max 后回填（见下）。 */
-          width: TRAY_PAD * 2 + grid.width,
+          // 2026-12-23 布局稳定：托盘/列宽固定为 4 格满宽，不随格数增减而变 ——
+          // 否则新增一格会撑宽本托盘，再经 columnWidth(max) 把同节所有列推走。
+          width: TRAY_PAD * 2 + MAX_COLUMNS * cellW + (MAX_COLUMNS - 1) * GAP,
           height,
           offsets: grid.offsets,
           cellHeights: new Map(orderedCells.map(cell => [cell.id, cell.height] as const)),

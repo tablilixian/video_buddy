@@ -221,9 +221,9 @@ test('CV-184 revealOffsetOf：已可见不动，出界只补差额，超视野�
   )
 })
 
-test('CV-184 接线：新节点必须真的被带进视野，且不抢进行中的手势', () => {
+test('CV-184 接线：reveal 保留给用户主动操作，新节点落地不得自动平移/缩放画布', () => {
   assert.match(SURFACE_CODE, /revealNodes\(ids: readonly string\[\]\): void/,
-    'CanvasSurface 必须暴露 revealNodes —— 否则 StudioFrame 调到的是不存在的方法')
+    'CanvasSurface 必须暴露 revealNodes —— 供阶段 chip 等用户主动入口调用')
   assert.match(SURFACE_CODE, /revealOffsetOf\(/, 'revealNodes 必须用共享的位移计算')
   assert.match(SURFACE_CODE, /gesture\.current\.mode !== 'none'\) return/,
     '手势进行中不得平移视野（会打乱正在进行的拖拽）')
@@ -231,11 +231,8 @@ test('CV-184 接线：新节点必须真的被带进视野，且不抢进行中�
   assert.doesNotMatch(SURFACE_CODE, /scale: current\.scale[^,]/,
     'revealNodes 的 scale 必须是原值本身 —— 后面接任何运算符都算改缩放')
 
-  assert.match(FRAME_CODE, /surfaceRef\.current\?\.revealNodesOrFit\(/, 'StudioFrame 必须在节点到达后调用')
-  assert.match(FRAME_CODE, /node\.isLoading !== true/,
-    '占位节点不得触发（它是本地网格算的，结算后会被真节点替换，跟它跳一次等于白跳）')
-  assert.match(FRAME_CODE, /node\.toolName !== BRIEF_NODE_TOOL/,
-    '创意锚点不得触发（每次开项目都可能由 flush 补落，会把视野拉回原点）')
-  assert.match(FRAME_CODE, /seen\.ids\.add\(node\.id\)/,
-    '收集式记录：见过的 id 不再算新 —— 撤销删除/重做搬回旧节点时不该抢镜头')
+  assert.doesNotMatch(FRAME_CODE, /surfaceRef\.current\?\.revealNodesOrFit\(/,
+    '新节点落地只落位 —— StudioFrame 不得在节点到达后自动把镜头带过去')
+  assert.doesNotMatch(FRAME_CODE, /seenNodeIdsRef/,
+    '「从未见过的节点 id」自动揭示逻辑已下线（新产出只落位不抢镜头）')
 })

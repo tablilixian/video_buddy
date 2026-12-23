@@ -8,7 +8,7 @@ import type { StudioProject } from '../contracts/project.js'
 // dsh-settings）不进客户端 bundle，这条界线与 SettingsModal 的用法一致。
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { ResolutionId } from '../resolution-tiers.js'
-import { BRIEF_NODE_TOOL, nodesOf, selectedNodeOf, viewOf, newNodeId, activeSkillsOf, hasConversationOf } from './project-store.js'
+import { nodesOf, selectedNodeOf, viewOf, newNodeId, activeSkillsOf, hasConversationOf } from './project-store.js'
 import { ProjectList } from './ProjectList.js'
 import { RailStrip } from './RailStrip.js'
 import { ChatStrip } from './ChatStrip.js'
@@ -1080,13 +1080,6 @@ export function StudioFrame(props: StudioFrameProps) {
     fitPendingRef.current = false
     surfaceRef.current?.fitToContent()
   }, [fitRequestedAt, nodes])
-  // CV-184：生成产物落在视野外时，把它平移带进来（只平移，不改缩放）。
-  // 判据 = 本项目**从未见过**的节点 id。用累计集合而非上一轮快照，是为了让
-  // 「撤销删除 / 重做」这类把旧节点搬回来的动作不抢镜头 —— 见过的就不算新。
-  // 三条排除：占位节点（本地网格算的，结算后会被真节点替换，跟它跳一次等于白跳）、
-  // 创意锚点（每次开项目都可能由 flush 补落，落在原点，不该把视野拉走）、
-  // 仍在加载的节点。
-  const seenNodeIdsRef = useRef<{ projectId: string | null; ids: Set<string> }>({ projectId: null, ids: new Set() })
   // CR-041：核心处理器稳定化（依赖只含 projectId/actions 等稳定引用），配合
   // CanvasNode/CanvasEdges memo —— 拖拽（仅 store 变化）时这些回调引用不变，
   // 未移动节点不会重渲染。
@@ -1103,30 +1096,8 @@ export function StudioFrame(props: StudioFrameProps) {
     persist()
   }, [persist])
 
-  // —— CV-184 / CV-228：新节点到达的处置（逐个揭示）。
-  //
-  // 判据 = 本项目**从未见过**的节点 id（累计集合，故「撤销删除 / 重做」把旧节点搬回来
-  // 不抢镜头）。三条排除：占位节点（本地网格算的，结算后会被真节点替换）、创意锚点
-  // （每次开项目都可能由 flush 补落、落在原点）、仍在加载的节点。
-  //
-  // 只把新节点平移带进视野（只平移、不改缩放）—— 用户在看着画布，任何自动重排都会
-  // 打乱他刚摆好的位置，所以这里绝不自动整理（2026-12-22：随执行模式移除自动整理）。
-  useEffect(() => {
-    const seen = seenNodeIdsRef.current
-    if (seen.projectId !== projectId) {
-      seenNodeIdsRef.current = { projectId, ids: new Set(nodes.map(node => node.id)) }
-      return
-    }
-    const arrived = nodes.filter(node =>
-      !seen.ids.has(node.id)
-      && node.isLoading !== true
-      && node.toolName !== BRIEF_NODE_TOOL)
-    for (const node of nodes) seen.ids.add(node.id)
-    if (arrived.length === 0) return
-    // CV-284：自然像素下新节点可能比视口还大 —— 装不下时 revealNodes 只能
-    // 露一角，改走 revealNodesOrFit（装得下平移、装不下适配视野）。
-    surfaceRef.current?.revealNodesOrFit(arrived.map(node => node.id))
-  }, [nodes, projectId])
+  // 新节点落地只写坐标，不自动平移/缩放画布 —— 视口只响应用户的缩放、拖动、
+  // 适配视野与整理布局等主动操作（2026-12-23 用户拍板：新产出不抢镜头）。
   // CV-029 → CV-284：节点框 = 自然像素（100% 视图 1:1）+ 镜头条 chrome，与生成
   // 节点、媒体加载校正规则统一 —— 统一实现见 src/canvas-aspect.ts 的
   // frameSizeOf（画面 + 镜头条 chrome）与 previewSizeOf（只算画面）。
@@ -2154,10 +2125,7 @@ export function StudioFrame(props: StudioFrameProps) {
         ...(audioComposition !== undefined ? { audioComposition } : {}),
         sourceIds: composedSourceIds(clipIds, composeSelection.bgmNode?.id, scriptNode?.id),
       }))
-      // F1：成片回写后自动居中并适配视野，确保用户立刻在画布上看到，无需手动寻找。
-      setFocusNodeId(composedId)
-      fitPendingRef.current = true
-      setFitRequestedAt(Date.now())
+      // 成片回写只落节点，不自动居中/适配视野 —— 视口只由用户主动操作改变。
       // CV-143：连音轨构成一起说清（「无声」这种结论不能只挂在角标上）。
       const audioLabel = audioComposition === undefined
         ? ''

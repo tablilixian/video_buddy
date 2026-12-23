@@ -156,7 +156,7 @@ test('fitsViewport 与 reveal 同款 padding；装不下时 revealNodesOrFit 走
   assert.match(surface, /if \(fitsViewport\(bounds, viewRef\.current, viewport\)\) \{[\s\S]*?revealNodes\(ids\)/, '装得下 → 照旧平移')
   assert.match(surface, /fitToBounds\(bounds\)\n  \}, \[revealNodes, fitToBounds\]\)/, '装不下 → 适配视野（computeFitView 收口在 fitToBounds）')
   const frame = stripComments(readSrc('client', 'StudioFrame.tsx'))
-  assert.match(frame, /surfaceRef\.current\?\.revealNodesOrFit\(arrived\.map\(node => node\.id\)\)/, 'arrived 分支必须走 OrFit')
+  assert.doesNotMatch(frame, /revealNodesOrFit/, '新节点落地只落位，不得自动平移/缩放画布')
 })
 
 test('落点/整理布局按真实尺寸累加（自然像素大卡不重叠、不压行）', () => {

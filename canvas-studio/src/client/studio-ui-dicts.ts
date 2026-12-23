@@ -238,8 +238,6 @@ export const zh = {
   wfText: '文本类',
   wfAuxTitle: '显示/隐藏辅助卡（末帧等机器衔接用卡）',
   wfAux: '辅助卡',
-  wfFollowTitle: '新节点开始生成时自动滚动定位（当前会话内生效）',
-  wfFollow: '跟随新产出',
   wfJumpTitle: '跳到「{title}」节',
   wfShotCount: '{title} {count} 镜',
 
@@ -2202,8 +2200,6 @@ export const en: Record<StudioUiKey, string> = {
   wfText: 'Text',
   wfAuxTitle: 'Show/hide auxiliary cards (last frames and other machine handoffs)',
   wfAux: 'Auxiliary',
-  wfFollowTitle: 'Auto-scroll to a node when it starts generating (within this session)',
-  wfFollow: 'Follow new outputs',
   wfJumpTitle: 'Jump to the “{title}” section',
   wfShotCount: '{title} {count} shots',
 

@@ -1349,9 +1349,6 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   // REQ-040 A：缩略盒档位 —— 进入历程视图时按视口像素宽定档一次（进入时定档，
   // resize 不重排，避免拖窗口时布局反复跳动）；缺省 360 = 旧行为。
   const [wfThumb, setWfThumb] = useState(360)
-  // REQ-040 A：「跟随新产出」开关（会话内状态，默认开；不做持久化 —— 用户对
-  // 「镜头自动动」的容忍度分歧大，A 期先轻量，真机反馈再定是否随 view 落盘）。
-  const [wfFollow, setWfFollow] = useState(true)
   // REQ-040 B：版本堆栈浮层 —— 展开某张卡名下的被折叠历史（键 = 链尾节点 id）。
   const [stackNodeId, setStackNodeId] = useState<string | null>(null)
   useEffect(() => {
@@ -1419,9 +1416,17 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   waterfallNodesRef.current = waterfallNodes
   // REQ-036 P1：进入历程视图时适配一次内容（投影盒为界）；退出不劫持视口，
   // 用户回自由画布看到的是离开时的位置。
+  // 2026-12-23：首次挂载不自动适配（有存档视口就用存档，无存档由 StudioFrame
+  // 的首次适配收口），只在用户主动切换视图时适配一次 —— 避免打开项目时画布
+  // 自己跳/缩。
   const waterfallFitRef = useRef(waterfallLayout)
   waterfallFitRef.current = waterfallLayout
+  const waterfallFitMountedRef = useRef(false)
   useEffect(() => {
+    if (!waterfallFitMountedRef.current) {
+      waterfallFitMountedRef.current = true
+      return
+    }
     if (!waterfallOn) return
     const layout = waterfallFitRef.current
     if (layout === null || layout.boxes.size === 0) return
@@ -1645,22 +1650,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     setPromptEditNodeId(null)
   }, [])
 
-  // REQ-040 A：「跟随新产出」—— 节点**进入**生成态时带进视野（transition 检测，
-  // 不是「存在生成节点就滚」：重开项目时在途节点只记基线不抢镜头）。手势进行中
-  // 不动镜头（revealNodesOrFit 内部已守卫，这里不再重复判）。
-  const wfRunningIdsRef = useRef<readonly string[]>([])
-  useEffect(() => {
-    if (!waterfallOn) {
-      wfRunningIdsRef.current = []
-      return
-    }
-    const runningIds = waterfallFitRef.current?.runningIds ?? []
-    const previous = new Set(wfRunningIdsRef.current)
-    wfRunningIdsRef.current = runningIds
-    if (!wfFollow) return
-    const fresh = runningIds.filter(id => !previous.has(id))
-    if (fresh.length > 0) revealNodesOrFit(fresh)
-  }, [waterfallOn, waterfallLayout, wfFollow, revealNodesOrFit])
+  // REQ-040 A：「跟随新产出」自动滚动已下线（2026-12-23 用户拍板：生成开始/落地都
+  // 不得自动平移/缩放画布，视口只响应用户主动操作）。
 
   // Expose zoom actions (incl. keyboard-driven zoomBy/fit/reset) to the frame.
   useImperativeHandle(ref, () => ({ zoomBy, fitToContent, zoomToSelection, resetZoom, revealNodes, revealNodesOrFit, viewportSize }), [zoomBy, fitToContent, zoomToSelection, resetZoom, revealNodes, revealNodesOrFit, viewportSize])
@@ -1998,10 +1989,8 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           activityModel={waterfallLayout.activityModel}
           showText={view.waterfallShowText === true}
           showAuxiliary={showAuxiliaryProp}
-          followNew={wfFollow}
           onToggleShowText={() => { onViewChangeRef.current({ waterfallShowText: view.waterfallShowText !== true }) }}
           {...(onToggleShowAuxiliary !== undefined ? { onToggleShowAuxiliary } : { onToggleShowAuxiliary: () => {} })}
-          onToggleFollow={() => { setWfFollow(value => !value) }}
           onRevealSection={handleRevealSection}
         />
       )}

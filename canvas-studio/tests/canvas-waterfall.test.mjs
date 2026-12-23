@@ -493,6 +493,26 @@ test('分列宽度：列宽统一到节内最宽托盘，窄托盘不被挤；�
   }
 })
 
+test('布局稳定：新增节点只在自己格位落位，不推移既有卡片（固定列宽/格距）', () => {
+  const cards = [1, 2, 3, 4, 5, 6].map(shot => cardNode(`card${shot}`, shot))
+  const base = computeWaterfallLayout(cards, { thumbWidth: 380 })
+  assert.equal(columnsOf(base).length, 2, '6 镜两列（有列位移可验）')
+  const before = new Map([...base.positions])
+
+  // 给镜 1 补一张关键帧 + 一条视频：只应新增自己的格位，既有卡片坐标不动（含另一列）。
+  const kf1 = node('kf1', { toolName: 'image_generate', sourceIds: ['card1'] })
+  const video1 = videoNode('video1', { sourceIds: ['card1'] })
+  const next = computeWaterfallLayout([...cards, kf1, video1], { thumbWidth: 380 })
+
+  assert.deepEqual(next.trays.map(tray => tray.box.x), base.trays.map(tray => tray.box.x),
+    '任一托盘增格不得改变列宽 → 同节所有托盘列位不动')
+  for (const shot of [1, 2, 3, 4, 5, 6]) {
+    assert.deepEqual(next.positions.get(`card${shot}`), before.get(`card${shot}`),
+      `镜 ${shot} 分镜卡坐标不得因同节其他镜新增产物而移动`)
+  }
+  assert.equal(trayOf(next, 1).box.width, trayOf(base, 1).box.width, '托盘框宽不随格数变化')
+})
+
 test('分列静态守卫：列数阈值与轮询分配只有一份实现', () => {
   assert.match(WF_CODE, /shots\.length > 10 \? 3 : shots\.length > 5 \? 2 : 1/, '列数阈值必须在布局里显式存在')
   assert.match(WF_CODE, /columns\[index % columnCount\]/, '分配必须是轮询（index % 列数），不许回退分段')

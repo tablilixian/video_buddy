@@ -129,10 +129,11 @@ test('web_write_shot_html({template})：按故事板镜长写入 + 回执含来�
     const outPath = join(dir, 'web-native', 'S1-Sh1', 'index.html')
     const written = readFileSync(outPath, 'utf8')
 
-    assert.match(text, /模板：`ev-kurzgesagt-cosmos`（来源：doorlessai\/explainer-video @ 54a75ec737d3 · slug kurzgesagt-cosmos/u)
+    assert.match(text, /固定场景镜：`ev-kurzgesagt-cosmos`（来源：doorlessai\/explainer-video @ 54a75ec737d3 · slug kurzgesagt-cosmos/u)
     assert.ok(text.includes(`落点：\`${join(dir, 'web-native', 'S1-Sh1')}\``), `落点缺失：${text}`)
     assert.match(text, new RegExp(`HTML ${String(Buffer.byteLength(written))}B`, 'u'))
     assert.match(text, /最终 data-shot-seconds：20s/u)
+    assert.match(text, /题材匹配检查：适用 .*白光.*；不适用 .*钻石火彩.*；场景分段 .*0–4\.5s.*题材不匹配不要硬套/u)
     assert.match(text, /预检逐条：.*WN-02 PASS/u)
     assert.match(text, /WN-07 WARNING（无 data-bind，预期）/u)
     assert.match(text, /WN-10 PASS/u)

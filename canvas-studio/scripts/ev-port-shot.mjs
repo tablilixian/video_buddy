@@ -74,9 +74,25 @@ const THREE_MODULE_SPECIFIERS = new Set([
 
 /** manifest 里随 catalog.json 人工选型字段复制过去的键。 */
 const SELECTION_KEYS = [
-  'titleZh', 'titleEn', 'family', 'position', 'strength', 'fullShot', 'scene', 'useCase',
-  'keywords', 'motifs', 'notes', 'limits', 'risk', 'thumb',
+  'titleZh', 'titleEn', 'family', 'position', 'strength', 'fullShot',
+  'fixedScene', 'topicMatch', 'notFor', 'sceneBeats',
+  'scene', 'useCase', 'keywords', 'motifs', 'notes', 'limits', 'risk', 'thumb',
 ]
+
+/** fixed scene 元数据校验：它们都写死在脚本里，必须显式登记题材匹配与场景分段。 */
+function assertFixedSceneFields(entry, name) {
+  if (entry.fixedScene !== true) throw new Error(`catalog.json ${name} 必须登记 fixedScene: true（脚本镜是固定场景，不是通用模板）`)
+  for (const key of ['topicMatch', 'notFor', 'sceneBeats']) {
+    const value = entry[key]
+    if (!Array.isArray(value) || value.length === 0 || value.some((item) => typeof item !== 'string' || item.trim() === '')) {
+      throw new Error(`catalog.json ${name} 的 ${key} 应为非空字符串数组`)
+    }
+  }
+  const beatRe = /^\d+(?:\.\d+)?(?:[–-]\d+(?:\.\d+)?)?s[：:]/u
+  for (const beat of entry.sceneBeats) {
+    if (!beatRe.test(beat)) throw new Error(`catalog.json ${name} 的 sceneBeats 需以时间分段开头（如 0–4.5s：…）：${beat}`)
+  }
+}
 
 /** 自动字段：从上游 `styles/<slug>/style.json` 摘取（不写死在生成器里）。 */
 const STYLE_KEYS = [
@@ -662,6 +678,7 @@ function manualEntryOf(outDir, slug, name, parsed, commit, sourceSha256) {
   if (entry.upstream?.sourceSha256 !== undefined && entry.upstream.sourceSha256 !== sourceSha256) {
     throw new Error(`catalog.json upstream.sourceSha256 与上游 demo 源文件哈希不一致`)
   }
+  assertFixedSceneFields(entry, name)
   const selection = {}
   for (const key of SELECTION_KEYS) if (entry[key] !== undefined) selection[key] = entry[key]
   return selection

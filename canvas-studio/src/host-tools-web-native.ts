@@ -244,9 +244,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 非 3D 镜动画只走 CSS animation/keyframes。'
         + '**3D 镜（three.js）**：传可选 `script` 参数写纯 JS 场景代码（暴露 `window.__wn3d = { buildReady, renderAt(t) }`），'
         + '工具自动内联进 HTML、补 `data-wn-three`、处理 `</script>` 转义，不必自己拼标签。'
-        + '**脚本镜模板（程序化 Canvas/WebGL 场景）**：传可选 `template: "ev-<slug>"`（先跑 `list-web-templates.mjs --kind 3d` 选型），'
+        + '**固定场景镜（fixed scene，程序化 Canvas/WebGL 场景）**：传可选 `template: "ev-<slug>"`（先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型），'
         + 'Host 按 `code-video-3d-templates/catalog.json` 白名单读取模板、按故事板实测镜长写好 `data-shot-seconds`、走同一套 WN 全规则预检并回执逐条结果'
         + '（模板无 `data-bind`，WN-07 warning 是预期；WN-02/WN-10 必须 PASS）。`template` 与 `html`/`script`/`dataJson` 互斥；首轮固定 1920×1080。'
+        + '**是固定剧情多场景动画，不是可换题模板**：先用 catalog 的 `topicMatch`/`notFor`/`sceneBeats` 核对题材，不匹配不要硬套（改自写或不用）。'
         + '**不要读整份模板 HTML 内联传 `html`，也不要传 `@file:` 文件引用（工具不解析文件引用，会直接拒收）**；'
         + '模板是整镜脚本，不能改文案（没有 data-bind），改镜长只传 `shotSeconds` 或按故事板 TTS 实测回写。'
         + '脚本只暴露 `renderAt(t)`：禁碰 `currentTime`、禁自己发 `postMessage`、禁 `Math.random`/`Date.now`（WN-10 逐条拦）。'
@@ -259,7 +260,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         html: { type: 'string' as const, description: '整份 HTML 文本（含 <!DOCTYPE html>；画幅写在 body 的 data-canvas="1920x1080"）。非 3D 镜一个 <script> 都不要写。**不接受 `@file:` 文件引用**（不解析、直接拒收）——套用脚本镜模板改传 `template`' },
         template: {
           type: 'string' as const,
-          description: '可选：脚本镜模板名 `ev-<slug>`（白名单来自 code-video-3d-templates/catalog.json；先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型）。'
+          description: '可选：固定场景镜名 `ev-<slug>`（白名单来自 code-video-3d-templates/catalog.json；先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 并按 topicMatch/notFor/sceneBeats 核对题材匹配）。'
             + '与 `html` / `script` / `dataJson` 互斥；Host 读取模板 HTML、替换 `body[data-shot-seconds]`（缺省取故事板镜长/实测锁定值，否则模板原时长）、落盘 `<project>/web-native/<shotId>/index.html` 并回执逐条预检。'
             + '不要读整份模板 HTML 内联，也不要传 `@file:`；首轮固定 1920×1080；模板无 `data-bind`（WN-07 warning 预期），改镜长用 `shotSeconds`',
         },
@@ -421,10 +422,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (result.bindings !== undefined) lines.push(result.bindings.note)
         // 模板实例化回执：模板名 + 上游来源标识 + 最终镜长 + 逐条预检（WN-07 是预期 warning）。
         if (resolvedTemplate !== undefined) {
-          const title = resolvedTemplate.entry.titleZh ?? resolvedTemplate.entry.titleEn ?? ''
+          const entry = resolvedTemplate.entry
+          const title = entry.titleZh ?? entry.titleEn ?? ''
           lines.push(
-            `模板：\`${resolvedTemplate.entry.name}\`（来源：${templateSourceLabel(resolvedTemplate.entry)}${title === '' ? '' : ` · ${title}`}）`,
+            `固定场景镜：\`${entry.name}\`（来源：${templateSourceLabel(entry)}${title === '' ? '' : ` · ${title}`}）`,
             `最终 data-shot-seconds：${String(templateSeconds ?? '')}s（已写入 body 声明；页内 renderAt 按它等比映射到模板原场景时长）`,
+            `题材匹配检查：适用 ${(entry.topicMatch ?? []).join(' / ') || '（未登记）'}；不适用 ${(entry.notFor ?? []).join(' / ') || '（未登记）'}；场景分段 ${(entry.sceneBeats ?? []).join('；') || '（未登记）'}。题材不匹配不要硬套——改自写或不用。`,
             preflightRuleSummary(result.preflight),
           )
         }

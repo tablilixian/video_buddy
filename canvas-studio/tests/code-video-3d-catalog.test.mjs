@@ -1,9 +1,10 @@
-// 脚本镜模板目录（`code-video-3d-templates/catalog.json`）schema 与选型 CLI `--kind` 门禁（CV-540）。
+// 固定场景镜目录（`code-video-3d-templates/catalog.json`）schema 与选型 CLI `--kind` 门禁（CV-540，CV-547 改为固定场景镜语义）。
 //
 // 判什么：
 // 1. catalog.json 与 CSS 目录同款「人工选型 SSOT」结构：labels + templates，每条含中文名/家族/位置/强度/
-//    scene/useCase/keywords/notes/limits/risk/thumb/upstream 等选型与风险字段；
-// 2. 选型 CLI `list-web-templates.mjs --kind 3d|all` 能读脚本镜目录并输出中文元数据、调用方式
+//    scene/useCase/keywords/notes/limits/risk/thumb/upstream 等选型与风险字段，以及固定场景镜必填的
+//    fixedScene: true / topicMatch / notFor / sceneBeats；
+// 2. 选型 CLI `list-web-templates.mjs --kind 3d|all` 能读固定场景镜目录并输出中文元数据、题材匹配/场景分段、调用方式
 //    （web_write_shot_html({ shotId, template })，无 data-bind / WN-07 预期 warning），不混入 CSS 槽位。
 //
 // 运行：node --test tests/code-video-3d-catalog.test.mjs
@@ -30,7 +31,7 @@ const run = promisify(execFile)
 const SHA256 = /^[0-9a-f]{64}$/u
 const COMMIT = /^[0-9a-f]{40}$/u
 
-test('脚本镜目录 schema：catalog.json 字段齐备、键唯一、风险标签与上游引用可查', async () => {
+test('固定场景镜目录 schema：catalog.json 字段齐备、fixedScene/topicMatch/notFor/sceneBeats 必填、键唯一、风险标签与上游引用可查', async () => {
   const { catalog, dir } = await loadThreeCatalog()
   assert.equal(typeof catalog.version, 'string')
   assert.match(String(catalog.note ?? ''), /SSOT/u)
@@ -60,7 +61,15 @@ test('脚本镜目录 schema：catalog.json 字段齐备、键唯一、风险标
     assert.ok(Array.isArray(entry.position) && entry.position.length > 0, `${entry.name} position 应非空数组`)
     for (const pos of entry.position) assert.ok(pos in (catalog.labels?.position ?? {}), `${entry.name} position=${pos} 未在 labels.position 登记`)
     assert.ok(entry.strength in (catalog.labels?.strength ?? {}), `${entry.name} strength=${entry.strength} 不在 labels.strength`)
-    assert.equal(entry.fullShot, true, `${entry.name} 应为整镜模板 fullShot: true`)
+    assert.equal(entry.fullShot, true, `${entry.name} 应为整镜 fullShot: true`)
+    assert.equal(entry.fixedScene, true, `${entry.name} 必须登记 fixedScene: true（固定场景镜，不是可换题模板）`)
+    for (const key of ['topicMatch', 'notFor', 'sceneBeats']) {
+      const value = entry[key]
+      assert.ok(Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string' && item.trim() !== ''), `${entry.name} 的 ${key} 应为非空字符串数组`)
+    }
+    for (const beat of entry.sceneBeats) {
+      assert.match(beat, /^\d+(?:\.\d+)?(?:[–-]\d+(?:\.\d+)?)?s[：:]/u, `${entry.name} 的 sceneBeats 需以时间分段开头：${beat}`)
+    }
     assert.ok(typeof entry.scene === 'string' && entry.scene.length > 0, `${entry.name} 缺 scene`)
     assert.ok(typeof entry.useCase === 'string' && entry.useCase.length > 0, `${entry.name} 缺 useCase`)
     assert.ok(Array.isArray(entry.keywords) && entry.keywords.length > 0 && entry.keywords.every((k) => typeof k === 'string' && k.length > 0), `${entry.name} keywords 应非空字符串数组`)
@@ -80,32 +89,45 @@ test('脚本镜目录 schema：catalog.json 字段齐备、键唯一、风险标
   }
 })
 
-test('选型 CLI --kind 3d：中文元数据/调用方式/风险与无 data-bind 标注，不混入 CSS 槽位', async () => {
+test('选型 CLI --kind 3d：固定场景镜（fixed scene）元数据/题材匹配/场景分段/调用方式/无 data-bind 标注，不混入 CSS 槽位', async () => {
   const { catalog } = await loadThreeCatalog()
   const entries = filterTemplates(catalog, { keywords: ['科普'] })
-  assert.ok(entries.length >= 1, '关键词「科普」应命中至少一个脚本镜模板')
+  assert.ok(entries.length >= 1, '关键词「科普」应命中至少一个固定场景镜')
   const text = formatThreeCandidates(catalog, entries)
-  assert.match(text, /脚本镜/u)
+  assert.match(text, /固定场景镜（fixed scene，\d+ 个）/u)
+  assert.match(text, /topicMatch/u)
+  assert.match(text, /不适用（notFor）/u)
+  assert.match(text, /场景分段（sceneBeats）/u)
+  assert.match(text, /题材不匹配不要硬套，改自写或不用/u)
   assert.match(text, /无 data-bind/u)
   assert.match(text, /WN-07 warning 是预期/u)
   assert.match(text, /web_write_shot_html\(\{ shotId, template: "ev-/u)
   for (const entry of entries) {
     assert.ok(text.includes(entry.name))
     assert.ok(text.includes(entry.titleZh), `输出应含中文名：${entry.titleZh}`)
+    assert.ok(text.includes(entry.topicMatch[0]), `输出应含 topicMatch：${entry.name}`)
+    assert.ok(text.includes(entry.notFor[0]), `输出应含 notFor：${entry.name}`)
+    assert.ok(text.includes(entry.sceneBeats[0]), `输出应含 sceneBeats：${entry.name}`)
   }
   // 不出现 CSS 模板的槽位字段形态
-  assert.ok(!/槽位：[^\n]*\bl\d\b/u.test(text), '脚本镜输出不应混入 CSS 槽位 l2/l3')
+  assert.ok(!/槽位：[^\n]*\bl\d\b/u.test(text), '固定场景镜输出不应混入 CSS 槽位 l2/l3')
   assert.equal(threeCallHint('ev-x'), 'web_write_shot_html({ shotId, template: "ev-x" })')
   const reminders = formatThreeReminders()
   for (const line of THREE_QUOTA_REMINDERS) assert.ok(reminders.includes(line))
-  assert.match(reminders, /按 1 种模板计入整片模板种类/u)
+  assert.match(reminders, /题材不匹配不要硬套，改自写或不用/u)
+  assert.match(reminders, /按 1 种镜型计入整片视觉种类/u)
 
   const { stdout } = await run(process.execPath, [CLI, '--kind', '3d', '--keyword', '科普'])
-  assert.match(stdout, /筛选条件（脚本镜）/u)
+  assert.match(stdout, /筛选条件（固定场景镜）/u)
+  assert.match(stdout, /候选固定场景镜（fixed scene，/u)
   assert.match(stdout, /ev-kurzgesagt-cosmos/u)
+  assert.match(stdout, /题材匹配（topicMatch）/u)
+  assert.match(stdout, /不适用（notFor）/u)
+  assert.match(stdout, /场景分段（sceneBeats）/u)
+  assert.match(stdout, /题材不匹配不要硬套，改自写或不用/u)
   assert.match(stdout, /无 data-bind/u)
   assert.match(stdout, /web_write_shot_html\(\{ shotId, template: "ev-kurzgesagt-cosmos" \}\)/u)
-  assert.match(stdout, /脚本镜使用提醒/u)
+  assert.match(stdout, /固定场景镜使用提醒/u)
 })
 
 test('选型 CLI --kind 3d --all --json 与 --all 文本输出；非法 --kind 报错非零', async () => {
@@ -119,11 +141,15 @@ test('选型 CLI --kind 3d --all --json 与 --all 文本输出；非法 --kind �
     assert.equal(candidate.preflightNote, '无 data-bind，WN-07 warning 是预期')
     assert.match(candidate.call, /^web_write_shot_html\(\{ shotId, template: "ev-/u)
     assert.equal(candidate.kind, '3d')
+    assert.equal(candidate.fixedScene, true)
+    assert.ok(Array.isArray(candidate.topicMatch) && candidate.topicMatch.length > 0)
+    assert.ok(Array.isArray(candidate.notFor) && candidate.notFor.length > 0)
+    assert.ok(Array.isArray(candidate.sceneBeats) && candidate.sceneBeats.length > 0)
     assert.ok(Array.isArray(candidate.limits))
   }
   const text = await run(process.execPath, [CLI, '--kind', '3d', '--all'])
-  assert.match(text.stdout, /脚本镜模板库全量（/u)
-  assert.match(text.stdout, /候选脚本镜（/u)
+  assert.match(text.stdout, /固定场景镜（fixed scene）库全量（/u)
+  assert.match(text.stdout, /候选固定场景镜（fixed scene，/u)
 
   const both = await run(process.execPath, [CLI, '--kind', 'all', '--json'])
   const bothJson = JSON.parse(both.stdout)
@@ -131,9 +157,9 @@ test('选型 CLI --kind 3d --all --json 与 --all 文本输出；非法 --kind �
   assert.ok(bothJson.css.candidates.length >= 14, '--kind all 应包含 CSS 模板')
   assert.equal(bothJson.three.candidates.length, catalog.templates.length)
   const bothText = await run(process.execPath, [CLI, '--kind', 'all'])
-  assert.match(bothText.stdout, /模板库全量（CSS \d+ 个 \+ 脚本镜 \d+ 个）/u)
+  assert.match(bothText.stdout, /模板库全量（CSS \d+ 个 \+ 固定场景镜 \d+ 个）/u)
   assert.match(bothText.stdout, /整片配额提醒/u)
-  assert.match(bothText.stdout, /脚本镜使用提醒/u)
+  assert.match(bothText.stdout, /固定场景镜使用提醒/u)
 
   await assert.rejects(
     run(process.execPath, [CLI, '--kind', 'bogus']),

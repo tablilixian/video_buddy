@@ -59,6 +59,14 @@ export interface ThreeTemplateCatalogEntry {
   readonly position?: readonly string[]
   readonly strength?: string
   readonly fullShot?: boolean
+  /** 固定场景镜（脚本剧情写死，不是可换题模板）；目录每条都必须为 true。 */
+  readonly fixedScene?: boolean
+  /** 题材必须匹配的关键词（中文短语）；不命中不要硬套。 */
+  readonly topicMatch?: readonly string[]
+  /** 明确不适用/不适配的题材。 */
+  readonly notFor?: readonly string[]
+  /** 按时间分段的画面剧情（如 0–4.5s：…）。 */
+  readonly sceneBeats?: readonly string[]
   readonly scene?: string
   readonly useCase?: string
   readonly keywords?: readonly string[]

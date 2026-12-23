@@ -24,9 +24,11 @@
  * 适合场景 / 槽位家族匹配。
  *
  * `--kind`：`css`（缺省，CSS 声明式模板，`code-video-templates/catalog.json`）、`3d`
- * （脚本驱动镜模板，`code-video-3d-templates/catalog.json`）、`all`（两类都列）。
- * 脚本镜不套用 CSS 模板的 `data-bind` 槽位与“模板配额按槽位”字段，输出明确标注
- * “脚本镜 / 无 data-bind / WN-07 预期 warning”，调用走 `web_write_shot_html({ shotId, template })`。
+ * （固定场景镜 fixed scene，`code-video-3d-templates/catalog.json`）、`all`（两类都列）。
+ * 固定场景镜不套用 CSS 模板的 `data-bind` 槽位与“模板配额按槽位”字段，输出明确标注
+ * “固定场景镜（fixed scene）/ 无 data-bind / WN-07 预期 warning”，调用走 `web_write_shot_html({ shotId, template })`。
+ * 它们是整镜写死剧情的固定场景（只做 data-shot-seconds 等比映射），不是可任意换题的通用模板：
+ * 输出带 `topicMatch` / `notFor` / `sceneBeats`，题材不匹配不要硬套——改自写或不用。
  */
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -55,10 +57,11 @@ export async function loadCatalog(dir = TEMPLATE_DIR) {
   return { catalog, dir }
 }
 
-/** 脚本镜（3D / 程序化）模板的整片使用纪律（与 CSS 模板配额分开提醒）。 */
+/** 固定场景镜（fixed scene，3D / 程序化）的整片使用纪律（与 CSS 模板配额分开提醒）。 */
 export const THREE_QUOTA_REMINDERS = [
-  '调用只传 template：web_write_shot_html({ shotId, template: "ev-..." })；不要内联整份模板 HTML，也不要传 @file:（工具直接拒收）',
-  '脚本镜按 1 种模板计入整片模板种类；相邻两镜不连用强视觉脚本镜，与 CSS 镜混排保持色板/字体/节奏连续',
+  '固定场景镜（fixed scene）是整镜写死剧情的固定场景，不是可换题模板：先用 topicMatch / notFor / sceneBeats 核对题材，题材不匹配不要硬套——改自写或不用',
+  '调用只传 template：web_write_shot_html({ shotId, template: "ev-..." })；不要内联整份固定场景镜 HTML，也不要传 @file:（工具直接拒收）',
+  '固定场景镜按 1 种镜型计入整片视觉种类；相邻两镜不连用强视觉固定场景镜，与 CSS 镜混排保持色板/字体/节奏连续',
   '无 data-bind：文案画在脚本里改不了字；改镜长传 shotSeconds（按实测锁定值权威），要改文案就换 CSS 模板或自写',
   '首轮固定 1920×1080 16:9；不接 code-video-check（机器配额检查待目录 8–12 个后评估）',
 ]
@@ -71,30 +74,34 @@ export async function loadThreeCatalog(dir = THREE_TEMPLATE_DIR) {
   return { catalog, dir }
 }
 
-/** 脚本镜模板的调用提示（唯一入口：web_write_shot_html 的 template 参数）。 */
+/** 固定场景镜的调用提示（唯一入口：web_write_shot_html 的 template 参数）。 */
 export function threeCallHint(name) {
   return `web_write_shot_html({ shotId, template: "${name}" })`
 }
 
-/** 脚本镜候选的文本格式（中文名/场景/时长/风险/调用方式；明确标注无 data-bind）。 */
+/** 固定场景镜候选的文本格式（中文名/题材匹配/场景分段/时长/风险/调用方式；明确标注无 data-bind）。 */
 export function formatThreeCandidates(catalog, entries) {
   const lines = []
   if (entries.length === 0) {
-    lines.push('没有同时满足全部条件的脚本镜模板：')
-    lines.push('  · 没有画面匹配的脚本镜时不要硬套——按 `code-video-authoring` 自写 web-native，或换 CSS 模板。')
+    lines.push('没有同时满足全部条件的固定场景镜（fixed scene）：')
+    lines.push('  · 题材不匹配不要硬套——按 `code-video-authoring` 自写 web-native，或不用（不要硬套固定场景镜）。')
     lines.push('  · 也可以放宽条件再试（例如去掉 --strength，或换一个关键词）。')
     return lines.join('\n')
   }
-  lines.push(`候选脚本镜（${entries.length} 个）：`)
+  lines.push(`候选固定场景镜（fixed scene，${entries.length} 个）：`)
   for (const entry of entries) {
     const labels = catalog.labels ?? {}
     const risk = entry.risk ?? {}
     lines.push(`  ${entry.name}   ${entry.titleZh ?? '-'}${entry.titleEn ? `（${entry.titleEn}）` : ''}`)
-    lines.push(`    文件：${entry.file}   时长：${entry.duration}s   画幅：1920×1080 (${entry.canvas?.width ?? 1920}×${entry.canvas?.height ?? 1080})   类型：脚本镜（程序化 Canvas/WebGL，非 CSS 模板）`)
+    lines.push(`    文件：${entry.file}   时长：${entry.duration}s   画幅：1920×1080 (${entry.canvas?.width ?? 1920}×${entry.canvas?.height ?? 1080})   类型：固定场景镜（fixed scene；程序化 Canvas/WebGL，非通用模板）`)
     lines.push(`    调用：${threeCallHint(entry.name)}（只传 template；不要内联整份 HTML 或 @file:）`)
+    lines.push(`    题材匹配（topicMatch）：${(entry.topicMatch ?? []).join(' / ') || '（未登记）'}`)
+    lines.push(`    不适用（notFor）：${(entry.notFor ?? []).join(' / ') || '（未登记）'}`)
+    lines.push(`    场景分段（sceneBeats）：${(entry.sceneBeats ?? []).join('；') || '（未登记）'}`)
+    lines.push('    提醒：题材不匹配不要硬套，改自写或不用')
     lines.push(`    适合位置：${positionText(catalog, entry)}   动效强度：${entry.strength}   家族：${entry.family}（${labels.family?.[entry.family] ?? '-'}）`)
     lines.push(`    风险：WebGL：${risk.webgl === true ? '是' : '否'}   画面英文标签：${risk.bakedText ?? '-'}   产物体积：${risk.size ?? '-'}`)
-    lines.push('    槽位：无 data-bind（脚本镜文案写死在脚本里；预检 WN-07 warning 是预期）')
+    lines.push('    槽位：无 data-bind（固定场景镜文案写死在脚本里；预检 WN-07 warning 是预期）')
     lines.push(`    画面：${entry.scene}`)
     lines.push(`    场景：${entry.useCase}`)
     if (entry.notes !== undefined && entry.notes !== '') lines.push(`    备注：${entry.notes}`)
@@ -103,7 +110,7 @@ export function formatThreeCandidates(catalog, entries) {
 }
 
 export function formatThreeReminders() {
-  return ['脚本镜使用提醒（选完先过这一遍）:', ...THREE_QUOTA_REMINDERS.map((line) => `  · ${line}`)].join('\n')
+  return ['固定场景镜使用提醒（选完先过这一遍；题材不匹配不要硬套，改自写或不用）:', ...THREE_QUOTA_REMINDERS.map((line) => `  · ${line}`)].join('\n')
 }
 
 function threeCandidateJson(entry) {
@@ -121,6 +128,10 @@ function threeCandidateJson(entry) {
     position: entry.position,
     strength: entry.strength,
     fullShot: entry.fullShot,
+    fixedScene: entry.fixedScene === true,
+    topicMatch: entry.topicMatch ?? [],
+    notFor: entry.notFor ?? [],
+    sceneBeats: entry.sceneBeats ?? [],
     scene: entry.scene,
     useCase: entry.useCase,
     keywords: entry.keywords,
@@ -159,6 +170,8 @@ export function filterTemplates(catalog, filter = {}) {
       labels.family?.[entry.family] ?? '',
       ...(entry.keywords ?? []),
       ...(entry.motifs ?? []),
+      ...(entry.topicMatch ?? []),
+      ...(entry.sceneBeats ?? []),
       ...entry.position.map((p) => labels.position?.[p] ?? p),
     ].join(' ').toLowerCase()
     return keywords.every((keyword) => haystack.includes(keyword))
@@ -314,7 +327,7 @@ async function main() {
     }
 
     if (kind === 'all') {
-      console.log(`模板库全量（CSS ${cssEntries.length} 个 + 脚本镜 ${threeEntries.length} 个）:`)
+      console.log(`模板库全量（CSS ${cssEntries.length} 个 + 固定场景镜 ${threeEntries.length} 个）:`)
       console.log('— CSS 模板 —')
       console.log(all ? `模板库全量（${cssEntries.length} 个）:` : `筛选条件：${JSON.stringify(filter)}`)
       console.log(formatCandidates(cssCatalog, cssEntries))
@@ -322,19 +335,19 @@ async function main() {
       console.log('')
       console.log(formatReminders())
       console.log('')
-      console.log('— 脚本镜模板 —')
-      console.log(all ? `脚本镜模板库全量（${threeEntries.length} 个）:` : `筛选条件（脚本镜）：${JSON.stringify(filter)}`)
+      console.log('— 固定场景镜（fixed scene） —')
+      console.log(all ? `固定场景镜（fixed scene）库全量（${threeEntries.length} 个）:` : `筛选条件（固定场景镜）：${JSON.stringify(filter)}`)
       console.log(formatThreeCandidates(threeCatalog, threeEntries))
-      printPartial(threeCatalog, threeEntries, '脚本镜模板')
+      printPartial(threeCatalog, threeEntries, '固定场景镜')
       console.log('')
       console.log(formatThreeReminders())
       return
     }
 
-    const header = all ? `脚本镜模板库全量（${threeEntries.length} 个）:` : `筛选条件（脚本镜）：${JSON.stringify(filter)}`
+    const header = all ? `固定场景镜（fixed scene）库全量（${threeEntries.length} 个）:` : `筛选条件（固定场景镜）：${JSON.stringify(filter)}`
     console.log(header)
     console.log(formatThreeCandidates(threeCatalog, threeEntries))
-    printPartial(threeCatalog, threeEntries, '脚本镜模板')
+    printPartial(threeCatalog, threeEntries, '固定场景镜')
     console.log('')
     console.log(formatThreeReminders())
     return

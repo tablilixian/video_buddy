@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "note": "脚本镜（3D / 程序化）模板选型元数据的人工 SSOT；manifest.json 由 scripts/ev-port-shot.mjs 生成并合并本文件选型字段（tests/code-video-3d-templates.test.mjs 校验两处一致）。",
+  "note": "脚本镜（3D / 程序化）固定场景镜（fixed scene）选型元数据的人工 SSOT；条目只做 data-shot-seconds 等比映射，不是可任意换题的通用模板——必须用 topicMatch/notFor 核对题材。manifest.json 由 scripts/ev-port-shot.mjs 生成并合并本文件选型字段（tests/code-video-3d-templates.test.mjs 校验两处一致）。",
   "labels": {
     "position": {
       "hook": "钩子",
@@ -43,6 +43,28 @@
       ],
       "strength": "强",
       "fullShot": true,
+      "fixedScene": true,
+      "topicMatch": [
+        "白光",
+        "棱镜/晶体",
+        "彩虹",
+        "光谱",
+        "色散",
+        "光的色散实验"
+      ],
+      "notFor": [
+        "钻石火彩/宝石切工",
+        "与光束色彩无关的泛科普",
+        "产品/品牌宣传",
+        "需要画面中文标题或数据图表"
+      ],
+      "sceneBeats": [
+        "0–4.5s：海上探险与晶体登场（The find）",
+        "4.5–9s：白光束射向晶体（The test）",
+        "9–13s：光束进入晶体发生折射（Refraction）",
+        "13–18.5s：晶体内色散展开成七色光谱（Dispersion）",
+        "18.5–24s：角色仰望满天光谱收束（The spectrum）"
+      ],
       "scene": "矢量科普短叙事（纯 Canvas 2D 程序化绘制，脚本驱动）：白光束穿过晶体 → 折射 → 色散成七色光谱",
       "useCase": "整段概念讲解 / 视觉风格强需求的完整镜（改文案需改脚本，不能走 data-bind）",
       "keywords": [
@@ -98,6 +120,30 @@
       ],
       "strength": "中",
       "fullShot": true,
+      "fixedScene": true,
+      "topicMatch": [
+        "习惯回路",
+        "习惯养成",
+        "行为科学",
+        "反馈回路",
+        "晨跑路线",
+        "小人推动巨型开关"
+      ],
+      "notFor": [
+        "需要画面中文文字",
+        "需要数据图表/精确数据",
+        "与习惯或行为机制无关的题材",
+        "没有角色/日常例行母题的泛概念",
+        "需要自定义标题文案"
+      ],
+      "sceneBeats": [
+        "0–3.6s：小人推动巨型开关（DAY ONE）",
+        "3.6–7s：闹钟响起（THE CUE）",
+        "7–10.4s：晨跑一圈（THE ACTION）",
+        "10.4–14s：跑完获得能量反馈（THE REWARD）",
+        "14–20.4s：多圈路线连成习惯回路（THE HABIT LOOP）",
+        "20.4–24s：数周后听到闹钟直接出门（WEEKS LATER）"
+      ],
       "scene": "极简几何矢量科普（Canvas 2D 程序化绘制，脚本驱动）：小人每天推动巨型开关，晨跑路线连成习惯回路；6 章标题 + 说明句",
       "useCase": "概念/机制/习惯回路的整段讲解镜（极简浅色几何风；改文案需改脚本，不能走 data-bind）",
       "keywords": [
@@ -157,6 +203,27 @@
       ],
       "strength": "强",
       "fullShot": true,
+      "fixedScene": true,
+      "topicMatch": [
+        "蒲公英",
+        "风传播种子",
+        "自然史/绘本叙事",
+        "无对白视觉隐喻故事",
+        "植物与微风"
+      ],
+      "notFor": [
+        "需要画面文字/标题",
+        "需要数据论证/图表",
+        "产品/商业题材",
+        "需要中文字幕解释画面的题材"
+      ],
+      "sceneBeats": [
+        "0–4.6s：果园里蒲公英随风摇曳（orchard）",
+        "4.6–9.4s：蒲公英绒毛乘风启程（launch）",
+        "9.4–14.6s：夕阳村庄与风中飞行（crossing）",
+        "14.6–19.2s：燕子掠过云层与屋顶（encounter）",
+        "19.2–24s：落在草地蜗牛旁（landing）"
+      ],
       "scene": "绘本纸艺叙事动画（Canvas 2D 程序化绘制，脚本驱动）：风吹蒲公英，白绒毛撑成降落伞，小旅客随风飘过燕子落在蜗牛旁",
       "useCase": "自然史/无对白故事/视觉隐喻的整镜叙事（画面无文字，靠旁白讲清）",
       "keywords": [
@@ -216,6 +283,27 @@
       ],
       "strength": "中",
       "fullShot": true,
+      "fixedScene": true,
+      "topicMatch": [
+        "美国地图",
+        "美国物流/配送网络",
+        "美国版图/区域扩张时间线",
+        "市场集中度/份额扩张（美国语境）"
+      ],
+      "notFor": [
+        "中国/非美国地理",
+        "需要非英文地名或非美元市场",
+        "非地图/非时空扩张题材",
+        "需要替换精确数据图表"
+      ],
+      "sceneBeats": [
+        "0–4s：波特兰首座货站（2012，First depot）",
+        "4–8s：跨越落基山到丹佛（2016，Across the Rockies）",
+        "8–12s：南下得州达拉斯（2019，South to Texas）",
+        "12–16s：芝加哥两线交汇（2022，Two lines meet）",
+        "16–20s：亚特兰大第二枢纽（2024，A second junction）",
+        "20–24s：纽瓦克贯通东西（2026，Coast to coast，74% 包裹量）"
+      ],
       "scene": "美国地图版图扩张延时（Canvas 2D + 阴影地形，脚本驱动）：物流公司从波特兰起步建六座枢纽，拿下 74% 包裹量；年份/城市/份额标签",
       "useCase": "市场集中度/区域扩张时间线/配送网络成长史的整段讲解（地理 + 时间推进）",
       "keywords": [
@@ -277,6 +365,26 @@
       ],
       "strength": "强",
       "fullShot": true,
+      "fixedScene": true,
+      "topicMatch": [
+        "旅行者一号",
+        "木星/土星飞掠",
+        "深空探测/行星航天",
+        "太阳系外缘/星际空间"
+      ],
+      "notFor": [
+        "与深空/行星无关的题材",
+        "地面/商业/产品类 3D 展示",
+        "需要精确数据图表",
+        "竖屏/轻量渲染场景"
+      ],
+      "sceneBeats": [
+        "0–5s：木星云带飞掠（Jupiter）",
+        "5–10s：土星环掠过（Saturn）",
+        "10–15s：高增益天线特写（High-gain antenna）",
+        "15–19.5s：回传信号指向地球（The return signal）",
+        "19.5–24s：飞向星际空间（Interstellar space）"
+      ],
       "scene": "WebGL 深空行星飞掠（Three.js 脚本驱动）：旅行者一号掠过木星云带与土星环，天线信号指向星际空间；5 章英文标签",
       "useCase": "航天/行星/深空探索的整段视觉讲解（WebGL 真实三维场景）",
       "keywords": [

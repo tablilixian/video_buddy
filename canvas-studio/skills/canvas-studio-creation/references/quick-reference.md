@@ -14,7 +14,7 @@
 |---|---|---|
 | `tts_narration` 返回什么 / 音频绝对路径怎么拿 | 返回 `clips[]: {index,nodeId,url,duration,startFrame,endFrame,text}`（**没有 path**）；本地路径 = `<项目目录>/assets/<clips[i].nodeId>.mp3`；`bgmPath` 同理取 `music_generation.nodeId` | 别把 `url` / `voiceOver[].src` 当 `path` 传；逐镜字段表见 `tool-contracts.md` §3 |
 | `web_write_shot_html` 的 `shotId` | 只允许 `[A-Za-z0-9_-]{1,64}`；**改稿覆盖写同一个 id**，不要新建 id | 新建 id = 多出一镜，不是改稿 |
-| `web_write_shot_html` 模板太大 / 不想读整页 | 传 `template: "ev-<slug>"`（仅 `shotId` + `template`）：先 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型，Host 读白名单模板、按故事板镜长写 `data-shot-seconds`、走统一预检；选型表见 `references/code-video-3d-templates/README.md` | **不要**读整份模板 HTML 塞 `html`、**不要**传 `script`/`dataJson`（互斥拒收）、**不要** `@file:` 或 shell `cp`；模板镜无 `data-bind`，回执 WN-07 warning 是预期 |
+| `web_write_shot_html` 固定场景镜 / 不想读整页 | 传 `template: "ev-<slug>"`（仅 `shotId` + `template`）：先 `list-web-templates.mjs --kind 3d --keyword <题材>` 核对 `topicMatch`/`notFor`/`sceneBeats`（固定场景镜 fixed scene，只做 `data-shot-seconds` 等比映射、不是可换题模板；**题材不匹配不要硬套，改自写或不用**），Host 读白名单固定场景、按故事板镜长写 `data-shot-seconds`、走统一预检；选型表见 `references/code-video-3d-templates/README.md` | **不要**读整份固定场景 HTML 塞 `html`、**不要**传 `script`/`dataJson`（互斥拒收）、**不要** `@file:` 或 shell `cp`；固定场景镜无 `data-bind`，回执 WN-07 warning 是预期 |
 | 画幅从哪来 | `body` 上 `data-canvas="1080x1920"` + `data-shot-seconds`；或工具参数 `width`/`height` 成对给 | 只给宽不给高 = 画幅不确定 |
 | 数字 / 文案怎么落 | `data-bind="token"` + `dataJson`（只放字符串/数字/布尔），不许写死进 HTML | 写死正文 = 改稿时漏改、预览与成片不一致 |
 | `shotRefs` 形态 | 分镜卡节点 id、「分镜 N · 景别」标题、「分镜 N」镜号、**裸数字 `N`**、sbRef 镜号「S1-Sh1」——五种都认（`resolveShotRefs`） | 别再猜"是不是要写 `分镜 N`"；也别传视频节点 id 当镜号 |
@@ -48,14 +48,14 @@
 | 预览黑屏 / 标题被裁 | CSP 或画幅适配 | 见 `web-native-authoring.md` §2 骨架与 §8 自检；宽高都要算适配比 |
 | 卡上 `pending.openIssues`（未填）但有未决 | 旧版只读 `anchor-state.json` | 已修：交付直读 `PROGRESS.md`「已知未决」；把未决写进那里即可 |
 | 工具报门禁错「确认落地」 | 越了工作流顺序 | **不要重试**；等用户在覆盖层点「确认落地」 |
-| 回执拒收「不解析文件引用（`@file:`）」 | `html` 参数传了 `@file:...` 路径（不读盘、直接拒收，不落半截页） | 套模板改传 `template: "ev-<slug>"`；自写页传完整 HTML 字符串（`<!DOCTYPE html>` 开头） |
-| 回执「参数互斥：`template` 不能与 … 同传」/「未知脚本镜模板」 | `template` 与 `html`/`script`/`dataJson` 混传，或模板名不在白名单 | 只传 `{ shotId, template, shotSeconds? }`；名字用 `list-web-templates.mjs --kind 3d --keyword <题材>` 回执里的 `ev-<slug>` 原样抄，别自己猜 |
+| 回执拒收「不解析文件引用（`@file:`）」 | `html` 参数传了 `@file:...` 路径（不读盘、直接拒收，不落半截页） | 套用固定场景镜先核对题材匹配，命中改传 `template: "ev-<slug>"`；自写页传完整 HTML 字符串（`<!DOCTYPE html>` 开头） |
+| 回执「参数互斥：`template` 不能与 … 同传」/「未知固定场景镜」 | `template` 与 `html`/`script`/`dataJson` 混传，或名字不在白名单 | 只传 `{ shotId, template, shotSeconds? }`；名字用 `list-web-templates.mjs --kind 3d --keyword <题材>` 回执里的 `ev-<slug>` 原样抄，别自己猜；题材不匹配不要硬套，改自写或不用 |
 | 意图卡拖到第 40 分钟才调 | 一直想"先查全信息" | 读完总纲 + 1–2 本分册立刻 `confirm_intent_card`；工具调用数到 6 还没调就停下先调 |
 
 ## 3. 一句话纪律（开工前默念）
 
 1. **意图卡最先**：读完总纲 + 最多 2 本分册就调 `confirm_intent_card`。
-2. **骨架先抄**：能 `list_templates` 命中就别手写 manifest / HTML；写代码前先看 `web-native-authoring.md` §2 骨架；程序化 Canvas/3D 镜先 `list-web-templates.mjs --kind 3d` 看有没有现成模板，命中传 `template` 不读整页。
+2. **骨架先抄**：能 `list_templates` 命中就别手写 manifest / HTML；写代码前先看 `web-native-authoring.md` §2 骨架；程序化 Canvas/3D 镜先 `list-web-templates.mjs --kind 3d` 核对固定场景镜（fixed scene）的 `topicMatch`/`notFor`/`sceneBeats`，命中才传 `template` 不读整页；**题材不匹配不要硬套，改自写或不用**。
 3. **参数只认本页**：契约问题查 `tool-contracts.md` / `quick-reference.md` / `toolchain.md`（按阶段读对应分册：故事板→`toolchain-storyboard.md`，素材→`toolchain-shots.md`，声音→`toolchain-voice.md`，合成→`toolchain-assemble.md`），不 grep 源码；故事板阶段只查 `tool-contracts.md` §1。
 4. **渲前先绑卡**：第一镜前确认 `segmentRef`，没有先 `scaffold_manifest`。
 5. **每档只渲一次**：改稿覆盖同一 id，draft 通过就直奔 high。

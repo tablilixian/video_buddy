@@ -3705,3 +3705,18 @@
 - **验证**：文档类改动，无代码路径；定向 `music-prompt-writing` / `music-caption-lint` / `status-shape` 全绿（同 CV-545）。
 - **涉及文件**：`docs/plans/音乐纯器乐-后端能力需求-20261223.md`、`docs/{STATUS,cv-details,canvas-ux-backlog,changelog}.md`。
 - **上游依赖 / 遗留**：待后端评估排期；交付后按文档 §6 做客户端接线并替换试听兜底话术。
+
+#### CV-547 · 2026-12-23 脚本镜模板定位修正：固定场景镜（fixed scene）+ 题材匹配元数据
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：现有 5 个「脚本镜模板」实际是固定剧情的 24s 程序化动画（只做 `data-shot-seconds` 等比映射，标题/章节/角色/场景顺序写死，无 `data-bind`）；真机反例 `session-d1e2d3ec` 把深空/晶体场景套到钻石题材，前 3–4s 出现无关船与彩虹。继续按「可换题通用模板」宣传会让 Agent/用户误用；需要在目录、CLI、回执、文档和测试中统一改为「固定场景镜（fixed scene）」，并补结构化题材匹配字段。
+- **实现**：
+  1. `catalog.json` 5 个条目全部补 `fixedScene: true`、`topicMatch`、`notFor`、`sceneBeats`（sceneBeats 以时间分段标明画面剧情），`note` 改固定场景镜口径；`scripts/ev-port-shot.mjs` 的 `SELECTION_KEYS` 合并新字段并新增 `assertFixedSceneFields`（必填校验、非空字符串数组、sceneBeats 时间前缀），`--all` 重新生成 `manifest.json`。
+  2. `src/web-native/template-catalog.ts` 类型扩展新字段；`src/host-tools-web-native.ts` 的 `template` 参数描述写题材匹配纪律，回执改「固定场景镜：…」并新增题材匹配检查（适用/不适用/场景分段 + 「题材不匹配不要硬套——改自写或不用」）。
+  3. `list-web-templates.mjs --kind 3d|all` 输出固定场景镜（fixed scene）标题/候选/提醒、JSON 新字段、`topicMatch`/`notFor`/`sceneBeats` 行与题材不匹配警示；关键词检索覆盖新字段。
+  4. `code-video-3d-templates/README.md` 重写为固定场景镜库定位与选型表；`web-native-authoring.md` §0.5/§2.5、`code-video-planning.md` §0.2、`step-cards.md` W1、`quick-reference.md`、`tool-contracts.md`、`toolchain-assemble.md`、`SKILL.md` 路线优先级统一口径（固定场景镜、非通用模板、题材不匹配改自写或不用、按 1 种镜型计入视觉种类）。
+  5. 更新 `tests/code-video-3d-catalog.test.mjs`（schema + CLI 字段/提示）、`tests/code-video-3d-templates.test.mjs`（manifest↔catalog 新字段）、`tests/web-native-template-instantiation.test.mjs`（回执固定场景镜/题材匹配检查）及 fixture catalog。
+- **验证**：`node --test tests/code-video-3d-catalog.test.mjs tests/code-video-3d-templates.test.mjs tests/ev-port-shot.test.mjs tests/web-native-template-instantiation.test.mjs` 19/19 通过；Skill/契约门禁（`skill-mode-terms-guard`、`skill-doc-anchors`、`skill-progressive-disclosure`、`skill-catalog`、`skill-tool-refs`、`skill-discipline`、`contract-sync`、`web-native-contract-sync`）96/96 通过；`corepack yarn typecheck && corepack yarn build && corepack yarn verify:loader && corepack yarn test:smoke` 全链通过，smoke **5581 项 / 通过 5580 / 失败 0（1 skipped）**。
+- **涉及文件**：`skills/canvas-studio-creation/references/code-video-3d-templates/{catalog.json,manifest.json,README.md}`、`scripts/ev-port-shot.mjs`、`skills/canvas-studio-creation/tools/list-web-templates.mjs`、`src/web-native/template-catalog.ts`、`src/host-tools-web-native.ts`、`skills/canvas-studio-creation/{SKILL.md,references/{web-native-authoring.md,code-video-planning.md,step-cards.md,quick-reference.md,tool-contracts.md,toolchain-assemble.md}}`、`tests/code-video-3d-catalog.test.mjs`、`tests/code-video-3d-templates.test.mjs`、`tests/web-native-template-instantiation.test.mjs`、`tests/fixtures/web-native/template-catalog/catalog.json`。
+- **上游依赖 / 遗留**：P1 同题材真机验收（5 个固定场景逐条走 CLI→`template` 写入→三帧→high 渲染→BGM→timeline→deliver）尚未完成，CV-538~543 仍待真机验收记录；P2 style kit spike 与 P3 路线拍板按方案后续推进，未启动批 2/3 固定场景。

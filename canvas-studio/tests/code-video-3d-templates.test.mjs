@@ -87,6 +87,10 @@ test('脚本镜移植模板：manifest 登记来源/许可/补丁/哈希，产�
     assert.match(entry.bundle?.esbuild ?? '', /^\d+\.\d+\.\d+/u, `${entry.name} 缺 esbuild 版本`)
     assert.deepEqual(entry.canvas, { width: 1920, height: 1080 }, `${entry.name} 画幅登记不符`)
     assert.ok(entry.duration > 0 && entry.fps > 0, `${entry.name} 时长/fps 非法`)
+    assert.equal(entry.fixedScene, true, `${entry.name} 必须登记 fixedScene: true（固定场景镜）`)
+    for (const key of ['topicMatch', 'notFor', 'sceneBeats']) {
+      assert.ok(Array.isArray(entry[key]) && entry[key].length > 0, `${entry.name} manifest 缺 ${key} 选型字段`)
+    }
     assert.equal(entry.contract?.marker, 'data-wn-three', `${entry.name} 契约标记不符`)
     assert.deepEqual(entry.contract?.methods, ['buildReady', 'renderAt'], `${entry.name} 契约方法不符`)
 
@@ -164,8 +168,9 @@ test('脚本镜移植模板：manifest 与 catalog 选型字段一致，README �
   const catalogEntries = catalog.templates ?? []
   assert.equal(catalogEntries.length, entries.length, 'catalog.json 与 manifest.json 模板数不一致（引入/退役模板时两处同改）')
   const SELECTION_KEYS = [
-    'titleZh', 'titleEn', 'family', 'position', 'strength', 'fullShot', 'scene',
-    'useCase', 'keywords', 'motifs', 'notes', 'limits', 'risk', 'thumb',
+    'titleZh', 'titleEn', 'family', 'position', 'strength', 'fullShot',
+    'fixedScene', 'topicMatch', 'notFor', 'sceneBeats',
+    'scene', 'useCase', 'keywords', 'motifs', 'notes', 'limits', 'risk', 'thumb',
   ]
   const readme = await readFile(join(TEMPLATES, 'README.md'), 'utf8')
   const catalogByName = new Map(catalogEntries.map((entry) => [entry.name, entry]))

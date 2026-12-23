@@ -50,30 +50,26 @@
 
 **同批写**：`dataJson` 与 HTML 放进**同一次** `web_write_shot_html` 调用。分两次写会出现「HTML 是新版、数据是上一版」的半态，WN-07 只查残留占位符，查不出错版数据。
 
-## 0.5 现成脚本镜模板（优先路径）：程序化矢量 / 3D 场景先查这里
+## 0.5 固定场景镜（fixed scene，优先路径）：程序化矢量 / 3D 场景先查这里
 
-**这是脚本镜的第一检查点，不是 §2.5 的补丁**：要画程序化逐帧场景（矢量科普 / 粒子 / 几何动效 / 3D / 着色器）时，**先跑选型 CLI 再决定写不写**——命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`，不要自写 `html`/`script`，也不要因为「没想起来」整镜自写（真机 session-4c87c29d：3 镜全自写 HTML、0 次查模板，根因就是入口只藏在 §2.5 里）。
+**这是程序化脚本镜的第一检查点，不是 §2.5 的补丁**：要画程序化逐帧场景（矢量科普 / 粒子 / 几何动效 / 3D / 着色器）时，**先跑选型 CLI 核对题材再决定写不写**——只有命中 `topicMatch` 且不踩 `notFor` 才传 `web_write_shot_html({ shotId, template: "ev-<slug>" })`，不要自写 `html`/`script`；**题材不匹配不要硬套——改自写或不用**。也不要因为「没想起来」整镜自写（真机 session-4c87c29d：3 镜全自写 HTML、0 次查固定场景，根因就是入口只藏在 §2.5 里）。
 
-**现成模板（优先路径）**：`references/code-video-3d-templates/` 收移植好的整镜脚本模板（上游 `doorlessai/explainer-video`，
-MIT；`catalog.json` 给中文名/题材/风险，`README.md` 是选型表与配额纪律，`thumbs/` 是拼版缩略图）。
+**固定场景镜库（fixed scene，优先路径）**：`references/code-video-3d-templates/` 收移植好的整镜固定场景（上游 `doorlessai/explainer-video`，
+MIT；`catalog.json` 逐条给 `fixedScene: true` / `topicMatch` / `notFor` / `sceneBeats` / 中文名 / 风险，`README.md` 是选型表与配额纪律，`thumbs/` 是拼版缩略图）。
+它们只做 `data-shot-seconds` 等比映射、剧情与画面文字写死在脚本里，**不是可任意换题的通用模板**。
 
 ```text
 node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --kind 3d --keyword 光谱
 web_write_shot_html({ shotId: "S1-Sh1", template: "ev-kurzgesagt-cosmos" })   // 缺省取故事板当前镜长
 ```
 
-- **只传 `template`**：Host 按白名单读取模板、把 `body[data-shot-seconds]` 写成故事板当前镜长（TTS 实测值），回执给模板名/来源/
-  最终镜长与逐条预检。**不要再传 `html`/`script`/`dataJson`**（互斥，会被拒收）；**不要读整份模板 HTML**（30–50KB 白耗上下文），
-  **不要 `@file:` 或 shell `cp`**（`@file:` 直接拒收，`cp` 绕过预检与阶段交付）。首轮画幅固定 1920×1080。
-- 预检回执：模板无 `data-bind`，**WN-07 warning 是预期**；`WN-02 / WN-10` 必须 PASS、error 必须 0。
-- 文案写在脚本里（英文硬编码，少量标签），不能改字；改镜长只改 `data-shot-seconds`，页内按 `[0, 镜长]` 等比映射到原场景（不截断），
-  改完重新走 `web_write_shot_html → web_preview_open 三帧 → web_render_shot`。
-- 配额：模板按 1 种模板计入整片模板种类；相邻两镜不连用强视觉脚本模板；与 CSS 模板混排保持底色/字体/节奏连续点；
-  首轮 `code-video-check.mjs` 不解析脚本镜（见 `code-video-planning.md` §0.2）。
-- 现成一例：`ev-kurzgesagt-cosmos`（`kurzgesagt-cosmos` 移植，1920×1080 / 24s / 30fps，纯 Canvas 2D 程序化矢量脚本）。
-  来源/补丁/哈希/已知边界见该目录 README。
+- **先核对题材再只传 `template`**：CLI 输出会列 `topicMatch` / `notFor` / `sceneBeats`，并明确提醒「题材不匹配不要硬套，改自写或不用」。命中后 Host 按白名单读取固定场景、把 `body[data-shot-seconds]` 写成故事板当前镜长（TTS 实测值），回执给固定场景名/来源/题材匹配检查/最终镜长与逐条预检。**不要再传 `html`/`script`/`dataJson`**（互斥，会被拒收）；**不要读整份固定场景 HTML**（30–50KB 白耗上下文），**不要 `@file:` 或 shell `cp`**（`@file:` 直接拒收，`cp` 绕过预检与阶段交付）。首轮画幅固定 1920×1080。
+- 预检回执：固定场景镜无 `data-bind`，**WN-07 warning 是预期**；`WN-02 / WN-10` 必须 PASS、error 必须 0。
+- 固定场景剧情与画面文字写在脚本里（英文硬编码，少量标签），不能换题改字；改镜长只改 `data-shot-seconds`，页内按 `[0, 镜长]` 等比映射到原场景（不截断、不重排），改完重新走 `web_write_shot_html → web_preview_open 三帧 → web_render_shot`。
+- 配额：固定场景镜按 1 种镜型计入整片视觉种类；相邻两镜不连用强视觉固定场景镜；与 CSS 模板混排保持底色/字体/节奏连续点；首轮 `code-video-check.mjs` 不解析固定场景镜（见 `code-video-planning.md` §0.2）。
+- 现成一例：`ev-kurzgesagt-cosmos`（`kurzgesagt-cosmos` 移植，1920×1080 / 24s / 30fps，纯 Canvas 2D 程序化矢量脚本）。来源/补丁/哈希/已知边界见该目录 README。
 
-- 模板是**固定剧情的整段多场景动画**（场景顺序、英文标签都写在脚本里）：题材必须与模板主题对得上；单镜短于模板原长时按 `[0, 镜长]` 等比压缩、**场景顺序不变**，不要硬套到不相关题材（真机 session-d1e2d3ec：把深空/晶体模板套进钻石题材，前 3–4s 出现无关的船与彩虹镜头）。题材不匹配就换模板或按 §2.2 自写。
+- 固定场景镜是**写死剧情的整段多场景动画**（场景顺序、英文标签都写在脚本里）：题材必须与 `topicMatch` 对得上、不踩 `notFor`；单镜短于原长时按 `[0, 镜长]` 等比压缩、**场景顺序不变**。**题材不匹配不要硬套**（真机 session-d1e2d3ec：把深空/晶体固定场景套进钻石题材，前 3–4s 出现无关的船与彩虹镜头）；不匹配就按 §2.2 自写或不用。
 
 ## 1 七条硬约束（预检逐条拦，别等渲染才发现）
 
@@ -214,10 +210,10 @@ web_write_shot_html({ shotId: "S1-Sh1", template: "ev-kurzgesagt-cosmos" })   //
 node canvas-studio/skills/canvas-studio-creation/tools/list-web-templates.mjs --keyword 图表 时间线
 ```
 
-## 2.5 3D 镜脚本契约与脚本镜模板（仅 `data-wn-three` 镜，WN-10 逐条拦）
+## 2.5 3D 镜脚本契约与固定场景镜（fixed scene，仅 `data-wn-three` 镜，WN-10 逐条拦）
 
-**先看模板，再考虑自己写**：需要 three.js 3D / 程序化矢量场景时，先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 看
-`code-video-3d-templates/` 有没有现成脚本镜模板；命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（§0.5），不用自己写 `script`。自写时才用下面的 **`script` 参数**，工具自动内联进 HTML、补 `data-wn-three` 标记、处理
+**先看固定场景镜，再考虑自己写**：需要 three.js 3D / 程序化矢量场景时，先跑 `list-web-templates.mjs --kind 3d --keyword <题材>` 看
+`code-video-3d-templates/` 有没有题材匹配（`topicMatch` / `notFor`）的固定场景镜；命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（§0.5），不用自己写 `script`；**题材不匹配不要硬套，改自写或不用**。自写时才用下面的 **`script` 参数**，工具自动内联进 HTML、补 `data-wn-three` 标记、处理
 `</script>` 转义。**不要把 `<script>` 写进 `html` 参数**——注入位、标记、转义三件事交给工具，agent 只管写 JS。
 
 ```js

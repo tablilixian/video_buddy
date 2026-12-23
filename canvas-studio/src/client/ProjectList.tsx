@@ -148,17 +148,14 @@ export interface ProjectListProps {
   /** CV-467：当前会话运行活动（running 只对 activity.projectId 命中的项目生效）。 */
   sessionActivity: SessionActivity | null
   /**
-   * 2026-12-21 首页改版：左栏精简为「最近项目」—— 只渲染最近 5 条（按 updatedAt
-   * 倒序）+ 「查看全部项目 →」，分组管理与全部项目在 ProjectCenter 全屏页里。
+   * 2026-12-21 首页改版：左栏「最近项目」精简态 —— 渲染全部项目（按 updatedAt
+   * 倒序），分组管理与完整列表在 ProjectCenter 全屏页里。
    * 缺省 false = 原完整列表（ProjectCenter 消费）。
    */
   recentOnly?: boolean
   /** recentOnly 下点「查看全部项目 →」的回调（打开 ProjectCenter）。 */
   onOpenAll?: () => void
 }
-
-/** 左栏「最近项目」显示条数上限（多的进「查看全部项目」）。 */
-const RECENT_PROJECT_LIMIT = 5
 
 /* DD-08 / R3：原本这里的 createdLabel（把 createdAt 格式化成绝对日期）已被
    src/project-row.ts 的 projectRowMeta 取代 —— 副行要回答的是「我还要不要打开
@@ -483,7 +480,6 @@ function ProjectListInner(props: ProjectListProps) {
   if (props.recentOnly === true) {
     const recent = [...projects]
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-      .slice(0, RECENT_PROJECT_LIMIT)
     return (
       <div className="csProjectList csProjectListRecent">
         <header className="csProjectsHeader csProjectsHeaderRecent">

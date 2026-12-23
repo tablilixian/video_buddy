@@ -81,6 +81,48 @@ export function cutRangeOf(node: StudioCanvasNode): AudioCutRange {
   return { start: 0, end: duration }
 }
 
+/**
+ * 裁剪区间的最小间隔（秒）：起止点不可重合。
+ * 拖动与输入框 / 加减号共用同一条约束，避免「起点超过终点」的无效区间。
+ */
+export const AUDIO_CUT_MIN_GAP = 0.1
+
+/** 裁剪时间吸附精度：0.1 秒，与输入框 / 展示的一位小数一致。 */
+function snapAudioCutTime(value: number): number {
+  return Math.round(value * 10) / 10
+}
+
+/**
+ * 起点夹紧：吸附 0.1s 后落在 `[0, end - 0.1]`。
+ * 终点缺失 / 异常时退回 0；不依赖 UI，拖动与输入框同源。
+ */
+export function clampAudioCutStart(value: number, end: number): number {
+  const snapped = snapAudioCutTime(Number.isFinite(value) ? value : 0)
+  const max = Math.max(0, snapAudioCutTime((Number.isFinite(end) ? end : 0) - AUDIO_CUT_MIN_GAP))
+  return Math.min(max, Math.max(0, snapped))
+}
+
+/**
+ * 终点夹紧：吸附 0.1s 后落在 `[start + 0.1, duration]`。
+ * 起点异常时按 0 处理；源长不足最小间隔时退回源长。
+ */
+export function clampAudioCutEnd(value: number, start: number, duration: number): number {
+  const limit = Number.isFinite(duration) && duration > 0 ? duration : 0
+  const snapped = snapAudioCutTime(Number.isFinite(value) ? value : 0)
+  const min = Math.min(limit, snapAudioCutTime((Number.isFinite(start) ? start : 0) + AUDIO_CUT_MIN_GAP))
+  return Math.min(limit, Math.max(min, snapped))
+}
+
+/**
+ * 指针横坐标 → 裁剪时间：按波形条宽度比例映射到 `[0, duration]`，吸附 0.1s。
+ * `rectWidth <= 0` 或源长无效时返回 0（避免除零产生 NaN）。
+ */
+export function audioCutTimeAtX(clientX: number, rectLeft: number, rectWidth: number, duration: number): number {
+  if (!(rectWidth > 0) || !(duration > 0)) return 0
+  const ratio = Math.min(1, Math.max(0, (clientX - rectLeft) / rectWidth))
+  return snapAudioCutTime(ratio * duration)
+}
+
 /** 秒 → `mm:ss`（卡片头 / 参考音色 / 裁剪来源行的时长展示）。 */
 export function formatAudioClock(seconds: number): string {
   const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0))

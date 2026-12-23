@@ -14236,6 +14236,22 @@ button.csCardRefRow:hover {
 }
 .csAudWave i { flex: 1 1 0; min-width: 1px; border-radius: 2px; background: var(--cs-border-strong, #39424f); }
 .csAudWave i.on { background: var(--cs-accent, #ffb066); }
+.csAudCutHandle {
+  position: absolute; top: 0; bottom: 0; z-index: 2; width: 20px; padding: 0; border: 0;
+  transform: translateX(-50%); display: flex; align-items: center; justify-content: center;
+  background: transparent; cursor: ew-resize; touch-action: none; outline: none;
+}
+.csAudCutHandle::before {
+  content: ''; width: 4px; height: 30px; border-radius: 999px;
+  background: var(--cs-accent, #ffb066); opacity: .85;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-accent, #ffb066) 22%, transparent);
+  transition: height .12s ease, opacity .12s ease, box-shadow .12s ease;
+}
+.csAudCutHandle:hover::before,
+.csAudCutHandle.dragging::before {
+  height: 44px; opacity: 1;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--cs-accent, #ffb066) 32%, transparent);
+}
 .csAudCutInputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .csAudCutPlay { margin-left: auto; }
 .csAudCutLabel { font-size: 11px; color: var(--cs-muted, #6b737f); }
@@ -14349,6 +14365,13 @@ body:not([data-ds-dark-theme]) .csAudRefBtn:hover:not(:disabled) { color: #b45f1
 body:not([data-ds-dark-theme]) .csAudSwitch.on { background: rgba(217, 138, 31, 0.12); border-color: rgba(217, 138, 31, 0.3); }
 body:not([data-ds-dark-theme]) .csAudSwitch.on i { background: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudCutSel { background: rgba(217, 138, 31, 0.12); border-color: #d98a1f; }
+body:not([data-ds-dark-theme]) .csAudCutHandle::before {
+  background: #d98a1f; box-shadow: 0 0 0 3px rgba(217, 138, 31, 0.18);
+}
+body:not([data-ds-dark-theme]) .csAudCutHandle:hover::before,
+body:not([data-ds-dark-theme]) .csAudCutHandle.dragging::before {
+  box-shadow: 0 0 0 4px rgba(217, 138, 31, 0.28);
+}
 body:not([data-ds-dark-theme]) .csAudWave i { background: #d5d0ef; }
 body:not([data-ds-dark-theme]) .csAudWave i.on { background: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudLocalChip { color: #0f7a5a; background: rgba(16, 138, 102, 0.1); border-color: rgba(16, 138, 102, 0.3); }

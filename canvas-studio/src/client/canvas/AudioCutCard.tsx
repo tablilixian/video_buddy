@@ -9,10 +9,16 @@
  * 只播用户选中的 [start, end] 片段（播到终点自动停、再点即停）；波形走
  * `useWaveBars` 真包络（与节点卡 / 播放器同源），选区内柱条高亮便于定位。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
 import { CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.js'
-import { cutRangeOf, formatAudioClock } from '../../audio-card-mode.js'
+import {
+  audioCutTimeAtX,
+  clampAudioCutEnd,
+  clampAudioCutStart,
+  cutRangeOf,
+  formatAudioClock,
+} from '../../audio-card-mode.js'
 import { formatCardTime } from '../../image-card-mode.js'
 import { useWaveBars } from '../use-waveform.js'
 import { useStudioUi } from '../studio-locale.js'
@@ -58,7 +64,13 @@ export function AudioCutCard(props: AudioCutCardProps) {
   const [end, setEnd] = useState(initial.end)
   const [busy, setBusy] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [dragging, setDragging] = useState<'start' | 'end' | null>(null)
+  // 输入框草稿：保留用户正在输入的小数中间态（如 "12."），失焦 / 拖动 / 加减号时清掉。
+  const [startDraft, setStartDraft] = useState<string | null>(null)
+  const [endDraft, setEndDraft] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const barRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<'start' | 'end' | null>(null)
 
   const sourceId = node.sourceIds[0]
   const source = sourceId === undefined ? undefined : allNodes.find(candidate => candidate.id === sourceId)
@@ -94,6 +106,58 @@ export function AudioCutCard(props: AudioCutCardProps) {
   const output = Math.max(0, end - start)
   const canRecut = source !== undefined && onCutAudio !== undefined && end > start && !busy
   const canPreview = source?.url !== undefined && end > start
+
+  /** 指针横坐标 → 吸附后的裁剪时间（按波形条实际宽度映射）。 */
+  const timeAtPointer = (clientX: number): number => {
+    const rect = barRef.current?.getBoundingClientRect()
+    if (rect === undefined) return 0
+    return audioCutTimeAtX(clientX, rect.left, rect.width, sourceDuration)
+  }
+
+  /** 拖动中：按边更新起点 / 终点，并清掉输入框草稿，让下方数字实时跟着变。 */
+  const applyDrag = (edge: 'start' | 'end', clientX: number): void => {
+    const time = timeAtPointer(clientX)
+    setStartDraft(null)
+    setEndDraft(null)
+    if (edge === 'start') setStart(clampAudioCutStart(time, end))
+    else setEnd(clampAudioCutEnd(time, start, sourceDuration))
+  }
+
+  /** 按住手柄开始拖动：捕获指针，松手前 move 事件都回到手柄上。 */
+  const beginDrag = (edge: 'start' | 'end', event: ReactPointerEvent<HTMLButtonElement>): void => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragRef.current = edge
+    setDragging(edge)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // 个别环境不支持 pointer capture：仍可拖动，只是指针移出手柄后可能丢事件。
+    }
+    applyDrag(edge, event.clientX)
+  }
+
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
+    const edge = dragRef.current
+    if (edge === null) return
+    event.preventDefault()
+    applyDrag(edge, event.clientX)
+  }
+
+  const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>): void => {
+    if (dragRef.current === null) return
+    dragRef.current = null
+    setDragging(null)
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      // 指针已被浏览器自动释放时忽略。
+    }
+  }
+
   const leftPct = sourceDuration > 0 ? clamp((start / sourceDuration) * 100, 0, 100) : 0
   const rightPct = sourceDuration > 0 ? clamp((end / sourceDuration) * 100, 0, 100) : 0
   const selectedBar = (index: number): boolean => {
@@ -216,7 +280,7 @@ export function AudioCutCard(props: AudioCutCardProps) {
           {t('vinAudCutSecRange')}
           <span className="csAudMuted">{t('vinAudCutRangeMuted')}</span>
         </div>
-        <div className="csAudCutBar">
+        <div ref={barRef} className="csAudCutBar">
           <div className="csAudCutSel" style={{ left: `${leftPct}%`, width: `${Math.max(0, rightPct - leftPct)}%` }} />
           <div className="csAudWave">
             {waveBars.map((height, index) => (
@@ -227,6 +291,30 @@ export function AudioCutCard(props: AudioCutCardProps) {
               />
             ))}
           </div>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t('vinAudCutHandleStart')}
+            className={'csAudCutHandle csAudCutHandleStart' + (dragging === 'start' ? ' dragging' : '')}
+            style={{ left: `${leftPct}%` }}
+            onPointerDown={event => { beginDrag('start', event) }}
+            onPointerMove={moveDrag}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onLostPointerCapture={finishDrag}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t('vinAudCutHandleEnd')}
+            className={'csAudCutHandle csAudCutHandleEnd' + (dragging === 'end' ? ' dragging' : '')}
+            style={{ left: `${rightPct}%` }}
+            onPointerDown={event => { beginDrag('end', event) }}
+            onPointerMove={moveDrag}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onLostPointerCapture={finishDrag}
+          />
         </div>
         <div className="csAudCutInputs">
           <span className="csAudCutLabel">{t('vinAudCutStart')}</span>
@@ -234,26 +322,33 @@ export function AudioCutCard(props: AudioCutCardProps) {
             <button
               type="button"
               aria-label={`${t('vinAudCutStart')} −`}
-              onClick={() => { setStart(previous => clamp(previous - CUT_STEP, 0, Math.max(0, end - CUT_STEP))) }}
+              onClick={() => {
+                setStartDraft(null)
+                setStart(previous => clampAudioCutStart(previous - CUT_STEP, end))
+              }}
             >−</button>
             <input
-              type="number"
-              min={0}
-              max={sourceDuration}
-              step={CUT_STEP}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               aria-label={t('vinAudCutRangeAria')}
-              value={formatSeconds(start)}
+              value={startDraft ?? formatSeconds(start)}
               onChange={event => {
-                const value = Number(event.target.value)
-                if (Number.isFinite(value)) setStart(clamp(value, 0, sourceDuration))
+                const raw = event.target.value
+                setStartDraft(raw)
+                const value = Number(raw)
+                if (raw.trim() !== '' && Number.isFinite(value)) setStart(clampAudioCutStart(value, end))
               }}
-              onBlur={() => { setStart(previous => clamp(previous, 0, Math.max(0, sourceDuration))) }}
+              onBlur={() => { setStartDraft(null) }}
             />
             <span className="csAudUnit">{t('vinAudDurationUnit')}</span>
             <button
               type="button"
               aria-label={`${t('vinAudCutStart')} +`}
-              onClick={() => { setStart(previous => clamp(previous + CUT_STEP, 0, Math.max(0, end - CUT_STEP))) }}
+              onClick={() => {
+                setStartDraft(null)
+                setStart(previous => clampAudioCutStart(previous + CUT_STEP, end))
+              }}
             >+</button>
           </div>
           <span className="csAudCutLabel">{t('vinAudCutEnd')}</span>
@@ -261,26 +356,33 @@ export function AudioCutCard(props: AudioCutCardProps) {
             <button
               type="button"
               aria-label={`${t('vinAudCutEnd')} −`}
-              onClick={() => { setEnd(previous => clamp(previous - CUT_STEP, start + CUT_STEP, sourceDuration)) }}
+              onClick={() => {
+                setEndDraft(null)
+                setEnd(previous => clampAudioCutEnd(previous - CUT_STEP, start, sourceDuration))
+              }}
             >−</button>
             <input
-              type="number"
-              min={0}
-              max={sourceDuration}
-              step={CUT_STEP}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               aria-label={t('vinAudCutRangeAriaEnd')}
-              value={formatSeconds(end)}
+              value={endDraft ?? formatSeconds(end)}
               onChange={event => {
-                const value = Number(event.target.value)
-                if (Number.isFinite(value)) setEnd(clamp(value, 0, sourceDuration))
+                const raw = event.target.value
+                setEndDraft(raw)
+                const value = Number(raw)
+                if (raw.trim() !== '' && Number.isFinite(value)) setEnd(clampAudioCutEnd(value, start, sourceDuration))
               }}
-              onBlur={() => { setEnd(previous => clamp(previous, 0, sourceDuration)) }}
+              onBlur={() => { setEndDraft(null) }}
             />
             <span className="csAudUnit">{t('vinAudDurationUnit')}</span>
             <button
               type="button"
               aria-label={`${t('vinAudCutEnd')} +`}
-              onClick={() => { setEnd(previous => clamp(previous + CUT_STEP, start + CUT_STEP, sourceDuration)) }}
+              onClick={() => {
+                setEndDraft(null)
+                setEnd(previous => clampAudioCutEnd(previous + CUT_STEP, start, sourceDuration))
+              }}
             >+</button>
           </div>
           <span className="csAudCutTotal">{t('vinAudCutOutput', { seconds: formatSeconds(output) })}</span>

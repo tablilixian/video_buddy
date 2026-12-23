@@ -3826,3 +3826,19 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5639 项 / 通过 5638 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/client/canvas/AudioAgentCard.tsx`、`src/client/canvas/AudioCutCard.tsx`、`src/client/studio-ui-dicts.ts`、`src/client/styles.ts`、`tests/audio-card-preview-cv555.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；真波形复用既有 `/canvas-studio/waveform` 路由与 `use-waveform.ts`（与节点卡 / 播放器同源），无新路由。
+
+#### CV-556 · 2026-12-23 裁剪卡波形起止点拖动 + 数字联动
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户验收裁剪卡截图反馈：波形上选区的起止点只能看、不能拖；希望拖动起止点时下方「起点/终点」数字实时跟着变，同时保留输入框与加减号做精准定位。旧实现只有输入框 / 加减号能改区间，波形与选区纯展示；且输入框 `type=number` 受控会吞掉小数中间态（输入「12.」被重置），输入框也未限制起点不能追上终点。
+- **实现**：
+  1. `src/audio-card-mode.ts`：新增 `AUDIO_CUT_MIN_GAP = 0.1`、`clampAudioCutStart(value, end)`、`clampAudioCutEnd(value, start, duration)`、`audioCutTimeAtX(clientX, rectLeft, rectWidth, duration)` —— 统一 0.1s 吸附与最小间隔，宽度为 0 / 源长无效时安全返回 0。
+  2. `AudioCutCard.tsx`：波形条挂 `barRef`，选区左右边界各加一个 `.csAudCutHandle` 手柄（`left: leftPct% / rightPct%`）；`pointerdown` 捕获指针并 `setPointerCapture`，`pointermove` 按波形条 `getBoundingClientRect()` 实际宽度换算时间并写 start / end，`pointerup` / `pointercancel` / `lostpointercapture` 结束拖动；仅响应主键 / 触摸。
+  3. 联动：拖动时清空输入框草稿 `startDraft` / `endDraft`，输入框 `value={draft ?? formatSeconds(state)}` 随 state 实时变化；输入框改 `type="text" inputMode="decimal"` 保留「12.」中间态；输入值与加减号统一走 `clampAudioCutStart` / `clampAudioCutEnd`，起点最大 `end - 0.1`、终点最小 `start + 0.1`。
+  4. `styles.ts`：`.csAudCutHandle` 20px 热区、`ew-resize`、`touch-action: none`，`::before` 竖条手柄悬停 / `.dragging` 时加长高亮；亮色主题补 `#d98a1f` 覆盖。
+  5. `studio-ui-dicts.ts`：新增 `vinAudCutHandleStart` / `vinAudCutHandleEnd`（zh/en 成对）。
+  6. **测试**：新增 `tests/audio-cut-drag-cv556.test.mjs`（4 条：纯函数夹紧与换算；手柄 pointer capture / move / up / cancel；拖动清草稿与输入框 / 加减号同源；样式与字典双语成对）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5643 项 / 通过 5642 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/audio-card-mode.ts`、`src/client/canvas/AudioCutCard.tsx`、`src/client/studio-ui-dicts.ts`、`src/client/styles.ts`、`tests/audio-cut-drag-cv556.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；纯前端交互与纯函数，无新路由 / 无新依赖。

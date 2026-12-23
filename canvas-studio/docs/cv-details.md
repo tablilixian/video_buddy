@@ -3811,3 +3811,18 @@
 - **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5615 项 / 通过 5614 / 失败 0 / 1 skipped**。
 - **涉及文件**：`src/client/styles.ts`、`tests/card-ref-row-fit-cv554.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动；仅样式盒模型，不改任何组件结构。
+
+#### CV-555 · 2026-12-23 音频卡试听修正 + 裁剪片段试听 + 真波形
+
+- **状态**：已修复·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/问题**：用户验收音频节点编辑卡截图反馈三点：① 「交给 agent」卡点「试听」后停不下来，按「停止」无效 —— `AudioAgentCard.togglePlay` 每次 `new Audio(node.url)` 却不保存引用，停止分支只 `setPlaying(false)`，声音继续播；且该卡上方的音频节点本身可直接播放，试听按钮多余。② 裁剪卡的「来源音频」行也放了原声试听，用户需要的是试听下方选中的裁剪片段，不是整段原声。③ 裁剪卡波形是固定装饰条（伪随机 `WAVE_BARS`），无法用来定位裁剪点。
+- **实现**：
+  1. `AudioAgentCard.tsx`：删除 `playing` 状态、`togglePlay` 与参考行试听按钮，参考行保持只读静态展示。
+  2. `AudioCutCard.tsx`：来源行移除原声试听（保留「查看源节点」）；裁剪区间行末新增「▶ 试听片段 / ■ 停止」按钮（`.csAudCutPlay`）：`new Audio(source.url)` 从 `start` 起播（`currentTime = begin`），`timeupdate` 到 `end - 0.02` 自动暂停并复位；再点即 `pause()` + 清引用 + 复位按钮；改起点/终点/来源 URL 或卡片卸载时 `useEffect` 立即停声；`play()` 失败 toast `vinPlayFailed`。
+  3. 波形改走统一出口 `useWaveBars(source?.url, 46)`（Host ffmpeg 真包络，失败退回确定性降级）；按柱条中点是否落在 `[start, end]` 给柱条加 `.on` 高亮（亮色主题补 `#d98a1f` 覆盖）。
+  4. 字典新增 `vinAudCutPreviewPlay` / `vinAudCutPreviewStop`（zh/en 成对）。
+  5. **测试**：新增 `tests/audio-card-preview-cv555.test.mjs`（4 条：agent 卡无试听；裁剪卡来源行无试听 + 区间试听/停止/自动停/卸载停/改区间停；真波形 + 选区高亮；字典双语成对）。
+- **验证**：`npm run typecheck` / `npm run build` / `npm run verify:loader` / `npm run test:smoke` 全通过，smoke **5639 项 / 通过 5638 / 失败 0 / 1 skipped**。
+- **涉及文件**：`src/client/canvas/AudioAgentCard.tsx`、`src/client/canvas/AudioCutCard.tsx`、`src/client/studio-ui-dicts.ts`、`src/client/styles.ts`、`tests/audio-card-preview-cv555.test.mjs`。
+- **上游依赖 / 遗留**：无上游改动；真波形复用既有 `/canvas-studio/waveform` 路由与 `use-waveform.ts`（与节点卡 / 播放器同源），无新路由。

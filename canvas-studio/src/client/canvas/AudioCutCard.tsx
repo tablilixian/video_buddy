@@ -4,12 +4,17 @@
  * 裁剪是 Host 侧本地 ffmpeg 的**派生动作**：不调后端、不花积分、不可「重放」。
  * 卡片只给三件事：看清来源（哪个音频、总长多少）、改裁剪区间（起点 / 终点）、
  * 重新裁剪（每次落一张新卡，源节点保留 —— 与 `cut_audio` 工具说明一致）。
+ *
+ * CV-555：来源行不再放原声试听（节点本身可直接播放）；试听按钮移到裁剪区间内，
+ * 只播用户选中的 [start, end] 片段（播到终点自动停、再点即停）；波形走
+ * `useWaveBars` 真包络（与节点卡 / 播放器同源），选区内柱条高亮便于定位。
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { StudioCanvasNode, StudioCanvasView } from '../../contracts/canvas.js'
 import { CHROME_CARD_WIDTH_AUDIO } from '../../canvas-aspect.js'
 import { cutRangeOf, formatAudioClock } from '../../audio-card-mode.js'
 import { formatCardTime } from '../../image-card-mode.js'
+import { useWaveBars } from '../use-waveform.js'
 import { useStudioUi } from '../studio-locale.js'
 import { useCardPlacement } from './use-card-placement.js'
 import { AudioCardHead } from './AudioCardChrome.js'
@@ -29,16 +34,8 @@ export interface AudioCutCardProps {
   onClose(): void
 }
 
-/** 固定装饰波形（确定性高度，不随渲染抖动）。 */
-const WAVE_BARS: readonly number[] = (() => {
-  const out: number[] = []
-  let seed = 91
-  for (let i = 0; i < 46; i += 1) {
-    seed = (seed * 9301 + 49297) % 233280
-    out.push(18 + Math.round((seed / 233280) * 78))
-  }
-  return out
-})()
+/** 波形条数（真包络经 useWaveBars 向 Host 取，取不到时确定性降级，CV-555）。 */
+const CUT_WAVE_BARS = 46
 
 const CUT_STEP = 0.5
 
@@ -68,26 +65,89 @@ export function AudioCutCard(props: AudioCutCardProps) {
   const sourceDuration = typeof source?.duration === 'number' && source.duration > 0
     ? source.duration
     : Math.max(initial.end, typeof node.duration === 'number' ? node.duration : 0)
+  const waveBars = useWaveBars(source?.url, CUT_WAVE_BARS)
+
+  /** 停掉正在播的片段试听（暂停 + 清引用 + 复位按钮态）。 */
+  const stopPreview = (): void => {
+    const el = audioRef.current
+    if (el !== null) {
+      el.pause()
+      audioRef.current = null
+    }
+    setPlaying(false)
+  }
+
+  // 区间改了、来源换了或卡片不可见：立刻停掉旧片段，避免继续播旧选区 / 声音跟着卡片走。
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause()
+      audioRef.current = null
+    }
+  }, [])
+  useEffect(() => {
+    if (audioRef.current === null) return
+    stopPreview()
+  }, [start, end, source?.url, placement.visible])
+
   if (!placement.visible) return null
 
   const output = Math.max(0, end - start)
   const canRecut = source !== undefined && onCutAudio !== undefined && end > start && !busy
+  const canPreview = source?.url !== undefined && end > start
   const leftPct = sourceDuration > 0 ? clamp((start / sourceDuration) * 100, 0, 100) : 0
   const rightPct = sourceDuration > 0 ? clamp((end / sourceDuration) * 100, 0, 100) : 0
+  const selectedBar = (index: number): boolean => {
+    if (sourceDuration <= 0) return false
+    const middle = ((index + 0.5) / waveBars.length) * sourceDuration
+    return middle >= start && middle <= end
+  }
 
-  const togglePlay = (): void => {
+  /** 试听裁剪区间：从起点播到终点自动停（不是原声从头播）。 */
+  const togglePreview = (): void => {
     const url = source?.url
     if (url === undefined) return
     if (playing) {
-      audioRef.current?.pause()
-      setPlaying(false)
+      stopPreview()
       return
     }
-    audioRef.current?.pause()
+    if (!(end > start)) {
+      onToast?.(t('vinAudCutInvalid'))
+      return
+    }
+    stopPreview()
     const el = new Audio(url)
-    el.addEventListener('ended', () => { setPlaying(false) })
-    void el.play().then(() => { setPlaying(true) }).catch(() => { onToast?.(t('vinPlayFailed')) })
     audioRef.current = el
+    setPlaying(true)
+    const begin = start
+    const finish = end
+    const finishIfCurrent = (): void => {
+      if (audioRef.current !== el) return
+      el.pause()
+      audioRef.current = null
+      setPlaying(false)
+    }
+    el.addEventListener('ended', finishIfCurrent)
+    el.addEventListener('timeupdate', () => {
+      if (el.currentTime >= finish - 0.02) finishIfCurrent()
+    })
+    el.addEventListener('error', () => {
+      finishIfCurrent()
+      onToast?.(t('vinPlayFailed'))
+    })
+    const beginPlay = (): void => {
+      if (audioRef.current !== el) return
+      try {
+        el.currentTime = begin
+      } catch {
+        // 元数据未就绪时个别浏览器会拒设 currentTime，退回从头播。
+      }
+      void el.play().catch(() => {
+        finishIfCurrent()
+        onToast?.(t('vinPlayFailed'))
+      })
+    }
+    if (el.readyState >= 1) beginPlay()
+    else el.addEventListener('loadedmetadata', beginPlay, { once: true })
   }
 
   const recut = async (): Promise<void> => {
@@ -141,12 +201,6 @@ export function AudioCutCard(props: AudioCutCardProps) {
                 : t('vinAudCutSourceMeta', { duration: formatAudioClock(sourceDuration) })}
             </span>
           </span>
-          <button
-            type="button"
-            className="csAudRefBtn"
-            disabled={source?.url === undefined}
-            onClick={togglePlay}
-          >{playing ? t('vinAudRefStop') : t('vinAudRefPlay')}</button>
           {source !== undefined && onOpenSource !== undefined && (
             <button
               type="button"
@@ -165,7 +219,13 @@ export function AudioCutCard(props: AudioCutCardProps) {
         <div className="csAudCutBar">
           <div className="csAudCutSel" style={{ left: `${leftPct}%`, width: `${Math.max(0, rightPct - leftPct)}%` }} />
           <div className="csAudWave">
-            {WAVE_BARS.map((height, index) => <i key={index} style={{ height: `${height}%` }} />)}
+            {waveBars.map((height, index) => (
+              <i
+                key={index}
+                className={selectedBar(index) ? 'on' : undefined}
+                style={{ height: `${height}%` }}
+              />
+            ))}
           </div>
         </div>
         <div className="csAudCutInputs">
@@ -224,6 +284,13 @@ export function AudioCutCard(props: AudioCutCardProps) {
             >+</button>
           </div>
           <span className="csAudCutTotal">{t('vinAudCutOutput', { seconds: formatSeconds(output) })}</span>
+          <button
+            type="button"
+            className="csAudRefBtn csAudCutPlay"
+            disabled={!canPreview && !playing}
+            title={end <= start ? t('vinAudCutInvalid') : undefined}
+            onClick={togglePreview}
+          >{playing ? t('vinAudCutPreviewStop') : t('vinAudCutPreviewPlay')}</button>
         </div>
         <div className="csAudHintLine">{t('vinAudCutHint')}</div>
       </section>

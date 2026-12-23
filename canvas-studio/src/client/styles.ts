@@ -14235,7 +14235,9 @@ button.csCardRefRow:hover {
   gap: 2px; padding: 0 6px; pointer-events: none;
 }
 .csAudWave i { flex: 1 1 0; min-width: 1px; border-radius: 2px; background: var(--cs-border-strong, #39424f); }
+.csAudWave i.on { background: var(--cs-accent, #ffb066); }
 .csAudCutInputs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.csAudCutPlay { margin-left: auto; }
 .csAudCutLabel { font-size: 11px; color: var(--cs-muted, #6b737f); }
 .csAudCutTotal { font-size: 11px; font-weight: 600; color: var(--cs-text-2, #9aa2ae); }
 .csAudLocalChip {
@@ -14348,6 +14350,7 @@ body:not([data-ds-dark-theme]) .csAudSwitch.on { background: rgba(217, 138, 31, 
 body:not([data-ds-dark-theme]) .csAudSwitch.on i { background: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudCutSel { background: rgba(217, 138, 31, 0.12); border-color: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudWave i { background: #d5d0ef; }
+body:not([data-ds-dark-theme]) .csAudWave i.on { background: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudLocalChip { color: #0f7a5a; background: rgba(16, 138, 102, 0.1); border-color: rgba(16, 138, 102, 0.3); }
 body:not([data-ds-dark-theme]) .csAudDialogMask { background: rgba(22, 22, 40, 0.35); }
 

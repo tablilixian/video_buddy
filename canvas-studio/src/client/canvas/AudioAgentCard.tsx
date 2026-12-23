@@ -3,7 +3,7 @@
  *
  * 服务对象：**没有可编辑生成参数的音频** —— 用户上传、聊天附件、导入素材等。
  * 交互纪律与图片的 `ImageAgentCard` 一致：
- * - 固定参考行只读展示「将以它作为引用交给 agent」；
+ * - 固定参考行只读展示「将以它作为引用交给 agent」（不放试听按钮：节点本身可直接播放，CV-555）；
  * - 快捷意图 chips 只把整句填入输入框（不自动发送，用户可改）；
  * - 「发送给 agent」= 把节点引用 + 用户说明填入对话输入框并聚焦（不自动提交）；
  * - 空文本禁用、⌘/Ctrl+Enter 发送、Esc 关卡。
@@ -39,7 +39,6 @@ export function AudioAgentCard(props: AudioAgentCardProps) {
   const { node, view, viewport, bottomInset, onSendToAgent, onToast, onClose } = props
   const { t } = useStudioUi()
   const [text, setText] = useState('')
-  const [playing, setPlaying] = useState(false)
   const placement = useCardPlacement({ node, view, viewport, bottomInset, widthMax: 560, viewportRatio: 0.92 })
   if (!placement.visible) return null
 
@@ -49,17 +48,6 @@ export function AudioAgentCard(props: AudioAgentCardProps) {
   const canSend = trimmed !== '' && onSendToAgent !== undefined
   const durationText = typeof node.duration === 'number' && node.duration > 0 ? formatAudioClock(node.duration) : ''
   const meta = [durationText, sourceLabel, formatCardTime(node.createdAt)].filter(part => part !== '').join(' · ')
-
-  const togglePlay = (): void => {
-    if (node.url === undefined) return
-    if (playing) {
-      setPlaying(false)
-      return
-    }
-    const el = new Audio(node.url)
-    el.addEventListener('ended', () => { setPlaying(false) })
-    void el.play().then(() => { setPlaying(true) }).catch(() => { onToast?.(t('vinPlayFailed')) })
-  }
 
   const send = (): void => {
     if (!canSend) return
@@ -105,12 +93,6 @@ export function AudioAgentCard(props: AudioAgentCardProps) {
             <span className="csAudRefName">{title}</span>
             <span className="csAudRefMeta">{[durationText, sourceLabel].filter(part => part !== '').join(' · ')}</span>
           </span>
-          <button
-            type="button"
-            className="csAudRefBtn"
-            disabled={node.url === undefined}
-            onClick={togglePlay}
-          >{playing ? t('vinAudRefStop') : t('vinAudRefPlay')}</button>
         </div>
       </section>
 

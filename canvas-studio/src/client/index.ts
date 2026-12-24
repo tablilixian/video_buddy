@@ -40,6 +40,7 @@ import { decideRenderPollStep } from '../render-poll-gate.js'
 import { summarizeTurnFailures, type TurnToolEvent } from '../turn-failure-summary.js'
 // 2026-12-24：会话运行态按 sessionId 记账（并发会话的后台结束也要触发项目列表刷新）。
 import { createSessionRunTracker } from '../session-run-tracker.js'
+import { recordStatusRefresh, settleStatusRefresh, type PendingStatusRefresh } from '../project-status-refresh.js'
 import { clearRenderProgress, setRenderProgress } from './render-progress.js'
 // REQ-041：渲染结算后刷新分镜卡的段清单（段产物属于渲染态，不进项目文档）。
 import { notifySegmentMediaRefresh } from '../segment-media-signal.js'
@@ -1502,9 +1503,12 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   // GET /projects 回来，just-done / failed 徽标立刻亮起 —— 事件驱动，不轮询。
   //
   // 2026-12-24：运行态改为**按会话 id 记账**（不再是一个全局布尔只盯当前会话）。
-  // 真机事故：4 个会话并发跑，只有最早结束的那个（当时正被打开）触发过刷新，其余
+  // 真机事故一：4 个会话并发跑，只有最早结束的那个（当时正被打开）触发过刷新，其余
   // 3 个后台会话结束不刷新；左栏停在旧 `lastRun=running`，被读侧兜底 / 30 分钟判旧
   // 退成「空闲」暂停图标。现在任意会话 running→false（含归档消失）都会触发刷新。
+  // 真机事故二（同日）：只在结束时刷新又漏了反方向 —— 上一轮落 done 后客户端刷新到
+  // done，下一轮开跑（turn/start 落 running）没有刷新入口，正在执行的项目全显示绿勾。
+  // 现在 running 的**两个方向**（started / finished）都触发刷新。
   const sessionRunTracker = createSessionRunTracker()
   /**
    * F3：本轮画布媒体工具的失败/成功事件（轮初清空、轮末结算）。
@@ -1519,49 +1523,57 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     }
     turnToolEvents.push(event)
   }
-  // 轮末落盘是异步的（Host turn/end 里 `await registry.setLastRun`）：running→false
-  // 后立刻 GET /projects 可能先于落盘到达、仍拿到 running。故延迟一拍再拉；若刚结束
-  // 的会话所属项目 lastRun 还是 running，就短退避重试几次（只针对这些项目，不会因
-  // 其它真在跑的会话无限重试）。
+  // 落盘是异步的（Host turn/start 与 turn/end 里 `await registry.setLastRun`）：观察到
+  // running 翻转后立刻 GET /projects 可能先于落盘到达、拿到上一拍的值。故延迟一拍再拉；
+  // 刷新后按期望复核（开跑 → lastRun 应为 running；结束 → lastRun 应不再是 running），
+  // 没满足的项目继续挂起、短退避重试几次（只针对这些项目，不会无限重试）。
+  //
+  // 2026-12-24 第二次真机事故：只在「结束」刷新不够 —— turn 1 落 done 后客户端刷新到
+  // done，紧接着 turn 2 开跑落 running，客户端没有开跑的刷新入口，左栏就停在旧的 done
+  // （正在执行的 4 个项目全显示绿勾）。开跑与结束两个方向都要刷，见 project-status-refresh.ts。
   const PROJECT_STATUS_REFRESH_DELAY_MS = 300
   const PROJECT_STATUS_REFRESH_RETRY_DELAY_MS = 400
   const PROJECT_STATUS_REFRESH_MAX_RETRIES = 3
   let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let statusRefreshRetries = 0
-  const finishedProjectIds = new Set<string>()
-  const refreshFinishedProjects = async (): Promise<void> => {
+  const pendingStatusRefresh: PendingStatusRefresh = new Map()
+  const lastRunStatusOf = (projectId: string): string | undefined =>
+    storeInstance.getSnapshot().projects.find(entry => entry.id === projectId)?.lastRun?.status
+  const refreshPendingProjects = async (): Promise<void> => {
     await refreshProjects({ quiet: true })
-    const projects = storeInstance.getSnapshot().projects
-    const stillRunning = [...finishedProjectIds].filter((id) => {
-      const project = projects.find(entry => entry.id === id)
-      return project?.lastRun?.status === 'running'
-    })
-    if (stillRunning.length === 0 || statusRefreshRetries >= PROJECT_STATUS_REFRESH_MAX_RETRIES) {
-      finishedProjectIds.clear()
+    const remaining = settleStatusRefresh(pendingStatusRefresh, lastRunStatusOf)
+    if (remaining.length === 0 || statusRefreshRetries >= PROJECT_STATUS_REFRESH_MAX_RETRIES) {
+      pendingStatusRefresh.clear()
       statusRefreshRetries = 0
       return
     }
     statusRefreshRetries += 1
     statusRefreshTimer = setTimeout(() => {
       statusRefreshTimer = null
-      void refreshFinishedProjects()
+      void refreshPendingProjects()
     }, PROJECT_STATUS_REFRESH_RETRY_DELAY_MS)
   }
-  /** 任意会话结束（不限于当前打开）→ 去抖后静默拉一次项目列表，让 lastRun 终态落进 store。 */
-  const scheduleProjectStatusRefresh = (finishedSessionIds: readonly string[]): void => {
+  /**
+   * 任意会话的 running 翻转（不限于当前打开）→ 去抖后静默拉一次项目列表，让 lastRun
+   * 的最新事实落进 store：开跑 = running（点亮执行中），结束 = done/failed/stopped。
+   */
+  const scheduleProjectStatusRefresh = (sessionIds: readonly string[], direction: 'started' | 'finished'): void => {
     const sessions = sessionSvc.list.getSnapshot()
     const projects = storeInstance.getSnapshot().projects
-    const finished = new Set(finishedSessionIds)
+    const target = new Set(sessionIds)
+    const projectIds: string[] = []
     for (const session of Object.values(sessions.byId)) {
-      if (!finished.has(session.id)) continue
+      if (!target.has(session.id)) continue
       const project = projects.find(entry => entry.dir === session.cwd)
-      if (project !== undefined) finishedProjectIds.add(project.id)
+      if (project !== undefined) projectIds.push(project.id)
     }
+    if (projectIds.length === 0) return
+    recordStatusRefresh(pendingStatusRefresh, direction, projectIds)
     statusRefreshRetries = 0
     if (statusRefreshTimer !== null) clearTimeout(statusRefreshTimer)
     statusRefreshTimer = setTimeout(() => {
       statusRefreshTimer = null
-      void refreshFinishedProjects()
+      void refreshPendingProjects()
     }, PROJECT_STATUS_REFRESH_DELAY_MS)
   }
   const syncSessionActivity = (): void => {
@@ -1598,7 +1610,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       turnToolEvents = []
       turnEventsProjectId = null
     }
-    if (change.finished.length > 0) scheduleProjectStatusRefresh(change.finished)
+    if (change.finished.length > 0) scheduleProjectStatusRefresh(change.finished, 'finished')
+    if (change.started.length > 0) scheduleProjectStatusRefresh(change.started, 'started')
   }
 
   // ── REQ-005 v1.3（变体 A）：首页 draft 落点 ────────────────────────────────  // 首页 = projectId === null，宿主卡的发送/附件都要落到一个真实 workspace/会话

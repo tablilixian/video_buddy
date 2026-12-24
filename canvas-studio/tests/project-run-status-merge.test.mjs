@@ -84,10 +84,13 @@ test('接线：客户端按会话 id 记账，任意会话结束都触发刷新�
   assert.match(client, /createSessionRunTracker\(\)/, '必须按会话 id 追踪运行态')
   assert.match(client, /sessionRunTracker\.update\(Object\.values\(sessions\.byId\)\)/,
     '每次会话列表快照都要喂给追踪器')
-  assert.match(client, /if \(change\.finished\.length > 0\) scheduleProjectStatusRefresh\(change\.finished\)/,
+  assert.match(client, /scheduleProjectStatusRefresh\(change\.finished, 'finished'\)/,
     '任意会话结束（不限于当前打开）都必须触发项目列表刷新')
-  assert.match(client, /PROJECT_STATUS_REFRESH_MAX_RETRIES/, '轮末异步落盘的竞态必须有重试兜底')
-  assert.match(client, /project\?\.lastRun\?\.status === 'running'/, '重试判据 = 刚结束项目的 lastRun 仍是 running')
+  assert.match(client, /scheduleProjectStatusRefresh\(change\.started, 'started'\)/,
+    '任意会话开跑也必须触发刷新（否则上一轮 done 会盖住正在执行的 running）')
+  assert.match(client, /PROJECT_STATUS_REFRESH_MAX_RETRIES/, '异步落盘的竞态必须有重试兜底')
+  assert.match(client, /settleStatusRefresh\(pendingStatusRefresh, lastRunStatusOf\)/,
+    '刷新后必须按期望复核（开跑=running / 结束=非 running）')
 })
 
 test('接线：注册表合流走三路合并（不得退回内存整条覆盖）', () => {

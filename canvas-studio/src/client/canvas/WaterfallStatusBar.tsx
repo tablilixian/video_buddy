@@ -3,7 +3,7 @@
  *
  * Demo（canvas-waterfall-demo-2026-10-26）顶栏的落地版：
  *   第一行 = 全局进度条（done/total）+ 活动行（「镜 3 · 仓库特写」）+ 开关组；
- *   第二行 = 阶段 chips（n/m + done/running/fail 三态着色，点击滚动定位到节）。
+ *   第二行 = 八节阶段 chips（n/m + done/running/fail 三态着色，点击滚动定位到节）。
  *
  * 数据全部来自 `computeWaterfallLayout` 的只读产出（stats / activity / sections），
  * 本组件零状态、零派生 —— 「谁在生成」的唯一事实源仍是布局函数（节点瞬态字段）。
@@ -40,9 +40,22 @@ export interface WaterfallStatusBarProps {
   onRevealSection(stage: WaterfallStage): void
 }
 
-const WF_SECTION_KEYS: Readonly<Record<WaterfallStage, 'wfSectionCreative' | 'wfSectionShots' | 'wfSectionAudio' | 'wfSectionFilm' | 'wfSectionOther'>> = {
+type WfSectionKey =
+  | 'wfSectionCreative'
+  | 'wfSectionAsset'
+  | 'wfSectionLook'
+  | 'wfSectionShots'
+  | 'wfSectionOrphan'
+  | 'wfSectionAudio'
+  | 'wfSectionFilm'
+  | 'wfSectionOther'
+
+const WF_SECTION_KEYS: Readonly<Record<WaterfallStage, WfSectionKey>> = {
   creative: 'wfSectionCreative',
+  asset: 'wfSectionAsset',
+  look: 'wfSectionLook',
   shots: 'wfSectionShots',
+  orphan: 'wfSectionOrphan',
   audio: 'wfSectionAudio',
   film: 'wfSectionFilm',
   other: 'wfSectionOther',

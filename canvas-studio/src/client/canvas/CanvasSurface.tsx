@@ -70,6 +70,11 @@ const MIN_NODE_SIZE = 50
 const trayBorderColor = (stats: { failed: number; running: number }): string =>
   stats.failed > 0 ? 'rgba(255,93,93,.55)' : stats.running > 0 ? 'rgba(15,220,120,.85)' : 'rgba(15,220,120,.4)'
 
+/** 2026-12-24：可在历程视图里折叠的节（创意/其他默认折叠，定妆可整节收起）。 */
+const WF_COLLAPSIBLE_STAGES: ReadonlySet<WaterfallStage> = new Set(['creative', 'look', 'other'])
+/** 创意/其他默认只显示节头；点击节头展开。 */
+const WF_DEFAULT_COLLAPSED: ReadonlySet<WaterfallStage> = new Set(['creative', 'other'])
+
 /**
  * CV-284 → CV-508：image/video 节点 resize 的锁比比例（**画面**区，不是整框）。
  *
@@ -1380,6 +1385,18 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   // REQ-040 A：缩略盒档位 —— 进入历程视图时按视口像素宽定档一次（进入时定档，
   // resize 不重排，避免拖窗口时布局反复跳动）；缺省 360 = 旧行为。
   const [wfThumb, setWfThumb] = useState(360)
+  // 2026-12-24：八节历程视图的折叠态 —— 创意/其他默认只留节头，点节头展开；
+  // 定妆节也可整节收起（四视图/竖图已固定格高，不拉长整页）。
+  const [wfCollapsedStages, setWfCollapsedStages] = useState<ReadonlySet<WaterfallStage>>(() => new Set(WF_DEFAULT_COLLAPSED))
+  const toggleWaterfallSection = useCallback((stage: WaterfallStage): void => {
+    if (!WF_COLLAPSIBLE_STAGES.has(stage)) return
+    setWfCollapsedStages((prev) => {
+      const next = new Set(prev)
+      if (next.has(stage)) next.delete(stage)
+      else next.add(stage)
+      return next
+    })
+  }, [])
   // REQ-040 B：版本堆栈浮层 —— 展开某张卡名下的被折叠历史（键 = 链尾节点 id）。
   const [stackNodeId, setStackNodeId] = useState<string | null>(null)
   useEffect(() => {
@@ -1405,9 +1422,11 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
         foldSuperseded: !showDeprecated,
         // REQ-041：段产物自成一格（一行一镜的「视频」位）。
         segmentRefsWithMedia,
+        // 2026-12-24：八节折叠（分镜节不受影响）。
+        collapsedStages: wfCollapsedStages,
       })
       : null),
-    [waterfallOn, visibleNodes, view.waterfallShowText, showAuxiliaryProp, wfThumb, showDeprecated, segmentRefsWithMedia],
+    [waterfallOn, visibleNodes, view.waterfallShowText, showAuxiliaryProp, wfThumb, showDeprecated, segmentRefsWithMedia, wfCollapsedStages],
   )
   const waterfallNodes = useMemo(() => {
     if (waterfallLayout === null) return ordered
@@ -1673,11 +1692,14 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
   // （分镜节 = 第一个托盘的卡）：整节往往比视口高，fit 整节会缩得过小，
   // 对锚点 reveal/fit 的落点就是节头附近，符合「跳到这一节」的读法。
   const handleRevealSection = useCallback((stage: WaterfallStage): void => {
-    const section = waterfallFitRef.current?.sections.find(item => item.stage === stage)
-    if (section === undefined) return
-    const anchor = section.nodeIds[0]
+    const layout = waterfallFitRef.current
+    const section = layout?.sections.find(item => item.stage === stage)
+    if (layout === null || layout === undefined || section === undefined) return
+    // 折叠节没有节点盒：直接对节头区域适配；展开节仍取第一个可见节点作锚点。
+    const anchor = section.nodeIds.find(id => layout.boxes.has(id))
     if (anchor !== undefined) revealNodesOrFit([anchor])
-  }, [revealNodesOrFit])
+    else fitToBounds(section.box)
+  }, [fitToBounds, revealNodesOrFit])
 
   // REQ-040 B：版本堆栈角标点击 —— 打开历史浮层（数据 = stacks.get(链尾 id)）。
   const handleOpenStack = useCallback((node: StudioCanvasNode): void => {
@@ -1810,39 +1832,56 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           />
         ))}
         {/* REQ-036：历程节头 —— 每节的名称 + 计数，画布空间定位、字号按屏幕
-            恒定（除以 scale），不参与任何指针交互。REQ-040 A：计数改 done/total
-            口径并追加生成中 / 失败徽标（推进过程在画布上直接可读）。 */}
-        {waterfallOn && waterfallLayout?.sections.map(section => (
-          <div
-            key={`wf-sec-${section.stage}`}
-            aria-hidden
-            style={{
-              position: 'absolute',
-              left: section.box.x,
-              top: section.box.y + 6,
-              /* 节头字号屏幕恒定（÷scale），但布局预留的节头区是**画布空间**的
-                 SECTION_HEAD_H=56 —— 缩小画布后 ÷scale 会让画布空间字号膨胀
-                 （scale 0.25 → 68px）压进节点区被盖住。钳到「预留高 − 上下边距」，
-                 既不越界，缩放时仍保持「尽量大」的屏幕可读性。 */
-              fontSize: Math.min(17 / view.scale, SECTION_HEAD_H - 12),
-              fontWeight: 600,
-              /* 2026-12-14：此前写死白字+黑阴影，只按深色画布设计 —— 浅色轨
-                 画布是 #EFEFF4，白字糊在浅底上完全读不出「分镜 N 镜·M 卡」。
-                 改走宿主 label-primary：浅色=深灰、深色=近白，随主题自动反转。
-                 阴影同理改为随主题的描边色，浅色轨不再有黑边。 */
-              color: 'var(--dsw-alias-label-primary)',
-              textShadow: '0 1px 2px var(--dsw-alias-bg-layer-1)',
-              whiteSpace: 'nowrap',
-              pointerEvents: 'none',
-            }}
-          >
-            {section.stage === 'shots'
-              ? uiT('surfaceSectionTitle', { title: section.title, shots: waterfallShotCount, cards: section.stats.total })
-              : uiT('surfaceSectionDone', { title: section.title, done: section.stats.done, total: section.stats.total })}
-            {section.stats.running > 0 ? uiT('surfaceRunningChip') : ''}
-            {section.stats.failed > 0 ? uiT('surfaceFailedChip', { count: section.stats.failed }) : ''}
-          </div>
-        ))}
+            恒定（除以 scale）。REQ-040 A：计数改 done/total 口径并追加生成中 /
+            失败徽标（推进过程在画布上直接可读）。2026-12-24：可折叠节头可点击展开/收起。 */}
+        {waterfallOn && waterfallLayout?.sections.map(section => {
+          const collapsible = WF_COLLAPSIBLE_STAGES.has(section.stage)
+          return (
+            <div
+              key={section.stage}
+              style={{
+                position: 'absolute',
+                left: section.box.x,
+                top: section.box.y + 6,
+                /* 节头字号屏幕恒定（÷scale），但布局预留的节头区是**画布空间**的
+                   SECTION_HEAD_H=56 —— 缩小画布后 ÷scale 会让画布空间字号膨胀
+                   （scale 0.25 → 68px）压进节点区被盖住。钳到「预留高 − 上下边距」，
+                   既不越界，缩放时仍保持「尽量大」的屏幕可读性。 */
+                fontSize: Math.min(17 / view.scale, SECTION_HEAD_H - 12),
+                fontWeight: 600,
+                /* 2026-12-14：此前写死白字+黑阴影，只按深色画布设计 —— 浅色轨
+                   画布是 #EFEFF4，白字糊在浅底上完全读不出「分镜 N 镜·M 卡」。
+                   改走宿主 label-primary：浅色=深灰、深色=近白，随主题自动反转。
+                   阴影同理改为随主题的描边色，浅色轨不再有黑边。 */
+                color: 'var(--dsw-alias-label-primary)',
+                textShadow: '0 1px 2px var(--dsw-alias-bg-layer-1)',
+                whiteSpace: 'nowrap',
+                pointerEvents: collapsible ? 'auto' : 'none',
+                cursor: collapsible ? 'pointer' : undefined,
+                userSelect: collapsible ? 'none' : undefined,
+              }}
+              role={collapsible ? 'button' : undefined}
+              tabIndex={collapsible ? 0 : undefined}
+              aria-expanded={collapsible ? !section.collapsed : undefined}
+              aria-hidden={collapsible ? undefined : true}
+              onPointerDown={collapsible ? (event) => { event.stopPropagation() } : undefined}
+              onPointerUp={collapsible ? (event) => { event.stopPropagation() } : undefined}
+              onClick={collapsible ? (event) => { event.stopPropagation(); toggleWaterfallSection(section.stage) } : undefined}
+              onKeyDown={collapsible ? (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                toggleWaterfallSection(section.stage)
+              } : undefined}
+            >
+              {section.stage === 'shots'
+                ? uiT('surfaceSectionTitle', { title: section.title, shots: waterfallShotCount, cards: section.stats.total })
+                : uiT('surfaceSectionDone', { title: section.title, done: section.stats.done, total: section.stats.total })}
+              {section.stats.running > 0 ? uiT('surfaceRunningChip') : ''}
+              {section.stats.failed > 0 ? uiT('surfaceFailedChip', { count: section.stats.failed }) : ''}
+              {collapsible ? (section.collapsed ? ' ▸' : ' ▾') : ''}
+            </div>
+          )
+        })}
         {!waterfallOn && (
           <CanvasEdges
             nodes={visibleNodes}
@@ -2023,7 +2062,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           屏幕空间浮层（挂在 .csCanvasLayer 外，不随画布缩放），仅历程模式且
           画布非空时出现；位置在层容器之后、NodeActionBar 之前，z 走
           --cs-z-canvas-float 档。 */}
-      {waterfallOn && waterfallLayout !== null && waterfallLayout.boxes.size > 0 && (
+      {waterfallOn && waterfallLayout !== null && waterfallLayout.sections.length > 0 && (
         <WaterfallStatusBar
           stats={waterfallLayout.stats}
           sections={waterfallLayout.sections}

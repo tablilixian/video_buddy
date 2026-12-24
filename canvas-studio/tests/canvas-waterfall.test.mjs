@@ -2,8 +2,8 @@
  * REQ-036：历程瀑布流布局纯函数。
  *
  * 守卫分四层：
- *   - **归节**：五节归属表逐分支（创意 / 分镜托盘 / 音频 / 成片 / 其他兜底），
- *     文本类与辅助卡默认隐藏、分镜卡恒为托盘头（用户拍板 2026-10-26）；
+ *   - **归节**：2026-12-24 八节归属表逐分支（创意 / 素材 / 定妆 / 分镜托盘 /
+ *     待归属 / 声音 / 成片 / 其他兜底），文本类与辅助卡默认隐藏、分镜卡恒为托盘头；
  *   - **血缘**：镜号沿血缘传播（与 CV-223 整理布局共享 deriveShotSemantics，
  *     这里只验瀑布流侧的消费，不重复语义本身）；
  *   - **排序**：节内 createdAt、order 覆盖、被取代节点紧跟取代者、compose 恒末尾；
@@ -15,7 +15,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { computeWaterfallLayout, thumbWidthFromViewport } from '../lib/canvas-waterfall.js'
+import { computeWaterfallLayout, SECTION_HEAD_H, thumbWidthFromViewport } from '../lib/canvas-waterfall.js'
 import { deriveShotSemantics, normalizeCanvasView } from '../lib/canvas-view.js'
 
 const readSource = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -45,23 +45,32 @@ const videoNode = (id, extra = {}) =>
 const sectionOf = (layout, stage) => layout.sections.find(section => section.stage === stage)
 const trayOf = (layout, shot) => layout.trays.find(tray => tray.shot === shot)
 
-test('REQ-036 归节：五节各就各位，节的纵向顺序固定', () => {
+test('2026-12-24 归节：八节各就各位，节的纵向顺序固定', () => {
   const brief = node('brief', { kind: 'text', toolName: 'user_brief' })
-  const concept = node('concept', { toolName: 'image_generate' })
+  const text = node('text1', { kind: 'text' })
+  const asset = node('asset1', { toolName: undefined, origin: 'manual' })
+  const look = node('look1', { toolName: 'image_generate', operationType: 'look', mediaWidth: 768, mediaHeight: 1376 })
   const card = cardNode('card1', 1, { sourceIds: ['brief'] })
   const kf = node('kf1', { toolName: 'image_generate', sourceIds: ['card1'] })
   const video = videoNode('video1', { sourceIds: ['card1'] })
+  const orphan = node('orphan1', { kind: 'video', toolName: 'attach_canvas_asset', videoRoute: { route: 'web-native', scope: 'shot', shotId: 'S9' } })
   const bgm = node('bgm', { kind: 'audio', toolName: 'music_generation' })
   const copy = node('copy', { kind: 'text', toolName: 'write_script' })
   const final = node('final', { kind: 'video', toolName: 'compose' })
-  const layout = computeWaterfallLayout([brief, concept, card, kf, video, bgm, copy, final])
+  const sticky = node('note', { kind: 'sticky', toolName: 'write_note' })
+  const layout = computeWaterfallLayout([brief, text, asset, look, card, kf, video, orphan, bgm, copy, final, sticky], { showText: true })
 
-  assert.deepEqual(layout.sections.map(section => section.stage), ['creative', 'shots', 'audio', 'film'], '空节塌缩，顺序固定')
-  assert.ok(sectionOf(layout, 'creative').nodeIds.includes('concept'), '未绑镜图 → 创意节')
-  assert.ok(sectionOf(layout, 'creative').nodeIds.includes('brief') === false, '文本类默认隐藏')
-  assert.ok(sectionOf(layout, 'audio').nodeIds.includes('bgm'), 'music_generation → 音频节')
-  assert.ok(sectionOf(layout, 'film').nodeIds.includes('copy') === false, '口播文案（纯文本）默认隐藏')
-  assert.ok(sectionOf(layout, 'film').nodeIds.includes('final'), 'compose → 成片节')
+  assert.deepEqual(
+    layout.sections.map(section => section.stage),
+    ['creative', 'asset', 'look', 'shots', 'orphan', 'audio', 'film', 'other'],
+    '空节塌缩，八节顺序固定',
+  )
+  assert.deepEqual(sectionOf(layout, 'creative').nodeIds, ['brief', 'text1', 'copy'], '纯文字策划 → 创意')
+  assert.ok(sectionOf(layout, 'asset').nodeIds.includes('asset1'), '未绑镜图 → 素材 / 定妆按各自口径')
+  assert.ok(sectionOf(layout, 'look').nodeIds.includes('look1'), '未绑镜设定图 → 定妆')
+  assert.ok(sectionOf(layout, 'audio').nodeIds.includes('bgm'), 'music_generation → 声音')
+  assert.ok(sectionOf(layout, 'film').nodeIds.includes('final'), 'compose → 成片')
+  assert.ok(sectionOf(layout, 'other').nodeIds.includes('note'), '便签 → 其他')
 })
 
 test('REQ-036 分镜托盘：同镜聚合、镜号升序、卡为头、镜内产物有序', () => {
@@ -176,39 +185,215 @@ test('REQ-036 默认隐藏：文本类与辅助卡不进布局，开关各自放
   assert.ok(onIds.includes('brief') && onIds.includes('note') && onIds.includes('prompt1') && onIds.includes('frame1'), '开关放开后全部进布局')
 })
 
-test('REQ-036 兜底：未知节点进「其他」节，绝不丢节点；手动上传素材进创意节', () => {
+test('2026-12-24 兜底：未知节点进「其他」节，绝不丢节点；手动上传素材进素材节', () => {
   const uploadV = node('upv', { kind: 'video', toolName: undefined, origin: 'manual' })
   const uploadA = node('upa', { kind: 'audio', origin: 'manual' })
+  const prompt = node('prompt1', { kind: 'prompt', toolName: 'prompt' })
   const weird = node('weird', { kind: 'text', toolName: 'totally_unknown_tool' })
-  const layout = computeWaterfallLayout([uploadV, uploadA, weird])
+  const layout = computeWaterfallLayout([uploadV, uploadA, prompt, weird], { showText: true })
 
-  assert.ok(sectionOf(layout, 'creative').nodeIds.includes('upv'), '手动上传视频 → 创意（与 CV-223 laneOfNode 同口径）')
-  assert.ok(sectionOf(layout, 'creative').nodeIds.includes('upa'), '手动上传音频 → 创意')
+  assert.ok(sectionOf(layout, 'asset').nodeIds.includes('upv'), '手动上传视频 → 素材')
+  assert.ok(sectionOf(layout, 'asset').nodeIds.includes('upa'), '手动上传音频 → 素材')
+  assert.ok(sectionOf(layout, 'other').nodeIds.includes('prompt1'), '提示卡 → 其他兜底')
   assert.ok(sectionOf(layout, 'other').nodeIds.includes('weird'), '未知工具 → 其他兜底')
   const all = layout.sections.flatMap(section => section.nodeIds)
-  assert.equal(all.length, 3, '一个不少')
+  assert.equal(all.length, 4, '一个不少')
 })
 
 test('REQ-036 排序：节内按 createdAt；order 覆盖；被取代节点紧跟取代者；compose 恒末尾', () => {
-  const oldLook = node('lookOld', { toolName: 'image_generate', createdAt: 1, supersededBy: 'lookNew' })
-  const newLook = node('lookNew', { toolName: 'image_generate', createdAt: 5 })
-  const other = node('other1', { toolName: 'image_generate', createdAt: 3 })
+  const oldLook = node('lookOld', { toolName: 'image_generate', operationType: 'look', createdAt: 1, supersededBy: 'lookNew' })
+  const newLook = node('lookNew', { toolName: 'image_generate', operationType: 'look', createdAt: 5 })
+  const other = node('other1', { toolName: 'image_generate', operationType: 'look', createdAt: 3 })
   const creative = computeWaterfallLayout([oldLook, newLook, other])
-  const ids = sectionOf(creative, 'creative').nodeIds
+  const ids = sectionOf(creative, 'look').nodeIds
   assert.ok(Math.abs(ids.indexOf('lookOld') - ids.indexOf('lookNew')) === 1, '被取代版本紧跟取代者')
   assert.ok(ids.indexOf('other1') < ids.indexOf('lookNew'), '取代者按自身 createdAt 排（other1 更早）')
 
   const ordered = computeWaterfallLayout([oldLook, newLook, other], { order: ['other1', 'lookNew'] })
-  const orderedIds = sectionOf(ordered, 'creative').nodeIds
+  const orderedIds = sectionOf(ordered, 'look').nodeIds
   assert.ok(orderedIds.indexOf('other1') < orderedIds.indexOf('lookNew'), 'order 覆盖生效')
   assert.ok(orderedIds.indexOf('lookOld') === orderedIds.indexOf('lookNew') + 1, 'order 下仍紧跟取代者')
   assert.ok(orderedIds.indexOf('lookOld') > orderedIds.indexOf('other1'), '未列入 order 的按 createdAt 追后')
 
-  const midVideo = videoNode('mid', { createdAt: 1 })
+  const subtitle = node('subtitle', { kind: 'video', toolName: 'subtitle_burn', createdAt: 100 })
   const final = node('final', { kind: 'video', toolName: 'compose', createdAt: 2 })
-  const film = computeWaterfallLayout([final, midVideo])
+  const film = computeWaterfallLayout([final, subtitle])
   const filmIds = sectionOf(film, 'film').nodeIds
   assert.equal(filmIds[filmIds.length - 1], 'final', 'compose 恒排成片节末尾（终点语义）')
+})
+
+test('2026-12-24 素材：上传 / 下载 / Agent 导入（含附加音频）统一进素材节', () => {
+  const manualImg = node('manualImg', { kind: 'image', origin: 'manual' })
+  const downloadImg = node('downloadImg', { kind: 'image', toolName: 'download_image' })
+  const importedImg = node('importedImg', { kind: 'image', toolName: 'attach_canvas_asset' })
+  const uploadVideo = node('uploadVideo', { kind: 'video', toolName: 'upload_video', origin: 'manual' })
+  const downloadVideo = node('downloadVideo', { kind: 'video', toolName: 'download_video' })
+  const manualAudio = node('manualAudio', { kind: 'audio', origin: 'manual' })
+  const attachedAudio = node('attachedAudio', { kind: 'audio', toolName: 'attach_canvas_asset' })
+  const legacyRef = node('legacyRef', { kind: 'video', toolName: 'attach_canvas_asset', title: '官网首页 banner.mp4' })
+  const testVideo = node('testVideo', { kind: 'video', toolName: 'attach_canvas_asset', title: '测试视频节点修改' })
+  const layout = computeWaterfallLayout([
+    manualImg, downloadImg, importedImg, uploadVideo, downloadVideo, manualAudio, attachedAudio, legacyRef, testVideo,
+  ])
+
+  assert.deepEqual(layout.sections.map(section => section.stage), ['asset'], '以上全部归素材，不混入创意/声音/成片')
+  const assetIds = sectionOf(layout, 'asset').nodeIds
+  for (const id of ['manualImg', 'downloadImg', 'importedImg', 'uploadVideo', 'downloadVideo',
+    'manualAudio', 'attachedAudio', 'legacyRef', 'testVideo']) {
+    assert.ok(assetIds.includes(id), `${id} 必须进素材节`)
+  }
+})
+
+test('2026-12-24 定妆：未绑镜设定图进定妆（含四视图单节点），绑镜关键帧仍归分镜；固定格高', () => {
+  const look = node('look', { toolName: 'image_generate', operationType: 'look', mediaWidth: 768, mediaHeight: 1376 })
+  const scene = node('scene', { toolName: 'image_generate', operationType: 'scene-concept', mediaWidth: 1920, mediaHeight: 1080 })
+  const sheet = node('sheet', { toolName: 'character_sheet', operationType: 'character-sheet', mediaWidth: 1536, mediaHeight: 1024 })
+  const card = cardNode('card1', 1)
+  // 绑了分镜卡的关键帧即使 operationType='look' 也归分镜（分镜优先硬边界）。
+  const kfLook = node('kfLook', { toolName: 'image_generate', operationType: 'look', sourceIds: ['card1'] })
+  const layout = computeWaterfallLayout([look, scene, sheet, card, kfLook], { thumbWidth: 360 })
+
+  assert.deepEqual(layout.sections.map(section => section.stage), ['look', 'shots'])
+  assert.deepEqual([...sectionOf(layout, 'look').nodeIds].sort(), ['look', 'scene', 'sheet'],
+    '四视图整张只算 1 个节点；绑镜的 look 关键帧不得进定妆')
+  assert.deepEqual(trayOf(layout, 1).nodeIds, ['card1', 'kfLook'], 'look 关键帧仍留在镜 1 托盘')
+  const expectedH = Math.round(360 * 2 / 3)
+  for (const id of ['look', 'scene', 'sheet']) {
+    assert.equal(layout.boxes.get(id).height, expectedH, `${id} 定妆卡固定高度，不被竖图/真实分辨率拉长`)
+  }
+  // 定妆可整节收起：节点无盒/无坐标，节头与统计仍在。
+  const folded = computeWaterfallLayout([look, scene, sheet], { thumbWidth: 360, collapsedStages: new Set(['look']) })
+  const lookSection = sectionOf(folded, 'look')
+  assert.equal(lookSection.collapsed, true)
+  assert.equal(lookSection.box.height, SECTION_HEAD_H, '折叠态只占节头高度')
+  assert.equal(lookSection.stats.total, 3, '折叠不丢统计')
+  assert.equal(folded.boxes.size, 0, '折叠节不产出节点盒')
+  // 媒体 contain 是定妆卡不被裁切的 CSS 前提（四视图完整显示）。
+  const styles = readSource('../src/client/styles.ts')
+  const mediaRule = styles.match(/\.csNodeMedia\s*\{([^}]*)\}/)
+  assert.ok(mediaRule && /object-fit:\s*contain/.test(mediaRule[1]), '定妆媒体必须 object-fit: contain')
+})
+
+test('2026-12-24 待归属 / 声音：显式逐镜标记缺锚点才进待归属；未绑 TTS 留声音', () => {
+  const card = cardNode('card1', 1)
+  const boundTts = node('boundTts', { kind: 'audio', toolName: 'tts_voiceover', sourceIds: ['card1'] })
+  const routeBound = node('routeBound', {
+    kind: 'video', toolName: 'attach_canvas_asset', sourceIds: ['card1'],
+    videoRoute: { route: 'web-native', scope: 'shot', shotId: 'S1-Sh1' },
+  })
+  const routeOrphan = node('routeOrphan', {
+    kind: 'video', toolName: 'attach_canvas_asset', title: 'S9-Sh1 成片',
+    videoRoute: { route: 'web-native', scope: 'shot', shotId: 'S9-Sh1' },
+  })
+  const promptOrphan = node('promptOrphan', {
+    kind: 'video', toolName: 'video_generate',
+    generationPrompt: JSON.stringify({ shotNodeIds: ['card-missing'] }),
+  })
+  const frameOrphan = node('frameOrphan', {
+    kind: 'image', toolName: 'extract_last_frame', sourceIds: ['video-not-shot'],
+  })
+  const music = node('music', { kind: 'audio', toolName: 'music_generation' })
+  const ttsUnbound = node('ttsUnbound', { kind: 'audio', toolName: 'tts_voiceover' })
+  const cutAudio = node('cutAudio', { kind: 'audio', toolName: 'cut_audio' })
+  const attachedAudio = node('attachedAudio', { kind: 'audio', toolName: 'attach_canvas_asset' })
+  const layout = computeWaterfallLayout(
+    [card, boundTts, routeBound, routeOrphan, promptOrphan, frameOrphan, music, ttsUnbound, cutAudio, attachedAudio],
+    { showAuxiliary: true },
+  )
+
+  assert.deepEqual(layout.sections.map(section => section.stage), ['asset', 'shots', 'orphan', 'audio'])
+  assert.deepEqual(trayOf(layout, 1).nodeIds, ['card1', 'routeBound', 'boundTts'], '绑镜配音/代码镜片段仍在分镜')
+  assert.deepEqual([...sectionOf(layout, 'orphan').nodeIds].sort(), ['frameOrphan', 'promptOrphan', 'routeOrphan'])
+  assert.ok(!sectionOf(layout, 'orphan').nodeIds.includes('ttsUnbound'), '无逐镜标记的未绑 TTS 不判待归属')
+  assert.deepEqual([...sectionOf(layout, 'audio').nodeIds].sort(), ['cutAudio', 'music', 'ttsUnbound'])
+  assert.ok(sectionOf(layout, 'asset').nodeIds.includes('attachedAudio'), '附加音频是外部素材，进素材不进声音')
+})
+
+test('2026-12-24 成片：只收交付物；历史无路由导入视频靠「· 成片」标题兜底', () => {
+  const compose = node('compose', { kind: 'video', toolName: 'compose' })
+  const subtitle = node('subtitle', { kind: 'video', toolName: 'subtitle_burn' })
+  const routedFilm = node('routedFilm', {
+    kind: 'video', toolName: 'attach_canvas_asset',
+    videoRoute: { route: 'web-native', scope: 'film' },
+  })
+  const legacyFilm = node('legacyFilm', { kind: 'video', toolName: 'attach_canvas_asset', title: '项目 · 成片' })
+  const reference = node('reference', { kind: 'video', toolName: 'attach_canvas_asset', title: '官网能力视频 01 短剧' })
+  const testVideo = node('testVideo', { kind: 'video', toolName: 'attach_canvas_asset', title: '测试视频节点修改' })
+  const shotTitleOrphan = node('shotTitleOrphan', {
+    kind: 'video', toolName: 'attach_canvas_asset', title: '漏传血缘 · 成片',
+    videoRoute: { route: 'web-native', scope: 'shot', shotId: 'S9-Sh1' },
+  })
+  const layout = computeWaterfallLayout([compose, subtitle, routedFilm, legacyFilm, reference, testVideo, shotTitleOrphan])
+
+  assert.deepEqual([...sectionOf(layout, 'film').nodeIds].sort(), ['compose', 'legacyFilm', 'routedFilm', 'subtitle'])
+  assert.deepEqual([...sectionOf(layout, 'asset').nodeIds].sort(), ['reference', 'testVideo'])
+  assert.deepEqual(sectionOf(layout, 'orphan').nodeIds, ['shotTitleOrphan'], '有 shot scope 的标题带「成片」也不得冒充成片')
+  // 成片版本栈沿用现有折叠机制（主版本留在格内，历史折叠进 stacks）。
+  const oldFilm = node('oldFilm', { kind: 'video', toolName: 'compose', supersededBy: 'newFilm' })
+  const newFilm = node('newFilm', { kind: 'video', toolName: 'compose' })
+  const folded = computeWaterfallLayout([oldFilm, newFilm], { foldSuperseded: true })
+  assert.deepEqual(sectionOf(folded, 'film').nodeIds, ['newFilm'])
+  assert.equal(folded.stacks.get('newFilm').count, 1)
+})
+
+test('2026-12-24 折叠：创意/其他默认折叠只留节头，分镜不受折叠影响', () => {
+  const brief = node('brief', { kind: 'text', toolName: 'user_brief' })
+  const note = node('note', { kind: 'sticky', toolName: 'write_note' })
+  const card = cardNode('card1', 1)
+  const layout = computeWaterfallLayout([brief, note, card], {
+    showText: true,
+    collapsedStages: new Set(['creative', 'other', 'shots']),
+  })
+
+  assert.deepEqual(layout.sections.map(section => section.stage), ['creative', 'shots', 'other'])
+  assert.equal(sectionOf(layout, 'creative').collapsed, true)
+  assert.equal(sectionOf(layout, 'other').collapsed, true)
+  assert.equal(sectionOf(layout, 'creative').box.height, SECTION_HEAD_H)
+  assert.equal(sectionOf(layout, 'other').box.height, SECTION_HEAD_H)
+  assert.ok(!layout.boxes.has('brief') && !layout.boxes.has('note'), '折叠节节点不参与渲染')
+  assert.equal(sectionOf(layout, 'creative').stats.total, 1, '折叠节仍统计节点')
+  assert.equal(sectionOf(layout, 'shots').collapsed, false, '分镜节忽略折叠参数（硬边界）')
+  assert.ok(layout.boxes.has('card1'), '分镜卡仍有盒')
+})
+
+test('2026-12-24 分镜不变量：外围八节增删不改变分镜托盘几何与列分配', () => {
+  const shots = [
+    ...shotsOf(6, shot => (shot === 2 ? 2 : 1)),
+  ]
+  const card1 = shots.find(item => item.id === 'card1')
+  const card1WithSeg = { ...card1, segmentRef: 'spec:s1' }
+  const shotNodes = [card1WithSeg, ...shots.filter(item => item.id !== 'card1')]
+  const options = { thumbWidth: 380, segmentRefsWithMedia: new Set(['spec:s1']) }
+  const base = computeWaterfallLayout(shotNodes, options)
+  const extras = [
+    node('brief', { kind: 'text', toolName: 'user_brief' }),
+    node('asset', { kind: 'image', toolName: 'download_image' }),
+    node('look', { kind: 'image', toolName: 'image_generate', operationType: 'look' }),
+    node('audio', { kind: 'audio', toolName: 'music_generation' }),
+    node('film', { kind: 'video', toolName: 'compose' }),
+    node('orphan', { kind: 'video', toolName: 'attach_canvas_asset', videoRoute: { route: 'web-native', scope: 'shot' } }),
+    node('note', { kind: 'sticky', toolName: 'write_note' }),
+  ]
+  const withExtras = computeWaterfallLayout([...shotNodes, ...extras], { ...options, showText: true })
+  const shotsY = (layout) => sectionOf(layout, 'shots').box.y
+  const relative = (layout) => layout.trays.map(tray => ({
+    shot: tray.shot,
+    cardId: tray.cardId,
+    nodeIds: tray.nodeIds,
+    x: tray.box.x,
+    y: tray.box.y - shotsY(layout),
+    width: tray.box.width,
+    height: tray.box.height,
+  }))
+
+  assert.deepEqual(relative(withExtras), relative(base), '分镜托盘 nodeIds / 相对坐标 / 宽高 / 列分配必须逐字一致')
+  assert.equal(columnsOf(base).length, 2, '6 镜两列不变')
+  assert.equal(columnsOf(withExtras).length, 2)
+  const segmentRelative = (layout) => layout.segmentCells.map(cell => ({
+    id: cell.id, shot: cell.shot, ref: cell.ref,
+    x: cell.box.x, y: cell.box.y - shotsY(layout), width: cell.box.width, height: cell.box.height,
+  }))
+  assert.deepEqual(segmentRelative(withExtras), segmentRelative(base), '段产物格几何也不受外围节影响')
 })
 
 test('REQ-036 hiddenIds：显式排除优先于一切', () => {
@@ -314,8 +499,8 @@ test('REQ-036 静态守卫：瀑布流纯函数 import 面白名单 + 镜号语�
   // CV-475（2026-11-28）：追代链解析收口到 canvas-supersede-chain.ts（根级纯模块，无 IO），
   // 加入白名单——纯度约束不变（仍不许 IO / Host 依赖）。
   // CV-508：格高按档位派生 ⇒ 增列 canvas-aspect（根级纯模块，仍无 IO / Host 依赖）。
-  assert.deepEqual(imports, ['./canvas-aspect.js', './contracts/canvas.js', './canvas-view.js', './shot-versions.js', './canvas-supersede-chain.js'],
-    'canvas-waterfall 只许依赖 canvas-aspect / contracts / canvas-view / shot-versions / canvas-supersede-chain（纯函数不许长出 IO / Host 依赖）')
+  assert.deepEqual(imports, ['./canvas-aspect.js', './contracts/canvas.js', './canvas-view.js', './shot-versions.js', './canvas-supersede-chain.js', './node-params.js'],
+    'canvas-waterfall 只许依赖 canvas-aspect / contracts / canvas-view / shot-versions / canvas-supersede-chain / node-params（纯函数不许长出 IO / Host 依赖）')
   assert.ok(WF_CODE.includes('export function computeWaterfallLayout'), '唯一入口')
   assert.ok(VIEW_CODE.includes('deriveShotSemantics(nodes)'), '整理布局已切换到共享镜号语义（抽取干净，无第二份实现）')
 })

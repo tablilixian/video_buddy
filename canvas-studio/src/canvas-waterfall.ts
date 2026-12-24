@@ -34,22 +34,51 @@ import { isShotCard, AUDIO_NODE_HEIGHT } from './contracts/canvas.js'
 import { deriveShotSemantics, isAgentReviewNode, isAuxiliaryNode, isShotCoverNode } from './canvas-view.js'
 import { isDeprecatedNode } from './shot-versions.js'
 import { resolveSupersedeChainEnd } from './canvas-supersede-chain.js'
+import { parseGenerationParams } from './node-params.js'
 
-/** 历程节的五段纵向顺序。 */
-export type WaterfallStage = 'creative' | 'shots' | 'audio' | 'film' | 'other'
+/**
+ * 历程节的八段纵向顺序（2026-12-24 拍板）：
+ * 创意 → 素材 → 定妆 → 分镜 → 待归属 → 声音 → 成片 → 其他。
+ * 分镜归属仍由 `classifyNode` 里的**原有分镜分支**先判，非分镜节点才走新分类。
+ */
+export type WaterfallStage = 'creative' | 'asset' | 'look' | 'shots' | 'orphan' | 'audio' | 'film' | 'other'
 
-const STAGE_ORDER: readonly WaterfallStage[] = ['creative', 'shots', 'audio', 'film', 'other']
+const STAGE_ORDER: readonly WaterfallStage[] = ['creative', 'asset', 'look', 'shots', 'orphan', 'audio', 'film', 'other']
 
 const STAGE_TITLES: Readonly<Record<WaterfallStage, string>> = {
   creative: '创意',
+  asset: '素材',
+  look: '定妆',
   shots: '分镜',
-  audio: '音频',
+  orphan: '待归属',
+  audio: '声音',
   film: '成片',
   other: '其他',
 }
 
 /** 默认隐藏的纯文本类工具（用户拍板：历程视图不展示创意/剧本/口播文案）。 */
 const TEXT_LIKE_TOOLS: ReadonlySet<string> = new Set(['user_brief', 'write_screenplay', 'write_script'])
+/** 纯文字策划节点工具（创意节）：普通文本（无 toolName）或这些规划工具。 */
+const CREATIVE_TEXT_TOOLS: ReadonlySet<string> = new Set([
+  ...TEXT_LIKE_TOOLS, 'seedCanvasFromStoryboard', 'seed_canvas_from_storyboard',
+])
+
+/** 外部输入媒体工具（素材节）：用户上传 + Agent 下载 / 搜集 / 导入。 */
+const EXTERNAL_IMAGE_TOOLS: ReadonlySet<string> = new Set([
+  'upload_image', 'download_image', 'download_site_video', 'attach_canvas_asset',
+])
+const EXTERNAL_VIDEO_TOOLS: ReadonlySet<string> = new Set([
+  'upload_video', 'download_video', 'download_site_video', 'attach_canvas_asset',
+])
+const EXTERNAL_AUDIO_TOOLS: ReadonlySet<string> = new Set([
+  'upload_audio', 'download_audio', 'attach_canvas_asset',
+])
+
+/** 定妆类生成图（未绑分镜时才生效；绑镜关键帧先由分镜分支收走）。 */
+const LOOK_OPERATION_TYPES: ReadonlySet<string> = new Set(['look', 'character-sheet', 'scene-concept'])
+
+/** 历史成片兜底：无路由 / 无提示词 / 无血缘的导入视频，标题以「· 成片」收尾。 */
+const LEGACY_FILM_TITLE_RE = /·\s*成片\s*$/u
 
 /** 文本类节点：文本工具 + sticky/prompt 两种便签形态。分镜卡不在此列（先判 isShotCard）。 */
 function isTextLike(node: StudioCanvasNode): boolean {
@@ -73,6 +102,8 @@ export interface WaterfallSection {
   nodeIds: readonly string[]
   /** 节内生成状态统计（REQ-040 A 期：节头 / 阶段 chips 三态着色的只读数据）。 */
   stats: WaterfallStats
+  /** 折叠态：默认只显示节头，节点不参与 boxes/positions，但仍保留在 nodeIds/stats。 */
+  collapsed: boolean
   box: WaterfallBox
 }
 
@@ -176,6 +207,11 @@ export interface WaterfallOptions {
    * 项目（或段还在渲）立刻变形。清单到了才有格，清单为空则行形态与今天完全一致。
    */
   segmentRefsWithMedia?: ReadonlySet<string>
+  /**
+   * 折叠的节（创意 / 其他默认折叠；定妆可整节收起）。只作用于非分镜节：
+   * 折叠节仍产出节头与统计，但不产出节点盒/坐标；分镜节永远不折叠。
+   */
+  collapsedStages?: ReadonlySet<WaterfallStage>
 }
 
 /* ================= 几何常量 ================= */
@@ -257,6 +293,18 @@ function cellHeightOf(node: StudioCanvasNode, cellW: number): number {
 }
 
 /**
+ * 定妆节固定格高：四视图 / 竖版设定图不拉长整页（卡片媒体本身是 contain）。
+ * 不按真实分辨率/档位变化，保证同节等高。
+ */
+function lookCellHeightOf(cellW: number): number {
+  return Math.round(cellW * 2 / 3)
+}
+
+function cellHeightOfStage(node: StudioCanvasNode, cellW: number, stage: WaterfallStage): number {
+  return stage === 'look' ? lookCellHeightOf(cellW) : cellHeightOf(node, cellW)
+}
+
+/**
  * 被取代链的链尾（A←B←C 取 C）；断链 / 成环 / 超深一律 undefined（按断链处理）。
  * CV-475：实现收口到 canvas-supersede-chain.ts（原实现无 visited / 深度上限，成环即冻结）。
  */
@@ -301,6 +349,64 @@ interface Classified {
   role?: number
 }
 
+/** 读取代码视频路由的有效 scope（非法路由按无路由处理，与 videoRouteOf 同口径）。 */
+function videoRouteScopeOf(node: StudioCanvasNode): 'shot' | 'film' | null {
+  const route = node.videoRoute
+  if (route === undefined || route === null) return null
+  if (route.route !== 'web-native' && route.route !== 'remotion') return null
+  return route.scope === 'shot' ? 'shot' : 'film'
+}
+
+/** `generationPrompt.shotNodeIds` 非空 = 明确声明过逐镜血缘，却尚未绑到分镜卡。 */
+function hasShotNodeIds(node: StudioCanvasNode): boolean {
+  const params = parseGenerationParams(node.generationPrompt)
+  if (params === null) return false
+  const ids = (params as Record<string, unknown>).shotNodeIds
+  return Array.isArray(ids) && ids.some(id => typeof id === 'string' && id.length > 0)
+}
+
+/** 有明确「逐镜」标记但没绑上分镜卡 ⇒ 待归属（不按标题猜）。 */
+function hasExplicitShotScope(node: StudioCanvasNode): boolean {
+  return videoRouteScopeOf(node) === 'shot' || hasShotNodeIds(node)
+}
+
+/** 外部输入媒体（用户上传 / Agent 下载、搜集、导入）。 */
+function isExternalAsset(node: StudioCanvasNode): boolean {
+  if (node.origin === 'manual') return true
+  const tool = node.toolName ?? ''
+  if (node.kind === 'image') return EXTERNAL_IMAGE_TOOLS.has(tool)
+  if (node.kind === 'video') return EXTERNAL_VIDEO_TOOLS.has(tool)
+  if (node.kind === 'audio') return EXTERNAL_AUDIO_TOOLS.has(tool)
+  return false
+}
+
+/** 未绑分镜的设定图：operationType 或 character_sheet 工具（绑镜关键帧已被前面分支收走）。 */
+function isLookNode(node: StudioCanvasNode): boolean {
+  if (node.operationType !== undefined && LOOK_OPERATION_TYPES.has(node.operationType)) return true
+  return node.toolName === 'character_sheet'
+}
+
+/**
+ * 历史成片兜底（用户拍板 2026-12-24）：没有路由 / 提示词 / 血缘的导入视频，
+ * 只有标题以「· 成片」收尾才认作成片。新节点已有 videoRoute，不走这里；
+ * 参考视频 / 测试节点没有该后缀，归素材。
+ */
+function isLegacyFilmNode(node: StudioCanvasNode): boolean {
+  if (node.kind !== 'video' || node.toolName !== 'attach_canvas_asset') return false
+  if (node.videoRoute !== undefined) return false
+  if (node.generationPrompt !== undefined && node.generationPrompt.length > 0) return false
+  if (node.sourceIds.length > 0) return false
+  return LEGACY_FILM_TITLE_RE.test(node.title ?? '')
+}
+
+/** 成片节只收真正交付物：拼装 / 字幕烧录 / 整片代码路由 / 历史导入成片。 */
+function isFilmNode(node: StudioCanvasNode): boolean {
+  if (node.toolName === 'compose') return true
+  if (node.toolName === 'subtitle_burn') return true
+  if (videoRouteScopeOf(node) === 'film') return true
+  return isLegacyFilmNode(node)
+}
+
 /**
  * 音频的镜归属：**统一在 `deriveShotSemantics` 的第 ④ 趟**（2026-11-25 合并）。
  *
@@ -314,6 +420,7 @@ function classifyNode(
   keyframes: ReadonlySet<string>,
 ): Classified {
   const shot = shotNo.get(node.id)
+  // ---- 既有分镜分支：判据与顺序保持不变（2026-12-24 八节改造硬边界）----
   if (isShotCard(node)) {
     // 分镜卡永远显示（归属锚点）；镜号解析不出时进「其他」兜底（罕见边角）。
     return shot !== undefined
@@ -321,29 +428,51 @@ function classifyNode(
       : { node, stage: 'other' }
   }
   if (isAuxiliaryNode(node)) {
-    return shot !== undefined && node.kind === 'image'
-      ? { node, stage: 'shots', shot, role: ROLE.lastframe }
-      : { node, stage: 'other' }
+    if (shot !== undefined && node.kind === 'image') {
+      return { node, stage: 'shots', shot, role: ROLE.lastframe }
+    }
+    // 明确是逐镜抽帧（extract_last_frame）但源视频没有镜号 ⇒ 待归属。
+    if (node.toolName === 'extract_last_frame') return { node, stage: 'orphan' }
+    return { node, stage: 'other' }
   }
   if (node.kind === 'image') {
-    return keyframes.has(node.id)
-      ? { node, stage: 'shots', shot: shot!, role: ROLE.keyframe }
-      : { node, stage: 'creative' }
+    if (keyframes.has(node.id)) return { node, stage: 'shots', shot: shot!, role: ROLE.keyframe }
   }
   if (node.kind === 'video') {
     if (node.toolName === 'compose') return { node, stage: 'film', role: 9 }
     if (shot !== undefined) return { node, stage: 'shots', shot, role: ROLE.video }
-    // 与 CV-223 laneOfNode 同口径：手动上传（无 toolName）是源素材，不是成片。
-    if (node.toolName === undefined && node.origin === 'manual') return { node, stage: 'creative' }
-    return { node, stage: 'film' }
   }
   if (node.kind === 'audio') {
     if (shot !== undefined) return { node, stage: 'shots', shot, role: ROLE.voice }
-    if (node.origin === 'manual') return { node, stage: 'creative' }
+  }
+
+  // ---- 以下只处理未进分镜的节点：八节新分类（2026-12-24 拍板）----
+  if (node.kind === 'image') {
+    if (hasExplicitShotScope(node)) return { node, stage: 'orphan' }
+    if (isLookNode(node)) return { node, stage: 'look' }
+    if (isExternalAsset(node)) return { node, stage: 'asset' }
+    return { node, stage: 'other' }
+  }
+  if (node.kind === 'video') {
+    if (hasExplicitShotScope(node)) return { node, stage: 'orphan' }
+    if (isFilmNode(node)) return { node, stage: 'film', ...(node.toolName === 'compose' ? { role: 9 } : {}) }
+    if (isExternalAsset(node)) return { node, stage: 'asset' }
+    return { node, stage: 'other' }
+  }
+  if (node.kind === 'audio') {
+    if (hasExplicitShotScope(node)) return { node, stage: 'orphan' }
+    // 附加 / 上传音频是外部输入材料 → 素材；其余未绑镜生成音频 → 声音。
+    if (isExternalAsset(node)) return { node, stage: 'asset' }
     return { node, stage: 'audio' }
   }
-  if (isTextLike(node)) return { node, stage: 'creative' }
-  // group 容器在上方被跳过；其余未知（text 未知工具等）兜底。
+  // 便签 / 提示卡一律兜底进「其他」；纯文字策划才进「创意」。
+  if (node.kind === 'sticky' || node.kind === 'prompt') return { node, stage: 'other' }
+  const tool = node.toolName ?? ''
+  if (node.kind === 'text' && (node.toolName === undefined || CREATIVE_TEXT_TOOLS.has(tool))) {
+    return { node, stage: 'creative' }
+  }
+  if (TEXT_LIKE_TOOLS.has(tool)) return { node, stage: 'creative' }
+  // 未知工具兜底进「其他」——绝不丢节点。
   return { node, stage: 'other' }
 }
 
@@ -442,6 +571,7 @@ export function computeWaterfallLayout(
   const showAuxiliary = options.showAuxiliary ?? false
   const hiddenIds = options.hiddenIds
   const foldSuperseded = options.foldSuperseded === true
+  const collapsedStages = options.collapsedStages
   /** REQ-040 B：被取代链折叠记录（链尾 id → 历史成员）。fold 关闭时恒空。
    *  构建期用可变数组（push/sort），返回前整体作为只读 WaterfallStack 暴露。 */
   const stacks = new Map<string, { count: number; supersededIds: string[] }>()
@@ -631,7 +761,7 @@ export function computeWaterfallLayout(
         sectionSortKeyOf(right.node, byId, orderRank),
       )
     })
-    const cells = sorted.map(item => ({ id: item.node.id, height: cellHeightOf(item.node, cellW) }))
+    const cells = sorted.map(item => ({ id: item.node.id, height: cellHeightOfStage(item.node, cellW, stage) }))
     const grid = gridLayout(cells, cellW)
     const gridIds = [...grid.offsets.keys()]
     plans.push({ stage, nodeIds: gridIds, stats: statsOf(gridIds, byId), width: grid.width, height: grid.height, trays: [], grid })
@@ -649,9 +779,13 @@ export function computeWaterfallLayout(
   let cursorY = 0
   for (const plan of plans) {
     const x = 0
+    // 折叠只作用于非分镜节（分镜托盘几何是硬边界）；折叠节仍保留节头与统计。
+    const collapsed = plan.stage !== 'shots' && collapsedStages?.has(plan.stage) === true
     // 节头保留区。
     cursorY += SECTION_HEAD_H
-    if (plan.stage === 'shots') {
+    if (collapsed) {
+      // 折叠节：不产出任何节点盒/坐标，只推进节头高度。
+    } else if (plan.stage === 'shots') {
       for (const tray of plan.trays) {
         // 分列落位：x 由列号决定（列宽统一 = tray.width），y = 节游标 + 该列内实际累加偏移。
         const box: WaterfallBox = {
@@ -691,11 +825,12 @@ export function computeWaterfallLayout(
       for (const [id, offset] of plan.grid!.offsets) {
         positions.set(id, { x: x + offset.x, y: cursorY + offset.y })
         const node = byId.get(id)!
-        boxes.set(id, { x: x + offset.x, y: cursorY + offset.y, width: cellW, height: cellHeightOf(node, cellW) })
+        boxes.set(id, { x: x + offset.x, y: cursorY + offset.y, width: cellW, height: cellHeightOfStage(node, cellW, plan.stage) })
       }
     }
-    const height = SECTION_HEAD_H + plan.height
-    sections.push({ stage: plan.stage, title: STAGE_TITLES[plan.stage], nodeIds: plan.nodeIds, stats: plan.stats, box: { x, y: cursorY - SECTION_HEAD_H, width: plan.width, height } })
+    const contentHeight = collapsed ? 0 : plan.height
+    const height = SECTION_HEAD_H + contentHeight
+    sections.push({ stage: plan.stage, title: STAGE_TITLES[plan.stage], nodeIds: plan.nodeIds, stats: plan.stats, collapsed, box: { x, y: cursorY - SECTION_HEAD_H, width: plan.width, height } })
     cursorY += height + SECTION_GAP - SECTION_HEAD_H
   }
 

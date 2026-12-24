@@ -3871,3 +3871,17 @@
 - **验证**：逐步骤 build（`tsdown` + `tsc -p tsconfig.json` + `tsc -p tsconfig.client.json --emitDeclarationOnly`）+ `verify-client-loader.mjs` + `run-smoke.mjs` 全绿：smoke **5653 项 / 通过 5652 / 失败 0 / 1 skipped**；技能/文档门禁专项 104 项全绿（platform-meta / catalog / handoff / role-consistency / progressive-disclosure / doc-anchors / mode-terms-guard / minimax-skill / tool-refs / slots / genre-guardrail / skill-gate / status-shape）。
 - **涉及文件**：`skills/site-promo-video/`（`platform.yaml`、`SKILL.md`、`references/*.md` ×5）、`src/skill-catalog.ts`、`skills/brand-format-director/SKILL.md`、`skills/product-format-director/SKILL.md`、`tests/skill-tool-refs.test.mjs`。
 - **上游依赖 / 遗留**：无上游改动、无新依赖。未做网页截图工具（`web_fetch` 只返回 markdown），截图类素材走官网可下载图或用户上传；待桌面验收（真实会话里以官网链接跑一遍全链路）后转「已完成」。
+
+#### CV-559 · 2026-12-24 历程视图八节分类与折叠控制
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求/方案**：按 [2026-12-24-历程视图八节分类-需求与实现方案.md](./plans/2026-12-24-历程视图八节分类-需求与实现方案.md)（视觉参考 `docs/mockups/canvas-waterfall-redesign-2026-12-24.html`）把历程视图外层从五节扩为八节：创意 → 素材 → 定妆 → 分镜 → 待归属 → 声音 → 成片 → 其他；**既有分镜托盘/2·3 列/段产物格/版本折叠/`deriveShotSemantics` 保持不变**，仅未进分镜的节点走新分类。
+- **实现**：
+  1. `src/canvas-waterfall.ts`：`WaterfallStage` / `STAGE_ORDER` 扩八节；新分类只读稳定源字段（`kind`/`toolName`/`origin`/`operationType`/`generationPrompt` 含 `shotNodeIds`/`videoRoute`/`sourceIds`，历史成片另用 `· 成片` 标题兜底），不读当前桶；修正手动上传视频（`upload_video` / `download_video` / `toolName` 缺省 + `origin:'manual'`）归素材。
+  2. 分类口径：创意只收纯文字策划（`showText` 控制显隐）；素材收外部输入媒体（含 `attach_canvas_asset` 音频）；定妆收未绑镜的 look / character_sheet / scene-concept（绑镜关键帧仍归分镜）；待归属按 `videoRoute.scope='shot'` 缺 `shotNo`、`generationPrompt.shotNodeIds` 非空但无锚点、`extract_last_frame` 的源不在 `shotNo` 判定；声音收未绑镜生成音频（含缺 `shotNodeIds`/`sourceIds` 的 TTS）；成片只收 `compose` / `subtitle_burn` / film 路由及无路由无血缘「· 成片」历史兜底（不抢 `deriveShotSemantics` 已绑镜的 `S1-Sh1 成片`）；其他收便签/提示卡/未知兜底。
+  3. 折叠与尺寸：`collapsedStages` 只作用于非分镜节；空节塌缩；创意/其他默认折叠，折叠节仍输出节头与统计但不产节点盒；定妆可整节收起，格高固定 `round(cellW * 2/3)` + 媒体 `object-fit: contain`；成片复用 `foldSuperseded` + `stacks` 版本栈。
+  4. UI/词典：`CanvasSurface.tsx` 节头可点击/键盘展开收起，`aria-expanded`，状态条在全部折叠时仍显示，折叠节跳转直接 fit 节头；`WaterfallStatusBar.tsx` 与 `studio-ui-dicts.ts` 补 8 节中英标签（声音 / Sound）。
+- **验证**：`corepack yarn typecheck` + `corepack yarn build` + `corepack yarn verify:loader` + `corepack yarn test:smoke` 全绿：smoke **5731 项 / 通过 5730 / 失败 0 / 1 skipped**；`tests/canvas-waterfall.test.mjs` 28 条全绿（新增八节、素材、定妆、待归属、声音、成片历史兜底、折叠、分镜不变量；import 白名单补 `./node-params.js`）。线上 17 项目 / 470 非 group 节点回放：创意 53 / 素材 44 / 定妆 5 / 分镜 291 / 待归属 0 / 声音 18 / 成片 34 / 其他 24（另 1 张既有 `isShotCoverNode` 封面不参与展示）。
+- **涉及文件**：`src/canvas-waterfall.ts`、`src/client/canvas/CanvasSurface.tsx`、`src/client/canvas/WaterfallStatusBar.tsx`、`src/client/studio-ui-dicts.ts`、`tests/canvas-waterfall.test.mjs`、`docs/plans/2026-12-24-历程视图八节分类-需求与实现方案.md`。
+- **上游依赖 / 遗留**：无上游改动、无新依赖；待桌面验收后转「已完成」。

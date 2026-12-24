@@ -113,7 +113,7 @@ test('2026-12-18：广场只展示带 GIF 的官方技能，且全部归入官�
     assert.equal(entry.featured, true, `广场可见技能必须归入官方精选（featured:true）：${entry.name}`)
   }
   // 隐藏只影响展示：无 GIF 技能仍在 SKILL_CATALOG / getSkillEntry 中，能力不删。
-  for (const name of ['viral-remake', 'cinematic-moves', 'action-scene-director', 'effect-test-runner']) {
+  for (const name of ['cinematic-moves', 'action-scene-director', 'effect-test-runner']) {
     const entry = getSkillEntry(name)
     assert.ok(entry !== null, `隐藏技能仍必须可查：${name}`)
     assert.equal(entry.hidden, true, `${name} 应标记 hidden:true`)

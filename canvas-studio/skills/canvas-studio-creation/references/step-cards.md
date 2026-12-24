@@ -4,7 +4,7 @@
 - 读分册**必须用绝对路径**（路径里要带 `/skills/` 段，如 `…/skills/canvas-studio-creation/references/toolchain-shots.md`）；裸 `references/` 或项目内同名目录会被算成非分册调用，吃掉阶段预算。
 - 唯一权威链：本册（步骤级）→ `references/toolchain.md`（阶段级）→ `references/toolchain-*.md`（工具参数）→ `references/tool-contracts.md`（字段级）→ `references/quick-reference.md`（症状）。
 - 阶段预算（代码硬闸，2026-12-23 两阶段）：**阶段一 · 故事板期有硬预算**（墙钟 + 调用 / 分册 / 联网池，数值与余额以每次回执末行回显和拒收回执为准）；**阶段二（故事板成功落地后）没有次数配额**，只保留三条防循环熔断（同参连续失败 / 连续只读探测无产出 / 同目标重复生成），拒收回执会点名工具与目标。超限拒收回执会给余额与出路：立刻交付本阶段成果；用户明确表态要继续时用 `extend_stage_budget` 逐字引用用户最近原话放开本会话阶段一预算（未表态就 `ask_user_choice` 问用户，答复后自动放开）；`web_preview_open` 与 `submit_keyframes_for_approval` 免计次。
-- 时长口径（CV-526 · audio-first 2026-12-17，按路线）：**代码路线（web-native/remotion/mixed）**一知识点一镜，写故事板时镜长是**估算占位**（旁白按目标时长分配、每镜 ≥30 字），落地后**先合成旁白**（`tts_narration` 一镜一段 `shotRef`：同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次），按实测秒数 + 0.7s 尾长、按 fps 帧向上取整**无条件自动写回**镜长（同步 §03 旁白句 `duration`、`shot.frames`、镜页 `data-shot-seconds`，不再有 ±15% 拦截；过短 <1.5s / 过长 >20s 只提示）；总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）；已实测镜镜长锁定（patch / 显式 `shotSeconds` 不得改回）；用户明确要求严格时长时写 `meta.strictDuration:true`；`write_storyboard` 回执的「⏱ 时长估算」仅预览；`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径。**生成路线（canvas/H3）**生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收，实测 ±15% 且 ≤20s 自动回写；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`），账单类错误不兜。
+- 时长口径（CV-526 · audio-first 2026-12-17，按路线）：**代码路线（web-native；mixed 中 HTML 镜同口径）**一知识点一镜，写故事板时镜长是**估算占位**（旁白按目标时长分配、每镜 ≥30 字），落地后**先合成旁白**（`tts_narration` 一镜一段 `shotRef`：同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次），按实测秒数 + 0.7s 尾长、按 fps 帧向上取整**无条件自动写回**镜长（同步 §03 旁白句 `duration`、`shot.frames`、镜页 `data-shot-seconds`，不再有 ±15% 拦截；过短 <1.5s / 过长 >20s 只提示）；总时长目标按实测同步（±10% 静默 / 10–30% 提示 / >30% 仅提示不阻断）；已实测镜镜长锁定（patch / 显式 `shotSeconds` 不得改回）；用户明确要求严格时长时写 `meta.strictDuration:true`；`write_storyboard` 回执的「⏱ 时长估算」仅预览；`CANVAS_STUDIO_AUDIO_FIRST=0` 可回退旧窗口口径。**生成路线（canvas/H3）**生成单元 5–15s（常规 5–8 / 密集 8–10 / 长镜头 10–15，>10s 必须写 `longShotReason` 且 >15s 用 `segments` 拆段，<5s 短拍并入相邻同场景镜），旁白按 `镜长 × 4.5 字/秒 × 0.9` 写，超窗 15% 在 `tts_narration` 合成前拒收，实测 ±15% 且 ≤20s 自动回写；mixed 逐镜按该镜制作方式套用对应口径；`write_storyboard` 回执带「⏱ 时长对齐」逐镜表。远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS 兜底（edge 本地服务 → macOS `say`），账单类错误不兜。
 
 ## 主链：11 步（编号沿用总纲）
 
@@ -22,7 +22,7 @@
 | 7 上传 | 素材句柄 `asset_id` | `upload_image` | `references/toolchain-shots.md` §阶段二工具表 | 逐镜图已出（逐个等结果） | `asset_id` 回执 | S2 |
 | 8 文案策划 | 「文案」节点（对白 / 音效 / 字幕） | `write_script` | `references/toolchain-shots.md` §文案小节 | 「是否需要配音」已定 | 节点回执 | S3 |
 | 9 逐镜视频 | 视频片段节点 | `video_composite` · `video_generate` | `references/shot-format.md` §逐镜视频 · `references/toolchain-shots.md` §视频生成参数现状 | 参考 ≥3 张更稳（`video_composite` 1~9 张恒 Ref2VA；首尾帧用 `video_generate`）；逐镜显式 `generateAudio=true`；返工传 `replaces` | 节点回执 | S2 |
-| 10 成片合成 | 成片 mp4 + 交付卡 | `compose_video` · `render_composition` · `web_render_timeline` | `references/shot-format.md` §成片合成 · `references/toolchain-assemble.md` §阶段四工具表 · `references/layout-recipes.md` | 已落地；路线与意图卡一致（路线锁） | 渲染回执 | S4 |
+| 10 成片合成 | 成片 mp4 + 交付卡 | `compose_video` · `web_render_timeline` | `references/shot-format.md` §成片合成 · `references/toolchain-assemble.md` §阶段四工具表 · `references/layout-recipes.md` | 已落地；路线与意图卡一致（路线锁） | 渲染回执 | S4 |
 | 11 质检报告（opt-in） | 质检报告 | `qc_shot` | `references/toolchain-assemble.md` · `references/tool-contracts.md` §1 | 成片已出 **且** 用户明确要求 | 报告 | S5 |
 
 ## web-native 分支（`route=web-native` 或逐镜走 HTML 时，替换第 4–10 步的逐镜生成/合成）

@@ -60,6 +60,7 @@ import { probeLoudness, probeMediaInfo } from './ffmpeg-run.js'
 import { saveLocalAssetBytes } from './generate.js'
 import { composeVideoPrompt, parseVideoPromptSpec, promptRevOf, shotBeatNotice, shotBeatsOf, upgradeGuardSpec } from './prompt-spec.js'
 import { sessionKeyOf } from './tool-error-boundary.js'
+import { legacyRemotionEnabled } from './remotion-retirement.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
 import { intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
 import { resolveDurationPolicy, storyboardNarrationAlignment, judgeNarrationWindows } from './duration-policy.js'
@@ -749,7 +750,7 @@ export type LibraryAddSchemaCoverage = MustBeNever<MissingInSchema<typeof librar
 const COMPOSE_VOICE_OVER_PARAM = {
   type: 'array' as const,
   items: { type: 'string' as const },
-  description: '可选：多句旁白节点 id 数组（tts_voiceover 产物，与 bgmNodeId 并存）。按数组顺序**零间隙顺序排布**（第一句从 0s 起、后续句紧跟前一句结束处）；每句满音量、不加淡入淡出、允许短于成片。需要各自指定起点时走 render_composition 的 audio.voiceOver[{src,startFrame}]。多镜成片（≥2 段）时旁白走独立装配轨，结果文本逐句回显起止',
+  description: '可选：多句旁白节点 id 数组（tts_voiceover 产物，与 bgmNodeId 并存）。按数组顺序**零间隙顺序排布**（第一句从 0s 起、后续句紧跟前一句结束处）；每句满音量、不加淡入淡出、允许短于成片。需要各自指定起点时，拆成多段分别调用配音工具生成，再按镜头/时间轴编排。多镜成片（≥2 段）时旁白走独立装配轨，结果文本逐句回显起止',
 }
 
 /**
@@ -1176,7 +1177,7 @@ function renderSpeechResult(_args: unknown, value: unknown): ContentBlock[] {
   const v = value as SpeechResult
   const durationNote = v.duration > 0 ? `配音真实时长 ${v.duration}s（ffprobe 实测）。` : '时长探测失败（未伪造，节点不显示角标）。'
   const warnNote = v.warnings !== undefined && v.warnings.length > 0 ? `\n⚠️ ${v.warnings.join('；')}` : ''
-  return [{ type: 'text', text: `配音已生成并落到画布（节点 id=${v.nodeId}）。\n音频: ${v.url}（后端产物名 ${v.filename}）\n${durationNote}${warnNote}文本已随节点落盘（双击节点打开播放器窗口看全文）。若要改词，重新调用 tts_voiceover 并传新的 text；不要在对话里贴文本交差。\n要把这段旁白混进成片：传 compose_video 的 bgmNodeId=${v.nodeId}（旁白节点会被**自动识别为旁白轨**：满音量、不加淡入淡出、允许短于成片，音轨构成报「旁白」而非「纯 BGM」）；**多句旁白**：多镜成片直接给 compose_video 传 voiceOverNodeIds: [本节点id, ...] 数组（按顺序零间隙排布，结果文本逐句回显起止）；需要各自指定起点时走 render_composition 的 audio.voiceOver: [{src,startFrame}]。` }]
+  return [{ type: 'text', text: `配音已生成并落到画布（节点 id=${v.nodeId}）。\n音频: ${v.url}（后端产物名 ${v.filename}）\n${durationNote}${warnNote}文本已随节点落盘（双击节点打开播放器窗口看全文）。若要改词，重新调用 tts_voiceover 并传新的 text；不要在对话里贴文本交差。\n要把这段旁白混进成片：传 compose_video 的 bgmNodeId=${v.nodeId}（旁白节点会被**自动识别为旁白轨**：满音量、不加淡入淡出、允许短于成片，音轨构成报「旁白」而非「纯 BGM」）；**多句旁白**：多镜成片直接给 compose_video 传 voiceOverNodeIds: [本节点id, ...] 数组（按顺序零间隙排布，结果文本逐句回显起止）；需要各自指定起点时，拆成多段分别调用配音工具生成，再按镜头/时间轴编排。` }]
 }
 
 /** 结果文本里的一句话截断（表格单元格用：竖线会撕裂 markdown 表）。 */
@@ -1210,11 +1211,10 @@ function renderNarrationResult(_args: unknown, value: unknown): ContentBlock[] {
       + `缓存复用 ${v.cacheHits}/${v.clips.length} 段（文本+音色+镜位未变，未重新合成、未新增画布节点）。\n`
       + `各段实测合计 ${measuredTotalSec.toFixed(2)}s 为旁白真实总时长（合成前估算 ${v.estimatedSeconds.toFixed(1)}s，${v.estimatedCharsPerSecond.toFixed(2)} 字/秒${v.charsPerSecondSource === 'measured' ? '，本项目实测语速' : '，默认语速'}，仅参考；以各段 duration 之和为准，无需据此调 speed 或重配）。\n`
       + `${warnNote}\n`
-      + '**下一步：把下面这个数组原样放进 `render_composition` 的 `manifest.audio.voiceOver`**'
-      + '（帧号已算好——**不要再自己加一遍**；`src` 是同源 URL，**不要换成 @ref / 节点 id**，manifest 只认同源 URL 或本地绝对路径）：\n'
+      + '**下一步：把各段旁白接入对应镜头/成片**（web-native 路线用 `web_render_timeline` 的旁白轨；生成路线用 `compose_video` 的 `voiceOverNodeIds` 或按镜音频节点）。\n'
+      + '**各段旁白的起点帧与同源 URL 参考**（帧号已按当前 fps 算好，不要自己再加一遍；`src` 是同源 URL，不要换成 @ref / 节点 id）：\n'
       + '```json\n' + JSON.stringify(v.voiceOver, null, 2) + '\n```\n'
-      + `并确认 manifest 的 \`meta.fps\` = ${v.fps}、\`meta.durationInFrames\` ≥ ${v.totalFrames}`
-      + '（不够就加片尾静帧或删句）。想让某一段单独移位，改 `startFrame` 后要**同步检查后面的段有没有被压到一起**。\n'
+      + `请确认成片帧率 = ${v.fps}、总帧数 ≥ ${v.totalFrames}（不够就补片尾静帧或删句）。想让某一段单独移位时，要同步检查后面的段有没有被压到一起。\n`
       + '本片是「旁白 + 有声视频轨」时注意：视频轨原生对白与旁白会同时出声，需要二选一就把视频轨 `muted` 掉。',
   }]
 }
@@ -1431,7 +1431,7 @@ function renderLayoutTable(
   return [
     names.length === 0
       ? '布局表为空（还没量过任何区域）。'
-      : `布局表共 ${String(names.length)} 块（画布百分比，x/y 是中心，与 render_composition 的 box 同口径）：\n${layoutTableToManifestSnippet(table)}`,
+      : `布局表共 ${String(names.length)} 块（画布百分比，x/y 是中心，与 web-native HTML 的 box 同口径）：\n${layoutTableToManifestSnippet(table)}`,
     ...(dropped.length === 0 ? [] : [`⚠️ 已丢弃 ${String(dropped.length)} 条非法条目：${dropped.join('；')}`]),
     ...(names.length === 0 ? [] : ['把上面的片段**展开进 manifest** —— `render_composition` 不读 layout.json，manifest 里写下的数字才是真值。']),
   ].join('\n\n')
@@ -3456,7 +3456,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         question: { type: 'string' as const, description: '卡片标题，缺省「请核对本次制作的意图与假设」' },
         route: {
           type: 'string' as const,
-          description: '可选：本片产出路线 —— **优先 `web-native`**（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）；**生成路线**（`canvas` / H3 AI 生成视频：image_generate / video_generate / video_composite → compose_video）**留空或写 `canvas`**（默认即生成路线；写了 `canvas` 后工具层同样会锁路线）；`mixed`（同片逐镜混排）；`remotion`（manifest：scaffold_manifest → render_composition）**不推荐**，只在 manifest 模板 / 数据图表精确排版确有必要时使用。**建议填**：填了工具层才不会再把你拽去做另一条路的 manifest；'
+          description: '可选：本片产出路线 —— 只能填三种：`web-native`（逐镜 HTML：web_write_shot_html → web_render_shot → web_render_timeline）、`canvas`（H3 AI 生成：image_generate / video_generate / video_composite → compose_video，留空默认按它处理）、`mixed`（同片逐镜混排：部分镜 web-native、部分镜 canvas 生成）。**建议填**：填了工具层才不会再把你拽去做另一条路；'
             + '不填则路线只活在对话里，工具层不做任何判断（时长按生成路线口径）。也可以把它作为 fields 里 key=route 的一项。'
             + '**硬规则（原话判据）**：用户原话出现「用代码（做/制作）」「HTML / 网页动画」「逐镜代码动画」「不要 / 不用大模型（生成）视频」「直接从网上找图贴进网页」等任一信号 ⇒ `route` **必须**填 `web-native`，不得填 `canvas`；只有用户明确要 AI 生成视频 / 写实镜头成片、且没有“用代码”信号时才填 `canvas`。拿不准就填 `web-native`（工具层只按 web-native 放行，不拦你改道）。',
         },
@@ -3512,16 +3512,20 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // CV-500 B1-1：路线声明必须在回执里被复述 —— 工具层会用同一份 route 拒另一条路的
         // 工具（见 tool-error-boundary 的 guardRouteLock）。不写出来的约束等于没有约束。
         const declaredRoute = intentRouteOfArgs(a)
+        if (declaredRoute === 'remotion' && !legacyRemotionEnabled()) {
+          throwError('CS-AGENT-FIX', {
+            message: '`route: remotion` 已退出新任务主路径，不能写入意图卡。请改用 `web-native`（逐镜 HTML）、`canvas`（H3 生成）或 `mixed`（两者逐镜混排）；能力本身保留，仅旧项目/内部排障在显式开关下可用。',
+          })
+        }
         const routeLine = declaredRoute === undefined
-          ? '\n**路线**：本次没有声明 `route`（按生成路线 `canvas` 默认处理，工具层不做路线判断）。若已想清楚走 `web-native`（逐镜 HTML）/ `remotion` / `mixed`，重调本工具并传 `route`。'
+          ? '\n**路线**：本次没有声明 `route`（按生成路线 `canvas` 默认处理，工具层不做路线判断）。若已想清楚走 `web-native`（逐镜 HTML）/ `canvas`（生成）/ `mixed`（逐镜混排），重调本工具并传 `route`。'
           : `\n**路线已锁定：${declaredRoute}** —— 出口是 ${routeExitOf(declaredRoute)}。`
-            + '工具层会按这条路线拒收另一条路的工具（例如 web-native 片调 `render_composition` 会被拦）；'
-            + '要改路线就重调本工具并换成新的 `route`。'
-            + (declaredRoute === 'remotion'
-              ? '\n⚠ Remotion（manifest）线路默认不推荐（实测返工多、收效差）：若逐镜 HTML（`web-native`）或 AI 生成视频（生成路线）就能满足，建议重调本工具改路线。'
-              : '')
+            + '工具层会按这条路线拒收另一条路的工具；要改路线就重调本工具并换成新的 `route`。'
             + (declaredRoute === 'canvas'
               ? '\n⚠ 生成路线（canvas）已锁定：`web_write_shot_html` / `web_render_shot` / `web_render_timeline` 会被拒。若用户原话其实要「用代码做 / 网页动画 / 逐镜 HTML」，立刻重调本工具并传 `route: "web-native"`（单字段卡），不要先跑生成。'
+              : '')
+            + (declaredRoute === 'mixed'
+              ? '\n⚠ 混排路线（mixed）已锁定：部分镜走 web-native HTML、部分镜走生成；请逐镜记录制作方式，成片统一画幅/fps 后由拼装层收口。'
               : '')
         const mustLoad = mustLoadLines(intentGenreOfArgs(a), declaredRoute).join('\n')
         const conclude = (answers: string, prefix: string): { text: string } => ({
@@ -3719,7 +3723,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**只靠 instructPrompt 复用不足**——2026-10-26 实测同一串指令连发 3 次，基频极差 45.1%、时长极差 8.2%；不用 refaudio 就是每次抽一个新音色。详见技能 voiceover-writing §零。'
         + '产物 voxcpm_* 前缀 mp3，结果里的 duration 是 ffprobe 实测真值（后端响应里的 duration 是生成耗时，勿混）。'
         + '改词 = 重新调用本工具传新 text（节点重试按钮原地重放）。'
-        + '进成片：**单段**旁白传 `compose_video` 的 `bgmNodeId`（自动识别旁白轨、从 0 秒铺起）；**多句**旁白写 `render_composition` 的 `audio.voiceOver: [{src,startFrame}]`（≤64 条，`src` 必须抄同源 URL，不能写 @ref/节点 id）。'
+        + '进成片：**单段**旁白传 `compose_video` 的 `bgmNodeId`（自动识别旁白轨、从 0 秒铺起）；**多句**旁白用 `compose_video` 的 `voiceOverNodeIds` 按顺序排布，或按镜分别生成后在时间轴拼装阶段落位。'
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
         text: { type: 'string' as const, required: true, description: '要合成的文本（要念的话）。成品台词/旁白，不要写占位' },
@@ -3809,7 +3813,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           },
           description: '整条旁白的音色设定（锚在这里）。音色一致靠 refaudio，不靠逐字复用 instructPrompt',
         },
-        fps: { type: 'integer' as const, required: true, enum: VOICE_FPS, description: '成片帧率（24/25/30/60）。必须与 render_composition 的 manifest.meta.fps 相同——帧号只在同 fps 下成立' },
+        fps: { type: 'integer' as const, required: true, enum: VOICE_FPS, description: '成片帧率（24/25/30/60）。必须与成片时间轴/合成工具的 fps 相同——帧号只在同 fps 下成立' },
         startFrame: { type: 'integer' as const, description: '可选：第一段的起始帧（旁白不从头开始时用，如 `round(3.5 × fps)`）。缺省 0' },
         gapSeconds: { type: 'number' as const, description: `可选：全局段间隔（秒）。缺省 ${DEFAULT_VOICE_GAP_SECONDS}（≈一句换气的停顿）` },
         speed: { type: 'number' as const, description: '可选：全片语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1。预算预检的估算按它折算（1.2 倍速 ⇒ 同样的字只占 1/1.2 的时间）' },
@@ -4136,7 +4140,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       name: 'compose_video',
       description:
         '把画布上已有的视频片段拼接成最终成片（Host 侧 ffmpeg concat，可选混 BGM 或旁白）。这是「成片合成」步骤——严禁再用 video_generate / video_composite 从图片关键帧重新生成视频。clipIds 缺省取时间轴上全部视频片段（按生成顺序）；**只给 1 个片段也合法**（= 一镜整出，此时保留该镜原生环境声）；bgmNodeId 指定混入的音频/视频节点（**既可以是 BGM，也可以是 tts_voiceover 的旁白**——按节点来源自动区分，旁白走满音量、无淡入淡出、允许短于成片）；scriptId 指定 write_script 写的「文案」节点，成片详情里展示广告词/对白/字幕。成片会作为 video-composite 节点落到画布（血缘指向各源片段）。返回成片 url / 真实时长 / 分辨率 / 音轨构成。'
-        + '\n\n⚠️ 本工具**只做已有片段的顺序拼接**：一旦需要「字幕卡 / 数据卡 / 标题卡 / 形状 / 图文幻灯片 / 逐帧精确的时间轴与转场」，改用 `render_composition`（代码驱动合成，按 CompositionManifest 声明时间轴）——它同样能纳入视频片段，只是多支持卡片与转场。反过来，素材全是视频片段且只要顺序拼接时，仍用本工具。'
+        + '\n\n⚠️ 本工具**只做已有片段的顺序拼接**：一旦需要「字幕卡 / 数据卡 / 标题卡 / 形状 / 图文幻灯片 / 逐帧精确的时间轴与转场」，改用 web-native 逐镜 HTML（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`），或在意图卡把整片路线切 `route: "mixed"`，让这类信息镜走 HTML、生成镜走 canvas，最后按混排拼装；素材全是视频片段且只要顺序拼接时，仍用本工具。'
         + '\n\n⚠️ 音轨策略（S2b 2026-10-28 收口）：**各镜原生环境声全程保留**——多镜成片走「视频母版 + 音轨从零装配」：原生声按各镜真实时长落位、BGM 铺底（0.35）、多句旁白用 voiceOverNodeIds 顺序排布（满音量），结果文本逐段回显起止与是否补静音。**BGM 短于成片默认自动补静音并明确告知**（不再是报错；旧行为可用环境变量 CANVAS_STUDIO_AUDIO_AUTOPAD=0 回退）；旁白不受此限（话说完就静是正常形态，短于成片只提示不报错）。**声音规划（人声/旁白/BGM 时长、多句旁白写法）见技能 canvas-studio-creation 第 2d 步与 references/audio-first.md。**',
       parameters: {
         clipIds: { type: 'array' as const, description: '可选：参与拼接的视频片段节点 id；缺省取时间轴全部视频。各镜原生环境声在拼接时串接保留（多镜不丢环境声）；给了 BGM/旁白则叠混' },
@@ -4826,7 +4830,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
         + '\n- narration：{"lines":[{"id":"V1","text":"…","duration":2.5,"shotRef":"S1-Sh1"}]}（**旁白只在这里写一次**，分镜按句号引用）'
-        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；**主拍不写 `backup` 或写 `backup:false`**——主拍占银幕时间并落分镜卡；只有同一镜的备选拍法才标 `backup:true`（不占银幕时间、不落分镜卡）；**不要把主拍标成 backup，更不要全片都是 backup**（全 backup 落地会得到 0 张分镜卡，后续按镜出片/配音全部找不到卡，且会被校验阻断）；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526 / audio-first 2026-12-17，按路线）**：代码路线（web-native/remotion/mixed）一知识点一镜，**旁白实测是时长权威**——写故事板时镜长先按「旁白字数 ÷ 5.0 字/秒 + 0.7s 尾」估算占位（2–20s，钩子/转场卡 1.5–3s），TTS 合成后按实测 + 0.7s 尾**无条件自动写回**镜长（故事板 + 镜页 `data-shot-seconds`）；小知识点就用短镜，不硬撑时长，但每镜旁白要 ≥30 字讲清机制点；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收）'
+        + '\n- storyboard：{"scenes":[{"id":"S1","title":"开场","shots":[{"id":"S1-Sh1","duration":2.5,"frames":60,"camera":"Push in","visual":"…","audio":"…","narrationRef":"V1","promptEn":"…","facesVisible"? true,"backup":false,"acceptance":["太阳在画面内","杆与地面接触","影子方向随高度角变化"]}]}]}（**两级结构**：分镜=叙事单元、shot=一次连续画面；**主拍不写 `backup` 或写 `backup:false`**——主拍占银幕时间并落分镜卡；只有同一镜的备选拍法才标 `backup:true`（不占银幕时间、不落分镜卡）；**不要把主拍标成 backup，更不要全片都是 backup**（全 backup 落地会得到 0 张分镜卡，后续按镜出片/配音全部找不到卡，且会被校验阻断）；全片 shot 上限 15；一个 shot 只允许一个运镜动词。**`facesVisible:false` 只给微距 / 背影 / 空镜**：它会让 `qc_shot` 跳过外貌核对，不要拿它掩盖「该露脸却没露脸」。**`acceptance` = 本镜验收要素**：1–6 条、每条 ≤80 字，写「观众必须看见什么 / 几何是否成立」；出片后逐项对照，缺省只 warning 不阻断，但机制镜必须写）。**`segments`（CV-510 一镜多段）**：可选数组 `[{"index":0,"duration":9,"note":"…"},{"index":1,"duration":9}]`，段序即拼接序；一条 shot 拆多段时 storyboard 仍只写一条 shot，段时长之和才是本镜真实银幕时长；缺省 = 单段）。**时长口径（CV-526 / audio-first 2026-12-17，按路线）**：代码路线（web-native）一知识点一镜，**旁白实测是时长权威**——写故事板时镜长先按「旁白字数 ÷ 5.0 字/秒 + 0.7s 尾」估算占位（2–20s，钩子/转场卡 1.5–3s），TTS 合成后按实测 + 0.7s 尾**无条件自动写回**镜长（故事板 + 镜页 `data-shot-seconds`）；小知识点就用短镜，不硬撑时长，但每镜旁白要 ≥30 字讲清机制点；生成路线（canvas/H3）生成单元硬边界 5–15s，常规 5–8 / 密集 8–10 / 长镜头 10–15（>10s 必须写 `longShotReason` 且 prompt 明确单一连续运镜不切镜；>15s 用 `segments` 拆段；<5s 的短拍并入相邻同场景镜作为节拍），旁白按「镜长 × 4.5 字/秒 × 0.9」写，超窗 15% 会在 `tts_narration` 合成前拒收；mixed 路线逐镜按该镜制作方式套用对应口径）'
         + '\n- characters：[{"id":"C1","label":"ROLE A","name":"苏婉","tags":["女","26岁"],"profile":{"temperament":"…","face":"…","costume":"…"},"palette":{"base":"…","accent":"…"},"appearsIn":["S1"],"gen":{"lockedPrompt":"英文冻结主体段","negativePrompt":"…"}}]（profile 人读；gen 机读、要落画布，**lockedPrompt 必填**）'
         + '\n- sound：{"bgm":{"bpm":52,"lufs":-16,"sidechain":"1.5–3kHz 避让人声"},"sfx":["雨声床"]}'
         + '\n- assets：**bare 数组，不要包 `{"assets":[…]}` 外壳**（wrapper 会被 normalizeStoryboard 静默清空成 `[]`，见 contracts/storyboard.ts:709-710）：[{"name":"…","type":"image|video|audio|text","status":"ready|pending|waived","ref":{"kind":"canvasNode|file","id":"…"},"neededBy":["S1-Sh1"],"source":"generated|user|library|stock"}]（**只存引用不存副本**。`neededBy` = 这条素材服务哪些 shot，空表示全片通用；`source` = 去哪儿拿。**`status:"pending"` 会阻断落地** —— 先备齐再动手；确实不要了就标 `"waived"`，那是唯一的「放弃」写法。**用户提供的参考素材必须登记**（REQ-037/CV-405）：用户上传 / 链接下载（download_video 产物）的素材一律写一条 `source:"user"`、`ref:{kind:"canvasNode",id:<节点id>}`、`status:"ready"`——这是用户在故事板里回看自己参考的唯一位置，漏登 = 用户找不到自己给的素材；口述的文字参考先落便签节点再引用）'
@@ -5129,7 +5133,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       name: 'adopt_canvas_as_storyboard',
       description:
         '把**画布上已有的分镜卡**反推成一份故事板骨架（storyboard.json）—— 只给「故事板强制之前就落了画布」的老项目用。'
-        + '为什么需要它：故事板已落地是产线工具的前置（未落地时 `video_generate` / `render_composition` 等会被拦），而老项目没有 §04 分镜数据。'
+        + '为什么需要它：故事板已落地是产线工具的前置（未落地时 `video_generate` 等生成工具会被拦），而老项目没有 §04 分镜数据。'
         + '行为：读画布 → 按分镜卡的 `sbRef` / 卡面正文反推 §04（scene·shot 号、时长、运镜、视觉、声音、英文 prompt）→ 用项目预置补 `meta`（画幅 / 目标时长）→ 落盘 → 返回**还缺哪些阻断项**。'
         + '**只还原卡上真有的事实**：§02 视觉规范 / §05 角色 / §03 旁白原文都拿不到，会留空并在阻断项里点名 —— 之后用 `write_storyboard` 补齐再落地。'
         + '不覆盖已落地的项目（无需迁移）；本工具**不落画布**（落地仍走用户手动确认）。',
@@ -5236,7 +5240,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       description:
         '项目级**布局坐标表**（项目目录 `layout.json`）：把「表盘区 / 左栏 / 字幕带 / 安全边」这类区域一次量清，**全片复用**。'
         + '为什么值得用：不这么做时同一块区域会在每个 shot 里被重新手算一遍（实测一支片子为此跑了 88 次 python3）。'
-        + '用法：`action:"read"` 看全表；`action:"write"` 写一块（`name` + `rect`{x,y,w,h}，画布百分比、**x/y 是中心**、与 render_composition 的 box 同口径；同名覆盖、其它块保留）；`action:"clear"` 清空。'
+        + '用法：`action:"read"` 看全表；`action:"write"` 写一块（`name` + `rect`{x,y,w,h}，画布百分比、**x/y 是中心**、与 web-native HTML 的 box 同口径；同名覆盖、其它块保留）；`action:"clear"` 清空。'
         + '数据从哪来：先用 `inspect_image` 的 `bbox-dark` / `bbox-bright` / `sample` 量出矩形，再写进来。'
         + '⚠️ 它是**工作台，不是渲染输入**：`render_composition` 不读它 —— 你必须把这些数字**展开**进 manifest 的 `box` / `transform`（本工具会直接给可粘片段），否则会出现「layout 说 30、manifest 写 32」的两套事实。',
       parameters: {
@@ -5706,7 +5710,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       description:
         '拆解回核（爆款复刻）：用 ffmpeg 低帧率抽帧实测参考视频的画面切换点，与拆解表的段起点做机器比对。'
         + '每个表边界三态：matched（报实测切换时刻与偏差）/ unmatched（窗口内无切换 —— 边界可疑）/ extraSwitches（实测有切换但表里没有 —— 漏段/漏镜候选）。'
-        + '纪律：拆解表落定后、进映射前**必须过一遍本工具**；有 unmatched 或 extraSwitches 就先改表再核，**不要带着可疑拆解进 render_composition**（自评 verified 不算证据 —— 甜品会话 v2 拆解归段错误整片返工的教训）。',
+        + '纪律：拆解表落定后、进映射前**必须过一遍本工具**；有 unmatched 或 extraSwitches 就先改表再核，**不要带着可疑拆解进合成**（自评 verified 不算证据 —— 甜品会话 v2 拆解归段错误整片返工的教训）。',
       parameters: {
         videoPath: { type: 'string' as const, description: '参考视频的绝对路径（已落盘的本地文件；画布上传的视频节点产物路径即可）' },
         segments: {
@@ -5892,7 +5896,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '⚠️ 能力边界（**别按旧说辞理解**）：bbox 给的是"满足阈值的像素的整体包络"，不是连通域。深色目标落在深色背景上时它会退化成整张图 —— 这时用 mode:"grid" 看空间分布，或先用 region 限定目标附近再跑 bbox。'
         + '用法：先 mode:"profile" 看尺寸 → mode:"grid"（32×18 亮度表 + 最暗/最亮块坐标）看"目标在画面哪一块" → 用 region 圈出目标附近 → mode:"bbox-dark"（threshold 缺省 40）或 "bbox-bright"（缺省 215）拿精确矩形 → 直接填进轨道 transform/box。'
         + '要「这个点是什么颜色 / 多亮」（判断纯色还是渐变、表盘底色与主题色差多少、发光边缘色值）用 mode:"sample" + points（"30,40;50,60"）—— **不要**再手搓 PNG 解码脚本。'
-        + 'mode:"colors" 返回量化主色 top-N（每通道 16 级）。返回的 bbox 中心/宽高已是画布百分比（与 render_composition 的 box 同口径：x/y 是中心、w/h 是宽高），无需再换算。'
+        + 'mode:"colors" 返回量化主色 top-N（每通道 16 级）。返回的 bbox 中心/宽高已是画布百分比（与 web-native HTML 的 box 同口径：x/y 是中心、w/h 是宽高），无需再换算。'
         + 'JPG/WEBP/隔行 PNG 会显式报错并给替代路径。',
       parameters: {
         filePath: { type: 'string' as const, description: '图像文件的绝对路径（PNG）。项目资产、画布素材、截图落盘文件均可' },
@@ -5905,7 +5909,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         region: {
           type: 'object' as const,
           additionalProperties: false,
-          description: '可选（bbox 模式用）：把扫描限定在这块矩形内。画布百分比，x/y 是**中心**（与 render_composition 的 box 同口径）。例：{"x":64,"y":50,"w":30,"h":55} = 画面右侧那块竖长区域',
+          description: '可选（bbox 模式用）：把扫描限定在这块矩形内。画布百分比，x/y 是**中心**（与 web-native HTML 的 box 同口径）。例：{"x":64,"y":50,"w":30,"h":55} = 画面右侧那块竖长区域',
           properties: {
             x: { type: 'number' as const, description: '中心 x（0-100 百分比）' },
             y: { type: 'number' as const, description: '中心 y（0-100 百分比）' },
@@ -5916,14 +5920,14 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         cols: { type: 'number' as const, description: '可选：grid 模式的列数 4-96，缺省 32' },
         rows: { type: 'number' as const, description: '可选：grid 模式的行数 4-96，缺省 18' },
         topN: { type: 'number' as const, description: '可选：colors 模式返回的主色数量，1-16，缺省 8' },
-        points: { type: 'string' as const, description: 'sample 模式必填：逐点取色坐标，画布百分比、x/y 是中心（与 render_composition 的 box 同口径）。格式 "30,40;50,60"，最多 32 点' },
+        points: { type: 'string' as const, description: 'sample 模式必填：逐点取色坐标，画布百分比、x/y 是中心（与 web-native HTML 的 box 同口径）。格式 "30,40;50,60"，最多 32 点' },
       },
       output: {
         schema: {
           type: 'object' as const,
           additionalProperties: false,
           properties: {
-            text: { type: 'string' as const, description: '分析结果（bbox 含画布百分比中心与宽高，可直接填 render_composition 的 transform/box）' },
+            text: { type: 'string' as const, description: '分析结果（bbox 含画布百分比中心与宽高，可直接填 web-native HTML 的 transform/box）' },
           },
         },
         render: renderTextResult,
@@ -5970,7 +5974,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const rows = typeof a.rows === 'number' && Number.isFinite(a.rows)
           ? Math.max(4, Math.min(96, Math.round(a.rows)))
           : 18
-        // REQ-035 F-06：扫描区（画布百分比，x/y = 中心，与 render_composition 的 box 同口径）。
+        // REQ-035 F-06：扫描区（画布百分比，x/y = 中心，与 web-native HTML 的 box 同口径）。
         // 深色屏幕落在深色背景上时，全图 bbox 会退化成整张图，必须能限定区域。
         const regionPct = ((): { x: number; y: number; w: number; h: number } | undefined => {
           const raw = (a as { region?: unknown }).region
@@ -6069,7 +6073,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           text: [
             `${decoded.width}×${decoded.height} 中亮度${polarity === 'dark' ? ' ≤' : ' ≥'}${bbox.threshold} 的包围盒${pixelRegion === undefined ? '' : '（限定 region）'}：`,
             `像素范围 x ${bbox.x0}-${bbox.x1}，y ${bbox.y0}-${bbox.y1}`,
-            `画布百分比（render_composition box 口径，x/y=中心）：cx=${bbox.centerX} cy=${bbox.centerY} w=${bbox.widthPct} h=${bbox.heightPct}`,
+            `画布百分比（web-native HTML box 口径，x/y=中心）：cx=${bbox.centerX} cy=${bbox.centerY} w=${bbox.widthPct} h=${bbox.heightPct}`,
             `命中覆盖 ${bbox.coveragePct}%（分母是扫描区）`,
             degraded
               ? '⚠️ 包围盒已退化成整块扫描区（覆盖率 >90%）——阈值把背景也算进来了。**这次结果不能用来定位**：改用 mode:"grid" 先看大概位置，或用 region 限定目标附近后再跑 bbox-dark。'

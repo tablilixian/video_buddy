@@ -209,7 +209,7 @@ test('契约面覆盖：tool-contracts.md 覆盖 web-native / 故事板主链 9 
   }
 })
 
-test('契约面覆盖：remotion 路线 7 个关键工具至少各有一处参数 / 字段说明', () => {
+test('B1：退役 Remotion 工具不再作为活跃契约入口，活跃工具契约仍在', () => {
   const pool = [
     join(CREATION_REF, 'tool-contracts.md'),
     join(CREATION_REF, 'toolchain.md'),
@@ -217,14 +217,18 @@ test('契约面覆盖：remotion 路线 7 个关键工具至少各有一处参�
     join(CREATION_REF, 'toolchain-voice.md'),
     join(CREATION_REF, 'toolchain-assemble.md'),
     join(CREATION_REF, 'toolchain-storyboard.md'),
-    join(SKILLS_DIR, 'code-driven-explainer', 'SKILL.md'),
-    ...collectSkillDocs(join(SKILLS_DIR, 'code-driven-explainer', 'references')),
+    join(CREATION_REF, 'quick-reference.md'),
+    join(CREATION_REF, 'intent-card.md'),
   ]
   const haystack = pool.map((p) => readFileSync(p, 'utf8')).join('\n')
   for (const tool of [
     'render_composition', 'scaffold_manifest', 'patch_spec_section', 'patch_segment_tracks',
-    'list_cards', 'list_templates', 'tts_voiceover',
+    'list_cards', 'list_templates',
   ]) {
-    assert.ok(new RegExp(`\`${tool}\`|^\\| \`?${tool}\`? \\|`, 'mu').test(haystack), `remotion 工具 ${tool} 缺少契约说明`)
+    assert.ok(
+      !new RegExp(`\`${tool}\`|^\\| \`?${tool}\`? \\|`, 'mu').test(haystack),
+      `退役 Remotion 工具 ${tool} 不得继续出现在活跃总纲契约面`,
+    )
   }
+  assert.ok(haystack.includes('tts_voiceover'), '生成路线配音工具契约必须保留')
 })

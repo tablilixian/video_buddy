@@ -2,7 +2,7 @@
 
 > 适用：科普 / 讲解 / 数据 / 历史 / 健康等需要事实与数字的知识型片。
 > 目标：让每个数字与机制说法可追溯，同时**不把时间花在多站点反复核实**。
-> 配套：事实快照落盘与生成脚本见 `code-driven-explainer/references/facts.md`。
+> 配套：事实快照落盘规则见 `references/facts.md`，生成脚本见 `tools/facts-builder.mjs`。
 
 ## 1 来源分级（取用优先级）
 
@@ -21,7 +21,7 @@
 
 ## 2 工作流（一次、小成本）
 
-1. **先写 `fact-spec.json` 再跑 `facts-builder.mjs`**（一次 bash 生成 `build/fact-snapshot.json` + 可粘贴的 `facts` 片段）——见 `code-driven-explainer/references/facts.md`，不要逐条 curl。
+1. **先写 `fact-spec.json` 再跑 `facts-builder.mjs`**（一次 bash 生成 `build/fact-snapshot.json` + 可粘贴的 `facts` 片段）——规则见 `references/facts.md`，不要逐条 curl。
 2. 只有在「用户没给数值 + 快照里也没有」时才联网，**整阶段最多一次、总时限 20s**。
 3. 抓到的事实按 `{"claim","source","status"}` 写进故事板 `facts` 节；`status` 只取
    `verified`（有出处）或 `pending`（查不到，**不虚构**）。
@@ -46,4 +46,4 @@
 
 - 结构模板与密度指标：`structure-patterns.md` §4；
 - 旁白怎么写进 §03：`screenplay.md` §内容密度硬指标；
-- 数据图表要求 `dataSource` / `baseline`：`code-driven-explainer/references/facts.md` §5 与 `manifest-contract.md`。
+- 数据图表要求 `dataSource` / `baseline`：`references/facts.md` §5，并写进故事板 `facts` 节与 web-native 镜的 `dataJson`。

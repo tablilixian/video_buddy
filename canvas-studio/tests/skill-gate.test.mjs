@@ -168,8 +168,7 @@ test('意图卡回执 mustLoadLines：点名称体裁壳与全部槽位 skill，
   }
   const style = mustLoadLines('style', 'web-native').join('\n')
   assert.match(style, /未声明六大体裁/u)
-  assert.match(style, /code-driven-explainer/u)
-  assert.match(style, /manifest\.json/u)
+  assert.doesNotMatch(style, /code-driven-explainer|manifest\.json|remotion/iu, '已退出的 Remotion 技能/路线不得再出现在加载回执里')
 })
 
 test('接线守卫：门禁挂在 pre-execute 且在阶段预算之前；post-execute 记 skill 结果与 genre', () => {

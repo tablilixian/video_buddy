@@ -43,7 +43,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SKILLS_DIR = join(ROOT, 'skills')
 
 /** platform.yaml 的字段名全集（含 `demo`/`h3`/`stage` 三个可选展示字段）。 */
-const PLATFORM_KEYS = ['name', 'title', 'summary', 'category', 'icon', 'hue', 'featured', 'demo', 'h3', 'stage', 'hidden']
+const PLATFORM_KEYS = ['name', 'title', 'summary', 'category', 'icon', 'hue', 'featured', 'demo', 'h3', 'stage', 'hidden', 'status']
 
 /** 必填字段（无缺省值：缺了就得是显式决策）。 */
 const REQUIRED_KEYS = ['name', 'title', 'summary', 'category', 'icon', 'hue', 'featured', 'role', 'slot']
@@ -188,13 +188,22 @@ test('CV-324：渲染器内嵌快照与 platform.yaml 逐字段相等（浏览�
       '本文件的比对会因此假绿，先查 skills/ 是否可读、platform.yaml 是否能解析',
   )
   const bundled = new Map(BUNDLED_CATALOG.map((entry) => [entry.name, entry]))
+  const activeNames = []
   for (const [name, record] of platformRecords) {
+    // 2026-12-24 B1：status: retired 的 skill 能力/文案保留在仓库，但不注册、不进广场/模型 catalog。
+    if (record.status === 'retired') {
+      assert.equal(SKILL_CATALOG.some((candidate) => candidate.name === name), false, `retired skill 不应出现在 SKILL_CATALOG：${name}`)
+      assert.equal(bundled.has(name), false, `retired skill 不应出现在 BUNDLED_CATALOG：${name}`)
+      continue
+    }
+    activeNames.push(name)
     const entry = SKILL_CATALOG.find((candidate) => candidate.name === name)
     assert.ok(entry !== undefined, `运行期 catalog 缺 ${name} —— platform.yaml 没被读到`)
     const snapshot = bundled.get(name)
     assert.ok(snapshot !== undefined, `BUNDLED_CATALOG 快照缺 ${name} —— 渲染器上这张卡不存在`)
     // role/slot 不进 SkillCatalogEntry，比较时显式剔掉。
     for (const key of PLATFORM_KEYS) {
+      if (key === 'status') continue
       assert.deepEqual(
         entry[key],
         snapshot[key],
@@ -210,6 +219,7 @@ test('CV-324：渲染器内嵌快照与 platform.yaml 逐字段相等（浏览�
     'platform.yaml 的 skill 集合/顺序与 BUNDLED_CATALOG 快照不一致 ——' +
       '渲染器没有文件系统，快照没同步 = 广场静默少卡（改完 platform.yaml 请同步快照）',
   )
+  assert.deepEqual([...SKILL_CATALOG].map((entry) => entry.name).sort(), activeNames.sort(), 'active skill 集合应与 platform.yaml 一致')
 })
 
 test('CV-317 同类语义门禁：展示文案不得引用已下线的审批门（它们会直接出现在广场卡片上）', () => {

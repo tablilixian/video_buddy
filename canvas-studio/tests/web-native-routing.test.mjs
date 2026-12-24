@@ -51,11 +51,12 @@ test('判据摘要由代码表生成，覆盖全部规则（改表即改文案�
     const hit = rule.signals.some((signal) => WEB_ROUTE_SUMMARY.includes(signal))
     assert.ok(hit, `摘要没覆盖规则 ${rule.id}（signals 一个都没出现）`)
   }
-  assert.ok(WEB_ROUTE_SUMMARY.includes('按**镜**判'), '摘要必须写明「按镜判，不按整片判」')
+  assert.ok(WEB_ROUTE_SUMMARY.includes('web-native 路线逐镜 HTML'), '摘要必须标明 web-native 逐镜 HTML 路线')
+  assert.ok(WEB_ROUTE_SUMMARY.includes('route: "mixed"'), '摘要必须说明混排需要意图卡切 mixed')
 })
 
 test('描述层插值同一份摘要（≥2 处），不再各写一份散文', () => {
-  const sentinel = '按**镜**判，不按整片判'
+  const sentinel = '【渲染路线 · web-native 路线逐镜 HTML】'
   const hits = tools().filter((tool) => String(tool.description).includes(sentinel)).length
   assert.ok(hits >= 2, `至少两个工具描述要插值 WEB_ROUTE_SUMMARY（当前 ${hits} 处）`)
 })
@@ -74,30 +75,30 @@ test('routeOfFeatures：视觉风格镜 → web-native，模板命中不改道',
   assert.equal(routeOfFeatures(['渐变', '光效粒子', '大字标题']).route, 'web-native')
   assert.equal(routeOfFeatures(['复刻已有网页']).route, 'web-native')
   assert.equal(routeOfFeatures(['观感优先', '氛围感']).route, 'web-native')
-  // 模板有 ✅ 也不能把视觉风格镜拽回 Remotion（旧描述层就是这条把路走死的）
+  // 模板有 ✅ 也不能把视觉风格镜拽去旧路线
   assert.equal(routeOfFeatures(['渐变', '光效', '模板命中']).route, 'web-native')
 })
 
-test('routeOfFeatures：数据讲解 / 转场 / 音画对齐 → Remotion', () => {
-  assert.equal(routeOfFeatures(['数据图表', '数字必须精确']).route, 'remotion')
-  assert.equal(routeOfFeatures(['流程讲解', '字幕可读']).route, 'remotion')
-  assert.equal(routeOfFeatures(['转场编排', '多轨叠加']).route, 'remotion')
-  assert.equal(routeOfFeatures(['模板', '配方', '卡']).route, 'remotion')
+test('B1（2026-12-24）：代码路线内部所有画面特征统一走 web-native（Remotion 已退出）', () => {
+  assert.equal(routeOfFeatures(['数据图表', '数字必须精确']).route, 'web-native')
+  assert.equal(routeOfFeatures(['流程讲解', '字幕可读']).route, 'web-native')
+  assert.equal(routeOfFeatures(['转场编排', '多轨叠加']).route, 'web-native')
+  assert.equal(routeOfFeatures(['模板', '配方', '卡']).route, 'web-native')
 })
 
 test('routeOfFeatures：多语言 / 多版本重出 → web-native（数据词不抢判）', () => {
   assert.equal(routeOfFeatures(['一镜多语言', '多数据版本反复重出']).route, 'web-native')
 })
 
-test('回归：验收话术的三镜必须逐镜混排（s1/s2 web-native，s3 remotion）', () => {
+test('B1：代码路线内三镜全部 web-native；混排改为整片 route=mixed（不再逐镜判 Remotion）', () => {
   const shots = [
     ['渐变背景', '光效粒子', '大字标题动画', '观感优先'],
     ['渐变背景', '光效粒子', '氛围感'],
     ['数据图表', '用户数', '留存率', '转化率', '数字必须精确'],
   ]
   const routes = shots.map((features) => routeOfFeatures(features).route)
-  assert.deepEqual(routes, ['web-native', 'web-native', 'remotion'], '真机踩过的分镜必须判成混排')
-  assert.equal(new Set(routes).size, 2, '同一支片应当出现两条路线（混排），而不是整片单路线')
+  assert.deepEqual(routes, ['web-native', 'web-native', 'web-native'])
+  assert.equal(new Set(routes).size, 1)
 })
 
 test('分册同口径：intent-card 裁决表逐行与代码表一致', () => {
@@ -133,7 +134,8 @@ test('入口分流 #6 不再把视觉风格镜整包判给模板档', () => {
     !entry.includes('无论描述得多「定制」'),
     '恢复旧口径会让「代码动效整包归模板档」复活：视觉风格镜必须先判 web-native',
   )
-  assert.ok(entry.includes('视觉风格类镜不在此列'), '入口分流必须写明视觉风格镜的例外')
+  assert.ok(entry.includes('视觉风格'), '入口分流必须覆盖视觉风格镜')
   assert.ok(entry.includes('web-native'), '入口分流必须点名 web-native 去处')
+  assert.ok(entry.includes('web_write_shot_html'), '入口分流必须给出 web-native 工具链')
   assert.ok(!entry.includes('不要两条路线混拼'), '入口分流不得再禁止混排')
 })

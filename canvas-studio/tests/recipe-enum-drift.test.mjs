@@ -23,10 +23,10 @@ import { RECIPES } from '../lib/remotion/recipes.js'
 
 const ids = Object.keys(RECIPES)
 
+// 2026-12-24 B1：Remotion 配方能力保留在仓库，但工具对模型关闭；活跃总纲分册不再抄录配方 enum。
 const DOC_SOURCES = [
   'docs/canvas-studio-tools.md',
   'skills/code-driven-explainer/SKILL.md',
-  'skills/canvas-studio-creation/references/toolchain-assemble.md',
 ]
 
 for (const doc of DOC_SOURCES) {

@@ -26,10 +26,21 @@ import type {} from '@deepseek-ai/dsh-skill'
 /** Package-root `skills/` directory — hand-maintained skill source, shipped as-is. */
 export const MINIMAX_SKILLS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'skills')
 
-/** Registry-valid kebab-case names of the skills present under skills/. */
+/**
+ * `platform.yaml` 里 `status: retired` 的 skill 仍留在仓库中保留内容/能力，但不再注册进模型 catalog。
+ * 只做最轻量的扁平表匹配，避免为读取一个状态引入 YAML 依赖。
+ */
+function isRetiredSkillDir(dir: string): boolean {
+  const platform = join(dir, 'platform.yaml')
+  if (!existsSync(platform)) return false
+  return /^status:[ \t]*["']?retired["']?[ \t]*$/mu.test(readFileSync(platform, 'utf8'))
+}
+
+/** Registry-valid kebab-case names of the skills present under skills/ (excluding retired). */
 export const MINIMAX_SKILL_NAMES = existsSync(MINIMAX_SKILLS_DIR)
   ? readdirSync(MINIMAX_SKILLS_DIR, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && existsSync(join(MINIMAX_SKILLS_DIR, entry.name, 'SKILL.md')))
+      .filter((entry) => !isRetiredSkillDir(join(MINIMAX_SKILLS_DIR, entry.name)))
       .map((entry) => entry.name)
       .sort()
   : []

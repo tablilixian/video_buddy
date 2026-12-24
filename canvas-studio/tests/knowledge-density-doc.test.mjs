@@ -14,7 +14,7 @@ const CREATION = join(SKILLS, 'canvas-studio-creation')
 
 test('共享结构分册：T1–T6 / 段权重 / 选型决策 / 密度指标 / web-native 共用', () => {
   const text = readFileSync(join(CREATION, 'references', 'structure-patterns.md'), 'utf8')
-  for (const marker of ['T1 陈述型', 'T2 对比型', 'T3 时间线型', 'T4 原理拆解型', 'T5 证据裁决型', 'T6 问题解决型', '选型决策树', '编号与规范名', 'web-native', 'remotion', '一屏一个点', '≥ 2 字/秒', '窗口利用率', 'memoryPoint', 'keyPoints']) {
+  for (const marker of ['T1 陈述型', 'T2 对比型', 'T3 时间线型', 'T4 原理拆解型', 'T5 证据裁决型', 'T6 问题解决型', '选型决策树', '编号与规范名', 'web-native', 'route=web-native', '一屏一个点', '≥ 2 字/秒', '窗口利用率', 'memoryPoint', 'keyPoints']) {
     assert.ok(text.includes(marker), `structure-patterns.md 缺 ${marker}`)
   }
   const explainer = readFileSync(join(SKILLS, 'code-driven-explainer', 'references', 'explainer-patterns.md'), 'utf8')
@@ -49,12 +49,14 @@ test('剧本密度指标与意图卡信息骨架都在册', () => {
   }
 })
 
-test('知识型入口分流（P0 #4）：只加载 explainer-format-director；code-driven-explainer 仅 remotion/mixed', () => {
+test('知识型入口分流（B1 2026-12-24）：只加载 explainer-format-director；零视频模型走 web-native 逐镜 HTML', () => {
   const clarification = readFileSync(join(CREATION, 'references', 'clarification.md'), 'utf8')
   assert.ok(!clarification.includes('加载 `code-driven-explainer` 并走它的流程'), '第 6 条旧口径不得回潮（路线锁禁止意图卡前加载它）')
-  assert.match(clarification, /`code-driven-explainer` 仅 `route=remotion\/mixed` 才加载/u, '必须写清 code-driven-explainer 的加载前提')
-  const route6 = clarification.slice(clarification.indexOf('6. **知识型图文短片'), clarification.indexOf('**决胜条款'))
+  assert.ok(!clarification.includes('code-driven-explainer'), '已退役的 Remotion 技能不得出现在入口说明')
+  const route6 = clarification.slice(clarification.indexOf('6. **知识型图文短片'), clarification.indexOf('**路线判定'))
   assert.match(route6, /explainer-format-director/u, '第 6 条必须先指到体裁壳 explainer-format-director')
   assert.match(route6, /structure-patterns\.md/u, '第 6 条必须指到共享结构分册')
   assert.match(route6, /knowledge-sources\.md/u, '第 6 条必须指到知识来源分册')
+  assert.match(route6, /web-native/u, '第 6 条必须指向 web-native 逐镜 HTML 出口')
+  assert.match(route6, /web_write_shot_html/u)
 })

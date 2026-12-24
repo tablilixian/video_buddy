@@ -33,6 +33,7 @@ import { assertBillableBalance, isBillingTool } from './billing-gate.js'
 import { commitProbeBudget, guardProbeBudget } from './render-probe-budget.js'
 import { noteIntentCard, noteScaffold, noteStoryboard, specGateSnapshot, intentRouteOfArgs } from './spec-gate.js'
 import { noteRemotionSeen, noteShotRoute, remotionSeenOf, shotRouteOf } from './web-native/route-ledger.js'
+import { isRemotionTool, legacyRemotionEnabled } from './remotion-retirement.js'
 import { throwError } from './error-system.js'
 import { assertKnownToolParams, type ToolShapeForParams } from './tool-unknown-params.js'
 import './errors/catalog.js'
@@ -333,32 +334,33 @@ function guardRouteLock(
   sessionKey: string | undefined,
   route: 'web-native' | 'remotion' | 'mixed' | 'canvas' | undefined,
 ): { reject?: string; note?: string } {
-  if (route === undefined) return {}
-  if (route === 'web-native') {
-    if (toolName === 'scaffold_manifest') {
+  // B1（2026-12-24）：Remotion 能力保留，但新任务 agent 不得使用。
+  // 默认直接拒收（即使 route 未声明）；旧项目/排障可显式开 ENV 开关恢复旧行为。
+  if (isRemotionTool(toolName) && !legacyRemotionEnabled()) {
+    if (route === 'web-native') {
       return {
-        reject: '这一片意图卡已判定 **web-native 路线**（逐镜 HTML），不走 Remotion manifest，因此不建 `build/manifest.json` 骨架。'
+        reject: '这一片意图卡已判定 **web-native 路线**（逐镜 HTML），不走 Remotion 能力。'
           + '正路：`web_write_shot_html({ shotId, html, dataJson, shotSeconds })` 写镜 → '
           + '`web_render_shot({ shotId })` 出片 → `web_render_timeline({ shotIds })` 拼片并交付。'
-          + '若你确实需要**混排**（部分镜走 Remotion manifest），只重调 `confirm_intent_card` 提交**一个** `route` 字段并传 `route: "mixed"`，'
-          + '不要把原卡全字段再发一遍；已经写好的 HTML 镜不会丢。',
+          + '若要混入生成镜头，只重调 `confirm_intent_card` 提交**一个** `route` 字段并传 `route: "mixed"`，不要重发整张意图卡。',
       }
     }
-    if (toolName === 'render_composition') {
-      return {
-        reject: '这一片意图卡已判定 **web-native 路线**，`render_composition`（渲 manifest）不是它的出口。'
-          + '正路：`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片（顺序即成片顺序）。'
-          + '混排片（一镜 HTML、一镜 manifest）只重调 `confirm_intent_card` 提交**一个** `route` 字段并传 `route: "mixed"`；'
-          + '纯 manifest 片只改这个字段传 `route: "remotion"`。不要重发整张意图卡，也不要为了绕过本闸去手写 `build/manifest.json`。',
-      }
+    return {
+      reject: `\`${toolName}\` 属于已退出主路径的 Remotion 能力，新任务不可调用。`
+        + '请只使用三条路线之一：`web-native`（逐镜 HTML）、`canvas`（H3 生成）或 `mixed`（两者逐镜混排）；'
+        + '需要图卡 / 数据卡 / 字幕卡 / 转场时用 web-native 逐镜 HTML：'
+        + '`web_write_shot_html` → `web_render_shot` → `web_render_timeline`，或在意图卡切 `route: "mixed"` 与生成镜混排。',
     }
+  }
+  if (route === undefined) return {}
+  if (route === 'web-native') {
     return {}
   }
-  // remotion：manifest 侧放行；web 侧的拼片工具只提醒（它只做 concat -c copy，不认 Remotion 产物）。
+  // legacy remotion：仅在显式开启旧能力开关时可达；沿用旧提醒。
   if (route === 'remotion' && toolName === 'web_render_timeline') {
     return {
-      note: '⚠ 意图卡路线是 **Remotion**，但本步用了 `web_render_timeline`（只接纯 web-native 镜）。'
-        + '整片收口请用 `render_composition`；`web_render_timeline` 只在「这几镜确实都是 HTML 镜」时才合适。',
+      note: '⚠ 意图卡路线是 legacy **Remotion**，但本步用了 `web_render_timeline`（只接纯 web-native 镜）。'
+        + '整片收口请用 legacy `render_composition`；`web_render_timeline` 只在「这几镜确实都是 HTML 镜」时才合适。',
     }
   }
   // canvas（生成路线 / H3 逐镜视频）：web-native 工具拒收并给出改道路径。
@@ -375,7 +377,7 @@ function guardRouteLock(
     }
     return {}
   }
-  // mixed：两侧都放行（保留原 intent/scaffold 闸）。
+  // mixed：web-native 与 canvas 两侧都放行（逐镜混排台账由后续阶段校验）。
   void sessionKey
   return {}
 }

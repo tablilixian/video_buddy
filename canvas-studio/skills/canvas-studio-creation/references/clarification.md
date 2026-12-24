@@ -15,18 +15,9 @@
 5. **二次修改已有项目** → **不重跑澄清与分镜**，直接对要改的节点右键重试或在对话中说明调整方向（steer）。**分镜内容要改**（改镜词 / 增删镜头）分两种：
    - **落地前** → 调 `write_storyboard` 改对应分节（分节合并：只传要改的节，没传的保留；活副本更新、旧内容自动存版），请用户重新落地；
    - **落地后** → 走 `shot-format.md` 的结构修订通道（只增删 / 改具体分镜，画布按镜号原地更新、不产生重复卡；该通道随 REQ-022 后续批次上线）。
-6. **知识型图文短片（零视频模型调用）** → 用户要的成片**由卡片与素材图构成**、不需要逐镜生成视频时（典型：科普 / 讲解 / 数据可视化 / 一个概念配一组数字），加载 **`explainer-format-director`** 做定向三问，并读 `structure-patterns.md` / `knowledge-sources.md`（**`code-driven-explainer` 仅 `route=remotion/mixed` 才加载**；`route=web-native` 下只借壳的定向与结构预算，不据它写 manifest）：拍摄定稿**照常写**（§04 仍须至少 1 scene / 1 shot —— 落地校验要求，镜头在这里是**叙事单元**而非「待生成的视频片段」），但**第 9 步「逐镜视频」整步跳过**，成片由第 10 步 `render_composition` 按 `CompositionManifest`（字幕卡 / 数据卡 / 形状 / 图片 / 转场）直接渲染。判据（命中任一即走本条）：用户明说不要视频片段 / 要「纯代码生成」/ 创意本身就是图文解说（一个概念 + 一组数字 / 一张图）。⚠️ 走本条时**不去**逐镜出图、**不调** `video_generate` / `video_composite`；旁白仍照常 `tts_voiceover`。**动手前的硬前置（1/CV-463）**：先调 `list_templates({requirements})` 过五判据——恰好 1 个 ✅ 就用 `scaffold_manifest({templateId, slots})`，**不要手写 manifest 重造模板已有的版式 / 时序 / 音效**；≥2 个列给用户挑，0 个才自由编排。**本条只约束「不做逐镜出图/出视频」，不约束渲染引擎**——`render_composition` 还是 web-native 逐镜 HTML，按 `intent-card.md` §「裁决行（HTML 原生渲染路线）」**逐镜**判。数据 / 图表 / 讲解类镜（含数据卡、落版）仍照旧先查再判（真机实证：逐字命中 `outro/strip-away` 却 0 次 `list_templates`，手搓 31+ 轨）。**视觉风格类镜不在此列**：渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 复刻已有网页 / 用户声明观感优先 → **web-native 逐镜**（`web_write_shot_html` + `web_render_shot`），不查模板、也不因模板有 ✅ 改道；同片两类镜可混排（同 fps + 同画幅 + 硬切），装配见 `toolchain-assemble.md` §「混排成片」。
+6. **知识型图文短片（零视频模型调用）** → 用户要的成片**由卡片与素材图构成**、不需要逐镜生成视频时（典型：科普 / 讲解 / 数据可视化 / 一个概念配一组数字），加载 **`explainer-format-director`** 做定向三问，并读 `structure-patterns.md` / `knowledge-sources.md`：拍摄定稿**照常写**（§04 仍须至少 1 scene / 1 shot —— 落地校验要求，镜头在这里是**叙事单元**而非「待生成的视频片段」），但**第 9 步「逐镜视频」整步跳过**，成片由第 10 步 **web-native 逐镜 HTML**（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`；`data-bind` / `dataJson` 精确排版）直接渲染。判据（命中任一即走本条）：用户明说不要视频片段 / 要「纯代码生成」/ 创意本身就是图文解说（一个概念 + 一组数字 / 一张图）。⚠️ 走本条时**不去**逐镜出图、**不调** `video_generate` / `video_composite`；旁白仍照常 `tts_voiceover`。数据 / 图表 / 讲解类镜（含数据卡、落版）与视觉风格镜（渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 复刻已有网页）统一用 **web-native 逐镜 HTML** 实现；需要混入生成镜头时，在意图卡把整片路线切 `route: "mixed"`，逐镜混排（同 fps + 同画幅 + 硬切），装配见 `toolchain-assemble.md` §「混排成片」。
 
-**决胜条款（决定性技术约束，CV-502 G）**：上面六条只决定「走哪条创作流程」；同一条里还要选渲染路线时，**按镜**看画面有没有决定性技术约束，不按「哪个更高级 / 哪个模板先命中」自选：
-
-| 决定性技术约束（命中任一） | → 路线 |
-|---|---|
-| 自定义矢量 / 手绘路径 / 形状要精确控制 | **web-native**（`web_write_shot_html` + `web_render_shot`） |
-| 非中心旋转轴 / 精确 `transform-origin` / CSS transform 链 | **web-native** |
-| 自由排版（任意定位、叠层、字距行距逐项可调） | **web-native** |
-| 标准图表 / 字幕卡 / 时间轴，数字精确、帧级音画对齐 | **Remotion**（`render_composition`） |
-
-决胜顺序：**决定性技术约束 > 模板 / 配方 / 卡的 ✅ 命中数 > 模型偏好**。视觉风格镜不因模板有 ✅ 改道；数据讲解镜也不因「想自由排版」丢掉数字精度。两台机器判据同源，细则与混排边界见 `intent-card.md` §「裁决行（HTML 原生渲染路线）」。**按镜判**：同片可混排（同 fps + 同画幅 + 硬切）；路线写进意图卡 `defaults` 的 `route`，后续不再重开讨论。要改路线只按 `intent-card.md` §「路线修正」重问 `route` 字段，禁止重发整张卡。
+**路线判定（2026-12-24 B1 修订）**：上面六条只决定「走哪条创作流程」；渲染路线只剩整片三选一：`web-native`（逐镜 HTML）、`canvas`（H3 生成）、`mixed`（两者逐镜混排，故事板里逐镜记录制作方式）。代码路线内不再按镜分引擎；路线写进意图卡 `route`，后续不再重开讨论。要改路线只按 `intent-card.md` §「路线修正」重问 `route` 字段，禁止重发整张卡。
 
 **只在对话里说、或改文本节点，都不会更新分镜卡。**
 
@@ -49,7 +40,7 @@
 
 **六大体裁命中即必须加载（2026-12-22）**：需求命中 **产品讲解 / 品牌宣传 / 社媒广告 / 科普讲解 / 数据可视化 / 短剧** 任一 → **必须**在 `write_storyboard` 之前加载对应 `*-format-director` 完成定向三问，结论写进意图卡 / 故事板（三问答案可由 brief 直接给出、不额外问用户）。宿主会校验：意图卡 `genre` 命中六大体裁而对应体裁壳未加载时 `write_storyboard` 会被拒收；风格链（3D 动画 / 手绘 / MV / 纸艺等）标 `genre=style`，不设体裁壳门禁。意图卡回执会直接点名必须加载的壳与槽位 skill。
 
-**知识型体裁壳（必须加载 `explainer-format-director`）**：需求命中科普 / 讲解 / 知识视频 / 原理 / 机制 / explainer 时，在澄清阶段**必须**加载该壳做定向三问（受众 / 记住哪一件事 / 时长画幅），结论写进意图卡并落到故事板 §00 的 `memoryPoint`（记住哪一件事）、`structure`（T1–T6 模板）、`keyPoints`（要点清单）。**「只跳 Look，不跳体裁壳定向」同样适用于知识型**：三问答案可由 brief 推出，不额外问用户。`route=web-native` 时**只借壳的定向与结构预算**，不派 `code-driven-explainer` 写 manifest；T1–T6 模板与密度指标见 `structure-patterns.md`，事实核验见 `knowledge-sources.md`。不加载该壳而写出「单薄剧本」属于流程缺步，不计入正常分支。
+**知识型体裁壳（必须加载 `explainer-format-director`）**：需求命中科普 / 讲解 / 知识视频 / 原理 / 机制 / explainer 时，在澄清阶段**必须**加载该壳做定向三问（受众 / 记住哪一件事 / 时长画幅），结论写进意图卡并落到故事板 §00 的 `memoryPoint`（记住哪一件事）、`structure`（T1–T6 模板）、`keyPoints`（要点清单）。**「只跳 Look，不跳体裁壳定向」同样适用于知识型**：三问答案可由 brief 推出，不额外问用户。`route=web-native` 时**只借壳的定向与结构预算**，成片走 web-native 逐镜 HTML；T1–T6 模板与密度指标见 `structure-patterns.md`，事实核验见 `knowledge-sources.md`。不加载该壳而写出「单薄剧本」属于流程缺步，不计入正常分支。
 
 ## 落地前可做 / 不可做（2026-10-22 定稿；门禁 = `approval-gate.ts`）
 
@@ -58,7 +49,7 @@
 | 可做 | 不可做（Host 硬拦，重试无用） |
 |---|---|
 | 澄清问答、`ask_user_choice` | 任何**绑镜**出图：`shotRefs`（分镜卡）或 `storyboardRef=<shot id>`（分镜卡落地后才有） |
-| `write_storyboard` 分节写 | `video_generate` / `video_composite` / `compose_video` / `render_composition` |
+| `write_storyboard` 分节写 | `video_generate` / `video_composite` / `compose_video` |
 | Look 样张（`image_generate storyboardRef='look'`）+ `look_card` | `extract_last_frame` / `qc_shot` / `music_generation` / `tts_voiceover` |
 | 定妆照 / 角色卡（`character_generate` / `character_sheet`，**按片型自主决定，非必需**） | 自行推进工作流状态（「确认落地」是用户按钮，不是 agent 工具） |
 
@@ -75,7 +66,7 @@
 | 轮 | 动作 |
 |---|---|
 | 1 | 加载总纲 + **一批**读完阶段所需分册（白名单见 `references/intent-card.md`） |
-| 2 | 读项目预置 + 事实快照（数据/科普片见 `code-driven-explainer/references/facts.md`） |
+| 2 | 读项目预置 + 事实快照（数据/科普片见 `knowledge-sources.md`） |
 | 3 | **一次性结构化输出**：意图卡五段 + 九节拍摄定稿 + 事实裁决 + 工具序列（JSON，非散文） |
 | 4 | 意图卡回流 → `write_note` 假设便签 + `write_storyboard` 九节全传 + `awaitingLanding=true` |
 | 5 | 回执，**不重新规划** |

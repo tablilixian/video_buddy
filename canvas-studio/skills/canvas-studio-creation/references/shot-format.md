@@ -28,7 +28,7 @@
 | **镜（shot）** | 一次连续画面 = **一张分镜卡** = 一条（或一串）视频 | 分镜卡 / `list_shots` |
 | **段（segment）** | 同一镜位拆出的第 N 段视频（CV-510 `segmentIndex`，0 起连续；缺省 = 单段镜） | `video_generate` / `video_composite` 的 `segmentIndex` |
 | **节拍（[Shot N]）** | prompt 内部的镜头节拍，只写进一条视频的英文提示词，**不增加视频条数** | `h3-prompt-writing` |
-| **渲染段（segmentRef）** | 成片预览格（REQ-041 SegmentCell），与上面的「段」是两个概念，别混用 | Remotion 成片 |
+| **渲染段（segmentRef）** | 成片预览格（REQ-041 SegmentCell），与上面的「段」是两个概念，别混用 | web-native 逐镜 HTML 成片 |
 
 ⚠️ 「分镜」在旧文档里曾既指 scene 又指视频单元——现在一律指**镜（shot）**（分镜卡）。看见旧文档说「分镜 = 叙事单元」时按本表读成 scene。
 
@@ -56,7 +56,7 @@
 
 10. **成片合成（拼接已有片段）**：调 compose_video 把时间轴上已有的视频片段拼接成最终成片（**缺省只取有效片段**；失效版本自动排除，见下方「返工与版本」）；可传 clipIds 精确指定、bgmNodeId 指定 BGM、scriptId 指定第 8 步的文案节点。**只给 1 个片段也合法**（= 一镜整出）。严禁再用 video_generate / video_composite 从图片重新生成视频——成片只由已有片段拼接而成。
 
-**何时改用代码合成（`render_composition`）**：需要**字幕卡 / 数据卡 / 图文幻灯片 / 转场窗口**，或要把**逐句字幕与素材排进同一条时间轴**（代码级精确控制）时走它 —— 时间轴由 `CompositionManifest` 声明，客户端 Remotion 渲染器出片，宿主只做校验 / 落盘 / 探测 / 混音；返回结构与 `compose_video` 完全相同，`warnings`（时长校正 / 缺素材 / 幻灯片风险）同样要转告用户。**纯片段顺序拼接仍走 `compose_video`**，不要为了「更高级」绕道。组装细则加载 `code-driven-explainer` skill；工具参数见 `toolchain.md` 的 `render_composition` 行。
+**何时改用 web-native 逐镜 HTML**：需要**字幕卡 / 数据卡 / 图文幻灯片 / 转场窗口**，或要把**逐句字幕与素材排进同一条时间轴**（逐帧精确控制）时走 web-native 逐镜 HTML（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`）；页面静音，旁白 / BGM 由 `web_render_timeline` 的 `narrations` / `bgmPath` 混入；含生成镜与 HTML 镜混排时意图卡切 `route: "mixed"`，统一画幅/fps/硬切后由拼装层收口。**纯片段顺序拼接仍走 `compose_video`**，不要为了「更高级」绕道。组装细则加载 `web-native-authoring.md` / `toolchain-assemble.md`。
 
 **音轨策略（CV-141 + CV-209 多镜原生音轨重写）**：
 - **单镜整出**（成片 = 1 个视频节点）：保留该镜原生环境声。视频工具调 `generateAudio=true` 让 H3 顺便出原生音轨（含台词/环境/场景音效），不需要 BGM 也直接有声成片。

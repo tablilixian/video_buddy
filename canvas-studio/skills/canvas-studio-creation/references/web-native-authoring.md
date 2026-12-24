@@ -381,8 +381,7 @@ web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })
 web-native 的 SSOT 是**故事板 + 镜目录的 HTML**，没有「段」这一层：
 
 - 要改一句台词 / 一个数字 → 改**故事板**那一镜（或重写这一镜的 HTML 覆盖写），然后按 §7 重渲这一镜；
-- **不要**为了「按段改」去 `scaffold_manifest` + `patch_spec_section` 补 `sections` —— 那会把 web-native 片拖回 Remotion 的段落模型，`bindSegmentsToCanvas` 还会给卡挂上一个永远不更新的段产物；
-- 想按段改（改一段只重渲一段）就选 `route=remotion`。这是**路线能力差异**，不是缺陷。
+- **按段修改**：重写对应镜的 HTML 并重渲该镜（`web_write_shot_html` 覆盖同 id → `web_render_shot`），不重写整片；不要改回旧的段落模型。
 
 ### 7.7 首稿齐后先逐镜自评，再交付（Q5）
 

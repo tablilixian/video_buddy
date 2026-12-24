@@ -338,16 +338,17 @@ test('CV-329：总纲「成片合成」步须给出二择判据，且写在正�
 
   assert.ok(step.includes('compose_video'), '成片合成步丢了 `compose_video` 分支')
   assert.ok(
-    step.includes('render_composition'),
-    '成片合成步没有指向 `render_composition` —— 模型看不到代码合成这条路径（这正是 R6 的缺口）',
+    step.includes('web_render_timeline') && step.includes('web_write_shot_html'),
+    '成片合成步没有指向 web-native 逐镜 HTML 路径（Remotion 已退出，卡片/转场/图文走 HTML）',
   )
+  assert.doesNotMatch(step, /render_composition|remotion/iu, '总纲成片合成步不得再引导 Remotion')
   assert.ok(
     /纯/u.test(step) && step.includes('字幕卡'),
     '成片合成步只有工具名、没有二择判据（「纯片段拼接」vs「字幕卡 / 数据卡」）—— 模型仍不知道何时用哪个',
   )
 
   const tools = registeredToolNames()
-  for (const name of ['compose_video', 'render_composition']) {
+  for (const name of ['compose_video', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline']) {
     assert.ok(tools.has(name), `成片合成步引用的 \`${name}\` 未真实注册 —— 路由指向幽灵工具`)
   }
 
@@ -370,9 +371,10 @@ test('CV-329：分册 shot-format.md「成片合成与自检」节须给同一�
 
   assert.ok(section.includes('compose_video'), '分册该节丢了 `compose_video` 分支')
   assert.ok(
-    section.includes('render_composition'),
-    '分册该节没有「何时改用代码合成」的判据 —— 总纲把模型引到这节，读完仍不知有第二条路径',
+    section.includes('web_render_timeline') && section.includes('web_write_shot_html'),
+    '分册该节没有「何时改用 web-native 逐镜 HTML」的判据 —— 总纲把模型引到这节，读完仍不知有第二条路径',
   )
+  assert.doesNotMatch(section, /render_composition|Remotion/iu, 'shot-format 成片合成节不得再引导 Remotion')
   assert.ok(section.includes('字幕卡'), '分册该节缺少改用判据的触发条件（字幕卡 / 数据卡）')
   assert.ok(
     /纯片段顺序拼接/u.test(section),
@@ -380,30 +382,17 @@ test('CV-329：分册 shot-format.md「成片合成与自检」节须给同一�
   )
 })
 
-test('CV-329：路由承接链不断 —— 分支 skill 可被自主加载（description 带触发词与反向边界）', async () => {
+test('B1（2026-12-24）：code-driven-explainer 能力保留但退役，不进模型 catalog / 广场', async () => {
   const lines = readFileSync(join(SKILLS_DIR, 'code-driven-explainer', 'SKILL.md'), 'utf8').split('\n')
-  assert.equal(lines[0], '---', 'code-driven-explainer 缺 frontmatter')
-  const end = lines.findIndex((line, i) => i > 0 && line === '---')
-  assert.ok(end > 0, 'code-driven-explainer frontmatter 未闭合')
-  const fm = lines.slice(1, end).join('\n')
-
-  assert.ok(
-    fm.includes('render_composition'),
-    'frontmatter description 未提 `render_composition` —— 不勾 skill 时，模型没有加载它的线索',
-  )
-  assert.ok(/字幕卡|数据卡/u.test(fm), 'frontmatter description 缺触发词（字幕卡 / 数据卡）')
-  assert.ok(
-    fm.includes('compose_video'),
-    'frontmatter description 缺反向边界（纯拼接走 `compose_video`）—— 两个分支会抢同一批请求',
-  )
+  assert.equal(lines[0], '---', 'code-driven-explainer 归档内容仍保留（能力不删除）')
+  const platform = readFileSync(join(SKILLS_DIR, 'code-driven-explainer', 'platform.yaml'), 'utf8')
+  assert.match(platform, /^status:\s*["']?retired["']?/mu)
 
   const { getSkillEntry } = await import(join(ROOT, 'lib', 'skill-catalog.js'))
   const entry = getSkillEntry('code-driven-explainer')
-  assert.ok(entry, 'catalog 缺 code-driven-explainer 条目 —— 技能广场里看不到，用户也无从勾选')
-  assert.ok(
-    /字幕卡|数据卡/u.test(entry.summary),
-    'catalog 摘要看不出它做的是卡片类成片 —— 用户/模型都认不出用途',
-  )
+  assert.equal(entry, null, 'retired skill 不应再出现在 catalog（不注册、不进广场）')
+  const { MINIMAX_SKILL_NAMES } = await import(join(ROOT, 'lib', 'skills', 'minimax-skills.js'))
+  assert.ok(!MINIMAX_SKILL_NAMES.includes('code-driven-explainer'), 'retired skill 不得注册进模型 catalog')
 })
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -430,8 +419,8 @@ test('零视频模型分流①：总纲入口分流行给出该分支，且不�
   const line = lines[idx]
 
   assert.ok(
-    /render_composition/u.test(line),
-    '入口分流行没给出「零视频模型 → 第 10 步 render_composition」这条路线 ——'
+    /web_write_shot_html/u.test(line) && /web_render_timeline/u.test(line),
+    '入口分流行没给出「零视频模型 → 第 10 步 web-native 逐镜 HTML」这条路线 ——'
       + '模型在分流阶段就看不到它，只能等撞到第 9 步',
   )
   assert.ok(
@@ -458,8 +447,8 @@ test('零视频模型分流②：总纲第 9 步给出「整步跳过」分支�
   const step = lines[idx]
 
   assert.ok(
-    step.includes('render_composition'),
-    '第 9 步没有给出「图文路线改走 render_composition」的去处 —— 模型只看到「跳过」，不知去哪',
+    step.includes('web_write_shot_html') && step.includes('web_render_timeline'),
+    '第 9 步没有给出「图文路线改走 web-native 逐镜 HTML」的去处 —— 模型只看到「跳过」，不知去哪',
   )
   assert.ok(/跳过/u.test(step), '第 9 步没有「整步跳过」的措辞')
 
@@ -486,7 +475,7 @@ test('零视频模型分流③：clarification.md §入口分流 第 6 条给出
   const item = lines.slice(head, next > head ? next : lines.length)
     .find(line => line.startsWith('6. '))
   assert.ok(item, '入口分流缺第 6 条 ——「零视频模型」这条路线没有细则')
-  assert.ok(item.includes('render_composition'), '第 6 条没指向 `render_composition`')
+  assert.ok(item.includes('web_write_shot_html') && item.includes('web_render_timeline'), '第 6 条没指向 web-native 逐镜 HTML 工具链')
   assert.ok(/第 9 步/u.test(item) && /跳过/u.test(item), '第 6 条没说明第 9 步整步跳过')
   assert.ok(
     /科普|讲解|数据可视化/u.test(item),
@@ -519,7 +508,8 @@ const REVERSE_EXEMPT = new Map(Object.entries({
   // 原 2026-12-19 的 budget-control 豁免随之过期移除；后续新增豁免在此登记并写明理由。
 }))
 
-test('CV-404：注册面每个工具必须在 skills/ 出现 ≥1 次（工具加了 skill 没更 = 红）', () => {
+test('CV-404：注册面每个工具必须在 skills/ 出现 ≥1 次（工具加了 skill 没更 = 红）', async () => {
+  const { isRemotionTool } = await import('../lib/remotion-retirement.js')
   const texts = collectFiles(SKILLS_DIR).map(f => ({
     file: relative(ROOT, f),
     text: readFileSync(f, 'utf8'),
@@ -529,6 +519,8 @@ test('CV-404：注册面每个工具必须在 skills/ 出现 ≥1 次（工具�
 
   const silent = []
   for (const name of registeredToolNames()) {
+    // 2026-12-24 B1：Remotion 专属工具退出模型可见面，不再要求在 skill 文本出现（能力保留在退役归档）。
+    if (isRemotionTool(name)) continue
     if (exempt.has(name)) continue
     const re = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'u')
     const hits = texts.filter(t => re.test(t.text)).map(t => t.file)
@@ -587,19 +579,12 @@ const FORMAT_DIRECTORS = [
   'social-ad-format-director',
 ]
 
-/** executor → 它必须回指的上游体裁壳。 */
+/** executor → 它必须回指的上游体裁壳（2026-12-24 B1：code-driven-explainer / viral-remake 已退役，暂不参与活跃路由核对）。 */
 const EXECUTOR_TO_SHELL = {
-  'code-driven-explainer': [
-    'explainer-format-director',
-    'data-viz-format-director',
-    'product-format-director',
-    'social-ad-format-director',
-  ],
   'papercraft-stop-motion-explainer': ['explainer-format-director'],
   'paper-collage-explainer-generator': ['explainer-format-director'],
   'brand-promo-video-generator': ['brand-format-director'],
   'minimalist-product-ad-generator': ['product-format-director'],
-  'viral-remake': ['social-ad-format-director'],
   'drama-episode-executor': ['drama-format-director'],
 }
 

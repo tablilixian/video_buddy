@@ -37,19 +37,22 @@ test('B1-2 系统提示词：意图卡之前只禁止路线专用知识 skill，
   assert.ok(text.includes(CREATION_SKILL_NAME), '总纲仍须在第一个动作加载')
 })
 
-test('B1-2 系统提示词：点名禁止提前加载的两个路线专用 skill（空泛的「别乱加载」没有约束力）', () => {
+test('B1-2 / 2026-12-24：系统提示词不再点名已退出的 code-driven-explainer / Remotion，只保留路线专用知识的通用加载纪律', () => {
   const text = SKILL_ROUTING_SECTION_TEXT
-  assert.match(text, /code-driven-explainer/u)
-  assert.match(text, /explainer-format-director/u)
-  assert.match(text, /manifest\.json/u, '要写清后果：提前加载会让你去写 manifest')
+  assert.match(text, /禁止提前加载路线专用知识 skill/u)
+  assert.match(text, /体裁壳（`\*-format-director`）/u)
+  assert.doesNotMatch(text, /code-driven-explainer/u, '已退役 skill 不得再出现在系统提示词')
+  assert.doesNotMatch(text, /remotion/iu, 'Remotion 已退出新任务主路径，prompt 不再引导')
+  assert.doesNotMatch(text, /manifest\.json/u)
 })
 
-test('B1-2 系统提示词：要求意图卡显式填 route，并说明工具层会据此拦另一条路', () => {
+test('B1-2 系统提示词：要求意图卡显式填 route（三路线），并说明工具层会据此拦另一条路', () => {
   const text = SKILL_ROUTING_SECTION_TEXT
   assert.match(text, /`route`/u)
   assert.match(text, /web-native/u)
-  assert.match(text, /remotion/u)
+  assert.match(text, /canvas/u)
   assert.match(text, /mixed/u)
+  assert.doesNotMatch(text, /remotion/iu)
   assert.match(text, /工具层/u, '要让模型知道 route 不只是说说，会影响工具放行')
 })
 
@@ -60,19 +63,21 @@ test('B1-2 系统提示词：不得出现「必须先读 manifest 契约」这�
   assert.ok(!text.includes('{{'), '系统提示词里不能有 {{ 变量引用（renderPrompt 会抛错）')
 })
 
-test('B1-2 负向路由：code-driven-explainer 在 web-native 路线下只给叙事结构，不给 manifest 工具链', () => {
-  const body = skillBody('code-driven-explainer')
-  assert.match(body, /route=web-native/u, '缺负向路由触发条件')
-  assert.match(body, /只提供叙事结构/u, '缺「只给 what 不给 how」的划界')
-  assert.match(body, /不要据本 skill 写 `build\/manifest\.json`/u, '必须明确禁掉手写 manifest')
-  assert.match(body, /web_write_shot_html/u, '要给正确出口，不能只说「不行」')
+test('B1（2026-12-24）：code-driven-explainer 能力保留但已退役，不注册进模型 catalog', async () => {
+  const platform = skillBody('code-driven-explainer')
+  const yaml = readFileSync(join(ROOT, 'skills', 'code-driven-explainer', 'platform.yaml'), 'utf8')
+  assert.match(yaml, /^status:\s*["']?retired["']?/mu, 'code-driven-explainer 必须标 retired')
+  assert.ok(platform.length > 0, 'SKILL.md 能力/文案仍保留在仓库')
+  const { MINIMAX_SKILL_NAMES } = await import('../lib/skills/minimax-skills.js')
+  assert.ok(!MINIMAX_SKILL_NAMES.includes('code-driven-explainer'), '退役 skill 不得注册进模型 catalog')
 })
 
-test('B1-2 负向路由：explainer-format-director 的调度链只对 remotion / mixed 成立', () => {
+test('B1（2026-12-24）：explainer-format-director 不再路由到 Remotion / code-driven-explainer', () => {
   const body = skillBody('explainer-format-director')
-  assert.match(body, /route=web-native/u)
-  assert.match(body, /只对 `route=remotion` \/ `route=mixed` 有效/u, '调度链的适用边界必须写清')
-  assert.match(body, /不要[^\n]{0,20}manifest/u)
+  assert.match(body, /web-native/u)
+  assert.match(body, /papercraft-stop-motion-explainer/u)
+  assert.doesNotMatch(body, /code-driven-explainer/u)
+  assert.doesNotMatch(body, /remotion/iu)
 })
 
 test('P0-2 系统提示词：意图卡之后的步骤门（下一个动作必须是 write_storyboard，禁止提前调研下游）', () => {

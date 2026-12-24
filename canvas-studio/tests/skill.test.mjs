@@ -100,7 +100,8 @@ test('skill 内容：包含分镜表格式与镜头词汇', () => {
  * 判据取「**必须作为表格行登记**」而不是「文中出现过」：工具表才是可查的入口，一份只在
  * 段落里被顺带提一句、没有表格行的文档等于没登记（首版用子串判定，反向变异时漏红）。
  */
-test('工具登记完整：每个注册工具都必须在 skill 分册与工具文档里各有一行登记', () => {
+test('工具登记完整：每个注册工具都必须在 skill 分册与工具文档里各有一行登记', async () => {
+  const { isRemotionTool } = await import('../lib/remotion-retirement.js')
   const hostTools = readFileSync(join(ROOT, 'src', 'host-tools.ts'), 'utf8')
   const names = [...hostTools.matchAll(/^ {6}name: '([a-z_0-9]+)'/gmu)].map((match) => match[1])
   assert.ok(names.length >= 20, `解析出的工具数异常少（${names.length}）—— 正则或 defineTool 缩进变了？`)
@@ -114,7 +115,11 @@ test('工具登记完整：每个注册工具都必须在 skill 分册与工具�
   for (const [label, text] of Object.entries(targets)) {
     // 表格行的首格：`| video2vl | …` 或 `| \`video2vl\` | …`（两份文档的反引号习惯不同）。
     const rowed = new Set([...text.matchAll(/^\| *`?([a-z_0-9]+)`? *\|/gmu)].map((match) => match[1]))
-    const missing = names.filter((name) => !rowed.has(name))
+    // 2026-12-24 B1：Remotion 工具退出模型可见面，不再要求在活跃 skill 分册登记（能力仍在工具文档/退役归档）。
+    const expected = label.startsWith('skill')
+      ? names.filter((name) => !isRemotionTool(name))
+      : names
+    const missing = expected.filter((name) => !rowed.has(name))
     assert.deepEqual(missing, [], `${label} 缺少这些工具的行登记：${missing.join('、')}`)
   }
 })

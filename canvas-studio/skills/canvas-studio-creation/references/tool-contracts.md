@@ -24,7 +24,7 @@
 |---|---|---|
 | `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–12 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly。**知识型必带 `memoryPoint` / `structure` / `keyPoints` 三项**（值为字符串，`keyPoints` 写在一项里用顿号分隔） |
 | `question` | 否 | 卡片标题（缺省「请核对本次制作的意图与假设」） |
-| `route` | **强烈建议填** | 优先 `web-native`；生成路线（canvas / H3 AI 生成视频）留空或写 `canvas`；`mixed` 仅确有需要；`remotion` 不推荐（仅 manifest 模板 / 数据图表精确排版确有必要时用）。填了 `web-native` / `remotion` / `mixed` 工具层才按它拒另一条路的工具；写否定句（如「不走 web-native」）按未声明处理 |
+| `route` | **强烈建议填** | 三选一：`web-native`（逐镜 HTML）、`canvas`（H3 逐镜生成）或 `mixed`（两者逐镜混排）。填了路线工具层才按它拒另一条路的工具；写否定句（如「不走 web-native」）按未声明处理 |
 
 - 返回：`text`（意图卡 JSON / 默认值说明 + 路线锁定行）。
 - 下一步：**立即 `write_storyboard`**（见 1.3），不要再读下游分册。
@@ -166,7 +166,7 @@ write_storyboard({
 {
   anchorNodeId, anchorSource: "given"|"first-line", fps,
   clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }],
-  voiceOver: [{ src, startFrame }],      // 给 Remotion manifest 抄的；web-native 不用它
+  voiceOver: [{ src, startFrame }],      // 旁白帧级排期参考；web-native 用 web_render_timeline.narrations
   totalFrames, estimatedSeconds, estimatedCharsPerSecond,
   charsPerSecondSource: "default"|"measured", cacheHits, warnings: string[]
 }
@@ -238,7 +238,7 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 | 画幅 / 帧数写在哪 | HTML 的 `body[data-canvas="1920x1080"]` 与 `body[data-shot-seconds]` |
 | 页面文案为什么不能被预检拦 | 每个文案/数字都要 `data-bind="token"` + `web_write_shot_html` 的 `dataJson` 键名一致 |
 | 写故事板回执的 `revision` 用在哪 | 下一笔 `write_storyboard` 的 `baseRevision` |
-| 意图卡路线值 | `confirm_intent_card` 的 `route`：`web-native` / `remotion` / `mixed` |
+| 意图卡路线值 | `confirm_intent_card` 的 `route`：`web-native` / `canvas` / `mixed` |
 
 ## 5 常见错误 → 修法
 

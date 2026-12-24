@@ -13,6 +13,9 @@ icon: "film"
 hue: 210
 featured: false
 hidden: true
+# 2026-12-24 B1：Remotion 能力保留，但退出新任务 agent 可见面（不注册、不进广场/模型 catalog）。
+# 旧项目或内部排障需显式开启 CANVAS_STUDIO_ENABLE_LEGACY_REMOTION=1。
+status: "retired"
 # 试跑期：功能可用但尚未转正（广场可见时 UI 标「试跑」角标，CV-118）。
 stage: "preview"
 # 决策型（规定「怎么做」的下游创作分支），不是知识型；故不进能力槽位绑定表，slot 用 general。

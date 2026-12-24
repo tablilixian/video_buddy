@@ -356,6 +356,8 @@ function readCatalogFromDisk(): readonly SkillCatalogEntry[] | null {
       console.warn(`[canvas-studio] ${entry.reason} —— 技能广场退回内嵌快照`)
       return null
     }
+    // `status: retired`：能力/文案保留在仓库供兼容与排障，但不再作为可选技能出现在广场/项目激活列表。
+    if (parsed.value.status === 'retired') continue
     entries.push(entry.value)
   }
   if (entries.length === 0) {
@@ -449,7 +451,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
   {
     name: 'data-viz-format-director',
     title: '数据可视化编排',
-    summary: '数据可视化 L2 编排壳：数据来源定向 + 图型选型判据，路由到 code-driven-explainer 图表链。',
+    summary: '数据可视化 L2 编排壳：数据来源定向 + 图型选型判据，路由到 web-native 图表链路。',
     category: 'format',
     icon: 'compass',
     hue: 205,
@@ -479,19 +481,8 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     featured: false,
     hidden: true,
   },
-  // CV-327（REQ-034 B4）：代码驱动合成路径 —— render_composition 的决策型下游分支 skill。
-  // stage 'preview' = 试跑期（新路径，待桌面验收转正）。
-  {
-    name: 'code-driven-explainer',
-    title: '代码驱动科普成片',
-    summary: '用代码时间轴把素材、字幕卡与转场组装成解说短片，句级字幕精确对齐。',
-    category: 'spec',
-    icon: 'film',
-    hue: 210,
-    featured: false,
-    hidden: true,
-    stage: 'preview',
-  },
+  // 2026-12-24 B1：code-driven-explainer（Remotion）已标 status: retired，
+  // 不再出现在广场/模型 catalog；能力与文案保留在 skills/code-driven-explainer 供兼容与排障。
   // 六大体裁路线 3.2：通用短剧单集执行手册（知识型，与题材导演叠加使用）。
   {
     name: 'drama-episode-executor',
@@ -506,17 +497,8 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
   },
   // CV-391（REQ-036 R-1）：爆款复刻编排 —— 参考视频拆解 → manifest 轨道映射 → 对照验收 → 批量换装。
   // stage 'preview' = 试跑期（新路径，待桌面验收转正）。
-  {
-    name: 'viral-remake',
-    title: '爆款复刻',
-    summary: '给一条参考视频：逐镜拆解节奏与结构 → 映射 manifest 轨道 → 出片对照 → 换素材换文案批量裂变。',
-    category: 'spec',
-    icon: 'film',
-    hue: 168,
-    featured: false,
-    hidden: true,
-    stage: 'preview',
-  },
+  // 2026-12-24 B1：viral-remake 同样依赖 Remotion manifest，已标 status: retired，
+  // 不进入广场/模型 catalog；内容保留在 skills/viral-remake 供后续迁移到新阶段链路。
   // ---- 提示词技术 ----
   {
     name: 'h3-prompt-writing',
@@ -782,9 +764,7 @@ const SKILL_TITLE_EN: Readonly<Record<string, string>> = {
   'data-viz-format-director': 'Data-viz orchestration',
   'drama-format-director': 'Short drama orchestration',
   'canvas-studio-creation': 'Canvas creation master guide',
-  'code-driven-explainer': 'Code-driven explainer film',
   'drama-episode-executor': 'Short drama episode playbook',
-  'viral-remake': 'Viral remake',
   'h3-prompt-writing': 'H3 video prompts',
   'krea2-turbo-writing': 'Krea2 text-to-image prompts',
   'krea2-edit-writing': 'Krea2 image-to-image prompts',
@@ -815,12 +795,10 @@ const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
   'brand-format-director': 'L2 orchestration shell for brand videos: asset reality check + pipeline routing to the brand executor.',
   'product-format-director': 'L2 orchestration shell for product videos: targeted three questions + pipeline routing, unifying minimal product ads and product walkthroughs.',
   'social-ad-format-director': 'L2 orchestration shell for social ads: 3-second hook discipline + three pipeline routes (beat quick-cut / viral remake / live action) + multi-aspect delivery.',
-  'data-viz-format-director': 'Data visualization L2 orchestration shell: data source targeting + chart selection criteria, routed to the code-driven-explainer chart pipeline.',
+  'data-viz-format-director': 'Data visualization L2 orchestration shell: data source targeting + chart selection criteria, routed to the web-native chart pipeline.',
   'drama-format-director': 'L2 orchestration shell for short dramas: genre targeting + series setup and episode positioning, routed to the drama episode playbook.',
   'canvas-studio-creation': 'Requirement clarification → storyboard finalization → keyframe gate → final cut: the standard workflow and default spec for all creation.',
-  'code-driven-explainer': 'Assemble assets, subtitle cards, and transitions into an explainer short with a code timeline and sentence-level subtitle alignment.',
   'drama-episode-executor': 'General short drama episode playbook: episode structure / beat density / character budget / episodic flow discipline (recap injection and wrap-up logging).',
-  'viral-remake': 'Given a reference video: shot-by-shot rhythm and structure breakdown → manifest track mapping → comparison cut → swap assets/copy for batch spin-offs.',
   'h3-prompt-writing': 'MiniMax H3 structured prompting: T2VA / I2VA / FL2VA / L2VA / Ref2VA generation modes.',
   'krea2-turbo-writing': 'Nine-part text-to-image structure, positive rewriting without negative prompts, plus lighting and text-rendering vocabulary.',
   'krea2-edit-writing': 'Instruction-style four-part structure (operation + target + spec + keep clause), multi-reference role split (up to 4 images), step-by-step chained edits.',

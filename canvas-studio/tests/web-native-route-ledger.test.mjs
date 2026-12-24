@@ -27,6 +27,10 @@ import {
 import { resetSpecGateForTests } from '../lib/spec-gate.js'
 import { wrapStudioToolDefinition } from '../lib/tool-error-boundary.js'
 
+// 2026-12-24 B1：本文件后半验证「Remotion legacy 能力保留」的台账接线；默认关闭时会被路线锁拦下。
+// 与 spec-gate/预算单测一样，这里显式打开 legacy 开关，确保旧能力没有被删除。
+process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION = '1'
+
 beforeEach(() => {
   resetRouteLedgerForTests()
   resetSpecGateForTests()

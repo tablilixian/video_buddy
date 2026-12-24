@@ -266,11 +266,8 @@ export function mustLoadLines(genre: SkillGenre | undefined, route?: string): st
     lines.push(`  · ${hint} → \`skill(name="${SLOT_SKILLS[slot]}")\``)
   }
   lines.push('- 加载顺序：先体裁壳（完成定向）→ 再按本阶段要调用的生成工具加载对应槽位 skill；加载失败一次宿主即降级放行，不要反复重试同一个失败名。')
-  if (route === 'web-native') {
-    lines.push('- 路线提示：web-native 路线下 `code-driven-explainer` 只提供叙事结构，**不要**据它写 `build/manifest.json`；manifest 分册等故事板落地后再说。')
-  }
-  if (route === 'remotion' || route === 'mixed') {
-    lines.push('- 路线提示：remotion / mixed 路线的 manifest 契约与分册在故事板落地后再读，不要在意图卡之后提前加载。')
+  if (route === 'mixed') {
+    lines.push('- 路线提示：mixed（逐镜混排）请在故事板里逐镜记录制作方式（web-native HTML / canvas 生成），成片统一画幅/fps 后由拼装层收口。')
   }
   return lines
 }

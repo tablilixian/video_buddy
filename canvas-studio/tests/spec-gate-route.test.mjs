@@ -88,8 +88,9 @@ test('B1-1 route 归一：自由文本也能认出路线，mixed 优先（防混
   assert.equal(parseRenderRoute(42), undefined)
   // 回执里的出口映射必须与闸说同一件事（模型照回执走，护栏照同一条路拦）。
   assert.match(routeExitOf('web-native'), /web_write_shot_html.*web_render_shot.*web_render_timeline/u)
-  assert.match(routeExitOf('remotion'), /scaffold_manifest.*render_composition/u)
+  assert.match(routeExitOf('remotion'), /legacy/u)
   assert.match(routeExitOf('mixed'), /混排/u)
+  assert.match(routeExitOf('mixed'), /video_generate/u)
   assert.match(routeExitOf('canvas'), /video_generate.*compose_video/u)
 })
 
@@ -139,7 +140,7 @@ test('B1-1 route 来源兼容：显式参数优先，其次 fields 里 key=route
   assert.equal(intentRouteOfArgs({}), undefined)
 })
 
-test('B1-1 web-native 拒 scaffold_manifest（返工是从「先 scaffold 看看」开始的，只拒渲染拦不住）', async () => {
+test('B1（2026-12-24）：web-native 片调 Remotion 工具被拒，回执给 web 出口与 mixed 逃生口', async () => {
   await confirmRoute('web-native')
   const scaffold = tool('scaffold_manifest')
   await assert.rejects(
@@ -147,78 +148,85 @@ test('B1-1 web-native 拒 scaffold_manifest（返工是从「先 scaffold 看看
     (error) => error.code === 'CS-AGENT-FIX'
       && /web-native/u.test(error.message)
       && /web_write_shot_html/u.test(error.message)
-      && /mixed/u.test(error.message), // 给混排的逃生口，否则混排片被锁死
+      && /mixed/u.test(error.message),
     'web-native 片调 scaffold_manifest 必须拒，并给出 web 出口与 mixed 逃生口',
   )
   assert.equal(scaffold.state.calls, 0, '被拒的调用绝不能进 execute（零副作用）')
   assert.equal(specGateSnapshot().route, 'web-native')
 })
 
-test('B1-1 web-native 拒 render_composition，回执指向三条真实出口', async () => {
-  await confirmRoute('web-native')
-  const render = tool('render_composition')
-  await assert.rejects(
-    () => render.wrapped.execute({}, {}),
-    (error) => ['web_write_shot_html', 'web_render_shot', 'web_render_timeline'].every((name) => error.message.includes(name)),
-    '拒收必须给完整正路（写镜 → 出片 → 拼片），否则模型只会改道去猜',
-  )
-  assert.equal(render.state.calls, 0)
+test('B1：任何新路线（含 mixed / 未声明）下 Remotion 渲染工具一律拒收，且给完整 web 出口', async () => {
+  for (const route of ['mixed', undefined]) {
+    resetSpecGateForTests()
+    if (route === undefined) await tool('confirm_intent_card').wrapped.execute({ fields: '[]' }, {})
+    else await confirmRoute(route)
+    const render = tool('render_composition')
+    await assert.rejects(
+      () => render.wrapped.execute({}, {}),
+      (error) => error.code === 'CS-AGENT-FIX'
+        && ['web_write_shot_html', 'web_render_shot', 'web_render_timeline'].every((name) => error.message.includes(name))
+        && /mixed/u.test(error.message),
+      'Remotion 退出主路径后，新任务任何路线都不得调用 render_composition',
+    )
+    assert.equal(render.state.calls, 0)
+  }
 })
 
-test('B1-1 mixed 放行 render_composition（MIX_RULE 同片逐镜混排，一刀切会误杀）', async () => {
-  await confirmRoute('mixed')
-  const render = tool('render_composition')
-  // 无故事板时本就 fail-open；这里刻意走到「故事板 + scaffold 都齐」的最严路径。
-  await reachScaffolded()
-  const result = await render.wrapped.execute({}, {})
-  assert.match(result.text, /render_composition ok/u, '混排片必须能走 manifest 渲染')
-  assert.equal(render.state.calls, 1)
+test('B1：显式开关 CANVAS_STUDIO_ENABLE_LEGACY_REMOTION=1 才恢复旧 Remotion 能力（旧项目/排障）', async () => {
+  const previous = process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION
+  process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION = '1'
+  try {
+    await confirmRoute('remotion')
+    await reachScaffolded()
+    const render = tool('render_composition')
+    const result = await render.wrapped.execute({}, {})
+    assert.match(result.text, /render_composition ok/u, '显式开关下旧项目仍可渲染')
+    assert.equal(render.state.calls, 1)
+
+    const timeline = tool('web_render_timeline')
+    const timelineResult = await timeline.wrapped.execute({ shotIds: ['shot-01'] }, {})
+    assert.equal(timeline.state.calls, 1, 'legacy remotion 片用 web 拼片只提醒不硬拒')
+    assert.match(timelineResult.text, /⚠/u)
+    assert.match(timelineResult.text, /render_composition/u)
+  } finally {
+    if (previous === undefined) delete process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION
+    else process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION = previous
+  }
 })
 
-test('B1-1 remotion 放行 render_composition，但 web_render_timeline 只警告不硬拒', async () => {
-  await confirmRoute('remotion')
-  await reachScaffolded()
-  const render = tool('render_composition')
-  await render.wrapped.execute({}, {})
-  assert.equal(render.state.calls, 1, 'remotion 片当然要能 render_composition')
-
-  const timeline = tool('web_render_timeline')
-  const result = await timeline.wrapped.execute({ shotIds: ['shot-01'] }, {})
-  assert.equal(timeline.state.calls, 1, 'remotion 片用 web 拼片是「可疑但可能对」，不能硬拒')
-  assert.match(result.text, /⚠/u, '可疑用法要留一句可 grep 的告警')
-  assert.match(result.text, /render_composition/u, '告警要给正确出口')
-})
-
-test('B1-1 route 未声明 ⇒ 完全旧行为（fail-open；auto 仍能自动确认）', async () => {
-  // 只调 write_storyboard：旧行为就是「先要意图卡」。
+test('B1：route 未声明时仍要意图卡；生成/网页工具 fail-open，但 Remotion 默认拒收', async () => {
   const storyboard = tool('write_storyboard')
   await assert.rejects(
     () => storyboard.wrapped.execute({}, {}),
     (error) => error.code === 'CS-AGENT-FIX' && /confirm_intent_card/u.test(error.message),
   )
-  // 不声明 route 的意图卡：闸放行、路线仍为 undefined（不猜）。
   await tool('confirm_intent_card').wrapped.execute({ fields: '[]' }, {})
   assert.equal(specGateSnapshot().route, undefined, '不声明就不许替模型猜路线')
   await storyboard.wrapped.execute({}, {})
   assert.equal(storyboard.state.calls, 1)
-  // 旧判据仍在：故事板落地后没 scaffold ⇒ render_composition 拒。
+  const gen = tool('video_generate')
+  await gen.wrapped.execute({}, {})
+  assert.equal(gen.state.calls, 1, '未声明路线时生成工具沿用旧 fail-open')
   const render = tool('render_composition')
   await assert.rejects(
     () => render.wrapped.execute({}, {}),
-    (error) => /scaffold_manifest/u.test(error.message),
-    '不声明 route 时不能把旧的 scaffold 闸弄丢',
+    (error) => error.code === 'CS-AGENT-FIX' && /Remotion/u.test(error.message),
+    'Remotion 退出后即使未声明路线也不得默认放行',
   )
 })
 
-test('B1-1 混排逃生口可走通：web-native 被拒后改成 mixed 立刻放行', async () => {
-  await confirmRoute('web-native')
-  await assert.rejects(() => tool('scaffold_manifest').wrapped.execute({}, {}))
-  // 「重调意图卡传 mixed」——这正是拒收文案教的动作，必须真的能解锁。
+test('B1：mixed 放行 web-native 与生成两侧，但 Remotion 仍拒收', async () => {
+  await confirmRoute('canvas')
+  await assert.rejects(() => tool('web_write_shot_html').wrapped.execute({}, {}))
+  await tool('write_storyboard').wrapped.execute({}, {})
   await confirmRoute('mixed')
-  await reachScaffolded()
-  const render = tool('render_composition')
-  await render.wrapped.execute({}, {})
-  assert.equal(render.state.calls, 1)
+  const write = tool('web_write_shot_html')
+  await write.wrapped.execute({ shotId: 'S1-Sh1' }, {})
+  assert.equal(write.state.calls, 1, 'mixed 必须放行 web-native 工具')
+  const gen = tool('video_generate')
+  await gen.wrapped.execute({}, {})
+  assert.equal(gen.state.calls, 1, 'mixed 必须放行生成工具')
+  await assert.rejects(() => tool('render_composition').wrapped.execute({}, {}), /Remotion/u)
 })
 
 test('CV-502 H 路线修正只重问 route：单字段卡 + 显式 route 一致即可改锁', async () => {
@@ -227,13 +235,15 @@ test('CV-502 H 路线修正只重问 route：单字段卡 + 显式 route 一致�
     route: 'mixed',
     question: '只需确认路线改动',
     fields: JSON.stringify([{
-      key: 'route', label: '产出路线', value: 'mixed', source: 'conflict', reason: 's1 要精确 transform-origin，s3 是标准图表',
+      key: 'route', label: '产出路线', value: 'mixed', source: 'conflict', reason: 's1 要 HTML 镜，s3 要生成镜头',
     }]),
   }
   assert.equal(intentRouteOfArgs(correction), 'mixed', '显式参数与唯一字段一致时路线判据唯一')
   await tool('confirm_intent_card').wrapped.execute(correction, {})
   assert.equal(specGateSnapshot().route, 'mixed')
-  await reachScaffolded()
-  await tool('render_composition').wrapped.execute({}, {})
+  await tool('write_storyboard').wrapped.execute({}, {})
+  const write = tool('web_write_shot_html')
+  await write.wrapped.execute({ shotId: 'S1-Sh1' }, {})
+  assert.equal(write.state.calls, 1, '切到 mixed 后 web-native 镜恢复放行')
   assert.equal(specGateSnapshot().route, 'mixed', '改锁后不被旧路线拽回去')
 })

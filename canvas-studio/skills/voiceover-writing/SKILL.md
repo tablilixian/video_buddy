@@ -1,6 +1,6 @@
 ---
 name: voiceover-writing
-description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→audio.voiceOver[]）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数，文本长度即杠杆，精确时长用 speed 反解）、产物与成片接入边界（单段走 compose_video.bgmNodeId、多句走 render_composition 的 audio.voiceOver[]）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；选型先看 references/voice-selection.md（30 语言 + 9 方言 + 场景速查 + 真人模板入口），写法看 references/voice-design.md。
+description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→返回按镜旁白轨参考）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数，文本长度即杠杆，精确时长用 speed 反解）、产物与成片接入边界（单段走 compose_video.bgmNodeId；多句走 compose_video.voiceOverNodeIds 或 web_render_timeline.narrations）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；选型先看 references/voice-selection.md（30 语言 + 9 方言 + 场景速查 + 真人模板入口），写法看 references/voice-design.md。
 ---
 
 # 配音生成提示词规范（txt2speech / VoxCPM2）
@@ -25,7 +25,7 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
 **铁律：多段旁白（≥2 段）必须先定锚，后段全部克隆同一锚。**
 
 **≥2 段一律用 `tts_narration`**（一次调用把它全做了：锚 → 串行合成 → 用 ffprobe 真值
-排帧 → 直接返回 `audio.voiceOver[]`）。**不要**手调 N 次 `tts_voiceover` 再自己算帧号：
+排帧 → 返回按镜旁白轨与起点帧参考）。**不要**手调 N 次 `tts_voiceover` 再自己算帧号：
 `startFrame = round(秒 × fps)` 的累加是全项目最高频的错位来源，而且只有整片渲完才发现。
 `tts_narration` 的锚由参数形状强制成立（不传 `voice.refaudio` 就自动拿第一段当锚），
 天然不会漏传。下面的手工流程只在「必须逐段试听/逐段改词」时才用。
@@ -36,7 +36,7 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
    B. 首句是哭喊/耳语/嘶吼 → 单造一条 5–10 秒中性样音，节点名「音色锚 · <角色>」，不上时间轴
 2) 后段逐段合成，每段 refaudio 都指向同一个锚（@ref[音色锚 · 角色] 或锚节点 id）
 3) instruct_prompt 全片逐字一致（它控语气/韵律，改一个字声音就飘）
-4) 全部合成完 → 用每段返回的 duration（ffprobe 真值）算 startFrame → 组装 audio.voiceOver[]
+4) 全部合成完 → 用每段返回的 duration（ffprobe 真值）算 startFrame → 按镜/时间轴整理旁白轨
 ```
 
 **跨会话/跨项目复用音色**：锚造好后 `add_to_library(nodeId=<锚节点>, category="voice", name="音色锚 · <角色>")`
@@ -60,7 +60,7 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
      官方规格：≤3 段、单段 2–15s、合计 ≤15s、**不能作唯一输入**）。
    - **单段旁白进成片** → 传 `compose_video` 的 `bgmNodeId`（会按节点来源自动识别为
      旁白轨：满音量、无淡入淡出、允许短于成片，音轨构成报「旁白」）。注意它**从 0 秒
-     铺起**，只能铺一段；**多段旁白必须走 `render_composition` 的 `audio.voiceOver[]`**。
+     铺起**，只能铺一段；**多段旁白**生成路线传 `compose_video` 的 `voiceOverNodeIds` 顺序排布，web-native 路线走 `web_render_timeline` 的 `narrations`（一镜一段，按镜起点落位）。
    - **这句台词属于某一镜 → 传 `shotRefs`**（「分镜 N · 景别」标题 /「分镜 N」镜号 / 节点 id，
      来自提交分镜的工具结果）。**配音的血缘只有这一条通道**：绑了镜才会进该镜那一行
      （历程视图「一行一镜」里的配音格、排在镜视频之后）；不绑就只落「音频」节，用户看到的
@@ -130,9 +130,7 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
   `duration` 是生成耗时（探针实测两者差 2.8 倍），勿混用。
 - **排帧**：`startFrame = round(秒 × fps)`，fps 取成片 `meta.fps`（24/25/30/60）；
   句间留 8–15 帧，下一段起点必须 ≥ 上一段结束帧（渲染器**不会自动避让**，重叠就叠字）。
-- **进成片的多句旁白**：写 `render_composition` 的 `audio.voiceOver: [{src, startFrame, volume?}]`
-  （≤64 条），与单句 `audio.voiceOverUrl` **二选一**；`src` 必须是**同源 URL 原样抄**
-  （`/canvas-studio/assets/...` 或本地绝对路径）——写 `@ref` 或节点 id 会被校验直接拒收。
+- **进成片的多句旁白**：生成路线用 `compose_video` 的 `voiceOverNodeIds` 按顺序零间隙排布；web-native 路线用 `web_render_timeline` 的 `narrations`（按镜起点落位）或 `narrationPath`。`src` / 路径必须是**同源 URL 原样抄**（`/canvas-studio/assets/...` 或本地绝对路径）——写 `@ref` 或节点 id 会被校验直接拒收。
 - **改词 / 重配**：重新调用 `tts_voiceover` 传 `replaces=<旧音频节点 id>` 原地
   重写（保留节点与血缘），不要堆新卡。当初**漏绑镜**就在这次补 `shotRefs` —— 会并进
   既有血缘（不覆盖旧的参考链）。

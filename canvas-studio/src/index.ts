@@ -15,6 +15,7 @@ import { ProjectRegistry } from './projects.js'
 import { AssetLibrary } from './asset-library.js'
 import { registerStudioRoutes } from './routes.js'
 import { createStudioTools, resolveProjectId } from './host-tools.js'
+import { filterAgentStudioTools } from './remotion-retirement.js'
 import { registerMinimaxSkills } from './skills/minimax-skills.js'
 import { createPlaceholderTools } from './skills/placeholder-tools.js'
 import { registerSkillRoutingPrompt } from './skills/routing-prompt.js'
@@ -679,7 +680,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     })()
   })
   ctx.effect(() => {
-    const disposers = createStudioTools(registry, () => ctx.webServer.port, cfg, library)
+    const disposers = filterAgentStudioTools(createStudioTools(registry, () => ctx.webServer.port, cfg, library))
       .map((definition) => wrapStudioToolDefinition(definition))
       .map((definition) => ctx.tools.register(definition))
     return () => { for (const dispose of disposers) dispose() }

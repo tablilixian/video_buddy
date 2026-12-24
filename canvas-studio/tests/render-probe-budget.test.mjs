@@ -29,6 +29,10 @@ import {
 } from '../lib/render-probe-budget.js'
 import { wrapStudioToolDefinition } from '../lib/tool-error-boundary.js'
 
+// 2026-12-24 B1：预算/接线单测以 render_composition 作为被守卫工具样本；
+// 显式打开 legacy 开关以验证旧 Remotion 能力保留时的接线，而非新任务默认行为。
+process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION = '1'
+
 beforeEach(() => resetProbeBudget())
 
 const probe = (projectId) => ({ projectId, probe: true, manifestPath: '/tmp/m.json' })

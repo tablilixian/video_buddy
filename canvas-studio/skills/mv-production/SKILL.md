@@ -1,6 +1,6 @@
 ---
 name: mv-production
-description: MV 制作流程（Canvas Studio）。用户给一首歌（或一段音乐）+ 一组素材/风格要求，要做音乐视频 / 卡点片 / 跟唱字幕片时加载：歌词分句 → 时间轴对齐 → 逐句画面 → 卡点切换 → 字幕跟唱的完整编排。只复用 canvas-studio 既有工具（music_generation / tts_voiceover / video_composite / compose_video / render_composition / cut_audio / analyze_beats / snap_cuts_to_beats）；节拍数据由 analyze_beats 产出到音频节点 beats 字段（低置信禁用卡点）。
+description: MV 制作流程（Canvas Studio）。用户给一首歌（或一段音乐）+ 一组素材/风格要求，要做音乐视频 / 卡点片 / 跟唱字幕片时加载：歌词分句 → 时间轴对齐 → 逐句画面 → 卡点切换 → 字幕跟唱的完整编排。只复用 canvas-studio 既有工具（music_generation / tts_voiceover / video_composite / compose_video / web_write_shot_html / web_render_shot / web_render_timeline / cut_audio / analyze_beats / snap_cuts_to_beats）；节拍数据由 analyze_beats 产出到音频节点 beats 字段（低置信禁用卡点）。
 ---
 
 # MV 制作流程（音乐短视频）
@@ -48,15 +48,14 @@ description: MV 制作流程（Canvas Studio）。用户给一首歌（或一段
 
 ## 4. 字幕跟唱
 
-走 `render_composition`（要逐帧精确 + 字幕卡）：
-- `manifest.audio.bgmUrl` = 歌（或裁后轨）；多句旁白才用 `audio.voiceOver[]`；
-- 字幕轨按「行 → 起止帧」写（startFrame = startSec × 30）；样式用 subtitle 变体；
+字幕跟唱走 **web-native 逐镜 HTML**（要逐帧精确 + 字幕卡；画面是生成镜时意图卡切 `route: "mixed"`，逐镜混排）：
+- 歌词/字幕按「行 → 起止秒」写成 HTML 字幕时间锚点，逐镜 `web_render_shot` 出片；
+- 歌（或裁后轨）在 `web_render_timeline` 的 `bgmPath` 混入（多句旁白走 `narrations`）；web-native 页面静音，不把歌塞进页面；
 - 分屏 / 画中画布局先抄 `canvas-studio-creation/references/layout-recipes.md`。
 
 ## 5. 合成与验收
 
-1. 素材全是视频片段、无字幕卡 → `compose_video`（歌 = bgmNodeId）；要字幕/转场 →
-   `render_composition`。
+1. 素材全是视频片段、无字幕卡 → `compose_video`（歌 = bgmNodeId，仅生成路线）；要字幕/转场 → **web-native 逐镜 HTML** 逐镜出片后 `web_render_timeline` 混歌（生成镜 + HTML 字幕混排时意图卡 `route: "mixed"`）。
 2. **验收自查**（结果文本必读）：音轨装配摘要中「歌」应从 0s 覆盖到片尾（短了会
    自动补静音并告知——MV 里这通常是失误，考虑重裁/重生成）；多版歌候选用
    时间轴「音频」抽屉并排试听后选定，其余作废。
@@ -70,4 +69,4 @@ description: MV 制作流程（Canvas Studio）。用户给一首歌（或一段
 
 ## 画面判据取证（六体裁统一，2026-11-05）
 
-本地产物（抽帧 / 素材）的画面判据**首选 `read_image(file_path=…)` 看图本身**，禁拿 manifest 字段自证；精确数值用 `inspect_image`；`image2vl` / `video2vl` 是 VLM 文字转述，仅保底且**不可当事实**。全契约见 `canvas-studio-creation/references/toolchain.md` §平台事实清单 第7条。
+本地产物（抽帧 / 素材）的画面判据**首选 `read_image(file_path=…)` 看图本身**，禁拿生成参数/时间线字段自证；精确数值用 `inspect_image`；`image2vl` / `video2vl` 是 VLM 文字转述，仅保底且**不可当事实**。全契约见 `canvas-studio-creation/references/toolchain.md` §平台事实清单 第7条。

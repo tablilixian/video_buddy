@@ -137,11 +137,11 @@ export function routeExitOf(route: RenderRoute): string {
   if (route === 'web-native') {
     return '`web_write_shot_html` 写镜 → `web_render_shot` 逐镜出片 → `web_render_timeline` 拼片并交付'
   }
-  if (route === 'remotion') return '`scaffold_manifest` 出骨架 → `render_composition` 出片'
+  if (route === 'remotion') return 'legacy 路线（仅显式开启旧能力开关时可用）'
   if (route === 'canvas') {
     return 'AI 生成路线：逐镜 `image_generate` / `video_generate` / `video_composite` 生成 → `compose_video` 拼片并交付（不用逐镜 HTML）'
   }
-  return '逐镜混排：HTML 镜走 `web_write_shot_html` / `web_render_shot`，manifest 镜走 Remotion 侧；整片由拼装层统一收口'
+  return '逐镜混排：HTML 镜走 `web_write_shot_html` / `web_render_shot`，生成镜走 `image_generate` / `video_generate` / `video_composite`；整片由拼装层统一收口'
 }
 
 /**

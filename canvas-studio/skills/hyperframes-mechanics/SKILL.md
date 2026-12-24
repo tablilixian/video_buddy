@@ -1,6 +1,6 @@
 ---
 name: hyperframes-mechanics
-description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。当你要做「逐镜 HTML 网页动画」「用代码时间轴精确控制构图/转场」「把参考视频反拆成镜头表」「做 HTML 幻灯片式讲解片」「从已有网页抽设计令牌」这类任务、且已经选定 web-native 或 remotion 路线时加载：本 skill 提供镜头构造、动画节拍、几何与字号口径、审片与验收的**做法**，并把上游那条 CLI 里能对得上的 4 个动作映射到本仓的 web_* 工具。触发词：HyperFrames、网页动画成片、HTML 逐镜、帧精确、反拆参考视频、设计令牌、幻灯片讲解。边界：不执行上游 CLI、不发任何遥测、不做审批——审批语义以 canvas-studio-creation 总纲为准。
+description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。当你要做「逐镜 HTML 网页动画」「用代码时间轴精确控制构图/转场」「把参考视频反拆成镜头表」「做 HTML 幻灯片式讲解片」「从已有网页抽设计令牌」这类任务、且已经选定 web-native 路线时加载：本 skill 提供镜头构造、动画节拍、几何与字号口径、审片与验收的**做法**，并把上游那条 CLI 里能对得上的 4 个动作映射到本仓的 web_* 工具。触发词：HyperFrames、网页动画成片、HTML 逐镜、帧精确、反拆参考视频、设计令牌、幻灯片讲解。边界：不执行上游 CLI、不发任何遥测、不做审批——审批语义以 canvas-studio-creation 总纲为准。
 ---
 
 # HyperFrames 机制手册（hyperframes-mechanics）
@@ -50,7 +50,7 @@ description: HyperFrames 的**机制手册**（不是它的 CLI 安装包）。�
 | Figma 稿怎么迁成一镜网页 | `vendor/hyperframes/figma/SKILL.md` | 图层语义 → DOM 结构、尺寸换算 |
 | 音频、音乐、音效与节拍卡点 | `vendor/hyperframes/media-use/SKILL.md`（含 `audio/references/`） | 选曲、卡点、混音前后的检查项 |
 | 组件 / 效果清单（有哪些现成效果可抄结构） | `vendor/hyperframes/hyperframes-registry/SKILL.md` | 效果分类与形态（**不可下载，只抄结构**） |
-| 已有 Remotion 工程想转成网页路线 | `vendor/hyperframes/remotion-to-hyperframes/SKILL.md` | 概念映射：Composition → 镜页、帧号 → 秒 |
+| 已有旧工程想转成网页路线（归档参考） | `vendor/hyperframes/remotion-to-hyperframes/SKILL.md` | 概念映射：旧工程 → 镜页、帧号 → 秒 |
 | 要套一套现成的视觉风格（13 套：biennale-yellow / blockframe / blue-professional / bold-poster / broadside / capsule / cartesian / cobalt-grid / code-editorial / coral / creative-mode / daisy-days / editorial-forest） | `vendor/hyperframes/hyperframes/assets/frame-presets/<name>/FRAME.md` | 色板、字号阶梯、版式比例与动效边界 —— **只抄结构（令牌与比例），不挂它的 HTML**（预设目录里的 `caption-skin.html` / `frame-showcase.html` 未归档：内含外链字体，撞 §1 契约 4） |
 | 要抄一个具体组件/效果的写法（shimmer、计数器、卡片…） | `vendor/hyperframes/hyperframes-registry/examples/add-component.md`、`add-block.md` | 从 HTML 包裹 → CSS → timeline 调用的完整走查（同样只抄结构，不下载组件） |
 

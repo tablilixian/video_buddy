@@ -50,8 +50,8 @@
 文本的「音轨装配」摘要也会回显每段落位，可对账）。**禁止**自己在 shell 里算 ffmpeg 参数——
 装配是 Host 的事。
 
-需要逐句精确到帧（MV 跟唱、卡点字幕）→ 走 `render_composition` 的
-`audio.voiceOver: [{src, startFrame}]`（src 抄同源 URL，startFrame 30fps 帧号）。
+需要逐句精确到帧（MV 跟唱、卡点字幕）→ web-native 片用 `web_render_timeline` 的
+`narrations: [{ path, shotId }]`（按各镜起点自动落位）；生成片段卡点先用 `analyze_beats` / `snap_cuts_to_beats` 对齐拍点。
 
 ## 四、单句旁白与角色
 
@@ -68,7 +68,7 @@
 
 ## 六、旁白优先主流程（代码路线 audio-first，2026-12-17）
 
-> 适用于 **web-native / remotion / mixed**（`durationAuthority: 'audio'`）；生成路线（canvas/H3）
+> 适用于 **web-native / mixed**（`durationAuthority: 'audio'`）；生成路线（canvas/H3）
 > 仍走旧口径（`durationAuthority: 'planned'`，文字向镜长看齐）。开关：`CANVAS_STUDIO_AUDIO_FIRST=0` 回退旧窗口口径。
 
 **顺序**：故事板（镜长估算占位）→ 落地 → **`tts_narration` 旁白先行（W0）** → 实测时长自动写回 → 写 HTML / 预览 / 逐镜渲染（W1–W3）→ BGM（W4）→ `web_render_timeline`（W5）→ `media_probe`（W6）。

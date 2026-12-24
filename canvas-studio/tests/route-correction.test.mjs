@@ -23,7 +23,7 @@ test('H 路线修正只重问 route 字段，禁止 confirm 模式第二张完�
   assert.match(intentCardText, /只需确认路线改动/u)
   assert.match(intentCardText, /禁止把 `duration` \/ `voice` \/ `audience` \/ `aspect` 等原卡字段再发一遍/u)
   assert.match(intentCardText, /同时传显式 `route: "mixed"`/u)
-  assert.match(intentCardText, /已写好的 HTML 镜 \/ manifest 不丢/u)
+  assert.match(intentCardText, /已写好的 HTML 镜 \/ 生成素材不丢/u)
 })
 
 test('H 意图卡与工具拒收回执说同一件事：单字段 route 修正而非重发整张卡', () => {

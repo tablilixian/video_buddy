@@ -13,7 +13,7 @@ icon: "film"
 hue: 300
 featured: false
 hidden: true
-# 知识型 executor 手册（与 code-driven-explainer 同层）；不设试跑角标，随 drama 壳验收转正。
+# 知识型 executor 手册（短剧专用）；不设试跑角标，随 drama 壳验收转正。
 stage: "preview"
 # 知识型：只提供短剧特化判据，流程与审批归总纲（正文有让位声明，role-consistency 门禁锁定）。
 role: "knowledge"

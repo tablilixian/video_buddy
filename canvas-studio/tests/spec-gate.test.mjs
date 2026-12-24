@@ -13,6 +13,10 @@ import { join, resolve } from 'node:path'
 import { noteIntentCard, noteScaffold, noteStoryboard, resetSpecGateForTests, specGateSnapshot } from '../lib/spec-gate.js'
 import { wrapStudioToolDefinition } from '../lib/tool-error-boundary.js'
 
+// 2026-12-24 B1：本文件验证 legacy Remotion 路径的 spec-gate 接线；默认新任务已拒收 legacy 工具，
+// 显式打开 legacy 开关保留回归覆盖。
+process.env.CANVAS_STUDIO_ENABLE_LEGACY_REMOTION = '1'
+
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 
 beforeEach(() => resetSpecGateForTests())

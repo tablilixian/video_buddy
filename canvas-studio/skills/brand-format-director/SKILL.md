@@ -1,14 +1,14 @@
 ---
 name: brand-format-director
-description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品牌宣传片 / brand promo / 新品发布 / 应用与店铺宣传 / 社媒品牌推广 / logo 短片」类需求，先用定向三问对齐（素材现实 / 投放场景 / 时长画幅语言），再按链路路由表把任务分派给下游 executor（brand-promo-video-generator 风格链 / code-driven-explainer 动效图形链）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「素材现实 / 投放场景 / 时长画幅语言」三问。本 skill 只做定向与调度，不复述素材纪律与节拍细则；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：品牌宣传、品牌片、brand promo、新品发布、宣传片、logo 短片。不适用：已有真实产品、以功能/卖点/结构展示为主，或给一个官网链接要展示官网内容（首屏/能力/界面/站点视频）⇒ product-format-director（叠加 site-promo-video）。
+description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品牌宣传片 / brand promo / 新品发布 / 应用与店铺宣传 / 社媒品牌推广 / logo 短片」类需求，先用定向三问对齐（素材现实 / 投放场景 / 时长画幅语言），再按链路路由表把任务分派给下游链路（brand-promo-video-generator 风格链 / web-native 逐镜 HTML 动效图形链）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「素材现实 / 投放场景 / 时长画幅语言」三问。本 skill 只做定向与调度，不复述素材纪律与节拍细则；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：品牌宣传、品牌片、brand promo、新品发布、宣传片、logo 短片。不适用：已有真实产品、以功能/卖点/结构展示为主，或给一个官网链接要展示官网内容（首屏/能力/界面/站点视频）⇒ product-format-director（叠加 site-promo-video）。
 ---
 
 # 品牌宣传体裁编排（brand-format-director）
 
 **定位**：L2 编排壳。上游是 `canvas-studio-creation` 总纲——需求澄清、审批语义、工具契约一律归总纲；下游两条链路：
 
-- `brand-promo-video-generator`（品牌风格知识链：素材真实性纪律 + 叙事骨架 + 节拍规划 + 运动语言）
-- `code-driven-explainer`（Remotion 动效图形链：动态排版 / 色彩状态 / 数据卡，零实拍素材）
+- `brand-promo-video-generator`（品牌风格知识链：素材真实性纪律 + 叙事骨架 + 节拍规划 + 运动语言；H3 生成路线）
+- **web-native 逐镜 HTML**（动效图形链：动态排版 / 色彩状态 / 数据卡，零实拍素材；`web_write_shot_html` → `web_render_shot` → `web_render_timeline`）
 
 本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——素材纪律、叙事骨架与节拍细则见 executor 的 SKILL.md 与 references/。
 
@@ -30,10 +30,10 @@ description: 品牌宣传体裁的 L2 编排壳（format director）。凡「品
 
 | 需求特征 | 链路 | 判据 |
 |---|---|---|
-| 真实素材为主（logo / 产品 / 界面 / 实拍感） | `brand-promo-video-generator`（总纲标准视频链 + 品牌风格纪律） | 要写实质感、授权素材在手 |
-| 抽象动效图形 / 动态排版 / 色彩状态（零实拍素材） | `code-driven-explainer`（Remotion 精排，`render_composition`） | 无素材预算或纯 motion graphics，文案与色板驱动 |
+| 真实素材为主（logo / 产品 / 界面 / 实拍感） | `brand-promo-video-generator`（标准 H3 生成链 + 品牌风格纪律） | 要写实质感、授权素材在手 |
+| 抽象动效图形 / 动态排版 / 色彩状态（零实拍素材） | **web-native 逐镜 HTML**（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`） | 无素材预算或纯 motion graphics，文案与色板驱动；精确文字/色板用 HTML 排版 |
 
-**降级路径**：实拍素材不齐 → 概念化叙事（明确不冒充官方产品证据）或退 Remotion 动效图形链。
+**降级路径**：实拍素材不齐 → 概念化叙事（明确不冒充官方产品证据）或退 web-native 动效图形链。
 
 ## 3. 结构与节拍（开工前对齐）
 

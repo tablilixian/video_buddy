@@ -103,7 +103,7 @@
   1. **逐状态预览**：按拍点表每个元素的「入场 / 停留 / 退场」各取一帧（`web_preview_open` 的 `atFrame` 对应到秒），逐个元素核对位置、尺寸、时间误差 ≤ 1 帧；
   2. **同帧对照**：复刻类任务把参考片同一时刻的帧与页面帧并排看（`web_render_shot` 的评审拼版图 + 参考片截图），逐项写「哪一格看到什么」。
 - 精修档仍是一镜一个页面、一份 `dataJson`；**不拆成多段产物**，也不引入第二套时间轴。
-- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约 —— **先查固定场景镜（fixed scene）** `list-web-templates.mjs --kind 3d --keyword <题材>` 并核对 `topicMatch` / `notFor` / `sceneBeats`，命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（现成一例：`ev-kurzgesagt-cosmos`，选型表与边界见 `references/code-video-3d-templates/README.md`）；**题材不匹配不要硬套，改自写或不用**；没有匹配才用 `html` + `script` 自写；仍做不了就换 Remotion 路线，**不要硬用 CSS 糊**。
+- CSS 做不了的（逐帧物理、粒子、3D 着色器）：3D 走 `web-native-authoring.md` §2.5 的 `data-wn-three` 脚本契约 —— **先查固定场景镜（fixed scene）** `list-web-templates.mjs --kind 3d --keyword <题材>` 并核对 `topicMatch` / `notFor` / `sceneBeats`，命中就 `web_write_shot_html({ shotId, template: "ev-<slug>" })`（现成一例：`ev-kurzgesagt-cosmos`，选型表与边界见 `references/code-video-3d-templates/README.md`）；**题材不匹配不要硬套，改自写或不用**；没有匹配才用 `html` + `script` 自写；仍做不了就在意图卡切 `route: "mixed"` 用生成镜头呈现，**不要硬用 CSS 糊**。
 
 ## 4 时间轴口径
 
@@ -118,4 +118,4 @@
 - 本文的「10 种运动结构 / 标准与精修两档 / 归一化进度 / 同帧对照」来自 Admuse `rea-remake-v2` 的 code 路由文档；
   「拍点表」是把它的 `elements` + `motion_groups` + `animations` 记录压成写镜前的一张表，字段名换成我们的分镜口径。
 - **不搬**它的 `pages` / `motion_groups` / `execution.json` 记录格式与 Python 脚本链：我们的 SSOT 是故事板 + 镜目录 HTML。
-- 结构表里的「CSS 实现提示」是我们补的，不是 Admuse 原文；做不到的结构已明确标注「换 Remotion / 3D 契约」。
+- 结构表里的「CSS 实现提示」是我们补的，不是 Admuse 原文；做不到的结构已明确标注「换 3D 契约 / 生成镜头（mixed）」。

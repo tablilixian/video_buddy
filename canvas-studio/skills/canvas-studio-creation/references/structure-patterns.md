@@ -1,8 +1,7 @@
 # 叙事结构与内容密度（两路线共用分册）
 
-> 适用：**所有知识型 / 讲解型 / 科普型**故事板，`route=web-native` 与 `route=remotion` 共用。
-> 本册是 **T1–T6 结构模板**与密度指标的唯一权威；`code-driven-explainer/references/explainer-patterns.md`
-> 的卡片形态与节奏细则仍保留，结构表以本册为准。
+> 适用：**所有知识型 / 讲解型 / 科普型**故事板（`route=web-native` 为主；`route=mixed` 时知识镜仍按本册结构设计）。
+> 本册是 **T1–T6 结构模板**与密度指标的唯一权威；卡片形态与节奏细则可直接落到 web-native 逐镜 HTML（见 `web-native-authoring.md`）。
 
 ## 0 设计原则（为什么这样分）
 
@@ -182,7 +181,7 @@
 ## 4 内容密度硬指标（知识型必守；audio-first 2026-12-17 起按路线两套）
 
 以下目标是 `screenplay.md` 的「内容密度硬指标」小节展开，也是 `write_storyboard` 内容密度体检
-与回执「信息覆盖表」的判据来源。**代码路线（web-native/remotion/mixed）默认 audio-first 口径**
+与回执「信息覆盖表」的判据来源。**代码路线（web-native / mixed）默认 audio-first 口径**
 （旁白实测定镜长：预计镜长 = 字数 ÷ 5.0 字/秒 + 0.7s 尾）；**生成路线（canvas/H3）与
 `CANVAS_STUDIO_AUDIO_FIRST=0` 回退仍按窗口口径**（文字向镜长看齐）。
 

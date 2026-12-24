@@ -131,15 +131,18 @@ test('normalizeWorkflow 透传 options，脏值只留非空字符串', () => {
 const SKILL_REFS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'canvas-studio-creation', 'references')
 const clarificationText = readFileSync(join(SKILL_REFS, 'clarification.md'), 'utf8')
 
-test('G 决定性技术约束决胜条款：自定义矢量/旋转轴/精确 transform-origin/自由排版 → web-native', () => {
-  assert.match(clarificationText, /决胜条款（决定性技术约束，CV-502 G）/u)
-  for (const term of ['自定义矢量', '非中心旋转轴', '精确 `transform-origin`', '自由排版']) {
-    assert.ok(clarificationText.includes(term), `决胜表必须点名 ${term}`)
+test('B1 路线判定：澄清规则写清三路线与 web-native 出口，Remotion 旧口径已退出', () => {
+  assert.match(clarificationText, /路线判定（2026-12-24 B1 修订）/u)
+  for (const route of ['web-native', 'canvas', 'mixed']) {
+    assert.ok(clarificationText.includes(route), `澄清规则必须包含路线 ${route}`)
   }
-  assert.match(clarificationText, /\*\*web-native\*\*（?`web_write_shot_html`/u)
-  assert.match(clarificationText, /标准图表 \/ 字幕卡 \/ 时间轴/u)
-  assert.match(clarificationText, /\*\*按镜判\*\*/u, '按镜判不能退化成整片一刀切')
-  assert.match(clarificationText, /决定性技术约束 > 模板 \/ 配方 \/ 卡的 ✅ 命中数 > 模型偏好/u)
+  assert.ok(clarificationText.includes('web_write_shot_html'))
+  assert.ok(clarificationText.includes('web_render_timeline'))
+  assert.doesNotMatch(
+    clarificationText,
+    /code-driven-explainer|render_composition|scaffold_manifest|manifest\.json/u,
+    '退役 Remotion 路线不得继续出现在澄清主规则里',
+  )
 })
 
 test('G 决胜条款把路线修正指向 route-only 规则，不另开第二套口径', () => {

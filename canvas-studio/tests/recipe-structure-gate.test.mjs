@@ -37,23 +37,19 @@ test('recipe enum 覆盖：scaffold_manifest 的 recipe enum 必须与 RECIPES �
   )
 })
 
-test('D8 反变异①：intent-card.md 与 list_recipes 描述同含「0✅ → 落自由编排」拒收口径', () => {
+test('B1：intent-card.md 结构起点已改 web-native，不再引导调用旧模板/配方/卡工具', () => {
   const intentCard = readFileSync(
     join(ROOT, 'skills/canvas-studio-creation/references/intent-card.md'),
     'utf8',
   )
-  // intent-card.md 的结构起点行：五判据 0 个 ✅ ⇒ 自由编排（prompt 层裁决规则）。
-  assert.match(
+  assert.match(intentCard, /结构起点/u)
+  assert.match(intentCard, /web-native 逐镜 HTML 自由编排/u)
+  assert.doesNotMatch(
     intentCard,
-    /0 个才自由编排/u,
-    'intent-card.md 丢了「0 个才自由编排」口径 —— 结构起点裁决规则漂移，模型会凭直觉静默选边',
+    /list_templates|list_recipes|list_cards/u,
+    '退出的模板/配方/卡检索工具不得继续引导模型调用',
   )
-
+  // 工具层仍保留 legacy 能力：list_recipes 描述里的 0✅ 口径仍在源码中
   const template = readFileSync(join(ROOT, 'src/host-tools-template.ts'), 'utf8')
-  const description = template.match(/name: 'list_recipes',\s*description:\s*([\s\S]*?),\s*parameters:/u)
-  assert.ok(description, '找不到 list_recipes 的 description（工具结构变了？）')
-  const text = description[1]
-  assert.match(text, /不得选配方/u, 'list_recipes 描述缺「不得选配方」拒收句')
-  assert.match(text, /落自由编排/u, 'list_recipes 描述缺「落自由编排」去向句')
-  assert.match(text, /0✅/u, 'list_recipes 描述缺 0✅ 判据锚点（与 intent-card.md 的「0 个」对不上）')
+  assert.match(template, /name: 'list_recipes',\s*description:\s*([\s\S]*?),\s*parameters:/u)
 })

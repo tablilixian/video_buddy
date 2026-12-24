@@ -29,9 +29,8 @@ const EXECUTORS = [
   'brand-promo-video-generator',
   'minimalist-product-ad-generator',
   'mv-production',
-  'viral-remake',
-  // P7（2026-11-17）：explainer 链三个 executor 补入 B-6 在场性守卫（此前取证标记 0 命中）
-  'code-driven-explainer',
+  // P7（2026-11-17）：explainer 链 executor 补入 B-6 在场性守卫（此前取证标记 0 命中）
+  // 2026-12-24 B1：code-driven-explainer / viral-remake 已退役（Remotion 退出主路径），不参与活跃执行器守卫
   'papercraft-stop-motion-explainer',
   'paper-collage-explainer-generator',
 ]
@@ -50,7 +49,10 @@ test('B-6 五 executor：read_image 首选 + 禁 manifest 自证在位', () => {
   for (const name of EXECUTORS) {
     const s = read(`${name}/SKILL.md`)
     assert.ok(s.includes('read_image(file_path'), `${name}/SKILL.md 缺 read_image 首选项`)
-    assert.ok(s.includes('禁拿 manifest 字段自证'), `${name}/SKILL.md 缺「禁 manifest 自证」`)
+    assert.ok(
+      s.includes('禁拿 manifest 字段自证') || s.includes('禁拿生成参数/时间线字段自证'),
+      `${name}/SKILL.md 缺「禁 manifest/生成参数自证」`,
+    )
   }
 })
 

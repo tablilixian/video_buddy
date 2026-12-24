@@ -1,19 +1,19 @@
 ---
 name: explainer-format-director
-description: 科普讲解体裁的 L2 编排壳（format director）。凡「科普 / 讲解 / 知识视频 / 原理 / 科普短片 / explainer / science video」类需求，先用定向三问对齐（受众 / 记住哪一件事 / 时长画幅），再按链路路由表把任务分派给下游 executor（code-driven-explainer / papercraft-stop-motion-explainer / paper-collage-explainer-generator）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「受众 / 记住哪一件事 / 时长画幅」三问。本 skill 只做定向与调度，不复述任何 executor 的手法与 manifest 细节；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：科普、讲解、知识视频、原理、科普短片、explainer、science video。
+description: 科普讲解体裁的 L2 编排壳（format director）。凡「科普 / 讲解 / 知识视频 / 原理 / 科普短片 / explainer / science video」类需求，先用定向三问对齐（受众 / 记住哪一件事 / 时长画幅），再按链路路由表把任务分派给下游链路（web-native 逐镜 HTML / papercraft-stop-motion-explainer / paper-collage-explainer-generator）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「受众 / 记住哪一件事 / 时长画幅」三问。本 skill 只做定向与调度，不复述任何 executor 的手法与工具参数；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：科普、讲解、知识视频、原理、科普短片、explainer、science video。
 ---
 
 # 科普讲解体裁编排（explainer-format-director）
 
-**定位**：L2 编排壳。上游是 `canvas-studio-creation` 总纲——需求澄清、审批语义、工具契约一律归总纲；下游挂三个 executor：
+**定位**：L2 编排壳。上游是 `canvas-studio-creation` 总纲——需求澄清、审批语义、工具契约一律归总纲；下游三条链路：
 
-- `code-driven-explainer`（Remotion 精排，`render_composition`）
+- **web-native 逐镜 HTML**（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`；适合代码信号、数据/图表/流程讲解、大字标题与复杂排版）
 - `papercraft-stop-motion-explainer`（H3 图生视频逐镜）
 - `paper-collage-explainer-generator`（H3 拼贴）
 
-本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——具体手法与 manifest 字段见其 SKILL.md 与 references/。
+本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——具体手法与工具参数见其 SKILL.md 与 references/。
 
-> **路线前提（CV-500 修订，先读这一条）**：本 skill 的定向三问与「记住哪一件事」对任何路线都成立，且**知识型需求（含 `route=web-native`）必须加载本壳完成定向**——不派下游 executor 也要做三问，并把三问结论写进意图卡与故事板 §00 的 `memoryPoint`（记住哪一件事）/ `structure`（T1–T6 模板，编号+规范名）/ `keyPoints`（要点清单）。**下游链路只对 `route=remotion` / `route=mixed` 有效**：若意图卡 `route=web-native`（逐镜 HTML），不要把任务派给 `code-driven-explainer` 的 manifest 分支，也不要在本片引入 `build/manifest.json`；那条路的出口是 `web_write_shot_html` → `web_render_shot` → `web_render_timeline`。结构模板与密度指标查 `canvas-studio-creation/references/structure-patterns.md`（本文件 §3 的权威入口），事实核验查 `knowledge-sources.md`。
+> **路线前提（CV-500 / 2026-12-24 修订）**：本 skill 的定向三问与「记住哪一件事」对任何路线都成立，且**知识型需求（含 `route=web-native`）必须加载本壳完成定向**——不派下游 executor 也要做三问，并把三问结论写进意图卡与故事板 §00 的 `memoryPoint`（记住哪一件事）/ `structure`（T1–T6 模板，编号+规范名）/ `keyPoints`（要点清单）。意图卡路线由 `route` 决定：`web-native` 走逐镜 HTML；`canvas` 走 H3 风格链；`mixed` 逐镜混排。结构模板与密度指标查 `canvas-studio-creation/references/structure-patterns.md`（本文件 §3 的权威入口），事实核验查 `knowledge-sources.md`。
 
 ## 1. 定向三问（对齐 Direction 阶段）
 
@@ -30,11 +30,11 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 | 需求特征 | 链路 | 判据 |
 |---|---|---|
 | 用户原话出现「用代码 / 代码制作 / HTML / 网页动画 / 逐镜代码 / 不要大模型视频 / 不要 AI 生成视频」等**任一信号**；或画面是渐变 / 光效粒子 / 大字标题动效 / 复杂排版等代码可表达的视觉风格 | **`web-native`**（逐镜 HTML：`web_write_shot_html` → `web_render_shot` → `web_render_timeline`） | **原话判据硬优先**：用户说用代码就不得改判生成路线；零视频模型调用/积分（详 `canvas-studio-creation/references/web-native-authoring.md`） |
-| 概念 / 数据 / 流程讲解（零素材或图表为主）且**无代码信号** | `code-driven-explainer`（Remotion 精排，`render_composition`） | 文字量大、字幕要可读；**数据必须精确 → 必须 code-driven**（生成模型画图表会编假数，数字只能由代码渲染） |
+| 概念 / 数据 / 流程讲解（零素材或图表为主）且**无代码信号**，但需要精确数字、可读字幕 | **`web-native`**（逐镜 HTML，`data-bind` / `dataJson` 精确排版） | **数据必须精确 → 必须代码渲染**（生成模型画图表会编假数，数字只能由代码渲染） |
 | 手工质感 / 童趣 / 纸艺定格（用户未要求用代码） | `papercraft-stop-motion-explainer`（H3 图生视频逐镜） | 素材预算充足、要写实质感 |
 | 编辑感拼贴 / 快节奏视觉梗（用户未要求用代码） | `paper-collage-explainer-generator`（H3，默认无字幕无 BGM） | 素材预算充足、可读文字要求低 |
 
-**降级路径**：Remotion 链素材拿不到 → 退 explainer-cards 零素材配方（见 code-driven-explainer 的 recipe）。
+**降级路径**：纸艺/拼贴素材不足 → 回 `web-native` 逐镜 HTML 或用文字/数据卡呈现；不做「看起来像数据」的生成图表。
 
 **原话判据（2026-12-16 正定隆兴寺会话复盘，硬规则）**：用户说完需求后，先抽「代码 / HTML / 网页 / 动画 / 不用大模型视频」信号——
 - 命中 ⇒ 意图卡 `route` **必须填 `web-native`**（或混排 `mixed`），**禁止**填 `canvas`；
@@ -43,11 +43,11 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 ## 3. 结构预算（开工前对齐）
 
-段结构与时长占比（钩子/主体/收尾权重、单卡时长、一屏一点，含陈述/对比/时间线/原理拆解/证据裁决/问题解决六种模板）**唯一权威 = `canvas-studio-creation/references/structure-patterns.md`**（T1–T6 模板、§3 选型决策树、段权重、每屏一点）——开工前按它对齐，本壳不复述比例表；卡片形态与节奏细则见 `code-driven-explainer/references/explainer-patterns.md`。
+段结构与时长占比（钩子/主体/收尾权重、单卡时长、一屏一点，含陈述/对比/时间线/原理拆解/证据裁决/问题解决六种模板）**唯一权威 = `canvas-studio-creation/references/structure-patterns.md`**（T1–T6 模板、§3 选型决策树、段权重、每屏一点）——开工前按它对齐，本壳不复述比例表。
 
 ## 4. executor 指派与交付要求
 
-选定链路后**显式声明**走哪个 executor（如「本片走 code-driven-explainer」），再加载该 skill 开工。
+选定链路后**显式声明**走哪个 executor（如「本片走 web-native 逐镜 HTML」或点名 H3 风格链），再加载对应 skill 开工。
 
 - **旁白**：统一走 `tts_voiceover` / `tts_narration`；音色锚纪律见 voiceover-writing skill，本壳不复述。
 - **验收清单**（4 条，交付前逐条核对）：
@@ -59,7 +59,7 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 ## 5. 不做清单
 
 - **不替代总纲的审批语义**：覆盖层「确认落地」等门禁原样归 `canvas-studio-creation`，本壳不设门也不放行。
-- **不复述 manifest 字段手册**：字段与硬约束指到 `code-driven-explainer/references/`（manifest-contract 等），本壳只给一句话指针。
+- **不复述工具参数手册**：逐镜 HTML / H3 生成工具的参数与硬约束以工具描述和阶段 skill 为准，本壳只给一句话指针。
 - **不为科普强行引入视频模型**：H3 只留给写实质感的英雄镜头（或上述两条 H3 链整体接管时），不要为「消静态」逐镜生成视频。
 
 ## 工程纪律（六体裁统一，2026-11-05）

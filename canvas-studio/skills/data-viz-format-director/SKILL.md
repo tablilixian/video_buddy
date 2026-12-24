@@ -1,19 +1,19 @@
 ---
 name: data-viz-format-director
-description: 数据可视化体裁的 L2 编排壳（format director）。凡「数据视频 / 图表动画 / 数据报告片 / KPI 展示 / 年度总结视频 / 数据可视化」类需求，先用定向三问对齐（数据来源 / 图型选型 / 时长画幅），再把任务分派给下游 executor（code-driven-explainer 的 chart 六变体 + dataCard + import_csv 链路）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「数据来源 / 图型选型 / 时长画幅」三问。本 skill 只做定向与调度，不复述 chart 字段手册与解析口径；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：数据可视化、数据视频、图表、KPI、数据报告、年度总结、data viz。
+description: 数据可视化体裁的 L2 编排壳（format director）。凡「数据视频 / 图表动画 / 数据报告片 / KPI 展示 / 年度总结视频 / 数据可视化」类需求，先用定向三问对齐（数据来源 / 图型选型 / 时长画幅），再把任务分派给下游的 web-native 逐镜 HTML 数据卡/图表链路。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「数据来源 / 图型选型 / 时长画幅」三问。本 skill 只做定向与调度，不复述具体卡片的实现字段与解析口径；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：数据可视化、数据视频、图表、KPI、数据报告、年度总结、data viz。
 ---
 
 # 数据可视化体裁编排（data-viz-format-director）
 
-**定位**：L2 编排壳。上游是 `canvas-studio-creation` 总纲——需求澄清、审批语义、工具契约一律归总纲；下游一条主链路：
+**定位**：L2 编排壳。上游是 `canvas-studio-creation` 总纲——需求澄清、审批语义、工具契约一律归总纲；下游主链路：
 
-- `code-driven-explainer`（Remotion 精排：chart 轨六变体 bars/dual/line/pie/donut/gauge + dataCard 数位滚动 + `import_csv` 数据导入）
+- **web-native 逐镜 HTML**（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`）：用 `data-bind` / `dataJson` 精确排版图表与数据卡，数字可溯源、可复算。
 
-本 skill 只做**定向与路由**——图型选型是本壳的核心输出；字段与硬约束见 executor 的 SKILL.md 与 references/。
+本 skill 只做**定向与路由**——图型选型是本壳的核心输出；具体实现与工具参数以阶段 skill / 工具描述为准。
 
 ## 1. 定向三问（对齐 Direction 阶段）
 
-1. **数据从哪来**：CSV / 表格截图 / 用户口述？数字必须可溯源（`import_csv` 解析原文或用户明确给出）——**编造数据 = 红线**，无出处宁可空着问。
+1. **数据从哪来**：CSV / 表格截图 / 用户口述？数字必须可溯源（原文或用户明确给出）——**编造数据 = 红线**，无出处宁可空着问。
 2. **图什么**：比较 → `bars`；趋势 → `line`；占比 → `pie` / `donut`；单值进度 → `gauge`；量纲不同的双序列 → `dual`。一句话说出每张图回答什么问题。
 3. **时长与节奏**（缺省 16:9 或 9:16，30–60s）：一张数据卡一件事，逐张揭示；卡预算 = 图表数 × 4–6s。
 
@@ -23,11 +23,11 @@ description: 数据可视化体裁的 L2 编排壳（format director）。凡「
 
 | 需求特征 | 链路 | 判据 |
 |---|---|---|
-| 有表格 / CSV 数据 | `code-driven-explainer` + `import_csv`（CSV → labels/values 建议） | 数字多、要精确 —— **必须代码渲染**（生成模型画图会编假数） |
-| 口述少量数字（≤5 个） | `code-driven-explainer` 手填 chart / dataCard | 数字少，直接写进 manifest；每个数都要能在对话里对上出处 |
-| 想要镜头时长等时间线真值 | `code-driven-explainer` 的 `source:'timeline'` | 从 video 轨真值推导，不自填数据 |
+| 有表格 / CSV 数据 | web-native 逐镜 HTML 数据卡/图表 | 数字多、要精确 —— **必须代码渲染**（生成模型画图会编假数） |
+| 口述少量数字（≤5 个） | web-native 逐镜 HTML 数据卡 | 数字少，直接写进页面数据；每个数都要能在对话里对上出处 |
+| 想要镜头时长等时间线真值 | web-native 逐镜 HTML，按已落地故事板/镜时长对齐 | 从 storyboard / 实际镜长取值，不自填数据 |
 
-**降级路径**：无合格数值列（import_csv 拒荐）→ 回问用户要数据或改用文本卡呈现文字结论；不做「看起来像数据」的装饰图。
+**降级路径**：无合格数值列 → 回问用户要数据或改用文本卡呈现文字结论；不做「看起来像数据」的装饰图。
 
 ## 3. 图型选型判据（本壳核心输出）
 
@@ -39,7 +39,7 @@ description: 数据可视化体裁的 L2 编排壳（format director）。凡「
 
 ## 4. executor 指派与交付要求
 
-选定链路后**显式声明**走 `code-driven-explainer`，再加载该 skill 开工。
+选定链路后**显式声明**走 web-native 逐镜 HTML，再按阶段 skill 开工。
 
 - **验收清单**（4 条，交付前逐条核对）：
   1. 数字非编造（每个数有出处：import_csv 解析记录或用户原话，能在对话里对上）
@@ -49,8 +49,8 @@ description: 数据可视化体裁的 L2 编排壳（format director）。凡「
 
 ## 5. 不做清单
 
-- **不复述 chart 字段手册**：六变体字段与硬约束唯一权威 = `code-driven-explainer/references/manifest-contract.md`（chart 段），本壳只给一句话指针。
-- **不复述 CSV 解析口径**：分隔符嗅探 / 数值收口规则唯一权威 = `import_csv` 工具描述，本壳不复述。
+- **不复述图表 HTML/数据字段手册**：逐镜 HTML 的 `data-bind` / `dataJson` 与 WN 硬约束以阶段 skill 和工具描述为准，本壳只给一句话指针。
+- **不复述数据表解析口径**：数据来源必须先清洗、逐项核对出处；解析规则不写死在本壳。
 - **不替代总纲的审批语义**：覆盖层「确认落地」等门禁原样归 `canvas-studio-creation`，本壳不设门也不放行。
 
 ## 工程纪律（六体裁统一，2026-11-05）

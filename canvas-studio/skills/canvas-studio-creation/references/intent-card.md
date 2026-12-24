@@ -38,7 +38,7 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 
 1. **计划只产一次**：第 3 轮之后禁止重新规划、复述全片结构、再核一次已裁决数值。
 2. **唯一长 reasoning 轮 = 第 3 轮**：其余轮只做执行与回执（≤5k 字符）。`Hmm / Actually / Wait` 式自我修正只允许出现在计划轮。
-3. **执行不新增中介**：直接调既有工具（`write_storyboard` 九节全传、`write_note`、`facts-builder.mjs`），不要为了「再确认一遍」多一轮。
+3. **执行不新增中介**：直接调既有工具（`write_storyboard` 九节全传、`write_note`、`skills/canvas-studio-creation/tools/facts-builder.mjs`），不要为了「再确认一遍」多一轮。
 4. **体检提示不自评循环**：`write_storyboard` 回执的「内容密度体检」与「信息覆盖表」只是确定性代码计数（不调模型；代码路线 audio-first 下 §03 薄旁白（每镜 <30 字且计划镜长 ≥4s）会进阻断项，回执给「还差 N 字」，按数字补齐即可；其余提示不作为阻断项）。按覆盖表逐镜数字补齐缺的镜/要点即可（可一次补多镜）；不要读回全文反复「看看好不好」——好不好由用户在覆盖层裁决。
 
 > 不靠关 reasoning / 换模型档——插件层不持有 LLM 推理配置。只靠**减少需要推理的轮次 + 禁复述**。
@@ -81,42 +81,30 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 **时长预置是可改默认**：`duration` 字段若来自项目预置，标「项目预置（可改）」、`source:"inferred"`；
 用户原话指定时长的才锁 `explicit`。知识型内容放不下时给出建议时长（如「项目预置 15s（可改）：机制片建议 30s 留出 2–3 层拆解」），不要用「只有 15 秒」当压扁信息量的理由。
 
-**必含字段「结构起点」（structure）**：`模板` / `配方卡` / `自由编排` 三选一，**裁决依据 = `list_templates({requirements})` 与 `list_recipes({requirements})` 的五判据机器判定输出**（每档恰好 1 个 ✅ 自主选该档；≥2 个列给用户挑；模板 0 ✅ 续查配方，配方 0 个才自由编排 —— **配方档 0✅ 时不得选配方、落自由编排**），不许凭「这创意要代码绘制 / 要定制」的直觉静默选边——代码动效类创意（UI 动效 / 字卡 / 落版 / 图表 / 数据镜头）无论体裁**先查再判**。真机实证（session-15e9433a）：创意与 `outro/strip-away` summary 逐字相符，意图卡却直接锁「单镜精品短片（代码动效驱动）」、全程 0 次 `list_templates`，手写生成器重造 31+ 轨——字段值须写明判定来源（如「模板 outro/strip-away：五判据 5✅」或「自由编排：五判据 0✅」）。**自由编排档内的单镜头选卡同样先 `list_cards({ themeTags, energy, durationSeconds, usedCards })` 卡级五判据检索**（CV-493）：恰好 1 张 ✅ 自主选并记依据、0 张用自由编排原语、≥2 张列给用户挑；模板/配方 0✅ 降级时把已判定的主题标签与已固化卡号带给 `themeTags`/`usedCards`（冷启动，不从零猜）。**每一屏/每一段选卡都要重新调 `list_cards` 并传全片已用 `usedCards`（滚动互斥）——不许复用上一段的候选集**；首尾呼应等有意重复须在回复里显式声明重复意图（真机 session-c59eaebb：只在第一段检索 1 次，第三段同卡当主角且未声明 —— 工具不被调用就不判互斥）。
+**必含字段「结构起点」（structure）**：新任务统一按 **web-native 逐镜 HTML 自由编排**（`web_write_shot_html` 单镜页面）；旧模板 / 配方 / 卡片检索链路已退出主路径，相关工具不再向模型注册，不要调用。结构起点依据写进意图卡：知识型按 `structure-patterns.md` 选 T1–T6（编号 + 规范名），其余按镜头清单自由编排；需要精确演示机制时参考 `code-video-motion-css.md` / `code-video-general.md` 的结构表，直接在单镜 HTML 里写 CSS / SVG / Canvas 动画。
 
-**演示类科普的三档入口（CV-498 交代，新增卡必须走这张表）**：
-
-| 档 | 工具 | 演示类落点 |
-|---|---|---|
-| 模板 | `list_templates({requirements})` | 无专用模板（演示片是代码绘制，模板 family 里没有对应项） |
-| 配方 | `list_recipes({requirements, demoNeeds})` | **`demo-explainer`**：6 段（hook 10% / subject 20% / demo 25% / analogy 25% / anchor 12% / outro 8%），**适用 39s+**；`demoNeeds` 认 `loop / wave / pulse / analogy`（及中文同义词） |
-| 卡 | `list_cards({themeTags, energy, durationSeconds, usedCards})` | **DEM1 / DEM2 / DEM3**（`图形`+`流程`：循环运动 / 波传播 / 脉冲呼吸）；**ANA1**（`对比`+`图形`：同屏双面板 + 中轴关系式） |
-
-**裁决行（演示类增补）**：要「演一个机制」先看 `demo-explainer` 是否 1✅（39s+ 且零素材需求）；
-命中就用配方档、把面板参数写进段 `data`（嵌套：`left`/`right` 子对象 + `keys` 折线），**不要**手搓一堆 shape 轨；
-配方 0✅ 才落自由编排 —— 此时「单机制演示」直接选 DEM 卡，**「同屏两种参数对比」直接选 ANA1**
-（别用两张单卡左右拼：拼出来的没有中轴关系式、也没有双强调色的可读性）。
+**裁决行（演示类增补）**：要「演一个机制」就在单镜 HTML 里按机制结构表写逐段动画；「同屏两种参数对比」用双栏布局 + 中轴关系式（`layout-recipes.md` 的 split-lr），不再套用旧配方 / 卡片编号工具。
 
 **裁决行（HTML 原生渲染路线，CV-500；判据 = §2.4，客户端与宿主同源）**：
-按**镜**判，不按整片判；不看「哪个更高级」。
+按用户提示词 / 素材 / 体裁判整片三选一（`mixed` 时在故事板逐镜记录制作方式）；不看「哪个更高级」。
 **原话硬判据（2026-12-16 正定隆兴寺会话复盘，先于下表）**：用户原话出现「用代码（做/制作）」「HTML / 网页动画 / 逐镜代码」「不要 / 不用大模型（生成）视频」等任一信号 ⇒ `route` **必须填 `web-native`**（或混排 `mixed`），**禁止填 `canvas`**；不得因「逐镜 HTML 工作量大 / 生成路线一镜一次调用省事」改判生成路线。只有用户明确要 AI 生成写实镜头、且零代码信号时才填 `canvas`（`canvas` 有意图卡路线锁：写了它再调 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` 会被拒，正定大佛会话就是模型在意图卡里自填了 `canvas（生成路线：H3…）` 导致整片跑偏）。
 
-**路线优先级（CV-527）**：默认优先 **web-native**（逐镜 HTML）或**生成路线**（canvas / H3 AI 生成视频，意图卡 `route` 留空或写 `canvas`）；下表里 **Remotion 只作备选**——只有 manifest 模板 / 数据图表精确排版确有必要、且前两条路都不满足时才选（实测返工多、收效差）；意图卡 `route` 字段不要写「不走 web-native / remotion」这类否定句，否定语境会被识别为未声明（按生成路线处理）：
+**路线优先级（2026-12-24 B1 修订）**：路线只有三种：**web-native**（逐镜 HTML）、**生成路线**（`canvas` / H3 AI 生成视频，意图卡 `route` 留空或写 `canvas`）、**mixed**（同片逐镜混排：部分镜 web-native HTML、部分镜 canvas 生成）；意图卡 `route` 字段不要写否定句（否定语境会被识别为未声明，按生成路线处理）：
 
 | 画面特征（命中即走该路线） | 走哪条 | 理由 |
 |---|---|---|
-| 视觉风格复杂（渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 人物动画）、要复刻已有网页、或用户声明**观感优先** | **web-native**（`web_write_shot_html` → 逐镜 `web_render_shot`（必做）→ `web_render_timeline` 一次交付） | §2.4 判据；这些本来就用 HTML/CSS 表达最省事，Remotion 里要靠轨与 box 手搓，改一版要重算坐标 |
-| 数据 / 图表 / 流程讲解，数字必须精确、字幕要可读、音频编排密集 | **Remotion**（`render_composition`） | §2.4 判据；卡片体系有数字精度与 ML 体检门禁 |
+| 视觉风格复杂（渐变 / 光效粒子 / 混合模式 / 复杂排版 / 大字标题动效 / 人物动画）、要复刻已有网页、或用户声明**观感优先** | **web-native**（`web_write_shot_html` → 逐镜 `web_render_shot`（必做）→ `web_render_timeline` 一次交付） | 这些用 HTML/CSS 表达最直接，改一版改页面即可 |
+| 数据 / 图表 / 流程讲解，数字必须精确、字幕要可读、转场/多轨音频编排 | **web-native**（逐镜 HTML；`data-bind` / `dataJson` 精确排版，`web_render_timeline` 混音） | 生成模型画图表会编假数；精确文字/数字必须由代码渲染 |
 | 一镜多语言 / 多数据版本反复重出 | **web-native** | 改 `dataJson` 重渲即可，HTML 不用动（数据与版式分离是这条路线的主要收益） |
-| 模板 / 配方 / 卡恰好 1✅ | **Remotion**——**仅当该镜属上一条「数据 / 图表 / 讲解」** | 模板档只覆盖数据讲解类画面；**视觉风格镜不因模板有 ✅ 改道**（`list_*` 几乎恒有 ✅，拿它当改道理由会让 web-native 不可达） |
-| 要转场编排、多轨叠加、音画帧级对齐（`audio.voiceOver[]`） | **Remotion** | web-native 的 v1 只做硬切单镜，转场与帧级旁白落位没有等价能力 |
+| 要转场编排、多轨叠加、音画帧级对齐 | **web-native**（HTML 动画 + `web_render_timeline` 混音） | 镜内动画与拼片混音都在 web-native 链路内完成 |
 
-**混排纪律（§2.3 / 【v6】 / 决策 D=A）**：同一支片**允许逐镜混排**，硬边界只有三条——
-**同 fps + 同画幅 + 硬切**（跨 fps / 跨画幅会拒跑，不做隐式重采样）。装配：web-native 逐镜 `web_render_shot` 自动带 `shotRefs` 落画布节点进分镜托盘（外部 mp4 才走 `attach_canvas_asset` 带 `shotRefs` 入托盘），成片由拼装层统一拼（`compose_video` / manifest video 轨）；
+**混排纪律（route=mixed）**：同一支片**允许逐镜混排**（web-native HTML 镜 + canvas 生成镜），硬边界只有三条——
+**同 fps + 同画幅 + 硬切**（跨 fps / 跨画幅会拒跑，不做隐式重采样）。装配：web-native 逐镜 `web_render_shot` 自动带 `shotRefs` 落画布节点进分镜托盘（外部 mp4 才走 `attach_canvas_asset` 带 `shotRefs` 入托盘），含生成镜时成片由拼装层统一收口；
 `web_render_timeline` 只接**纯 web-native** 片（画面轨 `concat -c copy` 零重编码；给了 `narrationPath` / `narrations` / `bgmPath`
-就在工具内混音并自动校正响度，不认 Remotion 产物）。**成片的拼片、混音、响度都交给它，不要自己用 ffmpeg 做。**
+就在工具内混音并自动校正响度）。**成片的拼片、混音、响度都交给它，不要自己用 ffmpeg 做。**
 转场不归镜内：两路镜各出硬切 mp4，`xfade` 在拼装层，另立 CV。
 
-**记录**：路线按镜写进意图卡的 `defaults`（如 `route: web-native（s1,s2） / remotion（s3）` + 依据），
+**记录**：整片路线写进意图卡 `route`（`web-native` / `canvas` / `mixed` + 依据）；mixed 时在故事板里逐镜记录制作方式，
 后续轮次不再重开讨论；`clarification.md` 入口分流 #6 不得推翻本表（它只管「不做逐镜出图」，不管引擎）。
 
 ### 路线修正（CV-502 H）：只重问 `route` 字段
@@ -131,7 +119,7 @@ session 2a475a33）：53 分钟里 61 次工具调用、48 次 `bash` 读源码�
 同时传显式 `route: "mixed"`，两个值必须一致；`question` 写「只需确认路线改动」。
 **禁止把 `duration` / `voice` / `audience` / `aspect` 等原卡字段再发一遍** —— 已裁决项锁定在原卡里，
 重发等于让用户第二次核对整张卡（真机第二张完整卡耗时 113s，信息增益为零）。这一张只有
-`route` 可改。已写好的 HTML 镜 / manifest 不丢，工具层只按新
+`route` 可改。已写好的 HTML 镜 / 生成素材不丢，工具层只按新
 `route` 放行对应的出口（`intentRouteOfArgs` 优先读显式参数，其次读这张卡里的 `route` 字段）。
 
 **信息要留下**：意图卡结论分别落到

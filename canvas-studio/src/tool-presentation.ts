@@ -151,6 +151,8 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   upload_image: { tier: 'B', title: '上传素材', icon: '传' },
   extract_last_frame: { tier: 'B', title: '抽取末帧', icon: '帧' },
   cut_audio: { tier: 'B', title: '音频裁切', icon: '切' },
+  // P5（2026-12-24）：视频裁剪（Host 侧 ffmpeg 重编码，落新视频节点）。
+  cut_video: { tier: 'B', title: '视频裁剪', icon: '剪' },
   qc_shot: { tier: 'B', title: '镜头质检', icon: '检' },
   // 复刻提效批四（C4 后半）：拆解成果跨项目落库 —— 治「换会话知识蒸发」。
   teardown_store: { tier: 'B', title: '拆解落库', icon: '存' },
@@ -490,6 +492,7 @@ const ASSET_HISTORY_LABELS: Record<string, string> = {
   compose: '成片合成',
   video_composite: '多参考生成视频',
   cut_audio: '音频裁切',
+  cut_video: '视频裁剪',
 }
 
 /** 资产历史面板标题（唯一映射点；新工具漏登记时兜底展示原 tool 名）。 */
@@ -586,6 +589,7 @@ const TOOL_TITLE_EN: Readonly<Record<string, string>> = {
   镜页素材入库: 'Import shot page assets',
   音乐生成: 'Generate music',
   音频裁切: 'Trim audio',
+  视频裁剪: 'Trim video',
 }
 
 const ASSET_HISTORY_LABELS_EN: Readonly<Record<string, string>> = {
@@ -602,6 +606,7 @@ const ASSET_HISTORY_LABELS_EN: Readonly<Record<string, string>> = {
   compose: 'Compose film',
   video_composite: 'Multi-reference video',
   cut_audio: 'Trim audio',
+  cut_video: 'Trim video',
 }
 
 /** 对话行标题（按语言）；未知工具返回 undefined，由调用方兜底原名。 */

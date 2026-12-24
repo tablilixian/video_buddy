@@ -59,7 +59,8 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // 2026-12-05：+list_voice_templates（真人音色模板发现）—— 61 → 62 / 关模板 60 → 61。
 // 2026-12-16（R3/R4）：+download_image / +web_attach_shot_asset —— 62 → 64 / 关模板 61 → 63。
 // 2026-12-19：+extend_stage_budget（用户明确要求继续时直接追加阶段额度）—— 64 → 65 / 关模板 63 → 64。
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 65 : 64
+// P5（2026-12-24）：+cut_video（Host 侧 ffmpeg 视频裁剪，落新视频节点）—— 65 → 66 / 关模板 64 → 65。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 66 : 65
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -76,6 +77,8 @@ const EXPECTED_TOOL_NAMES = [
   'confirm_intent_card',
   'compose_video',
   'cut_audio',
+  // P5（2026-12-24）：视频裁剪（Host 侧 ffmpeg 重编码，区间 {source,start,end} 落 generationPrompt）。
+  'cut_video',
   // 2026-12-19：按用户明确要求追加阶段额度（每阶段一次 +4，控制类不计次）。
   'extend_stage_budget',
   'extract_last_frame',

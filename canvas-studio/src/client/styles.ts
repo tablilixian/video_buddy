@@ -14272,6 +14272,19 @@ button.csCardRefRow:hover {
   border: 1px solid color-mix(in srgb, var(--cs-ok, #34d399) 35%, transparent);
 }
 
+/* ================= 2026-12-24：视频节点六形态卡 =================
+   成片 / 代码成片 / 代码片段 / 裁剪 / 交给 agent 共用 .csVidCard 族；头部 / 参考行 /
+   信息行 / 输入区 / 裁剪条复用 .csCard* 与 .csAud* 既有材料，这里只补视频专属的
+   首帧缩略图、键值信息行与裁剪时间刻度。新增类全部走 --cs-* 令牌（亮色覆盖在下方）。 */
+.csVidThumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.csVidKv { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: var(--cs-muted, #6b737f); }
+.csVidKvItem b { font-weight: 600; color: var(--cs-text-2, #9aa2ae); margin-right: 4px; }
+.csVidCutTrack {
+  position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(90deg, var(--cs-border-strong, #39424f) 0 1px, transparent 1px 10%);
+}
+.csVidCutBar .csAudCutHandle::before { height: 40px; }
+
 /* 亮色主题覆盖：既有输入卡族（image/video/audio）的暗色字面量在亮色下换成浅色轨；
    暗色 1:1 规格原样保留在上方不动。 */
 body:not([data-ds-dark-theme]) .csNodeInputCard {
@@ -14390,6 +14403,11 @@ body:not([data-ds-dark-theme]) .csAudWave i { background: #d5d0ef; }
 body:not([data-ds-dark-theme]) .csAudWave i.on { background: #d98a1f; }
 body:not([data-ds-dark-theme]) .csAudLocalChip { color: #0f7a5a; background: rgba(16, 138, 102, 0.1); border-color: rgba(16, 138, 102, 0.3); }
 body:not([data-ds-dark-theme]) .csAudDialogMask { background: rgba(22, 22, 40, 0.35); }
+body:not([data-ds-dark-theme]) .csVidKv { color: #7d8098; }
+body:not([data-ds-dark-theme]) .csVidKvItem b { color: #45475c; }
+body:not([data-ds-dark-theme]) .csVidCutTrack {
+  background: repeating-linear-gradient(90deg, #d5d0ef 0 1px, transparent 1px 10%);
+}
 
 `
 

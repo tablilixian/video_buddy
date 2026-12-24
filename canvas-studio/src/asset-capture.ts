@@ -126,6 +126,8 @@ export const STUDIO_TOOL_KINDS: Readonly<Record<string, 'image' | 'video' | 'aud
   tts_narration: 'audio',
   // BUG-002：裁剪产物同样 appendCanvasNode，漏登记 = 裁完画布不刷新（同 CV-130）。
   cut_audio: 'audio',
+  // P5（2026-12-24）：cut_video 落新视频节点，同样必须登记（同 cut_audio）。
+  cut_video: 'video',
 }
 
 /** 判断工具名是否属于画布媒体工具。 */

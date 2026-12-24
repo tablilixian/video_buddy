@@ -12,7 +12,7 @@ import { mkdtemp, writeFile, access, rm, mkdir, copyFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProjectRegistry } from './projects.js'
-import type { StudioAudioComposition, StudioCanvasNode } from './contracts/canvas.js'
+import type { StudioAudioComposition, StudioCanvasNode, StudioCanvasVideoRoute } from './contracts/canvas.js'
 import { isShotCard } from './contracts/canvas.js'
 import { resolveAudioMixRole, nodeAudioOverride, type AudioMixRole } from './compose-selection.js'
 
@@ -894,6 +894,11 @@ export interface ComposedNodeInput {
    * 否则用户会把「快速看一版」的粗片当最终成片交付。角标由 CanvasNode 渲染。
    */
   draft?: boolean
+  /**
+   * P1（2026-12-24）：代码视频产线标记。`render_composition`（Remotion）落卡传
+   * `{route:'remotion', scope:'film'}`；`compose_video`（拼装成片）不传 = 非代码视频。
+   */
+  videoRoute?: StudioCanvasVideoRoute
 }
 
 /**
@@ -938,6 +943,7 @@ export async function appendComposedVideoNode(
         sourceIds: input.sourceIds,
         ...(input.audioComposition !== undefined ? { audioComposition: input.audioComposition } : {}),
         ...(input.script !== undefined ? { script: input.script } : {}),
+        ...(input.videoRoute !== undefined ? { videoRoute: input.videoRoute } : {}),
         draft: true,
         shotVersion: (previousDraft.shotVersion ?? 1) + 1,
       }
@@ -981,6 +987,7 @@ export async function appendComposedVideoNode(
     origin: 'agent',
     sourceIds: input.sourceIds,
     operationType: 'video-composite',
+    ...(input.videoRoute !== undefined ? { videoRoute: input.videoRoute } : {}),
     ...(input.audioComposition !== undefined ? { audioComposition: input.audioComposition } : {}),
     // 三期 W5-4：只有草稿档才写（缺省不写 ⇒ 老节点与交付档节点的落盘形态一字不变）。
     ...(input.draft === true ? { draft: true } : {}),

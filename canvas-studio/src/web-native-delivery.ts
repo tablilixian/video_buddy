@@ -84,6 +84,8 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
           duration: input.durationSec,
           ...(input.width === undefined ? {} : { width: input.width }),
           ...(input.height === undefined ? {} : { height: input.height }),
+          // P1：标记这是 web-native 逐镜 HTML 拼出的整片（代码成片卡判据）。
+          videoRoute: { route: 'web-native', scope: 'film' },
         },
         { ...(input.signal === undefined ? {} : { signal: input.signal }) },
       )

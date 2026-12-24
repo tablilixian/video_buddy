@@ -23,7 +23,7 @@ import { resolveResolution } from './resolution-resolve.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID, frameOf } from './resolution-tiers.js'
 import type { ProjectRegistry } from './projects.js'
 import { composeImagePrompt } from './prompt-injection.js'
-import { isBriefDrivenParams, isBriefStaleParams } from './native-brief.js'
+import { isBriefDrivenParams, isBriefStaleParams, snapshotBriefFromCard, withBrief } from './native-brief.js'
 import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
 import { mergeSpeechOverwriteSourceIds, planSpeechWrite, type SpeechWriteParams } from './speech-slot.js'
@@ -1829,6 +1829,27 @@ export function generationPromptOf(params: GenerateParams): string {
 }
 
 /**
+ * REQ-043 写口①（2026-12-24）：视频节点**首次生成落盘**时，把所属分镜卡的母语原文
+ * 同批落成 `params.brief` 快照 —— 与客户端「从分镜载入」同一份 `snapshotBriefFromCard`
+ * （卡面反解，不读 storyboard.json、不调模型）。
+ *
+ * - 本次英文就是 agent 按这张卡写的 prompt ⇒ `withBrief` 把 `syncedRev` 设成当前
+ *   `briefRev`（视为已同步），`isBriefStale` 为 false；
+ * - 无分镜卡 / 卡面反解不出（不是分镜卡）/ 参数不可解析 ⇒ **原样返回**，不落 brief
+ *   （节点仍走 legacy 英文层，不猜）；
+ * - 只在**新节点分支**调用：重试分支不重抓，否则会把用户改过的母语 brief 冲回卡面原文。
+ */
+export function attachBriefSnapshot(
+  generationPrompt: string,
+  shotCard: { readonly id: string; readonly text?: string | undefined } | undefined,
+): string {
+  if (shotCard?.text === undefined) return generationPrompt
+  const snapshot = snapshotBriefFromCard(shotCard.text, shotCard.id)
+  if (snapshot === null) return generationPrompt
+  return withBrief(generationPrompt, snapshot) ?? generationPrompt
+}
+
+/**
  * 对 generationPrompt（JSON 串）做**精确值替换**：只替换「整个字符串值」命中的
  * 旧句柄 / 旧 URL，不做全局子串替换（后端句柄形如 `ref-*.png` / `img_*.png`，
  * 子串替换在名字互为前缀时会互相误伤）。JSON 解析失败时原样返回（宽容旧数据），
@@ -3556,6 +3577,13 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
     const shotCards = sourceIds
       .map((id) => canvasNodes.find((node) => node.id === id))
       .filter((node): node is StudioCanvasNode => node !== undefined && isShotCard(node))
+    // REQ-043 写口①（2026-12-24）：视频节点首次生成时，把所属分镜卡的母语原文同批落成
+    // `params.brief` 快照（见 `attachBriefSnapshot`）。无分镜卡 / 卡面反解失败 ⇒ 不落
+    // brief，节点仍走 legacy 英文层。重试分支不重抓（保留用户改过的 brief）。
+    const baseGenerationPrompt = replaceValuesInPromptJson(generationPromptOf(params), healedNames)
+    const nodeGenerationPrompt = isVideo
+      ? attachBriefSnapshot(baseGenerationPrompt, shotCards[0])
+      : baseGenerationPrompt
     const nodeTitle = mediaNodeTitle({ isVideo, shotTitles: shotCards.map(node => node.title ?? ''), prompt: params.prompt })
     // CV-108：同镜位版本链。视频产物落盘前先算取代关系——指纹相同（同参考图
     // + 同时长 + 同分镜卡）视为重复生成，agent 显式传 replaces 视为返工新版，
@@ -3601,7 +3629,7 @@ async function persistGeneratedAsset(options: PersistAssetOptions): Promise<Gene
       sourceIds,
       operationType: operationTypeOf(tool, params),
       // A-1 路径 A：同上——新节点落卡也用自愈后的句柄。
-      generationPrompt: replaceValuesInPromptJson(generationPromptOf(params), healedNames),
+      generationPrompt: nodeGenerationPrompt,
       mediaWidth: mediaSize.width,
       mediaHeight: mediaSize.height,
       ...durationFields,

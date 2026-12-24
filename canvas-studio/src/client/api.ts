@@ -1006,6 +1006,34 @@ export async function cutStudioAudio(
   }))
 }
 
+/** 2026-12-24：视频裁剪卡「重新裁剪」回执（Host 本地 ffmpeg 裁出，节点由客户端落）。 */
+export interface StudioVideoCutPayload {
+  readonly url: string
+  readonly assetFile: string
+  readonly duration: number
+  readonly start: number
+  readonly end: number
+  readonly width?: number
+  readonly height?: number
+  readonly warnings?: readonly string[]
+}
+
+/** 裁剪画布上已有视频节点的一段（起点/终点单位秒，左闭右开）。 */
+export async function cutStudioVideo(
+  projectId: string,
+  sourceNodeId: string,
+  start: number,
+  end: number,
+  signal?: AbortSignal,
+): Promise<StudioVideoCutPayload> {
+  return readJson<StudioVideoCutPayload>(await fetch('/canvas-studio/cut-video', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ projectId, sourceNodeId, start, end }),
+    ...(signal === undefined ? {} : { signal }),
+  }))
+}
+
 /**
  * Persist a project's full canvas node list plus the current viewport state.
  *

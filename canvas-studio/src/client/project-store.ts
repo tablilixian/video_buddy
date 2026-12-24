@@ -19,7 +19,7 @@
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { StudioAudioComposition, StudioCanvasNode, StudioCanvasNodeKind, StudioCanvasView, StudioVideoStylePayload } from '../contracts/canvas.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, BRIEF_NODE_TOOL, VIEW_DEFAULTS } from '../contracts/canvas.js'
-import { DEFAULT_NODE_SIZE } from '../canvas-aspect.js'
+import { DEFAULT_NODE_SIZE, frameSizeOf } from '../canvas-aspect.js'
 import { clampViewScale, computeArrangeLayout } from '../canvas-view.js'
 // CV-184：落点唯一口径。本文件此前自己有一份 LAYOUT 网格（40/300/240/4 列），
 // 与 Host 侧、成片、占位各写各的；现在四处共用本模块。
@@ -505,6 +505,21 @@ export type ProjectStoreActions = {
    * `generationPrompt` 存 `{ start, end }` 供重开回填区间。
    */
   addAudioCutNode: (draft: ProjectStoreState, projectId: string, asset: { url: string; title: string; duration: number; start: number; end: number; sourceNodeId: string }) => void
+  /**
+   * 2026-12-24：视频裁剪卡「重新裁剪」落新卡。`toolName: 'cut_video'` 让卡片按
+   * 裁剪形态渲染（源视频 + 区间可改），`sourceIds` 指向被裁的源节点，
+   * `generationPrompt` 存 `{ source, start, end }` 供重开回填区间。
+   */
+  addVideoCutNode: (draft: ProjectStoreState, projectId: string, asset: {
+    url: string
+    title: string
+    duration: number
+    start: number
+    end: number
+    sourceNodeId: string
+    mediaWidth?: number
+    mediaHeight?: number
+  }) => void
   /**
    * CV-241 D2：上传的**文字文件**落素材 chip（`kind: 'text'`，与图片 import 同级）。
    * `url` 指向同源落盘文件（详情只读预览 + 惰性 promote 兜底）；`body` 是截前
@@ -1467,6 +1482,45 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           sourceIds: [asset.sourceNodeId],
           operationType: 'import',
           generationPrompt: JSON.stringify({ start: asset.start, end: asset.end }),
+        }
+        draft.nodes = { ...draft.nodes, [projectId]: [...existing, node] }
+        draft.selectedNodeIds = [node.id]
+        draft.selectedNodeId = node.id
+      },
+      /**
+       * 2026-12-24：视频裁剪卡「重新裁剪」落新卡。位置走同一个 `deriveNodePlacement`
+       * （以源视频节点为锚），尺寸优先按实测分辨率换算（同 Host 成片落卡口径）。
+       * `toolName: 'cut_video'` 是卡片判裁剪形态的判据（见 video-card-mode）。
+       */
+      addVideoCutNode: (draft, projectId, asset) => {
+        const existing = draft.nodes[projectId]
+        if (existing === undefined) return
+        const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
+        draft.history = history.history
+        draft.historyIndex = history.historyIndex
+        const size = asset.mediaWidth !== undefined && asset.mediaHeight !== undefined
+          && asset.mediaWidth > 0 && asset.mediaHeight > 0
+          ? frameSizeOf({ width: asset.mediaWidth, height: asset.mediaHeight })
+          : NODE_SIZE.video
+        const position = deriveNodePlacement(existing, [asset.sourceNodeId], size.width, size.height)
+        const node: StudioCanvasNode = {
+          id: newNodeId(),
+          kind: 'video',
+          title: asset.title,
+          url: asset.url,
+          x: position.x,
+          y: position.y,
+          width: size.width,
+          height: size.height,
+          createdAt: Date.now(),
+          duration: asset.duration,
+          ...(asset.mediaWidth !== undefined ? { mediaWidth: asset.mediaWidth } : {}),
+          ...(asset.mediaHeight !== undefined ? { mediaHeight: asset.mediaHeight } : {}),
+          toolName: 'cut_video',
+          origin: 'manual',
+          sourceIds: [asset.sourceNodeId],
+          operationType: 'import',
+          generationPrompt: JSON.stringify({ source: asset.sourceNodeId, start: asset.start, end: asset.end }),
         }
         draft.nodes = { ...draft.nodes, [projectId]: [...existing, node] }
         draft.selectedNodeIds = [node.id]

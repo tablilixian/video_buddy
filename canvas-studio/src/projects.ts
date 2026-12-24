@@ -537,6 +537,9 @@ export class ProjectRegistry {
           // CV-510：`segmentIndex` 同款 —— 一镜多段的段序是生成侧写的，客户端画布没有
           // 这个控件；不捞回来则用户拖一下画布段序就没了，两段视频退回单段判重。
           const keepSegmentIndex = prior.segmentIndex !== undefined && node.segmentIndex === undefined
+          // P1（2026-12-24）：`videoRoute` 同款 —— 代码视频产线标记由 Host 写，客户端不认识
+          // 它，拖一下画布就会把「这是代码成片 / 代码片段」的唯一线索冲掉（同 sbRef）。
+          const keepVideoRoute = prior.videoRoute !== undefined && node.videoRoute === undefined
           // 2026-11-24：`generationId` 同款 —— 客户端根本不认识它（渲染层没有这个字段的
           // 读写路径），拖一下画布就会把「这个节点花了多少积分」的唯一索引键冲掉，
           // 表现为「生成完有消耗，拖一下画布消耗就没了」。
@@ -548,13 +551,14 @@ export class ProjectRegistry {
           const keepSupersededBy = prior.supersededBy !== undefined && node.supersededBy === undefined
             && activeSupersederOf(node.id) !== undefined
           if (!keepFilename && !keepSbRef && !keepSegmentRef && !keepSegmentIndex && !keepGenerationId
-            && !keepShotVersion && !keepSupersedes && !keepSupersededBy) return node
+            && !keepVideoRoute && !keepShotVersion && !keepSupersedes && !keepSupersededBy) return node
           return {
             ...node,
             ...(keepFilename ? { filename: prior.filename } : {}),
             ...(keepSbRef ? { sbRef: prior.sbRef } : {}),
             ...(keepSegmentRef ? { segmentRef: prior.segmentRef } : {}),
             ...(keepSegmentIndex ? { segmentIndex: prior.segmentIndex } : {}),
+            ...(keepVideoRoute ? { videoRoute: prior.videoRoute } : {}),
             ...(keepGenerationId ? { generationId: prior.generationId } : {}),
             ...(keepShotVersion ? { shotVersion: prior.shotVersion } : {}),
             ...(keepSupersedes ? { supersedes: prior.supersedes } : {}),

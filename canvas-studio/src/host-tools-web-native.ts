@@ -733,6 +733,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 kind: 'video',
                 title: `${shotId} 成片`,
                 shotRefs: [trayRef],
+                // P1：标记这是 web-native 逐镜 HTML 渲染出的单镜片段（代码片段卡判据）。
+                videoRoute: { route: 'web-native', scope: 'shot', shotId },
               }, { ...(exec.signal === undefined ? {} : { signal: exec.signal }) })
               // CV-502 · T1：新成片落卡后补版本链（旧成片 + 伴随图一起取代）。
               // 只在这条「按分镜渲染」的路径上做；手工 attach_canvas_asset 不自动取代。

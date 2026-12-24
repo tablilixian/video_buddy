@@ -20,8 +20,14 @@ import { ImageSheetCard } from './ImageSheetCard.js'
 import { AudioInputCard } from './AudioInputCard.js'
 import { AudioCutCard } from './AudioCutCard.js'
 import { AudioAgentCard } from './AudioAgentCard.js'
+import { VideoAgentCard } from './VideoAgentCard.js'
+import { VideoComposeCard } from './VideoComposeCard.js'
+import { VideoCodeCard } from './VideoCodeCard.js'
+import { VideoCodeClipCard } from './VideoCodeClipCard.js'
+import { VideoCutCard } from './VideoCutCard.js'
 import { imageCardModeOf } from '../../image-card-mode.js'
 import { audioCardModeOf } from '../../audio-card-mode.js'
+import { videoCardModeOf } from '../../video-card-mode.js'
 import { VersionStackPopover } from './VersionStackPopover.js'
 import { WaterfallStatusBar } from './WaterfallStatusBar.js'
 import type { LibraryAsset } from '../../contracts/asset-library.js'
@@ -357,6 +363,11 @@ export interface CanvasSurfaceProps {
    * （源节点保留）；返回 true = 成功。缺省则按钮禁用。
    */
   onCutAudio?(sourceNodeId: string, start: number, end: number): Promise<boolean>
+  /**
+   * 2026-12-24：视频裁剪卡「重新裁剪」—— Host 本地 ffmpeg 裁出新资产并落一张新视频节点
+   * （源节点保留）；返回 true = 成功。缺省则按钮禁用。
+   */
+  onCutVideo?(sourceNodeId: string, start: number, end: number): Promise<boolean>
 }
 
 /**
@@ -513,6 +524,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onUploadMedia,
     onSendToAgent,
     onCutAudio,
+    onCutVideo,
   } = props
   const { t: uiT } = useStudioUi()
   const [guides, setGuides] = useState<{ vertical: number[]; horizontal: number[] }>({ vertical: [], horizontal: [] })
@@ -2150,6 +2162,90 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
         if (imageMode === 'agent') {
           return (
             <ImageAgentCard
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        // 2026-12-24：视频六形态分流 —— 生成片段（generate）沿用下方 NodeInputCard
+        // （母语 brief 编辑面不变）；成片 / 代码成片 / 代码片段 / 裁剪 / 交给 agent
+        // 各有专属轻量卡。生成卡点「更多处理交给 agent…」经 agentModeNodeId 临时切 agent。
+        const videoMode = cardNode.kind !== 'video'
+          ? null
+          : agentModeNodeId === cardNode.id ? 'agent' : videoCardModeOf(cardNode)
+        if (videoMode === 'compose') {
+          return (
+            <VideoComposeCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (videoMode === 'code') {
+          return (
+            <VideoCodeCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (videoMode === 'codeClip') {
+          return (
+            <VideoCodeClipCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onSendToAgent !== undefined ? { onSendToAgent } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (videoMode === 'cut') {
+          return (
+            <VideoCutCard
+              key={cardNode.id}
+              node={cardNode}
+              view={view}
+              viewport={surfaceSize}
+              bottomInset={detailInset}
+              allNodes={allNodes ?? nodes}
+              onClose={() => { setInputCardNodeId(null); setPromptEditNodeId(null) }}
+              onOpenSource={handleOpenCardSource}
+              {...(onCutVideo !== undefined ? { onCutVideo } : {})}
+              {...(onToast !== undefined ? { onToast } : {})}
+            />
+          )
+        }
+        if (videoMode === 'agent') {
+          return (
+            <VideoAgentCard
+              key={cardNode.id}
               node={cardNode}
               view={view}
               viewport={surfaceSize}

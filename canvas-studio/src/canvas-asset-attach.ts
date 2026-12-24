@@ -31,7 +31,7 @@ import { basename, isAbsolute } from 'node:path'
 import { DEFAULT_NODE_SIZE, frameSizeOf } from './canvas-aspect.js'
 import { deriveNodePlacement } from './canvas-placement.js'
 import { newAssetId } from './config.js'
-import type { StudioCanvasNode } from './contracts/canvas.js'
+import type { StudioCanvasNode, StudioCanvasVideoRoute } from './contracts/canvas.js'
 import { throwError } from './error-system.js'
 import { probeMediaInfo, type MediaInfo } from './ffmpeg-run.js'
 import { attachShotGroup, saveLocalAssetFromFile } from './generate.js'
@@ -151,6 +151,12 @@ export interface AttachCanvasAssetInput {
    * 写法与生成工具的 shotRefs 同源（镜号 / 「分镜 N」/ 卡标题，resolveShotRefs 唯一实现）。
    */
   readonly shotRefs?: readonly unknown[]
+  /**
+   * P1（2026-12-24）：代码视频产线标记（仅 Host 内部调用方传，不暴露给模型）。
+   * `web_render_shot` 传 `{route:'web-native', scope:'shot', shotId}`；
+   * `web_render_timeline` 交付自动落卡传 `{route:'web-native', scope:'film'}`。
+   */
+  readonly videoRoute?: StudioCanvasVideoRoute
 }
 
 /** 登记结果（回执与测试断言共用同一形态）。 */
@@ -325,6 +331,8 @@ export async function attachCanvasAsset(
     // S3：绑了分镜卡的节点 sourceIds 指向分镜卡（canvas-view 按它归镜/进托盘）。
     sourceIds: shotCardIds,
     operationType: 'import',
+    // P1：代码视频产线标记（仅 Host 调用方传；普通 attach 不带 = 非代码视频）。
+    ...(input.videoRoute !== undefined ? { videoRoute: input.videoRoute } : {}),
     // 参考素材身份：默认不标（成片 / 草稿是产物，不是参考）；模型显式要求时才标，
     // 标了才进素材托盘与 §07 引用链。
     ...(input.asReference === true

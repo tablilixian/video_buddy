@@ -84,6 +84,8 @@ import { defineWebNativeTools } from './host-tools-web-native.js'
 import { defineWebMediaTools } from './host-tools-web-media.js'
 // subtitle_burn 转正（原占位）：硬字幕烧录工具外置，主文件只留一行接线。
 import { defineSubtitleTools } from './host-tools-subtitle.js'
+// P5（2026-12-24）：cut_video 外置（Host 侧 ffmpeg 视频裁剪），主文件只留一行接线。
+import { defineVideoCutTools } from './host-tools-video-cut.js'
 import { scaffoldFromTemplate } from './template-scaffold.js'
 // R7（REQ-038 · RQ-27）· 起点 D：内容规格（屏表）。逻辑在 host-tools-spec.ts ——
 // 这里只接线，避免又给本文件的函数长度闸加压。
@@ -4635,6 +4637,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             url: job.url,
             duration: job.duration,
             audioComposition,
+            // P1：render_composition 是 Remotion 代码合成路线（代码成片卡判据）。
+            videoRoute: { route: 'remotion', scope: 'film' },
             // 三期 W5-4：草稿档打标 —— 画布角标据此区分「快速看一版」与交付档。
             ...(job.quality === 'draft' ? { draft: true } : {}),
             ...(job.width !== undefined ? { width: job.width } : {}),
@@ -5726,6 +5730,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     ...defineWebMediaTools({ registry, resolveProjectId }),
     // subtitle_burn 转正：Host 侧 ffmpeg 硬字幕烧录（原 skills/placeholder-tools.ts 占位）。
     ...defineSubtitleTools({ registry, resolveProjectId, library }),
+    // P5（2026-12-24）：视频裁剪（cut_video，Host 侧 ffmpeg 重编码，不花积分）。
+    ...defineVideoCutTools({ registry, resolveProjectId, library }),
     // 2026-11-02：素材加工与便签类工具外置到 host-tools-artifact.ts（行数 / 函数跨度双棘轮）。
     ...defineArtifactTools({ registry, resolveProjectId }),
     // 4.2（2026-11-04）：数据导入组外置到 host-tools-data.ts（纯文本解析，零后端槽位）。

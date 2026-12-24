@@ -225,6 +225,23 @@ export function isReplayable(node: StudioCanvasNode): boolean {
   return generationParamsOf(node) !== null
 }
 
+/**
+ * P2（2026-12-24）：视频生成类工具（**唯一判据**）。
+ *
+ * 只有 `video_generate` / `video_composite` 的 `generationPrompt` 才带
+ * `aspectRatio / duration / resolution` 这类生成读数。此前画布角标与输入卡只看
+ * 「generationPrompt 非空」，于是 `download_video`（参数只有 `{sourceSite}`）、
+ * `subtitle_burn`（`{video, cues}`）、`cut_video`（`{source, start, end}`）这些
+ * 节点会显示假读数（如「16:9 · 5s · 720P」）甚至假提示词框。判据收到工具名后，
+ * 非生成类视频节点一律不出生成读数。
+ */
+export const VIDEO_GENERATION_TOOLS: readonly string[] = ['video_generate', 'video_composite']
+
+/** 该节点是否视频生成类（`video_generate` / `video_composite`）—— 角标/读数判据。 */
+export function isVideoGenerationNode(node: Pick<StudioCanvasNode, 'toolName'>): boolean {
+  return node.toolName !== undefined && VIDEO_GENERATION_TOOLS.includes(node.toolName)
+}
+
 /** 生成参数里一段可编辑的自由文本。 */
 export interface PromptField {
   /** 在 `generationPrompt` 里的键名。 */

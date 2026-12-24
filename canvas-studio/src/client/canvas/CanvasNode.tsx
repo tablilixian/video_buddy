@@ -6,7 +6,7 @@ import { retryActionFor } from '../../canvas-actions.js'
 import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
 import { quantizeTime } from '../../canvas-time.js'
-import { generationParamsOf } from '../../node-params.js'
+import { generationParamsOf, isVideoGenerationNode } from '../../node-params.js'
 import { audioPromptViewOf } from '../../audio-params.js'
 import { bodyCharCount, estSecondsOf } from '../../voice-dims.js'
 import { resolutionDisplay } from '../../resolution-display.js'
@@ -435,6 +435,10 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
   // （16:9 / 5s / 480p）。无生成参数（上传素材）不显示；生成中让位给进度环。
   const videoBadge = (() => {
     if (node.kind !== 'video') return null
+    // P2（2026-12-24）：只有视频生成类（video_generate / video_composite）才出生成读数；
+    // 下载 / 字幕烧录 / 裁剪等节点的 generationPrompt 不带 aspectRatio/duration/resolution，
+    // 此前只看「非空」会显示假角标（如「16:9 · 5s · 720P」）。
+    if (!isVideoGenerationNode(node)) return null
     const params = generationParamsOf(node)
     if (params === null) return null
     const aspect = typeof params.aspectRatio === 'string' && params.aspectRatio !== '' ? params.aspectRatio : '16:9'

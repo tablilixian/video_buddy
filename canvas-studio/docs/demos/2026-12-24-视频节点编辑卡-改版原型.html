@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>视频节点编辑卡 · 改版原型</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef0f5;
+    --canvas: #f6f7fa;
+    --dot: rgba(15, 17, 23, 0.12);
+    --surface: #ffffff;
+    --surface-2: #f3f5f9;
+    --surface-3: #e8ebf1;
+    --line: rgba(15, 17, 23, 0.09);
+    --line-strong: rgba(15, 17, 23, 0.2);
+    --text: #14141f;
+    --text-2: #4b4e63;
+    --text-3: #858a9c;
+    --accent: #de7a12;
+    --accent-soft: rgba(222, 122, 18, 0.1);
+    --accent-border: rgba(222, 122, 18, 0.36);
+    --accent-contrast: #ffffff;
+    --warn: #b45309;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --ok: #15803d;
+    --ok-soft: rgba(21, 128, 61, 0.1);
+    --shadow: 0 22px 56px rgba(20, 20, 40, 0.16), 0 2px 6px rgba(20, 20, 40, 0.06);
+    --node-shadow: 0 10px 26px rgba(20, 20, 40, 0.1);
+    --overlay: rgba(8, 10, 14, 0.62);
+    --media-ink: #f3f5fa;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #090b10;
+    --canvas: #0e1117;
+    --dot: rgba(255, 255, 255, 0.07);
+    --surface: #161a1f;
+    --surface-2: #1e222a;
+    --surface-3: #2b323d;
+    --line: #252a33;
+    --line-strong: #39424f;
+    --text: #e9ecf1;
+    --text-2: #9aa2ae;
+    --text-3: #6b737f;
+    --accent: #ffb066;
+    --accent-soft: rgba(255, 176, 102, 0.13);
+    --accent-border: rgba(255, 176, 102, 0.32);
+    --accent-contrast: #161a1f;
+    --warn: #e8bc63;
+    --warn-soft: rgba(232, 188, 99, 0.12);
+    --ok: #4ade80;
+    --ok-soft: rgba(74, 222, 128, 0.12);
+    --shadow: 0 26px 70px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --node-shadow: 0 14px 38px rgba(0, 0, 0, 0.45);
+    --overlay: rgba(8, 10, 14, 0.66);
+    --media-ink: #e9ecf1;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  button, input, textarea { font: inherit; }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 30;
+  }
+  .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.2px; }
+  .topbar .sub { font-size: 12px; color: var(--text-3); }
+  .topbar .spacer { flex: 1; }
+  .theme-switch {
+    display: inline-flex; padding: 3px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .theme-switch button {
+    border: 0; background: transparent; color: var(--text-2);
+    font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+  }
+  .theme-switch button.on {
+    background: var(--surface); color: var(--text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); font-weight: 600;
+  }
+
+  /* ---------- 拍板要点条 ---------- */
+  .decisions {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 22px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .decisions span {
+    padding: 3px 9px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .decisions b { color: var(--accent); font-weight: 600; }
+
+  /* ---------- 画布 ---------- */
+  .canvas-wrap { padding: 18px 22px 12px; overflow-x: auto; }
+  .canvas {
+    position: relative;
+    min-width: 1680px;
+    height: 2420px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+    background-size: 22px 22px;
+    overflow: hidden;
+  }
+  .canvas-hint {
+    position: absolute; left: 22px; top: 14px;
+    font-size: 12px; color: var(--text-3);
+    display: flex; align-items: center; gap: 8px;
+    pointer-events: none;
+  }
+  .canvas-hint b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- 节点 ---------- */
+  .node {
+    position: absolute; z-index: 2;
+    border-radius: 14px;
+    border: 1.5px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--node-shadow);
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    overflow: hidden;
+    user-select: none;
+  }
+  .node:hover { border-color: var(--line-strong); }
+  .node.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft), var(--node-shadow);
+  }
+  .node-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; min-width: 0; }
+  .node-badge {
+    flex: 0 0 auto; font-size: 10px; padding: 1px 7px; border-radius: 999px;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
+    white-space: nowrap;
+  }
+  .node-badge.neutral { color: var(--text-2); background: var(--surface-2); border-color: var(--line); }
+  .node-title {
+    flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .node-meta { flex: 0 0 auto; font-size: 10.5px; color: var(--text-3); }
+  .node-body { padding: 0 10px 10px; }
+  .node-thumb {
+    position: relative; height: 86px; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--media-ink);
+  }
+  .node-thumb.g1 { background: linear-gradient(135deg, #1d2b36, #3f5a4a 55%, #c9a36a); }
+  .node-thumb.g2 { background: linear-gradient(135deg, #1f2a44, #3d4f7a 60%, #8fa7d8); }
+  .node-thumb.g3 { background: linear-gradient(135deg, #2c1f33, #6b3f5a 60%, #e0a17a); }
+  .node-thumb.g4 { background: linear-gradient(135deg, #16303a, #2f6a70 60%, #8fd0c4); }
+  .node-thumb.g5 { background: linear-gradient(135deg, #2a2a1f, #6d6a3c 60%, #d8c98a); }
+  .node-thumb.g6 { background: linear-gradient(135deg, #301f1f, #7a3f3a 60%, #e0a090); }
+  .node-thumb.g7 { background: linear-gradient(135deg, #1d2b36, #4f6b8a 60%, #a8c4e0); }
+  .node-thumb.g8 { background: linear-gradient(135deg, #23212e, #56506e 60%, #b6a8d8); }
+  .thumb-play {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: rgba(10, 12, 18, 0.5); border: 1px solid rgba(255, 255, 255, 0.35);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; padding-left: 2px;
+  }
+  .thumb-dur {
+    position: absolute; right: 7px; bottom: 6px;
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(10, 12, 18, 0.62); color: #f3f5fa;
+  }
+  .node-sub {
+    margin-top: 6px; font-size: 10.5px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    position: absolute; width: 700px; max-width: calc(100vw - 32px); z-index: 15;
+    display: flex; flex-direction: column;
+    padding: 14px 16px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    animation: cardIn 0.22s cubic-bezier(0.22, 0.9, 0.3, 1);
+  }
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .card-x {
+    position: absolute; top: 11px; right: 11px; width: 30px; height: 30px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--text-3);
+    font-size: 16px; line-height: 1; cursor: pointer; z-index: 5;
+  }
+  .card-x:hover { background: var(--surface-2); color: var(--text); }
+  .card-head {
+    display: flex; align-items: center; gap: 7px;
+    padding-right: 36px; min-width: 0; margin-bottom: 10px; min-height: 24px;
+  }
+  .chip-src {
+    flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
+    white-space: nowrap;
+  }
+  .chip-src.neutral { color: var(--text-2); background: var(--surface-2); border-color: var(--line); }
+  .head-op { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; }
+  .head-dot { color: var(--text-3); font-size: 12px; }
+  .head-meta { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head-link {
+    border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--accent);
+    cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent-border);
+    text-underline-offset: 3px; white-space: nowrap;
+  }
+  .head-mod { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .mod-pill {
+    font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    color: var(--warn); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+    white-space: nowrap;
+  }
+
+  /* ---------- 区块 ---------- */
+  .sec { margin-top: 10px; }
+  .sec-label {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; color: var(--text-2);
+    margin-bottom: 6px;
+  }
+  .sec-label .muted { font-weight: 400; color: var(--text-3); }
+  .hint-line { font-size: 10.5px; color: var(--text-3); line-height: 1.55; margin-top: 5px; }
+  .hint-line b { color: var(--warn); font-weight: 600; }
+
+  /* ---------- 模式行 / 音频 / 托盘 ---------- */
+  .mode-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 10px; }
+  .mode-tabs {
+    display: inline-flex; padding: 3px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .mode-tab {
+    border: 0; background: transparent; color: var(--text-2);
+    font-size: 11.5px; padding: 4px 12px; border-radius: 7px; cursor: pointer;
+  }
+  .mode-tab.on {
+    background: var(--surface); color: var(--text); font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  }
+  .audio-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .audio-chip.on { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+  .audio-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .tray-hint { font-size: 10.5px; color: var(--text-3); }
+  .tray { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+  .tray-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .tray-label { flex: 0 0 auto; font-size: 11px; color: var(--text-2); white-space: nowrap; }
+  .tray-label b { color: var(--text-3); font-weight: 400; font-size: 10.5px; }
+  .tray-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tray-thumb {
+    position: relative; width: 44px; height: 44px; border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--line); flex: 0 0 auto;
+    display: flex; align-items: flex-end; padding: 3px;
+    color: #fff; font-size: 9px; line-height: 1.2;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  .tray-thumb span { position: relative; z-index: 1; width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tray-thumb.g1 { background: linear-gradient(135deg, #1d2b36, #3f5a4a 55%, #c9a36a); }
+  .tray-thumb.g2 { background: linear-gradient(135deg, #1f2a44, #3d4f7a 60%, #8fa7d8); }
+  .tray-thumb.g3 { background: linear-gradient(135deg, #2c1f33, #6b3f5a 60%, #e0a17a); }
+  .tray-thumb.g4 { background: linear-gradient(135deg, #16303a, #2f6a70 60%, #8fd0c4); }
+  .tray-thumb.g5 { background: linear-gradient(135deg, #2a2a1f, #6d6a3c 60%, #d8c98a); }
+  .tray-thumb.g6 { background: linear-gradient(135deg, #301f1f, #7a3f3a 60%, #e0a090); }
+  .tray-thumb.g7 { background: linear-gradient(135deg, #1d2b36, #4f6b8a 60%, #a8c4e0); }
+  .tray-thumb.g8 { background: linear-gradient(135deg, #23212e, #56506e 60%, #b6a8d8); }
+  .tray-rm {
+    position: absolute; top: 1px; right: 1px; z-index: 2;
+    width: 16px; height: 16px; border-radius: 50%; border: 0;
+    background: rgba(10, 12, 18, 0.6); color: #fff; font-size: 11px; line-height: 1;
+    cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;
+  }
+  .tray-add {
+    width: 44px; height: 44px; border-radius: 10px; flex: 0 0 auto;
+    border: 1px dashed var(--line-strong); background: transparent; color: var(--text-3);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; font-size: 9.5px; cursor: pointer; padding: 0;
+  }
+  .tray-add:hover { border-color: var(--accent-border); color: var(--accent); }
+  .tray-add-plus { font-size: 14px; line-height: 1; }
+  .tray-add-wrap { position: relative; }
+  .ref-menu {
+    position: absolute; top: calc(100% + 8px); left: 0; z-index: 40;
+    width: 210px; padding: 5px; border-radius: 12px;
+    border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .ref-menu button {
+    border: 0; background: transparent; color: var(--text); text-align: left;
+    font-size: 12px; padding: 7px 9px; border-radius: 8px; cursor: pointer;
+  }
+  .ref-menu button:hover:not(:disabled) { background: var(--surface-2); }
+  .ref-menu button:disabled { color: var(--text-3); cursor: not-allowed; }
+  .ref-menu .menu-hint { font-size: 10.5px; color: var(--text-3); padding: 5px 9px 3px; line-height: 1.5; }
+
+  /* ---------- 母语 / 英文提示词 ---------- */
+  .brief-seed {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 11px; border-radius: 10px; margin-bottom: 8px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--text-2);
+  }
+  .seed-btn {
+    border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent);
+    font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .seg-meta { font-size: 11px; color: var(--text-3); }
+  .seg-whole {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 10.5px; padding: 2px 9px; border-radius: 7px; cursor: pointer;
+  }
+  .seg-row, .scene-zh-head, .en-toggle {
+    display: flex; align-items: center; gap: 6px;
+    padding: 7px 10px; border-radius: 9px; margin-top: 6px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--text-2); cursor: pointer; width: 100%; text-align: left;
+  }
+  .seg-caret { color: var(--text-3); font-size: 10px; width: 10px; flex: 0 0 auto; }
+  .seg-name { flex: 1 1 auto; color: var(--text); }
+  .seg-count { font-size: 10.5px; color: var(--text-3); margin-left: auto; }
+  .prompt-area {
+    width: 100%; min-height: 72px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface-2); color: var(--text);
+    padding: 8px 10px; font-size: 12.5px; line-height: 1.65; outline: 0;
+    margin-top: 6px;
+  }
+  .prompt-area:focus { border-color: var(--accent-border); background: var(--surface); }
+  .prompt-area::placeholder { color: var(--text-3); }
+  .final-toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 0; background: transparent; padding: 4px 0 0; cursor: pointer;
+    font-size: 11px; color: var(--text-2);
+  }
+  .final-toggle:hover { color: var(--accent); }
+  .final-box {
+    margin-top: 6px; padding: 9px 10px; border-radius: 10px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11.5px; line-height: 1.65; color: var(--text-2);
+    font-family: ui-monospace, Consolas, monospace;
+    word-break: break-word; white-space: pre-wrap;
+  }
+  .more-agent-row { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .link-btn {
+    border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--text-2);
+    cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px;
+  }
+  .link-btn:hover { color: var(--accent); text-decoration-color: var(--accent); }
+
+  .brief-block { display: flex; flex-direction: column; gap: 7px; }
+  .brief-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  .brief-head .muted { font-weight: 400; color: var(--text-3); font-size: 10.5px; }
+  .brief-field { display: flex; flex-direction: column; gap: 4px; }
+  .brief-label { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-3); }
+  .brief-area {
+    width: 100%; min-height: 48px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface-2); color: var(--text);
+    padding: 7px 10px; font-size: 12.5px; line-height: 1.6; outline: 0;
+  }
+  .brief-area:focus { border-color: var(--accent-border); background: var(--surface); }
+  .look-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .look-chip {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .look-chip:hover { border-color: var(--line-strong); color: var(--text); }
+  .look-chip.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+  .look-pop {
+    margin-top: 2px; padding: 5px; border-radius: 12px;
+    border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow);
+    display: flex; flex-wrap: wrap; gap: 4px;
+  }
+  .look-pop button {
+    border: 0; background: transparent; color: var(--text); font-size: 11.5px;
+    padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .look-pop button:hover { background: var(--surface-2); }
+  .look-pop button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .stale-tag {
+    font-size: 10px; padding: 1px 7px; border-radius: 999px; margin-left: 4px;
+    color: var(--warn); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  }
+  .fresh-tag {
+    font-size: 10px; padding: 1px 7px; border-radius: 999px; margin-left: 4px;
+    color: var(--ok); background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent);
+  }
+  /* ---------- 母语闭环：重写中 / 重写失败 / 分镜已更新 / 无血缘 ---------- */
+  .brief-src-link {
+    border: 0; background: transparent; padding: 0; margin-left: auto;
+    font-size: 10.5px; color: var(--accent); cursor: pointer;
+    text-decoration: underline; text-decoration-color: var(--accent-border); text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .rewrite-bar, .fail-bar {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 8px 11px; border-radius: 10px; margin-bottom: 8px;
+    font-size: 11.5px; line-height: 1.55;
+  }
+  .rewrite-bar { background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); }
+  .fail-bar {
+    background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); color: var(--warn);
+  }
+  .spin {
+    width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto; margin-top: 2px;
+    border: 1.5px solid currentColor; border-right-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .card.rewriting .brief-area, .card.rewriting .look-chip, .card.rewriting .tray-add,
+  .card.rewriting .mode-tab, .card.rewriting .audio-chip, .card.rewriting .pill,
+  .card.rewriting .send-btn { opacity: 0.5; pointer-events: none; }
+  .en-busy { opacity: 0.38; }
+  .nolineage-bar {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 8px 11px; border-radius: 10px; margin-bottom: 8px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--text-2); line-height: 1.55;
+  }
+  .nolineage-bar b { color: var(--text); font-weight: 600; }
+  .en-segs { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+  .en-seg {
+    padding: 7px 10px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 11px; line-height: 1.6; color: var(--text-2);
+    font-family: ui-monospace, Consolas, monospace;
+    opacity: 0.92;
+  }
+  .en-seg b { display: block; font-family: inherit; font-size: 10px; color: var(--text-3); font-weight: 600; margin-bottom: 2px; }
+
+  /* ---------- 来源行 / 信息行 ---------- */
+  .src-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+  }
+  .src-row + .src-row { margin-top: 6px; }
+  .src-thumb {
+    width: 54px; height: 36px; border-radius: 8px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 10px;
+  }
+  .src-thumb.g1 { background: linear-gradient(135deg, #1d2b36, #3f5a4a 55%, #c9a36a); }
+  .src-thumb.g2 { background: linear-gradient(135deg, #1f2a44, #3d4f7a 60%, #8fa7d8); }
+  .src-thumb.g3 { background: linear-gradient(135deg, #2c1f33, #6b3f5a 60%, #e0a17a); }
+  .src-thumb.g4 { background: linear-gradient(135deg, #16303a, #2f6a70 60%, #8fd0c4); }
+  .src-thumb.g5 { background: linear-gradient(135deg, #2a2a1f, #6d6a3c 60%, #d8c98a); }
+  .src-thumb.g6 { background: linear-gradient(135deg, #301f1f, #7a3f3a 60%, #e0a090); }
+  .src-thumb.g7 { background: linear-gradient(135deg, #1d2b36, #4f6b8a 60%, #a8c4e0); }
+  .src-thumb.g8 { background: linear-gradient(135deg, #23212e, #56506e 60%, #b6a8d8); }
+  .src-info { flex: 1 1 auto; min-width: 0; }
+  .src-name { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .src-meta { font-size: 10.5px; color: var(--text-3); margin-top: 2px; display: block; }
+  .src-btn {
+    flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface);
+    color: var(--text-2); font-size: 11px; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+  }
+  .src-btn:hover { border-color: var(--accent-border); color: var(--accent); }
+  .kv-row {
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .kv {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2);
+  }
+  .kv b { color: var(--text); font-weight: 600; }
+
+  /* ---------- 裁剪卡 ---------- */
+  .cut-track {
+    position: relative; height: 46px; border-radius: 10px;
+    background: linear-gradient(90deg, #1d2b36, #3f5a4a 35%, #c9a36a 70%, #1d2b36);
+    border: 1px solid var(--line); overflow: hidden;
+    touch-action: none;
+  }
+  .cut-track::after {
+    content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg, transparent 0 34px, rgba(255, 255, 255, 0.14) 34px 35px);
+    pointer-events: none;
+  }
+  .cut-dim { position: absolute; top: 0; bottom: 0; background: rgba(8, 10, 14, 0.5); pointer-events: none; }
+  .cut-sel {
+    position: absolute; top: 0; bottom: 0;
+    border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 9999px rgba(255, 176, 102, 0.06);
+    pointer-events: none;
+  }
+  .cut-handle {
+    position: absolute; top: 0; bottom: 0; width: 16px; margin-left: -8px;
+    cursor: ew-resize; z-index: 3; display: flex; align-items: center; justify-content: center;
+  }
+  .cut-handle::before {
+    content: ""; width: 8px; height: 26px; border-radius: 5px;
+    background: var(--accent); border: 2px solid var(--surface);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  }
+  .cut-ticks { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: var(--text-3); }
+  .cut-inputs { display: flex; align-items: center; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
+  .stepper {
+    display: inline-flex; align-items: center; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--surface-2); overflow: hidden;
+  }
+  .stepper button {
+    border: 0; background: transparent; color: var(--text-2); width: 28px; height: 28px;
+    font-size: 14px; cursor: pointer;
+  }
+  .stepper button:hover { background: var(--surface-3); color: var(--text); }
+  .stepper input {
+    width: 56px; border: 0; outline: 0; background: transparent; color: var(--text);
+    text-align: center; font-size: 12.5px; font-weight: 600; padding: 0;
+  }
+  .stepper .unit { font-size: 10.5px; color: var(--text-3); padding-right: 7px; }
+  .cut-total { font-size: 11px; color: var(--text-3); }
+  .cut-total b { color: var(--text-2); font-weight: 600; }
+  .local-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+    color: var(--ok); background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+    white-space: nowrap;
+  }
+
+  /* ---------- 交给 agent 卡 ---------- */
+  .ref-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    position: relative;
+  }
+  .ref-thumb {
+    width: 58px; height: 38px; border-radius: 9px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11px;
+  }
+  .ref-thumb.g1 { background: linear-gradient(135deg, #1d2b36, #3f5a4a 55%, #c9a36a); }
+  .ref-thumb.g2 { background: linear-gradient(135deg, #1f2a44, #3d4f7a 60%, #8fa7d8); }
+  .ref-thumb.g3 { background: linear-gradient(135deg, #2c1f33, #6b3f5a 60%, #e0a17a); }
+  .ref-thumb.g4 { background: linear-gradient(135deg, #16303a, #2f6a70 60%, #8fd0c4); }
+  .ref-thumb.g5 { background: linear-gradient(135deg, #2a2a1f, #6d6a3c 60%, #d8c98a); }
+  .ref-thumb.g6 { background: linear-gradient(135deg, #301f1f, #7a3f3a 60%, #e0a090); }
+  .ref-thumb.g7 { background: linear-gradient(135deg, #1d2b36, #4f6b8a 60%, #a8c4e0); }
+  .ref-thumb.g8 { background: linear-gradient(135deg, #23212e, #56506e 60%, #b6a8d8); }
+  .ref-info { flex: 1 1 auto; min-width: 0; }
+  .ref-name { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .ref-meta { font-size: 10.5px; color: var(--text-3); margin-top: 2px; display: block; }
+  .textarea {
+    width: 100%; min-height: 68px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface-2); color: var(--text);
+    padding: 8px 10px; font-size: 12.5px; line-height: 1.6; outline: 0;
+  }
+  .textarea:focus { border-color: var(--accent-border); background: var(--surface); }
+  .textarea::placeholder { color: var(--text-3); }
+  .agent-intents { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .agent-chip {
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .agent-chip:hover { border-color: var(--accent-border); color: var(--accent); }
+
+  /* ---------- 底栏 ---------- */
+  .card-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
+    position: relative;
+  }
+  .foot-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .foot-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .foot-note { font-size: 11px; color: var(--text-3); }
+  .foot-note b { color: var(--text-2); font-weight: 600; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2);
+    font-size: 11.5px; padding: 5px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  }
+  .pill:hover { border-color: var(--line-strong); color: var(--text); }
+  .pill.on { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .pill .caret { color: var(--text-3); font-size: 10px; }
+  .spark {
+    width: 28px; height: 28px; border-radius: 9px; display: inline-flex;
+    align-items: center; justify-content: center; color: var(--text-3);
+    border: 1px solid var(--line); background: var(--surface-2); font-size: 12px;
+  }
+  .credit-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent);
+    font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  }
+  .send-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 0; border-radius: 10px; padding: 7px 14px;
+    background: var(--accent); color: var(--accent-contrast);
+    font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .send-btn:hover { filter: brightness(1.06); }
+  .send-btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+  .send-btn .arrow { font-size: 13px; line-height: 1; }
+  .send-btn.send-icon { padding: 7px 12px; }
+  .btn-ghost {
+    border: 1px solid var(--line); background: transparent; color: var(--text-2);
+    font-size: 12px; padding: 6px 12px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  }
+  .btn-ghost:hover { border-color: var(--line-strong); color: var(--text); }
+
+  /* ---------- 浮层 ---------- */
+  .pop {
+    position: absolute; bottom: 58px; left: 16px; z-index: 45;
+    min-width: 230px; max-width: 320px; padding: 6px; border-radius: 12px;
+    border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 1px;
+  }
+  .pop.right { left: auto; right: 16px; }
+  .pop-section { font-size: 10.5px; color: var(--text-3); padding: 6px 9px 3px; }
+  .pop-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    border: 0; background: transparent; color: var(--text); text-align: left;
+    font-size: 12px; padding: 7px 9px; border-radius: 8px; cursor: pointer;
+  }
+  .pop-item:hover { background: var(--surface-2); }
+  .pop-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .pop-item small { font-size: 10.5px; color: var(--text-3); font-weight: 400; }
+  .pop-note { font-size: 10.5px; color: var(--text-3); line-height: 1.55; padding: 6px 9px; border-top: 1px solid var(--line); margin-top: 4px; }
+  .pop-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-2); padding: 4px 9px; }
+  .pop-row b { color: var(--text); }
+
+  /* ---------- 说明区 ---------- */
+  .notes {
+    padding: 6px 22px 40px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px;
+  }
+  .note {
+    padding: 11px 13px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+    font-size: 12px; line-height: 1.65; color: var(--text-2);
+  }
+  .note b { display: block; color: var(--text); font-size: 12.5px; margin-bottom: 3px; }
+  .note code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--accent); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 14px);
+    padding: 9px 16px; border-radius: 10px; font-size: 12.5px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--line-strong);
+    box-shadow: var(--shadow); opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease; z-index: 80;
+    max-width: 80vw;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>视频节点编辑卡 · 改版原型</h1>
+  <span class="sub">十二节点六形态 · 母语闭环过程态 · 亮暗模式可切换</span>
+  <span class="spacer"></span>
+  <div class="theme-switch" id="themeSwitch">
+    <button data-theme="light">浅色</button>
+    <button data-theme="dark" class="on">深色</button>
+  </div>
+</div>
+
+<div class="decisions">
+  <span><b>①</b> 底栏隐藏：模型 / 摄像机 / 运镜 chip</span>
+  <span><b>②</b> 生成片段：唯一可改提示词重出（计费）</span>
+  <span><b>③</b> 来源头 + 已修改 / 恢复原设置</span>
+  <span><b>④</b> 成片（拼装 / 代码）：轻量卡 · 不给「重新合成」</span>
+  <span><b>⑤</b> 代码分镜片段：独立轻量卡</span>
+  <span><b>⑥</b> 字幕烧录：走交给 agent 卡</span>
+  <span><b>⑦</b> 裁剪：本地裁剪卡（补 cut_video）</span>
+  <span><b>⑧</b> 上传 / 下载：交给 agent（只填不发）</span>
+  <span><b>⑨</b> 母语闭环：生成即落 brief · 改 → 过期 → 发送前重写</span>
+  <span><b>⑩</b> 本地不上传：参考全从画布 / 资产选</span>
+</div>
+
+<div class="canvas-wrap">
+  <div class="canvas" id="canvas">
+    <div class="canvas-hint"><b>单击节点</b>：AI 生成片段 → 完整编辑卡；成片 / 代码成片 / 代码片段 / 裁剪 → 轻量卡；字幕 / 上传 / 下载 → 交给 agent 处理 · <b>第三排</b>＝母语闭环过程态（重写失败 / 分镜已更新 / 无血缘）</div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note"><b>① 红框隐藏</b>底栏不再出现「模型 / 摄像机 / 运镜」三个 chip：模型固定 MiniMax H3 不占位；摄像机 / 运镜在有母语 brief 的节点里走选项行（存 id、进重写），老节点保留原样（多一个「风格」pill），不做特殊处理。保留「画幅 · 时长 · 清晰度」「✦ 增强」「积分」「发送」。</div>
+  <div class="note"><b>② 生成片段 = 唯一可改参数重出</b>来源头（AI 生成 + 操作名 + 时间/尺寸）+「已修改 / 恢复原设置」；可改项：提示词 / 母语 brief、模式、三类参考、画幅、时长、清晰度、原生音轨。编辑只写 <code>generationPrompt</code>，不触发生成；⌘/Ctrl+Enter 才发送。</div>
+  <div class="note"><b>③ 成片 · 拼装</b>没有提示词可改：展示来源片段（可点定位）与音轨构成。<b>不给「重新合成」按钮</b>——换选片 / 换 BGM / 重剪 / 加字幕统一交给 agent。</div>
+  <div class="note"><b>④ 成片 · 代码渲染</b>web-native / Remotion 在节点上没有可改生成参数：展示渲染路线、来源镜、时长尺寸版本；改镜页 HTML / spec 后重渲交给 agent 完成。</div>
+  <div class="note"><b>⑤ 代码分镜片段</b>单镜的代码渲染片段，独立轻量卡：渲染路线（web-native · 逐镜 HTML / 本地）、来源分镜（点「查看」定位分镜卡）、时长 / 尺寸 / 版本；同样不摆假编辑框，改这一镜交给 agent 重渲。</div>
+  <div class="note"><b>⑥ 字幕烧录</b>没有可改参数，直接走交给 agent 卡（快捷意图：重新烧字幕 / 改时间轴 / 导出 SRT）；字幕 cues 落盘前不摆假编辑框。</div>
+  <div class="note"><b>⑦ 视频裁剪</b>裁剪卡支持拖动起止点 + 数字联动（0.1s 吸附、最小间隔 0.1s），每次裁剪落新节点、源视频保留；需要补 <code>cut_video</code> 工具。</div>
+  <div class="note"><b>⑧ 交给 agent</b>上传 / 下载 / 字幕视频不摆假编辑框：固定参考行 + 意图输入框 + 快捷意图 chips（只填不发）+「发送给 agent」= 节点引用 chip + 说明填入对话输入框并聚焦，不替你按回车。</div>
+  <div class="note"><b>⑨ 来源 tag</b>AI 生成 / 成片 · 拼装 / 代码成片 / 代码片段 / 字幕烧录 / 视频裁剪 / 用户上传 / agent 下载 / 导入素材 —— 判据只看节点稳定字段（kind / toolName / generationPrompt），不看积分。</div>
+  <div class="note"><b>⑩ 母语闭环（本次补）</b>① 首次打开：<b>新生成节点由 agent 生成时同批写入 brief 快照</b>（写口①，卡面反解，不调模型）→ 打开即是母语面；老节点/早期产出没有 brief → 显示「从分镜载入」兜底（写口②，显式点击，不偷写盘；仅当卡面英文与节点 prompt 对得上才自动）。② 改母语或选项 → 立刻标「已过期」，英文一个字不动、不写 <code>params.prompt</code>。③ 点发送/重试 → <b>先按母语重写英文</b>（六段，选项与母语冲突时以选项为准）→ 写回并落盘 → 再生成；重写失败<b>不发请求、不扣生成积分</b>，保持过期。④ 分镜卡更新 → 头部「分镜已更新 · 重新载入」，只标记不自动覆盖。⑤ 无血缘（手搓节点）→ 不弹母语面，只给说明条 + 英文层 + 选项行。</div>
+  <div class="note"><b>⑪ 演示入口</b>：点「分镜 2 · 视频」（首开即有母语 brief）→ 改任一字段或换选项 → 英文层立刻变「已过期 · 发送时自动重写」→ 点 ↑ 发送，看「正在按母语重写英文…」→ 成功后「与描述一致」；点「分镜 1 · 视频」→ 点「从分镜载入」，看首开无 brief 的老节点如何进入母语面。</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('canvas');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  var state = { selected: null, theme: 'dark', agentFor: null };
+
+  var GRADS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'];
+
+  /* ============ 词条 ============ */
+  var STYLES = ['无风格', '电影感', '日系清新', '赛博朋克', '胶片质感'];
+  var RIGS = ['ARRI Alexa Mini · 35mm · f/2.8', 'RED Komodo · 50mm · f/2.0', 'Sony FX3 · 24mm · f/4', 'Blackmagic 6K · 85mm · f/1.8'];
+  var MOVES = ['推镜', '拉镜', '摇镜', '跟拍', '环绕', '固定机位'];
+  var PACES = ['自动', '慢节奏', '正常', '快节奏', '一镜到底'];
+  var RES_LABEL = { '480p': '480P', '720p': '720P', '1080p': '1080P' };
+  var DURATIONS = [5, 8, 10, 15];
+  var ASPECTS = ['16:9', '9:16', '1:1'];
+
+  var AGENT_INTENTS = {
+    upload: [
+      ['裁剪片段', '把这段视频裁成 3 秒的片段'],
+      ['压缩转码', '把它压缩到 20MB 以内并转成 MP4'],
+      ['抽帧当参考', '从这段视频抽 6 帧当参考图'],
+      ['烧录字幕', '给这段视频烧上中英字幕'],
+      ['重新剪辑', '按 5 秒一段重新剪成多段']
+    ],
+    download: [
+      ['拆解风格', '拆解这条参考视频的运镜、节奏与字幕风格'],
+      ['当参考生成同款', '参考这条视频的节奏和运镜，生成一支同款'],
+      ['分析运镜', '分析这条视频的运镜与剪辑节奏'],
+      ['抽帧当参考', '从这条参考视频抽 6 帧当参考图']
+    ],
+    compose: [
+      ['换 BGM', '把成片换成另一首 BGM 重新合成'],
+      ['重剪', '按分镜顺序重剪并重新合成'],
+      ['加字幕', '给成片烧上中英字幕'],
+      ['改画幅导出', '把成片改成 9:16 重新导出']
+    ],
+    code: [
+      ['改这一镜画面', '改分镜 2 的画面文案，然后重渲这一镜'],
+      ['重写文案', '按现有分镜重写各镜文案并重渲'],
+      ['换节奏重渲', '把整片节奏调快一档后重渲'],
+      ['加字幕', '给成片加中英字幕并重渲']
+    ],
+    codeClip: [
+      ['改这一镜画面', '改这一镜的画面文案，然后重渲这一镜'],
+      ['换配色', '把这一镜的配色换成暖色调后重渲'],
+      ['加动效', '给这一镜加逐字出现的动效后重渲'],
+      ['重出这一镜', '按新的分镜文案重渲这一镜']
+    ],
+    gen: [
+      ['换运镜', '把运镜改成缓慢环绕，其他不变重新生成'],
+      ['换风格重出', '换成胶片质感重新生成这一镜'],
+      ['裁剪片段', '把这段视频裁成 3 秒'],
+      ['加字幕', '给这段视频烧上中英字幕']
+    ],
+    subtitle: [
+      ['重新烧字幕', '按新的字幕文案和时间轴重新烧录字幕'],
+      ['改字幕时间轴', '把字幕整体延后 0.3 秒后重新烧录'],
+      ['导出双语字幕', '把这份中英字幕导出为 SRT 文件']
+    ]
+  };
+
+  /* ============ 节点数据 ============ */
+  var nodes = {
+    genBrief: {
+      kind: 'gen', brief: true, grad: 'g1',
+      title: '分镜 2 · 视频', badge: '▶ 片段',
+      srcLabel: 'AI 生成', opLabel: '视频生成 · 多参考',
+      time: '12-24 09:40', size: '1376 × 768',
+      x: 40, y: 48, w: 300,
+      mode: 'omni', audioOn: true,
+      refs: { image: ['山野茶事', '茶罐特写', '倒茶'], video: [], audio: [], first: [], tail: [] },
+      briefFields: {
+        scene: '冷色调室内近景：玻璃杯里的冰块与深绿色茶罐，水汽缓缓上升，背景虚化的木质桌面。',
+        cameraText: '镜头缓慢推近，焦点从杯壁滑向茶罐标签，全程稳定无抖动。',
+        audio: '环境声：冰块轻碰杯壁的脆响，低音量；无旁白。'
+      },
+      look: { styleName: '电影感', rig: 'ARRI Alexa Mini · 35mm · f/2.8', move: '推镜', pace: '正常' },
+      lookPop: null, enOpen: false, enStale: false,
+      shotId: 'S1-Sh2', rewriteState: 'idle', sourceStale: false,
+      en: [
+        ['主体定义', 'Subject 1: deep-green tea canister on a wooden table. Subject 2: glass with ice cubes.'],
+        ['镜头与构图', 'Close-up, cold color grade, shallow depth of field, water vapor rising slowly.'],
+        ['运镜', 'Slow push-in from the glass rim to the canister label, stable and smooth.'],
+        ['光线与色彩', 'Soft cool key light from the left, warm rim light on the label.'],
+        ['声音', 'Ambient only: soft ice clinking against glass, no voiceover.'],
+        ['负面约束', 'No text overlay, no camera shake, no extra hands.']
+      ],
+      spec: { aspect: '16:9', duration: 7, resolution: '720p', follow: '跟随项目' },
+      pop: null, menuFor: null, agentText: ''
+    },
+    genLegacy: {
+      kind: 'gen', brief: false, grad: 'g2',
+      title: '分镜 1 · 视频', badge: '▶ 片段',
+      srcLabel: 'AI 生成', opLabel: '视频生成 · 首尾帧',
+      time: '12-24 09:36', size: '1376 × 768',
+      x: 360, y: 48, w: 300,
+      mode: 'fl', audioOn: true,
+      refs: { image: [], video: [], audio: [], first: ['分镜 1 关键帧'], tail: [] },
+      prompt: '冷色调室内近景，玻璃杯中的冰块与深绿色茶罐；镜头缓慢推近，水汽上升；环境声有冰块轻碰杯壁的脆响，无旁白。',
+      sceneZh: '冷色调室内近景：玻璃杯里的冰块与深绿色茶罐，水汽缓缓上升。',
+      styleName: '电影感',
+      shotId: 'S1-Sh1', rewriteState: 'idle', sourceStale: false,
+      shot: {
+        scene: '冷色调室内近景：玻璃杯里的冰块与深绿色茶罐，水汽缓缓上升，背景虚化的木质桌面。',
+        cameraText: '镜头缓慢推近，焦点从杯壁滑向茶罐标签，全程稳定无抖动。',
+        audio: '环境声：冰块轻碰杯壁的脆响，低音量；无旁白。',
+        look: { styleName: '电影感', rig: 'ARRI Alexa Mini · 35mm · f/2.8', move: '推镜', pace: '正常' }
+      },
+      en: [
+        ['主体定义', 'Subject 1: deep-green tea canister on a wooden table. Subject 2: glass with ice cubes.'],
+        ['镜头与构图', 'Close-up, cold color grade, shallow depth of field, water vapor rising slowly.'],
+        ['运镜', 'Slow push-in from the glass rim to the canister label, stable and smooth.'],
+        ['光线与色彩', 'Soft cool key light from the left, warm rim light on the label.'],
+        ['声音', 'Ambient only: soft ice clinking against glass, no voiceover.'],
+        ['负面约束', 'No text overlay, no camera shake, no extra hands.']
+      ],
+      spec: { aspect: '16:9', duration: 5, resolution: '720p', follow: '跟随项目' },
+      promptOpen: true, zhOpen: false, finalOpen: false,
+      pop: null, menuFor: null, agentText: ''
+    },
+    compose: {
+      kind: 'compose', grad: 'g3',
+      title: '成片 · 12-24 10:02', badge: '成片',
+      srcLabel: '成片 · 拼装', opLabel: '成片',
+      time: '12-24 10:02', size: '1376 × 768',
+      x: 680, y: 48, w: 300,
+      version: 2, duration: 7, audioComp: '环境声 + BGM',
+      clips: [
+        { name: '分镜 1 · 视频', dur: '5s', grad: 'g1' },
+        { name: '分镜 2 · 视频', dur: '7s', grad: 'g2' },
+        { name: '分镜 3 · 视频', dur: '6s', grad: 'g4' }
+      ],
+      agentText: ''
+    },
+    code: {
+      kind: 'code', grad: 'g4',
+      title: '成片 · 代码渲染', badge: '成片',
+      srcLabel: '代码成片', opLabel: '成片',
+      time: '12-24 10:15', size: '1920 × 1080',
+      x: 1000, y: 48, w: 300,
+      routeLabel: 'web-native · 逐镜 HTML',
+      version: 1, duration: 18,
+      shots: [
+        { name: '分镜 1 · 开场', dur: '5s', grad: 'g1' },
+        { name: '分镜 2 · 产品', dur: '7s', grad: 'g2' },
+        { name: '分镜 3 · 收尾', dur: '6s', grad: 'g4' }
+      ],
+      agentText: ''
+    },
+    codeClip: {
+      kind: 'codeclip', grad: 'g4',
+      title: '分镜 2 · 代码片段', badge: '▶ 片段',
+      srcLabel: '代码片段', opLabel: '分镜渲染',
+      time: '12-24 10:12', size: '1920 × 1080',
+      x: 40, y: 780, w: 300,
+      routeLabel: 'web-native · 逐镜 HTML',
+      version: 1, duration: 7,
+      sourceName: '分镜 2 · 产品', shotNo: '02',
+      agentText: ''
+    },
+    subtitle: {
+      kind: 'agent', tag: 'subtitle', tagLabel: '字幕烧录', grad: 'g5',
+      title: '分镜 2 · 视频 · 字幕', badge: '字幕成片',
+      time: '12-24 10:20', size: '1376 × 768', duration: 7,
+      x: 360, y: 780, w: 300,
+      agentText: ''
+    },
+    cut: {
+      kind: 'cut', grad: 'g6',
+      title: '分镜 2 · 视频 · 裁剪', badge: '裁剪',
+      srcLabel: '视频裁剪', opLabel: '裁剪片段',
+      time: '12-24 10:26', size: '1376 × 768',
+      x: 680, y: 780, w: 300,
+      sourceName: '分镜 2 · 视频', sourceDuration: 7,
+      start: 2.0, end: 5.0,
+      agentText: ''
+    },
+    upload: {
+      kind: 'agent', tag: 'upload', tagLabel: '用户上传', grad: 'g7',
+      title: '参考视频 · 探店实拍.mp4', badge: '参考视频',
+      time: '12-24 09:20', size: '1080 × 1920', duration: 12,
+      x: 1000, y: 780, w: 300,
+      agentText: ''
+    },
+    download: {
+      kind: 'agent', tag: 'download', tagLabel: 'agent 下载', grad: 'g8',
+      title: '参考视频 · 抖音', badge: '参考视频',
+      time: '12-24 09:25', size: '720 × 1280', duration: 23,
+      x: 1320, y: 780, w: 300,
+      agentText: ''
+    },
+    /* ---- 第三排：母语闭环过程态 ---- */
+    rewriteFail: {
+      kind: 'gen', brief: true, grad: 'g3',
+      title: '分镜 3 · 视频', badge: '▶ 片段',
+      srcLabel: 'AI 生成', opLabel: '视频生成 · 多参考',
+      time: '12-24 10:30', size: '1376 × 768',
+      x: 40, y: 1512, w: 300,
+      mode: 'omni', audioOn: true,
+      refs: { image: ['分镜 3 关键帧'], video: [], audio: [], first: [], tail: [] },
+      briefFields: {
+        scene: '暖色木质工作台俯拍：一双戴棉布手套的手把茶叶拨进陶壶，桌面有茶末。',
+        cameraText: '镜头从手部特写缓慢拉远到整张茶桌。',
+        audio: '环境声：茶叶摩擦声、陶壶轻响；无旁白。'
+      },
+      look: { styleName: '胶片质感', rig: 'RED Komodo · 50mm · f/2.0', move: '拉镜', pace: '慢节奏' },
+      shotId: 'S1-Sh3',
+      lookPop: null, enOpen: true, enStale: true, rewriteState: 'failed', sourceStale: false,
+      en: [
+        ['主体定义', 'Subject 1: hands in cotton gloves. Subject 2: clay teapot on a warm wooden workbench.'],
+        ['镜头与构图', 'Top-down medium shot, warm color grade, loose framing on tea leaves.'],
+        ['运镜', 'Slow pull-back from the hands to the whole tea table.'],
+        ['光线与色彩', 'Warm afternoon key light from the right, soft shadows.'],
+        ['声音', 'Ambient only: tea leaves rustling, clay pot clinks, no voiceover.'],
+        ['负面约束', 'No text overlay, no extra hands, no jump cuts.']
+      ],
+      spec: { aspect: '16:9', duration: 5, resolution: '720p', follow: '跟随项目' },
+      pop: null, menuFor: null, agentText: ''
+    },
+    sourceStale: {
+      kind: 'gen', brief: true, grad: 'g5',
+      title: '分镜 4 · 视频', badge: '▶ 片段',
+      srcLabel: 'AI 生成', opLabel: '视频生成 · 首尾帧',
+      time: '12-24 10:34', size: '1376 × 768',
+      x: 360, y: 1512, w: 300,
+      mode: 'fl', audioOn: true,
+      refs: { image: [], video: [], audio: [], first: ['分镜 4 关键帧'], tail: [] },
+      briefFields: {
+        scene: '晨光里的窗台：一只白瓷杯与半开的木窗，风把纱帘吹起。',
+        cameraText: '镜头固定，焦点落在杯口升起的雾气上。',
+        audio: '环境声：窗外鸟鸣，纱帘轻响；无旁白。'
+      },
+      shotNext: {
+        scene: '晨光里的窗台：一只白瓷杯、一本摊开的书与半开的木窗，风把纱帘吹起。',
+        cameraText: '镜头固定，焦点从书页移到杯口升起的雾气上。',
+        audio: '环境声：窗外鸟鸣，纱帘轻响，翻页声；无旁白。'
+      },
+      look: { styleName: '日系清新', rig: 'Sony FX3 · 24mm · f/4', move: '固定机位', pace: '正常' },
+      shotId: 'S1-Sh4',
+      lookPop: null, enOpen: false, enStale: false, rewriteState: 'idle', sourceStale: true,
+      en: [
+        ['主体定义', 'Subject 1: white porcelain cup. Subject 2: half-open wooden window with sheer curtain.'],
+        ['镜头与构图', 'Morning window sill, bright airy grade, soft focus on rising steam.'],
+        ['运镜', 'Static camera, focus stays on the steam above the cup.'],
+        ['光线与色彩', 'Soft morning daylight from the window, gentle highlights.'],
+        ['声音', 'Ambient only: birds outside, curtain fluttering, no voiceover.'],
+        ['负面约束', 'No text overlay, no people, no camera movement.']
+      ],
+      spec: { aspect: '16:9', duration: 5, resolution: '720p', follow: '跟随项目' },
+      pop: null, menuFor: null, agentText: ''
+    },
+    noLineage: {
+      kind: 'gen', brief: false, noLineage: true, grad: 'g7',
+      title: '手搓节点 · 视频', badge: '▶ 片段',
+      srcLabel: 'AI 生成', opLabel: '视频生成 · 文生视频',
+      time: '12-24 10:38', size: '1280 × 720',
+      x: 680, y: 1512, w: 300,
+      mode: 'omni', audioOn: true,
+      refs: { image: [], video: [], audio: [], first: [], tail: [] },
+      prompt: 'Wide shot of a rain-soaked neon street at night, reflections on wet asphalt, slow dolly forward, ambient rain sound.',
+      sceneZh: '',
+      styleName: '赛博朋克',
+      spec: { aspect: '16:9', duration: 5, resolution: '720p', follow: '跟随项目' },
+      promptOpen: false, zhOpen: false, finalOpen: false,
+      pop: null, menuFor: null, agentText: ''
+    }
+  };
+
+  /* ============ 工具 ============ */
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2600);
+  }
+  function fmtClock(sec) {
+    var s = Math.max(0, Number(sec) || 0);
+    var m = Math.floor(s / 60);
+    var r = Math.floor(s % 60);
+    return m + ':' + String(r).padStart(2, '0');
+  }
+  function resText(spec) {
+    var label = RES_LABEL[spec.resolution] || String(spec.resolution || '').toUpperCase();
+    return (spec.follow ? spec.follow + ' ' : '') + label;
+  }
+  function specLabel(n) {
+    return n.spec.aspect + ' · ' + n.spec.duration + 's · ' + resText(n.spec);
+  }
+  function genPrice(n) { return n.spec.duration * 6; }
+  function gradOf(seed) {
+    var s = 0;
+    for (var i = 0; i < seed.length; i++) s = (s + seed.charCodeAt(i)) % GRADS.length;
+    return GRADS[s];
+  }
+
+  /* ============ 生成节点：原始设置快照 ============ */
+  var ORIG = {};
+  function snapshotGen(n) {
+    return JSON.stringify({
+      mode: n.mode, audioOn: n.audioOn, refs: n.refs,
+      prompt: n.prompt || '', sceneZh: n.sceneZh || '', styleName: n.styleName || '',
+      briefFields: n.briefFields || null, look: n.look || null,
+      enStale: n.enStale === true, spec: n.spec,
+      rewriteState: n.rewriteState || 'idle', sourceStale: n.sourceStale === true
+    });
+  }
+  function genModified(n) {
+    return snapshotGen(n) !== ORIG[n.id];
+  }
+  function restoreGen(n) {
+    var o = JSON.parse(ORIG[n.id]);
+    n.mode = o.mode; n.audioOn = o.audioOn;
+    n.refs = JSON.parse(JSON.stringify(o.refs));
+    if (o.prompt !== undefined) n.prompt = o.prompt;
+    if (o.sceneZh !== undefined) n.sceneZh = o.sceneZh;
+    if (o.styleName !== undefined) n.styleName = o.styleName;
+    if (o.briefFields) n.briefFields = JSON.parse(JSON.stringify(o.briefFields));
+    if (o.look) n.look = JSON.parse(JSON.stringify(o.look));
+    n.enStale = o.enStale;
+    if (o.rewriteState !== undefined) n.rewriteState = o.rewriteState;
+    if (o.sourceStale !== undefined) n.sourceStale = o.sourceStale;
+    n.spec = JSON.parse(JSON.stringify(o.spec));
+    n.pop = null; n.lookPop = null; n.menuFor = null;
+  }
+  Object.keys(nodes).forEach(function (id) {
+    nodes[id].id = id;
+    if (nodes[id].kind === 'gen') ORIG[id] = snapshotGen(nodes[id]);
+  });
+
+  /* ============ 画布节点渲染 ============ */
+  function nodeSub(n) {
+    if (n.kind === 'gen') {
+      return n.size + ' · ' + n.spec.aspect + ' · ' + n.spec.duration + 's · ' + RES_LABEL[n.spec.resolution];
+    }
+    if (n.kind === 'compose') return n.clips.length + ' 段拼接 · ' + n.audioComp;
+    if (n.kind === 'code') return n.routeLabel + ' · ' + n.shots.length + ' 镜 · ' + n.duration + 's';
+    if (n.kind === 'codeclip') return n.routeLabel + ' · 源：' + n.sourceName;
+    if (n.kind === 'cut') return '源：' + n.sourceName + ' · ' + n.start.toFixed(1) + '–' + n.end.toFixed(1) + 's';
+    return n.duration + 's · ' + n.size + ' · ' + n.tagLabel;
+  }
+  function nodeDur(n) {
+    if (n.kind === 'gen') return n.spec.duration + 's';
+    if (n.kind === 'cut') return (n.end - n.start).toFixed(1) + 's';
+    return (n.duration || 0) + 's';
+  }
+  function renderNodes() {
+    Object.keys(nodes).forEach(function (id) {
+      var n = nodes[id];
+      var el = document.createElement('div');
+      el.className = 'node';
+      el.dataset.id = id;
+      el.style.left = n.x + 'px';
+      el.style.top = n.y + 'px';
+      el.style.width = n.w + 'px';
+      var neutral = n.kind !== 'gen';
+      el.innerHTML = '<div class="node-head">'
+        + '<span class="node-badge' + (neutral ? ' neutral' : '') + '">' + esc(n.badge) + '</span>'
+        + '<span class="node-title">' + esc(n.title) + '</span>'
+        + '<span class="node-meta">' + esc(nodeDur(n)) + '</span>'
+        + '</div>'
+        + '<div class="node-body">'
+        + '<div class="node-thumb ' + n.grad + '"><span class="thumb-play">▶</span><span class="thumb-dur">' + esc(nodeDur(n)) + '</span></div>'
+        + '<div class="node-sub">' + esc(nodeSub(n)) + '</div>'
+        + '</div>';
+      el.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        selectNode(id);
+      });
+      canvas.appendChild(el);
+    });
+  }
+  function nodeEl(id) { return canvas.querySelector('.node[data-id="' + id + '"]'); }
+  function updateNodeFace(id) {
+    var n = nodes[id];
+    var el = nodeEl(id);
+    if (!el) return;
+    var meta = el.querySelector('.node-meta');
+    if (meta) meta.textContent = nodeDur(n);
+    var sub = el.querySelector('.node-sub');
+    if (sub) sub.textContent = nodeSub(n);
+    var dur = el.querySelector('.thumb-dur');
+    if (dur) dur.textContent = nodeDur(n);
+  }
+  function removeCard() {
+    var old = canvas.querySelector('.card');
+    if (old) old.remove();
+  }
+  function anchorCard(card, n) {
+    var el = nodeEl(n.id);
+    var cardW = 700;
+    var left = Math.max(8, Math.min(n.x, canvas.clientWidth - cardW - 8));
+    card.style.left = left + 'px';
+    card.style.top = (el.offsetTop + el.offsetHeight + 14) + 'px';
+  }
+  function selectNode(id) {
+    state.selected = id;
+    state.agentFor = null;
+    canvas.querySelectorAll('.node').forEach(function (el) {
+      el.classList.toggle('selected', el.dataset.id === id);
+    });
+    openCard(id);
+  }
+  function clearSelection() {
+    state.selected = null;
+    state.agentFor = null;
+    canvas.querySelectorAll('.node.selected').forEach(function (el) { el.classList.remove('selected'); });
+    removeCard();
+  }
+  function openCard(id) {
+    var n = nodes[id];
+    if (!n) return;
+    removeCard();
+    var card = state.agentFor === id ? renderAgentCard(id) : renderCardFor(id);
+    card.id = 'openCard';
+    canvas.appendChild(card);
+    anchorCard(card, n);
+  }
+  function renderCardFor(id) {
+    var n = nodes[id];
+    if (n.kind === 'gen') return renderGenerateCard(id);
+    if (n.kind === 'compose') return renderComposeCard(id);
+    if (n.kind === 'code') return renderCodeCard(id);
+    if (n.kind === 'codeclip') return renderCodeClipCard(id);
+    if (n.kind === 'cut') return renderCutCard(id);
+    return renderAgentCard(id);
+  }
+
+  /* ============ 卡片头 ============ */
+  function headHtml(n, extra, rightHtml) {
+    return '<div class="card-head">'
+      + '<span class="chip-src' + (n.kind === 'agent' ? ' neutral' : '') + '">' + esc(n.srcLabel || n.tagLabel) + '</span>'
+      + '<span class="head-op">' + esc(n.opLabel || '交给 agent') + '</span>'
+      + '<span class="head-dot">·</span>'
+      + '<span class="head-meta">' + esc(extra) + '</span>'
+      + (rightHtml || '')
+      + '</div>';
+  }
+
+  /* ============ 生成片段编辑卡 ============ */
+  function trayHtml(n) {
+    var cats = n.mode === 'fl'
+      ? [['first', '首帧', 1], ['tail', '尾帧', 1]]
+      : [['image', '图片', 9], ['video', '视频', 3], ['audio', '音频', 3]];
+    var html = '<div class="tray">';
+    cats.forEach(function (cat) {
+      var key = cat[0], label = cat[1], cap = cat[2];
+      var items = n.refs[key] || [];
+      html += '<div class="tray-group">'
+        + '<span class="tray-label">' + label + ' <b>' + items.length + '/' + cap + '</b></span>'
+        + '<div class="tray-strip">';
+      items.forEach(function (name, i) {
+        html += '<span class="tray-thumb ' + GRADS[(i + key.length) % GRADS.length] + '" title="' + esc(name) + '">'
+          + '<span>' + esc(name) + '</span>'
+          + '<button type="button" class="tray-rm" data-act="rm-ref" data-key="' + key + '" data-ix="' + i + '" aria-label="移除参考">×</button>'
+          + '</span>';
+      });
+      if (items.length < cap) {
+        html += '<span class="tray-add-wrap">'
+          + '<button type="button" class="tray-add" data-act="menu-ref" data-key="' + key + '" title="添加' + label + '参考">'
+          + '<span class="tray-add-plus">+</span><span>' + items.length + '/' + cap + '</span></button>';
+        if (n.menuFor === key) {
+          html += '<span class="ref-menu">'
+            + '<button type="button" data-act="pick-ref" data-key="' + key + '">选择资产</button>'
+            + '<button type="button" data-act="pick-ref" data-key="' + key + '">从画布导入</button>'
+            + '<span class="menu-hint">' + (n.mode === 'fl' ? '首帧 / 尾帧各 1 张，可只给其一' : '图 ≤9 · 视频 ≤3 · 音频 ≤3，合计 ≤12') + '</span>'
+            + '</span>';
+        }
+        html += '</span>';
+      }
+      html += '</div></div>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function briefBlockHtml(n) {
+    var b = n.briefFields;
+    var look = n.look;
+    var rewriting = n.rewriteState === 'rewriting';
+    var dis = rewriting ? ' disabled' : '';
+    function field(key, label, value) {
+      return '<div class="brief-field">'
+        + '<span class="brief-label"><span>' + label + '</span><span data-count="' + key + '">' + value.length + ' 字</span></span>'
+        + '<textarea class="brief-area" data-brief="' + key + '" rows="2"' + dis + '>' + esc(value) + '</textarea>'
+        + '</div>';
+    }
+    function chip(pop, label, active) {
+      return '<button type="button" class="look-chip' + (active ? ' on' : '') + '" data-act="look-pop" data-pop="' + pop + '"' + dis + '>'
+        + esc(label) + ' <span class="caret">▾</span></button>';
+    }
+    var enTag = rewriting
+      ? '<span class="stale-tag">重写中</span>'
+      : (n.enStale ? '<span class="stale-tag">已过期 · 发送时自动重写</span>' : '<span class="fresh-tag">与描述一致</span>');
+    var enHint = rewriting ? '正在重写…' : (n.enStale ? '点发送会先按母语重写' : '点开查看');
+    var html = '<div class="brief-block">'
+      + '<div class="brief-head"><span>本镜描述</span>'
+      + '<span class="muted">来自分镜卡 ' + esc(n.shotId || 'S1-Sh2') + ' · 生成时已写入 · 点字段直接改（不触发生成）</span>'
+      + (n.sourceStale ? '<button type="button" class="brief-src-link" data-act="reload-shot">分镜已更新 · 重新载入</button>' : '')
+      + '</div>'
+      + field('scene', '画面', b.scene)
+      + field('cameraText', '运镜', b.cameraText)
+      + field('audio', '声音', b.audio)
+      + '<div class="look-row">'
+      + chip('style', '风格 · ' + look.styleName, n.lookPop === 'style')
+      + chip('rig', '摄像机 · ' + look.rig.split(' · ')[0], n.lookPop === 'rig')
+      + chip('moves', '运镜 · ' + look.move, n.lookPop === 'moves')
+      + chip('pace', '节奏 · ' + look.pace, n.lookPop === 'pace')
+      + '</div>';
+    if (n.lookPop === 'style') {
+      html += '<div class="look-pop">' + STYLES.map(function (s) {
+        return '<button type="button" class="' + (look.styleName === s ? 'on' : '') + '" data-act="look-opt" data-pop="style" data-val="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('') + '</div>';
+    } else if (n.lookPop === 'rig') {
+      html += '<div class="look-pop">' + RIGS.map(function (s) {
+        return '<button type="button" class="' + (look.rig === s ? 'on' : '') + '" data-act="look-opt" data-pop="rig" data-val="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('') + '</div>';
+    } else if (n.lookPop === 'moves') {
+      html += '<div class="look-pop">' + MOVES.map(function (s) {
+        return '<button type="button" class="' + (look.move === s ? 'on' : '') + '" data-act="look-opt" data-pop="moves" data-val="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('') + '</div>';
+    } else if (n.lookPop === 'pace') {
+      html += '<div class="look-pop">' + PACES.map(function (s) {
+        return '<button type="button" class="' + (look.pace === s ? 'on' : '') + '" data-act="look-opt" data-pop="pace" data-val="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('') + '</div>';
+    }
+    html += '<button type="button" class="en-toggle" data-act="toggle-en">'
+      + '<span class="seg-caret">' + (n.enOpen ? '▾' : '▸') + '</span>'
+      + '<span>英文提示词 · 六段 · 只读</span>'
+      + enTag
+      + '<span class="seg-count">' + enHint + '</span>'
+      + '</button>';
+    if (n.enOpen) {
+      html += '<div class="en-segs">' + n.en.map(function (seg) {
+        var busy = rewriting ? ' en-busy' : '';
+        var dim = (n.enStale && !rewriting) ? ' style="opacity:.55"' : '';
+        return '<div class="en-seg' + busy + '"' + dim + '><b>' + esc(seg[0]) + '</b>' + esc(seg[1]) + '</div>';
+      }).join('') + '</div>';
+    }
+    html += '<div class="more-agent-row"><button type="button" class="link-btn" data-act="to-agent">更多处理交给 agent…</button></div>';
+    html += '</div>';
+    return html;
+  }
+
+  function legacyBlockHtml(n) {
+    var lines = String(n.prompt || '').split('\n').filter(function (x) { return x.trim() !== ''; }).length || 1;
+    var finalText = (n.styleName && n.styleName !== '无风格' ? '[' + n.styleName + '] ' : '') + n.prompt;
+    var html = (n.noLineage
+      ? '<div class="nolineage-bar"><b>本节点不是从分镜派生的</b><span>没有母语原文可改，不提供母语编辑面；提示词按现状直传（可直接改英文 + 选项行）。要用母语驱动，请从分镜卡生成视频节点。</span></div>'
+      : '<div class="brief-seed">'
+        + '<span>本镜有分镜卡（' + esc(n.shotId || 'S1-Sh1') + '），还没有母语描述：载入后可点字段直接改（不触发生成）</span>'
+        + '<button type="button" class="seed-btn" data-act="load-brief">从分镜载入</button>'
+        + '</div>')
+      + '<div class="seg-head"><span class="seg-meta">1 段 · 点段名只改那一段</span>'
+      + '<button type="button" class="seg-whole" data-act="whole">整篇</button></div>'
+      + '<button type="button" class="seg-row" data-act="toggle-prompt">'
+      + '<span class="seg-caret">' + (n.promptOpen ? '▾' : '▸') + '</span>'
+      + '<span class="seg-name">（正文）</span>'
+      + '<span class="seg-count">' + lines + ' 行</span>'
+      + '</button>';
+    if (n.promptOpen) {
+      html += '<textarea class="prompt-area" data-field="prompt" rows="3">' + esc(n.prompt) + '</textarea>';
+    }
+    html += '<button type="button" class="scene-zh-head" data-act="toggle-zh">'
+      + '<span class="seg-caret">' + (n.zhOpen ? '▾' : '▸') + '</span>'
+      + '<span class="seg-name">场景描述（中文）</span>'
+      + '<span class="seg-count">' + (String(n.sceneZh || '').length > 0 ? '已填 · ' + String(n.sceneZh).length + ' 字' : '未填') + '</span>'
+      + '</button>';
+    if (n.zhOpen) {
+      html += '<textarea class="prompt-area" data-field="sceneZh" rows="2" placeholder="用中文写这段拍的是什么（只作你的笔记，不进英文提示词；要改镜头请点上方「从分镜载入」用母语描述）">' + esc(n.sceneZh) + '</textarea>';
+    }
+    html += '<button type="button" class="final-toggle" data-act="toggle-final">'
+      + '<span class="seg-caret">' + (n.finalOpen ? '▾' : '▸') + '</span>'
+      + '查看最终提示词 · ' + finalText.length + ' 字</button>';
+    if (n.finalOpen) {
+      html += '<div class="final-box">' + esc(finalText) + '</div>';
+    }
+    html += '<div class="more-agent-row"><button type="button" class="link-btn" data-act="to-agent">更多处理交给 agent…</button></div>';
+    return html;
+  }
+
+  function specPopHtml(n) {
+    var s = n.spec;
+    var html = '<div class="pop" data-pop="spec">'
+      + '<div class="pop-section">画幅</div>';
+    ASPECTS.forEach(function (a) {
+      html += '<button type="button" class="pop-item' + (s.aspect === a ? ' on' : '') + '" data-act="set-spec" data-key="aspect" data-val="' + a + '">' + a + '</button>';
+    });
+    html += '<div class="pop-section">时长</div>';
+    DURATIONS.forEach(function (d) {
+      html += '<button type="button" class="pop-item' + (s.duration === d ? ' on' : '') + '" data-act="set-spec" data-key="duration" data-val="' + d + '">' + d + 's <small>' + (d * 6) + ' 积分</small></button>';
+    });
+    html += '<div class="pop-section">清晰度</div>';
+    ['480p', '720p', '1080p'].forEach(function (r) {
+      html += '<button type="button" class="pop-item' + (s.resolution === r ? ' on' : '') + '" data-act="set-spec" data-key="resolution" data-val="' + r + '">' + RES_LABEL[r] + '<small>' + (r === '1080p' ? '交付' : r === '720p' ? '默认' : '试片') + '</small></button>';
+    });
+    html += '<button type="button" class="pop-item" data-act="set-spec" data-key="follow" data-val="">跟随项目默认 <small>' + resText({ resolution: s.resolution, follow: '' }) + '</small></button>';
+    if (s.resolution !== '1080p') {
+      html += '<div class="pop-section">升档重出</div>'
+        + '<button type="button" class="pop-item" data-act="upgrade">↑ 按同参数重出 1080P <small>计费</small></button>';
+    }
+    html += '<div class="pop-note">清晰度不影响计价（仅按时长 × 6 积分）。改档位只写节点参数，点发送才重新生成。</div>'
+      + '</div>';
+    return html;
+  }
+  function stylePopHtml(n) {
+    return '<div class="pop" data-pop="style">'
+      + '<div class="pop-section">风格（前缀注入）</div>'
+      + STYLES.map(function (s) {
+        return '<button type="button" class="pop-item' + ((n.styleName || '无风格') === s ? ' on' : '') + '" data-act="set-style" data-val="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('')
+      + '<div class="pop-note">只对没有母语描述的老节点显示；有母语描述时在选项行里选。</div>'
+      + '</div>';
+  }
+  function creditPopHtml(n) {
+    var price = genPrice(n);
+    return '<div class="pop right" data-pop="credit">'
+      + '<div class="pop-section">预估明细</div>'
+      + '<div class="pop-row"><span>时长</span><b>' + n.spec.duration + 's</b></div>'
+      + '<div class="pop-row"><span>单价</span><b>6 积分 / 秒</b></div>'
+      + '<div class="pop-row"><span>清晰度</span><b>不影响计价</b></div>'
+      + '<div class="pop-row" style="border-top:1px solid var(--line);margin-top:4px;padding-top:7px"><span>合计</span><b>' + price + ' 积分</b></div>'
+      + '<div class="pop-note">以服务端报价为准；任务失败会全额退回。</div>'
+      + '</div>';
+  }
+
+  function renderGenerateCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card' + (n.rewriteState === 'rewriting' ? ' rewriting' : '');
+    var modified = genModified(n);
+    var modHtml = '<span class="head-mod" data-mod>'
+      + (modified ? '<span class="mod-pill">已修改</span><button type="button" class="head-link" data-act="restore">恢复原设置</button>' : '')
+      + '</span>';
+    var hint = n.mode === 'omni'
+      ? '最多 9 图 + 3 视频 + 3 音频，自由组合参考'
+      : '首帧 + 尾帧（可选），两帧书挡由模型演绎中间画面';
+    var banner = n.rewriteState === 'rewriting'
+      ? '<div class="rewrite-bar"><span class="spin"></span><span>正在按母语重写英文提示词…（文本改写，不扣生成积分；完成后自动发起生成）</span></div>'
+      : (n.rewriteState === 'failed'
+        ? '<div class="fail-bar"><span>重写失败：模型没有按六段格式返回 —— 本次未发送、未扣生成积分；英文仍为已过期，可再点发送重试。</span></div>'
+        : '');
+    var inner = headHtml(n, n.time + ' · ' + n.size, modHtml)
+      + banner
+      + '<div class="mode-row">'
+      + '<div class="mode-tabs">'
+      + '<button type="button" class="mode-tab' + (n.mode === 'fl' ? ' on' : '') + '" data-act="mode" data-mode="fl">首尾帧</button>'
+      + '<button type="button" class="mode-tab' + (n.mode === 'omni' ? ' on' : '') + '" data-act="mode" data-mode="omni">全能参考</button>'
+      + '</div>'
+      + '<button type="button" class="audio-chip' + (n.audioOn ? ' on' : '') + '" data-act="audio" aria-pressed="' + (n.audioOn ? 'true' : 'false') + '" title="' + (n.audioOn ? '生成时保留原生音轨；点一下改为静音' : '生成时静音；点一下恢复原生音轨') + '">音频 <span class="audio-dot"></span></button>'
+      + '<span class="tray-hint">' + hint + '</span>'
+      + '</div>'
+      + trayHtml(n)
+      + (n.brief ? briefBlockHtml(n) : legacyBlockHtml(n))
+      + '<div class="card-foot">'
+      + '<div class="foot-left">'
+      + '<button type="button" class="pill' + (n.pop === 'spec' ? ' on' : '') + '" data-act="pop" data-pop="spec">' + esc(specLabel(n)) + ' <span class="caret">▾</span></button>'
+      + (n.brief ? '' : '<button type="button" class="pill' + (n.pop === 'style' ? ' on' : '') + '" data-act="pop" data-pop="style">' + esc(n.styleName || '风格') + ' <span class="caret">▾</span></button>')
+      + '</div>'
+      + '<div class="foot-right">'
+      + '<span class="spark" title="增强（占位）">✦</span>'
+      + '<button type="button" class="credit-chip" data-act="pop" data-pop="credit">✦ ' + genPrice(n) + ' · 预估</button>'
+      + '<button type="button" class="send-btn send-icon" data-act="regen" title="重新生成（⌘/Ctrl + Enter）" aria-label="重新生成"' + (n.rewriteState === 'rewriting' ? ' disabled' : '') + '>↑</button>'
+      + '</div>'
+      + '</div>'
+      + (n.pop === 'spec' ? specPopHtml(n) : '')
+      + (n.pop === 'style' ? stylePopHtml(n) : '')
+      + (n.pop === 'credit' ? creditPopHtml(n) : '');
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>' + inner;
+    bindGenerateCard(card, n);
+    return card;
+  }
+
+  function bindGenerateCard(card, n) {
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      var act = target.dataset.act;
+      if (act === 'mode') {
+        if (n.mode === target.dataset.mode) return;
+        n.mode = target.dataset.mode; n.menuFor = null; n.pop = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'audio') {
+        n.audioOn = !n.audioOn;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'menu-ref') {
+        var key = target.dataset.key;
+        n.menuFor = n.menuFor === key ? null : key;
+        n.pop = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'pick-ref') {
+        var k = target.dataset.key;
+        var arr = n.refs[k] || (n.refs[k] = []);
+        var cap = n.mode === 'fl' ? 1 : (k === 'image' ? 9 : 3);
+        if (arr.length < cap) arr.push((k === 'image' ? '参考图 ' : k === 'video' ? '参考视频 ' : k === 'audio' ? '参考音频 ' : k === 'first' ? '首帧 ' : '尾帧 ') + (arr.length + 1));
+        n.menuFor = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'rm-ref') {
+        var rk = target.dataset.key;
+        var rix = Number(target.dataset.ix);
+        if (n.refs[rk]) n.refs[rk].splice(rix, 1);
+        n.menuFor = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'toggle-en') { n.enOpen = !n.enOpen; openCard(n.id); return; }
+      if (act === 'toggle-prompt') { n.promptOpen = !n.promptOpen; openCard(n.id); return; }
+      if (act === 'toggle-zh') { n.zhOpen = !n.zhOpen; openCard(n.id); return; }
+      if (act === 'toggle-final') { n.finalOpen = !n.finalOpen; openCard(n.id); return; }
+      if (act === 'whole') { toast('已切到整篇编辑（原型不展开）'); return; }
+      if (act === 'reload-shot') {
+        if (n.shotNext) {
+          n.briefFields = { scene: n.shotNext.scene, cameraText: n.shotNext.cameraText, audio: n.shotNext.audio };
+        }
+        n.sourceStale = false;
+        n.enStale = true;
+        n.enOpen = false;
+        n.rewriteState = 'idle';
+        n.pop = null; n.lookPop = null;
+        openCard(n.id);
+        toast('已从分镜卡重新载入母语描述；英文标为「已过期」，发送时会先重写');
+        return;
+      }
+      if (act === 'load-brief') {
+        if (!n.briefFields) {
+          var s = n.shot || {
+            scene: '冷色调室内近景：玻璃杯里的冰块与深绿色茶罐，水汽缓缓上升。',
+            cameraText: '镜头缓慢推近，焦点从杯壁滑向茶罐标签。',
+            audio: '环境声：冰块轻碰杯壁的脆响，无旁白。',
+            look: { styleName: '电影感', rig: 'ARRI Alexa Mini · 35mm · f/2.8', move: '推镜', pace: '正常' }
+          };
+          n.briefFields = { scene: s.scene, cameraText: s.cameraText, audio: s.audio };
+          n.look = JSON.parse(JSON.stringify(s.look));
+        }
+        n.brief = true; n.enOpen = false; n.enStale = false; n.rewriteState = 'idle'; n.pop = null;
+        openCard(n.id);
+        toast('已从分镜卡载入母语描述（英文沿用 agent 写好的那份，标为「与描述一致」）；可点字段直接改');
+        return;
+      }
+      if (act === 'look-pop') {
+        var lp = target.dataset.pop;
+        n.lookPop = n.lookPop === lp ? null : lp;
+        n.pop = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'look-opt') {
+        var group = target.dataset.pop;
+        var val = target.dataset.val;
+        if (group === 'style') n.look.styleName = val;
+        if (group === 'rig') n.look.rig = val;
+        if (group === 'moves') n.look.move = val;
+        if (group === 'pace') n.look.pace = val;
+        n.lookPop = null;
+        n.enStale = true;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'pop') {
+        var pop = target.dataset.pop;
+        n.pop = n.pop === pop ? null : pop;
+        n.lookPop = null;
+        n.menuFor = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'set-spec') {
+        var sk = target.dataset.key;
+        var sv = target.dataset.val;
+        if (sk === 'duration') n.spec.duration = Number(sv);
+        else if (sk === 'follow') n.spec.follow = sv;
+        else n.spec[sk] = sv;
+        n.pop = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'set-style') {
+        n.styleName = target.dataset.val;
+        n.pop = null;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'upgrade') {
+        n.spec.resolution = '1080p';
+        n.pop = null;
+        openCard(n.id);
+        toast('已设为 1080P 定稿档：点 ↑ 按同参数重出（计费）');
+        return;
+      }
+      if (act === 'restore') {
+        restoreGen(n);
+        openCard(n.id);
+        toast('已恢复原设置');
+        return;
+      }
+      if (act === 'to-agent') {
+        state.agentFor = n.id;
+        openCard(n.id);
+        return;
+      }
+      if (act === 'regen') {
+        if (n.rewriteState === 'rewriting') return;
+        var price = genPrice(n);
+        if (n.enStale) {
+          n.rewriteState = 'rewriting';
+          n.enOpen = true;
+          n.pop = null; n.lookPop = null; n.menuFor = null;
+          openCard(n.id);
+          toast('英文已过期：正在按母语重写英文提示词…（文本改写，不扣生成积分）');
+          var targetId = n.id;
+          setTimeout(function () {
+            var cur = nodes[targetId];
+            if (!cur) return;
+            cur.rewriteState = 'idle';
+            cur.enStale = false;
+            if (state.selected === targetId) openCard(targetId);
+            toast('已按新描述重写英文并重新生成（' + cur.spec.aspect + ' · ' + cur.spec.duration + 's · ' + RES_LABEL[cur.spec.resolution] + ' · ' + genPrice(cur) + ' 积分）');
+          }, 1400);
+          return;
+        }
+        var label = genModified(n) ? '已按新设置重新生成' : '已按原设置重新生成';
+        toast(label + '（' + n.spec.aspect + ' · ' + n.spec.duration + 's · ' + RES_LABEL[n.spec.resolution] + ' · ' + price + ' 积分）');
+        clearSelection();
+        return;
+      }
+    });
+    card.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t.dataset.brief) {
+        var key = t.dataset.brief;
+        n.briefFields[key] = t.value;
+        n.enStale = true;
+        if (n.rewriteState === 'failed') n.rewriteState = 'idle';
+        var count = card.querySelector('[data-count="' + key + '"]');
+        if (count) count.textContent = t.value.length + ' 字';
+        refreshModPill(card, n);
+        return;
+      }
+      if (t.dataset.field === 'prompt') {
+        n.prompt = t.value;
+        refreshModPill(card, n);
+        return;
+      }
+      if (t.dataset.field === 'sceneZh') {
+        n.sceneZh = t.value;
+        refreshModPill(card, n);
+      }
+    });
+    card.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+        ev.preventDefault();
+        var btn = card.querySelector('[data-act="regen"]');
+        if (btn) btn.click();
+      }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+  }
+
+  function refreshModPill(card, n) {
+    var holder = card.querySelector('[data-mod]');
+    if (!holder) return;
+    var modified = genModified(n);
+    holder.innerHTML = modified
+      ? '<span class="mod-pill">已修改</span><button type="button" class="head-link" data-act="restore">恢复原设置</button>'
+      : '';
+  }
+
+  /* ============ 成片 · 拼装卡 ============ */
+  function renderComposeCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    var clipsHtml = n.clips.map(function (c) {
+      return '<div class="src-row">'
+        + '<span class="src-thumb ' + c.grad + '">▶</span>'
+        + '<span class="src-info"><span class="src-name">' + esc(c.name) + '</span>'
+        + '<span class="src-meta">片段 · ' + esc(c.dur) + '</span></span>'
+        + '<button type="button" class="src-btn" data-act="open-clip" data-name="' + esc(c.name) + '">查看 ›</button>'
+        + '</div>';
+    }).join('');
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, n.time + ' · v' + n.version)
+      + '<div class="sec">'
+      + '<div class="sec-label">来源片段 <span class="muted">' + n.clips.length + ' 段 · 点「查看」定位到源片段</span></div>'
+      + clipsHtml
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">成片信息</div>'
+      + '<div class="kv-row">'
+      + '<span class="kv">音轨 <b>' + esc(n.audioComp) + '</b></span>'
+      + '<span class="kv">时长 <b>' + n.duration + 's</b></span>'
+      + '<span class="kv">尺寸 <b>' + esc(n.size) + '</b></span>'
+      + '<span class="kv">版本 <b>v' + n.version + '</b></span>'
+      + '</div>'
+      + '<div class="hint-line">成片没有可改的提示词：换选片 / 换 BGM / 重剪 / 加字幕，统一交给 agent。</div>'
+      + '</div>'
+      + '<div class="card-foot">'
+      + '<div class="foot-left"><span class="local-chip">本地合成 · 不花积分</span></div>'
+      + '<div class="foot-right">'
+      + '<button type="button" class="send-btn" data-act="to-agent"><span>交给 agent</span><span class="arrow">↑</span></button>'
+      + '</div></div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      var act = target.dataset.act;
+      if (act === 'open-clip') { toast('定位到片段：' + target.dataset.name + '（原型不跳转）'); return; }
+      if (act === 'to-agent') { state.agentFor = n.id; openCard(n.id); return; }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 代码成片卡 ============ */
+  function renderCodeCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    var shotsHtml = n.shots.map(function (s) {
+      return '<div class="src-row">'
+        + '<span class="src-thumb ' + s.grad + '">▶</span>'
+        + '<span class="src-info"><span class="src-name">' + esc(s.name) + '</span>'
+        + '<span class="src-meta">代码渲染 · ' + esc(s.dur) + '</span></span>'
+        + '<button type="button" class="src-btn" data-act="open-shot" data-name="' + esc(s.name) + '">查看 ›</button>'
+        + '</div>';
+    }).join('');
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, n.time + ' · v' + n.version)
+      + '<div class="sec">'
+      + '<div class="sec-label">渲染路线</div>'
+      + '<div class="kv-row"><span class="kv">路线 <b>' + esc(n.routeLabel) + '</b></span><span class="kv">渲染 <b>本地</b></span></div>'
+      + '<div class="hint-line">代码视频没有可改的生成参数：改镜页 HTML / spec 后重渲，画布节点会按版本链更新。</div>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">来源镜 <span class="muted">' + n.shots.length + ' 镜 · 点「查看」定位到分镜卡</span></div>'
+      + shotsHtml
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="kv-row">'
+      + '<span class="kv">时长 <b>' + n.duration + 's</b></span>'
+      + '<span class="kv">尺寸 <b>' + esc(n.size) + '</b></span>'
+      + '<span class="kv">版本 <b>v' + n.version + '</b></span>'
+      + '</div></div>'
+      + '<div class="card-foot">'
+      + '<div class="foot-left"><span class="local-chip">本地渲染 · 不花积分</span></div>'
+      + '<div class="foot-right"><button type="button" class="send-btn" data-act="to-agent"><span>交给 agent 改</span><span class="arrow">↑</span></button></div>'
+      + '</div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      if (target.dataset.act === 'open-shot') { toast('定位到分镜：' + target.dataset.name + '（原型不跳转）'); return; }
+      if (target.dataset.act === 'to-agent') { state.agentFor = n.id; openCard(n.id); }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 代码分镜片段卡（独立轻量卡） ============ */
+  function renderCodeClipCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, n.time + ' · v' + n.version)
+      + '<div class="sec">'
+      + '<div class="sec-label">渲染路线</div>'
+      + '<div class="kv-row">'
+      + '<span class="kv">路线 <b>' + esc(n.routeLabel) + '</b></span>'
+      + '<span class="kv">渲染 <b>本地</b></span>'
+      + '<span class="kv">镜号 <b>' + esc(n.shotNo) + '</b></span>'
+      + '</div>'
+      + '<div class="hint-line">代码视频片段没有可改的生成参数：改这一镜的 HTML / 文案后重渲，画布节点按版本链更新。</div>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">来源分镜 <span class="muted">点「查看」定位到分镜卡</span></div>'
+      + '<div class="src-row">'
+      + '<span class="src-thumb ' + n.grad + '">▶</span>'
+      + '<span class="src-info"><span class="src-name">' + esc(n.sourceName) + '</span>'
+      + '<span class="src-meta">分镜卡 · 本镜 HTML 渲染为 ' + n.duration + 's 片段</span></span>'
+      + '<button type="button" class="src-btn" data-act="open-shot">查看 ›</button>'
+      + '</div></div>'
+      + '<div class="sec">'
+      + '<div class="kv-row">'
+      + '<span class="kv">时长 <b>' + n.duration + 's</b></span>'
+      + '<span class="kv">尺寸 <b>' + esc(n.size) + '</b></span>'
+      + '<span class="kv">版本 <b>v' + n.version + '</b></span>'
+      + '</div></div>'
+      + '<div class="card-foot">'
+      + '<div class="foot-left"><span class="local-chip">本地渲染 · 不花积分</span></div>'
+      + '<div class="foot-right"><button type="button" class="send-btn" data-act="to-agent"><span>交给 agent 改</span><span class="arrow">↑</span></button></div>'
+      + '</div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      if (target.dataset.act === 'open-shot') { toast('定位到分镜：' + n.sourceName + '（原型不跳转）'); return; }
+      if (target.dataset.act === 'to-agent') { state.agentFor = n.id; openCard(n.id); }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 视频裁剪卡（拖动起止点 + 数字联动） ============ */
+  function clampCut(v, min, max) {
+    var snapped = Math.round(v * 10) / 10;
+    return Math.min(max, Math.max(min, snapped));
+  }
+  function renderCutCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    var total = n.sourceDuration;
+    var leftPct = Math.max(0, Math.min(100, (n.start / total) * 100));
+    var rightPct = Math.max(0, Math.min(100, (n.end / total) * 100));
+    var ticks = '';
+    for (var i = 0; i <= 4; i++) ticks += '<span>' + ((total * i) / 4).toFixed(1) + 's</span>';
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>'
+      + headHtml(n, n.time)
+      + '<div class="sec">'
+      + '<div class="sec-label">来源视频</div>'
+      + '<div class="src-row">'
+      + '<span class="src-thumb g1">▶</span>'
+      + '<span class="src-info"><span class="src-name">' + esc(n.sourceName) + '</span><span class="src-meta">总长 ' + total.toFixed(1) + 's · 画布节点</span></span>'
+      + '<button type="button" class="src-btn" data-act="src-open">查看源节点</button>'
+      + '</div></div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">裁剪区间 <span class="muted">拖动两端手柄，或直接改数字（0.1s 吸附）</span></div>'
+      + '<div class="cut-track" data-track>'
+      + '<div class="cut-dim" data-dim-l style="left:0;width:' + leftPct + '%"></div>'
+      + '<div class="cut-dim" data-dim-r style="left:' + rightPct + '%;right:0"></div>'
+      + '<div class="cut-sel" data-sel style="left:' + leftPct + '%;width:' + Math.max(0, rightPct - leftPct) + '%"></div>'
+      + '<div class="cut-handle" data-handle="start" style="left:' + leftPct + '%" aria-label="起点手柄"></div>'
+      + '<div class="cut-handle" data-handle="end" style="left:' + rightPct + '%" aria-label="终点手柄"></div>'
+      + '</div>'
+      + '<div class="cut-ticks">' + ticks + '</div>'
+      + '<div class="cut-inputs">'
+      + '<span class="cut-total">起点</span>'
+      + '<span class="stepper"><button type="button" data-act="start-dec">−</button><input type="text" inputmode="decimal" data-field="start" value="' + n.start.toFixed(1) + '" /><span class="unit">秒</span><button type="button" data-act="start-inc">+</button></span>'
+      + '<span class="cut-total">终点</span>'
+      + '<span class="stepper"><button type="button" data-act="end-dec">−</button><input type="text" inputmode="decimal" data-field="end" value="' + n.end.toFixed(1) + '" /><span class="unit">秒</span><button type="button" data-act="end-inc">+</button></span>'
+      + '<span class="cut-total">产出 <b data-out>' + Math.max(0, n.end - n.start).toFixed(1) + ' 秒</b></span>'
+      + '</div>'
+      + '<div class="hint-line">重复裁剪互不影响：每次落一个新节点（血缘指向源视频），源视频保留。</div>'
+      + '</div>'
+      + '<div class="card-foot">'
+      + '<div class="foot-left"><span class="local-chip">本地 ffmpeg · 不花积分</span></div>'
+      + '<button type="button" class="send-btn" data-act="recut"><span>重新裁剪</span><span class="arrow">↑</span></button>'
+      + '</div>';
+    bindCutCard(card, n);
+    return card;
+  }
+  function syncCutDom(card, n) {
+    var total = n.sourceDuration;
+    var leftPct = Math.max(0, Math.min(100, (n.start / total) * 100));
+    var rightPct = Math.max(0, Math.min(100, (n.end / total) * 100));
+    var sel = card.querySelector('[data-sel]');
+    var dl = card.querySelector('[data-dim-l]');
+    var dr = card.querySelector('[data-dim-r]');
+    var hs = card.querySelector('[data-handle="start"]');
+    var he = card.querySelector('[data-handle="end"]');
+    if (sel) { sel.style.left = leftPct + '%'; sel.style.width = Math.max(0, rightPct - leftPct) + '%'; }
+    if (dl) dl.style.width = leftPct + '%';
+    if (dr) dr.style.left = rightPct + '%';
+    if (hs) hs.style.left = leftPct + '%';
+    if (he) he.style.left = rightPct + '%';
+    var inS = card.querySelector('[data-field="start"]');
+    var inE = card.querySelector('[data-field="end"]');
+    if (inS && document.activeElement !== inS) inS.value = n.start.toFixed(1);
+    if (inE && document.activeElement !== inE) inE.value = n.end.toFixed(1);
+    var out = card.querySelector('[data-out]');
+    if (out) out.textContent = Math.max(0, n.end - n.start).toFixed(1) + ' 秒';
+  }
+  function bindCutCard(card, n) {
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    var dragging = null;
+    card.addEventListener('pointerdown', function (ev) {
+      var handle = ev.target.closest('[data-handle]');
+      if (!handle) return;
+      ev.preventDefault();
+      dragging = { side: handle.dataset.handle, id: ev.pointerId, handle: handle };
+      try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    card.addEventListener('pointermove', function (ev) {
+      if (!dragging || ev.pointerId !== dragging.id) return;
+      var track = card.querySelector('[data-track]');
+      if (!track) return;
+      var rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      var ratio = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+      var t = ratio * n.sourceDuration;
+      if (dragging.side === 'start') n.start = clampCut(t, 0, n.end - 0.1);
+      else n.end = clampCut(t, n.start + 0.1, n.sourceDuration);
+      syncCutDom(card, n);
+    });
+    function endDrag(ev) {
+      if (!dragging) return;
+      if (ev && ev.pointerId !== dragging.id) return;
+      try { dragging.handle.releasePointerCapture(dragging.id); } catch (e) {}
+      dragging = null;
+    }
+    card.addEventListener('pointerup', endDrag);
+    card.addEventListener('pointercancel', endDrag);
+    card.addEventListener('click', function (ev) {
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      var act = target.dataset.act;
+      if (act === 'src-open') { toast('定位到源视频：' + n.sourceName + '（原型不跳转）'); return; }
+      if (act === 'start-dec') { n.start = clampCut(n.start - 0.5, 0, n.end - 0.1); syncCutDom(card, n); return; }
+      if (act === 'start-inc') { n.start = clampCut(n.start + 0.5, 0, n.end - 0.1); syncCutDom(card, n); return; }
+      if (act === 'end-dec') { n.end = clampCut(n.end - 0.5, n.start + 0.1, n.sourceDuration); syncCutDom(card, n); return; }
+      if (act === 'end-inc') { n.end = clampCut(n.end + 0.5, n.start + 0.1, n.sourceDuration); syncCutDom(card, n); return; }
+      if (act === 'recut') {
+        if (!(n.end > n.start)) { toast('终点必须大于起点'); return; }
+        updateNodeFace(n.id);
+        toast('已重新裁剪 ' + n.start.toFixed(1) + '–' + n.end.toFixed(1) + 's（新节点 · 血缘指向源视频 · 本地 ffmpeg）');
+      }
+    });
+    card.addEventListener('input', function (ev) {
+      var field = ev.target.dataset.field;
+      if (!field) return;
+      var v = Number(ev.target.value);
+      if (!isFinite(v)) return;
+      if (field === 'start') n.start = clampCut(v, 0, n.end - 0.1);
+      if (field === 'end') n.end = clampCut(v, n.start + 0.1, n.sourceDuration);
+      syncCutDom(card, n);
+    });
+    card.addEventListener('change', function (ev) {
+      var field = ev.target.dataset.field;
+      if (!field) return;
+      syncCutDom(card, n);
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+  }
+
+  /* ============ 交给 agent 卡 ============ */
+  function agentTagOf(n) {
+    if (state.agentFor === n.id && n.kind !== 'agent') {
+      if (n.kind === 'compose') return { key: 'compose', label: '成片 · 拼装' };
+      if (n.kind === 'code') return { key: 'code', label: '代码成片' };
+      if (n.kind === 'codeclip') return { key: 'codeClip', label: '代码片段' };
+      if (n.kind === 'subtitle') return { key: 'subtitle', label: '字幕烧录' };
+      return { key: 'gen', label: 'AI 生成' };
+    }
+    return { key: n.tag || 'upload', label: n.tagLabel || '用户上传' };
+  }
+  function renderAgentCard(id) {
+    var n = nodes[id];
+    var card = document.createElement('div');
+    card.className = 'card';
+    var tag = agentTagOf(n);
+    var intents = AGENT_INTENTS[tag.key] || AGENT_INTENTS.upload;
+    var meta = (n.kind === 'gen'
+      ? n.spec.aspect + ' · ' + n.spec.duration + 's · ' + RES_LABEL[n.spec.resolution]
+      : (n.kind === 'cut' ? (n.end - n.start).toFixed(1) + 's' : (n.duration || 0) + 's') + ' · ' + n.size)
+      + ' · ' + tag.label;
+    var chipsHtml = intents.map(function (it, i) {
+      return '<button type="button" class="agent-chip" data-intent="' + i + '">' + esc(it[0]) + '</button>';
+    }).join('');
+    card.innerHTML = '<button type="button" class="card-x" aria-label="关闭">×</button>'
+      + '<div class="card-head">'
+      + '<span class="chip-src neutral">' + esc(tag.label) + '</span>'
+      + '<span class="head-op">交给 agent</span>'
+      + '<span class="head-dot">·</span>'
+      + '<span class="head-meta">' + esc(n.time) + '</span>'
+      + '</div>'
+      + '<div class="sec">'
+      + '<div class="sec-label">这段视频 <span class="muted">将以它作为引用交给 agent</span></div>'
+      + '<div class="ref-row">'
+      + '<span class="ref-thumb ' + n.grad + '">▶</span>'
+      + '<span class="ref-info"><span class="ref-name">' + esc(n.title) + '</span><span class="ref-meta">' + esc(meta) + '</span></span>'
+      + '<button type="button" class="src-btn" data-act="play">▶ 预览</button>'
+      + '</div></div>'
+      + '<div class="sec">'
+      + '<textarea class="textarea" data-field="text" placeholder="说说你想对这段视频做什么…（例如：裁成 3 秒 / 压缩转码 / 抽帧当参考 / 烧字幕）">' + esc(n.agentText || '') + '</textarea>'
+      + '<div class="agent-intents">' + chipsHtml + '</div>'
+      + '<div class="hint-line">快捷意图只把整句填进输入框，不会自动发送；发送后把节点引用和说明放进对话输入框，由你决定什么时候回车。</div>'
+      + '</div>'
+      + '<div class="card-foot">'
+      + '<div class="foot-left"><span class="foot-note">积分按实际工具结算 · 结果落新节点</span></div>'
+      + '<button type="button" class="send-btn" data-act="send-agent"' + (String(n.agentText || '').trim() === '' ? ' disabled' : '') + '><span>发送给 agent</span><span class="arrow">↑</span></button>'
+      + '</div>';
+    card.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    card.addEventListener('click', function (ev) {
+      var intent = ev.target.closest('[data-intent]');
+      if (intent) {
+        n.agentText = intents[Number(intent.dataset.intent)][1];
+        var ta = card.querySelector('textarea');
+        if (ta) { ta.value = n.agentText; ta.focus(); }
+        var btn = card.querySelector('[data-act="send-agent"]');
+        if (btn) btn.disabled = false;
+        return;
+      }
+      var target = ev.target.closest('[data-act]');
+      if (!target) return;
+      if (target.dataset.act === 'play') { toast('预览视频（原型不播放）'); return; }
+      if (target.dataset.act === 'send-agent') {
+        if (String(n.agentText || '').trim() === '') return;
+        toast('已填入对话输入框（尚未发送）：引用「' + n.title + '」+ 你的说明，按 Enter 发送给 agent');
+        clearSelection();
+      }
+    });
+    card.addEventListener('input', function (ev) {
+      if (ev.target.dataset.field !== 'text') return;
+      n.agentText = ev.target.value;
+      var btn = card.querySelector('[data-act="send-agent"]');
+      if (btn) btn.disabled = String(n.agentText || '').trim() === '';
+    });
+    card.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+        ev.preventDefault();
+        var btn = card.querySelector('[data-act="send-agent"]');
+        if (btn && !btn.disabled) btn.click();
+      }
+    });
+    card.querySelector('.card-x').addEventListener('click', function (ev) { ev.stopPropagation(); clearSelection(); });
+    return card;
+  }
+
+  /* ============ 主题 / 全局事件 ============ */
+  document.getElementById('themeSwitch').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.querySelectorAll('#themeSwitch button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.theme === state.theme);
+    });
+  });
+
+  canvas.addEventListener('click', function () { clearSelection(); });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') clearSelection();
+  });
+
+  renderNodes();
+})();
+</script>
+</body>
+</html>

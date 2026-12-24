@@ -58,6 +58,7 @@ import { probeWaveformEnvelope } from './waveform-host.js'
 import { parseProviderParam } from './providers/selection.js'
 import { importVideoAssetFromFile, splitVideoAsset } from './video-style.js'
 import { cutAudioSegment } from './audio-cut.js'
+import { cutVideoSegment } from './video-cut.js'
 import { composeStudioVideo } from './compose.js'
 import { cancelRenderJob, claimRenderJobFor, commitRenderJob, failRenderHostJobs, listRenderJobViews, recordRenderSample, reportRenderJobProgress, type RenderExecutor, type RenderJobReport } from './remotion/render-job.js'
 import { sanitizeTextFitEntries } from './remotion/text-fit-audit.js'
@@ -374,6 +375,7 @@ const ROUTE_WAVEFORM = '/canvas-studio/waveform'
 const ROUTE_UPLOAD_VIDEO = '/canvas-studio/upload-video'
 const ROUTE_SPLIT_VIDEO = '/canvas-studio/split-video'
 const ROUTE_CUT_AUDIO = '/canvas-studio/cut-audio'
+const ROUTE_CUT_VIDEO = '/canvas-studio/cut-video'
 const ROUTE_COMPOSE = '/canvas-studio/compose'
 // REQ-034 · B3：route B（CSR）渲染工单桥三路由 —— 客户端轮询取单 / 回写成片 / 撤单。
 const ROUTE_REMOTION_PENDING = '/canvas-studio/remotion/pending'
@@ -3461,6 +3463,71 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
       } catch (cause) {
         if (!controller.signal.aborted && !res.destroyed) {
           sendRouteFailure(res, cause, 400, '音频裁剪失败，请稍后重试。')
+        }
+      } finally {
+        stopWatching()
+      }
+    }}),
+
+    // 2026-12-24：视频裁剪（`cut_video` 卡「重新裁剪」）。与 cut-audio 同一分工：
+    // 本地 ffmpeg 重编码、不调后端不花积分，返回片段元数据，由客户端落新节点。
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_CUT_VIDEO, handler: async (req, res) => {
+      if (!requestAllowed(req, expectedPort())) {
+        sendJson(res, 403, { error: 'canvas-studio request authority rejected' })
+        return
+      }
+      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort())) {
+        sendJson(res, 405, { error: 'video cut requires a local same-origin POST' })
+        return
+      }
+      const controller = new AbortController()
+      const stopWatching = () => {
+        req.off('aborted', onRequestAbort)
+        res.off('close', onResponseClose)
+      }
+      const onRequestAbort = () => controller.abort()
+      const onResponseClose = () => {
+        if (!res.writableEnded) controller.abort()
+      }
+      req.once('aborted', onRequestAbort)
+      res.once('close', onResponseClose)
+      try {
+        const body = await readJson(req, controller.signal) as { projectId?: unknown; sourceNodeId?: unknown; start?: unknown; end?: unknown }
+        const projectId = typeof body.projectId === 'string' ? body.projectId : ''
+        const sourceNodeId = typeof body.sourceNodeId === 'string' ? body.sourceNodeId : ''
+        const start = typeof body.start === 'number' ? body.start : Number(body.start)
+        const end = typeof body.end === 'number' ? body.end : Number(body.end)
+        if (projectId.length === 0) {
+          sendJson(res, 400, { error: '缺少 projectId' })
+          return
+        }
+        if (sourceNodeId.length === 0) {
+          sendJson(res, 400, { error: '缺少 sourceNodeId' })
+          return
+        }
+        const doc = await registry.readCanvas(projectId)
+        const source = doc.nodes.find(node => node.id === sourceNodeId)
+        const file = source?.kind === 'video' && source.url !== undefined ? basenameOfUrl(source.url) : null
+        if (file === null) {
+          sendJson(res, 404, { error: '找不到来源视频节点' })
+          return
+        }
+        const result = await cutVideoSegment(registry, projectId, { file, start, end }, controller.signal)
+        if (!controller.signal.aborted && !res.destroyed) {
+          sendJson(res, 200, {
+            url: result.url,
+            assetFile: result.assetFile,
+            duration: result.duration,
+            start: result.start,
+            end: result.end,
+            ...(result.width !== undefined ? { width: result.width } : {}),
+            ...(result.height !== undefined ? { height: result.height } : {}),
+            ...(result.warnings !== undefined && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
+          })
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted && !res.destroyed) {
+          sendRouteFailure(res, cause, 400, '视频裁剪失败，请稍后重试。')
         }
       } finally {
         stopWatching()

@@ -91,6 +91,25 @@ export type StudioCanvasOperationType =
   | 'text-to-audio'
 
 /**
+ * P1（2026-12-24）：代码视频的产线来源标记。
+ *
+ * 为什么必须有：`web-native` 逐镜 HTML 与 Remotion 代码合成产出的视频，落盘形态与
+ * 普通 `attach_canvas_asset` 导入 / `compose_video` 拼装成片**完全同形**（都是
+ * `kind='video'` + `toolName='attach_canvas_asset'` 或 `'compose'`）—— 编辑卡只能
+ * 靠这个标记分清「代码成片 / 代码分镜片段」与「拼装成片 / 普通导入」，不再靠标题
+ * 或 `generationPrompt` 猜。纯增量字段：老节点没有它即按旧形态处理，不迁移。
+ */
+export type StudioCanvasVideoRouteKind = 'web-native' | 'remotion'
+
+/** P1：代码视频产线标记（`route` = 哪条产线，`scope` = 单镜片段还是整片）。 */
+export interface StudioCanvasVideoRoute {
+  readonly route: StudioCanvasVideoRouteKind
+  readonly scope: 'shot' | 'film'
+  /** `scope='shot'` 时的镜 id（`web_render_shot` 的 `shotId`）；整片没有。 */
+  readonly shotId?: string
+}
+
+/**
  * CV-143：成片音轨构成。由合成结果算出（依据「本次纳入几个片段」与「是否给了
  * BGM」），随成片节点落盘，客户端角标据此显示中文标签。
  *
@@ -260,6 +279,15 @@ export interface StudioCanvasNode {
    *    找不到段时会明说「指针已过期，重新 scaffold 对齐」，绝不猜一个段去改。
    */
   segmentRef?: string
+  /**
+   * P1（2026-12-24）：代码视频产线来源标记（仅 Host 写，客户端只转达）。
+   *
+   * 三种写法：`web_render_shot` 产出的单镜片段 `{route:'web-native', scope:'shot',
+   * shotId}`；`web_render_timeline` 整片 `{route:'web-native', scope:'film'}`；
+   * `render_composition`（Remotion）整片 `{route:'remotion', scope:'film'}`。
+   * 没有该字段 = 非代码视频（生成片段 / 拼装成片 / 上传 / 下载 / 导入）。
+   */
+  videoRoute?: StudioCanvasVideoRoute
   /** The operation that produced this node (edge color/label source). */
   operationType?: StudioCanvasOperationType
   /**

@@ -162,6 +162,16 @@ export function defineSubtitleTools(deps: SubtitleToolDeps) {
         const { file, source } = await resolveVideoSource(document.nodes, projectId, a.video, library, registry)
         const result: SubtitleBurnResult = await burnSubtitles(registry, projectId, { file, cues: a.cues }, exec.signal)
         const sourceIds = source !== undefined ? [source.id] : []
+        // P4（2026-12-24）：把「烧的是哪条视频 + 完整 cues」落进 generationPrompt ——
+        // 此前字幕节点只有 toolName='subtitle_burn'，字幕内容与时间轴不落盘，编辑卡
+        // 既读不到 cues 也无法原地重烧。注意：不写 `prompt` 键（promptFieldsOf 按工具名
+        // 空表 + 无 prompt 兜底 ⇒ 不会出现假提示词框），也不进 REPLAYABLE_TOOLS。
+        const recordedCues = a.cues.map((cue) => ({
+          start: cue.start,
+          end: cue.end,
+          ...(typeof cue.zh === 'string' && cue.zh.trim() !== '' ? { zh: cue.zh } : {}),
+          ...(typeof cue.en === 'string' && cue.en.trim() !== '' ? { en: cue.en } : {}),
+        }))
 
         // 落一张新 video 节点（不进 compose 版本链：字幕片是源视频的衍生，不是"又一次成片"）。
         const size = result.width !== undefined && result.height !== undefined && result.width > 0 && result.height > 0
@@ -184,6 +194,10 @@ export function defineSubtitleTools(deps: SubtitleToolDeps) {
           toolName: 'subtitle_burn',
           origin: 'agent',
           sourceIds,
+          generationPrompt: JSON.stringify({
+            video: source?.id ?? file,
+            cues: recordedCues,
+          }),
         }
         await registry.appendCanvasNode(projectId, node)
         return {

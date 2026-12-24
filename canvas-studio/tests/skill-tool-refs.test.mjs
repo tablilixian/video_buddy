@@ -63,7 +63,7 @@ const SKILLS_DIR = join(ROOT, 'skills')
 // 展开注册，名字只在该文件源文本出现；漏列会让 voiceover-writing 的引用被误判成幽灵。
 // 2026-12-10：补 host-tools-subtitle.ts —— `subtitle_burn` 转正（原占位）后名字只在该
 // 文件源文本出现；漏列会让 toolchain.md / style-presets.md 里的正确引用被误判成幽灵。
-const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-voice.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-budget.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'host-tools-web-media.ts', 'host-tools-subtitle.ts', 'skills/placeholder-tools.ts']
+const TOOL_SOURCES = ['host-tools.ts', 'host-tools-template.ts', 'host-tools-cards.ts', 'host-tools-audio.ts', 'host-tools-voice.ts', 'host-tools-artifact.ts', 'host-tools-remake.ts', 'host-tools-data.ts', 'host-tools-budget.ts', 'host-tools-series.ts', 'host-tools-canvas-asset.ts', 'host-tools-rerender.ts', 'host-tools-overrides.ts', 'host-tools-web-native.ts', 'host-tools-web-media.ts', 'host-tools-subtitle.ts', 'host-tools-video-cut.ts', 'skills/placeholder-tools.ts']
 
 /**
  * 扫 `skills/**` 收集候选文件。

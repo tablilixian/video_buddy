@@ -148,3 +148,10 @@ test('B1 路线判定：澄清规则写清三路线与 web-native 出口，Remot
 test('G 决胜条款把路线修正指向 route-only 规则，不另开第二套口径', () => {
   assert.match(clarificationText, /只按 `intent-card\.md` §「路线修正」重问 `route` 字段，禁止重发整张卡/u)
 })
+
+test('意图卡字段硬上限已放宽到 1–16 项（mixed 场景 13 字段不再被误拒）', () => {
+  const source = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
+  assert.match(source, /fields\.length > 16/u)
+  assert.match(source, /fields 需要 1–16 项/u)
+  assert.match(source, /1–16 项、key 唯一/u)
+})

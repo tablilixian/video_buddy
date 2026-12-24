@@ -19,6 +19,8 @@
  * 4. 把回执拼成人话（七字段来自 `receiptLines`，不在这里另写一份）。
  */
 
+import { deliveryRouteLabelOf, specGateSnapshot } from './spec-gate.js'
+import { sessionKeyOf } from './tool-error-boundary.js'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFile, rm } from 'node:fs/promises'
@@ -1346,6 +1348,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           registry: deps.registry,
           projectId,
           filmPath,
+          routeLabel: deliveryRouteLabelOf(specGateSnapshot(sessionKeyOf(exec)).route, 'web-native'),
           durationSec: filmDurationSec,
           ...(typeof result.width === 'number' ? { width: result.width } : {}),
           ...(typeof result.height === 'number' ? { height: result.height } : {}),

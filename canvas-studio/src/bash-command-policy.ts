@@ -31,6 +31,7 @@ import { judgeSourceProbe } from './source-read-policy.js'
 import { judgeWebNativeCd } from './workdir-cd-policy.js'
 import { authorizeStageBudgetIfStuck, beginSkillLoadTiming, discardStageAttempt, finishSkillLoadTiming, judgeStageBudget, markStoryboardDelivered, recordToolOutcome, refundStageCharge, rollbackFailedConfirmIntentCard, settleConfirmIntentCard, stageBudgetEcho } from './stage-budget.js'
 import { intentGenreOfArgs, type SkillGenre } from './intent-genre.js'
+import { intentRouteOfArgs } from './spec-gate.js'
 import { judgeSkillGate, noteIntentGenre, noteSkillResult, skillNameOfArgs } from './skill-gate.js'
 import { shrinkToolResult } from './context-budget.js'
 import { STUDIO_ERROR_INFO_NAME, appendClockLine, wasPreGuardRejected } from './tool-error-boundary.js'
@@ -159,7 +160,7 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         if (isError) rollbackFailedConfirmIntentCard(sessionKey)
         else {
           settleConfirmIntentCard(sessionKey)
-          noteIntentGenre(sessionKey, intentGenreOfArgs(exec.arguments))
+          noteIntentGenre(sessionKey, intentGenreOfArgs(exec.arguments), intentRouteOfArgs(exec.arguments))
         }
       }
       if (isError && wasPreGuardRejected(exec)) {

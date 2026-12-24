@@ -139,6 +139,36 @@ test('体裁壳门禁：genre 命中六大体裁时 write_storyboard 必须先�
   }
 })
 
+test('知识型 dataviz 前置：data-viz 之外还必须加载 explainer-format-director', () => {
+  resetSkillGateForTests()
+  noteIntentGenre('s-gate', 'dataviz', 'web-native')
+  noteSkillResult('s-gate', 'data-viz-format-director', true)
+  const blocked = judgeSkillGate('write_storyboard', {}, base())
+  assert.equal(blocked.block, true, '只加载 data-viz 壳仍应被拒')
+  assert.match(blocked.reason, /explainer-format-director/u)
+
+  noteSkillResult('s-gate', 'explainer-format-director', true)
+  assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
+})
+
+test('brand 生成路线下游 executor 门禁：canvas / mixed 需先加载 brand-promo-video-generator', () => {
+  resetSkillGateForTests()
+  noteIntentGenre('s-gate', 'brand', 'canvas')
+  noteSkillResult('s-gate', 'brand-format-director', true)
+  const blocked = judgeSkillGate('write_storyboard', {}, base())
+  assert.equal(blocked.block, true, 'brand+canvas 缺下游 executor 应被拒')
+  assert.match(blocked.reason, /brand-promo-video-generator/u)
+
+  noteSkillResult('s-gate', 'brand-promo-video-generator', true)
+  assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
+
+  // web-native 不需要品牌生成 executor
+  resetSkillGateForTests()
+  noteIntentGenre('s-gate', 'brand', 'web-native')
+  noteSkillResult('s-gate', 'brand-format-director', true)
+  assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
+})
+
 test('genre 解析：显式参数优先、字段回退、中文值归一化', () => {
   assert.equal(normalizeGenre('product'), 'product')
   assert.equal(normalizeGenre('产品讲解'), 'product')
@@ -166,6 +196,12 @@ test('意图卡回执 mustLoadLines：点名称体裁壳与全部槽位 skill，
   for (const skill of ['krea2-turbo-writing', 'krea2-edit-writing', 'h3-prompt-writing', 'voiceover-writing', 'music-prompt-writing']) {
     assert.ok(product.includes(skill), `mustLoadLines 缺 ${skill}`)
   }
+  const dataviz = mustLoadLines('dataviz', 'web-native').join('\n')
+  assert.match(dataviz, /data-viz-format-director/u)
+  assert.match(dataviz, /explainer-format-director/u, 'dataviz 回执必须点名 explainer 前置')
+  const brandCanvas = mustLoadLines('brand', 'canvas').join('\n')
+  assert.match(brandCanvas, /brand-promo-video-generator/u, 'brand+canvas 回执必须点名下游 executor')
+  assert.match(brandCanvas, /step-cards\.md/u, '回执必须提醒落地后读 step-cards')
   const style = mustLoadLines('style', 'web-native').join('\n')
   assert.match(style, /未声明六大体裁/u)
   assert.doesNotMatch(style, /code-driven-explainer|manifest\.json|remotion/iu, '已退出的 Remotion 技能/路线不得再出现在加载回执里')
@@ -178,7 +214,7 @@ test('接线守卫：门禁挂在 pre-execute 且在阶段预算之前；post-ex
   assert.ok(gateIdx > 0, 'bash-command-policy.ts 未接 judgeSkillGate')
   assert.ok(budgetIdx > gateIdx, 'skill 门禁必须在阶段预算之前（被门禁拒收的调用不扣预算）')
   assert.match(policy, /noteSkillResult\(sessionKey, skillName, !isError\)/u, 'post-execute 必须记录 skill 加载结果')
-  assert.match(policy, /noteIntentGenre\(sessionKey, intentGenreOfArgs\(exec\.arguments\)\)/u, 'confirm_intent_card 成功必须记录 genre')
+  assert.match(policy, /noteIntentGenre\(sessionKey, intentGenreOfArgs\(exec\.arguments\), intentRouteOfArgs\(exec\.arguments\)\)/u, 'confirm_intent_card 成功必须记录 genre + route')
   assert.match(policy, /finishSkillLoadTiming\(sessionKey\)/u, '必须记录 skill 加载耗时（墙钟豁免）')
 
   const tools = readFileSync(join(ROOT, 'src/host-tools.ts'), 'utf8')

@@ -49,6 +49,17 @@
  */
 export type RenderRoute = 'web-native' | 'remotion' | 'mixed' | 'canvas'
 
+/**
+ * 交付卡 route.label 的取值：项目已声明路线时按意图卡路线如实记录；
+ * 老项目/未声明路线时由具体交付出口决定回落值（compose → canvas，timeline → web-native）。
+ */
+export function deliveryRouteLabelOf(
+  route: RenderRoute | undefined,
+  fallback: 'canvas' | 'web-native',
+): RenderRoute {
+  return route ?? fallback
+}
+
 export interface SpecGateVerdict {
   readonly intentCardSeen: boolean
   readonly storyboardLanded: boolean

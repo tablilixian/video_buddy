@@ -28,6 +28,8 @@ export interface ComposeDeliveryInput {
   readonly assetFile: string
   /** 落画布的成片节点 id（血缘用；没落节点传 null）。 */
   readonly nodeId: string | null
+  /** 交付卡 route.label：意图卡声明的路线（`canvas` / `mixed` / `web-native` / legacy `remotion`）。缺省由交付出口回落 `canvas`，不再误标 remotion。 */
+  readonly routeLabel?: string
   readonly durationSec: number
   readonly width?: number
   readonly height?: number
@@ -65,6 +67,7 @@ export async function deliverComposedVideo(input: ComposeDeliveryInput): Promise
       url: input.url,
       assetFile: input.assetFile,
       nodeId: input.nodeId,
+      routeLabel: input.routeLabel ?? 'canvas',
       durationSec: input.durationSec,
       ...(input.width === undefined ? {} : { width: input.width }),
       ...(input.height === undefined ? {} : { height: input.height }),

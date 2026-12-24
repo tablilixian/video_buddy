@@ -59,7 +59,7 @@ export function readPipelineFacts(projectDir: string): PipelineFacts {
   return {
     shotCount,
     hasManifest: existsSync(join(projectDir, 'build', 'manifest.json')),
-    hasWebNativeDelivery: deliveryRouteOf(projectDir) === 'web-native',
+    hasWebNativeDelivery: ['web-native', 'mixed'].includes(deliveryRouteOf(projectDir) ?? ''),
   }
 }
 

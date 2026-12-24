@@ -51,6 +51,8 @@ export interface WebNativeDeliveryInput {
   readonly openIssues: string | null
   /** CV-525：自动落画布节点时的标题（缺省 `成片`）。 */
   readonly canvasTitle?: string
+  /** 交付卡 route.label：`web-native`（纯代码）或 `mixed`（混排）；缺省 `web-native`。 */
+  readonly routeLabel?: string
   readonly signal?: AbortSignal
 }
 
@@ -107,7 +109,7 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
       assetFile: saved.assetFile,
       // CV-525：nodeId 指向自动落画布的成片节点（落画布失败时为 null —— 回执会说明）。
       nodeId,
-      routeLabel: 'web-native',
+      routeLabel: input.routeLabel ?? 'web-native',
       durationSec: input.durationSec,
       ...(input.width === undefined ? {} : { width: input.width }),
       ...(input.height === undefined ? {} : { height: input.height }),

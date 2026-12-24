@@ -151,6 +151,14 @@ test('CV-500 P1-2：route 恒落卡 —— 缺省 remotion（混编/Remotion 不
   }
 })
 
+test('三路线交付卡：compose_video 不再回落 remotion；timeline 按项目路线标 web-native / mixed', () => {
+  const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
+  assert.match(read('compose-delivery.ts'), /routeLabel: input\.routeLabel \?\? 'canvas'/u)
+  assert.match(read('web-native-delivery.ts'), /routeLabel: input\.routeLabel \?\? 'web-native'/u)
+  assert.match(read('host-tools.ts'), /routeLabel: deliveryRouteLabelOf\(specGateSnapshot\(sessionKeyOf\(exec\)\)\.route, 'canvas'\)/u)
+  assert.match(read('host-tools-web-native.ts'), /routeLabel: deliveryRouteLabelOf\(specGateSnapshot\(sessionKeyOf\(exec\)\)\.route, 'web-native'\)/u)
+})
+
 test('CV-500 P1-2：显式 routeLabel 覆盖缺省（web-native 拼片标记自己的路线）', () => {
   const dir = fixtureDir()
   try {

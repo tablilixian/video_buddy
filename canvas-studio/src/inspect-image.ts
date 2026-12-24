@@ -95,7 +95,7 @@ function u32(data: Uint8Array, at: number): number {
 /** 解码 PNG 为 RGBA8。任何不支持的形态都抛带明确原因的 Error（调用方转 CS-USER-ERR）。 */
 export function decodePng(buf: Uint8Array): DecodedPng {
   if (buf.length < 8 || PNG_SIGNATURE.some((byte, i) => buf[i] !== byte)) {
-    throwError('CS-USER-ERR', { message: '不是 PNG 文件（签名不符）。本工具只支持 PNG；JPG/WEBP 请先用其它手段转 PNG。' })
+    throwError('CS-USER-ERR', { message: '不是 PNG 文件（签名不符）。本工具只支持 PNG；若是 JPG/WEBP，可先执行 `ffmpeg -y -i <原图> <同名>.png` 或 `sips -s format png <原图> --out <同名>.png` 转 PNG 后再 inspect_image。' })
   }
   let ihdr: { width: number; height: number; bitDepth: number; colorType: number; interlace: number } | null = null
   let palette: Uint8Array | null = null

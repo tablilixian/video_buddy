@@ -62,7 +62,7 @@ import { composeVideoPrompt, parseVideoPromptSpec, promptRevOf, shotBeatNotice, 
 import { sessionKeyOf } from './tool-error-boundary.js'
 import { legacyRemotionEnabled } from './remotion-retirement.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
-import { intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
+import { deliveryRouteLabelOf, intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
 import { resolveDurationPolicy, storyboardNarrationAlignment, judgeNarrationWindows } from './duration-policy.js'
 import { applyNarrationDurationWriteback } from './narration-duration-writeback.js'
 import { applyNarrationTextWriteback } from './narration-text-writeback.js'
@@ -3454,7 +3454,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         fields: {
           type: 'string' as const,
           required: true,
-          description: 'JSON 字符串：意图卡字段数组，每项 {key,label,value,source,reason?,confidence?,kind?,options?}；source 取 explicit|inferred|conflict|needsUser|defaults，kind 取 choice|text|readonly，options 为 1–8 条候选字符串。1–12 项、key 唯一',
+          description: 'JSON 字符串：意图卡字段数组，每项 {key,label,value,source,reason?,confidence?,kind?,options?}；source 取 explicit|inferred|conflict|needsUser|defaults，kind 取 choice|text|readonly，options 为 1–8 条候选字符串。1–16 项、key 唯一',
         },
         question: { type: 'string' as const, description: '卡片标题，缺省「请核对本次制作的意图与假设」' },
         route: {
@@ -3499,7 +3499,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             ? { options: (raw.options as string[]).filter(o => o.trim() !== '').map(o => o.trim()) }
             : {}),
         }))
-        if (fields.length === 0 || fields.length > 12) throwError('CS-AGENT-FIX', { message: 'fields 需要 1–12 项' })
+        if (fields.length === 0 || fields.length > 16) throwError('CS-AGENT-FIX', { message: 'fields 需要 1–16 项' })
         if (fields.some(field => (field.options?.length ?? 0) > 8)) {
           throwError('CS-USER-ERR', { message: '每个字段的 options 最多 8 项' })
         }
@@ -4269,6 +4269,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           registry,
           projectId,
           url: result.url,
+          routeLabel: deliveryRouteLabelOf(specGateSnapshot(sessionKeyOf(exec)).route, 'canvas'),
           assetFile: result.url.split('/').pop() ?? '',
           nodeId: composedNode.id,
           durationSec: result.duration,

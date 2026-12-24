@@ -63,8 +63,8 @@ export const SKILL_ROUTING_SECTION_TEXT = `## VideoBuddy 创作任务路由（�
 
 - 意图卡之前**禁止提前加载路线专用知识 skill**；**体裁壳（\`*-format-director\`）与能力槽位 skill 不受此限，且应当在意图卡之前或意图卡之后立即加载**。
 - 「科普 / 讲解 / 知识短片」这类**体裁触发词不足以决定路线**。体裁回答「给谁看、怎么讲」，路线回答「用什么工具出片」，后者由意图卡定。
-- 意图卡请**显式填 \`route\`**，取值只有三种：\`web-native\`（逐镜 HTML，代码路线）、\`canvas\`（H3 AI 生成路线，留空默认按它处理）、\`mixed\`（同片逐镜混排：部分镜 web-native、部分镜 canvas 生成）。填了 \`route\` 工具层会按它拒收另一条路的工具；不填则路线只活在对话里（时长口径按生成路线）。
-- 意图卡请**显式填 \`genre\`**（product / brand / social / explainer / dataviz / drama / style / none）：六大体裁由宿主校验对应体裁壳是否已加载；风格链（3D 动画 / 手绘 / MV / 纸艺等）或不确定写 \`style\` / \`none\`。回执会按 \`genre\` + \`route\` 直接点名「下一步必须加载的 skill」，照做即可，不用自己去 catalog 里猜。
+- 意图卡请**显式填 \`route\`**，取值只有三种：\`web-native\`（逐镜 HTML，代码路线）、\`canvas\`（H3 AI 生成路线）、\`mixed\`（同片逐镜混排：部分镜 web-native、部分镜 canvas 生成）。填了 \`route\` 工具层会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不锁路线（虽按生成路线口径处理，但容易跑偏，请显式填）。
+- 意图卡请**显式填 \`genre\`**（product / brand / social / explainer / dataviz / drama / style / none）：六大体裁由宿主校验对应体裁壳是否已加载；其中 **dataviz 同时是知识型，需先加载 \`explainer-format-director\`**；**brand 走 canvas / mixed 生成路线时，还需加载下游 \`brand-promo-video-generator\`**；风格链（3D 动画 / 手绘 / MV / 纸艺等）或不确定写 \`style\` / \`none\`。回执会按 \`genre\` + \`route\` 直接点名「下一步必须加载的 skill」，照做即可，不用自己去 catalog 里猜。
 - 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
 
 ## 能力槽位绑定表（写提示词 / 调生成工具前必须加载，宿主会拒收未加载的调用）
@@ -79,11 +79,12 @@ export const SKILL_ROUTING_SECTION_TEXT = `## VideoBuddy 创作任务路由（�
 | \`camera-language\` | \`cinematic-moves\` | 运镜词汇（可选，不单独设门禁） |
 
 - 上表与 \`skills/canvas-studio-creation/references/toolchain.md\` §能力槽位绑定表同源，宿主按同一张表门禁；写任何提示词前**先 \`skill(name=…)\` 加载对应 skill** 再调生成工具。
+- 混排 / 生成路线特别提醒：第一次无参考图生图前先加载 \`krea2-turbo-writing\`（不要只加载 \`krea2-edit-writing\`）；带参考图改图才用 \`krea2-edit-writing\`；视频生成/合成前加载 \`h3-prompt-writing\`。
 - 加载失败（名字写错等）会记一次失败并**自动降级放行**，不要反复重试同一个失败名；\`skill\` 加载本身不计分册额度、不计入 S1 墙钟。
 
 ## 步骤门：每个阶段只交付当前步骤的结果（P0-2 · 2026-12-15 真机复盘；2026-12-22 修订）
 
-- **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ **加载体裁壳与所需槽位 skill** → 故事板（\`write_storyboard\`）→ 用户确认落地 → 按路线制作（web-native 逐镜 HTML / canvas 逐镜生成 / mixed 逐镜混排）。上一阶段的结果交付之前，不做下一阶段的调研。
+- **顺序就是交付物**：意图卡（\`confirm_intent_card\`）→ **加载体裁壳与所需槽位 skill** → 故事板（\`write_storyboard\`）→ 用户确认落地 → **先读 \`skills/canvas-studio-creation/references/step-cards.md\` 对应步骤** → 按路线制作（web-native 逐镜 HTML / canvas 逐镜生成 / mixed 逐镜混排）。上一阶段的结果交付之前，不做下一阶段的调研。故事板落地后不要凭记忆开做：步骤、分册和工具链入口以 \`step-cards.md\` 为准。
 - **意图卡之后，下一个动作必须是 \`write_storyboard\` 的前置 = 完成意图卡回执点名的 skill 加载**：短稿可一笔九节齐传并带 \`awaitingLanding:true\`；长稿分笔写，收尾笔带 \`awaitingLanding:true\`。写完 Host 结束回合，用户在覆盖层点「确认落地」后才进入下游（Host 不会自动落地）。六大体裁未加载对应 \`*-format-director\` 时 \`write_storyboard\` 会被宿主拒收（\`genre=style/none\` 不拦）。**自检**：意图卡之后非 skill 加载的工具调用数到 4 而故事板还没写 ⇒ 立刻停下先写故事板，不许「先把下游工具查清楚再写」（真机 session-88feed01：34 分钟、43 步、46 次 bash 全在读插件源码，故事板一次没调）。
 - **阶段一提问限量**：故事板阶段 \`ask_user_choice\` 最多 3 问（意图卡不计），只问只有用户能答的（Look 样张确认 / 音色人格 / 素材口径等）；用户点名的风格 / 体裁 skill 内部的 STEP 卡计入这 3 问。不要逐段确认，也不要用纯文本列表提问；超时按推荐项继续。
 - **故事板阶段只读这几本**：\`intent-card.md\`（已读）、\`screenplay.md\`、\`shot-format.md\`（知识型另加 \`structure-patterns.md\` / \`knowledge-sources.md\`，并先加载 \`explainer-format-director\`）；参数/返回契约查 \`tool-contracts.md\` §1；能力槽位绑定表见 \`toolchain.md\` §能力槽位绑定表（必查）。\`web-native-authoring.md\` / \`audio-first.md\` / \`toolchain-shots.md\` / \`toolchain-voice.md\` / \`toolchain-assemble.md\` 及渲染 / TTS / 混音的实现细节一律等故事板落地后再看。

@@ -127,12 +127,17 @@ test('buildAudioTrackArgs：-i × N + filter_complex + aac 48k 立体声 + 钉�
   assert.equal(args[args.length - 1], '/t/a.m4a')
 })
 
-test('CV-500 优化：交付归一化 filter 口径与交付闸逐字对齐（−16 LUFS / −1.5 dBTP）', () => {
+test('CV-500 优化：交付归一化 filter 留真峰余量（−16 LUFS / loudnorm TP=-2 + alimiter −2 dBFS，交付闸 −1.5 dBTP）', () => {
   assert.match(DELIVERY_LOUDNORM_FILTER, /loudnorm=I=-16/u)
   assert.ok(
-    DELIVERY_LOUDNORM_FILTER.includes(`TP=${String(DELIVER_TRUE_PEAK_CEILING_DBTP)}`),
-    '装配层的真峰目标必须与交付闸同源，否则真机 −1.4 dBTP 被拒两次的故事会重演',
+    DELIVERY_LOUDNORM_FILTER.includes('TP=-2'),
+    '装配层 loudnorm 必须比交付闸（−1.5 dBTP）更严，避免编码过采样测得 −1.4 被拒',
   )
+  assert.ok(
+    DELIVERY_LOUDNORM_FILTER.includes('alimiter=limit=0.7943:level=false'),
+    'loudnorm 后必须补 −2 dBFS 限幅（level=false），避免真峰越线',
+  )
+  assert.ok(DELIVER_TRUE_PEAK_CEILING_DBTP === -1.5, '交付闸仍为 −1.5 dBTP')
 })
 
 test('CV-500 优化：withDeliveryLoudnorm 只插在 [out] 之前，不匹配则原样返回', () => {

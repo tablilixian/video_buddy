@@ -122,6 +122,8 @@ test('S4 项目事实：读 web-native 镜页数 / manifest / 交付卡路线；
     assert.equal(readPipelineFacts(root).hasWebNativeDelivery, false, 'Remotion 路线的交付卡不算走过 timeline')
     await writeFile(join(root, 'deliver', 'card.json'), JSON.stringify({ route: { label: 'web-native' } }), 'utf8')
     assert.equal(readPipelineFacts(root).hasWebNativeDelivery, true)
+    await writeFile(join(root, 'deliver', 'card.json'), JSON.stringify({ route: { label: 'mixed' } }), 'utf8')
+    assert.equal(readPipelineFacts(root).hasWebNativeDelivery, true, 'mixed 成片也走过 timeline 交付')
     await writeFile(join(root, 'deliver', 'card.json'), '{ broken', 'utf8')
     assert.equal(readPipelineFacts(root).hasWebNativeDelivery, false, '卡读不出来 ⇒ 不算（不抛）')
   } finally {

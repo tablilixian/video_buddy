@@ -29,6 +29,7 @@
  * 但文字没有约束力 —— 真机两场都没加载且调用成功。门禁只认“加载成功/失败过”。
  */
 import { normalizeGenre, type SkillGenre } from './intent-genre.js'
+import type { RenderRoute } from './spec-gate.js'
 
 export { GENRE_OPTIONS, intentGenreOfArgs, normalizeGenre, type SkillGenre } from './intent-genre.js'
 
@@ -65,6 +66,25 @@ export const SLOT_TOOL_HINTS: Readonly<Record<string, string>> = {
   'camera-language': '运镜词汇（可选，不单独设门禁）',
 }
 
+/**
+ * 六大体裁中额外需要前置定向壳的体裁（dataviz 同时是知识型讲解，按知识型纪律
+ * 需要先由 `explainer-format-director` 完成受众/记忆点/结构定向）。
+ */
+export function requiredDirectorsFor(genre: SkillGenre): string[] {
+  if (genre === 'style' || genre === 'none') return []
+  const primary = GENRE_DIRECTOR[genre]
+  return genre === 'dataviz' ? [primary, GENRE_DIRECTOR.explainer] : [primary]
+}
+
+/**
+ * 体裁壳路由表指定的下游 executor（当前仅 brand 的生成链在宿主侧可确定；
+ * web-native 路线不需要生成 executor）。
+ */
+export function requiredExecutorFor(genre: SkillGenre, route: RenderRoute | undefined): string | undefined {
+  if (genre === 'brand' && (route === 'canvas' || route === 'mixed')) return 'brand-promo-video-generator'
+  return undefined
+}
+
 /** 工具调用参数里取 skill 名（`skill` 工具唯一参数 `name`）。 */
 export function skillNameOfArgs(args: unknown): string | undefined {
   if (typeof args !== 'object' || args === null) return undefined
@@ -81,6 +101,8 @@ interface SkillGateState {
   readonly failed: Set<string>
   /** 意图卡声明的体裁（最近一次成功确认）。 */
   genre?: SkillGenre
+  /** 意图卡声明的路线（最近一次成功确认；用于体裁下游 executor 门禁）。 */
+  route?: RenderRoute
   /** 是否已成功确认过意图卡（用于回执提示）。 */
   intentSeen: boolean
 }
@@ -115,11 +137,16 @@ export function noteSkillResult(sessionKey: string | undefined, skillName: strin
   state.failed.add(name)
 }
 
-/** 记录意图卡声明的体裁（`confirm_intent_card` 成功时调用）。 */
-export function noteIntentGenre(sessionKey: string | undefined, genre: SkillGenre | undefined): void {
+/** 记录意图卡声明的体裁与路线（`confirm_intent_card` 成功时调用）。 */
+export function noteIntentGenre(
+  sessionKey: string | undefined,
+  genre: SkillGenre | undefined,
+  route?: RenderRoute,
+): void {
   const state = stateOf(sessionKey, true) as SkillGateState
   state.intentSeen = true
   if (genre !== undefined) state.genre = genre
+  if (route !== undefined) state.route = route
 }
 
 /**
@@ -210,13 +237,20 @@ export function slotSkillRejectText(toolName: string, requirement: SkillRequirem
   ].join('\n')
 }
 
-/** `write_storyboard` 缺体裁壳的拒收回执。 */
-export function genreShellRejectText(genre: SkillGenre, director: string): string {
-  return [
-    `⛔ 意图卡已声明体裁 \`genre=${genre}\`，写故事板之前必须先完成体裁壳定向：\`skill(name="${director}")\`。`,
+/** `write_storyboard` 缺体裁壳 / 下游 executor 的拒收回执。 */
+export function genreShellRejectText(genre: SkillGenre, directors: readonly string[], executor?: string): string {
+  const shells = directors.map((director) => `\`skill(name="${director}")\``).join('、')
+  const lines = [
+    `⛔ 意图卡已声明体裁 \`genre=${genre}\`，写故事板之前必须先完成体裁壳定向：${shells}。`,
     '宿主会校验：命中六大体裁（product / brand / social / explainer / dataviz / drama）而对应 `*-format-director` 未加载时，`write_storyboard` 会被拒收。',
-    '现在先加载该体裁壳、按它的定向三问补全意图卡 / 故事板结论，再重试 `write_storyboard`；若加载失败一次，宿主会自动放行。',
-  ].join('\n')
+  ]
+  if (executor !== undefined) {
+    lines.push(
+      `⛔ 该体裁在生成路线下的下游 executor 也必须先加载：\`skill(name="${executor}")\`（按体裁壳路由表选定并声明链路后再写故事板）。`,
+    )
+  }
+  lines.push('现在先加载上面的 skill、按定向三问补全意图卡 / 故事板结论，再重试 `write_storyboard`；若加载失败一次，宿主会自动放行。')
+  return lines.join('\n')
 }
 
 /**
@@ -229,8 +263,14 @@ export function judgeSkillGate(name: string, args: unknown, options: SkillGateOp
   if (name === 'write_storyboard') {
     const genre = state?.genre ?? options.fallbackGenre
     if (genre !== undefined && genre !== 'style' && genre !== 'none') {
-      const director = GENRE_DIRECTOR[genre]
-      if (!satisfied(state, director)) return { block: true, reason: genreShellRejectText(genre, director) }
+      const directors = requiredDirectorsFor(genre)
+      if (directors.some((director) => !satisfied(state, director))) {
+        return { block: true, reason: genreShellRejectText(genre, directors) }
+      }
+      const executor = requiredExecutorFor(genre, state?.route)
+      if (executor !== undefined && !satisfied(state, executor)) {
+        return { block: true, reason: genreShellRejectText(genre, directors, executor) }
+      }
     }
     return ALLOW
   }
@@ -249,11 +289,17 @@ export function judgeSkillGate(name: string, args: unknown, options: SkillGateOp
 export function mustLoadLines(genre: SkillGenre | undefined, route?: string): string[] {
   const lines: string[] = []
   if (genre !== undefined && genre !== 'style' && genre !== 'none') {
-    const director = GENRE_DIRECTOR[genre]
+    const directors = requiredDirectorsFor(genre)
     lines.push(
       `## 下一步必须加载的 skill（宿主校验，非建议）`,
-      `- 体裁壳：\`skill(name="${director}")\`（意图卡 genre=${genre}）—— \`write_storyboard\` 之前必须加载，未加载会被拒收；完成定向三问后再写故事板。`,
+      `- 体裁壳：${directors.map((director) => `\`skill(name="${director}")\``).join(' + ')}（意图卡 genre=${genre}）—— \`write_storyboard\` 之前必须加载，未加载会被拒收；完成定向三问后再写故事板。`,
     )
+    const executor = requiredExecutorFor(genre, route as RenderRoute | undefined)
+    if (executor !== undefined) {
+      lines.push(`- 体裁下游 executor：\`skill(name="${executor}")\`（brand 壳生成链；当前 route=${String(route)}）—— \`write_storyboard\` 之前必须加载，未加载会被拒收。`)
+    } else if (genre !== 'dataviz' && genre !== 'explainer') {
+      lines.push('- 按体裁壳定向结果选定下游 executor/风格链后，先加载对应 executor skill 再写故事板；不要直接跳过体裁壳路由。')
+    }
   } else {
     lines.push(
       '## 下一步必须加载的 skill（宿主校验，非建议）',
@@ -266,9 +312,13 @@ export function mustLoadLines(genre: SkillGenre | undefined, route?: string): st
     lines.push(`  · ${hint} → \`skill(name="${SLOT_SKILLS[slot]}")\``)
   }
   lines.push('- 加载顺序：先体裁壳（完成定向）→ 再按本阶段要调用的生成工具加载对应槽位 skill；加载失败一次宿主即降级放行，不要反复重试同一个失败名。')
+  if (route === 'mixed' || route === 'canvas') {
+    lines.push('- 生成槽位提前量：无参考图生图先加载 `krea2-turbo-writing`（不要只加载 `krea2-edit-writing`）；带参考图改图才用 `krea2-edit-writing`；视频生成/合成前加载 `h3-prompt-writing`。')
+  }
   if (route === 'mixed') {
     lines.push('- 路线提示：mixed（逐镜混排）请在故事板里逐镜记录制作方式（web-native HTML / canvas 生成），成片统一画幅/fps 后由拼装层收口。')
   }
+  lines.push('- 故事板落地后、进入制作前：先读 `references/step-cards.md` 对应步骤（阶段导航入口），按步骤门/回执逐镜推进。')
   return lines
 }
 

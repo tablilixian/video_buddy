@@ -22,7 +22,7 @@
 
 | 参数 | 必填 | 形态 |
 |---|---|---|
-| `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–12 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly。**知识型必带 `memoryPoint` / `structure` / `keyPoints` 三项**（值为字符串，`keyPoints` 写在一项里用顿号分隔） |
+| `fields` | 是 | JSON 字符串：字段数组，每项 `{key,label,value,source,reason?,confidence?,kind?,options?}`；1–16 项、key 唯一；`source` ∈ explicit/inferred/conflict/needsUser/defaults；`kind` ∈ choice/text/readonly。**知识型必带 `memoryPoint` / `structure` / `keyPoints` 三项**（值为字符串，`keyPoints` 写在一项里用顿号分隔） |
 | `question` | 否 | 卡片标题（缺省「请核对本次制作的意图与假设」） |
 | `route` | **强烈建议填** | 三选一：`web-native`（逐镜 HTML）、`canvas`（H3 逐镜生成）或 `mixed`（两者逐镜混排）。填了路线工具层才按它拒另一条路的工具；写否定句（如「不走 web-native」）按未声明处理 |
 

@@ -10,7 +10,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isAbsolute, join, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isIP } from 'node:net'
+import { assertSafeDownloadUrl, downloadExternalBytes } from './net-guard.js'
 import {
   ASSET_TRASH_DIR,
   DEFAULT_RESOLUTION,
@@ -592,54 +592,6 @@ async function downloadBytes(
 }
 
 /**
- * CR-011：SSRF 防护——只允许 http/https，且目标地址不得指向受限网段。
- * 覆盖本产品实际可被利用的攻击面：agent 参数诱导 Host 抓取云元数据
- * （169.254.169.254）、本机服务（127.0.0.1 / localhost）、内网（10/8、172.16/12、
- * 192.168/16、链路本地）。hostname 即 IP 字面量时直接判定；主机名只额外拦
- * localhost 族（DNS 级「域名解析到私网」属理论攻击面，桌面本机 app 已有
- * loopback 同源门禁兜底，不做 DNS 解析以免引入网络依赖与延迟）。
- */
-async function assertSafeDownloadUrl(url: string): Promise<void> {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    throwError('CS-NET-009', { detail: `非法下载地址: ${url}` })
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throwError('CS-NET-009', { detail: `仅支持 http/https 下载地址，收到: ${parsed.protocol}` })
-  }
-  const hostname = parsed.hostname
-  const lower = hostname.toLowerCase()
-  if (lower === 'localhost' || lower.endsWith('.localhost')) {
-    throwError('CS-NET-009', { detail: `下载地址指向受限网络: ${hostname}` })
-  }
-  if (isIP(hostname) !== 0 && isBlockedIp(hostname)) {
-    throwError('CS-NET-009', { detail: `下载地址指向受限网络: ${hostname}` })
-  }
-}
-
-/** IPv4/IPv6 受限网段判定（环回/私网/链路本地/ULA/保留/组播/广播）。 */
-function isBlockedIp(ip: string): boolean {
-  if (ip === '::1' || ip === '::') return true
-  const v4 = ip.startsWith('::ffff:') ? ip.slice('::ffff:'.length) : ip
-  const parts = v4.split('.').map(Number)
-  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
-    const a = parts[0]!
-    if (a === 0 || a === 127 || a === 10 || a === 255) return true // 保留 / 环回 / A 私网 / 广播
-    if (a === 172 && parts[1]! >= 16 && parts[1]! <= 31) return true // 172.16/12
-    if (a === 192 && parts[1]! === 168) return true // 192.168/16
-    if (a === 169 && parts[1]! === 254) return true // 链路本地（含 169.254.169.254 云元数据）
-    if (a >= 224) return true // 组播/保留
-    return false
-  }
-  const lower = ip.toLowerCase()
-  // IPv6 ULA fc00::/7、链路本地 fe80::/10。
-  return lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe8')
-    || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')
-}
-
-/**
  * P10 `/health` 前置探针：所有 Drama 请求先确认后端可达（结果缓存 30s），
  * 宕机时立刻给出中文提示，而不是让用户在长超时里干等。
  *
@@ -825,12 +777,12 @@ async function uploadImage(sourceUrl: string, signal?: AbortSignal, port?: numbe
  * —— 本函数只负责「安全地拿到外部字节」。
  */
 export async function downloadExternalImageBytes(url: string, signal?: AbortSignal): Promise<Buffer> {
-  await assertSafeDownloadUrl(url)
-  return downloadBytes(url, signal, {
+  const result = await downloadExternalBytes(url, signal, {
     maxBytes: IMAGE_DOWNLOAD_MAX_BYTES,
     timeoutMs: IMAGE_DOWNLOAD_TIMEOUT_MS,
     label: '图片下载',
   })
+  return result.bytes
 }
 
 /**

@@ -60,7 +60,8 @@ const TEMPLATE_CHANNEL_ON = templateChannelEnabled()
 // 2026-12-16（R3/R4）：+download_image / +web_attach_shot_asset —— 62 → 64 / 关模板 61 → 63。
 // 2026-12-19：+extend_stage_budget（用户明确要求继续时直接追加阶段额度）—— 64 → 65 / 关模板 63 → 64。
 // P5（2026-12-24）：+cut_video（Host 侧 ffmpeg 视频裁剪，落新视频节点）—— 65 → 66 / 关模板 64 → 65。
-const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 66 : 65
+// 2026-12-24 站点资源提取：+site_probe / +download_site_video / +video_contact_sheet —— 66 → 69 / 关模板 65 → 68。
+const EXPECTED_TOOL_COUNT = TEMPLATE_CHANNEL_ON ? 69 : 68
 
 /** 钉死的全量名单（升序）—— 顺序无关，比对前会排序。 */
 const EXPECTED_TOOL_NAMES = [
@@ -131,6 +132,9 @@ const EXPECTED_TOOL_NAMES = [
   'render_composition',
   // 2026-12-16（R3/R4）：外链图片下载 + 镜页素材搬运。
   'download_image',
+  'download_site_video',
+  'site_probe',
+  'video_contact_sheet',
   'web_attach_shot_asset',
   // CV-500/T-25：web-native 四工具。
   'web_write_shot_html',

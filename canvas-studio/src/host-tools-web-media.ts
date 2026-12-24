@@ -173,7 +173,7 @@ export function defineWebMediaTools(deps: WebMediaToolsDeps): ReturnType<typeof 
         + '\n**视频**（`videoMode`）：'
         + '`copy`（缺省）用 ffmpeg `-c copy -an` **去音轨**复制，页面 `<video src="./assets/…" muted playsinline preload="auto">`（逐帧渲染会对 video 做 currentTime seek；必须带 muted，WN-09 缺 muted 判 error）；'
         + '`poster`（+`atSec`）抽一帧 PNG 当静态图（零风险，配 CSS 动画）；'
-        + '`frames`（+`frameFps` / `maxFrames` / `width`）导出帧序列 `f_0001.jpg…`，页面用 `steps()` 或 `<img>` 序列播放。'
+        + '`frames`（+`frameFps` / `maxFrames` / `width`）导出帧序列 `f_0001.jpg…`，页面用 `steps()` 或 `<img>` 序列播放（只适合几秒短片段，且不支持 `atSec`；整片动态请用 `copy` + 页面 `data-wn-start`/`data-wn-end` 截片段）。'
         + '\n\n**音频不入镜页**（WN-09：页面发声进不了成片）—— 旁白走 `tts_narration` + `web_render_timeline({ narrations })`，BGM 走 `bgmPath`。'
         + '\n\n**缓存**：镜目录 `assets/**` 已纳入 `web_render_shot` 指纹与 `web_render_timeline` 复用判据 —— 换素材后自动重渲该镜。',
       parameters: {
@@ -183,7 +183,7 @@ export function defineWebMediaTools(deps: WebMediaToolsDeps): ReturnType<typeof 
         path: { type: 'string' as const, description: '来源③：项目目录内的本地绝对路径（项目外路径拒收）' },
         name: { type: 'string' as const, description: '可选：落进 `assets/` 后的文件名（`[A-Za-z0-9._-]{1,96}`；扩展名须与源一致或省略自动补；缺省沿用源名）' },
         videoMode: { type: 'string' as const, description: '可选（视频）：`copy`（缺省，去音轨复制）/ `poster`（抽一帧静态图）/ `frames`（帧序列）' },
-        atSec: { type: 'number' as const, description: '可选（poster）：抽帧时刻秒（缺省 0）' },
+        atSec: { type: 'number' as const, description: '可选（仅 poster 有效）：抽帧时刻秒（缺省 0）；frames 模式传 atSec 会拒收' },
         frameFps: { type: 'number' as const, description: '可选（frames）：采样帧率（缺省 12）' },
         maxFrames: { type: 'number' as const, description: '可选（frames）：最多帧数（缺省 300；超限拒收，不静默截断）' },
         width: { type: 'number' as const, description: '可选（poster / frames / image 复用尺寸注释）：输出宽度 px（等比缩放；缺省原尺寸）' },

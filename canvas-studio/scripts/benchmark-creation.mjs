@@ -73,14 +73,14 @@ export const BENCHMARK_POLICY = {
     probe: [
       'bash', 'shell', 'persistent_bash', 'read', 'read_image', 'grep', 'glob', 'ls',
       'media_probe', 'web_search', 'web_fetch', 'web_image_search',
-      'image2vl', 'video2vl', 'inspect_image',
+      'image2vl', 'video2vl', 'inspect_image', 'site_probe', 'video_contact_sheet',
     ],
     cost: [
       'tts_narration', 'tts_voiceover', 'music_generation', 'image_generate', 'image_generate_withtxt',
       'video_generate', 'video_composite', 'web_render_shot', 'render_composition',
       'web_render_timeline', 'compose_video',
     ],
-    web: ['web_search', 'web_fetch', 'web_image_search'],
+    web: ['web_search', 'web_fetch', 'web_image_search', 'site_probe'],
     knowledgeRead: ['read', 'grep', 'glob', 'ls', 'bash', 'shell'],
   },
   patterns: {

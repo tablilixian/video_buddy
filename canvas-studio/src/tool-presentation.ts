@@ -73,7 +73,11 @@ export const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   web_preview_open: { tier: 'A', title: '打开网页预览', icon: '预' },
   // 2026-12-16（R3/R4）：外链图片下载与镜页素材搬运。
   download_image: { tier: 'A', title: '下载外部图片', icon: '图' },
+  download_site_video: { tier: 'A', title: '下载官网视频', icon: '载' },
   web_attach_shot_asset: { tier: 'A', title: '镜页素材入库', icon: '材' },
+  // 2026-12-24：站点资源探测与视频选段拼贴（官网推广片素材链路）。
+  site_probe: { tier: 'B', title: '探测站点资源', icon: '站' },
+  video_contact_sheet: { tier: 'B', title: '生成选段拼贴', icon: '拼' },
   // REQ-041 第 2 批（2026-11-25）：单段重渲 —— 「只换这一屏」，与「代码合成成片」同档 A
   // （两者都真的动了盘上的媒体产物，用户需要看到它发生了）。
   rerender_segment: { tier: 'A', title: '重渲这一屏', icon: '段' },
@@ -507,6 +511,9 @@ const TOOL_TITLE_EN: Readonly<Record<string, string>> = {
   上传文件: 'Upload file',
   上传素材: 'Upload asset',
   下载外部图片: 'Download external image',
+  下载官网视频: 'Download site video',
+  探测站点资源: 'Probe site resources',
+  生成选段拼贴: 'Generate video contact sheet',
   代码合成成片: 'Compose film in code',
   修改文件: 'Edit file',
   停止插件: 'Stop plugin',

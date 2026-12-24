@@ -13,13 +13,13 @@
 
 | 来源 | 做法 | 注意 |
 |---|---|---|
-| 官网图片直链 | `download_image({ url, title })` → 返回 `nodeId` / `localPath` / `url` | 只收 png / jpg / webp / gif / bmp 直链（SVG 与网页地址会被拒收）；SSRF 护栏 + 32MB 上限；不花钱 |
+| `site_probe` 拿到的官网图片直链（**主路径**） | `site_probe({ url })` → `images[]`（og:image / icon / `<img>` / CSS url / JS 字面量）→ `download_image({ url, title })` → 返回 `nodeId` / `localPath` / `url` | `download_image` 只收 png / jpg / webp / gif / bmp 直链（SVG 与网页地址会被拒收）；SSRF 护栏 + 32MB 上限；不花钱 |
 | 用户上传 / 画布已有图片节点 | 直接用节点 id 或 `@ref[标题]` | 最真实、最省事；先 `list_references` / 看画布有没有现成素材 |
-| 官网 SVG logo | 优先找官网的 PNG 形态（apple-touch-icon、og:image、图标 PNG） | `download_image` 不收 SVG；都没有就请用户上传 PNG 版，不用手描近似 |
+| 官网 SVG logo | 优先找官网的 PNG 形态（apple-touch-icon、og:image、图标 PNG） | `download_image` 不收 SVG；`site_probe` 会自动跳过 SVG 并告警；都没有就请用户上传 PNG 版，不用手描近似 |
 
-- 图片链接怎么来：`web_fetch` 返回的 markdown 里若保留了图片地址可直接用；或用 `web_search` 找官网的图标 / 媒体包页面；不要凭印象拼 URL。
+- **图片链接从 `site_probe` 来，不要自己 `bash curl` + `grep` 刨 HTML/CSS/JS**。`web_fetch` 只给 markdown 正文（资源属性全被剥离），`site_probe` 才给结构化直链；`confidence: "medium"` 的 JS 字面量必须下载后核实内容与版权。
 - 下载完先用 `read_image(file_path=…)` 看一眼图本身（是不是官网 logo、有没有水印、清不清楚）；要裁切或取局部用 `image_crop`；要定位截图里的界面区域可用 `inspect_image` 的 `grid` / `bbox-dark` / `bbox-bright`。
-- 取品牌主色用 `inspect_image({ filePath, mode: "colors" })` 或 `mode: "sample"`（只支持 PNG）；非 PNG 用 `read_image` 目测近似，别为取色去写脚本。
+- 取品牌主色用 `inspect_image({ filePath, mode: "colors" })` 或 `mode: "sample"`（只支持 PNG）；非 PNG 用 `read_image` 目测近似。`site_probe.brandColors` 只是候选提示，**不得直接写进 tokens 而不核验**，别为取色去写脚本。
 
 ## 3 入镜：`web_attach_shot_asset`
 
@@ -39,7 +39,7 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 
 ## 4 视频素材：让官网视频真实播放
 
-**前提**：镜页里的视频文件必须已经在项目里（用户上传成画布视频节点，或项目资产目录里有文件）。`download_video` 只支持抖音 / B 站 / YouTube 视频页白名单，官网自托管的 mp4 直链不在白名单，不要拿它硬试；官网视频两条路：**官网公开 mp4 直链用 `bash curl -L` 下到 `<项目目录>/assets/` 再 `web_attach_shot_asset(path=…)`**（见 4.3），或请用户在画布上传该视频后用节点 id 接入。
+**前提**：镜页里的视频文件必须已经在项目里（用户上传成画布视频节点，或项目资产目录里有文件）。`download_video` 只支持抖音 / B 站 / YouTube 视频页白名单，官网自托管的 mp4 直链不在白名单，不要拿它硬试；官网视频主路径是 **`site_probe` 拿 `videos[]` → `download_site_video({ url })` 落地并建画布节点**（见 4.3）。视频较长、不知挑哪段时先 `video_contact_sheet({ nodeId })` 一次出拼贴图 + `read_image` 一次选段。
 
 ### 4.1 三种 `videoMode`
 
@@ -60,15 +60,16 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 ```
 
 - `<video>` **必须 `muted`**（WN-09：带音轨或缺 `muted` 判 error）；不要写 `autoplay` 并指望它按墙钟播——时间由宿主逐帧 seek 驱动，`autoplay` 在逐帧渲染下不可靠。
-- 先用 `media_probe` 看视频时长与分辨率，再决定 `data-wn-start` / `data-wn-end` 取哪一段（通常取官网演示里信息最密、镜头最稳的 4–6 秒）。
+- `download_site_video` 回执已带实测时长与分辨率；要挑哪一段用 `video_contact_sheet({ nodeId })` 出一张带「格号→秒数」映射的拼贴图 + `read_image` 一次选定，再写 `data-wn-start` / `data-wn-end`（通常取官网演示里信息最密、镜头最稳的 4–6 秒），不要反复 `bash ffmpeg tile` 逐帧翻找。
 - 视频在页面里的位置与尺寸按官网首屏比例摆：常见做法是放在一个圆角卡片里，卡片本身用 `overflow: hidden` + `border-radius`，视频 `object-fit: cover`。
 
 ### 4.3 站点视频没有本地文件时
 
 1. 先看用户是否已上传（`list_references` / 画布视频节点）；有就按 4.1 `copy` 接入。
-2. 官网自托管的公开 `.mp4` 直链（页面 `<video src>` 或 `web_fetch` 拿到的地址）：本 skill 的授权就是「推广该官网」，可直接用 `bash curl -L <url> -o <项目目录>/assets/<name>.mp4` 下载，再 `web_attach_shot_asset({ shotId, path: "<项目目录>/assets/<name>.mp4", videoMode: "copy" })` 入镜——只下官网自己的公开演示素材，不搬第三方/付费/需登录内容；`download_video` 只收抖音 / B 站 / YouTube 视频页，不要拿它试官网直链。
-3. 抓不到直链 / 要登录：请用户上传文件，不绕过登录墙。
-4. 用户拿不到视频：改用 `poster` 静图 + CSS 缓慢推近，或把这一镜改成纯排版 / 文案镜。
+2. 调 `site_probe({ url })` 拿 `videos[]`；把官网自托管的公开 `.mp4` / `.webm` 直链喂给 `download_site_video({ url })`（逐跳 SSRF 护栏 + 魔数校验 + 128MB 上限 + 建画布节点），再 `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })` 入镜——只下官网自己的公开演示素材，不搬第三方/付费/需登录内容；`download_video` 只收抖音 / B 站 / YouTube 视频页，不要拿它试官网直链。
+3. **最后兜底**：仅当 `download_site_video` 明确失败且用户已授权该直链时，才可用 `bash curl -L <url> -o <项目目录>/assets/<name>.mp4` 下载并 `web_attach_shot_asset({ shotId, path: … })`；**不得为绕开 SSRF 护栏而用 bash 重试被拒的内网 / 环回 / 云元数据地址**。
+4. 抓不到直链 / 要登录：请用户上传文件，不绕过登录墙。
+5. 用户拿不到视频：改用 `poster` 静图 + CSS 缓慢推近，或把这一镜改成纯排版 / 文案镜。
 
 ## 5 面板叠层（底图 + 视频 + 透明 UI 层）
 
@@ -96,12 +97,12 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 
 ## 6 没有截图工具时的降级决策表
 
-本 skill 不提供网页截图 / 录屏工具（`web_fetch` 只返回 markdown 文本）。按下面顺序选，**不要用生成模型画一个「像官网」的界面**：
+本 skill 不提供网页截图 / 录屏工具（`web_fetch` 只返回 markdown 文本，`site_probe` 只解析静态 HTML/CSS/JS 源码）。按下面顺序选，**不要用生成模型画一个「像官网」的界面**：
 
 | 手上有什么 | 怎么拍这一镜 |
 |---|---|
 | 用户上传了官网截图 / 录屏 | 首选：直接用画布节点 id（或项目内 `path`）`web_attach_shot_asset` 入镜；录屏按第 4 节 `copy` 播放 |
-| 官网有可下载的 OG 图 / 产品图 / 图标 | `download_image` → 放进圆角卡片，配缓慢推近与文案 |
+| `site_probe` 找到官网 OG 图 / 产品图 / 图标 / 视频 | `download_image` / `download_site_video` 下载后 `web_attach_shot_asset` 入镜；视频用 `video_contact_sheet` 选段 → 放进圆角卡片，配缓慢推近与文案 |
 | 官网素材很少 | 纯排版镜：品牌色底 + 官网文案大字（遮罩升行）+ 细线 / 进度条 / 数字，零素材风险且更快 |
 | 官网只有 SVG logo | 找 PNG 形态或请用户上传 PNG；不要手描 |
 | 用户要的是「真实点按操作」的录屏 | 如实说明：需要用户上传录屏；本片只能做官网内容展示，不做浏览器操作演示 |
@@ -112,5 +113,5 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 - [ ] 图标 / favicon：PNG 可用
 - [ ] 首屏或产品截图：用户上传或官网可下载图；否则首屏镜改纯排版
 - [ ] 站点视频：有本地文件（`copy`）或已决定用 `poster`
-- [ ] 品牌色：`inspect_image` 取到近似值，或用户给了色值
+- [ ] 品牌色：`inspect_image` 取到近似值（`site_probe.brandColors` 仅作候选），或用户给了色值
 - [ ] 所有素材来源记录在故事板 `assets`（`source: "user"`，状态 `ready`），交付前复述里写明来源与缺口

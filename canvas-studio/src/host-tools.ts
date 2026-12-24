@@ -82,6 +82,7 @@ import { defineTemplateTools, defineRecipeTools } from './host-tools-template.js
 import { defineCardTools } from './host-tools-cards.js'
 import { defineWebNativeTools } from './host-tools-web-native.js'
 import { defineWebMediaTools } from './host-tools-web-media.js'
+import { defineSiteResourceTools } from './host-tools-site-resources.js'
 // subtitle_burn 转正（原占位）：硬字幕烧录工具外置，主文件只留一行接线。
 import { defineSubtitleTools } from './host-tools-subtitle.js'
 // P5（2026-12-24）：cut_video 外置（Host 侧 ffmpeg 视频裁剪），主文件只留一行接线。
@@ -5733,6 +5734,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     }),
     // 2026-12-16（R3/R4）：外链图片下载 + 镜页素材搬运（web-native 素材嵌入）。
     ...defineWebMediaTools({ registry, resolveProjectId }),
+    // 2026-12-24：站点静态资源探测 + 官网视频下载 + 视频选段拼贴（官网推广片素材链路）。
+    ...defineSiteResourceTools({ registry, resolveProjectId }),
     // subtitle_burn 转正：Host 侧 ffmpeg 硬字幕烧录（原 skills/placeholder-tools.ts 占位）。
     ...defineSubtitleTools({ registry, resolveProjectId, library }),
     // P5（2026-12-24）：视频裁剪（cut_video，Host 侧 ffmpeg 重编码，不花积分）。

@@ -1,11 +1,11 @@
 ---
 name: site-promo-video
-description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产品官网的推广片）的做法与配方：给一个网址，抓官网文案与品牌色、借用官网真实素材（logo、图标、首屏与界面图、站点视频），按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」写分镜，用逐镜 HTML（web-native 路线）让官网首屏与站点视频在成片里真实播放。适用于「给这个网站做一段推广视频 / 官网宣传片 / 网站介绍视频 / 把网站内容更好地展示出来 / website promo / landing page promo」这类请求；也适用于已有官网链接、想更快出片的品牌或产品推广。不适用于：没有真实网站、品牌资产要自造的虚构概念片（走 brand-promo-video-generator）；实拍质感的产品广告（走 minimalist-product-ad-generator）；需要浏览器实况录屏的演示（本技能不提供网页截图工具，只能用手上的官网素材或用户上传的截图与录屏）。
+description: 网站推广视频（官网 / 落地页 / SaaS / 产品官网推广片）的做法与配方：给一个网址，用 site_probe + web_fetch 拿静态资源清单与官网文案，用 download_image / download_site_video 借官网真实素材（logo、界面图、站点视频），按「钩子 → 首屏 → 核心能力 → 证据 → CTA」写分镜，用逐镜 HTML（web-native）让官网首屏与站点视频真实播放。适用于「给这个网站做一段推广视频 / 官网宣传片 / 网站介绍视频 / website promo / landing page promo」；也适用于已有官网链接的品牌或产品推广。不适用于：没有真实网站、品牌资产要自造的虚构概念片（走 brand-promo-video-generator）；实拍质感产品广告（走 minimalist-product-ad-generator）；需要浏览器实况录屏的演示（本技能不提供网页截图工具，只能用手上的官网素材或用户上传的截图与录屏）。
 ---
 
 # 网站推广片（site-promo-video）
 
-**定位**：把一个网址变成一条推广短片的知识叠加包。不写外部脚本、不依赖本机浏览器，用 VideoBuddy 自己的工具链出片：`web_fetch` 取站点资料、`download_image` 取官网素材、`web_write_shot_html` 写逐镜 HTML、`tts_narration` + `music_generation` + `web_render_timeline` 出声与交付。
+**定位**：把一个网址变成一条推广短片的知识叠加包。不写外部脚本、不依赖本机浏览器，用 VideoBuddy 自己的工具链出片：`web_fetch` 取站点正文事实、`site_probe` 取静态资源清单（图片 / 视频直链 + 品牌色候选）、`download_image` / `download_site_video` 取官网素材、`video_contact_sheet` 选视频片段、`inspect_image` 核验主色、`web_write_shot_html` 写逐镜 HTML、`tts_narration` + `music_generation` + `web_render_timeline` 出声与交付。
 
 **本 skill 只提供网站推广片的知识与该体裁的特殊约束；流程、审批门禁与工具契约一律以 `canvas-studio-creation` 为准。**
 
@@ -25,8 +25,8 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 
 ## 一句话路线（先记这五步）
 
-1. **抓站点事实**：`web_fetch` 读官网首页（必要时再读 1 个关键子页），记下品牌名、一句话定位、3–4 个核心能力、可核对的数字、CTA 与网址；`web_search` 只用来补官网查不到的公开事实。
-2. **取品牌视觉**：下载官网 logo / 图标 / OG 图，用 `inspect_image` 取主色与点缀色，写进 tokens（近似即可，不编造精确色值）。
+1. **抓站点事实与资源清单（并行第一步）**：`web_fetch` 读官网首页（必要时再读 1 个关键子页）记下品牌名、一句话定位、3–4 个核心能力、可核对的数字、CTA 与网址；**同一次调用 `site_probe({ url })`** 拿静态资源清单（`images[]` / `videos[]` / `brandColors` 候选）。`web_search` 只用来补官网查不到的公开事实。**禁止用 `bash curl` + `grep` 从 HTML/CSS/JS 里刨素材直链。**
+2. **取品牌视觉与真实素材**：把 `site_probe` 的图片直链喂给 `download_image`、视频直链喂给 `download_site_video`；`inspect_image` 对下载的官网 PNG 取主色与点缀色，`site_probe.brandColors` 仅作候选提示、不得直接当官方色值写进 tokens。视频较长时先 `video_contact_sheet({ nodeId })` 一次出拼贴图 + `read_image` 一次选段。
 3. **写分镜**：按 `canvas-studio-creation` 阶段一调 `confirm_intent_card`（`route` 填 `web-native`，`genre` 默认填 `product`——按互斥判据：真实官网素材 + 功能/能力展示 ⇒ `product`；纯品牌叙事官网才 `brand`）→ 加载对应体裁壳 → `write_storyboard`。场景按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」展开，细则见 `references/workflow-and-storyboard.md`。
 4. **逐镜 HTML**：`tts_narration` 旁白先行定镜长 → `web_write_shot_html` 写每镜（`data-bind` + `dataJson`、只动 CSS 动画）→ `web_render_shot`（定稿直接 high；`web_preview_open` 可选，仅给用户弹层看）。配方见 `references/motion-recipes.md`。
 5. **出声与交付**：`music_generation` 出 BGM → `web_render_timeline` 一次拼片混音 → 只对成片调一次 `media_probe`。见 `references/sound-and-delivery.md`。
@@ -39,11 +39,12 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 | 3–4 个核心能力 / 功能名 | 首页功能段；不够再 `web_fetch` 一个功能子页 | 一镜一个能力（见分镜骨架） |
 | 可核对的数字（用户数、模板数、时长等） | 官网原话；查不到就不写，不编造 | 证据镜 `data-bind` 或改场景镜 |
 | 网址 / CTA 文案 | 首页按钮与页脚 | 结尾 CTA 镜 |
-| logo / 图标 / OG 图 | 官网图片直链（或 `web_search` 找到的官方图）→ `download_image({ url })` | `web_attach_shot_asset` 入镜 |
-| 品牌主色 / 点缀色 | `inspect_image({ filePath, mode: "colors" })` 或 `mode: "sample"`（只收 PNG；非 PNG 用 `read_image` 目测近似） | `tokens.css` 的 `--wn-color-*` |
-| 站点视频 | 用户上传 / 画布视频节点 → `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })` | 镜内 `<video muted ...>` |
+| logo / 图标 / OG 图 | `site_probe({ url }).images[]` 的图片直链 → `download_image({ url })` | `web_attach_shot_asset` 入镜 |
+| 品牌主色 / 点缀色 | `site_probe.brandColors` 只是候选提示；正式写 tokens 前用 `inspect_image({ filePath, mode: "colors" })` 或 `mode: "sample"` 对下载 PNG 取色（非 PNG 用 `read_image` 目测近似） | `tokens.css` 的 `--wn-color-*` |
+| 站点视频 | `site_probe({ url }).videos[]` → `download_site_video({ url })` 建节点（或用户上传）→ `video_contact_sheet({ nodeId })` 选段 → `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })` | 镜内 `<video muted ...>` |
 
-- `web_fetch` 返回的是转成 markdown 的正文（脚本、样式、隐藏节点已移除），**拿不到截图、原始 HTML 与 CSS 变量**——别假装看到了页面配色，也别编造精确色值；取色只认 `inspect_image` 的数值或用户给的值。
+- `web_fetch` 返回的是转成 markdown 的正文（脚本、样式、隐藏节点已移除）；`site_probe` 只解析静态 HTML/CSS/JS 的资源与 CSS 变量，**两者都不截图、不执行 JS**——别假装看到了页面配色，也别编造精确色值；取色只认 `inspect_image` 的数值或用户给的值。
+- `site_probe` 中 `confidence: "medium"` 的 JS 字面量资源必须下载后核实内容与版权；跨域直链只用于推广用户给定站点本身。
 - 抓取只做「首页 + 最多 1 个关键子页」；不要把整站正文读进上下文，只留事实表。字段细节、降级路径与版权口径见 `references/site-assets.md`。
 
 ## 分镜骨架（16:9 与 9:16）
@@ -98,7 +99,7 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 应用官网 / 产
 
 1. **官网内容真实**：logo、界面、截图、站点视频一律来自官网或用户授权素材；不用生成模型重绘、近似或补全品牌标识。
 2. **数字与卖点只写官网能核对的**；查不到就改场景镜或写「官网未提供」，不编造。
-3. **没有浏览器截图工具**：不假装截了官网；截图缺就下载官网可下载图、用用户上传的截图 / 录屏，或改纯排版 + 品牌色 + 官网文案（见 `references/site-assets.md`）。
+3. **没有浏览器截图工具**：不假装截了官网；用 `site_probe` 拿静态资源直链 + `download_image` / `download_site_video` 下载真实官网素材；拿不到就请用户上传截图 / 录屏，或改纯排版 + 品牌色 + 官网文案（见 `references/site-assets.md`）。**禁止用 `bash curl` 从页面源码里刨素材**。
 4. 一镜一个信息点；`data-bind` 与 `dataJson` 同批写，页面不写死正文与数字。
 5. 非 3D 镜页面零 `<script>`、零音频、零外链、零系统字体名。
 6. 站点视频必须 `muted`，片段用 `data-wn-start` / `data-wn-end` / `data-wn-delay` 控；逐帧由宿主 seek，不依赖 `autoplay`。

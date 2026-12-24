@@ -49,7 +49,7 @@ export type ImageSourceTag = 'upload' | 'download' | 'frame' | 'generated' | 'im
  */
 export function imageSourceTagOf(node: StudioCanvasNode): ImageSourceTag {
   if (node.toolName === 'extract_last_frame') return 'frame'
-  if (node.toolName === 'download_image') return 'download'
+  if (node.toolName === 'download_image' || node.toolName === 'download_site_video') return 'download'
   if (node.origin === 'manual' && node.toolName === undefined) return 'upload'
   if (node.toolName !== undefined && node.generationPrompt !== undefined) return 'generated'
   return 'imported'

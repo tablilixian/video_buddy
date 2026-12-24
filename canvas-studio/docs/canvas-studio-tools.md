@@ -51,7 +51,7 @@
 
 ## 工具总览
 
-注册给模型的工具**共 66 个** = **65 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。；CV-500/T-25（2026-12-01）57 → 61：web-native 四工具 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` / `web_preview_open`；2026-12-05 61 → 62：真人音色模板发现 `list_voice_templates`；2026-12-16 R3/R4 62 → 64：`download_image`、`web_attach_shot_asset`；2026-12-19 CV-534 64 → 65：按用户明确要求追加阶段额度 `extend_stage_budget`）。
+注册给模型的工具**共 69 个** = **68 个真实工具**（下表）+ **1 个占位工具**（见本节末；CV-271 起 `tts_voiceover` 转正为真实工具，占位只剩 `subtitle_burn`）。数量由 `tests/tool-registry.test.mjs` 的 `EXPECTED_TOOL_COUNT` 钉死（CV-445：46 → 48；2026-11-05 故事板提速 B1：48 → 49；CV-448：49 → 50；CV-463 / R9-P1b / R11-B3 三批补登至 54：`list_templates`、`validate_manifest`、`patch_spec_section`；REQ-041 第 2 批（2026-11-25）54 → 55：`rerender_segment`；REQ-041 F6（2026-11-26）55 → 56：`patch_segment_tracks`；卡片体系批 2（CV-493）56 → 57：`list_cards`）。；CV-500/T-25（2026-12-01）57 → 61：web-native 四工具 `web_write_shot_html` / `web_render_shot` / `web_render_timeline` / `web_preview_open`；2026-12-05 61 → 62：真人音色模板发现 `list_voice_templates`；2026-12-16 R3/R4 62 → 64：`download_image`、`web_attach_shot_asset`；2026-12-19 CV-534 64 → 65：按用户明确要求追加阶段额度 `extend_stage_budget`；2026-12-24 P5 `cut_video` 65 → 66；2026-12-24 站点资源提取 66 → 69：`site_probe` / `download_site_video` / `video_contact_sheet`）。
 
 ### A. 后端生成 / 分析类（16 个）
 
@@ -155,6 +155,9 @@
 | `web_render_timeline` | **多镜 HTML 串成一条成片**（web-native 路线；不走 `compose_video`，避免 25fps 重采样）：已有 mp4 复用（源文件改过则重渲），`-f concat -c copy` 零重编码；总时长须 = 各镜之和 ±1 帧；可传 `narrationPath` / `narrations` / `bgmPath` 就地混音并校正 −16 LUFS；产物 `deliver/final.mp4` + `card.json` |
 | `web_preview_open` | **打开单镜弹层预览**（web-native）：返回预览地址（宿主 shell 页 + 沙箱 iframe），`atFrame` 可停在第几帧；预览与成片吃同一份下发内容，不产生 mp4 |
 | `web_attach_shot_asset` | **把项目素材搬进 web-native 镜目录**（2026-12-16 · R4）：来源 `nodeId` / `assetUrl` / `path` 三选一（外链先 `download_image`），落 `web-native/<shotId>/assets/` 并返回相对引用；图片原样复制，视频 `videoMode` = `copy`（缺省，`-c copy -an` 去音轨）/ `poster`（抽一帧）/ `frames`（帧序列）；音频不入镜页（走 `web_render_timeline` 混音） |
+| `site_probe` | **站点静态资源探测**（2026-12-24，只读不落盘）：静态解析 HTML/CSS/JS 给出标题、描述、品牌色候选、`images[]` / `videos[]` 直链、同源导航与告警；JS 字面量标 `confidence: medium`；无浏览器渲染、无截图、无 JS 执行，逐跳 SSRF 护栏；补 `web_fetch` 只返 markdown 正文的缺口 |
+| `download_site_video` | **官网公开视频直链入项目**（2026-12-24）：逐跳 SSRF 护栏（含重定向后复核）→ 128MB / 4min → ftyp MP4 / EBML WebM 魔数校验 → 落项目资产 + 画布视频参考节点，返回 `nodeId` / `durationSec` / 分辨率；供 `web_attach_shot_asset({ videoMode: "copy" })` 直接入镜 |
+| `video_contact_sheet` | **视频选段拼贴图**（2026-12-24，本地 ffmpeg）：来源 `nodeId` / `assetUrl` / `path` 三选一，按全片均匀采样拼一张图并返回「格号→秒数」映射，一次 `read_image` 选定 `data-wn-start` / `data-wn-end`；替代多次 `bash ffmpeg tile` + 读图 |
 
 ### D. 占位工具（`src/skills/placeholder-tools.ts`，另注册 1 个）
 

@@ -163,6 +163,8 @@ export const WORKFLOW_TOOLS: ReadonlySet<string> = new Set([
   // 与 attach_canvas_asset 同因：不登记则 tool/call 不建 start、tool/result 无挂载点，
   // 节点已写进 canvas.json 但画布要切窗口才出现（CV-130 同款症状）。
   'download_image',
+  // 2026-12-24：`download_site_video` 同样 appendCanvasNode 建视频参考节点，须即时 reloadCanvas。
+  'download_site_video',
 ])
 
 /**

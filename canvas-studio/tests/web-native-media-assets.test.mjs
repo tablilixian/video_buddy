@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import '../lib/errors/catalog.js'
-import { attachShotAsset, assertPathInProject, assetFileFromProjectUrl, normalizeAssetTargetName } from '../lib/web-native/attach-asset.js'
+import { attachShotAsset, assertPathInProject, assetFileFromProjectUrl, framesLimitGuidance, normalizeAssetTargetName } from '../lib/web-native/attach-asset.js'
 import { detectImageExt } from '../lib/host-tools-web-media.js'
 import { seekRuntimeScript } from '../lib/web-native/render-seek.js'
 import { injectSeekRuntime, hasVideoScene, hasSeekRuntime } from '../lib/web-native/inject-runtime.js'
@@ -130,11 +130,47 @@ test('R4 视频搬运：copy 去音轨 / poster 抽帧 / frames 帧序列（真 
   const firstFrame = join(shotDir, frames.relativePath.replace(/^\.\//u, '').replace(/f_\d{4}\.jpg$/u, 'f_0001.jpg'))
   assert.ok(existsSync(firstFrame), `帧序列首帧应存在：${firstFrame}`)
 
-  // 帧序列超上限必须拒收而不是静默截断
+  // 帧序列超上限必须拒收而不是静默截断；提示按实测时长给可行解，不再硬编码「降 frameFps（如 8）」
   await assert.rejects(
     attachShotAsset({ projectDir, projectId, shotId: 'S1-Sh1', sourcePath: clip, videoMode: 'frames', frameFps: 30, maxFrames: 3 }),
-    /帧序列超上限/u,
+    (err) => {
+      const msg = String(err?.message ?? err)
+      assert.match(msg, /帧序列超上限/u)
+      assert.match(msg, /需 \d+ 帧 > maxFrames 3 帧/u)
+      assert.match(msg, /maxFrames ≥ \d+/u)
+      assert.match(msg, /videoMode="copy"/u)
+      assert.doesNotMatch(msg, /降 frameFps（如 8）/u)
+      return true
+    },
   )
+  // frames 模式收到 atSec 必须拒收，不再静默忽略
+  await assert.rejects(
+    attachShotAsset({ projectDir, projectId, shotId: 'S1-Sh1', sourcePath: clip, videoMode: 'frames', frameFps: 5, maxFrames: 20, atSec: 0.2 }),
+    /frames 模式不支持 atSec/u,
+  )
+  assert.match(poster.note, /videoMode="copy"/u)
+  assert.doesNotMatch(poster.note, /改用 videoMode="frames"/u)
+})
+
+test('R4 frames 超上限提示按实测时长算可行解：降 fps 无解时不再给假建议', () => {
+  // 真机 12-23 4 连败的原参数：26.7s × 8fps > 12、26.7s × 6fps > 10，降 fps 数学上无解
+  const impossible = framesLimitGuidance(26.7, 8, 12)
+  assert.match(impossible, /需 214 帧 > maxFrames 12 帧/u)
+  assert.match(impossible, /降 frameFps 也无解/u)
+  assert.match(impossible, /maxFrames ≥ 214/u)
+  assert.match(impossible, /videoMode="copy"/u)
+  assert.doesNotMatch(impossible, /降 frameFps（如 8）/u)
+  assert.match(framesLimitGuidance(26.7, 6, 10), /降 frameFps 也无解/u)
+
+  // 存在可行 fps 时给出具体上界，且上界严格满足 ceil(duration * fps) <= maxFrames
+  const feasible = framesLimitGuidance(74.4, 24, 1200)
+  assert.match(feasible, /frameFps ≤ 16/u)
+  assert.match(feasible, /maxFrames ≥ 1786/u)
+  assert.ok(Math.ceil(74.4 * 16) <= 1200)
+  assert.ok(Math.ceil(74.4 * 17) > 1200)
+  assert.match(framesLimitGuidance(3, 8, 12), /frameFps ≤ 4/u)
+  assert.ok(Math.ceil(3 * 4) <= 12)
+  assert.ok(Math.ceil(3 * 5) > 12)
 })
 
 test('R4 WN-09：<video> 缺 muted 判 error；带 muted 仍是 warning（合法画面素材）', async () => {

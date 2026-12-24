@@ -7,7 +7,7 @@
 
 | 阶段 | 本 skill 要做的事 | 出口 |
 |---|---|---|
-| 阶段一 · 故事板阶段 | 抓站点事实 → 取品牌色 → `confirm_intent_card`（`route: "web-native"`，`genre` 默认 `"product"`）→ 加载对应体裁壳 → `write_storyboard` 九节 | 拍摄定稿落盘；覆盖层「确认落地」由 Host 路由，审批语义归总纲 |
+| 阶段一 · 故事板阶段 | `web_fetch` + `site_probe` 并行抓站点事实与资源清单 → 下载官网图并 `inspect_image` 取品牌色 → `confirm_intent_card`（`route: "web-native"`，`genre` 默认 `"product"`）→ 加载对应体裁壳 → `write_storyboard` 九节 | 拍摄定稿落盘；覆盖层「确认落地」由 Host 路由，审批语义归总纲 |
 | 阶段二 · 落地后阶段 | `tts_narration` 旁白先行 → `web_write_shot_html` → `web_render_shot` → `music_generation` → `web_render_timeline` → `media_probe` | 成片 `deliver/final.mp4` + 交付卡 |
 
 - **体裁壳**：按总纲 `clarification.md` §体裁壳互斥判据 裁决——官网素材真实、要展示功能 / 界面 / 能力 ⇒ `genre: "product"` + `product-format-director`（**默认**）；只有官网只有品牌叙事、没有产品功能页才 `genre: "brand"` + `brand-format-director`。不要按「网站推广 = 品牌宣传」的字面直觉选 brand。
@@ -16,11 +16,11 @@
 
 ## 2 站点事实表（抓完先填这张表，再写故事板）
 
-`web_fetch({ url })` 返回的是 markdown 正文（脚本、样式、隐藏节点已移除）。按下面五项各抄一句，抄不到的标「未提供」：
+`web_fetch({ url })` 返回 markdown 正文（脚本、样式、隐藏节点已移除）；**同一步调 `site_probe({ url })`** 补静态资源清单与品牌色候选。按下面五项各抄一句，抄不到的标「未提供」：
 
 | 项 | 从哪里读 | 写法约束 |
 |---|---|---|
-| 品牌名 + 一句话定位 | `<title>`、首屏大标题、副标题 | 用官网原话；画面大字可压缩到 ≤14 字（16:9）/ ≤10 字（9:16），不换卖点 |
+| 品牌名 + 一句话定位 | `site_probe.title` 与 `web_fetch` 的 `<title>`、首屏大标题、副标题 | 用官网原话；画面大字可压缩到 ≤14 字（16:9）/ ≤10 字（9:16），不换卖点 |
 | 3–4 个核心能力 | 首页功能段 / 特性卡片；不够再 `web_fetch` 一个功能子页 | 每条 ≤8 字短名 + 一句收益；一镜讲一个 |
 | 可核对的数字 | 首页数据条、案例、价格表 | 只抄官网写明的数字与单位；记下出处页；没有就删掉证据镜 |
 | CTA 与网址 | 首屏按钮、页脚 | 网址用短域名（如 `example.com`），CTA 用官网按钮原话 |
@@ -31,9 +31,9 @@
 
 ## 3 品牌视觉 → tokens 映射
 
-`web_fetch` 拿不到 CSS 变量与截图配色，品牌色只从**官网图片**里取：
+`web_fetch` 拿不到 CSS 变量与截图配色；`site_probe.brandColors` 给出 meta / CSS 变量候选，**正式 tokens 仍只认官网图片实测色或用户给的值**：
 
-1. `download_image({ url })` 下载官网 logo / 图标 / OG 图（png / jpg / webp / gif / bmp 直链；svg 不收）。
+1. `site_probe({ url })` 拿 `images[]` → `download_image({ url })` 下载官网 logo / 图标 / OG 图（png / jpg / webp / gif / bmp 直链；svg 不收）。
 2. PNG 用 `inspect_image({ filePath, mode: "colors", topN: 6 })` 看主色分布，或 `mode: "sample", points: "x,y"` 取某个点的颜色；非 PNG 用 `read_image(file_path=…)` 目测近似。
 3. 按用途映射到 `tokens.css`（首次 `web_write_shot_html` 自动生成；要改色就改这份整片共享的 tokens，不在单镜里硬编码）：
 

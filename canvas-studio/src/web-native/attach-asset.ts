@@ -76,6 +76,25 @@ function reject(message: string, detail: string): never {
   throwError('CS-USER-ERR', { message, detail })
 }
 
+/**
+ * frames 模式超上限时的可行建议：按实测 duration 反推，绝不硬编码「降 frameFps（如 8）」。
+ * maxFrames < duration 时连 1fps 都装不下，必须明确告知降 fps 无解，避免模型盲试参数。
+ */
+export function framesLimitGuidance(duration: number, frameFps: number, maxFrames: number): string {
+  const needed = Math.ceil(duration * frameFps)
+  let feasibleFps = Math.floor(maxFrames / duration)
+  while (feasibleFps >= 1 && Math.ceil(duration * feasibleFps) > maxFrames) feasibleFps -= 1
+  const head = `帧序列超上限：视频 ${duration.toFixed(1)}s × ${String(frameFps)}fps 需 ${String(needed)} 帧 > maxFrames ${String(maxFrames)} 帧。`
+  const fallback = `frames 只适合几秒短片段；要动态播放整片请用 videoMode="copy"（页面 data-wn-start/data-wn-end 截片段），只要一帧请用 videoMode="poster"。`
+  if (feasibleFps < 1) {
+    return `${head}当前 maxFrames 小于片长，降 frameFps 也无解（最低 1fps 仍需 ${String(Math.ceil(duration))} 帧）；`
+      + `要么传 maxFrames ≥ ${String(needed)}，${fallback}`
+  }
+  const slowNote = feasibleFps <= 2 ? '（≤2fps 无法当视频播，别为过闸硬降）' : ''
+  return `${head}可行取值：frameFps ≤ ${String(feasibleFps)}（约 ${String(Math.ceil(duration * feasibleFps))} 帧）${slowNote}，`
+    + `或 maxFrames ≥ ${String(needed)}；${fallback}`
+}
+
 /** 源路径必须落在项目目录内（防任意本地文件读取；软链用 resolve 前缀 + realpath 由调用方兜底）。 */
 export function assertPathInProject(projectDir: string, sourcePath: string): string {
   if (!isAbsolute(sourcePath)) reject(`path 必须是绝对路径（收到 ${sourcePath}）。`, 'relative source path')
@@ -306,10 +325,16 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
       bytes: (await stat(outPath)).size,
       ...(probeOut.width !== undefined ? { width: probeOut.width } : {}),
       ...(probeOut.height !== undefined ? { height: probeOut.height } : {}),
-      note: `已抽第 ${at.toFixed(2)}s 帧为静态图：页面写 \`<img src="${ref}">\` + CSS 动画（Ken Burns / 推拉）；要整段视频动态改用 videoMode="frames" 或 "copy"。`,
+      note: `已抽第 ${at.toFixed(2)}s 帧为静态图：页面写 \`<img src="${ref}">\` + CSS 动画（Ken Burns / 推拉）；要整段视频动态改用 videoMode="copy"（页面 data-wn-start/data-wn-end 截片段），不要为整片导出 frames 帧序列。`,
     }
   }
   // frames
+  if (options.atSec !== undefined && options.atSec !== 0) {
+    reject(
+      `frames 模式不支持 atSec（原本会被静默忽略）：要截源片某一段用 videoMode="copy" + 页面 data-wn-start/data-wn-end；只要一帧请用 videoMode="poster" + atSec。`,
+      'frames ignores atSec',
+    )
+  }
   const frameFps = typeof options.frameFps === 'number' && Number.isFinite(options.frameFps) && options.frameFps > 0
     ? options.frameFps
     : 12
@@ -318,10 +343,7 @@ export async function attachShotAsset(options: AttachShotAssetOptions): Promise<
     : 300
   const duration = probe.duration > 0 ? probe.duration : 0
   if (duration > 0 && Math.ceil(duration * frameFps) > maxFrames) {
-    reject(
-      `帧序列超上限：视频 ${duration.toFixed(1)}s × ${String(frameFps)}fps > maxFrames ${String(maxFrames)} 帧。降 frameFps（如 8）、传更大 maxFrames，或改用 videoMode="copy" / "poster"。`,
-      'frames exceed maxFrames',
-    )
+    reject(framesLimitGuidance(duration, frameFps, maxFrames), 'frames exceed maxFrames')
   }
   const dirBase = normalizeAssetTargetName(options.name === undefined ? undefined : stripExt(options.name), '', `${fallbackBase}-frames`)
   const framesDir = join(assetsDir, dirBase)

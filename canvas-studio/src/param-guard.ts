@@ -209,6 +209,8 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   atSec: '数值（视频抽帧时刻秒，R4），execute 钳到 [0, duration)',
   frameFps: '数值（帧序列采样帧率，R4），execute 取正数缺省 12',
   maxFrames: '数值（帧序列最多帧数，R4），execute 缺省 300、超限拒收',
+  maxPages: '数值（站点静态探测的同源导航页数上限 1–3），probeSite 钳制并逐跳过 SSRF 护栏',
+  maxAssets: '数值（站点静态探测的图片+视频直链总数上限），extractSiteResources 按高置信度截断',
   atFrame: '数值（预览起始帧），execute 钳到非负整数',
   bgmVolume: '数值（BGM 混音音量 0-1），越界由 mux 侧钳制',
   // —— S5（2026-10-28）：节拍分析 / 抽卡 ——

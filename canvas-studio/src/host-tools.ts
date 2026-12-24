@@ -116,7 +116,7 @@ import { findNodeByRef, parseRefTokens } from './reference-token.js'
 // REQ-003（§4.3）：参考句柄解析抽到独立模块 —— 路由侧（resolve-refs）与工具侧共用**同一份**实现。
 // CV-376：`resolveShotRefs`（分镜卡引用）同源搬过去 —— 它与 `@ref` 一样是「句柄 → 节点」的
 // 解析，留在这里只会让两套匹配判据各自漂移；顺带解掉本文件的行数棘轮（4401/4401 加不动）。
-import { resolveRefEntries, type ResolvedRefEntry, resolveShotRefMap, resolveShotRefs } from './reference-resolve.js'
+import { normalizeAudioRefToken, resolveRefEntries, type ResolvedRefEntry, resolveShotRefMap, resolveShotRefs } from './reference-resolve.js'
 import { assertReplacesActive } from './version-chain-guard.js'
 import { conflictLines, detectPromptConflicts } from './conflict-report.js'
 // 既有测试从 host-tools 取这个纯函数（tests/filename-consumability.test.mjs）—— 保持转出。
@@ -3744,7 +3744,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const a = args as { text: string; instructPrompt?: string; refaudio?: string; replaces?: string; speed?: number; pitchSemitones?: number; sourceUrls?: string[]; sourceNodeIds?: string[]; shotRefs?: unknown[] }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'tts_voiceover', false)
-        const refaudio = a.refaudio !== undefined ? await resolveRefValue(registry, projectId, a.refaudio, library, 'audio') : undefined
+        const refaudio = a.refaudio !== undefined
+          ? await resolveRefValue(registry, projectId, await normalizeAudioRefToken(registry, projectId, a.refaudio), library, 'audio')
+          : undefined
         // D-08（2026-11-24）：配音**没有**绑镜入口是真缺陷 —— 图片/视频都有 shotRefs，
         // 唯独配音只能靠 sourceUrls / sourceNodeIds 自己拼，模型无从知道「这句属于哪一镜」
         // ⇒ 4 条旁白全部留在「音频」节，历程视图的镜行永远缺配音格。
@@ -3883,7 +3885,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         let refaudio: string | undefined
         let refaudioIdentity: string | undefined
         if (rawRef !== undefined && rawRef.trim() !== '') {
-          const resolvedRef = await resolveRefEntryValue(registry, projectId, rawRef, library, 'audio')
+          const refToken = await normalizeAudioRefToken(registry, projectId, rawRef)
+          const resolvedRef = await resolveRefEntryValue(registry, projectId, refToken, library, 'audio')
           refaudio = resolvedRef.value
           try {
             const refNodes = (await registry.readCanvas(projectId)).nodes

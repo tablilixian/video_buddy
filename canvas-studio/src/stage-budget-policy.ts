@@ -38,7 +38,12 @@ export interface StageBudgetPolicy {
   readonly fuse: {
     /** F1：同一工具 + 同一规范化参数连续失败达此次数后，下一次同参调用拒收。 */
     readonly sameArgsFailures: number
-    /** F2：连续只读/探测调用（期间无成功写入/出片）达此次数后拒收；授权不豁免。 */
+    /**
+     * F2：连续只读/探测调用（期间无成功写入/出片）达此次数后拒收；授权不豁免。
+     * 2026-12-24：15 在用例 5 改稿轮误伤（用户新消息已清零，但模型在首次写镜 HTML 前
+     * 合法读了 15 次故事板/镜文件/旁白，第 16 次探测即被拒）—— 上调到 25，仍能拦住
+     * 无进展空转，但给局部返工留出读现状的余量。
+     */
     readonly probeStreak: number
     /** F3：同一昂贵工具 + 同一目标键成功达此次数后，下一次调用拒收。 */
     readonly sameTargetSuccesses: number
@@ -91,7 +96,7 @@ export const STAGE_BUDGET_POLICY: StageBudgetPolicy = {
   },
   fuse: {
     sameArgsFailures: 3,
-    probeStreak: 15,
+    probeStreak: 25,
     sameTargetSuccesses: 3,
     progressTools: ['write_storyboard', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline', 'compose_video', 'render_composition'],
     toolFailStreak: 3,

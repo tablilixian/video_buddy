@@ -226,6 +226,30 @@ export async function resolveRefEntries(
 }
 
 /**
+ * TTS `voice.refaudio` 归一（2026-12-24 基准用例 5）：
+ * 文档与 schema 都承诺 refaudio 可直接传画布音频节点 id，但裸节点 id 会被通用
+ * filename 守卫（CS-USER-002，防把节点 id 当 Drama 句柄）拦下。这里仅对 refaudio
+ * 入参把「本项目画布上真实存在的音频节点 id」归一成 `@ref[节点id]`，复用同一条
+ * 引用解析链；其它 filename 参数的守卫保持不变。
+ */
+export async function normalizeAudioRefToken(
+  registry: ProjectRegistry,
+  projectId: string,
+  raw: string,
+): Promise<string> {
+  const trimmed = raw.trim()
+  if (trimmed === '' || trimmed.includes('@ref[') || trimmed.startsWith('lib:') || trimmed.startsWith('local:')) return raw
+  let nodes: readonly StudioCanvasNode[]
+  try {
+    nodes = (await registry.readCanvas(projectId)).nodes
+  } catch {
+    return raw
+  }
+  const hit = nodes.find((node) => node.id === trimmed && node.kind === 'audio')
+  return hit === undefined ? raw : `@ref[${hit.id}]`
+}
+
+/**
  * 把 `@ref[显示名]` token 解析成对应的 Drama Backend 文件名。
  *
  * 匹配池见 `refCandidatePool`（参考托盘优先，其次是未标记参考的普通素材节点 ——

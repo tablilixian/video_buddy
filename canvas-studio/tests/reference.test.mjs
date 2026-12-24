@@ -25,7 +25,7 @@ import { ProjectRegistry } from '../lib/projects.js'
 import { createStudioTools } from '../lib/host-tools.js'
 import { assetUploadBranch } from './helpers/asset-upload-stub.mjs'
 import { generationDownloadBranch, minimalPng } from './helpers/generation-stub.mjs'
-import { resolveRefFilenames } from '../lib/reference-resolve.js'
+import { normalizeAudioRefToken, resolveRefFilenames } from '../lib/reference-resolve.js'
 import { parseGenerationParams } from '../lib/node-params.js'
 
 // ---------------------------------------------------------------------------
@@ -74,6 +74,25 @@ test('findNodeByRef：id 精确命中优先于标题，标题命中作兜底', (
   assert.equal(findNodeByRef(nodes, ' 角色A ')?.id, 'n1', '首尾空白应忽略')
   assert.equal(findNodeByRef(nodes, '不存在'), undefined, '未命中返回 undefined')
   assert.equal(findNodeByRef(nodes, '   '), undefined, '空句柄不参与匹配')
+})
+
+test('2026-12-24 用例 5：refaudio 裸音频节点 id 归一成 @ref[id]，其它形态原样保留', async () => {
+  const registry = {
+    async readCanvas() {
+      return {
+        nodes: [
+          { id: 'audio-node-1', kind: 'audio', title: '旁白锚', url: '/assets/a.mp3' },
+          { id: 'img-node-1', kind: 'image', title: '图', url: '/assets/a.png' },
+        ],
+      }
+    },
+  }
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', 'audio-node-1'), '@ref[audio-node-1]', '音频节点 id 必须被当引用解析')
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', ' img-node-1 '), ' img-node-1 ', '非音频节点不归一（交由守卫报错）')
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', '@ref[旁白锚]'), '@ref[旁白锚]', '已有 @ref 不重复包裹')
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', 'lib:voice-1'), 'lib:voice-1', 'lib: 句柄原样通过')
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', 'local:a.mp3'), 'local:a.mp3', 'local: 文件名原样通过')
+  assert.equal(await normalizeAudioRefToken(registry, 'p1', 'asset-handle-uuid'), 'asset-handle-uuid', '普通 asset_id 不误改')
 })
 
 test('findNodeByRef：标题撞名时取首个，且 id 永不与标题混淆', () => {

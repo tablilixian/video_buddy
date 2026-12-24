@@ -58,7 +58,7 @@ export const BENCHMARK_POLICY = {
   phase1: { calls: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 420_000 },
   fuse: {
     sameArgsFailures: 3,
-    probeStreak: 15,
+    probeStreak: 25,
     sameTargetSuccesses: 3,
     progressTools: ['write_storyboard', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline', 'compose_video', 'render_composition'],
     toolFailStreak: 3,

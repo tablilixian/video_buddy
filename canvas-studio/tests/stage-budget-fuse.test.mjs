@@ -88,6 +88,29 @@ test('F2：连续只读/探测调用达阈值后拒收；成功写入/生成/交
   assert.equal(judgeStageBudget('bash', { command: 'ls dir3' }, base()).block, false)
 })
 
+test('F2 用例 5 回归：改稿轮用户消息清零后，读现状的 15 次只读探查不被误拒', () => {
+  enterPhase2()
+  // 上一轮结束时 probeStreak 已经推到旧阈值（写交付便签不清零）
+  for (let i = 0; i < FUSE.probeStreak; i += 1) {
+    const args = { command: `ls old/${String(i)}` }
+    judgeStageBudget('bash', args, base())
+    recordToolOutcome('bash', args, true, KEY)
+  }
+  assert.equal(judgeStageBudget('bash', { command: 'ls old/over' }, base()).block, true, '旧阈值用满后继续探测应熔断')
+  // 用户新消息（改稿指令）清空熔断计数
+  noteRealUserMessage(KEY, '只修改最后一镜，前面镜头不要动', 1_000_300)
+  // 本轮第一次写镜 HTML 之前，模型合法地读了 15 次项目/分镜/素材（用例 5 实测 15 次 bash）
+  for (let i = 0; i < 15; i += 1) {
+    const args = { command: `python3 inspect ${String(i)}` }
+    assert.equal(judgeStageBudget('bash', args, base()).block, false, `改稿轮第 ${i + 1} 次读现状不应被 F2 误拒`)
+    recordToolOutcome('bash', args, true, KEY)
+  }
+  assert.ok(stageBudgetSnapshot(KEY).fuse.probeStreak >= 15, '探针计数如实累计，未落后于阈值')
+  // 用例 5 原样：第 16 次调用是 tts_narration 且因入参被拒（非 probe、无进展），随后下一次 bash 仍不应被误拒
+  recordToolOutcome('tts_narration', { lines: [{ shotRef: 'S1-Sh4', text: '现在就去体验' }] }, false, KEY, 'CS-USER-002')
+  assert.equal(judgeStageBudget('bash', { command: 'python3 inspect next' }, base()).block, false, 'TTS 入参错后继续读现状不应触发 F2')
+})
+
 test('F2：授权只放配额与墙钟，不关停 F2（授权后持续探测仍熔断）', () => {
   resetStageBudgetForTests()
   judgeStageBudget('confirm_intent_card', {}, base())

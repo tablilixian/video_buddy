@@ -155,9 +155,15 @@ const PAUSE_ICON = (
 /** 「添加参考图」菜单的三个来源（演示顺序）；local 置灰见偏差登记。 */
 type RefSource = 'local' | 'library' | 'canvas'
 
-/** 底栏弹出层：模型 / 画幅档位 / 风格 / 摄像机 / 影片设置 / 积分（同一时刻只开一个）。 */
+/**
+ * 底栏弹出层（同一时刻只开一个）。
+ *
+ * - image：`spec`（画幅 + 清晰度合一）；
+ * - video（2026-12-24 改版）：`aspect` / `duration` / `resolution` 三个独立控件；
+ * - 其余（model / style / camera / film）保留给 `SHOW_VIDEO_CARD_ADVANCED` 恢复用；`credit` 积分明细。
+ */
 type ChipPop =
-  | 'model' | 'spec' | 'style' | 'camera' | 'film' | 'credit'
+  | 'model' | 'spec' | 'aspect' | 'duration' | 'resolution' | 'style' | 'camera' | 'film' | 'credit'
   | null
 
 /** video 托盘分类定义（拍板「同组件两形态」的槽位配置化）。 */
@@ -226,6 +232,21 @@ const VIDEO_RATIOS = [
 
 /** 时长预设六档（拍板④；全部 ≤ H3 maxDur 15s；写 duration 参数走 Host clampDuration）。 */
 const VIDEO_DURATIONS = [4, 6, 8, 10, 12, 15] as const
+
+/**
+ * 2026-12-24 用户拍板：视频生成卡底栏的「高级入口」（模型选择 / 风格 / 摄像机 / 运镜 / ✦）
+ * 先隐藏 —— **只隐藏入口，能力与代码路径原样保留**（参数写入、弹层组件、清单数据都在），
+ * 以后要恢复只改这一个常量即可。
+ */
+const SHOW_VIDEO_CARD_ADVANCED = false
+
+/**
+ * 自定义时长范围（秒）：与 Host `clampDuration` 同一把尺 ——
+ * 下限 `MIN_VIDEO_DURATION_SECONDS`（5s，见 `generate.ts`），上限 H3 maxDur（15s）。
+ * 用户手输只接受整数，越界按边界钳制后再写回 `duration`。
+ */
+const VIDEO_DURATION_MIN = 5
+const VIDEO_DURATION_MAX = 15
 
 /**
  * 图片节点的清晰度菜单 = **图片视图**（720P / 1080P，无 480P）。
@@ -768,6 +789,24 @@ export function NodeInputCard(props: NodeInputCardProps) {
   const videoTool = node.toolName === 'video_composite' ? 'video_composite' as const : 'video_generate' as const
   const durationRaw = generationParamOf(rawRef.current, 'duration')
   const duration = typeof durationRaw === 'number' ? durationRaw : (videoTool === 'video_composite' ? 10 : 5)
+  // 自定义时长（2026-12-24）：预设六档之外，允许用户手输 5–15 秒整数（不引入「不锁定」）。
+  // 只在当前值不是预设时回填输入框；输入过程中 duration 不变，effect 不会冲掉草稿。
+  const durationPreset = (VIDEO_DURATIONS as readonly number[]).includes(duration)
+  const [durationDraft, setDurationDraft] = useState(() => (durationPreset ? '' : String(duration)))
+  useEffect(() => {
+    setDurationDraft(durationPreset ? '' : String(duration))
+  }, [duration, durationPreset])
+  /** 提交自定义时长：空/非法 → 回填当前值不写；越界钳到 5–15 再写 `duration`（与 Host clampDuration 同尺）。 */
+  const commitDurationCustom = (): void => {
+    const parsed = Number.parseInt(durationDraft, 10)
+    if (!Number.isFinite(parsed)) {
+      setDurationDraft(durationPreset ? '' : String(duration))
+      return
+    }
+    const clamped = Math.min(VIDEO_DURATION_MAX, Math.max(VIDEO_DURATION_MIN, Math.round(parsed)))
+    setDurationDraft(String(clamped))
+    if (clamped !== duration) commitRaw('duration', clamped)
+  }
   const generationParamCount = (key: string): number => {
     const value = generationParamOf(rawRef.current, key)
     return Array.isArray(value) ? value.filter(item => typeof item === 'string').length : 0
@@ -993,13 +1032,20 @@ export function NodeInputCard(props: NodeInputCardProps) {
               onClick={() => { switchMode('omni') }}
             >{t('vinModeOmni')}</button>
           </div>
+          {/* 2026-12-24 改版：原「带绿点的胶囊」改成明确的开关按钮 —— 关 = 整体灰（轨道/滑块/文字
+              全灰，无亮色元素），开 = 滑块右移 + 主题色；亮暗两套主题各有覆盖。文案「音频」保留。 */}
           <button
             type="button"
-            className={audioOn ? 'csAudioChip on' : 'csAudioChip'}
+            role="switch"
+            className={audioOn ? 'csAudioSwitch on' : 'csAudioSwitch'}
             title={audioOn ? t('vinAudioOnTitle') : t('vinAudioOffTitle')}
-            aria-pressed={audioOn}
+            aria-checked={audioOn}
+            aria-label={t('vinAudioOnText')}
             onClick={() => { toggleAudio() }}
-          >{t('vinAudioOnText')} <span className="csAudioDot" /></button>
+          >
+            <span className="csAudioSwitchLabel">{t('vinAudioOnText')}</span>
+            <span className="csAudioSwitchTrack"><span className="csAudioSwitchKnob" /></span>
+          </button>
           <span className="csTrayHint">
             {mode === 'omni' ? t('vinTrayHintOmni') : t('vinTrayHintFrames')}
           </span>
@@ -1438,6 +1484,8 @@ export function NodeInputCard(props: NodeInputCardProps) {
       ) : (
         <div className="csInputCardFoot">
           <div className="csInputCardFootLeft">
+            {/* 2026-12-24 用户拍板：模型选择入口先隐藏（SHOW_VIDEO_CARD_ADVANCED，能力保留）。 */}
+            {SHOW_VIDEO_CARD_ADVANCED && (
             <span className="csInputSel">
               <button
                 type="button"
@@ -1474,17 +1522,20 @@ export function NodeInputCard(props: NodeInputCardProps) {
                 </span>
               )}
             </span>
+            )}
+            {/* 2026-12-24 改版：原「画幅 · 时长 · 清晰度」三合一 spec chip 拆成三个独立控件，
+                保持原顺序：横竖屏 → 时长 → 分辨率；各自向上弹出，一次只开一个。 */}
             <span className="csInputSel">
               <button
                 type="button"
-                className={openPop === 'spec' ? 'csInputPill csInputPillOn' : 'csInputPill'}
-                title={t('vinSpecTitleVideo')}
-                onClick={() => { togglePop('spec') }}
+                className={openPop === 'aspect' ? 'csInputPill csInputPillOn' : 'csInputPill'}
+                title={t('vinAspectTitleVideo')}
+                onClick={() => { togglePop('aspect') }}
               >
-                {aspectRatio} · {duration}s · {resolutionFollow === null ? '' : `${resolutionFollow} `}{resolutionDisplay(resolution).label} <span className="csInputPillCaret">▾</span>
+                {aspectRatio} <span className="csInputPillCaret">▾</span>
               </button>
-              {openPop === 'spec' && (
-                <span className="csChipPop">
+              {openPop === 'aspect' && (
+                <span className="csChipPop csVidAspectPop">
                   <span className="csChipPopSection">{t('vinSectionAspect')}</span>
                   {VIDEO_RATIOS.map(option => (
                     <button
@@ -1494,8 +1545,23 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       onClick={() => { commitRaw('aspectRatio', option.value) }}
                     >
                       <span className="csChipMenuItemLabel">{t(option.labelKey)}</span>
+                      {aspectRatio === option.value && <span className="csChipMenuItemHint">✓</span>}
                     </button>
                   ))}
+                </span>
+              )}
+            </span>
+            <span className="csInputSel">
+              <button
+                type="button"
+                className={openPop === 'duration' ? 'csInputPill csInputPillOn' : 'csInputPill'}
+                title={t('vinDurationTitleVideo')}
+                onClick={() => { togglePop('duration') }}
+              >
+                {duration}s <span className="csInputPillCaret">▾</span>
+              </button>
+              {openPop === 'duration' && (
+                <span className="csChipPop csVidDurationPop">
                   <span className="csChipPopSection">{t('vinSectionDuration')}</span>
                   {VIDEO_DURATIONS.map(d => (
                     <button
@@ -1505,8 +1571,47 @@ export function NodeInputCard(props: NodeInputCardProps) {
                       onClick={() => { commitRaw('duration', d) }}
                     >
                       <span className="csChipMenuItemLabel">{d}s</span>
+                      {duration === d && <span className="csChipMenuItemHint">✓</span>}
                     </button>
                   ))}
+                  {/* 自定义时长（2026-12-24 用户拍板：只加自定义，不引入「不锁定」）。
+                      Enter / 失焦提交；空值不写，越界按 5–15 钳制（与 Host clampDuration 同尺）。 */}
+                  <div className={durationPreset ? 'csVidDurCustom' : 'csVidDurCustom csVidDurCustomOn'}>
+                    <span className="csChipMenuItemLabel">{t('vinDurationCustom')}</span>
+                    <span className="csVidDurInputWrap">
+                      <input
+                        type="number"
+                        className="csVidDurInput"
+                        min={VIDEO_DURATION_MIN}
+                        max={VIDEO_DURATION_MAX}
+                        step={1}
+                        inputMode="numeric"
+                        aria-label={t('vinDurationCustomAria')}
+                        value={durationDraft}
+                        placeholder={`${VIDEO_DURATION_MIN}–${VIDEO_DURATION_MAX}`}
+                        onChange={(event) => { setDurationDraft(event.target.value) }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') { event.preventDefault(); commitDurationCustom() }
+                        }}
+                        onBlur={() => { commitDurationCustom() }}
+                      />
+                      <span className="csVidDurUnit">{t('lobbySecondsUnit')}</span>
+                    </span>
+                  </div>
+                </span>
+              )}
+            </span>
+            <span className="csInputSel">
+              <button
+                type="button"
+                className={openPop === 'resolution' ? 'csInputPill csInputPillOn' : 'csInputPill'}
+                title={t('vinResolutionTitleVideo')}
+                onClick={() => { togglePop('resolution') }}
+              >
+                {resolutionFollow === null ? '' : `${resolutionFollow} `}{resolutionDisplay(resolution).label} <span className="csInputPillCaret">▾</span>
+              </button>
+              {openPop === 'resolution' && (
+                <span className="csChipPop csVidResolutionPop">
                   <span className="csChipPopSection">{t('vinSectionResolution')}</span>
                   {RESOLUTION_DISPLAY.map(display => (
                     <button
@@ -1555,7 +1660,7 @@ export function NodeInputCard(props: NodeInputCardProps) {
             {/* REQ-043（CV-519）：走母语意图通道时，风格 / 摄像机 / 运镜三个前缀 chip
                 整体退场 —— 它们已搬到上方「选项行」（存 id、进重写指令），底栏再留一份
                 就是同一件事两处描述。发送侧同时不再拼前缀（`composeImagePrompt` 短路）。 */}
-            {brief === null && (
+            {SHOW_VIDEO_CARD_ADVANCED && brief === null && (
             <>
             <span className="csInputSel">
               <button
@@ -1610,7 +1715,10 @@ export function NodeInputCard(props: NodeInputCardProps) {
             )}
           </div>
           <div className="csInputCardFootRight">
-            <span className="csInputPill csInputPillIcon" title={t('vinEnhanceTitle')}>✦</span>
+            {/* 2026-12-24：✦ 增强入口先隐藏（同上 SHOW_VIDEO_CARD_ADVANCED，能力保留）。 */}
+            {SHOW_VIDEO_CARD_ADVANCED && (
+              <span className="csInputPill csInputPillIcon" title={t('vinEnhanceTitle')}>✦</span>
+            )}
             {/* 预估：服务端报价（视频 = 时长 × 6，清晰度不影响计价）。
                 弹层 = chip 内部的金额拆解行（价目表）+ 这里的参数行。 */}
             <CreditChipButton

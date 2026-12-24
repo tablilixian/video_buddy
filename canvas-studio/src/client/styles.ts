@@ -12077,15 +12077,28 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 }
 .csModeTab:hover { color: #e9ecf1; }
 .csModeTab.on { background: #eef1f5; color: #161a1f; }
-.csAudioChip {
-  height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid #2d343f;
-  background: transparent; color: #9aa2ae; font-size: 12px; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 5px; font-family: inherit; flex: 0 0 auto;
+/* 原生音频开关（2026-12-24 改版）：带绿点的胶囊 → 明确开关按钮。
+   关 = 整体灰（轨道 / 滑块 / 文字全灰，无绿点、无亮色，避免误以为开）；
+   开 = 滑块右移 + 主题色（暗色橙 / 亮色深橙，亮色覆盖见文件末）。 */
+.csAudioSwitch {
+  height: 26px; padding: 0 9px 0 10px; border-radius: 999px; border: 1px solid #2d343f;
+  background: transparent; color: #6b737f; font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; font-family: inherit; flex: 0 0 auto;
 }
-.csAudioChip:hover { color: #e9ecf1; }
-.csAudioChip.on { color: #ffd3a6; background: rgba(255, 176, 102, .13); border-color: rgba(255, 176, 102, .32); }
-.csAudioDot { width: 5px; height: 5px; border-radius: 50%; background: #4ade80; }
-.csAudioChip.on .csAudioDot { background: #ffb066; }
+.csAudioSwitch:hover { color: #9aa2ae; }
+.csAudioSwitchLabel { line-height: 1; }
+.csAudioSwitchTrack {
+  width: 26px; height: 14px; border-radius: 999px; background: #232830;
+  border: 1px solid #343c48; display: inline-flex; align-items: center; padding: 0 1px;
+  box-sizing: border-box; transition: background .16s, border-color .16s;
+}
+.csAudioSwitchKnob {
+  width: 10px; height: 10px; border-radius: 50%; background: #6b737f;
+  transition: transform .16s, background .16s;
+}
+.csAudioSwitch.on { color: #e9ecf1; border-color: #3a4250; }
+.csAudioSwitch.on .csAudioSwitchTrack { background: rgba(255, 176, 102, .30); border-color: rgba(255, 176, 102, .55); }
+.csAudioSwitch.on .csAudioSwitchKnob { background: #ffb066; transform: translateX(12px); }
 .csTrayHint { font-size: 11px; color: #6b737f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 分类托盘：fl 双槽 / omni 三分类——每组（标签+计数）+ 缩略条 + 添加瓦片。 */
 .csVideoTray { flex-wrap: wrap; row-gap: 8px; }
@@ -12155,6 +12168,21 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
 }
 .csChipPopSection { font-size: 10.5px; color: #6b737f; letter-spacing: .3px; padding: 7px 9px 2px; }
 .csChipPopSub { font-size: 10.5px; color: #6b737f; padding: 0 9px 6px; }
+/* 视频时长弹层的「自定义」行（2026-12-24）：与菜单项同高，右侧数字输入 + 秒单位。
+   输入框只收 5–15 整数，Enter / 失焦提交；选中自定义时整行高亮（同 csChipMenuItemOn）。 */
+.csVidDurCustom { height: 33px; display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 0 8px; border-radius: 8px; }
+.csVidDurCustomOn { background: #2b323d; }
+.csVidDurInputWrap { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.csVidDurInput {
+  width: 46px; height: 24px; border-radius: 6px; border: 1px solid #343c48; background: #12151a;
+  color: #e9ecf1; font-size: 12px; text-align: right; padding: 0 5px; font-family: inherit;
+  font-variant-numeric: tabular-nums; outline: none; box-sizing: border-box;
+  appearance: textfield; -webkit-appearance: none;
+}
+.csVidDurInput::-webkit-inner-spin-button, .csVidDurInput::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.csVidDurInput::placeholder { color: #525a66; }
+.csVidDurInput:focus { border-color: #ffb066; }
+.csVidDurUnit { font-size: 11px; color: #6b737f; }
 .csChipMenuItem {
   height: 33px; display: flex; align-items: center; justify-content: space-between; gap: 9px;
   padding: 0 8px; border-radius: 8px; border: 0; background: transparent;
@@ -14331,8 +14359,18 @@ body:not([data-ds-dark-theme]) .csModeTab.on { background: #ffffff; color: #1414
 body:not([data-ds-dark-theme]) .csTrayHint,
 body:not([data-ds-dark-theme]) .csTrayGroupLabel b { color: #7d8098; }
 body:not([data-ds-dark-theme]) .csTrayGroupLabel { color: #45475c; }
-body:not([data-ds-dark-theme]) .csAudioChip { color: #45475c; }
-body:not([data-ds-dark-theme]) .csAudioChip:hover { color: #14141f; }
+body:not([data-ds-dark-theme]) .csAudioSwitch { color: #7d8098; border-color: rgba(22, 22, 40, 0.14); }
+body:not([data-ds-dark-theme]) .csAudioSwitch:hover { color: #45475c; }
+body:not([data-ds-dark-theme]) .csAudioSwitchTrack { background: #e7e5ef; border-color: rgba(22, 22, 40, 0.12); }
+body:not([data-ds-dark-theme]) .csAudioSwitchKnob { background: #a8a6bd; }
+body:not([data-ds-dark-theme]) .csAudioSwitch.on { color: #14141f; border-color: #d5d0ef; }
+body:not([data-ds-dark-theme]) .csAudioSwitch.on .csAudioSwitchTrack { background: rgba(217, 138, 31, 0.25); border-color: rgba(217, 138, 31, 0.5); }
+body:not([data-ds-dark-theme]) .csAudioSwitch.on .csAudioSwitchKnob { background: #c26a10; }
+body:not([data-ds-dark-theme]) .csVidDurCustomOn { background: #e7e4f7; }
+body:not([data-ds-dark-theme]) .csVidDurInput { background: #ffffff; border-color: #d5d0ef; color: #14141f; }
+body:not([data-ds-dark-theme]) .csVidDurInput::placeholder { color: #a8a6bd; }
+body:not([data-ds-dark-theme]) .csVidDurInput:focus { border-color: #c26a10; }
+body:not([data-ds-dark-theme]) .csVidDurUnit { color: #7d8098; }
 body:not([data-ds-dark-theme]) .csAudRefRow,
 body:not([data-ds-dark-theme]) .csAudTextarea,
 body:not([data-ds-dark-theme]) .csAudFinalBox,

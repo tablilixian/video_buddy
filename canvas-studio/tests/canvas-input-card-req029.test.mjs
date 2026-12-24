@@ -34,6 +34,15 @@ test('REQ-029 卡接线：单击节点唤起输入框卡，与就地浮层互斥
   assert.match(surface, /!alive \|\| selectedNodeId !== inputCardNodeId/, '选中移走必须关闭输入框卡')
 })
 
+test('2026-12-24 弹卡只服务媒体节点：文本类 / 托盘不弹卡', async () => {
+  const surface = await read('src/client/canvas/CanvasSurface.tsx')
+  assert.match(
+    surface,
+    /if \(found\.kind !== 'image' && found\.kind !== 'video' && found\.kind !== 'audio'\) return null/,
+    '非媒体节点（text / sticky / prompt / group）不得落进输入卡兜底',
+  )
+})
+
 test('REQ-029 卡语义：只落字段不触发生成，关卡保留草稿', async () => {
   const card = await read('src/client/canvas/NodeInputCard.tsx')
   // 写回唯一通路：withPromptField → onUpdateNode（与浮层同一条线）。

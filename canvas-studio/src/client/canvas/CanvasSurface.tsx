@@ -1619,6 +1619,10 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
       // 2026-12-23：手动素材不再过滤出卡 —— 由卡片形态分流（无提示词的图片走
       // 「交给 agent 处理」卡，仍不弹提示词编辑卡）。三条开卡入口都汇到 cardNodeId。
       if (found === null) return null
+      // 2026-12-24：弹卡只服务媒体节点（图片 / 视频 / 音频各有专属卡）。文本类
+      // （text / sticky / prompt）与托盘（group）没有编辑卡，单击只选中 —— 否则会
+      // 落进 NodeInputCard 的图片形态兜底，显示成「导入素材 · 图片」且控件全无效。
+      if (found.kind !== 'image' && found.kind !== 'video' && found.kind !== 'audio') return null
       // REQ-036：历程模式下输入框卡锚到**投影节点**（存储节点查不到布局坐标）。
       if (waterfallLayout === null) return found
       const box = waterfallLayout.boxes.get(found.id)

@@ -357,6 +357,70 @@ export function appendDeliveryOpenIssues(projectDir: string, issues: readonly st
 }
 
 /**
+ * 宿主自动写入的交付 blocker 行（可被后续成功重渲自动清掉）。
+ *
+ * 只认这些固定句式：模型手写的未决（如「音色未锁」「响度手工补偿过」）绝不匹配、绝不动。
+ * 真机用例 4（2026-12-24）：首轮渲染真峰 -1.1 被写进未决，第三轮真峰 -2.0 达标后旧警告
+ * 仍留在卡里，自相矛盾。
+ */
+const AUTO_DELIVERY_BLOCKER_PATTERNS: readonly RegExp[] = [
+  /^真峰 .+ dBTP 超过 .+ dBTP —— 削波不可逆$/u,
+  /^成片尺寸 .+ 与项目输出规格 .+ 不一致$/u,
+  /^时长断言：成片 .+ 与目标 .+ 相差 .+（容忍 ±.+s）$/u,
+  /^混音后成片时长 .+ 与画面 .+ 不一致（差 .+s）$/u,
+  /^渲染声明有音轨，但(?:混音失败|产物实测无音轨).*$/u,
+]
+
+export function isAutoDeliveryBlockerLine(line: string): boolean {
+  const key = issueKeyOf(line)
+  return AUTO_DELIVERY_BLOCKER_PATTERNS.some((re) => re.test(key))
+}
+
+/**
+ * 重渲交付前清理「上轮自动写入、本轮已不再成立」的 blocker（保留模型手写未决）。
+ * 写回 PROGRESS 的「已知未决」段，返回清理后仍保留的未决与被清条目。
+ */
+export function pruneResolvedDeliveryBlockers(
+  projectDir: string,
+  activeBlockers: readonly string[],
+): { readonly openIssues: string | null; readonly removed: readonly string[] } {
+  const progressPath = join(projectDir, BUILD_DIR, PROGRESS_FILE)
+  if (!existsSync(progressPath)) return { openIssues: readDeliveryOpenIssues(projectDir), removed: [] }
+  let markdown: string
+  try {
+    markdown = readFileSync(progressPath, 'utf8')
+  } catch {
+    return { openIssues: readDeliveryOpenIssues(projectDir), removed: [] }
+  }
+  const sectionRe = new RegExp(`^${OPEN_ISSUES_HEADING}[ \\t]*\\n([\\s\\S]*?)(?=\\n## |(?![\\s\\S]))`, 'mu')
+  const match = sectionRe.exec(markdown)
+  if (match === null) return { openIssues: readDeliveryOpenIssues(projectDir), removed: [] }
+  const current = stripProgressPlaceholder(match[1]?.trim(), NO_OPEN_ISSUES_PLACEHOLDER) ?? ''
+  if (current === '') return { openIssues: null, removed: [] }
+  const activeKeys = new Set(activeBlockers.map(issueKeyOf))
+  const kept: string[] = []
+  const removed: string[] = []
+  for (const rawLine of current.split('\n')) {
+    const line = rawLine.trim()
+    if (line === '') continue
+    const key = issueKeyOf(line)
+    if (isAutoDeliveryBlockerLine(key) && !activeKeys.has(key)) removed.push(key)
+    else kept.push(line)
+  }
+  if (removed.length === 0) return { openIssues: readDeliveryOpenIssues(projectDir), removed: [] }
+  const body = kept.length > 0 ? kept.join('\n') : `- ${NO_OPEN_ISSUES_PLACEHOLDER}`
+  const head = markdown.slice(0, match.index)
+  const tail = markdown.slice(match.index + match[0].length)
+  try {
+    writeFileSync(progressPath, `${head}${OPEN_ISSUES_HEADING}\n${body}${tail === '' ? '\n' : tail}`, 'utf8')
+  } catch {
+    // 写不进就维持原状（交付卡仍会如实显示旧项），不阻断主流程。
+    return { openIssues: readDeliveryOpenIssues(projectDir), removed: [] }
+  }
+  return { openIssues: kept.length > 0 ? kept.join('\n') : null, removed }
+}
+
+/**
  * 交付前对「未决项」的处置计划（纯函数）。
  *
  * - `already-filled`：模型已经写了 ⇒ 原样沿用，一个字都不改；

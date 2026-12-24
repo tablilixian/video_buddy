@@ -8,7 +8,7 @@
  * 所有 ffmpeg 解析/执行复用 `ffmpeg-run`；纯函数（clip 收集、参数构造、
  * concat 清单、分辨率解析）直接由单测断言，端到端用假 ffmpeg 替身覆盖。
  */
-import { mkdtemp, writeFile, access, rm, mkdir, copyFile } from 'node:fs/promises'
+import { mkdtemp, writeFile, access, rm, mkdir, copyFile, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProjectRegistry } from './projects.js'
@@ -27,7 +27,8 @@ import { deriveNodePlacement } from './canvas-placement.js'
  *  C10：改取统一出口 —— 它是**节点框**尺寸（画面 + 镜头条 chrome），
  *  与 project-store / generate / video-frames 同源。 */
 const COMPOSED_FALLBACK_SIZE = { ...DEFAULT_NODE_SIZE }
-import { resolveFfmpegPath, runFfmpeg, parseFfmpegStreams, parseFfmpegDuration, FFMPEG_TIMEOUT_MS } from './ffmpeg-run.js'
+import { resolveFfmpegPath, runFfmpeg, parseFfmpegStreams, parseFfmpegDuration, FFMPEG_TIMEOUT_MS, probeLoudness } from './ffmpeg-run.js'
+import { GAIN_CAP_DB, loudnessFixArgs, planLoudnessCorrection } from './web-native/mux.js'
 // CV-500 批 C2：混编硬边界判据（同 fps / 同画幅）+ 项目目标画幅换算表。
 import { judgeComposeMedia } from './compose-media-guard.js'
 import { isOutputAspect, resolveOutputAspect, type OutputAspect } from './host-tools-spec.js'
@@ -864,6 +865,42 @@ export async function composeStudioVideo(
         hasBgm: false,
         hasVoiceOver: false,
       })
+    }
+
+    // 5b) 2026-12-24 用例 6：canvas compose 也复测响度，单遍 loudnorm 残差用一次线性增益 +
+    // 真峰余量限幅收口（只重编音轨、画面 -c:v copy），不再让模型手工 ffmpeg。
+    try {
+      const loudness = await probeLoudness(finalOutput, ffmpegPath)
+      if (loudness.hasAudio) {
+        const correction = planLoudnessCorrection(loudness)
+        if (correction !== null) {
+          if (correction.overCap) {
+            warnings.push(
+              `响度校正未施加：需 ${correction.gainDb > 0 ? '+' : ''}${correction.gainDb.toFixed(1)}dB，`
+              + `超过 ±${String(GAIN_CAP_DB)}dB 上限（混音结构问题，请换音源或调 bgmVolume 后重混）`,
+            )
+          } else {
+            const adjusted = finalOutput.replace(/\.mp4$/u, '-loud.mp4')
+            const fix = await runFfmpeg(
+              ffmpegPath,
+              loudnessFixArgs({ inputPath: finalOutput, outputPath: adjusted, correction }),
+              FFMPEG_TIMEOUT_MS,
+              composed,
+            )
+            if (fix.code === 0) {
+              await rename(adjusted, finalOutput)
+              warnings.push(
+                `响度校正：${correction.gainDb > 0 ? '+' : ''}${correction.gainDb.toFixed(2)}dB`
+                + `${correction.limiter ? ' + alimiter（真峰余量限幅）' : ''}（只重编音轨，画面未重编码）`,
+              )
+            } else {
+              warnings.push(`响度校正失败（exit ${String(fix.code)}，已保留原成片）：${fix.stderr.slice(-160)}`)
+            }
+          }
+        }
+      }
+    } catch (cause) {
+      warnings.push(`响度复测跳过：${cause instanceof Error ? cause.message : String(cause)}`)
     }
 
     // 6) 探测成片时长（ffmpeg -i 非零退出属预期，时长在 stderr）。

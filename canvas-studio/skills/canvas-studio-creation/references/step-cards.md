@@ -11,6 +11,7 @@
 - **先粗后精**：要快速出效果先用 `quality:"draft"` + 位置参数框出一版按反馈调，不要先做像素量测；用户声明不需要精准后禁量测。
 - **事实记录**：`facts[]` 只收可验证事实（带 source）；冲突裁决记录不是事实、不标 `verified`，写进 creative / 决策便签。用户本轮明确指示优先于项目预置与默认值。
 - **用户操作与审批**：覆盖层「确认落地」是 Host 路由按钮、不是 agent 工具；关键帧审批 `submit_keyframes_for_approval` 一被调用即终止本回合，获批前不产出、不重试。
+- **filename 纪律**：所有工具的 `filename` / `filenames` 只接 `@ref[节点标题]` 或 `upload_image` 的 `asset_id`，**不接裸画布节点 id**（会报 `CS-USER-002`；按回执改 `@ref[...]` 重试）；`write_storyboard` 没有 `shotRefs` 参数、`music_generation` 没有 `title` 参数，别猜参数名。
 
 ## 主链：11 步（编号沿用总纲）
 
@@ -44,7 +45,7 @@
 | W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 · `references/toolchain-voice.md` §BGM 时长铁律 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
 | W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；定稿后只调一次 | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | 只对 `deliver/final.mp4` 探一次（不逐个探中间件） | 探针回执 | S4 |
-| W7 整片质检（多镜必做） | 质检报告 + 整片首/中/尾拼条 | `code-video-check.mjs`（skills 内 CLI，不是画布工具） | `references/web-native-authoring.md` §8.1 · `references/code-video-planning.md` §0.2 | W5 交付卡已写、成片在 `deliver/final.mp4` | 报告（FAIL >0 则先按提示重排模板与配额，别带着 FAIL 交付）+ `build/code-video-strip.jpg` | S5 |
+| W7 整片质检（多镜必做） | 质检报告 + 整片首/中/尾拼条 | `code-video-check.mjs`（skills 内 CLI，不是画布工具） | `references/web-native-authoring.md` §8.1 · `references/code-video-planning.md` §0.2 | W5 交付卡已写、成片在 `deliver/final.mp4` | 报告（FAIL >0 则先按提示重排模板与配额，别带着 FAIL 交付）+ `build/code-video-strip.jpg`；CLI 路径：`node <skills目录>/canvas-studio-creation/tools/code-video-check.mjs` | S5 |
 
 ## mixed 分支（`route=mixed`，按故事板逐镜记录的制作方式选择走 W 行或主链生成行）
 

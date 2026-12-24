@@ -289,8 +289,9 @@ export function timelineFromComposeClips(input: ComposeTimelineInput): ComposeTi
  * 这里只把「完全没归一化」的 −11.8 拉到 −16 附近，不假装一步到位。
  */
 // loudnorm 的 TP 目标与交付闸（−1.5 dBTP）之间要留编码/过采样余量：真机首混曾测得 −1.1/−1.4 被拒。
-// 与 web-native mux 同口径：loudnorm TP=-2 + −2 dBFS 限幅（level=false），交付闸仍按 −1.5 dBTP 判。
-export const DELIVERY_LOUDNORM_FILTER = 'loudnorm=I=-16:TP=-2:LRA=11,alimiter=limit=0.7943:level=false'
+// 2026-12-24 用例 4：alimiter −2 dBFS 采样峰仍可能出真峰 −1.1 dBTP（采样间峰值）；
+// 与 web-native mux 同口径再留 1dB 采样余量（−3 dBFS ⇒ limit 0.7079），交付闸仍按 −1.5 dBTP 判。
+export const DELIVERY_LOUDNORM_FILTER = 'loudnorm=I=-16:TP=-2:LRA=11,alimiter=limit=0.7079:level=false'
 
 /**
  * 把归一化 filter 插到装配总线 `[out]` 之前（纯函数；`[out]` 恒在 filterComplex 末尾）。

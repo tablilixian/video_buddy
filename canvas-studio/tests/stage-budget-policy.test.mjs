@@ -29,7 +29,12 @@ test('策略表：阶段一四项数值与三条熔断阈值均为正数；不�
   assert.equal(p.fuse.sameTargetSuccesses, 3)
   assert.equal(p.fuse.toolFailStreak, 3)
   assert.ok(p.fuse.progressTools.includes('write_storyboard') && p.fuse.progressTools.includes('web_write_shot_html'))
-  assert.ok(!p.fuse.progressTools.includes('tts_narration') && !p.fuse.progressTools.includes('web_attach_shot_asset'), 'TTS/挂素材不算进展')
+  for (const tool of ['image_generate', 'video_generate', 'video_composite', 'tts_narration', 'music_generation', 'attach_canvas_asset']) {
+    assert.ok(p.fuse.progressTools.includes(tool), `${tool} 真实产出节点/文件，必须算 F2 进展`)
+  }
+  for (const tool of ['web_preview_open', 'write_note', 'qc_shot']) {
+    assert.ok(!p.fuse.progressTools.includes(tool), `${tool} 不产出，不得给 F2 续命`)
+  }
   assert.ok(p.fuse.retryTools.includes('subtitle_burn') && p.fuse.retryTools.includes('web_render_timeline'))
   assert.ok(!p.fuse.retryTools.includes('web_write_shot_html'), '写 HTML 语法错重试不得被 F4 误伤')
   assert.ok(p.fuse.inputErrorCodes.includes('CS-USER-ERR'))

@@ -85,6 +85,7 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
         + '\n\n**什么时候用**：用户给官网 / 落地页 / SaaS 网址要做推广片时，**第一步与 `web_fetch` 并行调用** —— '
         + '`web_fetch` 只返 markdown 正文（脚本、样式、图片/视频地址全部被剥离），`site_probe` 专门补资源与视觉令牌。'
         + '最多解析 1 个首页（可选 `maxPages` 到 3 个同源子页）、每页 4 份同源 CSS 与 4 份同源 JS；'
+        + '整次探测有 45 秒总墙钟预算：站点慢/子页/子资源超时只跳过并在 `warnings` 标 `[超时/慢]`，返回已抓到部分（`status: "partial"`、`budgetExceeded: true`）；首页超时/不可达会直接报错「未走通」，不会假装空结果。'
         + '来自 JS 字符串的资源标 `confidence: "medium"`，下载后必须核实。'
         + '\n\n**返回怎么用**：`images[].url` 喂给 `download_image`；`videos[].url` 喂给 `download_site_video`；'
         + '`brandColors` 只是候选提示，正式写 tokens 前仍须 `inspect_image` 对下载的官网 PNG 取色或采用用户给的值；'
@@ -110,7 +111,12 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
             links: { type: 'array' as const, items: { type: 'string' as const } },
             warnings: { type: 'array' as const, items: { type: 'string' as const } },
             pageCount: { type: 'number' as const },
-            text: { type: 'string' as const, description: '可读回执：标题 / 品牌色 / 图片与视频清单 + 下一步' },
+            status: { type: 'string' as const, description: 'complete=全部走完；partial=部分子页/子资源因慢或未走通被跳过，已返回已抓到部分' },
+            budgetExceeded: { type: 'boolean' as const, description: 'true=总时长预算触顶提前返回（站点慢，不是完全不可用）' },
+            durationMs: { type: 'number' as const },
+            slowSkips: { type: 'number' as const, description: '因超时/总预算跳过的子页+子资源数' },
+            failedSkips: { type: 'number' as const, description: '因 HTTP 失败/地址/内容类型未走通跳过的子页+子资源数' },
+            text: { type: 'string' as const, description: '可读回执：标题 / 品牌色 / 图片与视频清单 + 慢/未走通诊断 + 下一步' },
           },
         },
         render: renderTextResult,
@@ -128,14 +134,24 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
         const colorLine = result.brandColors.slice(0, 6).map((c) => `${c.hex}(${c.source})`).join('、') || '未发现'
         const imgLines = result.images.slice(0, 12).map((i) => `  - [${i.confidence}/${i.role}${i.sameOrigin ? '' : '/跨域'}] ${i.url}`)
         const vidLines = result.videos.slice(0, 12).map((v) => `  - [${v.confidence}/${v.role}${v.sameOrigin ? '' : '/跨域'}] ${v.url}`)
+        const seconds = (result.durationMs / 1000).toFixed(1)
+        const header = result.status === 'partial'
+          ? `⚠️ 站点静态资源探测部分完成（站点偏慢或部分子页/资源未走通，已返回已抓到部分 · ${String(result.pageCount)} 页 · ${seconds}s · 只解析静态 HTML/CSS/JS，无截图、无 JS 执行）`
+          : `✅ 站点静态资源探测完成（${String(result.pageCount)} 页 · ${seconds}s · 只解析静态 HTML/CSS/JS，无截图、无 JS 执行）`
+        const diagnose = `诊断：status=${result.status} · 慢跳过 ${String(result.slowSkips)} · 未走通 ${String(result.failedSkips)}`
+          + `${result.budgetExceeded ? ' · ⏱ 已触发总时长预算并提前返回（慢，不是无限制卡住）' : ''}`
+        const nextStep = result.budgetExceeded
+          ? '下一步：不要再反复调 site_probe 等更久；先用上面已返回的资源（`download_image` / `download_site_video`），缺的让用户上传，正文事实用 `web_fetch`。'
+          : '下一步：`download_image({ url })` 下图片 → `inspect_image` 取真实主色；`download_site_video({ url })` 下官网视频 → `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })`；正文事实仍以 `web_fetch` 为准。'
         const text = [
-          `✅ 站点静态资源探测完成（${String(result.pageCount)} 页 · 只解析静态 HTML/CSS/JS，无截图、无 JS 执行）`,
+          header,
+          diagnose,
           `页面：${result.title || '（无标题）'} · ${result.finalUrl}`,
           `简介：${result.description || '（未提供）'}`,
           `品牌色候选（不得直接写 tokens，须 inspect_image 核验）：${colorLine}`,
           `图片直链 ${String(result.images.length)} 条：\n${imgLines.join('\n') || '  （无）'}`,
           `视频直链 ${String(result.videos.length)} 条：\n${vidLines.join('\n') || '  （无）'}`,
-          '下一步：`download_image({ url })` 下图片 → `inspect_image` 取真实主色；`download_site_video({ url })` 下官网视频 → `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })`；正文事实仍以 `web_fetch` 为准。',
+          nextStep,
           ...result.warnings.map((w) => `⚠️ ${w}`),
         ].join('\n')
         return {
@@ -148,6 +164,11 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
           links: result.links,
           warnings: result.warnings,
           pageCount: result.pageCount,
+          status: result.status,
+          budgetExceeded: result.budgetExceeded,
+          durationMs: result.durationMs,
+          slowSkips: result.slowSkips,
+          failedSkips: result.failedSkips,
           text,
         }
       },

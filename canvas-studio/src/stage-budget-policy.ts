@@ -49,8 +49,9 @@ export interface StageBudgetPolicy {
     readonly sameTargetSuccesses: number
     /**
      * F2 的「进展」白名单：只有这些工具**成功**才清零 probeStreak。
-     * 2026-12-24：旧口径「任何非 probe 成功都清零」被 tts_narration / web_attach_shot_asset 续命；
-     * 真正算进展的是落盘产物（故事板 / 镜 HTML / 出片），其余成功既不加也不清。
+     * 2026-12-24 第二波真机修正：只认故事板 / 镜 HTML / 成片太窄，mixed / canvas 路线成功生成图片、
+     * 视频、旁白、BGM、挂素材后仍被误判“无产出”而熔断。现口径：成功产出实际节点/文件/素材的工具算进展；
+     * 读文档、预览、写便签、质检报告不算。循环风险由 F1（同参连败）/ F3（同目标重复成功）/ F4（同工具连败）兜底。
      */
     readonly progressTools: readonly string[]
     /**
@@ -98,7 +99,16 @@ export const STAGE_BUDGET_POLICY: StageBudgetPolicy = {
     sameArgsFailures: 3,
     probeStreak: 25,
     sameTargetSuccesses: 3,
-    progressTools: ['write_storyboard', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline', 'compose_video', 'render_composition'],
+    progressTools: [
+      'write_storyboard', 'write_script',
+      'image_generate', 'image_generate_withtxt', 'character_sheet', 'character_generate',
+      'video_composite', 'video_generate', 'cut_video',
+      'tts_narration', 'tts_voiceover', 'music_generation',
+      'download_image', 'download_site_video', 'download_video',
+      'web_write_shot_html', 'web_render_shot', 'web_render_timeline',
+      'web_attach_shot_asset', 'attach_canvas_asset',
+      'compose_video', 'render_composition',
+    ],
     toolFailStreak: 3,
     retryTools: ['subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation'],
     inputErrorCodes: ['CS-USER-ERR', 'CS-PARAM-001', 'CS-PARAM-002', 'CS-PARAM-003', 'CS-WEB-003', 'CS-WEB-004', 'CS-USER-ABORT'],

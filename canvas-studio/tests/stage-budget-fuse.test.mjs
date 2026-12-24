@@ -217,29 +217,40 @@ test('熔断计数：前置守卫拒收的调用不计入（由 discardStageAtte
 })
 
 
-// ── F2 进展白名单（2026-12-24）──
+// ── F2 进展白名单（2026-12-24 第二波真机修正）──
 
-test('F2 进展白名单：tts_narration / web_attach_shot_asset / 预览成功不清零；写入镜 HTML / 出片成功才清零', () => {
+test('F2 进展白名单：读文档/预览不清零；生成图片/视频/TTS/BGM/挂素材成功都清零', () => {
   enterPhase2()
   for (let i = 0; i < FUSE.probeStreak - 1; i += 1) {
     const args = { command: `ls p/${String(i)}` }
     assert.equal(judgeStageBudget('bash', args, base()).block, false)
     recordToolOutcome('bash', args, true, KEY)
   }
-  // 非进展成功（TTS / 挂素材 / 预览）不能给 F2 续命
-  recordToolOutcome('tts_narration', { shotRef: 'S1-Sh1', text: '旁白' }, true, KEY)
-  recordToolOutcome('web_attach_shot_asset', { shotId: 'S1-Sh1', path: 'x.png' }, true, KEY)
+  // 预览/便签不产出，不能给 F2 续命
   recordToolOutcome('web_preview_open', { shotId: 'S1-Sh1' }, true, KEY)
-  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, FUSE.probeStreak - 1, '非进展成功既不累加也不清零')
-  const last = { command: 'ls p/last' }
-  assert.equal(judgeStageBudget('bash', last, base()).block, false)
-  recordToolOutcome('bash', last, true, KEY)
-  const blocked = judgeStageBudget('bash', { command: 'ls p/over' }, base())
-  assert.equal(blocked.block, true, '连续探测达阈值即熔断（不因中间做了 TTS/挂素材而续命）')
-  assert.match(blocked.reason, /只读\/探测调用无产出/u)
-  // 白名单进展（写入镜 HTML）成功 → 清零
+  recordToolOutcome('write_note', { title: '进度', body: 'x' }, true, KEY)
+  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, FUSE.probeStreak - 1, '不产出工具成功既不累加也不清零')
   recordToolOutcome('web_write_shot_html', { shotId: 'S1-Sh1', html: '<div/>' }, true, KEY)
-  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, 0)
+  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, 0, '写镜 HTML 成功清零（准备逐工具验证）')
+  // 真正产出节点/文件的工具成功 → 清零（mixed / canvas 路线不再被误判“无产出”）
+  for (const [tool, args] of [
+    ['image_generate', { nodeId: 'n-1', prompt: 'p' }],
+    ['video_composite', { shotRef: 'S1-Sh1', prompt: 'p' }],
+    ['video_generate', { shotRef: 'S1-Sh1', prompt: 'p' }],
+    ['tts_narration', { shotRef: 'S1-Sh1', text: '旁白' }],
+    ['music_generation', { prompt: 'bgm' }],
+    ['web_attach_shot_asset', { shotId: 'S1-Sh1', path: 'x.png' }],
+    ['web_write_shot_html', { shotId: 'S1-Sh1', html: '<div/>' }],
+  ]) {
+    for (let i = 0; i < FUSE.probeStreak; i += 1) {
+      const probe = { command: `ls ${tool}/${String(i)}` }
+      judgeStageBudget('bash', probe, base())
+      recordToolOutcome('bash', probe, true, KEY)
+    }
+    assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, FUSE.probeStreak)
+    recordToolOutcome(tool, args, true, KEY)
+    assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, 0, `${tool} 成功产出必须清零 F2 探针`)
+  }
   assert.equal(judgeStageBudget('bash', { command: 'ls again' }, base()).block, false)
 })
 

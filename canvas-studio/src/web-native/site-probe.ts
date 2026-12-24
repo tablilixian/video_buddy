@@ -55,6 +55,16 @@ export interface SiteProbeResult {
   links: string[]
   warnings: string[]
   pageCount: number
+  /** 探测状态：complete = 首页与尝试过的子页/子资源均走完；partial = 首页成功但部分子页/子资源被跳过（慢/超时/未走通）。 */
+  status: 'complete' | 'partial'
+  /** 是否因总时长预算耗尽而提前返回（站点慢，不是完全不可用；不要无限重试）。 */
+  budgetExceeded: boolean
+  /** 探测实际耗时（毫秒；纯解析为 0）。 */
+  durationMs: number
+  /** 因超时/总预算被跳过的子页 + 子资源数量。 */
+  slowSkips: number
+  /** 因 HTTP 失败/地址校验/非 HTML 等未走通被跳过的子页 + 子资源数量。 */
+  failedSkips: number
   /** 供 `probeSite` 继续抓有界同源子页用；纯解析时即来自首页 `<a href>`。 */
   navigationUrls: string[]
   /** 供 `probeSite` 抓取同源样式/脚本用。 */
@@ -77,6 +87,8 @@ const ASSET_LITERAL_EXT = /\.(?:mp4|webm|png|jpe?g|webp|gif|svg|avif)(?:[?#].*)?
 
 const HTML_LIMITS = { maxBytes: 2 * 1024 * 1024, timeoutMs: 30_000, label: '站点 HTML 探测' }
 const SUBRESOURCE_LIMITS = { maxBytes: 1024 * 1024, timeoutMs: 20_000, label: '站点样式/脚本探测' }
+/** 整次站点探测的墙钟预算（首页成功但站点慢时返回已抓到的部分，绝不在子页/子资源上无限等待）。 */
+const DEFAULT_TOTAL_TIMEOUT_MS = 45_000
 
 function decodeEntities(text: string): string {
   return text
@@ -316,6 +328,11 @@ export function extractSiteResources(pages: readonly SiteProbePage[], options: E
     links: links.slice(0, 20),
     warnings: [...warnings],
     pageCount,
+    status: 'complete',
+    budgetExceeded: false,
+    durationMs: 0,
+    slowSkips: 0,
+    failedSkips: 0,
     navigationUrls: navigationUrls.slice(0, 10),
     stylesheetUrls: stylesheetUrls.slice(0, 4),
     scriptUrls: scriptUrls.slice(0, 4),
@@ -325,8 +342,27 @@ export function extractSiteResources(pages: readonly SiteProbePage[], options: E
 export interface ProbeSiteOptions {
   maxPages?: number | undefined
   maxAssets?: number | undefined
+  /** 整次探测的总墙钟预算（毫秒；缺省 45s，仅供测试缩短）。 */
+  totalTimeoutMs?: number | undefined
   /** 仅供单测注入假 fetch；生产缺省用全局 fetch。 */
   fetchImpl?: typeof fetch | undefined
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (err instanceof Error) {
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') return true
+    if (/timeout|timed out|aborted|超时/iu.test(err.message)) return true
+  }
+  return false
+}
+
+function skipReasonOf(err: unknown): string {
+  if (err instanceof Error) {
+    const code = (err as unknown as { code?: unknown }).code
+    if (typeof code === 'string') return `${code}：${err.message}`
+    return err.message
+  }
+  return String(err)
 }
 
 /**
@@ -340,13 +376,20 @@ export async function probeSite(
 ): Promise<SiteProbeResult> {
   await assertSafeDownloadUrl(url)
   const maxPages = Math.max(1, Math.min(3, Math.floor(options.maxPages ?? 1)))
+  const totalTimeoutMs = Math.max(100, Math.floor(options.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS))
+  const startedAt = Date.now()
+  const deadline = startedAt + totalTimeoutMs
+  const budgetLabel = `${(totalTimeoutMs / 1000).toFixed(totalTimeoutMs % 1000 === 0 ? 0 : 1)}s`
+  const remainingMs = (): number => Math.max(0, deadline - Date.now())
   const warnings: string[] = []
-  const pages: SiteProbePage[] = []
   const visited = new Set<string>()
+  let budgetExceeded = false
+  let slowSkips = 0
+  let failedSkips = 0
 
-  const fetchPage = async (pageUrl: string): Promise<{ html: string; finalUrl: string } | null> => {
+  const fetchPage = async (pageUrl: string, timeoutMs: number): Promise<{ html: string; finalUrl: string } | null> => {
     await assertSafeDownloadUrl(pageUrl)
-    const res = await downloadExternalBytes(pageUrl, signal, { ...HTML_LIMITS, fetchImpl: options.fetchImpl })
+    const res = await downloadExternalBytes(pageUrl, signal, { ...HTML_LIMITS, timeoutMs, fetchImpl: options.fetchImpl })
     const ct = res.contentType.toLowerCase()
     if (ct !== '' && !/text\/html|application\/xhtml\+xml|text\/plain/u.test(ct)) {
       throwError('CS-NET-009', { detail: `站点探测只接受 HTML 页面，收到 ${ct}（图片/视频直链请用 download_image / download_site_video）` })
@@ -354,53 +397,144 @@ export async function probeSite(
     return { html: res.bytes.toString('utf8'), finalUrl: res.finalUrl }
   }
 
-  const first = await fetchPage(url)
+  let first: { html: string; finalUrl: string } | null
+  try {
+    first = await fetchPage(url, Math.min(HTML_LIMITS.timeoutMs, totalTimeoutMs))
+  } catch (err) {
+    if (signal?.aborted) throw err
+    if (isTimeoutError(err) || Date.now() >= deadline) {
+      throwError('CS-USER-ERR', {
+        message: `站点首页在 ${budgetLabel} 内没有响应（超时，未走通）：${url}\n`
+          + '这属于网站慢或不可达，不是「抓到空清单」；不要重复探测同一地址。'
+          + '改用 web_fetch 抓正文，或请用户上传素材 / 换一个可达网址。',
+      })
+    }
+    throw err
+  }
   if (first === null) throwError('CS-NET-007', { label: '站点 HTML 探测', status: 0 })
   visited.add(first.finalUrl)
   const firstParsed = extractSiteResources([{ html: first.html, baseUrl: first.finalUrl }], { maxAssets: options.maxAssets })
   const queue = [first]
+  const queuedFinalUrls = new Set([first.finalUrl])
   let nextPageUrl: string | undefined = firstParsed.navigationUrls.find((u) => !visited.has(u))
-  while (pages.length + 1 < maxPages && nextPageUrl !== undefined) {
+  while (queue.length < maxPages && nextPageUrl !== undefined) {
+    if (signal?.aborted) {
+      warnings.push('⏹ 站点探测被调用方中止：已返回已抓到的结果')
+      break
+    }
+    const remaining = remainingMs()
+    if (remaining <= 0) {
+      budgetExceeded = true
+      const rest = firstParsed.navigationUrls.filter((u) => !visited.has(u))
+      slowSkips += rest.length
+      warnings.push(`[超时/慢] 探测总时长达到 ${budgetLabel} 预算：已跳过 ${String(rest.length)} 个未抓同源子页，已返回已抓到的结果（站点偏慢，不是首页不可用）`)
+      break
+    }
     visited.add(nextPageUrl)
     try {
-      const next = await fetchPage(nextPageUrl)
-      if (next !== null && !visited.has(next.finalUrl)) {
+      const next = await fetchPage(nextPageUrl, Math.min(HTML_LIMITS.timeoutMs, Math.max(1, remaining)))
+      if (next !== null) {
         visited.add(next.finalUrl)
-        queue.push(next)
+        // 同 URL（无重定向）也要入队；只跳过已在队列里的 finalUrl，否则 pages 不增长会无限重抓。
+        if (!queuedFinalUrls.has(next.finalUrl)) {
+          queuedFinalUrls.add(next.finalUrl)
+          queue.push(next)
+        }
       }
     } catch (err) {
-      warnings.push(`子页抓取失败已跳过（${nextPageUrl.slice(0, 80)}）：${err instanceof Error ? err.message : String(err)}`)
-    }
-    const known = new Set(queue.map((p) => p.finalUrl))
-    nextPageUrl = firstParsed.navigationUrls.find((u) => !known.has(u))
-  }
-
-  for (const item of queue) {
-    const parsed = extractSiteResources([{ html: item.html, baseUrl: item.finalUrl }], { maxAssets: options.maxAssets })
-    const stylesheets: Array<{ url: string; text: string }> = []
-    for (const cssUrl of parsed.stylesheetUrls) {
-      try {
-        const res = await downloadExternalBytes(cssUrl, signal, { ...SUBRESOURCE_LIMITS, fetchImpl: options.fetchImpl })
-        stylesheets.push({ url: res.finalUrl, text: res.bytes.toString('utf8') })
-      } catch (err) {
-        warnings.push(`样式表读取失败已跳过（${cssUrl.slice(0, 80)}）：${err instanceof Error ? err.message : String(err)}`)
+      if (signal?.aborted) {
+        warnings.push('⏹ 站点探测被调用方中止：已返回已抓到的结果')
+        break
+      }
+      if (isTimeoutError(err) || Date.now() >= deadline) {
+        slowSkips += 1
+        warnings.push(`[超时/慢] 子页响应超时已跳过（${nextPageUrl.slice(0, 80)}）：${skipReasonOf(err)}`)
+        if (Date.now() >= deadline) {
+          budgetExceeded = true
+          const rest = firstParsed.navigationUrls.filter((u) => !visited.has(u))
+          slowSkips += rest.length
+          warnings.push(`[超时/慢] 探测总时长达到 ${budgetLabel} 预算：已停止等待，剩余 ${String(rest.length)} 个子页跳过，返回已抓到的结果`)
+          break
+        }
+      } else {
+        failedSkips += 1
+        warnings.push(`[未走通] 子页抓取失败已跳过（${nextPageUrl.slice(0, 80)}）：${skipReasonOf(err)}`)
       }
     }
-    const scripts: Array<{ url: string; text: string }> = []
-    for (const jsUrl of parsed.scriptUrls) {
-      try {
-        const res = await downloadExternalBytes(jsUrl, signal, { ...SUBRESOURCE_LIMITS, fetchImpl: options.fetchImpl })
-        scripts.push({ url: res.finalUrl, text: res.bytes.toString('utf8') })
-      } catch (err) {
-        warnings.push(`脚本读取失败已跳过（${jsUrl.slice(0, 80)}）：${err instanceof Error ? err.message : String(err)}`)
-      }
-    }
-    pages.push({ html: item.html, baseUrl: item.finalUrl, stylesheets, scripts })
+    nextPageUrl = firstParsed.navigationUrls.find((u) => !visited.has(u))
   }
 
+  const pagePlans = queue.map((item) => ({
+    item,
+    parsed: extractSiteResources([{ html: item.html, baseUrl: item.finalUrl }], { maxAssets: options.maxAssets }),
+    stylesheets: [] as Array<{ url: string; text: string }>,
+    scripts: [] as Array<{ url: string; text: string }>,
+  }))
+  const resources: Array<{ pageIndex: number; kind: '样式表' | '脚本'; url: string }> = []
+  pagePlans.forEach((plan, pageIndex) => {
+    for (const cssUrl of plan.parsed.stylesheetUrls) resources.push({ pageIndex, kind: '样式表', url: cssUrl })
+    for (const jsUrl of plan.parsed.scriptUrls) resources.push({ pageIndex, kind: '脚本', url: jsUrl })
+  })
+  for (let i = 0; i < resources.length; i += 1) {
+    const res = resources[i]!
+    if (signal?.aborted) {
+      warnings.push('⏹ 站点探测被调用方中止：已返回已抓到的结果')
+      break
+    }
+    const remaining = remainingMs()
+    if (remaining <= 0) {
+      budgetExceeded = true
+      const skipped = resources.length - i
+      slowSkips += skipped
+      warnings.push(`[超时/慢] 探测总时长达到 ${budgetLabel} 预算：剩余 ${String(skipped)} 份同源 CSS/JS 未抓取，已返回已抓到的部分`)
+      break
+    }
+    try {
+      const fetched = await downloadExternalBytes(res.url, signal, {
+        ...SUBRESOURCE_LIMITS,
+        timeoutMs: Math.min(SUBRESOURCE_LIMITS.timeoutMs, Math.max(1, remaining)),
+        ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+      })
+      const plan = pagePlans[res.pageIndex]!
+      const bucket = res.kind === '样式表' ? plan.stylesheets : plan.scripts
+      bucket.push({ url: fetched.finalUrl, text: fetched.bytes.toString('utf8') })
+    } catch (err) {
+      if (signal?.aborted) {
+        warnings.push('⏹ 站点探测被调用方中止：已返回已抓到的结果')
+        break
+      }
+      if (isTimeoutError(err) || Date.now() >= deadline) {
+        slowSkips += 1
+        warnings.push(`[超时/慢] ${res.kind}响应超时已跳过（${res.url.slice(0, 80)}）：${skipReasonOf(err)}`)
+        if (Date.now() >= deadline) {
+          budgetExceeded = true
+          const rest = resources.length - i - 1
+          slowSkips += rest
+          warnings.push(`[超时/慢] 探测总时长达到 ${budgetLabel} 预算：已停止等待，剩余 ${String(rest)} 份同源 CSS/JS 跳过，返回已抓到的部分`)
+          break
+        }
+      } else {
+        failedSkips += 1
+        warnings.push(`[未走通] ${res.kind}读取失败已跳过（${res.url.slice(0, 80)}）：${skipReasonOf(err)}`)
+      }
+    }
+  }
+
+  const pages: SiteProbePage[] = pagePlans.map((plan) => ({
+    html: plan.item.html,
+    baseUrl: plan.item.finalUrl,
+    stylesheets: plan.stylesheets,
+    scripts: plan.scripts,
+  }))
   const result = extractSiteResources(pages, { maxAssets: options.maxAssets })
+  const partial = budgetExceeded || slowSkips > 0 || failedSkips > 0
   return {
     ...result,
+    status: partial ? 'partial' : 'complete',
+    budgetExceeded,
+    durationMs: Date.now() - startedAt,
+    slowSkips,
+    failedSkips,
     warnings: [...new Set([...warnings, ...result.warnings])],
   }
 }

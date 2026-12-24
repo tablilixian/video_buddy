@@ -88,7 +88,7 @@ test('B2-1 校正参数：画面 -c:v copy，音频只走 volume + alimiter(leve
   assert.deepEqual(args.slice(copy, copy + 2), ['-c:v', 'copy'], '校正只该动音轨，画面重编码会破坏帧等价')
   const filter = String(args[args.indexOf('-af') + 1])
   assert.match(filter, /volume=1\.6dB/u)
-  assert.match(filter, /alimiter=limit=0\.7943:level=false/u, 'alimiter 必须 level=false（默认会再抬到 limit，等于白压）')
+  assert.match(filter, /alimiter=limit=0\.7079:level=false/u, 'alimiter 必须 level=false；采样峰留 1dB 余量（−3 dBFS ⇒ 真峰 ≤ −2 附近）')
   assert.ok(!args.some((arg) => arg.includes('libx264')), '不许出现视频编码器')
   // 只有真峰超限、不需要增益时，不能把 volume=0dB 写进链（无意义且易误读）。
   const peakOnly = loudnessFixArgs({

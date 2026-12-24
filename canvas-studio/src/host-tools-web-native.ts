@@ -61,7 +61,7 @@ import { deliverWebNativeFilm } from './web-native-delivery.js'
 // CV-525：交付闸唯一判据（未决项只收交付 blocker）。
 import { deliverDurationToleranceSec, evaluateLoudnessGate, shouldDowngradeDurationMismatch } from './deliverable.js'
 import { resolveDeliveryStrictDuration, resolveDeliveryTargetDuration } from './delivery-target.js'
-import { appendDeliveryOpenIssues, planDeliveryGaps, readDeliveryOpenIssues } from './render-anchor.js'
+import { appendDeliveryOpenIssues, planDeliveryGaps, pruneResolvedDeliveryBlockers, readDeliveryOpenIssues } from './render-anchor.js'
 import {
   reviewShotSnapshot, snapshotReviewNote, writeSnapshotManifest, type SnapshotReview,
 } from './web-native/snapshot-review.js'
@@ -1288,7 +1288,6 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 真机 T1/S68 的回执就是「⚠️ 交付卡未决项为空——把未决项写进 PROGRESS 再交付」，
         // 然后模型没写、照样交付 ⇒ `deliveredWithGaps` 成了永远 true 的装饰字段。
         // 读入口早就有（B2-3 的缺口是**写**），所以这里补写；写不进去就阻断并点名。
-        const openIssuesBefore = readDeliveryOpenIssues(projectDir)
         const deliveryTargetSec = await resolveDeliveryTargetDuration(deps.registry, projectId)
         // 2026-12-22：故事板 meta.strictDuration === true ⇒ 时长失配仍算 blocker；缺省 false 偏差 ≤30%
         // 只给 ℹ 提示（与 deliverable.ts 的 shouldDowngradeDurationMismatch 同一判据，不重复写一套）。
@@ -1320,6 +1319,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         if (muxFailed) deliveryBlockers.push('渲染声明有音轨，但混音失败 —— 成片无音轨')
         deliveryBlockers.push(...muxDeliveryBlockers)
+        // 2026-12-24 用例 4：上轮真峰 blocker 在本轮重渲达标后必须清掉，不能把旧警告继续挂进卡。
+        const prunedOpenIssues = pruneResolvedDeliveryBlockers(projectDir, deliveryBlockers)
+        const openIssuesBefore = prunedOpenIssues.openIssues
+        if (prunedOpenIssues.removed.length > 0) {
+          lines.push(`**未决项**：已清理上轮遗留、本轮已解决的自动告警 ${String(prunedOpenIssues.removed.length)} 条：${prunedOpenIssues.removed.join('；')}`)
+        }
         const gapPlan = planDeliveryGaps(openIssuesBefore, deliveryBlockers)
         let openIssues = openIssuesBefore
         if (gapPlan.kind === 'already-filled') {

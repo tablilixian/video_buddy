@@ -26,6 +26,7 @@ import {
   appendDeliveryOpenIssues,
   mergeOpenIssuesSection,
   planDeliveryGaps,
+  pruneResolvedDeliveryBlockers,
   readDeliveryOpenIssues,
   renderProgressMarkdown,
 } from '../lib/render-anchor.js'
@@ -238,6 +239,50 @@ test('B2-3 落盘：写进去之后 readDeliveryOpenIssues 能读回（读/写�
     assert.match(String(read), /响度未达标/u)
     assert.match(String(read), /ML-10/u)
     assert.equal(appendDeliveryOpenIssues(dir, ['⚠ 响度未达标：−1.9 dBTP']).appended.length, 0, '重复写不该再加一条')
+  } finally {
+    cleanup(dir)
+  }
+})
+
+test('2026-12-24 用例 4：重渲已解决的自动真峰告警自动清掉，手写未决保留', () => {
+  const dir = fixtureDir()
+  try {
+    mkdirSync(join(dir, 'build'), { recursive: true })
+    const progress = [
+      '# 进度锚 · 测试片',
+      '',
+      '## 下一步唯一动作',
+      '- 重渲最后一镜',
+      '',
+      '## 已知未决',
+      '- 音色未锁',
+      '- 真峰 -1.1 dBTP 超过 -1.5 dBTP —— 削波不可逆',
+      '',
+      '## 备注',
+      '- 别动这一行',
+      '',
+    ].join('\n')
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), progress, 'utf8')
+    const pruned = pruneResolvedDeliveryBlockers(dir, [])
+    assert.deepEqual(pruned.removed, ['真峰 -1.1 dBTP 超过 -1.5 dBTP —— 削波不可逆'])
+    assert.equal(pruned.openIssues, '- 音色未锁', '模型手写的未决必须保留')
+    const after = readFileSync(join(dir, 'build', 'PROGRESS.md'), 'utf8')
+    assert.doesNotMatch(after, /真峰 -1\.1 dBTP/u, 'PROGRESS 里旧自动告警也要清掉')
+    assert.match(after, /- 音色未锁/u)
+    assert.match(after, /## 备注\n- 别动这一行/u, '别的段不能被吃掉')
+
+    // 本轮仍存在同一 blocker ⇒ 不清
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), progress, 'utf8')
+    const still = pruneResolvedDeliveryBlockers(dir, ['真峰 -1.1 dBTP 超过 -1.5 dBTP —— 削波不可逆'])
+    assert.equal(still.removed.length, 0)
+    assert.match(String(still.openIssues), /真峰 -1\.1 dBTP/u)
+
+    // 只有自动告警 ⇒ 清空成占位符，卡里不再出现旧 blocker
+    const autoOnly = ['# 进度锚', '', '## 已知未决', '- 真峰 -1.1 dBTP 超过 -1.5 dBTP —— 削波不可逆', ''].join('\n')
+    writeFileSync(join(dir, 'build', 'PROGRESS.md'), autoOnly, 'utf8')
+    const cleared = pruneResolvedDeliveryBlockers(dir, [])
+    assert.equal(cleared.openIssues, null)
+    assert.equal(readDeliveryOpenIssues(dir), null)
   } finally {
     cleanup(dir)
   }

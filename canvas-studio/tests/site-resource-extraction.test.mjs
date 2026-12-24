@@ -182,6 +182,83 @@ test('probeSite：有界抓取同源 CSS/JS，单份子资源失败只记 warnin
   assert.ok(result.images.some((i) => i.url === 'https://example.com/hero.png'))
   assert.ok(result.videos.some((v) => v.url === 'https://example.com/assets/01.mp4'))
   assert.ok(result.warnings.some((w) => w.includes('脚本读取失败')))
+  assert.equal(result.status, 'partial', '子资源 500 归类为未走通 ⇒ partial')
+  assert.equal(result.failedSkips, 1)
+  assert.equal(result.slowSkips, 0)
+  assert.ok(result.durationMs >= 0)
+})
+
+test('probeSite 回归（2026-12-24 真机挂死）：maxPages>1 时同 URL 子页只抓一次，不无限循环', async () => {
+  const hits = new Map()
+  const fetchImpl = async (url) => {
+    const u = String(url)
+    hits.set(u, (hits.get(u) ?? 0) + 1)
+    const headers = { 'content-type': 'text/html' }
+    if (u.endsWith('/privacy.html')) return new Response('<html><title>Privacy</title></html>', { status: 200, headers })
+    if (u.endsWith('/terms.html')) return new Response('<html><title>Terms</title></html>', { status: 200, headers })
+    return new Response('<html><head><title>Demo</title></head><body><a href="./privacy.html">P</a><a href="./terms.html">T</a></body></html>', { status: 200, headers })
+  }
+  const started = Date.now()
+  const result = await probeSite(BASE, undefined, { maxPages: 3, fetchImpl })
+  assert.ok(Date.now() - started < 2000, '不得像真机那样卡死')
+  assert.equal(result.pageCount, 3)
+  assert.equal(result.status, 'complete')
+  assert.equal(result.budgetExceeded, false)
+  assert.ok((hits.get('https://reels.playsout.com/privacy.html') ?? 0) <= 1, 'privacy.html 不得重复抓取')
+  assert.ok((hits.get('https://reels.playsout.com/terms.html') ?? 0) <= 1, 'terms.html 不得重复抓取')
+})
+
+function hangUntilAbort(init) {
+  // Node 的 AbortSignal.timeout 定时器是 unref 的；单独挂一个 ref 定时器保持事件循环，
+  // 既模拟真实 socket 挂起，又能在测试结束时随 abort 清理。
+  return new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(new DOMException('timeout', 'TimeoutError')), 5000)
+    init?.signal?.addEventListener('abort', () => {
+      clearTimeout(timer)
+      reject(init.signal.reason ?? new DOMException('timeout', 'TimeoutError'))
+    }, { once: true })
+  })
+}
+
+test('probeSite 区分慢：子页挂住时按总预算提前返回 partial，不无限等待', async () => {
+  const fetchImpl = (url, init) => {
+    const u = String(url)
+    if (u.endsWith('/slow.html')) return hangUntilAbort(init)
+    return Promise.resolve(new Response('<html><head><title>Demo</title></head><body><a href="./slow.html">S</a></body></html>', {
+      status: 200, headers: { 'content-type': 'text/html' },
+    }))
+  }
+  const started = Date.now()
+  const result = await probeSite('https://example.com/', undefined, { maxPages: 2, totalTimeoutMs: 150, fetchImpl })
+  assert.ok(Date.now() - started < 1500, '必须按预算返回，不能无限挂起')
+  assert.equal(result.status, 'partial')
+  assert.equal(result.budgetExceeded, true)
+  assert.ok(result.slowSkips >= 1)
+  assert.equal(result.title, 'Demo', '首页已抓到的结果必须返回')
+  assert.ok(result.warnings.some((w) => w.includes('[超时/慢]') && w.includes('预算')), '必须显式标明慢/预算耗尽')
+})
+
+test('probeSite 区分没走通：子页 403 只记 failedSkips，不拖死首页结果', async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/blocked.html')) return new Response('forbidden', { status: 403 })
+    return new Response('<html><head><title>Demo</title></head><body><a href="./blocked.html">B</a></body></html>', {
+      status: 200, headers: { 'content-type': 'text/html' },
+    })
+  }
+  const result = await probeSite('https://example.com/', undefined, { maxPages: 2, totalTimeoutMs: 2000, fetchImpl })
+  assert.equal(result.status, 'partial')
+  assert.equal(result.budgetExceeded, false)
+  assert.equal(result.failedSkips, 1)
+  assert.equal(result.slowSkips, 0)
+  assert.ok(result.warnings.some((w) => w.includes('[未走通]')), '未走通与慢必须分标签')
+})
+
+test('probeSite：首页超时直接报「未走通」错误，不伪造成空清单', async () => {
+  const fetchImpl = (_url, init) => hangUntilAbort(init)
+  await assert.rejects(
+    probeSite('https://example.com/', undefined, { totalTimeoutMs: 100, fetchImpl }),
+    (err) => err?.code === 'CS-USER-ERR' && /超时.*未走通/.test(err.message),
+  )
 })
 
 test('video_contact_sheet 规划与视频魔数', () => {
@@ -254,6 +331,10 @@ test('三工具 execute 全链路：site_probe → download_site_video → video
     assert.ok(probed.videos.some((v) => v.url === 'https://example.com/assets/banner.mp4'))
     assert.ok(probed.videos.some((v) => v.url === 'https://example.com/assets/01.mp4'))
     assert.ok(probed.brandColors.some((c) => c.hex === '#6c47ff'))
+    assert.equal(probed.status, 'complete')
+    assert.equal(probed.budgetExceeded, false)
+    assert.ok(probed.durationMs >= 0)
+    assert.match(probed.text, /诊断：status=complete/u)
 
     const downloaded = await byName('download_site_video').execute({ url: 'https://example.com/assets/01.mp4', title: 'Demo 01' }, exec)
     assert.ok(existsSync(downloaded.localPath))

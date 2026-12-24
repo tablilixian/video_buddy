@@ -380,6 +380,15 @@ function linearOfDbtp(dbtp: number): number {
 }
 
 /**
+ * 采样峰限幅相对真峰目标的余量（dB）。
+ *
+ * `alimiter` 的 `limit` 限的是**采样峰值**，不是 dBTP；真机（用例 4，2026-12-24）
+ * limit=-2 dBFS 时实测真峰仍到 -1.1 dBTP（采样间峰值），被交付闸 -1.5 拒收。
+ * 多留 1 dB 采样余量（-2 dBTP 目标 ⇒ -3 dBFS 采样峰），实测可把真峰压到 -2 dBTP 附近。
+ */
+export const LIMITER_SAMPLE_MARGIN_DB = 1
+
+/**
  * 校正用的 ffmpeg 参数（纯函数，便于断言「画面没重编码」「只动音轨」）。
  *
  * 画面 `-c:v copy`：校正只该动音频，重编画面既慢又掉画质，还会破坏「成片第 N 帧 =
@@ -396,7 +405,8 @@ export function loudnessFixArgs(input: {
   if (input.correction.gainDb !== 0) filters.push(`volume=${String(input.correction.gainDb)}dB`)
   if (input.correction.limiter) {
     // `level=false` 必须显式给：默认会把信号再抬到 limit（等于把刚压下去的又抬回来）。
-    filters.push(`alimiter=limit=${String(linearOfDbtp(peakLimit))}:level=false`)
+    // limit 是采样峰：比真峰目标再低 1 dB，避免采样间峰值（dBTP）越线。
+    filters.push(`alimiter=limit=${String(linearOfDbtp(peakLimit - LIMITER_SAMPLE_MARGIN_DB))}:level=false`)
   }
   if (filters.length === 0) filters.push('anull')
   return [
@@ -508,7 +518,7 @@ export async function muxWebNativeFilm(options: MuxOptions): Promise<MuxResult> 
       await rename(adjusted, options.outputPath)
       probe = await probeLoudness(options.outputPath, options.ffmpegPath)
       receipt.push(`校正：${correction.gainDb > 0 ? '+' : ''}${correction.gainDb.toFixed(2)}dB`
-        + `${correction.limiter ? ' + alimiter(−2 dBTP)' : ''}（只重编音轨，画面未重编码）`)
+        + `${correction.limiter ? ` + alimiter(采样峰 −${String(TRUE_PEAK_LIMIT_DBTP - LIMITER_SAMPLE_MARGIN_DB).replace('-', '')} dBFS，真峰余量 ${String(LIMITER_SAMPLE_MARGIN_DB)}dB)` : ''}（只重编音轨，画面未重编码）`)
     }
   }
   // ③ 复测（校正后）—— 「达标」同时看 LUFS 与真峰（交付闸同口径 −1.5 dBTP），

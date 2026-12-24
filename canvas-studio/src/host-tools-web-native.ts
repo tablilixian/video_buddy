@@ -25,6 +25,7 @@ import { readFile, rm } from 'node:fs/promises'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ProjectRegistry } from './projects.js'
 import { probeMediaDuration, resolveFfmpegPath } from './ffmpeg-run.js'
+import { burnSubtitlesToFile, parseSubtitleCuesParam } from './subtitle-burn.js'
 import { renderTextResult } from './tool-result-text.js'
 import { throwError } from './error-system.js'
 import { bitrateMbps, parseRenderQuality, judgeBindableRender, receiptLines, type RenderQuality, type RenderReceipt } from './web-native/render-receipt.js'
@@ -886,6 +887,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '（真机 2026-12-04：手工拼的成片真峰 −1.5 dBTP 超标）。'
         + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
         + '（与 `narrationPath` 互斥，单文件旁白仍走 `narrationPath`）；不要因为「旁白要拼接」就整条管线手写。'
+        + '**字幕一次烧**：要成片硬字幕就传 `subtitles: [{ start, end, zh, en? }]`，拼片/混音完成后一次重编码烧进成片（veryfast，4K 43s 约 1 分钟）—— 不要另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video`（会丢时间轴对齐）。'
         + '**一次到位**：成片质量缺省 high —— 盘上的 1x 草稿镜会按 high 自动重渲升级（已正式档的复用），**不必逐镜再调 `web_render_shot high`**；只有显式 `quality:"draft"` 才允许成片混草稿。'
         + '**定稿后只调一次**：等旁白合成定稿（`tts_narration`）、BGM 定长（`music_generation` / `cut_audio`）与镜头 HTML 都定稿后再拼；`bgmVolume` 是创作比例、响度由工具自动校正到 −16 LUFS，不要为试响度反复混。成片落 `deliver/final.mp4` 后只需对这一个文件 `media_probe` 一次。'
         + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
@@ -912,6 +914,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             + '`tts_narration` 的每段产物直接传进来即可，不必先手工拼成一个文件；与 `narrationPath` 互斥。'
             + '`path` 是**本地绝对路径**（`<项目目录>/assets/<clips[i].nodeId>.mp3`），不是 url / @ref / 节点 id；`shotId` = 该段 `shotRef`（须在 `shotIds` 里）。'
             + '同一镜只能给一段；旁白长于该镜会提示（不拦截、给出超窗百分比；代码路线 audio-first 下镜长已按 TTS 实测自动回写）',
+        },
+        subtitles: {
+          type: 'array' as const,
+          items: { type: 'object' as const, additionalProperties: true },
+          description: '可选：成片字幕数组 `[{ start, end, zh?, en?, text? }]`（秒；`text` 是 `zh` 简写，与 `subtitle_burn` 同格式）。'
+            + '给了就在拼片/混音完成后**一次**重编码烧进成片（veryfast，4K 43s 约 1 分钟），交付即带字幕版。'
+            + '**不要**另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video`。',
         },
         bgmPath: { type: 'string' as const, description: '可选：BGM 音频**绝对路径**（`<项目目录>/assets/<music_generation 回执的 nodeId>.mp3`，或 `cut_audio` 产物节点同理）' },
         bgmVolume: {
@@ -981,6 +990,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         if (narrationSpecs.length > 0 && typeof a.narrationPath === 'string' && a.narrationPath.trim() !== '') {
           throwError('CS-WEB-004', { detail: 'narrationPath 与 narrations 互斥：单文件旁白与逐镜旁白只能给一种' })
         }
+        // 第 1 批 P0（2026-12-24）：成片字幕一次烧（入参在渲染前校验，坏 cue 不白渲镜头）。
+        const subtitleCues = a.subtitles === undefined || a.subtitles === null ? [] : parseSubtitleCuesParam(a.subtitles)
 
         for (const shotId of shotIds) await assertShotIdInStoryboard(deps, projectId, shotId)
 
@@ -1205,6 +1216,26 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             lines.push(`⚠ 混音失败（画面成片不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
           }
         }
+        // 第 1 批 P0（2026-12-24）：成片字幕在最终 filmPath（混音后）上一次烧入 ——
+        // 交付的就是带字幕版；不再让模型烧整片/分镜烧再拼（真机 2026-12-24 整片烧字幕 32 分钟空转）。
+        if (subtitleCues.length > 0) {
+          const burnedPath = filmPath.endsWith('.mp4') ? `${filmPath.slice(0, -4)}-sub.mp4` : `${filmPath}-sub.mp4`
+          const burned = await burnSubtitlesToFile({
+            inputPath: filmPath,
+            outputPath: burnedPath,
+            cues: subtitleCues,
+            ffmpegPath: renderDeps.ffmpegPath,
+            ...(typeof result.width === 'number' && result.width > 0 ? { width: result.width } : {}),
+            ...(typeof result.height === 'number' && result.height > 0 ? { height: result.height } : {}),
+            ...(filmDurationSec > 0 ? { durationSeconds: filmDurationSec } : {}),
+            ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+          })
+          filmPath = burnedPath
+          if (burned.duration > 0) filmDurationSec = burned.duration
+          lines.push(
+            `**字幕**：已烧入成片（${String(burned.cueCount)} 行 Dialogue，veryfast 一次重编码）→ ${burnedPath}`,
+          )
+        }
         // CV-500 收尾（2026-12-03 用户拍板「无条件写」）：拼完就交付。
         // 用户手里的东西是「这支片」，不是「build 目录里某个 mp4」—— 没有
         // deliver/final.mp4 与 card.json，下游只能翻目录猜哪支是最终版，
@@ -1312,6 +1343,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const judged = ['逐镜时长', '拼接总时长']
         if (hasAudioSource) judged.push('响度与真峰')
         if (cuts.length > 0) judged.push('切点有效像素')
+        if (subtitleCues.length > 0) judged.push('字幕烧录')
         judged.push('交付卡')
         lines.push(
           '',

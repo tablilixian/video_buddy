@@ -169,7 +169,11 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
         discardStageAttempt(exec.name, sessionKey)
       } else {
         const ok = !isError
-        recordToolOutcome(exec.name, exec.arguments, ok, sessionKey)
+        // F4（2026-12-24）：失败带错误码，入参类错误不计入「同工具连续失败」熔断。
+        const failureCode = isError
+          ? (result as { error?: { info?: { code?: string } } }).error?.info?.code
+          : undefined
+        recordToolOutcome(exec.name, exec.arguments, ok, sessionKey, failureCode)
         // 阶段一 → 阶段二的唯一切点：write_storyboard **成功**（失败不切）。
         if (exec.name === 'write_storyboard' && ok) markStoryboardDelivered(sessionKey)
         // 2026-12-23：ask_user_choice 答复只在阶段一「确实打满」时才放开本会话阶段一预算，

@@ -453,6 +453,21 @@ const SPECS: CanvasErrorSpec[] = [
     devMessage: 'resolveFfmpegPath 返回 null：{detail}',
     recoveryHint: '确认内置 ffmpeg 已随包分发；CI 出包需走 LGPL 构建（CV-201 阻断遗留）。',
   },
+  {
+    // 第 1 批 P0（2026-12-24）：ffmpeg 超时必须可读 —— 旧实现落 CS-UNC-000「操作未完成（内部错误）」，
+    // 真机 subtitle_burn 8 次超时模型看不到原因、换参数反复试，白烧 16 分钟。
+    // 超时通常是「重任务 × 高分辨率 × 长时长」（4K 整片重编码 221s 撞 120s 墙），
+    // 用户/模型都需要知道：源分辨率、时长、上限、下一步（降分辨率/裁短/走一次烧录路径）。
+    code: 'CS-FFMPEG-003',
+    module: 'FFMPEG',
+    severity: 'S2',
+    audience: ['user', 'agent'],
+    recoverability: 'guided',
+    channel: 'conversation',
+    userMessage: '视频处理超时（{seconds}s 内未完成，源 {width}×{height} / {duration}s）：已自动终止。可降低分辨率或裁短视频后重试。',
+    devMessage: 'ffmpeg timeout after {seconds}s (source {width}x{height}, {duration}s): {detail}',
+    recoveryHint: '不要换参数反复重试同一工具：先看源分辨率/时长；4K 整片烧字幕改用 web_render_timeline({ subtitles }) 一次烧，或降分辨率/裁短后再试一次；仍失败向用户说明卡点。',
+  },
 
   // ── C 重试（节点）─────────────────────────────────────────────────────────
   {

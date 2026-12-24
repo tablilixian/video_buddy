@@ -192,3 +192,70 @@ test('熔断计数：前置守卫拒收的调用不计入（由 discardStageAtte
   judgeStageBudget('bash', { command: 'ls' }, base())
   assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, 0)
 })
+
+
+// ── F2 进展白名单（2026-12-24）──
+
+test('F2 进展白名单：tts_narration / web_attach_shot_asset / 预览成功不清零；写入镜 HTML / 出片成功才清零', () => {
+  enterPhase2()
+  for (let i = 0; i < FUSE.probeStreak - 1; i += 1) {
+    const args = { command: `ls p/${String(i)}` }
+    assert.equal(judgeStageBudget('bash', args, base()).block, false)
+    recordToolOutcome('bash', args, true, KEY)
+  }
+  // 非进展成功（TTS / 挂素材 / 预览）不能给 F2 续命
+  recordToolOutcome('tts_narration', { shotRef: 'S1-Sh1', text: '旁白' }, true, KEY)
+  recordToolOutcome('web_attach_shot_asset', { shotId: 'S1-Sh1', path: 'x.png' }, true, KEY)
+  recordToolOutcome('web_preview_open', { shotId: 'S1-Sh1' }, true, KEY)
+  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, FUSE.probeStreak - 1, '非进展成功既不累加也不清零')
+  const last = { command: 'ls p/last' }
+  assert.equal(judgeStageBudget('bash', last, base()).block, false)
+  recordToolOutcome('bash', last, true, KEY)
+  const blocked = judgeStageBudget('bash', { command: 'ls p/over' }, base())
+  assert.equal(blocked.block, true, '连续探测达阈值即熔断（不因中间做了 TTS/挂素材而续命）')
+  assert.match(blocked.reason, /只读\/探测调用无产出/u)
+  // 白名单进展（写入镜 HTML）成功 → 清零
+  recordToolOutcome('web_write_shot_html', { shotId: 'S1-Sh1', html: '<div/>' }, true, KEY)
+  assert.equal(stageBudgetSnapshot(KEY).fuse.probeStreak, 0)
+  assert.equal(judgeStageBudget('bash', { command: 'ls again' }, base()).block, false)
+})
+
+// ── F4 同工具连败（2026-12-24）──
+
+test('F4 同工具连败：subtitle_burn 换参连续失败 3 次后被拒收并给替代路径；入参类错误不计；成功/用户消息清零', () => {
+  enterPhase2()
+  for (let i = 0; i < FUSE.toolFailStreak; i += 1) {
+    const args = { video: 'S1-Sh1.mp4', cues: [{ start: 0, end: 2, zh: `第 ${String(i)} 次` }] }
+    assert.equal(judgeStageBudget('subtitle_burn', args, base()).block, false, `第 ${i + 1} 次失败尝试应放行让工具自己报错`)
+    recordToolOutcome('subtitle_burn', args, false, KEY, 'CS-FFMPEG-003')
+  }
+  const blocked = judgeStageBudget('subtitle_burn', { video: 'S1-Sh1.mp4', cues: [{ start: 0, end: 2, zh: '第 4 次' }] }, base())
+  assert.equal(blocked.block, true, '同一工具连续失败达阈值后，换参调用也必须熔断')
+  assert.match(blocked.reason, /同一工具连续失败/u)
+  assert.match(blocked.reason, /subtitle_burn/u)
+  assert.match(blocked.reason, /CS-FFMPEG-003/u)
+  assert.match(blocked.reason, /subtitles/u, '回执必须给替代路径')
+
+  // 入参类错误不计入同工具连败（模型改参数即可，属正常试错）
+  noteRealUserMessage(KEY, '清一下', 1_000_100)
+  for (let i = 0; i < FUSE.toolFailStreak + 2; i += 1) {
+    const args = { video: 'S1-Sh1.mp4', cues: [{ start: 0, end: 2, zh: `入参错 ${String(i)}` }] }
+    recordToolOutcome('subtitle_burn', args, false, KEY, 'CS-USER-ERR')
+    assert.equal(judgeStageBudget('subtitle_burn', args, base()).block, false, '入参类错误不触发 F4')
+  }
+  // 任意一次成功清零
+  recordToolOutcome('subtitle_burn', { video: 'ok.mp4' }, true, KEY)
+  assert.equal(stageBudgetSnapshot(KEY).fuse.toolFailStreak, 0)
+
+  // 不在 retryTools 的工具（写镜 HTML）反复失败不触发 F4
+  for (let i = 0; i < FUSE.toolFailStreak + 2; i += 1) {
+    const args = { shotId: 'S1-Sh1', html: `<div>${String(i)}</div>` }
+    recordToolOutcome('web_write_shot_html', args, false, KEY, 'CS-USER-ERR')
+    assert.equal(judgeStageBudget('web_write_shot_html', args, base()).block, false)
+  }
+  // 不同工具交替失败：计数归当前工具，不沿用前一工具的连败
+  noteRealUserMessage(KEY, '再来', 1_000_200)
+  for (let i = 0; i < FUSE.toolFailStreak - 1; i += 1) recordToolOutcome('subtitle_burn', { i }, false, KEY, 'CS-FFMPEG-003')
+  recordToolOutcome('web_render_timeline', { shotIds: ['S1-Sh1'] }, false, KEY, 'CS-FFMPEG-003')
+  assert.equal(judgeStageBudget('subtitle_burn', { again: 1 }, base()).block, false, '换工具后不沿用前一工具连败计数')
+})

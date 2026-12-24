@@ -221,6 +221,7 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   toleranceBeats: '数值（卡点吸附容差，拍），缺省 0.5，越界无破坏性',
   lyricsLines: '歌词行数组（模型自撰歌词正文，与 lyrics 同属散文——逐行给出时进启发式对齐）',
   cues: '字幕行数组（{start,end,en?,zh?} 结构化对象，非字符串——时间与空文本由 buildAss 校验，占位串尺子不适用）',
+  subtitles: '字幕行数组（与 cues 同格式：{start,end,zh?,en?,text?} 结构化对象，非字符串）——由 parseSubtitleCuesParam + buildAss 校验，占位串尺子不适用',
   // —— 枚举：取值由 schema 校验，不存在「占位串」这个形态 ——
   aspectRatio: '枚举（16:9 / 9:16 / 1:1），取值不合规由 schema 拒收',
   resolution: '枚举（档位表派生），取值不合规由 schema 拒收',

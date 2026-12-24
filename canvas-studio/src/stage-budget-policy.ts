@@ -34,14 +34,29 @@ export interface StageBudgetPolicy {
     /** 墙钟上限（毫秒），从会话首个工具调用起算。 */
     readonly wallClockMs: number
   }
-  /** 全阶段三条熔断阈值。 */
+  /** 全阶段三条熔断阈值 + 同工具连败熔断。 */
   readonly fuse: {
     /** F1：同一工具 + 同一规范化参数连续失败达此次数后，下一次同参调用拒收。 */
     readonly sameArgsFailures: number
-    /** F2：连续只读/探测调用（期间无成功写入/生成/交付）达此次数后拒收；授权不豁免。 */
+    /** F2：连续只读/探测调用（期间无成功写入/出片）达此次数后拒收；授权不豁免。 */
     readonly probeStreak: number
     /** F3：同一昂贵工具 + 同一目标键成功达此次数后，下一次调用拒收。 */
     readonly sameTargetSuccesses: number
+    /**
+     * F2 的「进展」白名单：只有这些工具**成功**才清零 probeStreak。
+     * 2026-12-24：旧口径「任何非 probe 成功都清零」被 tts_narration / web_attach_shot_asset 续命；
+     * 真正算进展的是落盘产物（故事板 / 镜 HTML / 出片），其余成功既不加也不清。
+     */
+    readonly progressTools: readonly string[]
+    /**
+     * 同工具连败熔断（2026-12-24）：只统计 retryTools 里的重/贵工具连续失败（排除 inputErrorCodes）。
+     * 动机：subtitle_burn 4K 整片超时 8 次、每次换参数逃过 F1；同工具第 4 次调用前拒收并给替代路径。
+     */
+    readonly toolFailStreak: number
+    /** 计入同工具连败的重/贵工具（避免写 HTML 语法错重试被误伤；探针类另由 F2 管）。 */
+    readonly retryTools: readonly string[]
+    /** 判定为「入参类错误」的错误码：不计入同工具连败（模型改参数即可，属正常试错）。 */
+    readonly inputErrorCodes: readonly string[]
   }
   readonly tools: {
     /** 控制 / 永远放行（不计次、不拦）。 */
@@ -78,6 +93,10 @@ export const STAGE_BUDGET_POLICY: StageBudgetPolicy = {
     sameArgsFailures: 3,
     probeStreak: 15,
     sameTargetSuccesses: 3,
+    progressTools: ['write_storyboard', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline', 'compose_video', 'render_composition'],
+    toolFailStreak: 3,
+    retryTools: ['subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation'],
+    inputErrorCodes: ['CS-USER-ERR', 'CS-PARAM-001', 'CS-PARAM-002', 'CS-PARAM-003', 'CS-WEB-003', 'CS-WEB-004', 'CS-USER-ABORT'],
   },
   tools: {
     control: [

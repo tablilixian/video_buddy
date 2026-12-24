@@ -157,6 +157,25 @@ export function resolveFfmpegPath(explicit?: string): string {
   throwError('CS-FFMPEG-001', { detail: '未找到可用的 ffmpeg：应用内置的 ffmpeg 组件缺失或被移除，请重新安装应用后重试。若你自行管理 ffmpeg，可设置环境变量 FFMPEG_PATH 指向可执行文件。' })
 }
 
+/**
+ * 第 1 批 P0 · 超时专用错误类型。
+ *
+ * 为什么不能只抛裸 `Error('ffmpeg 执行超时…')`：`asCanvasError` 会把它收敛成
+ * `CS-UNC-000`「操作未完成（内部错误）」，模型看不到「超时」二字，只能换参数反复试
+ * （2026-12-24 真机 `subtitle_burn` 8 次超时白烧 16 分钟 + 12 分钟猜原因）。
+ * `rate`/`rate-limit` 等调用方可按 `instanceof FfmpegTimeoutError` 认出超时，
+ * 再带上自己的源分辨率/时长转成 `CS-FFMPEG-003` 可读错误。
+ */
+export class FfmpegTimeoutError extends Error {
+  readonly code = 'FFMPEG_TIMEOUT'
+  readonly timeoutMs: number
+  constructor(timeoutMs: number) {
+    super(`ffmpeg 执行超时（${Math.round(timeoutMs / 1000)}s）`)
+    this.name = 'FfmpegTimeoutError'
+    this.timeoutMs = timeoutMs
+  }
+}
+
 /** 一次 ffmpeg 调用的结果。 */
 export interface FfmpegRunResult {
   code: number
@@ -194,7 +213,7 @@ export function runFfmpeg(
     }
     const timer = setTimeout(() => {
       child.kill('SIGKILL')
-      finish(() => rejectPromise(new Error(`ffmpeg 执行超时（${Math.round(timeoutMs / 1000)}s）`)))
+      finish(() => rejectPromise(new FfmpegTimeoutError(timeoutMs)))
     }, timeoutMs)
     signal?.addEventListener('abort', onAbort, { once: true })
     // CR-020：stdout/stderr 累计上限（1MB）——进度日志再长也只留尾部有用信息，

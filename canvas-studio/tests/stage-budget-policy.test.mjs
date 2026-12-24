@@ -13,8 +13,12 @@ test('策略表：阶段一四项数值与三条熔断阈值均为正数；不�
     assert.equal(typeof p.phase1[key], 'number', `phase1.${key}`)
     assert.ok(p.phase1[key] > 0, `phase1.${key} 必须为正`)
   }
-  for (const key of ['sameArgsFailures', 'probeStreak', 'sameTargetSuccesses']) {
+  for (const key of ['sameArgsFailures', 'probeStreak', 'sameTargetSuccesses', 'toolFailStreak']) {
     assert.ok(Number.isInteger(p.fuse[key]) && p.fuse[key] > 0, `fuse.${key} 必须为正整数`)
+  }
+  for (const key of ['progressTools', 'retryTools', 'inputErrorCodes']) {
+    assert.ok(Array.isArray(p.fuse[key]) && p.fuse[key].length > 0, `fuse.${key} 必须为非空名单`)
+    assert.equal(new Set(p.fuse[key]).size, p.fuse[key].length, `fuse.${key} 名单不得重复`)
   }
   assert.equal(p.phase1.calls, 3)
   assert.equal(p.phase1.knowledgeReads, 12)
@@ -23,6 +27,12 @@ test('策略表：阶段一四项数值与三条熔断阈值均为正数；不�
   assert.equal(p.fuse.sameArgsFailures, 3)
   assert.equal(p.fuse.probeStreak, 15)
   assert.equal(p.fuse.sameTargetSuccesses, 3)
+  assert.equal(p.fuse.toolFailStreak, 3)
+  assert.ok(p.fuse.progressTools.includes('write_storyboard') && p.fuse.progressTools.includes('web_write_shot_html'))
+  assert.ok(!p.fuse.progressTools.includes('tts_narration') && !p.fuse.progressTools.includes('web_attach_shot_asset'), 'TTS/挂素材不算进展')
+  assert.ok(p.fuse.retryTools.includes('subtitle_burn') && p.fuse.retryTools.includes('web_render_timeline'))
+  assert.ok(!p.fuse.retryTools.includes('web_write_shot_html'), '写 HTML 语法错重试不得被 F4 误伤')
+  assert.ok(p.fuse.inputErrorCodes.includes('CS-USER-ERR'))
 })
 
 test('策略表：工具分类名单无重复、控制/昂贵与探测不交叠；web ⊆ probe；knowledgeRead ⊆ probe', () => {

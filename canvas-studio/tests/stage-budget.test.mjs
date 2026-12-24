@@ -200,7 +200,8 @@ test('2026-12-23 接线守卫：预算挂在 tools/pre-execute；成功交付才
 
   const postAt = src.indexOf("ctx.root.on('tools/post-execute'")
   const post = src.slice(postAt)
-  assert.match(post, /recordToolOutcome\(exec\.name, exec\.arguments, ok, sessionKey\)/u, 'post-execute 必须记熔断结果')
+  assert.match(post, /recordToolOutcome\(exec\.name, exec\.arguments, ok, sessionKey, failureCode\)/u, 'post-execute 必须记熔断结果（带错误码供 F4 入参错误豁免）')
+  assert.match(post, /\.error\?\.info\?\.code/u, '错误码须取自 result.error.info.code')
   assert.match(post, /exec\.name === 'write_storyboard' && ok[\s\S]{0,40}markStoryboardDelivered\(sessionKey\)/u, '只有成功的 write_storyboard 才切阶段二')
   assert.match(post, /wasPreGuardRejected\(exec\)[\s\S]{0,300}refundStageCharge\(exec\.name, sessionKey\)/u, '被前置守卫拒收的调用要退回阶段一额度')
   assert.match(post, /authorizeStageBudgetIfStuck\(sessionKey\)/u, 'ask_user_choice 成功答复要尝试打满授权')

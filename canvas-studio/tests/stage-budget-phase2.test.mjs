@@ -72,13 +72,15 @@ test('阶段二：landed=true 时无任何前置阶段一调用也直接进入�
   }
 })
 
-test('阶段二：失败交付（web_render_timeline 报错等）不消费任何配额，也不因阶段拒收', () => {
+test('阶段二：工具失败不消费任何配额，也不因阶段拒收（同工具连败由 F4 单独熔断）', () => {
   enterPhase2()
+  // 不在 retryTools 的工具失败多次：不扣阶段二配额、不触发 F4；retryTools 的连败见 stage-budget-fuse.test.mjs。
   for (let i = 0; i < STAGE_BUDGET_POLICY.phase1.calls * 2; i += 1) {
-    const args = { shotRef: `S1-Sh${String(i)}`, quality: 'high' }
-    assert.equal(judgeStageBudget('web_render_timeline', args, base()).block, false)
-    recordToolOutcome('web_render_timeline', args, false, KEY)
+    const args = { shotId: `S1-Sh${String(i)}`, path: `/tmp/p-${String(i)}.png` }
+    assert.equal(judgeStageBudget('web_attach_shot_asset', args, base()).block, false)
+    recordToolOutcome('web_attach_shot_asset', args, false, KEY)
   }
-  // 失败是不同参数，不触发同参熔断；阶段二不因失败计次。
+  assert.equal(judgeStageBudget('web_render_timeline', { shotId: 'S1-Sh1', quality: 'high' }, base()).block, false)
+  assert.equal(stageBudgetSnapshot(KEY).counted, 0, '阶段二失败不计次')
   assert.equal(judgeStageBudget('bash', { command: 'echo still ok' }, base()).block, false)
 })

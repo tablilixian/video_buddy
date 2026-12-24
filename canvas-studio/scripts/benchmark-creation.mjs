@@ -56,7 +56,15 @@ import { pathToFileURL } from 'node:url'
  */
 export const BENCHMARK_POLICY = {
   phase1: { calls: 3, knowledgeReads: 12, webResearch: 10, wallClockMs: 420_000 },
-  fuse: { sameArgsFailures: 3, probeStreak: 15, sameTargetSuccesses: 3 },
+  fuse: {
+    sameArgsFailures: 3,
+    probeStreak: 15,
+    sameTargetSuccesses: 3,
+    progressTools: ['write_storyboard', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline', 'compose_video', 'render_composition'],
+    toolFailStreak: 3,
+    retryTools: ['subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation'],
+    inputErrorCodes: ['CS-USER-ERR', 'CS-PARAM-001', 'CS-PARAM-002', 'CS-PARAM-003', 'CS-WEB-003', 'CS-WEB-004', 'CS-USER-ABORT'],
+  },
   tools: {
     control: [
       'confirm_intent_card', 'write_storyboard', 'ask_user_choice', 'write_note',

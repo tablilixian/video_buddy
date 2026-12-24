@@ -147,3 +147,20 @@ test('S2 接线：web_render_timeline 调 judgeSegmentReuse 时传入 dataMtimeM
   assert.match(call, /dataMtimeMs:/u, '只比 index.html 会把「只改文案」的镜当成现成成片复用')
   assert.match(call, /tokensMtimeMs:/u, '只比 index.html 会把「只换全局色」的镜当成现成成片复用')
 })
+
+
+// ── 第 1 批 P0（2026-12-24）：成片字幕一次烧（subtitles 参数 + 交付前烧入）──
+
+test('P0 字幕一次烧：web_render_timeline 暴露 subtitles 参数，拼片/混音后对最终 filmPath 烧一次再交付', () => {
+  const { keys, description } = toolBlock('web_render_timeline')
+  assert.ok(keys.includes('subtitles'), `web_render_timeline 应有 subtitles 参数，实得 ${keys.join(',')}`)
+  assert.match(description, /subtitles/u, '描述必须写明 subtitles 用法')
+  assert.match(description, /不要另调 `subtitle_burn`|不要\*\*另调 `subtitle_burn`|字幕一次烧/u, '描述必须挡住「另调 subtitle_burn 烧整片」的回潮')
+  // 接线：入参在渲染前解析校验；混音后对 filmPath 调 burnSubtitlesToFile，并把 filmPath 指向烧好的文件
+  assert.match(SOURCE, /parseSubtitleCuesParam\(a\.subtitles\)/u, 'subtitles 入参必须走 parseSubtitleCuesParam（渲染前校验）')
+  const burnAt = SOURCE.indexOf('burnSubtitlesToFile({')
+  assert.ok(burnAt > 0, '找不到 burnSubtitlesToFile 调用')
+  assert.match(SOURCE, /filmPath = burnedPath/u, '烧完必须把交付用的 filmPath 指到带字幕产物')
+  assert.ok(SOURCE.indexOf('filmPath = burnedPath') > burnAt, 'filmPath 赋值应在烧录之后')
+  assert.match(SOURCE.slice(burnAt, burnAt + 900), /cues: subtitleCues/u, '烧录必须用解析后的 subtitleCues')
+})

@@ -202,6 +202,7 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 | `narrations` | 否 | `[{ path, shotId }]`：逐镜旁白；**同一镜只能一段**；`shotId` 必须在 `shotIds` 里；`path` 必须存在（绝对路径） |
 | `narrationPath` | 否 | 单文件旁白绝对路径；与 `narrations` **互斥** |
 | `bgmPath` / `bgmVolume` | 否 | BGM 绝对路径 / 混音比（缺省 0.35，不是响度旋钮） |
+| `subtitles` | 否 | 成片硬字幕数组 `[{ start, end, zh?, en?, text? }]`（秒；`text` 是 `zh` 简写，与 `subtitle_burn` 同格式）。拼片/混音完成后**一次** veryfast 重编码烧入（4K 43s 约 1 分钟），交付即带字幕版；**不要**另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video` |
 | `outputName` | 否 | 缺省 `timeline-<镜数>shots.mp4`（落 `<项目目录>/build/web-native/`） |
 
 返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。

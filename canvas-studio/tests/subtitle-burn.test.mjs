@@ -25,7 +25,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assPlayResX, assTimestamp, buildAss, burnSubtitles, escapeAssText, escapeFilterPath, subtitleLineCount,
+  assPlayResX, assTimestamp, buildAss, burnSubtitles, burnSubtitlesToFile, escapeAssText, escapeFilterPath,
+  parseSubtitleCuesParam, subtitleBurnTimeoutMs, subtitleLineCount,
 } from '../lib/subtitle-burn.js'
 import { createStudioTools } from '../lib/host-tools.js'
 import { ProjectRegistry } from '../lib/projects.js'
@@ -226,6 +227,7 @@ test('burnSubtitles：-vf ass=<路径> + libx264 + -c:a copy，产物落 mp4，A
     assert.equal(argv[argv.indexOf('-i') + 1], join(ctx.assetsDir, 'clip.mp4'))
     assert.equal(argv[argv.indexOf('-c:v') + 1], 'libx264')
     assert.equal(argv[argv.indexOf('-c:a') + 1], 'copy', '音轨直通，不重编码')
+    assert.equal(argv[argv.indexOf('-preset') + 1], 'veryfast', '2026-12-24：4K 43s 实测 veryfast 52s（medium 221s 撞超时）')
     assert.ok(argv.includes('ass=') || argv.some((a) => a.startsWith('ass=')), '-vf 应是 ass 滤镜')
     const vf = argv[argv.indexOf('-vf') + 1]
     assert.ok(vf.startsWith('ass='), `-vf 应是 ass 滤镜，实得 ${vf}`)
@@ -345,4 +347,63 @@ test('RV-1211 ★变异锚：video 传多个 @ref 拒绝，不再静默取第一
   } finally {
     await rm(ctx.dir, { recursive: true, force: true })
   }
+})
+
+
+// ---------------------------------------------------------------------------
+// 5. 第 1 批 P0（2026-12-24）：veryfast + 自适应超时 + CS-FFMPEG-003 + subtitles 入参解析
+// ---------------------------------------------------------------------------
+test('subtitleBurnTimeoutMs：按「分辨率×时长」估算（4K 43s ≥400s；1080p 约 146s；未知落 120s 下限；15 分钟封顶）', () => {
+  const k4 = subtitleBurnTimeoutMs({ width: 3840, height: 2160, durationSeconds: 43 })
+  assert.equal(k4, 404_000, '4K 43s 应估算 (43×4×2+60)s=404s')
+  assert.equal(subtitleBurnTimeoutMs({ width: 1920, height: 1080, durationSeconds: 43 }), 146_000)
+  assert.equal(subtitleBurnTimeoutMs({}), 120_000, '未知尺寸/时长落 120s 下限（不再写死但保住旧下限）')
+  assert.equal(subtitleBurnTimeoutMs({ width: 3840, height: 2160, durationSeconds: 0 }), 300_000, '时长未知按 30s×实际像素倍率（4K ⇒ 300s）')
+  assert.equal(subtitleBurnTimeoutMs({ width: 7680, height: 4320, durationSeconds: 3600 }), 900_000, '超长片封顶 15 分钟')
+})
+
+test('burnSubtitlesToFile：ffmpeg 超时抛 CS-FFMPEG-003（可读：源分辨率/时长/上限），不落内部错误', { skip: process.platform === 'win32' && 'sh 脚本' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-sub-timeout-'))
+  try {
+    const slow = join(dir, 'slow-ffmpeg.sh')
+    await writeFile(slow, '#!/bin/sh\nsleep 5\n')
+    await chmod(slow, 0o755)
+    const input = join(dir, 'in.mp4')
+    await writeFile(input, 'FAKESOURCE')
+    const error = await burnSubtitlesToFile({
+      inputPath: input,
+      outputPath: join(dir, 'out.mp4'),
+      cues: CUES,
+      ffmpegPath: slow,
+      width: 3840,
+      height: 2160,
+      durationSeconds: 43,
+      timeoutMs: 1100,
+    }).then(() => null, (cause) => cause)
+    assert.ok(error, '超时必须抛错')
+    assert.equal(error.code, 'CS-FFMPEG-003', '超时必须是有码可读错误（旧实现落 CS-UNC-000 模型只能盲试）')
+    assert.match(error.message, /视频处理超时/)
+    assert.match(error.message, /3840×2160/, '回执要写源分辨率')
+    assert.match(error.message, /43\.0s/, '回执要写源时长')
+    assert.match(error.message, /1s 内未完成/, '回执要写超时上限')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('parseSubtitleCuesParam：text 简写映射 zh；空数组/缺数字/空文本/end≤start 一律拒收（坏 cue 渲染前就拦）', () => {
+  const cues = parseSubtitleCuesParam([
+    { start: 0, end: 2, text: '你好' },
+    { start: 2, end: 4, zh: '中文', en: 'hi' },
+  ])
+  assert.deepEqual(cues, [
+    { start: 0, end: 2, zh: '你好' },
+    { start: 2, end: 4, zh: '中文', en: 'hi' },
+  ])
+  assert.throws(() => parseSubtitleCuesParam('x'), /subtitles 必须是数组/)
+  assert.throws(() => parseSubtitleCuesParam([]), /数组为空/)
+  assert.throws(() => parseSubtitleCuesParam([{ start: 0, end: 2 }]), /没有文本/)
+  assert.throws(() => parseSubtitleCuesParam([{ start: 2, end: 2, zh: 'x' }]), /时间无效/)
+  assert.throws(() => parseSubtitleCuesParam([{ zh: 'x' }]), /缺少数字/)
+  assert.throws(() => parseSubtitleCuesParam([{ start: -1, end: 2, zh: 'x' }]), /时间无效/)
 })

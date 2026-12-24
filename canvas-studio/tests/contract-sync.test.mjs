@@ -111,7 +111,7 @@ const TOOL_PARAMS = {
   web_render_shot: ['shotId', 'quality', 'shotSeconds', 'width', 'height', 'fps', 'withCover', 'withSnapshot', 'force'],
   tts_narration: ['lines', 'fps', 'voice', 'startFrame', 'gapSeconds', 'speed', 'pitchSemitones', 'maxSeconds'],
   music_generation: ['prompt', 'lyrics', 'duration', 'filmDuration', 'durationMargin'],
-  web_render_timeline: ['shotIds', 'quality', 'fps', 'narrations', 'narrationPath', 'bgmPath', 'bgmVolume', 'outputName'],
+  web_render_timeline: ['shotIds', 'quality', 'fps', 'narrations', 'narrationPath', 'bgmPath', 'bgmVolume', 'subtitles', 'outputName'],
   cut_audio: ['audio', 'start', 'end'],
 }
 

@@ -64,6 +64,9 @@ const POLICY = STAGE_BUDGET_POLICY
 const CONTROL_TOOLS = new Set(POLICY.tools.control)
 const PROBE_TOOLS = new Set(POLICY.tools.probe)
 const COST_TOOLS = new Set(POLICY.tools.cost)
+const PROGRESS_TOOLS = new Set(POLICY.fuse.progressTools)
+const RETRY_TOOLS = new Set(POLICY.fuse.retryTools)
+const INPUT_ERROR_CODES = new Set(POLICY.fuse.inputErrorCodes)
 
 interface Phase1Counters {
   calls: number
@@ -80,6 +83,12 @@ interface FuseState {
   probeStreak: number
   /** 同一昂贵工具 + 同一目标键的成功次数（F3；本用户窗口内累计）。 */
   targetSuccess: Record<string, number>
+  /** 同一重/贵工具连续失败计数（F4 同工具连败熔断；成功或用户动作清零）。 */
+  toolFailStreak: number
+  /** 最近连续失败的工具名。 */
+  failTool?: string | undefined
+  /** 最近一次失败的错误码（回执点名用）。 */
+  lastErrorCode?: string | undefined
 }
 
 type ChargeKind = 'calls' | 'knowledge' | 'web' | 'skill'
@@ -117,7 +126,7 @@ function emptyPhase1(): Phase1Counters {
 }
 
 function emptyFuse(): FuseState {
-  return { failStreak: 0, probeStreak: 0, targetSuccess: {} }
+  return { failStreak: 0, probeStreak: 0, targetSuccess: {}, toolFailStreak: 0 }
 }
 
 function newState(now: number): SessionBudgetState {
@@ -210,7 +219,7 @@ function phase1RejectReason(state: SessionBudgetState, kind: 'wall' | 'calls' | 
 }
 
 function fuseRejectReason(
-  kind: 'sameArgs' | 'probeStreak' | 'sameTarget',
+  kind: 'sameArgs' | 'probeStreak' | 'sameTarget' | 'toolFail',
   tool: string,
   args: unknown,
   state: SessionBudgetState,
@@ -228,8 +237,16 @@ function fuseRejectReason(
   }
   if (kind === 'probeStreak') {
     return [
-      `⛔ 熔断（连续 ${String(fuse.probeStreak)} 次只读/探测调用无产出）：最近 ${String(fuse.probeStreak)} 次都是探测、读取或命令，期间没有成功写入/生成/交付。`,
-      '· 先用一句话总结当前进度与卡点，再交付现有最好版本，或 `ask_user_choice` 问用户（继续/停止）。',
+      `⛔ 熔断（连续 ${String(fuse.probeStreak)} 次只读/探测调用无产出）：最近 ${String(fuse.probeStreak)} 次都是探测、读取或命令，期间没有成功写入故事板/镜 HTML 或出片。`,
+      '· 只有写故事板 / 写镜 HTML / 渲染出片算进展；读文档、TTS、挂素材、看预览不清零。先用一句话总结当前进度与卡点，再交付现有最好版本，或 `ask_user_choice` 问用户（继续/停止）。',
+      `· ${phaseLabel(state)}`,
+    ].join('\n')
+  }
+  if (kind === 'toolFail') {
+    return [
+      `⛔ 熔断（同一工具连续失败 ${String(fuse.toolFailStreak)} 次）：${tool}（最近错误码：${state.fuse.lastErrorCode ?? '未知'}）。`,
+      '· 不要换参数反复重试同一个工具：先读上一条错误原文定位原因；烧字幕超时/整片失败改传 subtitles 给 web_render_timeline 一次烧，或降分辨率/裁短后再试一次；仍不通就向用户说明卡点。',
+      '· 任意一次工具成功或用户新消息后计数清零。',
       `· ${phaseLabel(state)}`,
     ].join('\n')
   }
@@ -302,6 +319,10 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
   // F1：同参连续失败后再次同参调用 → 熔断。
   if (fuse.failHash === hash && fuse.failStreak >= POLICY.fuse.sameArgsFailures) {
     return { block: true, reason: fuseRejectReason('sameArgs', name, args, state) }
+  }
+  // F4：同一重/贵工具连续失败（含换参；入参类错误不计）→ 拒收并给替代路径。
+  if (RETRY_TOOLS.has(name) && fuse.failTool === name && fuse.toolFailStreak >= POLICY.fuse.toolFailStreak) {
+    return { block: true, reason: fuseRejectReason('toolFail', name, args, state) }
   }
   // F3：同一昂贵工具 + 同一目标键成功次数已达阈值 → 熔断。
   if (COST_TOOLS.has(name)) {
@@ -408,11 +429,16 @@ export function rollbackFailedConfirmIntentCard(sessionKey?: string): boolean {
  * 记录一次工具执行结果（由 `tools/post-execute` 调用，仅创作会话；被守卫拒收的走
  * `refundStageCharge` + `discardStageAttempt`，不进入本函数）。
  *
- * - 成功：probe 工具 → F2 连击 +1；非 probe 成功 → 清 F2 连击（有进展）；
- *   昂贵工具 → F3 该目标成功计数 +1；同参成功 → 清 F1 该哈希失败计数。
- * - 失败：probe 失败也计 F2 连击；F1 该哈希连续失败 +1（换参从 1 重计）。
+ * - 成功：probe 工具 → F2 连击 +1；非 probe 且属 progressTools 白名单 → 清 F2 连击
+ *   （只有写故事板/镜 HTML/出片算进展；其他成功如 TTS/挂素材/预览既不加也不清）；
+ *   昂贵工具 → F3 该目标成功计数 +1；同参成功 → 清 F1 该哈希失败计数；任意成功清同工具连败。
+ * - 失败：probe 失败也计 F2 连击；F1 该哈希连续失败 +1（换参从 1 重计）；
+ *   retryTools 内重/贵工具连续失败（排除 inputErrorCodes 入参类错误）→ F4 同工具连败 +1。
+ *
+ * @param errorCode 本次失败的已登记错误码（post-execute 从 `result.error.info.code` 取；
+ *   缺省视为非入参错误；仅用于 F4 入参类错误豁免）。
  */
-export function recordToolOutcome(name: string, args: unknown, ok: boolean, sessionKey?: string): void {
+export function recordToolOutcome(name: string, args: unknown, ok: boolean, sessionKey?: string, errorCode?: string): void {
   const state = states.get(keyOfSession(sessionKey))
   if (state === undefined) return
   const fuse = state.fuse
@@ -422,7 +448,10 @@ export function recordToolOutcome(name: string, args: unknown, ok: boolean, sess
 
   if (ok) {
     if (probe) fuse.probeStreak += 1
-    else fuse.probeStreak = 0
+    else if (PROGRESS_TOOLS.has(name)) fuse.probeStreak = 0
+    fuse.toolFailStreak = 0
+    fuse.failTool = undefined
+    fuse.lastErrorCode = undefined
     if (COST_TOOLS.has(name)) {
       const target = targetKeyOf(name, args)
       fuse.targetSuccess[target] = (fuse.targetSuccess[target] ?? 0) + 1
@@ -438,6 +467,16 @@ export function recordToolOutcome(name: string, args: unknown, ok: boolean, sess
   else {
     fuse.failHash = hash
     fuse.failStreak = 1
+  }
+  // F4：重/贵工具连续失败（同一工具）；入参类错误不计（模型换对参数即可，属正常试错）。
+  const isInputError = errorCode !== undefined && INPUT_ERROR_CODES.has(errorCode)
+  if (RETRY_TOOLS.has(name) && !isInputError) {
+    if (fuse.failTool === name) fuse.toolFailStreak += 1
+    else {
+      fuse.failTool = name
+      fuse.toolFailStreak = 1
+    }
+    fuse.lastErrorCode = errorCode
   }
 }
 
@@ -587,6 +626,9 @@ export interface StageBudgetSnapshot {
     readonly failStreak: number
     readonly probeStreak: number
     readonly targetSuccess: Readonly<Record<string, number>>
+    readonly toolFailStreak: number
+    readonly failTool?: string | undefined
+    readonly lastErrorCode?: string | undefined
   }
 }
 
@@ -604,7 +646,7 @@ export function stageBudgetSnapshot(sessionKey?: string): StageBudgetSnapshot {
       webResearch: 0,
       skillLoads: 0,
       elapsedMs: 0,
-      fuse: { failStreak: 0, probeStreak: 0, targetSuccess: {} },
+      fuse: { failStreak: 0, probeStreak: 0, targetSuccess: {}, toolFailStreak: 0 },
     }
   }
   return {
@@ -621,6 +663,9 @@ export function stageBudgetSnapshot(sessionKey?: string): StageBudgetSnapshot {
       failStreak: state.fuse.failStreak,
       probeStreak: state.fuse.probeStreak,
       targetSuccess: { ...state.fuse.targetSuccess },
+      toolFailStreak: state.fuse.toolFailStreak,
+      ...(state.fuse.failTool === undefined ? {} : { failTool: state.fuse.failTool }),
+      ...(state.fuse.lastErrorCode === undefined ? {} : { lastErrorCode: state.fuse.lastErrorCode }),
     },
   }
 }

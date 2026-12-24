@@ -29,7 +29,7 @@ import { copyFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { classifyFile, MEDIA_KIND_LABEL } from './media-extension.js'
-import { FFMPEG_TIMEOUT_MS, probeMediaInfo, resolveFfmpegPath, runFfmpeg } from './ffmpeg-run.js'
+import { FFMPEG_TIMEOUT_MS, FfmpegTimeoutError, probeMediaInfo, resolveFfmpegPath, runFfmpeg } from './ffmpeg-run.js'
 import type { ProjectRegistry } from './projects.js'
 import { newAssetId } from './config.js'
 import { throwError } from './error-system.js'
@@ -194,6 +194,183 @@ export function subtitleLineCount(cues: readonly SubtitleCue[]): number {
 }
 
 /**
+ * 解析 `subtitles` 入参（`web_render_timeline({ subtitles })` 用）：`[{ start, end, zh?, en?, text? }]`，
+ * `text` 是 `zh` 的简写（模型常写 text）；校验统一走 `buildAss`（起止非法/空文本一律早拒，
+ * 别等镜头渲完才发现字幕写错）。任何非法入参直接抛 CS-USER-ERR。
+ */
+export function parseSubtitleCuesParam(raw: unknown): SubtitleCue[] {
+  if (!Array.isArray(raw)) {
+    throwError('CS-USER-ERR', {
+      message: 'subtitles 必须是数组：每项 `{ start, end, zh?, en?, text? }`（秒；text 可作 zh 简写）',
+      detail: `subtitles must be array, got ${typeof raw}`,
+    })
+  }
+  const cues: SubtitleCue[] = []
+  for (const [index, item] of raw.entries()) {
+    if (item === null || typeof item !== 'object') {
+      throwError('CS-USER-ERR', { message: `第 ${index + 1} 条字幕必须是对象 { start, end, zh, en? }`, detail: `subtitle[${index}] not object` })
+    }
+    const record = item as Record<string, unknown>
+    const start = Number(record.start)
+    const end = Number(record.end)
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      throwError('CS-USER-ERR', {
+        message: `第 ${index + 1} 条字幕缺少数字 start / end（秒）`,
+        detail: `subtitle[${index}]: start=${String(record.start)} end=${String(record.end)}`,
+      })
+    }
+    const zh = typeof record.zh === 'string' ? record.zh : typeof record.text === 'string' ? record.text : ''
+    const en = typeof record.en === 'string' ? record.en : ''
+    cues.push({
+      start,
+      end,
+      ...(zh.trim() === '' ? {} : { zh }),
+      ...(en.trim() === '' ? {} : { en }),
+    })
+  }
+  if (cues.length === 0) {
+    throwError('CS-USER-ERR', { message: 'subtitles 数组为空：至少给一行字幕（start / end / zh 或 en）', detail: 'empty subtitles' })
+  }
+  // 与 subtitle_burn 同一校验（起止范围/空文本）：buildAss 是唯一判据点。
+  buildAss(cues, 480)
+  return cues
+}
+
+/** 自适应超时上限（15 分钟）：防异常长片把等待无限拉长；正常 4K 43s 只需约 52s。 */
+const SUBTITLE_BURN_MAX_TIMEOUT_MS = 15 * 60 * 1000
+
+/**
+ * 烧录超时（毫秒）：按「源分辨率 × 时长」估算，不再写死 120s。
+ *
+ * 2026-12-24 实测（同一内置 ffmpeg、43s 片）：4K medium 221s / veryfast 52s，1080p medium 23s。
+ * 旧实现 120s 上限在 4K 整片上必然超时；按像素倍率与时长给足余量（预算 ≈ 时长 × 倍率 × 2 + 60s，
+ * 4K 43s ⇒ 404s，实测 52s 的约 8 倍），下限保留 120s、上限 15 分钟。
+ * 探测不到尺寸/时长时按 1080p、30s 计 ⇒ 落在 120s 下限。
+ */
+export function subtitleBurnTimeoutMs(source: {
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly durationSeconds?: number | undefined
+}): number {
+  const width = source.width ?? 0
+  const height = source.height ?? 0
+  const pixelFactor = width > 0 && height > 0 ? (width * height) / (1920 * 1080) : 1
+  const durationSeconds = source.durationSeconds !== undefined && source.durationSeconds > 0 ? source.durationSeconds : 30
+  const estimateMs = Math.ceil((durationSeconds * pixelFactor * 2 + 60) * 1000)
+  return Math.min(SUBTITLE_BURN_MAX_TIMEOUT_MS, Math.max(FFMPEG_TIMEOUT_MS, estimateMs))
+}
+
+/** `burnSubtitlesToFile` 入参（纯文件路径；不碰项目资产目录，供字幕烧录与时间轴一次烧共用）。 */
+export interface BurnSubtitlesToFileOptions {
+  readonly inputPath: string
+  readonly outputPath: string
+  readonly cues: readonly SubtitleCue[]
+  readonly ffmpegPath: string
+  /** 源分辨率（缺省自动探测；给了也仍用于 PlayResX 与超时估算）。 */
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+  readonly durationSeconds?: number | undefined
+  /** 显式超时覆盖（缺省用 {@link subtitleBurnTimeoutMs} 自适应）。 */
+  readonly timeoutMs?: number | undefined
+  readonly signal?: AbortSignal | undefined
+}
+
+export interface BurnSubtitlesToFileResult {
+  /** 实际生成的 Dialogue 行数（中英双语各算一行）。 */
+  readonly cueCount: number
+  readonly duration: number
+  readonly width?: number
+  readonly height?: number
+}
+
+/**
+ * 把字幕硬烧进一个本地文件（唯一编码实现点：veryfast 重编码 + 自适应超时 + CS-FFMPEG-003）。
+ *
+ * `burnSubtitles`（落资产）与 `web_render_timeline({ subtitles })`（成片一次烧）都走这里，
+ * 不各写一份 ffmpeg 参数。编码用 `-preset veryfast`：字幕是叠加文字，清晰度不受 preset 影响；
+ * 4K 43s 由 medium 221s 降到 veryfast 52s（实测），体积还更小（81MB vs 96MB）。
+ */
+export async function burnSubtitlesToFile(options: BurnSubtitlesToFileOptions): Promise<BurnSubtitlesToFileResult> {
+  const { cues, ffmpegPath } = options
+  if (!Array.isArray(cues) || cues.length === 0) {
+    throwError('CS-USER-ERR', { message: '字幕数组为空：至少给一行字幕（start / end / en 或 zh）', detail: 'empty cues' })
+  }
+  let width = options.width
+  let height = options.height
+  let durationSeconds = options.durationSeconds
+  if (width === undefined || height === undefined || durationSeconds === undefined || durationSeconds <= 0) {
+    const info = await probeMediaInfo(options.inputPath, ffmpegPath, options.signal)
+    width = width ?? info.width
+    height = height ?? info.height
+    if (durationSeconds === undefined || durationSeconds <= 0) {
+      durationSeconds = info.duration > 0 ? info.duration : undefined
+    }
+  }
+  const ass = buildAss(cues, assPlayResX(width, height))
+  const timeoutMs = options.timeoutMs ?? subtitleBurnTimeoutMs({
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    ...(durationSeconds === undefined ? {} : { durationSeconds }),
+  })
+  const assFile = join(tmpdir(), `cs-sub-${newAssetId()}.ass`)
+  await writeFile(assFile, ass, 'utf8')
+
+  try {
+    let run: Awaited<ReturnType<typeof runFfmpeg>>
+    try {
+      run = await runFfmpeg(ffmpegPath, [
+        '-hide_banner', '-v', 'error', '-y',
+        '-i', options.inputPath,
+        '-vf', `ass=${escapeFilterPath(assFile)}`,
+        '-c:v', 'libx264',
+        '-crf', '20',
+        '-preset', 'veryfast',
+        '-pix_fmt', 'yuv420p',
+        // 原音轨直通（字幕烧录只动画面；无音轨的源也照常出片）。
+        '-c:a', 'copy',
+        '-movflags', '+faststart',
+        options.outputPath,
+      ], timeoutMs, options.signal)
+    } catch (cause) {
+      // 超时转成可读错误（CS-FFMPEG-003）：带源分辨率/时长与下一步，不落 CS-UNC-000。
+      if (cause instanceof FfmpegTimeoutError) {
+        throwError('CS-FFMPEG-003', {
+          seconds: String(Math.round(cause.timeoutMs / 1000)),
+          width: width ?? '未知',
+          height: height ?? '未知',
+          duration: durationSeconds !== undefined ? durationSeconds.toFixed(1) : '未知',
+          detail: cause.message,
+        })
+      }
+      throw cause
+    }
+
+    if (run.code !== 0) {
+      const detail = run.stderr.slice(-400)
+      throwError('CS-USER-ERR', {
+        message: `字幕烧录失败（ffmpeg 退出码 ${run.code}）：${detail.slice(-200) || '无输出'}`,
+        detail: `ffmpeg exit ${run.code}: ${detail}`,
+      })
+    }
+
+    const outputStat = await stat(options.outputPath).catch(() => null)
+    if (outputStat === null || outputStat.size === 0) {
+      throwError('CS-USER-ERR', { message: '字幕烧录失败：没有产出视频文件（源视频可能损坏或不含可解码画面）', detail: `empty output: ${options.outputPath}` })
+    }
+
+    const finalInfo = await probeMediaInfo(options.outputPath, ffmpegPath, options.signal)
+    return {
+      cueCount: subtitleLineCount(cues),
+      duration: finalInfo.duration > 0 ? finalInfo.duration : durationSeconds ?? 0,
+      ...(finalInfo.width !== undefined ? { width: finalInfo.width } : width !== undefined ? { width } : {}),
+      ...(finalInfo.height !== undefined ? { height: finalInfo.height } : height !== undefined ? { height } : {}),
+    }
+  } finally {
+    await rm(assFile, { force: true }).catch(() => undefined)
+  }
+}
+
+/**
  * 把字幕硬烧进一段本地视频，产出一个新的 mp4 资产。
  *
  * @param signal 中断信号（与 `runFfmpeg` 的 abort 语义对齐）。
@@ -216,44 +393,26 @@ export async function burnSubtitles(
   const ffmpeg = resolveFfmpegPath(ffmpegPath)
   const source = await resolveSourcePath(registry, projectId, file)
   const sourceInfo = await probeMediaInfo(source, ffmpeg, signal)
-  const ass = buildAss(input.cues, assPlayResX(sourceInfo.width, sourceInfo.height))
 
-  // ASS 与输出是中间产物，写到系统临时目录（ASCII 名），成功后拷进 assets —— 不污染
+  // 输出是中间产物，写到系统临时目录（ASCII 名），成功后拷进 assets —— 不污染
   // 项目目录、不留半成品；失败时 finally 清掉整个临时目录。
   const tempDir = join(tmpdir(), `cs-sub-${newAssetId()}`)
   await mkdir(tempDir, { recursive: true })
-  const assFile = join(tempDir, 'sub.ass')
   const outputFile = join(tempDir, 'out.mp4')
-  await writeFile(assFile, ass, 'utf8')
 
   try {
-    const run = await runFfmpeg(ffmpeg, [
-      '-hide_banner', '-v', 'error', '-y',
-      '-i', source,
-      '-vf', `ass=${escapeFilterPath(assFile)}`,
-      '-c:v', 'libx264',
-      '-crf', '20',
-      '-preset', 'medium',
-      '-pix_fmt', 'yuv420p',
-      // 原音轨直通（字幕烧录只动画面；无音轨的源也照常出片）。
-      '-c:a', 'copy',
-      '-movflags', '+faststart',
-      outputFile,
-    ], FFMPEG_TIMEOUT_MS, signal)
+    const burned = await burnSubtitlesToFile({
+      inputPath: source,
+      outputPath: outputFile,
+      cues: input.cues,
+      ffmpegPath: ffmpeg,
+      ...(sourceInfo.width === undefined ? {} : { width: sourceInfo.width }),
+      ...(sourceInfo.height === undefined ? {} : { height: sourceInfo.height }),
+      ...(sourceInfo.duration > 0 ? { durationSeconds: sourceInfo.duration } : {}),
+      ...(signal === undefined ? {} : { signal }),
+    })
 
-    if (run.code !== 0) {
-      const detail = run.stderr.slice(-400)
-      throwError('CS-USER-ERR', {
-        message: `字幕烧录失败（ffmpeg 退出码 ${run.code}）：${detail.slice(-200) || '无输出'}`,
-        detail: `ffmpeg exit ${run.code}: ${detail}`,
-      })
-    }
-
-    const outputStat = await stat(outputFile).catch(() => null)
-    if (outputStat === null || outputStat.size === 0) {
-      throwError('CS-USER-ERR', { message: '字幕烧录失败：没有产出视频文件（源视频可能损坏或不含可解码画面）', detail: `empty output: ${outputFile}` })
-    }
-
+    const outputStat = await stat(outputFile)
     const directory = registry.assetsDir(projectId)
     await mkdir(directory, { recursive: true })
     const assetFile = `${newAssetId()}.${SUBTITLE_BURN_OUTPUT_EXT}`
@@ -271,7 +430,7 @@ export async function burnSubtitles(
       url: `/canvas-studio/assets/${projectId}/${assetFile}`,
       assetFile,
       duration,
-      cueCount: subtitleLineCount(input.cues),
+      cueCount: burned.cueCount,
       ...(finalInfo.width !== undefined ? { width: finalInfo.width } : sourceInfo.width !== undefined ? { width: sourceInfo.width } : {}),
       ...(finalInfo.height !== undefined ? { height: finalInfo.height } : sourceInfo.height !== undefined ? { height: sourceInfo.height } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),

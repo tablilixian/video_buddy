@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { sharedWriteQueue } from './keyed-queue.js'
 import { quarantineFile } from './file-quarantine.js'
@@ -1518,18 +1519,57 @@ export class ProjectRegistry {
       document = null
     }
     const tombstones = new Set<string>([...(document?.deleted ?? []), ...removed])
+    // 2026-12-24：同 id 记录做**三路合并**（基线 = 本实例上次缓存）。此前是「内存整条覆盖
+    // 磁盘」：setLastRun 与 writeCanvas→touchUpdatedAt 并发时，后者拿旧快照（lastRun 还是
+    // running）整条写回，把刚落的 done 覆盖回 running（丢更新），左栏徽标随之卡在空闲。
+    // 现在只采纳本次内存真正改过的字段，其余字段保留磁盘上的最新值。
+    const baseById = new Map<string, StudioProject>()
+    if (this.cached !== null && this.cached.root === this.root) {
+      for (const entry of this.cached.projects) baseById.set(entry.id, entry)
+    }
     const merged = new Map<string, StudioProject>()
     for (const entry of document?.projects ?? []) {
       if (!tombstones.has(entry.id)) merged.set(entry.id, entry)
     }
     for (const entry of memory) {
-      if (!tombstones.has(entry.id)) merged.set(entry.id, entry)
+      if (tombstones.has(entry.id)) continue
+      const diskEntry = merged.get(entry.id)
+      merged.set(
+        entry.id,
+        diskEntry === undefined ? entry : mergeProjectRecord(baseById.get(entry.id), entry, diskEntry),
+      )
     }
     const projects = [...merged.values()]
     // 墓碑只留最近 N 条：删除是低频动作，超出的部分早已不在任何实例的内存里。
     await this.writeRegistry(projects, [...tombstones].slice(-TOMBSTONE_LIMIT))
     this.cached = { root: this.root, projects }
   }
+}
+
+/**
+ * 单条项目记录的三路合并（2026-12-24）。
+ *
+ * @param base - 本实例上次缓存里的同 id 记录（本次调用的「改动前」基线）；无则视为新建。
+ * @param memory - 本次调用基于 `base` 改出来的记录。
+ * @param disk - 磁盘上的最新记录（可能已被并发写者更新）。
+ * @returns 只把「memory 相对 base 真正改动过的字段」盖到 disk 上；其余字段保留 disk。
+ *
+ * 这样并发的 `setLastRun` 与 `touchUpdatedAt` 互不覆盖：前者只改 lastRun、后者只改
+ * updatedAt，谁后写都不会把对方的字段带回旧值。新建记录（base 缺省）整条以 memory 为准。
+ */
+function mergeProjectRecord(base: StudioProject | undefined, memory: StudioProject, disk: StudioProject): StudioProject {
+  if (base === undefined) return memory
+  const baseRecord = base as unknown as Record<string, unknown>
+  const memoryRecord = memory as unknown as Record<string, unknown>
+  const merged: Record<string, unknown> = { ...disk }
+  const keys = new Set([...Object.keys(baseRecord), ...Object.keys(memoryRecord)])
+  for (const key of keys) {
+    const nextValue = memoryRecord[key]
+    if (isDeepStrictEqual(nextValue, baseRecord[key])) continue
+    if (nextValue === undefined) delete merged[key]
+    else merged[key] = nextValue
+  }
+  return merged as unknown as StudioProject
 }
 
 /** Narrow check of one registry entry against the wire shape. */

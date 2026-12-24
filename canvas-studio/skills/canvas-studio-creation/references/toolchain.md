@@ -68,7 +68,7 @@ Drama Backend 的**图片 / 音频 / 分析类**端点是**同步阻塞 + 单任
 
 - **异步任务**（业务 API 全异步；客户端在途任务数受限，仍建议逐个调用等结果）：`upload_image`、`image_generate`、`image_generate_withtxt`、`character_generate`、`character_sheet`、`image2vl` / `video2vl` / `asr2txt` / `qc_shot`、`music_generation`、`tts_voiceover`、`tts_narration`（内部已串行，一次调用里不要并发）
 - **不受约束**（本地执行，不占后端）：`compose_video`、`extract_last_frame`、`cut_audio`、`cut_video`（视频裁剪：本地 ffmpeg 重编码，区间左闭右开、0.1s 级切点，落新视频节点，可继续裁剪 / 烧字幕 / 作 compose_video 的 clipIds），以及其余本地工具——`image_crop` / `image_matting` / `inspect_image` / `verify_teardown` / `teardown_store` / `media_probe` / `evidence_grid` / `analyze_beats` / `snap_cuts_to_beats` / `import_csv` / `series_manage` / `episode_brief`（`download_video` 走 yt-dlp 同样不占后端槽）
-- 逐镜出图 / 上传时，**一个镜头跑完再起下一个**；`upload_image` 也一样逐个来（SKILL.md 第 7 步）。
+- 逐镜出图 / 上传时，**一个镜头跑完再起下一个**；`upload_image` 也一样逐个来（step-cards.md 第 7 步）。
 
-**例外：视频已改异步（后端 0.5.0，CV-237）**——`video_generate` / `video_composite` 提交即返回（202 + job_id），ComfyUI 自行排队串行执行。**非 chain 镜的视频调用在同一个回合内一次性全部发出**（SKILL.md 第 9 步批量提交），不要等上一镜出片；chain 镜依赖上一镜末帧，按链序自然串行。每个任务由系统独立跟踪（30s 轮询），**不要重复提交同一镜**。
+**例外：视频已改异步（后端 0.5.0，CV-237）**——`video_generate` / `video_composite` 提交即返回（202 + job_id），ComfyUI 自行排队串行执行。**非 chain 镜的视频调用在同一个回合内一次性全部发出**（step-cards.md 第 9 步批量提交），不要等上一镜出片；chain 镜依赖上一镜末帧，按链序自然串行。每个任务由系统独立跟踪（30s 轮询），**不要重复提交同一镜**。
 

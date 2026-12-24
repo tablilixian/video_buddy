@@ -1,7 +1,7 @@
 # Look 采集完整规则（澄清第 ② 步执行前必读）
 
 > 本文件规定：**怎么把「参考图 / 参考视频 / 一句创意 / 预设」四种输入，统一产出一份 5 项风格 tokens，并用一张样张确认它。**
-> 与 SKILL.md 骨架冲突时以本文件为准。相关：澄清顺序见 `references/clarification.md`，预设出口见 `references/style-presets.md`，注入纪律见 `references/consistency.md`。
+> 与 `step-cards.md` 骨架冲突时以本文件为准。相关：澄清顺序见 `references/clarification.md`，预设出口见 `references/style-presets.md`，注入纪律见 `references/consistency.md`。
 
 ## 0. 一句话定义
 

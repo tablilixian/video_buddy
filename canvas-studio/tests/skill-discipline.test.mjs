@@ -32,8 +32,9 @@ test('C-16/R-P0-11：分镜↔视频条数映射铁律必须在分镜与剧本�
   assert.match(screenplay, /不按时长反推/, 'screenplay.md 不得再用「总时长 ÷ 单镜时长」反推条数')
   assert.ok(!screenplay.includes('单镜 8–10s'), '「单镜 8–10s」口径已退役（C-16）')
 
-  const skill = read('skills/canvas-studio-creation/SKILL.md')
-  assert.match(skill, /一个镜 = 一条视频起步，同镜拆段用 `segmentIndex`/, '工作流第 9 步必须带条数纪律（CV-510 口径）')
+  // 2026-12-24 L1 瘦身：11 步正文迁入 step-cards.md，条数纪律随第 9 步一起落位。
+  const stepCards = read('skills/canvas-studio-creation/references/step-cards.md')
+  assert.match(stepCards, /一个镜 = 一条视频起步，同镜拆段用 `segmentIndex`/, 'step-cards 第 9 步必须带条数纪律（CV-510 口径）')
 })
 
 test('C-5：多段旁白音色一致性纪律必须落在 voiceover skill 与 tts_voiceover 工具描述里', () => {
@@ -157,11 +158,13 @@ test('CV-278：带字图路由纪律——Qwen 一步直出为首选（迁移 20
 })
 
 test('REQ-034 O-14：第 8 步必须覆盖「字幕/台词是否需要配音」（真机用户第一句反馈就是没听到念台词）', () => {
+  // 2026-12-24 L1 瘦身：第 8 步正文迁入 step-cards.md；总纲只保留阶段门与导航。
+  const stepCards = read('skills/canvas-studio-creation/references/step-cards.md')
+  assert.match(stepCards, /有字幕\/台词就必须定配音/, '第 8 步必须把「定配音」写成动作，而不是等用户投诉')
+  assert.match(stepCards, /是否需要配音/, '阶段一必须给出「是否需要配音」的问法（计入 ≤3 提问预算）')
+  assert.match(stepCards, /对白片必配、纯图文卡不配/, '必须给出按形态默认的口径（不能因为不问就不定）')
+  assert.match(stepCards, /narration` \/ `sound/, '结论必须写进 storyboard，否则后面没人知道定了什么')
   const skill = read('skills/canvas-studio-creation/SKILL.md')
-  assert.match(skill, /有字幕\/台词就必须定配音/, '第 8 步必须把「定配音」写成动作，而不是等用户投诉')
-  assert.match(skill, /是否需要配音/, '阶段一必须给出「是否需要配音」的问法（计入 ≤3 提问预算）')
-  assert.match(skill, /对白片必配、纯图文卡不配/, '必须给出按形态默认的口径（不能因为不问就不定）')
-  assert.match(skill, /narration` \/ `sound/, '结论必须写进 storyboard，否则后面没人知道定了什么')
   // 总纲体积硬闸：64KB（2026-11-12 开发期临时放宽，收口时归位；
   // 历史沿革：2026-10-26 由 11KB→14KB，2026-11-05 →15KB，2026-11-11 →20KB。
   // 原则不变：不为闸值牺牲效果。渐进披露——总纲只做路由，细则在 references/，

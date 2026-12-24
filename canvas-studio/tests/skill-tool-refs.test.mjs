@@ -330,22 +330,23 @@ function knownSkillNames() {
     .map(e => e.name)
 }
 
-test('CV-329：总纲「成片合成」步须给出二择判据，且写在正文而非 frontmatter', () => {
-  const { lines, start } = masterBody()
-  const idx = lines.findIndex((line, i) => i >= start && line.startsWith('10. **成片合成**'))
-  assert.ok(idx >= 0, '总纲正文找不到第 10 步「成片合成」—— 路由判据没有落点')
-  const step = lines[idx]
+test('CV-329：第 10 步「成片合成」须给出二择判据（2026-12-24 迁入 step-cards.md）', () => {
+  const step = readFileSync(
+    join(SKILLS_DIR, 'canvas-studio-creation', 'references', 'step-cards.md'), 'utf8',
+  ).split('\n').find(line => line.startsWith('| 10 '))
+  assert.ok(step !== undefined, 'step-cards.md 主链找不到第 10 步「成片合成」—— 路由判据没有落点')
 
   assert.ok(step.includes('compose_video'), '成片合成步丢了 `compose_video` 分支')
   assert.ok(
     step.includes('web_render_timeline') && step.includes('web_write_shot_html'),
     '成片合成步没有指向 web-native 逐镜 HTML 路径（Remotion 已退出，卡片/转场/图文走 HTML）',
   )
-  assert.doesNotMatch(step, /render_composition|remotion/iu, '总纲成片合成步不得再引导 Remotion')
+  assert.doesNotMatch(step, /render_composition|remotion/iu, '成片合成步不得再引导 Remotion')
   assert.ok(
     /纯/u.test(step) && step.includes('字幕卡'),
     '成片合成步只有工具名、没有二择判据（「纯片段拼接」vs「字幕卡 / 数据卡」）—— 模型仍不知道何时用哪个',
   )
+  assert.ok(step.includes('路线以意图卡锁定为准'), '成片合成步不得按效果临时换路线（与路线锁冲突）')
 
   const tools = registeredToolNames()
   for (const name of ['compose_video', 'web_write_shot_html', 'web_render_shot', 'web_render_timeline']) {
@@ -355,9 +356,12 @@ test('CV-329：总纲「成片合成」步须给出二择判据，且写在正�
   const hardcoded = knownSkillNames().filter(name => step.includes(name))
   assert.deepEqual(
     hardcoded, [],
-    '总纲成片合成步写死了 skill 名 —— 应只点名工具。CV-319 判据二：会因新增 skill 而过期的规则不能写进总纲：\n'
+    '成片合成步写死了 skill 名 —— 应只点名工具（会因新增 skill 而过期的规则不写进步骤卡）：\n'
     + hardcoded.join('\n'),
   )
+  // L1 总纲只保留导航：步骤正文唯一事实源是 step-cards，防止两处漂移。
+  const skill = readFileSync(join(SKILLS_DIR, 'canvas-studio-creation', 'SKILL.md'), 'utf8')
+  assert.ok(skill.includes('step-cards.md'), '总纲必须把成片合成指向 step-cards.md')
 })
 
 test('CV-329：分册 shot-format.md「成片合成与自检」节须给同一判据（总纲让模型读它）', () => {
@@ -412,39 +416,40 @@ test('B1（2026-12-24）：code-driven-explainer 能力保留但退役，不进�
 // 规则不写进总纲）。第 ① ② 段同时断言这一点 —— 本组首次落地时就是这么写错的。
 // ─────────────────────────────────────────────────────────────────────────
 
-test('零视频模型分流①：总纲入口分流行给出该分支，且不写死 skill 名', () => {
-  const { lines, start } = masterBody()
-  const idx = lines.findIndex((line, i) => i >= start && line.startsWith('**入口分流'))
-  assert.ok(idx >= 0, '总纲正文找不到入口分流行 —— 分流判据没有落点')
-  const line = lines[idx]
+test('零视频模型分流①：入口分流指针给出该分支（2026-12-24 落在 step-cards.md），且不写死 skill 名', () => {
+  const card = readFileSync(
+    join(SKILLS_DIR, 'canvas-studio-creation', 'references', 'step-cards.md'), 'utf8',
+  )
+  const line = card.split('\n').find(l => l.includes('**入口分流**'))
+  assert.ok(line !== undefined, 'step-cards.md 找不到入口分流指针 —— 分流判据没有落点')
 
   assert.ok(
     /web_write_shot_html/u.test(line) && /web_render_timeline/u.test(line),
-    '入口分流行没给出「零视频模型 → 第 10 步 web-native 逐镜 HTML」这条路线 ——'
+    '入口分流没给出「零视频模型 → 第 10 步 web-native 逐镜 HTML」这条路线 ——'
       + '模型在分流阶段就看不到它，只能等撞到第 9 步',
   )
   assert.ok(
     /第 9 步/u.test(line) && /跳过/u.test(line),
-    '入口分流行没有说明「第 9 步整步跳过」—— 只给工具名，模型仍会照默认路径逐镜出视频',
+    '入口分流没有说明「第 9 步整步跳过」—— 只给工具名，模型仍会照默认路径逐镜出视频',
   )
   assert.ok(
     line.includes('clarification.md'),
-    '入口分流行没有指向 `clarification.md` —— 判据无细则可读',
+    '入口分流没有指向 `clarification.md` —— 判据无细则可读',
   )
 
   const hardcoded = knownSkillNames().filter(name => line.includes(name))
   assert.deepEqual(
     hardcoded, [],
-    '总纲入口分流行写死了 skill 名 —— 应只点名工具（CV-319 判据二：会因新增 skill 而过期的规则不写进总纲）：\n'
+    '入口分流写死了 skill 名 —— 应只点名工具（会因新增 skill 而过期的规则不写进总纲）：\n'
     + hardcoded.join('\n'),
   )
 })
 
-test('零视频模型分流②：总纲第 9 步给出「整步跳过」分支，且不写死 skill 名', () => {
-  const { lines, start } = masterBody()
-  const idx = lines.findIndex((line, i) => i >= start && line.startsWith('9. **逐镜视频'))
-  assert.ok(idx >= 0, '总纲正文找不到第 9 步「逐镜视频」—— 跳过分支没有落点')
-  const step = lines[idx]
+test('零视频模型分流②：第 9 步给出「整步跳过」分支（2026-12-24 迁入 step-cards.md），且不写死 skill 名', () => {
+  const step = readFileSync(
+    join(SKILLS_DIR, 'canvas-studio-creation', 'references', 'step-cards.md'), 'utf8',
+  ).split('\n').find(line => line.startsWith('| 9 '))
+  assert.ok(step !== undefined, 'step-cards.md 主链找不到第 9 步「逐镜视频」—— 跳过分支没有落点')
 
   assert.ok(
     step.includes('web_write_shot_html') && step.includes('web_render_timeline'),
@@ -455,7 +460,7 @@ test('零视频模型分流②：总纲第 9 步给出「整步跳过」分支�
   const hardcoded = knownSkillNames().filter(name => step.includes(name))
   assert.deepEqual(
     hardcoded, [],
-    '总纲第 9 步写死了 skill 名 —— 应只点名工具：\n' + hardcoded.join('\n'),
+    '第 9 步写死了 skill 名 —— 应只点名工具：\n' + hardcoded.join('\n'),
   )
 })
 

@@ -16,6 +16,7 @@
  * useSyncExternalStore；模块级单例，`initAuthStore` 幂等。
  */
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js'
+import { AUTH_REFRESH_EVENT } from '../../auth-refresh-contract.js'
 import { fetchPendingAuthCallback, pushAuthSession, startAuthLoopback } from '../api.js'
 import { onAppFocus } from '../refresh-signal.js'
 import { zh as uiZh } from '../studio-ui-dicts.js'
@@ -475,9 +476,15 @@ export function handleAuthRequiredError(): void {
 }
 
 /**
- * 回到应用 / 定时补推：复用全应用统一的 `onAppFocus`（focus + visibilitychange，1s 去重），
- * 外加 5 分钟定时扫一次 —— Electron 主窗口未关 `backgroundThrottling`，后台时
- * autoRefreshToken 定时器可能被节流，回到前台或定时扫描能把最新会话补推给 Host。
+ * 回到应用 / 定时补推 / Host 唤醒：复用全应用统一的 `onAppFocus`（focus +
+ * visibilitychange，1s 去重），外加 5 分钟定时扫一次 —— Electron 主窗口未关
+ * `backgroundThrottling`，后台时 autoRefreshToken 定时器可能被节流，回到前台或
+ * 定时扫描能把最新会话补推给 Host。
+ *
+ * 2026-12-23：显示器熄灭/窗口失焦时渲染端定时器会被压停，只靠 focus/定时扫描仍会
+ * 出现「token 已过期、Host 还在用旧凭据打网关 401 AUTH」的窗口。Host 主进程侧改用
+ * 不受节流的巡检/网关 AUTH 事件经 executeJavaScript 派发 `AUTH_REFRESH_EVENT`，这里
+ * 收到后立即静默续期并等推送落地（复用唯一续期实现，含并发合并与有界保护）。
  */
 export function installAuthVisibilityPush(): void {
   if (visibilityPushInstalled) return
@@ -490,4 +497,8 @@ export function installAuthVisibilityPush(): void {
   }
   onAppFocus(sync)
   setInterval(sync, AUTH_SESSION_CHECK_MS)
+  window.addEventListener(AUTH_REFRESH_EVENT, () => {
+    if (client === null || state.status !== 'signed-in') return
+    void refreshAuthSessionSilently()
+  })
 }

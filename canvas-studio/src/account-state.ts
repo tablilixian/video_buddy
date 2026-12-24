@@ -536,14 +536,12 @@ export function notifyAuthSession(token: string): void {
   const d = deps
   if (d === null || !d.enabled() || token.length === 0) return
   if (disabled) return
-  if (Date.now() < retryNotBefore) {
-    void d.onSessionToken(token) // 退避期内不重打接口，但凭据发布照做（token 可能已刷新）
-    return
-  }
-  if (bootstrappedToken === token && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) {
-    void d.onSessionToken(token)
-    return
-  }
+  // 凭据发布与管理面 bootstrap 解耦：每次会话推送都立即把最新 token 写进网关凭据
+  // 存储（2026-12-23：此前 bootstrapInFlight 时直接 return，会把续期后的新 token 吞掉，
+  // 网关继续拿旧 token 打 401 AUTH；退避期内也照做，token 可能已刷新）。
+  void d.onSessionToken(token)
+  if (Date.now() < retryNotBefore) return
+  if (bootstrappedToken === token && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) return
   if (bootstrapInFlight !== null) return
   bootstrapInFlight = runBootstrap(d, token).finally(() => { bootstrapInFlight = null })
 }
@@ -586,7 +584,8 @@ async function runBootstrap(d: AccountStateDeps, token: string): Promise<void> {
     bootstrappedToken = token
     catalogFetchedAt = Date.now()
     retryNotBefore = 0
-    await d.onSessionToken(token)
+    // 会话可能在 bootstrap 在飞期间已续期：发布当前缓存里的最新 token，别把旧 token 盖回去。
+    await d.onSessionToken(getAuthSession()?.accessToken ?? token)
     // 登录即预取余额（CV-358）：别等用户去点卡片。失败只进日志，不影响 bootstrap
     // 的结果判定 —— 余额读不到不该让「已登录」这件事看起来失败。
     void refreshCredits(false)

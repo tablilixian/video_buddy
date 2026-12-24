@@ -26,7 +26,12 @@ import { registerWorkflowStagePrompt } from './workflow-stage-prompt.js'
 import { registerActiveSkillsPrompt } from './active-skills-prompt.js'
 import { setRuntimeConfig } from './generate.js'
 // P2：Drama 鉴权闸开关（supabaseUrl 联动，见下方 syncDramaAuthRequired）。
-import { setDramaAuthRequired } from './auth-session.js'
+import { getAuthSession, setDramaAuthRequired } from './auth-session.js'
+import {
+  AUTH_REFRESH_CHECK_INTERVAL_MS,
+  authSessionNeedsRefresh,
+  wakeRendererAuthRefresh,
+} from './auth-refresh-wake.js'
 // 管理面（方案 P1/P2/P4，CV-355/356/357）：设备身份 + 账号编排 + 模型网关。
 import { DeviceRegistry } from './device-registry.js'
 import { installAccountState, markCreditsStale } from './account-state.js'
@@ -308,6 +313,45 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     businessApiBase: () => source().businessApiBase,
     device: deviceRegistry,
     log: ctx.logger,
+  })
+
+  // 网关令牌续期唤醒（2026-12-23，真机会话 ce97f780）：Electron 主窗口未关后台节流，
+  // 显示器熄灭/窗口失焦时渲染端 `autoRefreshToken` 定时器会被压停，access token 过期后
+  // Host 仍用旧凭据打 /v1/llm ⇒ 401 AUTH。主进程定时器不受渲染端节流影响：临期前主动
+  // 经 executeJavaScript 叫醒渲染端续期（见 auth-refresh-wake.ts）。
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      const session = getAuthSession()
+      if (session === null) return
+      if (!authSessionNeedsRefresh(session.expiresAt, Date.now())) return
+      const result = wakeRendererAuthRefresh()
+      if (result.skipped === null) {
+        ctx.logger.info(`[canvas-studio] 网关令牌临期，已通知渲染端续期（${result.signaled} 个窗口）`)
+      } else if (result.skipped === 'unavailable') {
+        ctx.logger.warn('[canvas-studio] 网关令牌临期，但没有可通知的宿主窗口（无法触发渲染端续期）')
+      }
+    }, AUTH_REFRESH_CHECK_INTERVAL_MS)
+    return () => { clearInterval(timer) }
+  }, 'canvas-studio: auth refresh watchdog')
+
+  // 网关 401 自愈（2026-12-23）：网关重试策略对 AUTH 会退避重试 4 次，但渲染端在后台
+  // 可能一直没刷新。Host 看到 AUTH 立即叫醒渲染端续期，下一次重试就能拿到新 token；
+  // 与上面的临期巡检互补（系统休眠跨过到期点等来不及提前续期的场景由这里兜底）。
+  ctx.on('session/event', (_session, event) => {
+    const raw = event as unknown as { type?: unknown; data?: unknown }
+    if (raw.type !== 'llm/retry') return
+    const data = (raw.data ?? {}) as {
+      provider?: unknown
+      failure?: { code?: unknown } | undefined
+    }
+    if (data.provider !== GATEWAY_ROUTE_NAME) return
+    if (data.failure?.code !== 'AUTH') return
+    const result = wakeRendererAuthRefresh()
+    if (result.skipped === null) {
+      ctx.logger.info(`[canvas-studio] 网关鉴权失败（AUTH），已通知渲染端刷新登录态（${result.signaled} 个窗口）`)
+    } else if (result.skipped === 'unavailable') {
+      ctx.logger.warn('[canvas-studio] 网关鉴权失败（AUTH），但没有可通知的宿主窗口（无法触发渲染端续期）')
+    }
   })
 
   // 生成一结束就把余额标记陈旧（CV-358）：Host 不知道后端何时结清，但至少能保证

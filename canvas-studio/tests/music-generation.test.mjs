@@ -79,14 +79,15 @@ test('CV-125 music_generation：参数映射 + mp3 落盘 + 画布节点（kind=
       captionPrompt: 'soft ambient piano, warm pads',
       duration: 15,
     })
-    // 请求体映射：prompt→caption_prompt；lyrics 缺省为 [Instrumental]（CV-127）。
+    // 请求体映射：prompt→prompt；纯器乐缺省 lyrics 为空串 + instrumental:true（2026-12-24 后端开关）。
     // 0.7.0 对拍：Yue2 工作流不消费 bpm/keyscale/language/timesignature —— 请求体
-    // 只发三个真实生效的参数，多余键一个都不许出现。
+    // 只发真实生效的参数，多余键一个都不许出现。
     const body = JSON.parse(calls.find((c) => /\/v1\/generations(\?|$)/.test(c.url)).body)
     assert.equal(body.model, 'audio.yue2')
     assert.equal(body.operation, 'txt2audio')
     assert.equal(body.input.prompt, 'soft ambient piano, warm pads')
-    assert.equal(body.input.lyrics, '[Instrumental]')
+    assert.equal(body.input.lyrics, '')
+    assert.equal(body.input.instrumental, true)
     assert.equal(body.input.duration, 15)
     assert.equal('bpm' in body, false)
     assert.equal('keyscale' in body, false)
@@ -120,6 +121,7 @@ test('CV-127 music_generation：duration/bpm 缺省回填 30 / 128，显式 lyri
     const body = JSON.parse(calls.find((c) => /\/v1\/generations(\?|$)/.test(c.url)).body)
     assert.equal(body.input.duration, 30)
     assert.equal(body.input.lyrics, '[Verse]\nhello world')
+    assert.equal(body.input.instrumental, false)
     assert.equal(result.duration, 30)
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -170,7 +172,8 @@ test('CV-127b music_generation：显式传空 lyrics 也按纯器乐处理（此
     const registry = stubRegistry(dir)
     await generateMusic(registry, 'p1', { captionPrompt: 'ambient', lyricsPrompt: '' })
     const body = JSON.parse(calls.find((c) => /\/v1\/generations(\?|$)/.test(c.url)).body)
-    assert.equal(body.input.lyrics, '[Instrumental]')
+    assert.equal(body.input.lyrics, '')
+    assert.equal(body.input.instrumental, true)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

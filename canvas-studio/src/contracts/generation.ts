@@ -66,7 +66,9 @@ export const OPERATION_INPUT_FIELDS: Record<GenerationOperation, readonly string
   image2videoref2va: ['prompt', 'aspect', 'megapixels', 'duration'],
   // asr2txt 不传 input（§6.4/§6.8.2）。
   asr2txt: [],
-  txt2audio: ['prompt', 'lyrics', 'duration', 'bpm', 'key_scale', 'language', 'time_signature'],
+  // 2026-12-24 实测：`instrumental` 为 bool，默认 false（歌曲）；true = 纯器乐（谱面层
+  // 移 Vocal→Ins 再渲染，客户端统一传 `lyrics: ""`）。字符串类型会被 400 拒收。
+  txt2audio: ['prompt', 'lyrics', 'duration', 'bpm', 'key_scale', 'language', 'time_signature', 'instrumental'],
   txt2speech: ['prompt', 'system_prompt'],
 }
 
@@ -197,6 +199,11 @@ export function validateGenerationInput(
   if (operation === 'txt2audio') {
     numberField('duration', 1, 600)
     numberField('bpm', 1, 400)
+    // 2026-12-24：instrumental 只收 boolean（字符串 'true' 实测 400 invalid_argument）。
+    const instrumental = input['instrumental']
+    if (instrumental !== undefined && typeof instrumental !== 'boolean') {
+      issues.push('instrumental 必须是 boolean')
+    }
   }
   return issues
 }

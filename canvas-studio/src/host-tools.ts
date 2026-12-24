@@ -436,6 +436,7 @@ const musicResultSchema = {
     duration: { type: 'number' as const, description: '音频**真实**时长（秒，落盘后 ffprobe 实测；探测失败时回退为请求值）。这是成片时长守卫的判据来源' },
     declaredDuration: { type: 'number' as const, description: 'CV-140：发起请求时指定的时长（秒）。与 duration 可能差几十毫秒（实测 30 → 30.024）' },
     lyrics: { type: 'string' as const, description: 'CV-130：实际提交的歌词（已随画布节点落盘；纯器乐为 [Instrumental]）。不要向用户复述一份与它不同的歌词' },
+    instrumental: { type: 'boolean' as const, description: '2026-12-24：本次是否按纯器乐模式生成（后端 instrumental 开关回显；true 时请求体 lyrics 为空串）' },
     attempts: { type: 'number' as const, description: '实际尝试次数（>1 = 首次失败后重试成功）' },
     variants: { type: 'array' as const, items: { type: 'object' as const, additionalProperties: true, properties: { nodeId: { type: 'string' as const }, url: { type: 'string' as const }, duration: { type: 'number' as const }, caption: { type: 'string' as const } } }, description: 'D-06：多版抽卡时的其余变体（并列落画布；音频抽屉试听后选定，其余作废）' },
   },
@@ -1157,14 +1158,14 @@ function renderMusicResult(args: unknown, value: unknown): ContentBlock[] {
       + '若用户要求改词，重新调用 music_generation 并传入新的 lyrics，不要在对话里贴词交差。',
     )
   } else {
-    lines.push('⚠️ 纯器乐 BGM 待试听确认：工具不检测人声，提示词无法保证无人声（官方 YuE2 的乐谱层移声部能力后端未暴露）。回复用户时写「请试听是否有人声，若有我换乐器重新生成」；用户确认前不要宣称已确认无人声。')
-    // CV-545：客户端侧静态体检 —— 提示词里残留的易人声化词 / 缺的排除词直接写进当轮回执，别等用户听完才回头查。
+    lines.push('已按纯器乐模式生成（instrumental=true，请求体 lyrics 为空串；后端走官方纯器乐链路：写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染，保证无 Vocal）。')
+    // CV-545 体检保留为 prompt 质量提示（不再作为「可能有人声」的告警）。
     const lint = lintInstrumentalCaption(prompt)
     if (lint.risky.length > 0) {
-      lines.push(`⚠️ prompt 含易人声化词：${lint.risky.map((term) => `\`${term}\``).join('、')}——本次结果更可能带人声；若试听确认有人声，按 music-prompt-writing C-7 的阶梯删掉这些词做结构性改词（不要只追加排除词），最多重试 2 次。`)
+      lines.push(`ℹ️ prompt 含易人声化词：${lint.risky.map((term) => `\`${term}\``).join('、')}——纯器乐已由 instrumental 开关保证无人声，不影响交付；若想编曲更干净可换有明确起音的乐器（见 music-prompt-writing）。`)
     }
     if (lint.missingExclusions.length > 0) {
-      lines.push(`⚠️ prompt 缺 C-7 必写排除词：${lint.missingExclusions.map((term) => `\`${term}\``).join('、')}——下次改词补上（仍是概率性缓解，不保证无人声）。`)
+      lines.push(`ℹ️ prompt 未写排除词：${lint.missingExclusions.map((term) => `\`${term}\``).join('、')}——instrumental 开关已保证纯器乐，排除词仅为提示词质量加分项（非必需）。`)
     }
   }
   if (v.attempts > 1) {
@@ -3673,11 +3674,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'music_generation',
       description:
-        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）；lyrics 有歌词时给歌词结构（Verse/Chorus），纯器乐 BGM 留空（自动填 [Instrumental]）；**纯器乐 BGM 的 prompt 必写排除词（仅是概率性缓解、不保证无人声）**：开头 `instrumental, no vocals`，再补 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`，并避开 `ambient pad` / `synth pad` / `choir pad` / `ambient` / `ooh` / `ah` / `humming` 与长时间连奏弦乐（`soft strings` 这类长音铺底）等易唱化词（真机 session-603d7fe5 的 `gentle synth pad` 出过无词哼唱；铺底改用有明确起音的 `warm analog synth arpeggio, plucked strings, felt piano`，可抄骨架见 music-prompt-writing 分册 §4；回执会静态体检 prompt 里残留的易人声化词与缺失排除词）——官方 YuE2 纯器乐是在乐谱层把 Vocal 音符移到 Ins 轨再渲染，本后端 txt2audio 未暴露谱面/ABC/cot 参数，提示词无法保证没人声；工具不检测人声，生成后必须提醒用户试听确认（用户确认前不得宣称已确认无人声），出了人声按 music-prompt-writing 结构性改词最多重试 2 次、仍不行如实告知并停止；duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
+        '生成 BGM 音乐（Drama txt2audio，Yue2 工作流）：按文本描述生成一段音乐/器乐，音频节点自动落画布，可直接作 compose_video 的 bgmNodeId 混音（自动淡入淡出）。prompt 为音频整体描述 tags（情绪/风格/乐器/节奏/速度，如「uplifting electronic pop, bright piano arpeggios, 128 BPM」）——节奏/调性等音乐特征**一律写进 prompt**（0.7.0 对拍：后端 Yue2 工作流不消费 bpm/keyscale/language/timesignature 元数据参数，工具不再声明它们，写了也没用）。**纯器乐 BGM（默认路径）**：不传 lyrics（或显式 instrumental:true）→ 后端按官方纯器乐链路生成（写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染），请求体发 instrumental:true + lyrics:""，**由后端保证无 Vocal**；有歌词才是歌曲（传 lyrics 即自动 instrumental:false，也可显式传 instrumental:false）。纯器乐的 prompt 仍建议用有明确起音的乐器（warm analog synth arpeggio / plucked strings / felt piano），排除词（instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs）与易唱化词（ambient pad / synth pad / soft strings 长音铺底）规避是**提示词质量加分项**，不再承担「防人声」职责（instrumental 开关已保证）。duration 单位秒（BGM 建议与成片时长一致，实测精确生效，≤300 秒稳定）。⚠️ **调用前必须先 `skill(name="music-prompt-writing")` 加载音乐提示词槽位 skill**（未加载会被宿主拒收；prompt 写法：Caption 维度、Lyrics 结构标记、时长边界），不要凭感觉写「好听的音乐」。上游 skill（如 minimalist-product-ad-generator）中出现的 `music-2.6` 即本工具。后端偶发 500 时本工具会自动同参数重试，重试成功属正常现象。**只要长曲里的一段（如「只留副歌 15 秒」）→ 用 cut_audio 裁切**，本工具只能整段生成。',
       parameters: {
-        // CV-127：纯器乐无需传 lyrics，缺省自动填 [Instrumental]（官方要求，空串语义不明）。
         prompt: { type: 'string' as const, required: true, description: '音频整体描述 tags（情绪/风格/乐器/节奏）；写法见技能 music-prompt-writing——CV-209 五维必写（剧情/对白/风格/环境/起止形态）' },
-        lyrics: { type: 'string' as const, description: '歌词（[Verse]/[Chorus] 结构标记，每行 6–10 音节）；纯器乐 BGM 留空，自动填 [Instrumental]。有歌词时会原样落进音频节点并显示在画布上（卡片首行 + 双击播放器窗口看全文），所以要写完整的成品歌词，不要写占位' },
+        lyrics: { type: 'string' as const, description: '歌词（[Verse]/[Chorus] 结构标记，每行 6–10 音节）；**纯器乐 BGM 留空**（不传即按 instrumental:true 生成，请求体 lyrics 为空串，节点显示为纯器乐）。传了歌词就是歌曲（instrumental 自动 false）。有歌词时会原样落进音频节点并显示在画布上（卡片首行 + 双击播放器窗口看全文），所以要写完整的成品歌词，不要写占位' },
+        instrumental: { type: 'boolean' as const, description: '可选：纯器乐开关（后端 txt2audio.input.instrumental，默认按有无歌词推导：无歌词→true、有歌词→false）。true=纯器乐（不提交歌词内容，统一发 lyrics:""；后端保证无 Vocal）；false=歌曲（需同时给 lyrics）' },
         duration: { type: 'number' as const, description: '音频时长（秒），默认 30；BGM 建议按 toolchain.md §"BGM 时长铁律"余量梯度（宁可比视频长也不要短，≤300 稳定）' },
         // CV-209：余量生成开关 —— true 时工具会按成片真值自动计算 `T × 1.3` 这类含余量时长，
         // 免去 agent 关心余量数。同时可显式传 filmDuration 注入真值。
@@ -3689,7 +3690,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       },
       output: { schema: musicResultSchema, render: renderMusicResult },
       async execute(args, exec) {
-        const a = args as { prompt: string; lyrics?: string; duration?: number; sourceUrls?: string[]; sourceNodeIds?: string[]; durationMargin?: number; filmDuration?: number; variants?: number }
+        const a = args as { prompt: string; lyrics?: string; instrumental?: boolean; duration?: number; sourceUrls?: string[]; sourceNodeIds?: string[]; durationMargin?: number; filmDuration?: number; variants?: number }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'music_generation', false)
         // CV-209：余量梯度 —— 当显式传了 `filmDuration` 但没传 `duration` 时，
@@ -3700,8 +3701,11 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           const margin = a.durationMargin ?? 1.3
           resolvedDuration = Math.ceil(a.filmDuration * margin)
         }
+        // 2026-12-24：纯器乐开关推导 —— 未显式传时按有无歌词；instrumental=true 时丢弃歌词（请求体统一 lyrics:""）。
+        const hasLyrics = a.lyrics !== undefined && a.lyrics.trim() !== ''
+        const instrumental = a.instrumental ?? !hasLyrics
         // D-06：多版抽卡——仅显式请求（variants 2–3），caption 微扰循环生成（实现在 host-tools-audio.ts）。
-        const params = { captionPrompt: a.prompt, ...(a.lyrics !== undefined ? { lyricsPrompt: a.lyrics } : {}), ...(resolvedDuration !== undefined ? { duration: resolvedDuration } : {}), ...(Array.isArray(a.sourceUrls) && a.sourceUrls.length > 0 ? { sourceUrls: a.sourceUrls } : {}), ...(Array.isArray(a.sourceNodeIds) && a.sourceNodeIds.length > 0 ? { sourceNodeIds: a.sourceNodeIds } : {}) }
+        const params = { captionPrompt: a.prompt, ...(hasLyrics && !instrumental ? { lyricsPrompt: a.lyrics } : {}), instrumental, ...(resolvedDuration !== undefined ? { duration: resolvedDuration } : {}), ...(Array.isArray(a.sourceUrls) && a.sourceUrls.length > 0 ? { sourceUrls: a.sourceUrls } : {}), ...(Array.isArray(a.sourceNodeIds) && a.sourceNodeIds.length > 0 ? { sourceNodeIds: a.sourceNodeIds } : {}) }
         return generateMusicWithVariants({ registry, signal: exec.signal, generate: generateMusic }, projectId, params, Math.min(3, Math.max(0, Math.round(a.variants ?? 1))), a.prompt)
       },
     }),

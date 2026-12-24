@@ -58,8 +58,10 @@ export interface CreditQuoteParams {
   readonly kind: 'image' | 'video' | 'audio'
   /** 图片路由判据（含可显示文字 → Qwen）与音频正文；**价格与它无关**。 */
   readonly prompt?: string
-  /** music 的歌词（缺省按纯器乐 `[Instrumental]`，与生成链同值）。 */
+  /** music 的歌词（2026-12-24：纯器乐请求体统一传空串，是否纯器乐由 instrumental 决定）。 */
   readonly lyrics?: string
+  /** 2026-12-24：music 纯器乐开关（缺省按歌词是否为空推导，与生成链同口径）。 */
+  readonly instrumental?: boolean
   /** 生效档位（480p/720p/1080p）；缺省 720P（图片）／720P（视频只有 megapixels 档）。 */
   readonly resolution?: string
   /** 画幅（16:9 / 9:16 / 1:1）；只影响图片面积（1:1 是 1024²）。 */

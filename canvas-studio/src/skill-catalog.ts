@@ -541,7 +541,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
   {
     name: 'music-prompt-writing',
     title: '音乐生成提示词',
-    summary: '音乐音频写法：Caption / Lyrics 规则、标签字典、时长边界（Yue2 工作流，元数据参数已退役）。',
+    summary: '音乐音频写法：Caption/Lyrics 规则、标签字典、时长、BGM 方向与选段卡点。',
     category: 'prompting',
     icon: 'music',
     hue: 322,
@@ -802,7 +802,7 @@ const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
   'h3-prompt-writing': 'MiniMax H3 structured prompting: T2VA / I2VA / FL2VA / L2VA / Ref2VA generation modes.',
   'krea2-turbo-writing': 'Nine-part text-to-image structure, positive rewriting without negative prompts, plus lighting and text-rendering vocabulary.',
   'krea2-edit-writing': 'Instruction-style four-part structure (operation + target + spec + keep clause), multi-reference role split (up to 4 images), step-by-step chained edits.',
-  'music-prompt-writing': 'Music audio writing: Caption / Lyrics rules, tag dictionary, duration limits (Yue2 workflow, metadata params retired).',
+  'music-prompt-writing': 'Music audio writing: Caption / Lyrics rules, tag dictionary, duration limits, BGM direction & segment cutting (Yue2 workflow, metadata params retired).',
   'voiceover-writing': 'Seven-dimension voice design (language/gender/age/tone/emotion/pace/dialect), duration control, voice cloning, and film integration boundaries.',
   'brand-promo-video-generator': 'Give a logo, product image, or website link; confirm duration and auto-produce a brand promo film.',
   'minimalist-product-ad-generator': 'Extract selling points from product images for minimalist, high-end storyboards, great for e-commerce hero videos and product launches.',

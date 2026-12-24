@@ -3885,3 +3885,20 @@
 - **验证**：`corepack yarn typecheck` + `corepack yarn build` + `corepack yarn verify:loader` + `corepack yarn test:smoke` 全绿：smoke **5731 项 / 通过 5730 / 失败 0 / 1 skipped**；`tests/canvas-waterfall.test.mjs` 28 条全绿（新增八节、素材、定妆、待归属、声音、成片历史兜底、折叠、分镜不变量；import 白名单补 `./node-params.js`）。线上 17 项目 / 470 非 group 节点回放：创意 53 / 素材 44 / 定妆 5 / 分镜 291 / 待归属 0 / 声音 18 / 成片 34 / 其他 24（另 1 张既有 `isShotCoverNode` 封面不参与展示）。
 - **涉及文件**：`src/canvas-waterfall.ts`、`src/client/canvas/CanvasSurface.tsx`、`src/client/canvas/WaterfallStatusBar.tsx`、`src/client/studio-ui-dicts.ts`、`tests/canvas-waterfall.test.mjs`、`docs/plans/2026-12-24-历程视图八节分类-需求与实现方案.md`。
 - **上游依赖 / 遗留**：无上游改动、无新依赖；待桌面验收后转「已完成」。
+
+#### CV-560 · 2026-12-24 音乐纯器乐接入后端 `instrumental` 开关
+
+- **状态**：已实现·待验收（权威见 [STATUS.md](./STATUS.md) §4.1 索引表）
+- **优先级**：P1
+- **需求**：后台修复 BGM 人声问题并新增业务 API `txt2audio.input.instrumental`（boolean，默认 false；`true` = 纯器乐，不提交歌词内容，后端走乐谱层「写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染」保证无 Vocal）。客户端全链接入，纯器乐**统一传 `lyrics: ""`**。
+- **实测（先探后改）**：`scripts/probe-txt2audio-instrumental.mjs` → `docs/api-probe/txt2audio-instrumental-20261224/`：报价 9 组（`instrumental:true` 200、`"true"` 字符串 400、未知字段 `instrumental_x` 400、`true` 时 `lyrics` 空串/`[Instrumental]`/省略/真实歌词均 200）；真实创建 `instrumental:true + lyrics:""` → 202 → succeeded/ready，下载 mp3 161,725 字节，ffprobe 5.04s（请求 5s）。
+- **实现**：
+  1. `src/contracts/generation.ts`：`txt2audio` 白名单加 `instrumental`；`validateGenerationInput` 校验必须 boolean。
+  2. `src/generate.ts`：`generateMusic` 纯器乐发 `{ instrumental: true, lyrics: "" }`（节点 `lyrics` 仍落 `[Instrumental]` 占位供画布显示）；有歌词自动 `instrumental: false`；`MusicParams/MusicResult` 增 `instrumental`；`replayDetachedAsset` 按显式 `instrumental` 或歌词推导。
+  3. 报价与卡态：`credit-quote.ts` / `contracts/account.ts` / `audio-card-state.ts` / `AudioInputCard.tsx` 与生成链同口径（报价与创建同源校验）。
+  4. 工具与回执：`musicResultSchema` 增 `instrumental`；`music_generation` 描述与 `renderMusicResult` 纯器乐回执改「后端保证无 Vocal」；`music-caption-lint.ts` 降级为 `ℹ️` 提示词质量加分项（不再告警/重试/试听验收）；`studio-ui-dicts.ts` 纯器乐提示同步。
+  5. 文档/skill：`music-prompt-writing` SKILL + `caption-lyrics-rules.md` + `tag-dictionary.md`、`toolchain-voice.md`、`audio-first.md`、`docs/canvas-studio-tools.md` A10、`docs/api.md` §2、需求文档补注、探针 INDEX 全部同步；旧 CV-544/545 口径退役。
+  6. 吸收上游音乐要点：新增分册 `skills/music-prompt-writing/references/bgm-direction-and-cut.md`（从 `minimalist-product-ad-generator/references/video-and-audio.md` 第 3–5 节泛化：原生音频 vs 独立 BGM 选路、BGM 方向配方含苹果风科技感原文示例、音乐分析与 8–12s 选段、替换音轨合成规则（原音轨静音/响度克制/0.1–0.3s 尾音淡出）、失败处理），主文新增 §六并指名分册；`platform.yaml` / `skill-catalog.ts` 摘要同步补「BGM 方向与选段卡点」。
+- **验证**：`corepack yarn typecheck` 通过；`corepack yarn build` 通过；定向 10 套（含 `music-prompt-writing` 新增 BGM 分册断言）全绿；全链 `corepack yarn workspace canvas-studio check` 通过：smoke **5757 项 / 通过 5756 / 失败 0 / 1 skipped**，run-smoke 门禁失败 0 条。
+- **涉及文件**：`scripts/probe-txt2audio-instrumental.mjs`、`docs/api-probe/txt2audio-instrumental-20261224/*`、`src/contracts/{generation,account,canvas}.ts`、`src/{generate,host-tools,credit-quote,music-caption-lint,audio-params}.ts`、`src/client/canvas/{audio-card-state.ts,AudioInputCard.tsx}`、`src/client/studio-ui-dicts.ts`、`skills/music-prompt-writing/**`、`skills/canvas-studio-creation/references/{toolchain-voice,audio-first}.md`、`docs/{canvas-studio-tools,api,STATUS,changelog,canvas-ux-backlog}.md`、`docs/plans/音乐纯器乐-后端能力需求-20261223.md`、`tests/{music-generation,music-prompt-writing,music-caption-lint,credit-quote,audio-card-cv550,generation-contract}.test.mjs`
+- **遗留**：后端开关已实测可用；待真机生成一条纯器乐 BGM 验收（人工试听无 Vocal）后转「已完成」。

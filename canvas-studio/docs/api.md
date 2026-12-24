@@ -32,7 +32,7 @@
 | `image2vl` | `image.qwen3-vl` | `image2vl` | 文本输出内联快照（不调 content） |
 | `video2vl` | `video.qwen3-vl` | `video2vl` | 同上 |
 | `asr2txt` | `audio.fast-whisper` | `asr2txt` | **不传 input**；role 必须与素材 MIME 一致 |
-| `music_generation` | `audio.yue2` | `txt2audio` | input: prompt/lyrics/duration |
+| `music_generation` | `audio.yue2` | `txt2audio` | input: prompt/lyrics/duration/**instrumental**（boolean，2026-12-24 实测上线：`true`=纯器乐，后端走乐谱层把 Vocal 音符移入 Ins 轨保证无 Vocal；纯器乐时客户端统一传 `lyrics: ""`；报价同源校验，字符串 `"true"` 与未知字段 400。见 `docs/api-probe/txt2audio-instrumental-20261224/`） |
 | `tts_voiceover` | `audio.voxcpm2` | `txt2speech` | input: prompt/system_prompt；可选 audio ×1 |
 | `video_generate` / `video_composite` | `video.minimax_h3` | `image2videofl2va` / `image2videoref2va` | fl2va ordinal 1=首帧 2=尾帧；ref2va 图≤9+视≤3+音≤3（总≤15） |
 

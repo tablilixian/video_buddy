@@ -291,3 +291,5 @@
 
 > **更早的逐次变更记录**（2026-08 与 2026-09 全部条目，81 条）已归档到 [`archive/backlog-changelog-2026-08-09.md`](./archive/backlog-changelog-2026-08-09.md)。
 > **纪律（2026-10-13 新立）**：本表只保留最近 30 天，更早的按月份整段搬入 `archive/` 并在此留一行指针；单行红线 ≤2KB（超长行会让 `Read limit` 失效，读 24 行 = 灌 40KB）。
+
+| 2026-12-24 | **CV-560** | **音乐纯器乐接入后端 instrumental 开关（待验收）** —— 实测业务 API `txt2audio.input.instrumental`（boolean）上线并真实创建成功（`docs/api-probe/txt2audio-instrumental-20261224/`）；客户端纯器乐统一发 `instrumental:true + lyrics:""`，生成/重放/报价/卡态/工具回执/skill/文档全链同步；旧 CV-544/545「试听验收 + 最多 2 次重试」口径退役，lint 降级为 `ℹ️` 提示词质量加分项。 |

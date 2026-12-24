@@ -85,6 +85,8 @@ export function parseAudioState(raw: string | undefined, toolName: string | unde
   const hostLyrics = audioParamString(raw, ['lyrics_prompt'])
   const lyrics = stateLyrics !== '' ? (stateLyrics === INSTRUMENTAL_LYRICS ? '' : stateLyrics) : hostLyrics === INSTRUMENTAL_LYRICS ? '' : hostLyrics
   const lyricsOnRaw = generationParamOf(raw, 'lyrics_on') ?? generationParamOf(raw, 'lyricsOn')
+  // 2026-12-24：后端 instrumental 开关（true = 纯器乐）。旧节点无此键，按有无歌词推导。
+  const instrumentalRaw = generationParamOf(raw, 'instrumental')
   const durationRaw = generationParamOf(raw, 'duration')
   const ref = audioParamString(raw, ['refaudio'])
   const speedRaw = generationParamOf(raw, 'speed')
@@ -102,7 +104,9 @@ export function parseAudioState(raw: string | undefined, toolName: string | unde
       ? audioParamString(raw, ['txt_prompt', 'text'])
       : audioParamString(raw, ['txt_prompt', 'text', 'prompt']),
     lyrics,
-    lyricsOn: typeof lyricsOnRaw === 'boolean' ? lyricsOnRaw : lyrics.trim() !== '',
+    lyricsOn: typeof lyricsOnRaw === 'boolean'
+      ? lyricsOnRaw
+      : (typeof instrumentalRaw === 'boolean' ? !instrumentalRaw && lyrics.trim() !== '' : lyrics.trim() !== ''),
     ref: ref === '' ? null : ref,
     duration: typeof durationRaw === 'number' && Number.isFinite(durationRaw) ? durationRaw : null,
     speed: typeof speedRaw === 'number' && Number.isFinite(speedRaw) ? speedRaw : null,
@@ -140,6 +144,9 @@ export function buildAudioPrompt(state: AudioCardState): string {
   if (state.pitch !== null) params.pitchSemitones = state.pitch
   if (state.shotNodeIds.length > 0) params.shotNodeIds = [...state.shotNodeIds]
   if (state.fn === 'music') {
+    // 2026-12-24：纯器乐开关随卡态落盘（host 重放按它回传 instrumental；true 时请求体
+    // 统一 lyrics:""，不再依赖 [Instrumental] 占位）。
+    params.instrumental = !state.lyricsOn || state.lyrics.trim() === ''
     params.caption_prompt = musicCaptionOf(state)
     params.voice_free = state.free
     if (state.duration !== null) params.duration = state.duration

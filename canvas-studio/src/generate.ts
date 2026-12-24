@@ -2292,6 +2292,7 @@ interface DetachedReplayParams {
   lyrics_prompt?: unknown
   lyrics?: unknown
   lyrics_on?: unknown
+  instrumental?: unknown
   duration?: unknown
   // —— character_sheet：`{image, step:'four-view'}`
   image?: unknown
@@ -2363,12 +2364,18 @@ async function replayDetachedAsset(
     const lyrics = params.lyrics_on === false
       ? undefined
       : textOf(params.lyrics_prompt) ?? textOf(params.lyrics)
+    // 2026-12-24：旧节点没有 `instrumental` 键——按「无歌词 / [Instrumental]」推断为
+    // 纯器乐（否则老 BGM 点重试会退回默认 false 生成出人声）；显式布尔优先。
+    const explicitInstrumental = typeof params.instrumental === 'boolean' ? params.instrumental : undefined
+    const instrumental = explicitInstrumental
+      ?? (lyrics === undefined || lyrics.trim() === '' || lyrics.trim() === INSTRUMENTAL_LYRICS)
     const duration = numberOf(params.duration)
     // 0.7.0 对拍：旧节点参数里可能残留 bpm / keyscale / language / timesignature
     //（Yue2 工作流不消费），重放时直接忽略，不往请求体带。
     const result = await generateMusic(registry, projectId, {
       captionPrompt,
-      ...(lyrics !== undefined ? { lyricsPrompt: lyrics } : {}),
+      ...(lyrics !== undefined && !instrumental ? { lyricsPrompt: lyrics } : {}),
+      instrumental,
       ...(duration !== undefined ? { duration } : {}),
       retryOf,
     }, signal)
@@ -4077,6 +4084,12 @@ export interface MusicParams {
   lyricsPrompt?: string
   /** 音频时长（秒），默认 30。 */
   duration?: number
+  /**
+   * 2026-12-24：纯器乐开关（后端 `txt2audio.input.instrumental`，默认 false = 歌曲）。
+   * 缺省按「有没有歌词」推导：无歌词（或 `[Instrumental]`）→ true。true 时请求体
+   * 统一提交 `lyrics: ""`（后端口径：instrumental=true 时不要歌词，或歌词空）。
+   */
+  instrumental?: boolean
   /** 关联的画布产物 URL（画血缘箭头），可选。 */
   sourceUrls?: string[]
   /** CV-206：显式关联的画布节点 id（与 sourceUrls 取并集，过滤不存在的 id）。 */
@@ -4106,10 +4119,13 @@ export interface MusicResult {
   /** CV-140：下当时的请求时长（秒）。真实值与它可能差几十毫秒（实测 30→30.024）。 */
   declaredDuration: number
   /**
-   * CV-130：实际提交给后端的歌词（纯器乐为 `[Instrumental]`）。已随画布节点
+   * CV-130：实际提交给后端的歌词（节点显示口径：纯器乐落 `[Instrumental]` 占位，
+   * 请求体本身发空串 + `instrumental: true`，见 2026-12-24 注释）。已随画布节点
    * 落盘，这里回显供模型知道自己「唱的是什么」，避免复述用户输入时不一致。
    */
   lyrics: string
+  /** 2026-12-24：本次是否按纯器乐模式生成（`instrumental` 开关回显）。 */
+  instrumental: boolean
   /** CV-127b：实际尝试次数（>1 表示首次失败后重试成功）。 */
   attempts: number
   /** D-06：其余变体摘要（nodeId/url/duration/caption；variants>1 时非空，仅显式请求）。 */
@@ -4127,19 +4143,29 @@ export async function generateMusic(
   // ——agent 显式传 "" 时也要按纯器乐处理（此前 `??` 只在 undefined 时生效）。
   // 定成局部变量是为了后面原样写进节点 `lyrics`：画布上显示的就是真正提交给
   // 后端的那份歌词，不是参数拼串，也不是原始输入。
-  const effectiveLyrics = params.lyricsPrompt !== undefined && params.lyricsPrompt.trim() !== ''
+  //
+  // 2026-12-24：后端 `txt2audio` 新增 `instrumental`（默认 false = 歌曲；true = 纯器乐）。
+  // 纯器乐时请求体统一传 `lyrics: ""`（实测 create 202 → succeeded，5s 音频 5.04s），
+  // 节点 `lyrics` 仍落 `[Instrumental]` 供画布显示「纯器乐 · 无歌词」。
+  const rawLyrics = params.lyricsPrompt !== undefined && params.lyricsPrompt.trim() !== ''
     ? params.lyricsPrompt
-    : INSTRUMENTAL_LYRICS
+    : undefined
+  const hasRealLyrics = rawLyrics !== undefined && rawLyrics.trim() !== INSTRUMENTAL_LYRICS
+  const instrumental = params.instrumental ?? !hasRealLyrics
+  const effectiveLyrics = instrumental ? INSTRUMENTAL_LYRICS : (rawLyrics ?? '')
+  const requestLyrics = instrumental ? '' : (rawLyrics ?? '')
   // 0.7.0 对拍（2026-09-30）：后端 Yue2 工作流**不消费** bpm / keyscale / language /
-  // timesignature（api.md 明文「兼容字段」）—— 请求体只发三个真实生效的参数，
+  // timesignature（api.md 明文「兼容字段」）—— 请求体只发真实生效的参数，
   // 工具层不再声明这四个软参数，「快失败摘字段」降级机制随之退役。
   // 迁移 B3-2（2026-11-22）：业务 API audio.yue2 @ txt2audio——标准字段
   // prompt（tags 描述）/ lyrics / duration（bpm/keyscale 等软参数旧后端本就不
-  // 消费，新 API 白名单同样只有这三项）。
+  // 消费，新 API 白名单同样只有这几项）。
+  // 2026-12-24：白名单新增 instrumental（bool，显式发 true/false，不依赖后端缺省）。
   const body: Record<string, unknown> = {
     prompt: params.captionPrompt,
-    lyrics: effectiveLyrics,
+    lyrics: requestLyrics,
     duration,
+    instrumental,
   }
   // CV-127b：txt2audio 实测存在**偶发 500**（同参数一次 200 一次 500）且一律
   // 不返回原因，所以这里保留**同参数**有界重试自愈——纯文本输入同样会失败。
@@ -4264,7 +4290,7 @@ export async function generateMusic(
   } else {
     await registry.appendCanvasNode(projectId, node)
   }
-  return { url, filename: file, nodeId: params.retryOf ?? nodeId, duration: realDuration, declaredDuration: duration, lyrics: effectiveLyrics, attempts }
+  return { url, filename: file, nodeId: params.retryOf ?? nodeId, duration: realDuration, declaredDuration: duration, lyrics: effectiveLyrics, instrumental, attempts }
 }
 
 /** CV-271：语音合成入参（`tts_voiceover`，Drama `txt2speech` / VoxCPM2）。 */

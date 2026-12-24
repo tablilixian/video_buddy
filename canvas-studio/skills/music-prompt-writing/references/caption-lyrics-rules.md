@@ -9,7 +9,8 @@
 | 类别 | 参数 | 作用 | 我们的工具 |
 |---|---|---|---|
 | 文本输入 | `caption_prompt` | 风格、情绪、乐器、音色等整体描述 | `prompt` |
-| 文本输入 | `lyrics_prompt` | 时序要素：歌词、结构演进、演唱方式、起止方式；纯音乐填 `[Instrumental]` | `lyrics` |
+| 文本输入 | `lyrics_prompt` | 时序要素：歌词、结构演进、演唱方式、起止方式；纯音乐传空串 `""`（不提交歌词内容） | `lyrics` |
+| 开关 | `instrumental` | `true` = 纯器乐（后端写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染，**保证无 Vocal**）；`false` = 歌曲（默认） | `instrumental`（不传则按有无歌词推导） |
 | 音乐元数据 | `bpm` / `keyscale` / `timesignature` / `vocal_language` | 速度 / 调性 / 拍号 / 人声语言 | ❌ 0.7.0 对拍：Yue2 工作流**不消费**，工具已不再声明 —— 写进 Caption |
 | 音乐元数据 | `duration` | 目标时长（秒） | `duration` |
 | 音频参考 | `reference_audio` | 全局声学特征参考 | ❌ 后端未暴露 |
@@ -37,16 +38,17 @@
 | 速度 / 节奏 | slow tempo, mid-tempo, fast-paced, groovy, driving, laid-back |
 | 结构提示 | building intro, catchy chorus, dramatic bridge, fade-out ending |
 
-> ⚠️ **纯器乐 BGM 的风险词（C-7，2026-12-22；2026-12-23 修订；2026-12-23 二修）**：上表「乐器」里的 `synth pads`，以及
+> ⚠️ **纯器乐 BGM 的风险词（C-7；2026-12-24 对齐后端 instrumental 开关）**：上表「乐器」里的 `synth pads`，以及
 > `ambient pad` / `choir pad` / `vocal pad` / `ambient`（含 `electronic ambient`）/ `ooh` / `ah` / `humming` / `choir`
-> 以及长时间连奏弦乐铺底（`soft strings` 这类 legato 长音）都可能被渲染成无词哼唱或合唱垫
-> （session-603d7fe5：`gentle synth pad` + `warm ambient` 出了人声哼唱）。
-> BGM 铺底改用**有明确起音**的组合：`warm analog synth arpeggio` / `plucked strings`（弦乐短弓/拨弦，别写整段连奏）/ `marimba` / `felt piano` / `gentle arpeggio`，
-> 并必写 `instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
-> **但写全也只能降低概率，不能保证无人声**：官方 YuE2 纯器乐要在乐谱层把 Vocal 音符移到 Ins 轨再渲染，
-> 而我们的 Drama `txt2audio` 未暴露谱面 / ABC / `cot` / 乐器轨参数——所以必须请用户试听确认
-> （工具不检测人声），确认前不得宣称已确认无人声；出了人声按主文 C-7 结构性改词、最多重试 2 次，
-> 仍不行就如实说明后端能力限制并停止。
+> 以及长时间连奏弦乐铺底（`soft strings` 这类 legato 长音）是**易唱化风险词**，会让编曲偏糊/带人声倾向
+> （session-603d7fe5：`gentle synth pad` + `warm ambient` 在开关上线前曾出人声哼唱）。
+> **防人声现在靠后端开关**：纯器乐调用不传 `lyrics` 或显式 `instrumental: true`，工具统一发
+> `instrumental: true` + `lyrics: ""`（不提交 `[Instrumental]` 当歌词），后端走「写谱 → 把 Vocal 轨音符移入
+> Ins 轨 → 重新渲染」的乐谱层流程，**保证无 Vocal**。
+> 提示词侧仍建议：BGM 铺底改用**有明确起音**的组合（`warm analog synth arpeggio` / `plucked strings` /
+> `marimba` / `felt piano` / `gentle arpeggio`），并写 `instrumental, no vocals, no choir, no hum,
+> no wordless vocal, no vocal pad, no ad-libs` —— 这些是**提示词质量加分项**（编曲更干净），不再承担
+> 「防人声」职责；回执里的 lint 也只是 `ℹ️` 建议，不需要据此重试或要求用户试听验收。
 
 形式不敏感：简单风格词、逗号分隔 tags、复杂自然语言描述都行，训练时已兼容。
 
@@ -177,8 +179,10 @@ Caption = 整体画像（风格 / 氛围 / 音色），Lyrics = 分镜脚本（�
 [Outro - fade out]
 ```
 
-我们工具的 `lyrics` 留空时会自动填 `[Instrumental]`，所以**纯器乐 BGM 直接不传 lyrics 即可**
-（不要再依赖已退役的 `language` 参数）。
+我们工具的纯器乐路径：`lyrics` 留空（或显式 `instrumental: true`）→ 工具发 `instrumental: true` +
+请求体 `lyrics: ""`（**统一传空串**，不提交歌词内容）；节点 `lyrics` 仍落 `[Instrumental]` 占位供画布显示
+「纯器乐 · 无歌词」。**纯器乐 BGM 直接不传 lyrics 即可**（不要再依赖已退役的 `language` 参数，也不要把
+`[Instrumental]` 当歌词提交）。
 
 **可直接抄的纯器乐 Caption 骨架**（五维 + 排除词，把 `<…>` 换成题材）：
 
@@ -186,7 +190,7 @@ Caption = 整体画像（风格 / 氛围 / 音色），Lyrics = 分镜脚本（�
 instrumental, no vocals, <流派> with <有明确起音的乐器：warm analog synth arpeggio / plucked strings / felt piano / marimba> and light <percussion>, crisp clean pulse, <BPM> BPM, <调性>, <情绪> tone, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs. Story: <一句话剧情>. Scene: <场景声学>. Start: soft arpeggio enters from near silence at 0:00. End: natural decay with 2s fade-out tail.
 ```
 
-**风险词 → 安全替换**（第一次改词先做这一张表）：
+**风险词 → 安全替换**（编曲更干净的质量加分表，非防人声必需）：
 
 | 别写（易人声化） | 改写成（有明确起音） |
 |---|---|
@@ -196,16 +200,13 @@ instrumental, no vocals, <流派> with <有明确起音的乐器：warm analog s
 | `choir` / `humming` / `ooh` / `ah` / `wordless vocal` | 删掉；要中频铺底写 `warm analog synth` |
 | `female vocal` / `male vocal` / `song` / `singing` | 删掉；纯器乐不写人声词 |
 
-**出了人声的两级重试阶梯**（主文 C-7，最多 2 次）：第 1 次按上表删光风险词、主奏换成有起音乐器；第 2 次再降到
-1–2 件乐器 + 轻打击（如 `felt piano and light shaker`）并删掉全部氛围/合成垫/弦乐铺底；两次后仍有人声就停止并如实告知。
-
-> ⚠️ **能力边界（2026-12-23 对齐官方）**：`[Instrumental]` + 排除词只是**概率性缓解**，不是保证。
-> 官方 YuE2 纯器乐是乐谱层流程——**YuE2 写谱（ABC）→ 把 Vocal 轨音符移入 Ins 轨 → 用修改后的谱重新渲染**
-> （`multimodal-art-projection/YuE` 仓库 `skills/yue2-music/instrumental/SKILL.md`，要求独立 GPU 环境）；
-> 我们的 Drama `txt2audio` 未暴露谱面 / `cot` / 乐器轨参数，无法在工具内执行这一步。
-> 因此：**交付前必须请用户试听确认无人声**（工具不检测人声；「文件检查不等于确认无人声」）；
-> 确认出了人声就按主文 C-7 **结构性改词、最多重试 2 次**，仍不行就如实说明是后端能力限制并停止重抽，
-> 不得宣称「已保证 / 已确认纯器乐无人声」。后端若开放谱面 / 乐器轨能力，改走官方流程。
+> ✅ **能力边界（2026-12-24 实测对齐）**：后端 `txt2audio.input.instrumental`（boolean，默认 false）已开放；
+> `instrumental: true` 时后端走官方乐谱层流程——**YuE2 写谱（ABC）→ 把 Vocal 轨音符移入 Ins 轨 → 用修改后的谱重新渲染**
+> （`multimodal-art-projection/YuE` 仓库 `skills/yue2-music/instrumental/SKILL.md`），**保证无 Vocal**。
+> 实测（`docs/api-probe/txt2audio-instrumental-20261224/`）：`instrumental: true` + `lyrics: ""` 真实创建成功，
+> 下载 mp3 时长与请求一致；字符串 `"true"` 与未知字段会被 400 拒收。因此：提示词排除词/易唱化词只是质量加分项，
+> 无需「试听确认无人声」式交付话术，也无需因疑似人声做有界重试；用户反馈仍有明显人声时先检查调用是否真的发了
+> `instrumental: true`（而不是把 `[Instrumental]` 当歌词提交）。
 
 ## 5. 完整示例（Caption 与 Lyrics 一致）
 

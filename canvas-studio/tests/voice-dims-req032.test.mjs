@@ -193,7 +193,8 @@ test('REQ-032 Step 3 发送语义：仅 voice 带 refaudio + music 带 duration�
   assert.match(card, /const next: AudioCardState = audio\.fn === 'music'/, '发送必须按 fn 三路分支')
   assert.match(card, /commitAudio\(next\)/, 'voice 发送必须原样带 refaudio')
   // 非 music 隐藏 duration（不写 duration 键 —— buildAudioPrompt 已有 fn 分支）。
-  assert.match(state, /if \(state\.fn === 'music'\) \{\n\s*params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free\n\s*if \(state\.duration !== null\) params\.duration = state\.duration/, 'duration 必须仅在 music 分支写回')
+  // 2026-12-24：music 分支先写 instrumental（纯器乐开关随卡态落盘）。
+  assert.match(state, /if \(state\.fn === 'music'\) \{\n(?:\s*\/\/[^\n]*\n)*\s*params\.instrumental = [^\n]+\n\s*params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free\n\s*if \(state\.duration !== null\) params\.duration = state\.duration/, 'duration 必须仅在 music 分支写回')
 })
 
 // ==================== REQ-032 / CV-287 Step 4：host 转真（local: promote + 副文案 + 标题） ====================
@@ -222,7 +223,8 @@ test('REQ-032 Step 4 music duration 接线 + TOOL_TITLES 补项 + progSub 三格
   const source = await read('src/generate.ts')
   const node = await read('src/client/canvas/CanvasNode.tsx')
   // H4：generateMusic 必须消费 duration（D-MusicDur：= estSeconds 承诺）。
-  assert.match(source, /prompt: params\.captionPrompt,\s*\n\s*lyrics: effectiveLyrics,\s*\n\s*duration,/, 'generateMusic 请求体必须带 duration（业务 API 标准字段）')
+  // 2026-12-24：请求体 lyrics 走 requestLyrics（纯器乐空串），并带 instrumental。
+  assert.match(source, /prompt: params\.captionPrompt,\s*\n\s*lyrics: requestLyrics,\s*\n\s*duration,\s*\n\s*instrumental,/, 'generateMusic 请求体必须带 duration + instrumental（业务 API 标准字段）')
   assert.match(source, /const duration = params\.duration !== undefined \? Math\.max\(1, Math\.round\(params\.duration\)\) : DEFAULT_MUSIC_DURATION/, 'duration 必须取自参数（非写死默认）')
   // H8：TOOL_TITLES 补 music_generation（现缺，兜底「生成中…」）。
   assert.match(node, /music_generation: 'nodeToolRunningMusic'/, 'TOOL_TITLES 必须补 music_generation（走字典 key）')

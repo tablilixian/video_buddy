@@ -43,8 +43,9 @@ export const AUDIO_NODE_WIDTH = 480
 export const AUDIO_NODE_HEIGHT = 168
 
 /**
- * 纯器乐的歌词占位值（CV-127 起）。官方要求纯器乐必须显式写 `[Instrumental]`
- * ——传空串虽能过校验但语义不明。
+ * 纯器乐的歌词占位值（CV-127 起）。2026-12-24 起纯器乐由后端 `instrumental: true`
+ * 保证，**请求体 lyrics 统一传空串**（见 `generate.ts`）；本串只作为画布节点的显示占位
+ * （UI 识别后渲染成「纯器乐」而不是露方括号）。
  *
  * 放在共享契约里（而非 Host 的 generate.ts）：UI 也要用它区分「纯器乐」与
  * 「真歌词」——节点 `lyrics` 等于该串时卡片显示「纯器乐」而不是这个方括号关键字。

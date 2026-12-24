@@ -57,30 +57,35 @@ test('体检：缺排除词逐项点名；ambient 属风险词', () => {
   assert.deepEqual(lint.missingExclusions, ['instrumental', 'no vocals'])
 })
 
-test('回执：纯器乐 prompt 残留风险词 / 缺排除词写进当轮结果文本（行为断言）', () => {
+test('回执：纯器乐 prompt 残留风险词 / 缺排除词写进当轮结果文本（行为断言，2026-12-24 降级为 ℹ️ 加分项）', () => {
   const riskyReceipt = renderMusic(
     { prompt: 'instrumental, no vocals, gentle synth pad and ambient strings, 90 BPM' },
-    instrumentalValue,
+    { ...instrumentalValue, instrumental: true },
   )
-  assert.match(riskyReceipt, /prompt 含易人声化词/u, '回执必须报「prompt 含易人声化词」')
+  assert.match(riskyReceipt, /已按纯器乐模式生成/u, '回执必须说明已按纯器乐模式生成')
+  assert.match(riskyReceipt, /instrumental=true/u, '回执必须回显 instrumental=true')
+  assert.match(riskyReceipt, /保证无 Vocal/u, '回执必须说明后端保证无 Vocal')
+  assert.match(riskyReceipt, /prompt 含易人声化词/u, '回执应提示易人声化词（加分项）')
   assert.match(riskyReceipt, /`synth pad`/u, '回执必须点名命中的风险词')
-  assert.match(riskyReceipt, /最多重试 2 次/u, '回执必须带 C-7 有界重试口径')
+  assert.match(riskyReceipt, /不影响交付/u, '易人声化词提示必须说明不影响交付')
+  assert.ok(!riskyReceipt.includes('最多重试 2 次'), '旧的有界重试口径必须退役')
 
-  const missingReceipt = renderMusic({ prompt: 'uplifting piano arpeggio, 120 BPM' }, instrumentalValue)
-  assert.match(missingReceipt, /prompt 缺 C-7 必写排除词/u, '缺排除词必须写进回执')
+  const missingReceipt = renderMusic({ prompt: 'uplifting piano arpeggio, 120 BPM' }, { ...instrumentalValue, instrumental: true })
+  assert.match(missingReceipt, /prompt 未写排除词/u, '缺排除词应写进回执')
   assert.match(missingReceipt, /`instrumental`、`no vocals`/u, '缺哪几个排除词必须逐一点名')
+  assert.match(missingReceipt, /提示词质量加分项/u, '缺排除词必须说明只是加分项')
 
   const safeReceipt = renderMusic(
     { prompt: 'instrumental, no vocals, warm analog synth arpeggio, plucked strings, felt piano, 96 BPM, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs' },
-    instrumentalValue,
+    { ...instrumentalValue, instrumental: true },
   )
   assert.ok(!safeReceipt.includes('易人声化词'), '安全 prompt 不得误报风险词')
-  assert.ok(!safeReceipt.includes('缺 C-7 必写排除词'), '安全 prompt 不得误报缺排除词')
-  assert.match(safeReceipt, /纯器乐 BGM 待试听确认/u, '试听验收提示（CV-544）仍必须在')
+  assert.ok(!safeReceipt.includes('未写排除词'), '安全 prompt 不得误报缺排除词')
+  assert.ok(!safeReceipt.includes('待试听确认'), '旧的「待试听确认」交付话术必须退役')
 
   const songReceipt = renderMusic(
     { prompt: 'gentle synth pad, piano ballad' },
-    { ...instrumentalValue, lyrics: '[Verse 1]\n月朗风清' },
+    { ...instrumentalValue, instrumental: false, lyrics: '[Verse 1]\n月朗风清' },
   )
   assert.ok(!songReceipt.includes('易人声化词'), '有歌词（非纯器乐）不跑纯器乐体检')
 })

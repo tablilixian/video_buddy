@@ -346,7 +346,7 @@ export function AudioInputCard(props: AudioInputCardProps) {
   const audioQuoteParams: CreditQuoteParams | null = audio.fn === 'music'
     ? (musicCaptionOf(audio).trim() === ''
         ? null
-        : { kind: 'audio', audioFn: 'music', prompt: musicCaptionOf(audio), lyrics: audio.lyrics, duration: audioMusicDuration })
+        : { kind: 'audio', audioFn: 'music', prompt: musicCaptionOf(audio), lyrics: audio.lyrics, instrumental: !audio.lyricsOn || audio.lyrics.trim() === '', duration: audioMusicDuration })
     : audioEst === 0
       ? null
       : { kind: 'audio', audioFn: audio.fn, prompt: audio.body }

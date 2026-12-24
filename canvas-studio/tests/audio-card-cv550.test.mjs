@@ -56,7 +56,7 @@ test('CV-550 C1 卡态：预览 = 发送（caption_prompt 成品）+ voice_free 
   assert.match(state, /if \(state\.lyrics\.trim\(\) !== ''\) params\.lyrics = state\.lyrics/, '歌词必须写卡态键')
   assert.match(state, /if \(state\.lyricsOn && state\.lyrics\.trim\(\) !== ''\) params\.lyrics_prompt = state\.lyrics/, '关掉开关不得写 lyrics_prompt')
   // 时长仅配乐写；speed / pitchSemitones / shotNodeIds 透传不丢。
-  assert.match(state, /if \(state\.fn === 'music'\) \{\n\s*params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free\n\s*if \(state\.duration !== null\) params\.duration = state\.duration/, 'duration 仅配乐分支写')
+  assert.match(state, /if \(state\.fn === 'music'\) \{\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*params\.instrumental = !state\.lyricsOn \|\| state\.lyrics\.trim\(\) === ''\n\s*params\.caption_prompt = musicCaptionOf\(state\)\n\s*params\.voice_free = state\.free\n\s*if \(state\.duration !== null\) params\.duration = state\.duration/, 'duration 仅配乐分支写')
   assert.match(state, /if \(state\.speed !== null\) params\.speed = state\.speed/, 'speed 必须透传')
   assert.match(state, /if \(state\.pitch !== null\) params\.pitchSemitones = state\.pitch/, 'pitchSemitones 必须透传')
   assert.match(state, /if \(state\.shotNodeIds\.length > 0\) params\.shotNodeIds = \[\.\.\.state\.shotNodeIds\]/, 'shotNodeIds 必须透传')
@@ -66,7 +66,7 @@ test('CV-550 C1 卡态：预览 = 发送（caption_prompt 成品）+ voice_free 
   assert.match(card, /const setMusicDuration = \(next: number\): void => \{\n\s*commitAudio\(\{ \.\.\.audio, duration: clampDuration\(next\) \}\)/, '显式时长改动写 duration')
   assert.match(card, /const DURATION_MIN = 1\nconst DURATION_MAX = 300\nconst DURATION_FALLBACK = 30\nconst DURATION_STEP = 5/, '时长常量必须 1–300 / 30 / ±5')
   assert.match(card, /const audioQuoteParams: CreditQuoteParams \| null = audio\.fn === 'music'/, '报价参数必须与发送同源')
-  assert.match(card, /prompt: musicCaptionOf\(audio\), lyrics: audio\.lyrics, duration: audioMusicDuration/, '报价必须用成品 tags + 同一时长')
+  assert.match(card, /prompt: musicCaptionOf\(audio\), lyrics: audio\.lyrics, instrumental: !audio\.lyricsOn \|\| audio\.lyrics\.trim\(\) === '', duration: audioMusicDuration/, '报价必须用成品 tags + 同一时长 + 同一 instrumental 口径')
 })
 
 test('CV-550 C1 形态判据：五形态 / 来源归类 / 裁剪区间兜底 / mm:ss', () => {

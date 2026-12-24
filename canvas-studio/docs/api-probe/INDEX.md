@@ -22,6 +22,7 @@
 | [content-download-truncation-20261123](./content-download-truncation-20261123/report.md) | 11-23 | **旧 `/content` 端点的死因实测**（换代号的前半段证据）：恒定 ~55 KB/s + 响应开始后 ~31s 硬断流（HTTP 200 + chunked 正常收尾，不是报错）⇒ 单次响应上限 ~1.7 MB，大于它的产物**必然截断缺 `moov`**；`Range` 被完全忽略、客户端降速不延长时间 ⇒ 重试无效。Node fetch 与 curl 同时刻交叉验证 4 个 generation / 每 id 2 轮。探针 `scripts/probe-download-limits.mjs`（只读、token 仅进 Authorization 头） | 触发换代号 `generation-download-20261123`；回归守卫 `tests/video-download-integrity.test.mjs` |
 | [generation-download-20261123](./generation-download-20261123/report.md) | 11-23 | 后端换代：`result_status` + `/download/{ordinal}` 票据直连 Blob/CDN；`succeeded` 不再等于可下载，旧 `/content` 仅兼容 | api.md v1.1.0 |
 | [generation-download-20261123/session-replay-and-fixes](./generation-download-20261123/session-replay-and-fixes.md) | 11-23 | 真机 session 复盘：换代验收通过（旧截断零复发）；修视频 catch 错误码改写 + 产物回执缺绝对路径 + CS-NET-010 文案债 | 待真机完整跑完取号 |
+| [txt2audio-instrumental-20261224](./txt2audio-instrumental-20261224/report.md) | 12-24 | 后端修复 BGM 人声后实测：`txt2audio.input.instrumental`（boolean）上线——报价 9 组（`true` 接受、字符串 `"true"` 与未知字段 400、`true` 时 `lyrics` 任意内容均 200）；真实创建 `instrumental:true + lyrics:""` 202 → succeeded/ready，下载 mp3 161,725 字节 / ffprobe 5.04s（请求 5s）。客户端统一口径：纯器乐发 `instrumental:true + lyrics:""`，后端走乐谱层「写谱 → Vocal 音符移 Ins 轨 → 重渲染」保证无 Vocal；旧 CV-544/545 口径退役 | api.md §2、canvas-studio-tools.md A10、music-prompt-writing skill、STATUS/changelog |
 
 ## 二、已归档复验链（`archive/`，2026-09-10~09-11）
 

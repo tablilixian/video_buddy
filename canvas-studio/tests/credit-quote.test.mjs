@@ -96,12 +96,19 @@ test('视频报价：时长缺省 5s、非有限值不落到请求体', () => {
   assert.equal(quoteRequestFor({ kind: 'video', duration: 0 }).input.duration, 1, '0 秒不是合法请求，至少 1s')
 })
 
-test('音频报价：music 传时长 + 纯器乐兜底歌词；voice/design 走固定价 txt2speech', () => {
+test('音频报价：music 传时长 + 纯器乐 instrumental/空串歌词；voice/design 走固定价 txt2speech', () => {
   const music = quoteRequestFor({ kind: 'audio', audioFn: 'music', duration: 12 })
   assert.equal(music.model, 'audio.yue2')
   assert.equal(music.operation, 'txt2audio')
   assert.equal(music.input.duration, 12)
-  assert.equal(music.input.lyrics, '[Instrumental]', '没填歌词必须与生成链一样发纯器乐标记')
+  assert.equal(music.input.lyrics, '', '纯器乐统一传空字符串（2026-12-24 后端开关口径）')
+  assert.equal(music.input.instrumental, true, '没填歌词必须与生成链一样发 instrumental:true')
+  const song = quoteRequestFor({ kind: 'audio', audioFn: 'music', duration: 12, prompt: 'p', lyrics: '[Verse]\n你好' })
+  assert.equal(song.input.lyrics, '[Verse]\n你好')
+  assert.equal(song.input.instrumental, false, '有歌词自动 instrumental:false')
+  const forcedInst = quoteRequestFor({ kind: 'audio', audioFn: 'music', duration: 12, prompt: 'p', lyrics: '[Verse]\n你好', instrumental: true })
+  assert.equal(forcedInst.input.lyrics, '', '显式 instrumental:true 时不提交歌词内容')
+  assert.equal(forcedInst.input.instrumental, true)
   const tts = quoteRequestFor({ kind: 'audio', audioFn: 'voice', prompt: '你好' })
   assert.equal(tts.model, 'audio.voxcpm2')
   assert.equal(tts.operation, 'txt2speech')

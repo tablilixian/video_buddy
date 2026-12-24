@@ -1,0 +1,39 @@
+{
+  "body": {
+    "model": "audio.yue2",
+    "operation": "txt2audio",
+    "input": {
+      "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major, instrumental, no vocals, no choir, no hum, no wordless vocal, no vocal pad, no ad-libs. Start: soft arpeggio from near silence. End: natural decay with 1s fade-out tail.",
+      "lyrics": "",
+      "duration": 5,
+      "instrumental": true
+    },
+    "inputs": []
+  },
+  "final": {
+    "id": "c8274bf1-4c2c-4b14-8899-2bb7db21918a",
+    "model_id": "757ec675-bf26-491a-b0ed-37ebd0097fe5",
+    "operation": "txt2audio",
+    "status": "succeeded",
+    "result_status": "ready",
+    "version": 6,
+    "progress": 100,
+    "billing_status": "committed",
+    "terminal": true,
+    "poll_after_ms": 0,
+    "outputs": [
+      {
+        "ordinal": 0,
+        "type": "audio",
+        "mime_type": "audio/mpeg",
+        "content_url": "/v1/generations/c8274bf1-4c2c-4b14-8899-2bb7db21918a/content/0",
+        "download_url": "/v1/generations/c8274bf1-4c2c-4b14-8899-2bb7db21918a/download/0",
+        "size_bytes": 161725,
+        "checksum_sha256": "ab46aa894ccc96851e9944492d356a61075c623763ffad0f387c14b8b9cc36fd"
+      }
+    ],
+    "error": null,
+    "created_at": "2026-12-24T20:37:38.512122+08:00",
+    "updated_at": "2026-12-24T20:38:10.869974+08:00"
+  }
+}

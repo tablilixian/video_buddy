@@ -105,6 +105,19 @@ test('validateGenerationInput：txt2audio 的 duration 1..600 / bpm 1..400', () 
   assert.equal(validateGenerationInput('txt2audio', { duration: 601, bpm: 401 }).length, 2)
 })
 
+test('txt2audio instrumental（2026-12-24 后端开关）：白名单放行 + 必须 boolean + 纯器乐 lyrics 空串', () => {
+  const input = buildGenerationInput('txt2audio', {
+    prompt: 'p', lyrics: '', duration: 15, instrumental: true,
+    instrumental_x: true, unknown_key: 1,
+  })
+  assert.deepEqual(input, { prompt: 'p', lyrics: '', duration: 15, instrumental: true }, 'instrumental 进白名单，未知字段仍被剔除')
+  assert.deepEqual(validateGenerationInput('txt2audio', { prompt: 'p', lyrics: '', duration: 15, instrumental: true }), [])
+  assert.deepEqual(validateGenerationInput('txt2audio', { prompt: 'p', lyrics: '', instrumental: false }), [])
+  const bad = validateGenerationInput('txt2audio', { prompt: 'p', instrumental: 'true' })
+  assert.equal(bad.length, 1)
+  assert.match(bad[0], /instrumental 必须是 boolean/u)
+})
+
 // ── inputs[] 角色与 ordinal ──────────────────────────────────────────────────
 
 test('buildInputRefs：按 role 分别从 1 连续编号；重复 asset 返回 null', () => {

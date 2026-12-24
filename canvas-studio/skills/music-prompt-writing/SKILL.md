@@ -1,6 +1,6 @@
 ---
 name: music-prompt-writing
-description: 音乐生成提示词规范（canvas-studio 的 music_generation 工具 / Drama txt2audio，Yue2 工作流）。凡调用 music_generation 生成 BGM 或歌曲前加载：Caption 与 Lyrics 写法（速度/调性/拍号等音乐特征一律写进 Caption —— 0.7.0 对拍后工具不再有 bpm/keyscale 等元数据参数）、duration 取值边界、纯器乐与有人声两条路径、纯器乐试听验收与有界重试（官方 YuE2 的谱面层移声部流程后端未暴露，提示词只能缓解、不能保证无人声）、长音频与抽卡策略；完整标签字典与实战细则见 references/ 分册。
+description: 音乐生成提示词规范（canvas-studio 的 music_generation 工具 / Drama txt2audio，Yue2 工作流）。凡调用 music_generation 生成 BGM 或歌曲前加载：Caption 与 Lyrics 写法（速度/调性/拍号等音乐特征一律写进 Caption —— 0.7.0 对拍后工具不再有 bpm/keyscale 等元数据参数）、duration 取值边界、纯器乐（instrumental 开关，后端保证无 Vocal）与有人声两条路径、排除词与易唱化词的提示词质量加分项、长音频与抽卡策略；完整标签字典与实战细则见 references/ 分册。
 ---
 
 # 音乐生成提示词规范（Yue2 / txt2audio）
@@ -8,38 +8,43 @@ description: 音乐生成提示词规范（canvas-studio 的 music_generation �
 适用：`music_generation` 的每一次调用。
 
 **能力边界（先记住）**：后端只暴露 text2music 最小子集，**没有** seed /
-reference_audio / cover / repaint；0.7.0 对拍后**有效入参只有 caption_prompt / lyrics_prompt /
-duration 三个** —— bpm / keyscale / language / timesignature 是请求模型里的兼容字段，Yue2 工作流
-**不消费**（工具已不再声明它们）。→ 无法复现、无法续写、无法用参考音频统一音色；
-「抽卡」只能重跑。想做跨片风格统一，只能在 Caption 里把风格标签写死复用。
+reference_audio / cover / repaint；0.7.0 对拍后**有效入参是 caption_prompt / lyrics_prompt /
+duration / instrumental 四个**（`instrumental` 为 2026-12-24 后端新增的纯器乐开关）—— bpm /
+keyscale / language / timesignature 是请求模型里的兼容字段，Yue2 工作流**不消费**（工具已不再
+声明它们）。→ 无法复现、无法续写、无法用参考音频统一音色；「抽卡」只能重跑。想做跨片风格统一，
+只能在 Caption 里把风格标签写死复用。
 
-## 零、纯器乐（无人声）的官方口径与本工具边界（2026-12-23）
+## 零、纯器乐（无人声）：后端 instrumental 开关（2026-12-24 起）
 
-**官方怎么做**（`multimodal-art-projection/YuE` 仓库 `skills/yue2-music/instrumental/SKILL.md`）：
-默认走 **`YuE2 写谱（ABC）→ 把 Vocal 轨的全部音符（音高/起音/时值）移到 Ins 轨、Vocal 只留休止 →
-用修改后的谱重新渲染`**；官方自带 `scripts/instrumental.py` 与独立环境要求（Linux、Python 3.10+、
-BF16 NVIDIA 24GB 级 GPU、权重约 7.8GB）。官方明确：**提示词里的 `no vocals` 不够可靠**，纯器乐靠的
-是**乐谱层没有可唱声部**；「文件/格式检查不等于已确认无人声」，「没有听音能力时不编造听感结论」。
+后端 `txt2audio` 已新增 **`input.instrumental`（boolean，默认 false）**：`true` = 纯器乐。
+实测（`docs/api-probe/txt2audio-instrumental-20261224/`）：`instrumental: true` + `lyrics: ""`
+真实创建成功，返回 succeeded，下载 mp3 时长与请求一致。**后端走官方纯器乐链路（乐谱层）**：写谱 →
+把 Vocal 轨的全部音符（音高/起音/时值）移到 Ins 轨、Vocal 只留休止 → 用修改后的谱重新渲染，
+**保证无 Vocal**。
 
-**我们这台工具到哪一步**：`music_generation` 走 Drama `txt2audio`（`audio.yue2`），只暴露 text2music
-最小子集（prompt / lyrics / duration 等），**没有** `plan / score / ABC / cot`、`Vocal→Ins`、
-reference / cover / repaint。因此在本产品内：
+在本产品内（`music_generation`）：
 
-- 提示词排除词（C-7）只能**降低**出人声概率，**不能保证无人声**——真机两例：session-603d7fe5 的
-  `gentle synth pad` 出了无词哼唱；2026-12-22 批 1 BGM 写全排除词仍出了人声；
-- 正确做法 = **写词降概率（C-7） + 交付前强制试听验收 + 最多 2 次结构性改词重试 + 如实告知**；
-- **不得**对用户宣称「已确认纯器乐无人声 / 已关闭人声 / 已保证无哼唱」；用户确认或听检通过前，
-  交付话术只写「BGM 已生成，请试听确认无人声」；
-- 后端若开放谱面 / 乐器轨能力（或产品接入官方 instrumental 管线），纯器乐改走官方
-  「写谱 → 移 Vocal 音符到 Ins 轨 → 渲染」；在那之前不要假装提示词能做乐谱层的事。
+- **纯器乐是默认路径**：`lyrics` 不传（或显式 `instrumental: true`）→ 工具发
+  `instrumental: true` + 请求体 `lyrics: ""`（**统一传空字符串**，不提交歌词内容；节点
+  `lyrics` 仍落 `[Instrumental]` 占位供画布显示「纯器乐 · 无歌词」）。
+- 传了非空 `lyrics` → 自动 `instrumental: false`（歌曲）；也可显式 `instrumental: false`
+  强制歌曲（需同时给歌词）。
+- 旧口径（「排除词防人声 + 交付前强制试听验收 + 有界改词重试」）**已退役**：
+  纯器乐不再依赖提示词防人声，也**不再要求**「请试听确认无人声」式交付话术。
+- 提示词里的 `instrumental, no vocals` 与排除词（`no choir, no hum, no wordless vocal,
+  no vocal pad, no ad-libs`）、避开易唱化词（`ambient pad` / `synth pad` / 长音连奏弦乐铺底）
+  仍然**建议写**，但降级为**提示词质量加分项**（编曲更干净、更贴近器乐意图），不再承担
+  「防人声」职责；工具回执里的 lint 提示也已降级为 `ℹ️` 建议，不是告警。
 
 ## 一、先定两件事
 
 1. **时长（CV-209 升级）**：BGM 的 `duration` 按 `canvas-studio-creation/references/toolchain-voice.md` §"BGM 时长铁律"的**余量梯度表**取——**宁可比视频长也不要短**（核心铁律）。音乐短于成片时循环兜底，**禁止变速拉伸**。常见梯度：`<15s` → `T+3`；`15–30s` → `T×1.3`；`30–60s` → `T+8`；`≥60s` → `T×1.2`。≤5 分钟单次生成即可，5min 约耗时 82s。
-2. **人声**：默认纯器乐 → `lyrics` 留空（工具自动填 `[Instrumental]`），Caption 同步写
-   `instrumental, no vocals` 并补排除词 `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`
-   （见 §2.1 硬规则 C-7 条；**这是概率性缓解，不保证无人声**，验收与重试见 §零 / C-7）；
-   要歌曲才写 lyrics——language 等元数据参数已退役，语言信息直接写进 Caption / lyrics。
+2. **人声**：默认纯器乐 → `lyrics` 留空（工具发 `instrumental: true` + 请求体 `lyrics: ""`，
+   节点落 `[Instrumental]` 占位），Caption 仍建议写 `instrumental, no vocals` 并补排除词
+   `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`（见 §2.1 硬规则 C-7 条；
+   **2026-12-24 起这是提示词质量加分项，不再承担防人声职责**——后端 instrumental 开关已保证无
+   Vocal，见 §零）；要歌曲才写 lyrics（自动 `instrumental: false`，也可显式传 `instrumental: false`）
+   —— language 等元数据参数已退役，语言信息直接写进 Caption / lyrics。
 
 ## 二、Caption（prompt 参数）写法
 
@@ -86,33 +91,27 @@ reference / cover / repaint。因此在本产品内：
 - **速度 / 调性 / 拍号直接写进 Caption**（C-6：本条此前误写「禁止写 BPM——走专门参数」，
   与 §2.1 自相矛盾且是 0.6 时代残留——0.7.0 后没有 bpm 等元数据参数，不存在「专门参数」；
   矛盾口径会让 agent 产出「走专门参数」类多余内容）。想让曲子快就写 `upbeat, 128 BPM` 这类速度词
-- **纯器乐 BGM 禁人声（C-7，2026-12-22 加严；2026-12-23 对齐官方口径修订）**：本节是
-  **概率性缓解 + 强制验收**，不是保证（原因见 §零；后端没有谱面层人声开关）。
-  - **写词（降低概率）**：Caption 不得出现 female vocal / male vocal / choir / breathy 等人声词
-    （分册音色质感词表里的「vocal」同样禁用于 BGM），**也不要用易唱化（容易被人声化）的
-    `ambient pad` / `synth pad` / `choir pad` / `vocal pad` / `ambient` / `ooh` / `ah` / `humming`
-    以及长时间连奏弦乐铺底（`soft strings` 这类 legato 长音）**——真机 session-603d7fe5 写了
-    `warm ambient minimal electronic, soft felt piano and gentle synth pad`，被渲染出无词哼唱 + 合唱垫。
-    铺底改成**有明确起音**的组合：`warm analog synth arpeggio, plucked strings, marimba, felt piano`
-    （要用弦乐就写 `short pizzicato strings`，别写整段连奏）；可直接抄的纯器乐骨架见
+- **纯器乐 BGM 禁人声（C-7，2026-12-24 对齐后端 instrumental 开关）**：**防人声靠参数**
+  （`instrumental: true`，请求体 `lyrics: ""`；后端走「写谱 → Vocal 轨音符移入 Ins 轨 → 重新
+  渲染」，保证无 Vocal），提示词只是**质量加分项**，不是保证手段。
+  - **参数（唯一硬保证）**：纯器乐调用不传 `lyrics` 或显式 `instrumental: true`；工具发
+    `instrumental: true` + `lyrics: ""`。**不要**为了「纯器乐」在 `lyrics` 里写 `[Instrumental]`
+    当歌词提交（旧口径已废；节点里的 `[Instrumental]` 只是画布显示占位）。
+  - **写词（加分项）**：Caption 建议写 `instrumental, no vocals`，并补一组排除词
+    `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。纯器乐 BGM 仍不建议写
+    female vocal / male vocal / choir / breathy 等人声词（分册音色质感词表里的「vocal」同样
+    不建议用于 BGM），也尽量避开易唱化（容易被人声化）的 `ambient pad` / `synth pad` /
+    `choir pad` / `vocal pad` / `ambient` / `ooh` / `ah` / `humming` 以及长时间连奏弦乐铺底
+    （`soft strings` 这类 legato 长音）——它们会让人声倾向/编曲更糊，虽已不会导致交付有人声，
+    但编曲干净度仍受影响（真机 session-603d7fe5 的 `gentle synth pad` 曾出无词哼唱，那是开关
+    上线前）。铺底建议改成**有明确起音**的组合：`warm analog synth arpeggio, plucked strings,
+    marimba, felt piano`（要用弦乐就写 `short pizzicato strings`）；可直接抄的纯器乐骨架见
     `references/caption-lyrics-rules.md` §4。
-    **必写排除词**：开头 `instrumental, no vocals`，再补一组排除词
-    `no choir, no hum, no wordless vocal, no vocal pad, no ad-libs`。
-  - **验收（交付前必做）**：工具**不检测人声**，回执不能当「无人声」的证明。回复用户时写一句
-    「BGM 已生成，请试听是否有人声，若有我换乐器重生成」；**用户确认前不得宣称「纯器乐无人声已确认」**，
-    成片说明 / 交付话术只写「待试听确认」；没有听音能力时不编造「听起来很干净」类听感结论。
-  - **出了人声（用户反馈 / 试听确认）→ 有界重试**：最多重生成 **2 次**（逐级降配），且必须是**结构性改词**
-    （不是只追加排除词）；工具回执里的「prompt 含易人声化词」清单就是第 1 次要删的词。
-    - **第 1 次（删风险源）**：删光所有 pad / ambient / 长音连奏弦乐 / lead synth 铺底与哼唱风险词，
-      主奏换成有明确起音的乐器（`solo felt piano`、`plucked strings`、`marimba`、`acoustic guitar`）+
-      `light percussion`；保留五维里的风格/情绪/起止形态，重写一条新 prompt 重新调用。
-    - **第 2 次（再降一层）**：只留 1–2 件乐器 + 轻打击（如 `felt piano and light shaker`），
-      删掉全部氛围/合成垫/弦乐铺底描述，明确 BPM 与起止形态（仍保留排除词）。
-    - **两次后仍有人声 → 停止**，如实告知：当前后端 `txt2audio` 没有乐谱层人声控制
-      （官方 YuE2 纯器乐要在谱面把 Vocal 音符移到 Ins 轨再渲染，本后端未暴露），继续抽卡不能保证；
-      给出选项（换纯器乐素材 / 换配器风格再试一次请用户拍板 / 等后端开放谱面能力），不要烧额度硬抽。
-    - 真机两例：① session-603d7fe5 `gentle synth pad` 出无词哼唱；② 批 1 验收 A 写全排除词 + lyrics
-      留空仍出人声 ⇒ 写全排除词只是降概率，不能当「已解决」。
+  - **回执 lint**：工具仍会体检 prompt 里的易唱化词 / 缺失排除词，但已降级为 `ℹ️` 提示
+    （「不影响交付；想编曲更干净可换有明确起音的乐器」），**不是告警、不触发重试**。
+  - **不再需要的旧动作**：无需「请试听确认无人声」式交付话术，无需因「疑似人声」做最多 2 次
+    结构性改词重试；用户反馈仍有明显人声时，先确认调用是否真的发了 `instrumental: true`
+    （而不是把 `[Instrumental]` 当歌词提交），再让用户重新生成。
 - **避免互斥描述**（古典弦乐 + 硬核金属会劣化）；要冲突就转译成时间轴演变
   （开头弦乐 → 中段金属 → 结尾 hip-hop）
 - 善用参考式表达：`in the style of 80s synthwave` 能一句话传达复杂美学
@@ -143,8 +142,8 @@ reference / cover / repaint。因此在本产品内：
    也不要写「（此处重复副歌）」这类占位——画布上显示的就是你写的字。
 3. **改词要重新调用 `music_generation`**，传新的 `lyrics`。只说「我把词改了」不会
    改变任何产物。
-4. 纯器乐走默认路径（`lyrics` 留空 → 自动填 `[Instrumental]`），画布上显示为
-   「纯器乐 · 无歌词」，不会露出方括号占位串。
+4. 纯器乐走默认路径（`lyrics` 留空 → 工具发 `instrumental: true` + `lyrics: ""`；节点
+   `lyrics` 落 `[Instrumental]` 占位），画布上显示为「纯器乐 · 无歌词」，不会露出方括号占位串。
 
 > 判据：调用返回里带 `lyrics` 字段，且画布音频卡片的摘要行显示的是你要的那句词
 > （而不是「纯器乐 · 无歌词」）——两个都成立才算歌词真的上画布了。
@@ -155,7 +154,8 @@ reference / cover / repaint。因此在本产品内：
 |---|---|---|
 | `prompt`（caption） | 风格/情绪/乐器/音色/**速度·调性·拍号词汇** | 0.7.0 对拍：bpm/keyscale/language/timesignature 元数据参数已退役，音乐特征一律用文字写进 caption（如「128 BPM」「A minor」「4/4」「中文人声」） |
 | `duration` | **不传 = 后端缺省 30s**（不是成片时长）；贴片长就传 `filmDuration`，宿主按余量自动算（宁长勿短） | 直接传 `duration` 时 ≤300 实测稳定；30–60s 与 2–4min 结构最好，超 4min 可能重复 |
-| `lyrics` | 歌词结构（Verse/Chorus） | 纯器乐留空自动填 [Instrumental] |
+| `lyrics` | 歌词结构（Verse/Chorus） | 纯器乐留空（工具发 `instrumental: true` + `lyrics: ""`，后端保证无 Vocal）；传了歌词即自动 `instrumental: false` |
+| `instrumental` | 纯器乐开关（boolean，可选） | 默认按有无歌词推导（无歌词→true、有歌词→false）；`true` 时不提交歌词内容（统一 `lyrics: ""`），后端走官方纯器乐链路保证无 Vocal；`false` 为歌曲（需同时给 `lyrics`） |
 
 ⚠️ **不要产生错觉**：caption 里的速度/调性词是**风格引导**，不是硬约束 —— 后端可能
 不完全按它生成。禁止向用户声称「已严格按 E minor 生成」，说「按 A minor 风格生成」。
@@ -171,6 +171,18 @@ reference / cover / repaint。因此在本产品内：
 - 单次成本参考：30s≈9s、60s≈17s、5min≈82s —— 值得多跑几次选优。
 - **跨镜头 BGM 只生成一条主音频**覆盖全片，不要每段镜头各生成一条（会断裂）。
 
+## 六、BGM 用法：原生音频 vs 独立 BGM、选段与替换音轨
+
+- **默认先走视频模型（H3）原生音频**，配乐方向写进视频提示词；原生音乐难听 / 太响 / 太弱 /
+  不同步或用户要换音乐时，再用 `music_generation` 生成独立纯器乐 BGM 替换音轨。
+- **固定风格可沉淀 BGM 方向配方**（速度/律动 + 和声织体 + 主奏音色 + 低频与打击 + 结尾形态 +
+  负面清单）；示例（苹果风科技产品感，约 100 BPM）与改写方法见
+  `references/bgm-direction-and-cut.md` §二。
+- **先分析再剪**：选一段 8–12 秒、声音连续、有清晰入口、后半不塌陷、给终帧留足稳定时间的片段
+  （别盲用前 10 秒）→ `cut_audio` 裁段 → `compose_video` 的 `bgmNodeId` 替换音轨（原音轨静音、
+  响度克制、不要长淡出，需要时 0.1–0.3s 尾音淡出）。卡点吸附（±0.5 拍）走 `analyze_beats` +
+  `snap_cuts_to_beats`，见 `references/beat-editing.md`。
+
 ## 分册（按需读，别一次性全读）
 
 - `references/tag-dictionary.md` —— 117 标签字典：乐器 38 / 音色 7 / 流派 25+BPM /
@@ -179,3 +191,5 @@ reference / cover / repaint。因此在本产品内：
   标记表、纯器乐写法、AI 味五个红旗、元数据边界、输入控制总表（含后端未暴露项）
 - `references/beat-editing.md` —— 按拍剪辑：节拍分析（beats.json）产出后，切点吸附到
   最近拍/半拍的算法、±0.5 拍容差、低置信禁用卡点、吸附后时长重算
+- `references/bgm-direction-and-cut.md` —— BGM 方向配方（原生音频 vs 独立 BGM）、音乐分析
+  与 8–12s 选段、替换音轨合成规则、失败处理（音乐质量差 / 后半没声 / 时长不够）

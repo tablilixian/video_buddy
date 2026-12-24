@@ -1,0 +1,180 @@
+{
+  "probedAt": "2026-12-24T12:37:17.154Z",
+  "businessApiBase": "http://117.50.108.73",
+  "tokenExpiresAt": "2026-12-24T13:32:10.000Z",
+  "quotes": [
+    {
+      "label": "baseline_legacy_lyrics_instrumental",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "[Instrumental]",
+        "duration": 15
+      },
+      "status": 200,
+      "ms": 6623,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_true_lyrics_empty",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "",
+        "duration": 15,
+        "instrumental": true
+      },
+      "status": 200,
+      "ms": 2793,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_true_lyrics_instrumental",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "[Instrumental]",
+        "duration": 15,
+        "instrumental": true
+      },
+      "status": 200,
+      "ms": 1411,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_true_lyrics_omitted",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "duration": 15,
+        "instrumental": true
+      },
+      "status": 200,
+      "ms": 1431,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_true_lyrics_real_text",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "[Verse]\nhello world",
+        "duration": 15,
+        "instrumental": true
+      },
+      "status": 200,
+      "ms": 1409,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_false_with_lyrics",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "[Verse]\nhello world",
+        "duration": 15,
+        "instrumental": false
+      },
+      "status": 200,
+      "ms": 1434,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_false_lyrics_empty",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "",
+        "duration": 15,
+        "instrumental": false
+      },
+      "status": 200,
+      "ms": 1410,
+      "body": {
+        "estimated_credits": 3
+      }
+    },
+    {
+      "label": "instrumental_string_type",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "",
+        "duration": 15,
+        "instrumental": "true"
+      },
+      "status": 400,
+      "ms": 488,
+      "body": {
+        "error": {
+          "code": "invalid_argument",
+          "message": "request body is invalid"
+        }
+      }
+    },
+    {
+      "label": "unknown_field_control",
+      "input": {
+        "prompt": "warm analog synth arpeggio, felt piano, light shaker, 96 BPM, C major",
+        "lyrics": "",
+        "duration": 15,
+        "instrumental_x": true
+      },
+      "status": 400,
+      "ms": 403,
+      "body": {
+        "error": {
+          "code": "invalid_argument",
+          "message": "request body is invalid"
+        }
+      }
+    }
+  ],
+  "models": {
+    "status": 200,
+    "yue2": {
+      "id": "757ec675-bf26-491a-b0ed-37ebd0097fe5",
+      "code": "audio.yue2",
+      "display_name": "Yue2",
+      "modality": "audio",
+      "capabilities": {
+        "inputs": [
+          "text"
+        ],
+        "operations": [
+          "txt2audio"
+        ],
+        "outputs": [
+          "audio"
+        ]
+      },
+      "entitled": true,
+      "available": true,
+      "created_at": "2026-11-17T19:23:24.069623+08:00",
+      "endpoints": [
+        {
+          "id": "66666666-6666-4666-8666-000000000020",
+          "provider_code": "runninghub",
+          "provider_name": "RunningHub",
+          "endpoint_type": "runninghub.openapi.v1",
+          "region": "global",
+          "status": "active",
+          "available": true
+        },
+        {
+          "id": "aa81407e-0518-4cf0-8e6e-8e04c3a0852f",
+          "provider_code": "playsout",
+          "provider_name": "Playsout DramaBackend",
+          "endpoint_type": "playsout.dramabackend.v1",
+          "region": "global",
+          "status": "active",
+          "available": true
+        }
+      ]
+    }
+  }
+}

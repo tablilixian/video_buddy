@@ -136,8 +136,9 @@ export const MUSIC_TAG_DIMS: readonly MusicTagDim[] = [
 ]
 
 /**
- * 纯器乐排除词（拍板①）：纯器乐属**概率性缓解**，不是保证 —— 生成后仍须试听确认，
- * 出人声按结构性改词最多重试 2 次。词表与 `music_generation` 工具说明同源。
+ * 纯器乐排除词（拍板①；2026-12-24 后端已提供 `instrumental` 开关保证无 Vocal）：
+ * 这些 tag 降级为**提示词质量加分项**（帮助模型避开人声向编曲），不再承担「防人声」
+ * 职责——纯器乐由 `instrumental: true` 在乐谱层保证。词表与 `music_generation` 工具说明同源。
  */
 export const INSTRUMENTAL_EXCLUDE_TAGS: readonly string[] = [
   'instrumental', 'no vocals', 'no choir', 'no hum', 'no wordless vocal', 'no vocal pad', 'no ad-libs',

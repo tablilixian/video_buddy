@@ -7,7 +7,7 @@
 
 name: "music-prompt-writing"
 title: "音乐生成提示词"
-summary: "音乐音频写法：Caption / Lyrics 规则、标签字典、时长边界（Yue2 工作流，元数据参数已退役）。"
+summary: "音乐音频写法：Caption/Lyrics 规则、标签字典、时长、BGM 方向与选段卡点。"
 category: "prompting"
 icon: "music"
 hue: 322

@@ -404,26 +404,27 @@
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | `prompt` | string | 是 | 音频整体描述 tags（情绪/风格/乐器/节奏）。写法见 skill `music-prompt-writing` |
-| `lyrics` | string | 否 | 歌词（`[Verse]`/`[Chorus]` 结构标记）。**纯器乐留空**，自动填 `[Instrumental]` |
+| `lyrics` | string | 否 | 歌词（`[Verse]`/`[Chorus]` 结构标记）。**纯器乐留空**（工具发 `instrumental: true` + 请求体 `lyrics: ""`；节点仍落 `[Instrumental]` 占位供画布显示）；传了非空歌词即自动 `instrumental: false` |
+| `instrumental` | boolean | 否 | **纯器乐开关（2026-12-24，后端 `txt2audio.input.instrumental`）**：默认按有无歌词推导（无歌词→true、有歌词→false）。`true` = 纯器乐（不提交歌词内容，统一 `lyrics: ""`，后端保证无 Vocal）；`false` = 歌曲（需同时给 `lyrics`） |
 | `duration` | number | 否 | 秒，默认 30；BGM 应与成片真实时长一致（≤300 稳定） |
 | `sourceUrls` | string[] | 否 | 关联画布产物 URL |
 
 > 0.7.0 对拍（2026-09-30）：后端 Yue2 工作流**不消费** `bpm` / `keyscale` / `language` / `timesignature`（请求模型里的兼容字段）——工具不再声明这四个参数，节奏 / 调性 / 拍号 / 人声语言**写进 `prompt`**（如「128 BPM」「A minor」「4/4」「中文人声」）。
 
-> ⚠️ **纯器乐边界（CV-544，2026-12-23 对齐官方 YuE2）**：`txt2audio` 没有乐谱 / ABC / `cot` / 乐器轨参数——
-> 官方 `yue2-music/instrumental` 的「YuE2 写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染」在本后端无法执行，
-> prompt 里的排除词只是**概率性缓解，不保证无人声**（真机 session-603d7fe5 与 2026-12-22 批 1 各复现一次）。
-> 工具不检测人声：纯器乐回执带「待试听确认」提示，用户确认前不得宣称已确认无人声；出了人声按
-> `music-prompt-writing` 做结构性改词、最多重试 2 次，仍不行如实说明能力限制并停止。
+> ✅ **纯器乐链路（2026-12-24 实测对齐）**：后端 `txt2audio.input.instrumental`（boolean，默认 false）已上线——
+> `true` 时后端走官方 `yue2-music/instrumental` 的乐谱层流程「YuE2 写谱 → 把 Vocal 轨音符移入 Ins 轨 → 重新渲染」，
+> **保证无 Vocal**。实测证据：`docs/api-probe/txt2audio-instrumental-20261224/`（`instrumental: true` + `lyrics: ""`
+> 报价 200、真实创建 202 → succeeded、下载 mp3 时长 5.04s 与请求一致；字符串 `"true"` 与未知字段 400）。
+> 旧口径（CV-544/545：「无谱面开关、排除词只能概率性缓解、必须试听验收 + 最多 2 次结构性改词重试」）**已退役**。
 >
-> ⚠️ **客户端侧加强（CV-545，2026-12-23）**：纯器乐回执新增静态体检（`src/music-caption-lint.ts`）——prompt 里残留
-> 易人声化词（`ambient` / `synth pad` / `choir` / `vocal` / `humming` …，先剥 `no …` 否定短语再扫）或缺
-> `instrumental`、`no vocals` 必写排除词时，回执逐项点名并指向 C-7 两级重试阶梯；风险词表同步补 `ambient`
-> 与长时间连奏弦乐（`soft strings` 整段连奏），铺底建议改为有明确起音的 `warm analog synth arpeggio / plucked strings /
-> felt piano`（可抄骨架见 `caption-lyrics-rules.md` §4）。体检只提示不拒收，空结果也不代表无人声。
+> ℹ️ **客户端侧体检降级（CV-545 → 2026-12-24）**：`src/music-caption-lint.ts` 仍扫 prompt 里残留的易人声化词
+> （`ambient` / `synth pad` / `choir` / `vocal` / `humming` …，先剥 `no …` 否定短语）与缺失排除词
+> （`instrumental`、`no vocals`），但回执已降级为 `ℹ️` **提示词质量加分项**（编曲更干净），不再告警、不触发重试、
+> 不再要求「请试听确认无人声」式交付话术。风险词表与有明确起音的铺底建议（`warm analog synth arpeggio / plucked
+> strings / felt piano`）保留，可抄骨架见 `caption-lyrics-rules.md` §4。
 
-**输出**（独立 `musicResultSchema`）：`{ url, filename, nodeId, duration, declaredDuration, lyrics, attempts }`。
-`duration` 是**落盘后 ffprobe 实测的真实时长**，不是响应里的 `duration`（后者是服务端生成耗时）。
+**输出**（独立 `musicResultSchema`）：`{ url, filename, nodeId, duration, declaredDuration, lyrics, instrumental, attempts }`。
+`duration` 是**落盘后 ffprobe 实测的真实时长**，不是响应里的 `duration`（后者是服务端生成耗时）。`instrumental` 回显本次是否按纯器乐模式生成。
 
 > ⚠️ 后端 `txt2audio` 有**偶发 500**（同参数一次 200 一次 500，一律不给原因）；工具按
 > 同参数自动重试，最多 3 次。原「快失败摘字段」降级随软参数退役（没有可摘的字段）；

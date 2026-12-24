@@ -134,21 +134,28 @@ function videoQuote(params: CreditQuoteParams): GenerationQuoteRequest {
 /**
  * 音频：`music` 按时长（秒 × 1），`voice` / `design` 走 `txt2speech` 固定价。
  *
- * music 的 `lyrics` 缺省按 `[Instrumental]`（与生成链 CV-130 同值）—— 发空串会
- * 让后端当成「没填歌词」，与真正提交的那次不是同一个请求。
+ * music 的 `lyrics` 与 `instrumental` 与生成链同口径（2026-12-24）：纯器乐发
+ * `instrumental: true` + `lyrics: ""`，歌曲发 `instrumental: false` + 原样歌词 ——
+ * 报价与创建同源校验，避免报价 200 创建 400。
  */
 function audioQuote(params: CreditQuoteParams): GenerationQuoteRequest {
   if (params.audioFn === 'music') {
     const duration = params.duration !== undefined && Number.isFinite(params.duration)
       ? Math.max(1, Math.round(params.duration))
       : DEFAULT_MUSIC_DURATION
+    // 2026-12-24：与生成链同口径 —— 纯器乐 instrumental=true 且 lyrics 统一空串；
+    // 歌曲 instrumental=false + 原样歌词。
+    const lyricsText = params.lyrics !== undefined ? params.lyrics.trim() : ''
+    const hasLyrics = lyricsText !== '' && lyricsText !== INSTRUMENTAL_LYRICS
+    const instrumental = params.instrumental ?? !hasLyrics
     return {
       model: BUSINESS_MODEL_CODES.txt2audio,
       operation: 'txt2audio',
       input: {
         prompt: promptOf(params),
-        lyrics: params.lyrics !== undefined && params.lyrics.trim() !== '' ? params.lyrics : INSTRUMENTAL_LYRICS,
+        lyrics: instrumental ? '' : (params.lyrics ?? ''),
         duration,
+        instrumental,
       },
     }
   }
@@ -182,6 +189,7 @@ export function parseQuoteParams(value: unknown): CreditQuoteParams | null {
   if (kind !== 'image' && kind !== 'video' && kind !== 'audio') return null
   const prompt = typeof raw['prompt'] === 'string' ? raw['prompt'] : undefined
   const lyrics = typeof raw['lyrics'] === 'string' ? raw['lyrics'] : undefined
+  const instrumental = typeof raw['instrumental'] === 'boolean' ? raw['instrumental'] : undefined
   const resolution = typeof raw['resolution'] === 'string' ? raw['resolution'] : undefined
   const aspectRatio = typeof raw['aspectRatio'] === 'string' ? raw['aspectRatio'] : undefined
   const imageTool = raw['imageTool']
@@ -197,6 +205,7 @@ export function parseQuoteParams(value: unknown): CreditQuoteParams | null {
     kind,
     ...(prompt !== undefined ? { prompt } : {}),
     ...(lyrics !== undefined ? { lyrics } : {}),
+    ...(instrumental !== undefined ? { instrumental } : {}),
     ...(resolution !== undefined ? { resolution } : {}),
     ...(aspectRatio !== undefined ? { aspectRatio } : {}),
     ...(raw['hasImages'] === true ? { hasImages: true } : {}),

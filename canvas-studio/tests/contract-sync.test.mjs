@@ -159,7 +159,7 @@ test('P2-3 返回结构：music_generation schema 含契约卡列出的字段', 
 test('P2-3 音频路径公式：契约卡的 <项目目录>/assets/<nodeId>.mp3 与源码实现对齐', () => {
   const generate = read('src/generate.ts')
   assert.match(generate, /const directory = registry\.assetsDir\(projectId\)/u, 'generateSpeech 应落 assetsDir')
-  assert.match(generate, /const file = `\$\{nodeId\}\.\$\{produced\.ext\}`/u, '音频文件名应是 <nodeId>.<ext>')
+  assert.match(generate, /file = `\$\{nodeId\}\.\$\{produced\.ext\}`/u, '音频文件名应是 <nodeId>.<ext>')
   assert.match(generate, /'audio\/mpeg':\s*'mp3'/u, '音频 content-type 映射应含 audio/mpeg → mp3')
   const projects = read('src/projects.ts')
   assert.match(projects, /assetsDir\(projectId: string\): string \{\s*\n\s*return join\(this\.dirOf\(projectId\), 'assets'\)/u, 'assetsDir 应为 <项目目录>/assets')

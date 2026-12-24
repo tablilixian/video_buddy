@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-export const TTS_CACHE_VERSION = 1
+export const TTS_CACHE_VERSION = 2
 
 export interface NarrationCacheFacts {
   readonly text: string
@@ -48,6 +48,8 @@ export interface SpeechCacheEntry {
   readonly filename?: string
   readonly duration: number
   readonly text: string
+  /** 落盘时的节点修订号（= 节点 generationId）：原地覆盖后必须变，旧音频不能冒充新音频。 */
+  readonly generationId: string
   readonly warnings?: readonly string[]
 }
 
@@ -70,6 +72,23 @@ export function isUsableCacheEntry(value: unknown, key: string): value is Speech
     && typeof entry.url === 'string' && entry.url.length > 0
     && typeof entry.duration === 'number' && Number.isFinite(entry.duration)
     && typeof entry.text === 'string'
+    && typeof entry.generationId === 'string' && entry.generationId.length > 0
+}
+
+/**
+ * 缓存条目是否仍对应画布上那个音频节点（D7）：节点活跃、修订号 / URL / 歌词文本全同。
+ * 原地覆盖会换 generationId 与 lyrics —— 任一不符即 miss，绝不拿旧条目冒充新音频。
+ */
+export function speechCacheEntryMatchesNode(
+  entry: SpeechCacheEntry,
+  node: { readonly kind: string; readonly toolName?: string; readonly retired?: boolean; readonly supersededBy?: string; readonly generationId?: string; readonly url?: string; readonly lyrics?: string } | undefined,
+): boolean {
+  if (node === undefined) return false
+  if (node.kind !== 'audio' || node.toolName !== 'tts_voiceover') return false
+  if (node.retired === true || node.supersededBy !== undefined) return false
+  return node.generationId === entry.generationId
+    && node.url === entry.url
+    && node.lyrics === entry.text
 }
 
 export async function readNarrationCache(

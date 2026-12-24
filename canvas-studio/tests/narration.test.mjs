@@ -19,6 +19,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateNarration } from '../lib/narration.js'
 import { narrationCacheKeyOf } from '../lib/tts-cache.js'
+import { speechAnchorIdentity } from '../lib/speech-slot.js'
 import { MAX_NARRATION_LINES } from '../lib/voice-timeline.js'
 
 /**
@@ -44,6 +45,7 @@ function fakeDeps(durations, options = {}) {
           nodeId,
           duration,
           text: params.text,
+          generationId: `gen-${index + 1}`,
           ...(index === 0 && options.warn === true ? { warnings: ['语速被夹到 0.5'] } : {}),
         }
       },
@@ -200,15 +202,19 @@ function cachedEntry(text, nodeId, overrides = {}) {
     filename: `cached_${nodeId}.mp3`,
     duration: 2,
     text,
+    generationId: `gen-${nodeId}`,
     ...overrides,
   }
 }
 
+const anchorOf = (nodeId) => speechAnchorIdentity(nodeId, `gen-${nodeId}`)
+
 test('CV-502 E 缓存命中：文本+音色+镜位未变时零合成，仍按真值重排帧号', async () => {
+  const anchor = anchorOf('old_1')
   const map = new Map([
     [cacheKeyFor('一', '一'), cachedEntry('一', 'old_1', { duration: 2 })],
-    [cacheKeyFor('二', 'old_1'), cachedEntry('二', 'old_2', { duration: 1 })],
-    [cacheKeyFor('三', 'old_1'), cachedEntry('三', 'old_3', { duration: 1.5 })],
+    [cacheKeyFor('二', anchor, { refaudio: anchor }), cachedEntry('二', 'old_2', { duration: 1 })],
+    [cacheKeyFor('三', anchor, { refaudio: anchor }), cachedEntry('三', 'old_3', { duration: 1.5 })],
   ])
   const { calls, deps } = fakeDeps([9, 9, 9])
   const result = await generateNarration({
@@ -233,9 +239,10 @@ test('CV-502 E 缓存命中：文本+音色+镜位未变时零合成，仍按真
 })
 
 test('CV-502 E 部分命中：只重合成改动的段，命中段仍复用原节点', async () => {
+  const anchor = anchorOf('old_1')
   const map = new Map([
     [cacheKeyFor('一', '一'), cachedEntry('一', 'old_1', { duration: 2 })],
-    [cacheKeyFor('三', 'old_1'), cachedEntry('三', 'old_3', { duration: 1.5 })],
+    [cacheKeyFor('三', anchor, { refaudio: anchor }), cachedEntry('三', 'old_3', { duration: 1.5 })],
   ])
   const writes = []
   const { calls, deps } = fakeDeps([3])
@@ -252,7 +259,7 @@ test('CV-502 E 部分命中：只重合成改动的段，命中段仍复用原�
   assert.deepEqual(calls.map((call) => call.text), ['二'], '只有改动的这一段花钱')
   assert.deepEqual(result.clips.map((clip) => clip.nodeId), ['old_1', 'aud_1', 'old_3'])
   assert.equal(writes.length, 1, '只给新合成的段写缓存')
-  assert.equal(writes[0].key, cacheKeyFor('二', 'old_1'))
+  assert.equal(writes[0].key, cacheKeyFor('二', anchor, { refaudio: anchor }))
 })
 
 test('CV-502 E 缓存 key 覆盖文本/音色/语速/音高/镜位/锚种子，镜位顺序无关', () => {
@@ -281,9 +288,10 @@ test('CV-502 E 缓存 key 覆盖文本/音色/语速/音高/镜位/锚种子，�
 })
 
 test('CV-502 E 首段锚失效时后续段必须 miss，不能复用旧锚克隆的音频', async () => {
+  const anchor = anchorOf('old_1')
   const map = new Map([
     [cacheKeyFor('一', '一'), cachedEntry('一', 'old_1', { duration: 2 })],
-    [cacheKeyFor('二', 'old_1'), cachedEntry('二', 'old_2', { duration: 1 })],
+    [cacheKeyFor('二', anchor, { refaudio: anchor }), cachedEntry('二', 'old_2', { duration: 1 })],
   ])
   const writes = []
   const { calls, deps } = fakeDeps([2, 1], { failResolveNodeId: 'old_1' })
@@ -301,5 +309,64 @@ test('CV-502 E 首段锚失效时后续段必须 miss，不能复用旧锚克隆
   assert.equal(result.anchorNodeId, 'aud_1')
   assert.deepEqual(result.clips.map((clip) => clip.nodeId), ['aud_1', 'aud_2'])
   assert.ok(writes.includes(cacheKeyFor('一', '一')), '重合成的首段要回写新 key')
-  assert.ok(writes.includes(cacheKeyFor('二', 'aud_1')), '后续段按新锚节点写新 key')
+  const newAnchor = speechAnchorIdentity('aud_1', 'gen-1')
+  assert.ok(writes.includes(cacheKeyFor('二', newAnchor, { refaudio: newAnchor })), '后续段按新锚节点身份写新 key')
+})
+
+
+// ── D7：原地覆盖（节点 id 不变、修订号变）后的缓存锚与续跑 ──
+
+test('D7 首段原地覆盖（同节点 id、修订号变）⇒ 后续段必须 miss（旧口径只认节点 id 会误命中）', async () => {
+  // 旧口径 key（只拿首段节点 id 当锚种子、无 revision、无稳定 refaudio 身份）预置一条命中项：
+  // 若实现退回旧口径，第二次运行会命中它（calls=1）；带 revision 的口径必须 miss（calls=2）。
+  const map = new Map([
+    [cacheKeyFor('二', 'aud_1'), cachedEntry('二', 'aud_2', { generationId: 'gen-old' })],
+  ])
+  const calls = []
+  const deps = {
+    async synthesize(params) {
+      calls.push(params)
+      const n = calls.length
+      return {
+        url: `/canvas-studio/assets/p1/aud_${n === 1 ? 1 : n}.mp3`,
+        filename: `voxcpm_${n}.mp3`,
+        nodeId: n === 1 ? 'aud_1' : `aud_${n}`,
+        duration: 1,
+        text: params.text,
+        generationId: n === 1 ? 'gen-rev-2' : `gen-${n}`,
+      }
+    },
+    async resolveHandle(nodeId) { return `handle-of-${nodeId}` },
+  }
+  const result = await generateNarration({
+    ...deps,
+    cacheGet: async (key) => map.get(key),
+    cacheSet: async () => {},
+  }, {
+    lines: [{ text: '一（改稿）' }, { text: '二' }],
+    fps: 30,
+  })
+  assert.equal(calls.length, 2, '首段原地覆写换了修订号 ⇒ 第二段即使节点 id 相同也必须重合成，不能复用旧音色缓存')
+  assert.equal(result.cacheHits, 0)
+  assert.equal(result.anchorNodeId, 'aud_1')
+})
+
+test('D7 续跑显式锚：稳定身份（node:<id>@<rev>）与自动锚一致 ⇒ 已配段命中缓存', async () => {
+  const identity = speechAnchorIdentity('aud_1', 'gen-1')
+  const map = new Map([
+    [cacheKeyFor('二', identity, { refaudio: identity }), cachedEntry('二', 'aud_2', { generationId: 'gen-2' })],
+  ])
+  const { calls, deps } = fakeDeps([1])
+  const result = await generateNarration({
+    ...deps,
+    cacheGet: async (key) => map.get(key),
+    cacheSet: async () => { throw new Error('命中时不该写缓存') },
+  }, {
+    lines: [{ text: '二' }],
+    voice: { refaudio: 'resolved-handle-of-anchor', refaudioIdentity: identity },
+    fps: 30,
+  })
+  assert.equal(calls.length, 0, '续跑传显式锚但稳定身份一致 ⇒ 已配段应直接命中，不再花钱')
+  assert.equal(result.cacheHits, 1)
+  assert.equal(result.clips[0].nodeId, 'aud_2')
 })

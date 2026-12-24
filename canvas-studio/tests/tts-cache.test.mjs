@@ -12,6 +12,7 @@ import {
   TTS_CACHE_VERSION,
   isUsableCacheEntry,
   readNarrationCache,
+  speechCacheEntryMatchesNode,
   writeNarrationCache,
 } from '../lib/tts-cache.js'
 
@@ -39,6 +40,7 @@ const entry = {
   filename: 'voxcpm_7.mp3',
   duration: 3.25,
   text: '日晷的影子为什么跟着太阳走',
+  generationId: 'gen-7',
   warnings: ['语速被夹到 0.5'],
 }
 
@@ -70,10 +72,28 @@ test('CV-502 E 坏缓存一律 miss：版本不符 / key 对不上 / 缺真值�
   assert.equal(isUsableCacheEntry({ ...entry, version: TTS_CACHE_VERSION, key: 'c'.repeat(64) }, key), false)
   assert.equal(isUsableCacheEntry({ ...entry, version: TTS_CACHE_VERSION, key, duration: Number.NaN }, key), false)
   assert.equal(isUsableCacheEntry({ ...entry, version: TTS_CACHE_VERSION, key, nodeId: '' }, key), false)
+  assert.equal(isUsableCacheEntry({ ...entry, version: TTS_CACHE_VERSION, key, generationId: '' }, key), false, 'v2 必须带非空修订号')
+  assert.equal(isUsableCacheEntry({ ...entry, version: 1, key }, key), false, 'v1 旧条目当 miss（版本升 2）')
 
   const fs = memoryFs(new Map([
     ['/proj/build/tts-cache/' + key + '.json', '{ not json'],
   ]))
   assert.equal(await readNarrationCache('/proj', key, fs.read), undefined)
   assert.equal(await readNarrationCache('/proj', 'd'.repeat(64), fs.read), undefined, '文件不存在 = miss')
+})
+
+
+test('D7 v2 缓存校验：节点修订号 / URL / 文本任一不符即 miss', () => {
+  const node = {
+    id: 'aud_7', kind: 'audio', toolName: 'tts_voiceover',
+    url: entry.url, lyrics: entry.text, generationId: entry.generationId,
+  }
+  assert.equal(speechCacheEntryMatchesNode(entry, node), true)
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, generationId: 'gen-8' }), false, '原地覆盖后修订号变了 → 旧条目必须 miss')
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, url: '/canvas-studio/assets/p1/aud_8.mp3' }), false, 'URL 不符 → miss')
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, lyrics: '另一句' }), false, '文本不符 → miss')
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, retired: true }), false, '作废节点不算活节点')
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, supersededBy: 'x' }), false, '被取代节点不算活节点')
+  assert.equal(speechCacheEntryMatchesNode(entry, { ...node, kind: 'image' }), false, '非音频节点不算')
+  assert.equal(speechCacheEntryMatchesNode(entry, undefined), false)
 })

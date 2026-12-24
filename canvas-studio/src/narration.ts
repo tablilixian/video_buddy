@@ -33,6 +33,7 @@ import type { ProjectRegistry } from './projects.js'
 import { throwError } from './error-system.js'
 import { placeholderParamReason } from './text-guard.js'
 import { narrationCacheKeyOf, type SpeechCacheEntry } from './tts-cache.js'
+import { speechAnchorIdentity } from './speech-slot.js'
 import './errors/catalog.js'
 import {
   DEFAULT_VOICE_GAP_SECONDS,
@@ -74,6 +75,11 @@ export interface NarrationVoice {
    * 再把它的句柄喂给后面每一段（零额外合成）。
    */
   refaudio?: string
+  /**
+   * 音色锚的**稳定身份**（D7）：`node:<id>@<revision>` / `lib:<id>` / `local:<file>`。
+   * 缓存 key 与续跑对账只认它，不认会过期的后端句柄或模型换一种写法（@ref vs 节点 id）。
+   */
+  refaudioIdentity?: string
 }
 
 /** `generateNarration` 入参。 */
@@ -115,10 +121,15 @@ export interface NarrationParams {
   budgetKey?: string
 }
 
+/** 合成结果 + 内部修订号（`generateSpeech` 返回；不进对外工具 schema）。 */
+export interface NarrationSpeechResult extends SpeechResult {
+  generationId?: string
+}
+
 /** 注入依赖（Host 侧由 `host-tools.ts` 供货，单测给桩）。 */
 export interface NarrationDeps {
   /** 合成一段（内部走 `generateSpeech`，产物落画布音频节点）。 */
-  synthesize: (params: SpeechParams) => Promise<SpeechResult>
+  synthesize: (params: SpeechParams) => Promise<NarrationSpeechResult>
   /** 把画布音频节点换成可作 `refaudio` 的后端句柄（锚复用用）。 */
   resolveHandle: (nodeId: string) => Promise<string>
   /**
@@ -597,33 +608,40 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
   const anchorSource: NarrationAnchorSource = params.voice?.refaudio !== undefined ? 'given' : 'first-line'
   let anchorRef = params.voice?.refaudio
   let anchorNodeId = ''
+  let anchorRevision = ''
 
-  const results: SpeechResult[] = []
+  const results: NarrationSpeechResult[] = []
   let cacheHits = 0
   const givenAnchor = params.voice?.refaudio
-  // 缓存种子分两截：首段自己不用锚，拿本段文本当种子（改稿 ⇒ 首段 key 变）；
-  // 后续段必须拿**首段实际节点 id**当种子 —— 首段重配换了节点，克隆源就变了，
-  // 后面几段即使文本没动也必须 miss，否则一份稿子里会混进旧锚克隆的音频。
-  // 显式 refaudio 时锚是外部句柄，节点换不换都不影响克隆源，直接用它。
-  const initialAnchorSeed = givenAnchor ?? texts[0]!
-  const asCacheEntry = (value: SpeechResult): SpeechCacheEntry => ({
+  // 缓存种子分两截（D7）：首段自己不用锚，拿本段文本当种子（改稿 ⇒ 首段 key 变）；
+  // 后续段必须拿**首段实际节点 id + revision**当种子 —— 原地覆盖后节点 id 不变，
+  // 只有 revision（generationId）能感知首段被重配；否则首段换音色后后续段仍命中旧缓存。
+  // 显式 refaudio 时锚是外部句柄：优先用稳定身份（node:<id>@<rev> / lib:<id> / local:<file>），
+  // 续跑显式传 @ref[第一段] 算出的身份与上次自动锚一致 ⇒ 已配段可命中。
+  let initialAnchorSeed = params.voice?.refaudioIdentity ?? givenAnchor ?? texts[0]!
+  const asCacheEntry = (value: NarrationSpeechResult): SpeechCacheEntry => ({
     nodeId: value.nodeId,
     url: value.url,
     filename: value.filename,
     duration: value.duration,
     text: value.text,
+    generationId: value.generationId ?? value.url ?? value.nodeId,
     ...(value.warnings === undefined ? {} : { warnings: [...value.warnings] }),
   })
   for (let index = 0; index < texts.length; index += 1) {
     const line = lines[index]!
     const instruct = line.instructPrompt ?? params.voice?.instructPrompt
+    const anchorIdentity = anchorSource === 'given'
+      ? initialAnchorSeed
+      : (anchorNodeId === '' ? undefined : speechAnchorIdentity(anchorNodeId, anchorRevision === '' ? texts[0]! : anchorRevision))
     const anchorSeed = index === 0
       ? initialAnchorSeed
-      : (anchorSource === 'given' ? initialAnchorSeed : (anchorNodeId || texts[0]!))
+      : (anchorIdentity ?? texts[0]!)
     const cacheKey = narrationCacheKeyOf({
       text: texts[index]!,
       instructPrompt: instruct,
-      refaudio: givenAnchor,
+      // 显式锚：首段起就用稳定身份；自动锚：首段无锚（null），后续段用首段节点身份（续跑一致）。
+      refaudio: anchorSource === 'given' ? initialAnchorSeed : anchorIdentity,
       speed: params.speed,
       pitchSemitones: params.pitchSemitones,
       shotNodeIds: line.shotNodeIds,
@@ -639,7 +657,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
       // D-08：逐段绑镜（每段各绑自己那一镜，不能整批共用一个 id）。
       ...(line.shotNodeIds !== undefined && line.shotNodeIds.length > 0 ? { shotNodeIds: line.shotNodeIds } : {}),
     })
-    let result: SpeechResult | undefined
+    let result: NarrationSpeechResult | undefined
     let fromCache = false
     if (deps.cacheGet !== undefined) {
       try {
@@ -651,6 +669,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
             nodeId: cached.nodeId,
             duration: cached.duration,
             text: cached.text,
+            generationId: cached.generationId,
             ...(cached.warnings === undefined ? {} : { warnings: [...cached.warnings] }),
           }
           fromCache = true
@@ -667,6 +686,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
     results.push(result)
     if (index !== 0) continue
     anchorNodeId = result.nodeId
+    anchorRevision = result.generationId ?? result.url ?? ''
     if (anchorSource !== 'first-line') continue
     // 首段即锚：把它的产物换成句柄，供后续每段克隆。命中缓存但节点已不在 ⇒ 重合成首段，
     // 否则后面每一段都会引用一个不存在的锚。
@@ -684,6 +704,7 @@ export async function generateNarration(deps: NarrationDeps, params: NarrationPa
       result = await synthesizeOrThrow(index, texts.length, results, synthesizeLine)
       results[index] = result
       anchorNodeId = result.nodeId
+      anchorRevision = result.generationId ?? result.url ?? ''
       if (cacheSet !== undefined) await cacheSet(cacheKey, asCacheEntry(result)).catch(() => {})
       anchorRef = await deps.resolveHandle(result.nodeId)
     }

@@ -124,7 +124,8 @@ import { LIB_CATEGORIES, LIB_CATEGORY_LABELS } from './contracts/asset-library.j
 // P1-1（2026-10-26）：多段旁白批量合成 + 帧级排期。排帧是纯函数（`voice-timeline.ts`），
 // 编排（锚传递 / 串行 / 进度报错）在 `narration.ts`，工具层只做引用解析与结果渲染。
 import { generateNarration, readMeasuredNarrationCps } from './narration.js'
-import { readNarrationCache, writeNarrationCache } from './tts-cache.js'
+import { readNarrationCache, writeNarrationCache, speechCacheEntryMatchesNode } from './tts-cache.js'
+import { refaudioIdentityOfResolution } from './speech-slot.js'
 import { DEFAULT_VOICE_GAP_SECONDS, MAX_NARRATION_LINES, VOICE_FPS, type VoiceFps } from './voice-timeline.js'
 import { DEFAULT_RESOLUTION, OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_VIDEO_ASYNC_HINT } from './config.js'
 import { generationParamsOf } from './node-params.js'
@@ -3722,7 +3723,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '⚠️ **多段旁白必须同音色（音色锚流程）**：先合成第一句作锚（首句语气中性时零额外成本；首句是哭喊/耳语就单造一条中性锚卡，节点名「音色锚 · 角色」），后段每段传**同一个 refaudio** + 与锚**逐字相同**的 instructPrompt。'
         + '**只靠 instructPrompt 复用不足**——2026-10-26 实测同一串指令连发 3 次，基频极差 45.1%、时长极差 8.2%；不用 refaudio 就是每次抽一个新音色。详见技能 voiceover-writing §零。'
         + '产物 voxcpm_* 前缀 mp3，结果里的 duration 是 ffprobe 实测真值（后端响应里的 duration 是生成耗时，勿混）。'
-        + '改词 = 重新调用本工具传新 text（节点重试按钮原地重放）。'
+        + '**改词/重配 = 重新调用本工具传新 text**：同镜（shotRefs 指向同一镜）已有一条活跃配音时默认**原地覆盖**该节点（节点 id/文件路径/血缘保留，不堆新卡）；**同镜同参数重复调用直接复用现有节点（0 额度）**。要强制换一版或改绑镜传 `replaces`；**无 shotRefs 的整片通铺配音**仍须传 `replaces` 才会覆盖（否则会新增一条）。节点重试按钮同样原地重放。'
         + '进成片：**单段**旁白传 `compose_video` 的 `bgmNodeId`（自动识别旁白轨、从 0 秒铺起）；**多句**旁白用 `compose_video` 的 `voiceOverNodeIds` 按顺序排布，或按镜分别生成后在时间轴拼装阶段落位。'
         + '\n\n' + DRAMA_SERIAL_HINT,
       parameters: {
@@ -3731,7 +3732,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         speed: { type: 'number' as const, description: '可选（O-09）：语速倍率 0.5–2.0（0.8 = 放慢 20%）。宿主侧 ffmpeg 变速不变调（`atempo`），**不是**后端参数；与 instructPrompt 里的「稍慢」可叠加，但别用两次描述同一件事。缺省 1' },
         pitchSemitones: { type: 'number' as const, description: '可选（O-09）：音高偏移半音 -12 ~ +12（负数 = 更低沉苍老，-3 约等于「低一档」）。宿主侧变调不变速；**音色本身（沙哑/气声）仍靠 instructPrompt 描述**，它只调基频。缺省 0' },
         refaudio: { type: 'string' as const, description: '可选：参考音频（**音色锚**）——`upload_image` 句柄 / `@ref[音频节点标题]` / 音频节点 id / `lib:<资产库音色id>` / `local:<项目内文件名>`；提供后克隆其音色。多段旁白每段都传同一个锚' },
-        replaces: { type: 'string' as const, description: '可选：要重配的已有音频节点 id —— 传入后**原地重写**该节点（保留节点位置与血缘，替换音频与文本），不堆新卡；改词重配时应传' },
+        replaces: { type: 'string' as const, description: '可选：强制重配目标音频节点 id —— 仅接受活跃的 tts_voiceover 配音节点；原地重写该节点（保留位置，非镜血缘保留，分镜卡换成本次 shotRefs），不堆新卡。同镜重配默认自动覆盖、同参数直接复用，所以常规改词可不传；要强制换一版、改绑镜，或无 shotRefs 的通铺配音要替换旧条时才传' },
         sourceUrls: { type: 'array' as const, description: '可选：关联的画布产物 URL 数组（画血缘箭头）' },
         sourceNodeIds: { type: 'array' as const, description: '可选：显式关联的画布节点 id 数组（与 sourceUrls 取并集）' },
         shotRefs: { type: 'array' as const, description: '可选：**这句配音属于哪一镜**（镜号（「分镜 N」/ 裸数字 / sbRef 末段「S1-Sh1」）或节点 id；运镜名与标题前缀不再认）—— 来自分镜提交的工具结果。传了画布就把配音并进该镜（历程视图一行一镜里排在镜视频之后）；镜内旁白/台词/画外音都应传，整片通铺旁白才不传' },
@@ -3751,7 +3752,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const shotNodeIds = Array.isArray(a.shotRefs) && a.shotRefs.length > 0
           ? await resolveShotRefs(registry, projectId, a.shotRefs, { strict: true })
           : []
-        return generateSpeech(registry, projectId, {
+        const result = await generateSpeech(registry, projectId, {
           text: a.text,
           ...(a.instructPrompt !== undefined ? { instructPrompt: a.instructPrompt } : {}),
           ...(refaudio !== undefined ? { refaudio } : {}),
@@ -3762,6 +3763,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(Array.isArray(a.sourceNodeIds) && a.sourceNodeIds.length > 0 ? { sourceNodeIds: a.sourceNodeIds } : {}),
           ...(shotNodeIds.length > 0 ? { shotNodeIds } : {}),
         }, exec.signal)
+        // 修订号只供内部旁白缓存锚/校验用，不进对外工具输出 schema。
+        const { generationId: _revision, ...publicResult } = result
+        return publicResult
       },
     }),
     defineTool({
@@ -3774,12 +3778,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '⚠️ `fps` 必须与成片 `manifest.meta.fps` **完全一致**（24/25/30/60），否则整条旁白按比例错位。'
         + '返回值里 `voiceOver` 的 `src` 已经是同源 URL，**禁止改成 @ref / 节点 id**（manifest 的 `validateAssetRefField` 只认同源 URL）。'
         + '⚠️ **不是事务**：第 k 段失败时前 k-1 段已落卡、额度已花（回滚不退），报错里会给出已完成节点，**不要整批重跑**，用剩下的文本再调一次（锚传已完成的第一段）。'
-        + '**一镜一段绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一段属于哪一镜，**同一 `shotRef` 只能出现一次**——同镜多句合并成一条 `text`（句号连接），不要一句一条：`web_render_timeline.narrations` 同一镜只能一段，一句一条会在分镜托盘堆一堆废音频、镜长被反复回写（真机 session-603d7fe5 把 23 句返工成 8 段、多花约 14 分钟）。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
+        + '**一镜一段绑镜（镜内旁白必做）**：`lines[k].shotRef` 写这一段属于哪一镜，**同一 `shotRef` 只能出现一次**（同一批里重复会被**合成前整批拒收、0 额度**）——同镜多句合并成一条 `text`（句号连接），不要一句一条：`web_render_timeline.narrations` 同一镜只能一段，一句一条会在分镜托盘堆一堆废音频、镜长被反复回写（真机 session-603d7fe5 把 23 句返工成 8 段、多花约 14 分钟）。不写 ⇒ 这段音频的血缘为空 ⇒ 判不到镜，历程视图「一行一镜」里看不到它，全堆进「音频」节。整批 ref 会在**任何一段合成之前**统一校验，写错镜号直接报错、不花钱。'
         + '时长仍由文本决定（没有「拉伸/压缩时长」的参数）；预算预检的估算语速**优先用本项目已合成配音的实测值**，没有实测样本时按每秒约 5 字估，传了 `speed` 会按倍率折算。'
         + '给了 `maxSeconds`（或本片已有交付目标时长）时会**在合成前**先估一遍：估算超出目标 15% 以内放行并带警告，超过就直接拒收并告诉你能放多少字 —— 一段都不合成、额度不花。'
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
-        + '要改动已有某段就用 tts_voiceover 的 replaces 原地重配，再回来重跑整批排帧。'
+        + '**同镜改稿重跑即可原地替换**：同一 `shotRef` 的段落重跑时会自动原地覆盖该镜现有配音节点（节点 id/文件路径不变、不堆新卡；同参走缓存直接复用 0 额度）；改稿后索引锚变了的后段会正确重合成。无需先调 tts_voiceover 的 replaces。'
         + '**逐镜窗口预检（CV-526 / audio-first 2026-12-17）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线 audio-first **不按镜窗口拦截**，合成后按实测时长 + 尾长（0.7s）**无条件回写故事板镜长与镜页 `data-shot-seconds`**（只对过短/超 20s 告警）——所以代码路线请先把 §03 旁白定稿（每镜 ≥30 字、讲清机制点），再调本工具出音频，镜长会自己跟上。'
         + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按总时长预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
         + '**本地兜底（PR0 2026-12-17）**：远端语音合成失败（网络/生成/归档类，如 CS-GEN-210）时宿主会自动切本地 TTS（本地 edge 服务优先、macOS say 兜底），产物照常落盘并标 `localTts`，回执给明确警告；**不要用 bash 自己调 TTS 服务绕过本工具**（会丢绑镜/回写/缓存）。'
@@ -3848,11 +3852,44 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const shotRefMap = lineShotRefs.some(ref => ref !== '')
           ? await resolveShotRefMap(registry, projectId, lineShotRefs.filter(ref => ref !== ''))
           : new Map<string, string>()
+        // 2026-12-24（D5）：同一批里多条旁白解析到同一张分镜卡 ⇒ 合成前整批拒收（0 额度）。
+        // 文案早就写「同一 shotRef 只能出现一次」，但代码层不去重、不拒收；现在与
+        // web_render_timeline.narrations 的「同一镜只能一段」同口径，提前在这里拦下。
+        const shotRefOccurrences = new Map<string, number[]>()
+        lineShotRefs.forEach((ref, index) => {
+          if (ref === '') return
+          const cardId = shotRefMap.get(ref)
+          if (cardId === undefined) return
+          const list = shotRefOccurrences.get(cardId) ?? []
+          list.push(index)
+          shotRefOccurrences.set(cardId, list)
+        })
+        const duplicatedShotRefs = [...shotRefOccurrences.entries()].filter(([, indexes]) => indexes.length > 1)
+        if (duplicatedShotRefs.length > 0) {
+          const detail = duplicatedShotRefs.map(([cardId, indexes]) => {
+            const firstRef = lineShotRefs[indexes[0] ?? 0] ?? cardId
+            const lineNos = indexes.map((index) => index + 1).join('、')
+            return `「${firstRef}」出现在第 ${lineNos} 段（同一张分镜卡 ${cardId}）`
+          }).join('；')
+          throwError('CS-AGENT-FIX', {
+            message: `同一批旁白里同一镜出现多次：${detail}。一镜一段——同镜多句请合并成一条 text（句号连接），或拆成两次调用；本批未合成任何一段（0 额度）。`,
+          })
+        }
         // 锚只解析一次：N 段共用同一个后端句柄（每段各解析一次会重复 promote，白等网络）。
+        // D7：同时算稳定身份（node:<id>@<rev> / lib:<id> / 句柄）供缓存 key 用，消掉换写法 miss。
         const rawRef = a.voice?.refaudio
-        const refaudio = rawRef !== undefined && rawRef.trim() !== ''
-          ? await resolveRefValue(registry, projectId, rawRef, library, 'audio')
-          : undefined
+        let refaudio: string | undefined
+        let refaudioIdentity: string | undefined
+        if (rawRef !== undefined && rawRef.trim() !== '') {
+          const resolvedRef = await resolveRefEntryValue(registry, projectId, rawRef, library, 'audio')
+          refaudio = resolvedRef.value
+          try {
+            const refNodes = (await registry.readCanvas(projectId)).nodes
+            refaudioIdentity = refaudioIdentityOfResolution(resolvedRef, refNodes)
+          } catch {
+            refaudioIdentity = resolvedRef.sourceRef ?? resolvedRef.value
+          }
+        }
         const instruct = a.voice?.instructPrompt
         // CV-500 B2-2：目标时长上限 = min(交付目标时长, 显式 maxSeconds)。
         // 取更严的那个而不是让显式参数覆盖项目目标 —— 否则「传个大数」就能绕过预检，
@@ -3918,17 +3955,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (windowCheck.rejectMessage !== null) {
           throwError('CS-AGENT-FIX', { message: windowCheck.rejectMessage })
         }
-        let liveNarrationNodeIds: Set<string> | undefined
-        const liveNarrationNodeIdsOf = async (): Promise<Set<string>> => {
-          if (liveNarrationNodeIds === undefined) {
-            const canvas = await registry.readCanvas(projectId)
-            liveNarrationNodeIds = new Set(canvas.nodes
-              .filter((node) => node.kind === 'audio' && node.toolName === 'tts_voiceover'
-                && node.retired !== true && node.supersededBy === undefined)
-              .map((node) => node.id))
-          }
-          return liveNarrationNodeIds
-        }
         const narration = await generateNarration({
           synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
           resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
@@ -3937,8 +3963,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           cacheGet: async (key) => {
             const cached = await readNarrationCache(projectDir, key)
             if (cached === undefined) return undefined
-            const liveIds = await liveNarrationNodeIdsOf()
-            return liveIds.has(cached.nodeId) ? cached : undefined
+            // D7：不仅看节点是否活跃，还要核对修订号 / URL / 文本 —— 原地覆盖后旧条目必 miss。
+            const nodes = (await registry.readCanvas(projectId)).nodes
+            const node = nodes.find((entry) => entry.id === cached.nodeId)
+            return speechCacheEntryMatchesNode(cached, node) ? cached : undefined
           },
           cacheSet: (key, entry) => writeNarrationCache(projectDir, key, entry, { now: () => Date.now() }),
         }, {
@@ -3957,6 +3985,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
               voice: {
                 ...(instruct !== undefined && instruct.trim() !== '' ? { instructPrompt: instruct } : {}),
                 ...(refaudio !== undefined ? { refaudio } : {}),
+                ...(refaudioIdentity !== undefined ? { refaudioIdentity } : {}),
               },
             }
             : {}),

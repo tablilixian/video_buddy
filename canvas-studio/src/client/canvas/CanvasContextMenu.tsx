@@ -86,6 +86,8 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
   const retryAction = retryActionFor(node)
   // CV-159：参考图片也可作废 / 恢复（样张重出后旧图退出参考池）。
   const isRefImage = node.kind === 'image' && node.isReference === true
+  // 2026-12-24（D9）：音频也可作废 / 恢复 —— 给存量同镜重复配音一个用户可控的清理口。
+  const isAudio = node.kind === 'audio'
   // CV-198：能不能复制到**系统**剪贴板由计划决定 —— 视频 / 音频 / 托盘没有可送
   // 剪贴板的载荷，菜单项**不出现**（而不是「点了报错」）。文案也取自计划，
   // 免得菜单与 toast 两边各写一份措辞。
@@ -145,7 +147,7 @@ export const CanvasContextMenu = forwardRef<HTMLDivElement, CanvasContextMenuPro
           origin）与布局的「上传素材按来源分栏」同源，两处不会漂移。 */}
       {node.kind === 'video' && node.toolName === 'upload_video' && !node.isLoading
         && item(t('contextSplitVideo'), () => { onSplitVideo(node.id) })}
-      {(isShot || isRefImage) && item(
+      {(isShot || isRefImage || isAudio) && item(
         retired
           ? (isRefImage ? t('contextRestoreReference') : t('contextRestoreUsage'))
           : (isRefImage ? t('contextRetireReference') : t('contextRetireUsage')),

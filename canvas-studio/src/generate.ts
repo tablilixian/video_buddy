@@ -26,6 +26,7 @@ import { composeImagePrompt } from './prompt-injection.js'
 import { isBriefDrivenParams, isBriefStaleParams } from './native-brief.js'
 import { composeVideoPrompt, hasPromptSpecSegments, type VideoPromptSpec } from './prompt-spec.js'
 import { applySupersede, planSupersede } from './shot-versions.js'
+import { mergeSpeechOverwriteSourceIds, planSpeechWrite, type SpeechWriteParams } from './speech-slot.js'
 import type { StudioAsset, StudioCanvasNode, StudioCanvasOperationType } from './contracts/canvas.js'
 import { allReferenceHandlesOf } from './node-params.js'
 import { AUDIO_NODE_HEIGHT, AUDIO_NODE_WIDTH, INSTRUMENTAL_LYRICS, SEED_SHOT_TOOL, STORYBOARD_NODE_TOOL, isShotCard, isSoundSpecNode } from './contracts/canvas.js'
@@ -1295,6 +1296,51 @@ async function recordReferenceHandle(
     manifest.assetIds = { ...(manifest.assetIds ?? {}), [assetFile]: handle }
     // AR-03：队列防并发撕档，原子写防「写一半进程没了」——半截 JSON 读回即空表，
     // 虽可自愈但会白白丢一批句柄映射。与 canvas / 注册表同口径。
+    await writeFileAtomic(file, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
+  })
+  manifestQueue = run.catch(() => {})
+  return run
+}
+
+/**
+ * D4 配套（2026-12-24）：原地覆写同名资产后，作废其在参考句柄 manifest 中的反查缓存。
+ *
+ * `assetIds[file]` 指向的是**旧内容**上传得到的后端 asset_id（服务端按内容存证）。
+ * 同名覆写换了字节后若不清它，后续 `@ref` / `refaudio` 仍会 promote 出旧句柄，
+ * 克隆到被覆盖前的旧音频；下次引用会重新上传当前文件并写回新句柄。
+ */
+export async function forgetPromotedAssetFile(
+  registry: ProjectRegistry,
+  projectId: string,
+  assetFile: string,
+): Promise<void> {
+  const run = manifestQueue.then(async () => {
+    const file = referenceManifestFile(registry, projectId)
+    let manifest: ReferenceManifest
+    try {
+      const parsed = JSON.parse(await readFile(file, 'utf8')) as ReferenceManifest
+      if (parsed === null || typeof parsed !== 'object'
+        || parsed.handles === null || typeof parsed.handles !== 'object') return
+      manifest = {
+        version: 2,
+        handles: { ...parsed.handles },
+        ...(parsed.assetIds !== null && typeof parsed.assetIds === 'object' ? { assetIds: { ...parsed.assetIds } } : {}),
+      }
+    } catch {
+      return
+    }
+    let changed = false
+    if (manifest.assetIds !== undefined && manifest.assetIds[assetFile] !== undefined) {
+      delete manifest.assetIds[assetFile]
+      changed = true
+    }
+    for (const [handle, targetFile] of Object.entries(manifest.handles)) {
+      if (targetFile === assetFile) {
+        delete manifest.handles[handle]
+        changed = true
+      }
+    }
+    if (!changed) return
     await writeFileAtomic(file, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 })
   })
   manifestQueue = run.catch(() => {})
@@ -4331,12 +4377,76 @@ function normalizeRefaudioError(error: unknown): never {
   throw error
 }
 
+/**
+ * TTS 2026-12-24：内部返回多带修订号 `generationId`（供旁白缓存锚/校验用）；
+ * 不进对外 output schema（`tts_voiceover` 工具在返回前剥掉，SpeechResult 本身不含此字段）。
+ */
+export interface SpeechResultInternal extends SpeechResult {
+  generationId?: string
+}
+
+/** 同源资产 URL → 项目内文件名（非本项目资产返回 null）。 */
+function speechFileOfUrl(url: string | undefined, projectId: string): string | null {
+  if (url === undefined) return null
+  const key = assetKeyFromUrl(url)
+  if (key === null || !key.startsWith(`${projectId}/`)) return null
+  return key.slice(projectId.length + 1)
+}
+
+/**
+ * CV-271：语音合成（`tts_voiceover`，Drama `txt2speech` / VoxCPM2 / `tts_cpm.json`）。
+ *
+ * 与 `generateMusic` 同型的旁路音频生产函数：同步端点、产物落**音频节点**。
+ * 与音乐生成的三点差异：
+ * ① **无时长入参** —— 合成时长由文本长度决定，节点 `duration` 只能落盘后 ffprobe
+ *    实测（探测失败不伪造，省略字段）；② **无重试自愈** —— txt2audio 的偶发 500
+ *    在 txt2speech 无同型证据（探针单发即成），不引入没有依据的重试机制；
+ * ③ 合成文本写进节点 `lyrics` 字段（音频卡片复用歌词摘要位显示「念的是什么」，
+ *    UI 无需为配音新开显示通道）。
+ *
+ * 2026-12-24（TTS 重复配音统一方案）：写入前经 `planSpeechWrite` 决策三态——
+ * 同镜重配原地覆盖该镜现有节点（节点 id / 文件路径不变，不堆新卡）、同镜同参数直接复用
+ * （0 额度）、显式 `replaces`/`retryOf` 强制覆盖；无镜通铺仍新增。先合成成功再覆写，
+ * 失败不毁旧音。
+ */
 export async function generateSpeech(
   registry: ProjectRegistry,
   projectId: string,
   params: SpeechParams,
   signal?: AbortSignal,
-): Promise<SpeechResult> {
+): Promise<SpeechResultInternal> {
+  // 合成前先读画布做写入决策：复用（0 额度）与 replaces 目标校验都不能等到合成之后。
+  const preCanvas = await registry.readCanvas(projectId)
+  const planParams: SpeechWriteParams = {
+    text: params.text,
+    ...(params.instructPrompt !== undefined ? { instructPrompt: params.instructPrompt } : {}),
+    ...(params.refaudio !== undefined ? { refaudio: params.refaudio } : {}),
+    ...(params.speed !== undefined ? { speed: params.speed } : {}),
+    ...(params.pitchSemitones !== undefined ? { pitchSemitones: params.pitchSemitones } : {}),
+    ...(params.shotNodeIds !== undefined ? { shotNodeIds: params.shotNodeIds } : {}),
+    ...(params.retryOf !== undefined ? { retryOf: params.retryOf } : {}),
+  }
+  const plan = planSpeechWrite(preCanvas.nodes, planParams)
+  if (plan.action === 'reject') {
+    throwError('CS-AGENT-FIX', { message: plan.reason })
+  }
+  if (plan.action === 'reuse') {
+    const target = plan.target
+    const reusedUrl = target.url as string
+    return {
+      url: reusedUrl,
+      filename: speechFileOfUrl(reusedUrl, projectId) ?? reusedUrl.split('/').pop() ?? '',
+      nodeId: target.id,
+      duration: target.duration ?? 0,
+      text: target.lyrics ?? params.text,
+      generationId: typeof target.generationId === 'string' && target.generationId.length > 0
+        ? target.generationId
+        : reusedUrl,
+      ...(plan.warnings.length > 0 ? { warnings: [...plan.warnings] } : {}),
+    }
+  }
+  const planWarnings: string[] = [...plan.warnings]
+
   // REQ-032 Step 4（H3）：参考音色 `local:<assetFile>` → 现换新鲜 Drama 句柄。
   // 每次发送都 promote（避开句柄时效），非前缀（agent 直传句柄）原样透传。
   let refaudio = params.refaudio
@@ -4355,7 +4465,7 @@ export async function generateSpeech(
   }
   // PR0（2026-12-17）：远端失败（网络/生成/归档类）时切本地 TTS 兜底 —— audio-first 下
   // 旁白音频决定全片镜长，TTS 是关键路径，不能因为后端归档故障整条链路卡死。
-  const warnings: string[] = []
+  const warnings: string[] = [...planWarnings]
   let final: GenerationSnapshot | undefined
   let produced: { bytes: Buffer; ext: string }
   let localTtsEngine: LocalTtsEngine | undefined
@@ -4395,6 +4505,19 @@ export async function generateSpeech(
     )
   }
   const canvas = await registry.readCanvas(projectId)
+  // 合成期间目标可能被并发删除/作废：不能盲写旧快照；目标没了就退回新增（不丢已花额度的产物）。
+  let overwriteTarget: StudioCanvasNode | undefined
+  if (plan.action === 'overwrite') {
+    const fresh = canvas.nodes.find((node) => node.id === plan.target.id)
+    const invalid = fresh === undefined || fresh.kind !== 'audio' || fresh.toolName !== 'tts_voiceover'
+      || fresh.retired === true || fresh.supersededBy !== undefined
+    if (invalid) {
+      warnings.push(`覆盖目标节点 ${plan.target.id} 在合成期间已失效（被删除/作废/取代），本次改为新增配音节点。`)
+    } else {
+      overwriteTarget = fresh
+    }
+  }
+  const overwrite = overwriteTarget !== undefined
   let sourceIds = resolveSourceIds(canvas.nodes, params.sourceUrls)
   // 显式声明两支同权：`shotNodeIds`（绑镜）与 `sourceNodeIds`（泛指来源）一起并入，
   // 去重后过滤指向已删节点的幽灵 id（与 music_generation 同口径）。
@@ -4421,76 +4544,121 @@ export async function generateSpeech(
   await mkdir(directory, { recursive: true })
   // 迁移 B3-2：产物字节已在分支内经 content 端点下载。
   const bytes = produced.bytes
-  const nodeId = newAssetId()
-  const file = `${nodeId}.${produced.ext}`
-  await writeFile(join(directory, file), bytes)
-  await recordAssetHistory(registry, projectId, { file, tool: 'tts_voiceover', size: bytes.length }).catch(() => {})
-  // O-09：语速 / 音高在**宿主侧**用 ffmpeg 后处理（后端没有这两个字段）。
-  // 先写临时文件再 rename 覆盖 —— ffmpeg 不能同文件读写。失败不阻断交付（TTS 已成功），
-  // 只把原因放进 warnings 让模型如实告知用户。
-  if (params.speed !== undefined || params.pitchSemitones !== undefined) {
-    const localPath = join(directory, file)
-    const postPath = join(directory, `${nodeId}-post.mp3`)
-    const post = await postProcessSpeech(localPath, postPath, {
-      ...(params.speed !== undefined ? { speed: params.speed } : {}),
-      ...(params.pitchSemitones !== undefined ? { pitchSemitones: params.pitchSemitones } : {}),
-    })
-    warnings.push(...post.warnings)
-    if (post.applied) {
-      await rename(postPath, localPath)
+  let nodeId: string
+  let file: string
+  let url: string
+  if (overwrite) {
+    nodeId = overwriteTarget!.id
+    const originalUrl = overwriteTarget!.url as string
+    const currentFile = speechFileOfUrl(originalUrl, projectId)
+    const currentExt = currentFile !== null && currentFile.includes('.')
+      ? currentFile.split('.').pop()!.toLowerCase()
+      : ''
+    if (currentFile !== null && currentExt === produced.ext.toLowerCase()) {
+      // D4：沿用目标原文件名 `<nodeId>.<ext>` 同名覆写，保住 web_render_timeline.narrations.path 口径。
+      file = currentFile
+      url = originalUrl
     } else {
-      // 失败的临时产物可能残留半截，清掉（单文件删除，不触发批量闸）。
-      await rm(postPath, { force: true }).catch(() => {})
+      // 极端分支（本地兜底产物扩展名与远端不一致 / 目标不是项目内资产）：退回新文件名 + 改 URL。
+      file = `${overwriteTarget!.id}.${produced.ext}`
+      url = `/canvas-studio/assets/${projectId}/${file}`
+      warnings.push(
+        `覆盖产物扩展名与目标节点原文件不一致（原 ${currentExt === '' ? '无扩展名/非项目内资产' : currentExt}，新 ${produced.ext}），`
+        + `已退回新文件名 ${file} 并更新节点 URL；旧时间轴的绝对路径需重跑时间轴。`,
+      )
     }
+  } else {
+    nodeId = newAssetId()
+    file = `${nodeId}.${produced.ext}`
+    url = `/canvas-studio/assets/${projectId}/${file}`
   }
-  const url = `/canvas-studio/assets/${projectId}/${file}`
+  const finalPath = join(directory, file)
+  const tempFile = join(directory, `.tmp-${newAssetId()}-${file}`)
+  await writeFile(tempFile, bytes)
+  try {
+    let sourcePath = tempFile
+    // O-09：语速 / 音高在**宿主侧**用 ffmpeg 后处理（后端没有这两个字段）。
+    // 先写临时文件再 rename 覆盖 —— ffmpeg 不能同文件读写。失败不阻断交付（TTS 已成功），
+    // 只把原因放进 warnings 让模型如实告知用户。临时文件对旧音零影响（失败不毁旧音）。
+    if (params.speed !== undefined || params.pitchSemitones !== undefined) {
+      const postPath = join(directory, `.tmp-${newAssetId()}-${file}.post.mp3`)
+      const post = await postProcessSpeech(tempFile, postPath, {
+        ...(params.speed !== undefined ? { speed: params.speed } : {}),
+        ...(params.pitchSemitones !== undefined ? { pitchSemitones: params.pitchSemitones } : {}),
+      })
+      warnings.push(...post.warnings)
+      if (post.applied) {
+        await rm(tempFile, { force: true }).catch(() => {})
+        sourcePath = postPath
+      } else {
+        await rm(postPath, { force: true }).catch(() => {})
+      }
+    }
+    await rename(sourcePath, finalPath)
+  } finally {
+    await rm(tempFile, { force: true }).catch(() => {})
+  }
+  await recordAssetHistory(registry, projectId, { file, tool: 'tts_voiceover', size: bytes.length }).catch(() => {})
+  if (overwrite) {
+    // 同名覆写换了内容 ⇒ 作废该文件旧的后端句柄缓存，后续参考/克隆才会重新上传新音频。
+    await forgetPromotedAssetFile(registry, projectId, file).catch(() => {})
+  }
   // 真实时长以 ffprobe 实测为准（响应 duration 是生成耗时，探针实测差 2.8 倍）；
   // 探测失败不伪造时长 —— 节点省略 duration 字段（角标不显示，好过显示错值）。
-  const probedDuration = await probeMediaDuration(join(directory, file), undefined, signal)
-  // 落点：血缘来源右侧（绑了分镜卡就贴着自己那张卡）。2026-12-15 真机：此前写死
-  // `(0,0)`，一批配音生成完全叠在画布原点，只有用户手点「整理布局」才归位。
-  const placement = deriveNodePlacement(canvas.nodes, sourceIds, AUDIO_NODE_WIDTH, AUDIO_NODE_HEIGHT)
-  const node: StudioCanvasNode = {
-    id: nodeId,
-    kind: 'audio',
-    url,
-    x: placement.x,
-    y: placement.y,
-    width: AUDIO_NODE_WIDTH,
-    height: AUDIO_NODE_HEIGHT,
-    createdAt: Date.now(),
-    title: '配音',
-    ...(probedDuration > 0 ? { duration: probedDuration } : {}),
-    // 复用歌词位显示「念的是什么」：卡片首行摘要 + 播放器窗口全文（与音乐同通道）。
-    lyrics: params.text,
-    toolName: 'tts_voiceover',
-    generationId: final?.id ?? `local-${nodeId}`,
-    runId: nodeId,
-    origin: 'agent',
-    sourceIds,
-    operationType: 'text-to-audio',
-    generationPrompt,
-  }
-  if (params.retryOf !== undefined) {
-    // D-08：改词重配时若**显式绑了镜**，把分镜卡并进既有血缘 —— 是「补上」不是「覆盖」：
-    // 旧血缘里可能还连着关键帧/参考图，直接换成新的会莫名断掉用户已经看到的连线。
-    // 没绑镜则一个血缘字段都不动（存量节点重配行为完全不变）。
-    const previous = canvas.nodes.find(entry => entry.id === params.retryOf)
+  const probedDuration = await probeMediaDuration(finalPath, undefined, signal)
+  // 本地兜底也要每次换修订（D7）：`local-${nodeId}` 原地覆写时永远不变会骗过缓存。
+  const generationId = final?.id ?? `local-${newAssetId()}`
+  if (overwrite) {
+    const target = overwriteTarget!
+    // D6：本次带镜重配时，新镜集替换旧分镜卡、非分镜血缘保留（不再并集保留旧镜卡 ⇒ 一条配音挂两镜）。
     const retrySourceIds = params.shotNodeIds !== undefined && params.shotNodeIds.length > 0
-      ? mergeSourceIds(previous?.sourceIds ?? [], sourceIds)
+      ? mergeSpeechOverwriteSourceIds(target.sourceIds ?? [], sourceIds, canvas.nodes)
       : undefined
-    await overwriteNodeAsset(registry, projectId, params.retryOf, {
+    await overwriteNodeAsset(registry, projectId, target.id, {
       url,
       ...(probedDuration > 0 ? { duration: probedDuration } : {}),
       lyrics: params.text,
       toolName: 'tts_voiceover',
-      generationId: final?.id ?? `local-${nodeId}`,
+      ...(target.title === undefined ? { title: '配音' } : {}),
+      generationId,
       operationType: 'text-to-audio',
       generationPrompt,
       ...(retrySourceIds !== undefined ? { sourceIds: retrySourceIds } : {}),
     })
   } else {
+    // 落点：血缘来源右侧（绑了分镜卡就贴着自己那张卡）。2026-12-15 真机：此前写死
+    // `(0,0)`，一批配音生成完全叠在画布原点，只有用户手点「整理布局」才归位。
+    const placement = deriveNodePlacement(canvas.nodes, sourceIds, AUDIO_NODE_WIDTH, AUDIO_NODE_HEIGHT)
+    const node: StudioCanvasNode = {
+      id: nodeId,
+      kind: 'audio',
+      url,
+      x: placement.x,
+      y: placement.y,
+      width: AUDIO_NODE_WIDTH,
+      height: AUDIO_NODE_HEIGHT,
+      createdAt: Date.now(),
+      title: '配音',
+      ...(probedDuration > 0 ? { duration: probedDuration } : {}),
+      // 复用歌词位显示「念的是什么」：卡片首行摘要 + 播放器窗口全文（与音乐同通道）。
+      lyrics: params.text,
+      toolName: 'tts_voiceover',
+      generationId,
+      runId: nodeId,
+      origin: 'agent',
+      sourceIds,
+      operationType: 'text-to-audio',
+      generationPrompt,
+    }
     await registry.appendCanvasNode(projectId, node)
   }
-  return { url, filename: file, nodeId: params.retryOf ?? nodeId, ...(probedDuration > 0 ? { duration: probedDuration } : { duration: 0 }), text: params.text, ...(warnings.length > 0 ? { warnings } : {}) }
+  return {
+    url,
+    filename: file,
+    nodeId: overwrite ? overwriteTarget!.id : nodeId,
+    ...(probedDuration > 0 ? { duration: probedDuration } : { duration: 0 }),
+    text: params.text,
+    generationId,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  }
 }

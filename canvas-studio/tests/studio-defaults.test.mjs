@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import {
   FALLBACK_ASPECT_RATIO,
   FALLBACK_RESOLUTION,
+  FALLBACK_VIDEO_RESOLUTION,
   FALLBACK_TARGET_DURATION,
   AUTO_ANSWER_MARKER,
   AUTO_ANSWER_OPTION_PATTERN,
@@ -84,12 +85,12 @@ test('项目没预置画幅时落到设置页（两层能各自生效，不是�
   assert.equal(defaults.targetDurationSource, 'plan')
 })
 
-test('什么都不知道时用兜底常量（16:9 / 30s / 720p，导出常量即真值）', () => {
+test('什么都不知道时用兜底常量（16:9 / 30s / 图片 720p / 视频 1080p，导出常量即真值）', () => {
   const defaults = resolveStudioDefaults()
   assert.equal(defaults.aspectRatio, FALLBACK_ASPECT_RATIO)
   assert.equal(defaults.targetDuration, FALLBACK_TARGET_DURATION)
   assert.equal(defaults.imageResolution, FALLBACK_RESOLUTION)
-  assert.equal(defaults.videoResolution, FALLBACK_RESOLUTION)
+  assert.equal(defaults.videoResolution, FALLBACK_VIDEO_RESOLUTION)
   assert.equal(defaults.aspectRatioSource, 'fallback')
   assert.equal(defaults.targetDurationSource, 'fallback')
   assert.equal(defaults.imageResolutionSource, 'fallback')
@@ -105,7 +106,7 @@ test('脏值不传播：非法画幅 / 非法时长 / 非法档位一律回落�
   })
   assert.equal(defaults.aspectRatio, FALLBACK_ASPECT_RATIO, '4:3 不是合法画幅（enum 只有三档）')
   assert.equal(defaults.targetDuration, FALLBACK_TARGET_DURATION, '负数时长必须丢弃')
-  assert.equal(defaults.videoResolution, FALLBACK_RESOLUTION, '4k 是表外档位，不许复活')
+  assert.equal(defaults.videoResolution, FALLBACK_VIDEO_RESOLUTION, '4k 是表外档位，不许复活')
   assert.equal(defaults.imageResolution, FALLBACK_RESOLUTION, '脏档位不得串到图片侧')
   assert.equal(defaults.aspectRatioSource, 'fallback')
   assert.equal(defaults.targetDurationSource, 'fallback')

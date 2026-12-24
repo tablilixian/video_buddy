@@ -133,12 +133,12 @@ write_storyboard({
 
 ### 2.3 `web_render_shot`
 
-参数：`shotId`（必填，须与故事板逐字一致）；`quality` = `draft`（1x 快草稿）/ `standard`（2x crf23）/ `high`（2x crf18 交付，缺省）；
-`shotSeconds` / `width` / `height` / `fps`（**已实测镜忽略显式 `shotSeconds`**，以故事板锁定值为准；未实测镜与故事板镜长不同时按传入值渲染并给 `ℹ` 提示）；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
+参数：`shotId`（必填，须与故事板逐字一致）；`quality` = `draft`（1x 采集 + crf23）/ `standard`（2x 采集 + crf23）/ `high`（2x 采集超采样 + crf18 交付，缺省）——**成片尺寸按项目输出规格（创建页画幅+清晰度），三档只差采集/编码质量，不会把 1080P 变 4K**；
+`shotSeconds` / `width` / `height` / `fps`（`width`/`height` 只是设计画布，不是成片分辨率；**已实测镜忽略显式 `shotSeconds`**，以故事板锁定值为准；未实测镜与故事板镜长不同时按传入值渲染并给 `ℹ` 提示）；`withCover` / `withSnapshot`（缺省 true）；`force`（源码未变也重渲）。
 
 - **定稿一次到位**：预览构图用 `web_preview_open`；定稿直接缺省 `high` 渲一次（回执自带抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）。
   **不要「先 draft 再 high」**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
-- 若已渲过草稿镜：直接 `web_render_timeline({ shotIds, quality: "high" })` 会自动把草稿镜升级，不必逐镜再调 `web_render_shot high`。
+- 盘上已有旧镜：尺寸/帧率不符合项目输出规格的会自动按规格重渲；符合规格且源文件未变的复用（不必逐镜再调 `web_render_shot high`）。
 返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
 - **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面（抽帧评审拼版图/评审大图只落盘给 agent 核对 acceptance：只读观察、不据此重渲，不落画布）；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
@@ -197,12 +197,12 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `shotIds` | 是 | 按播放顺序的镜 id（≥1） |
-| `quality` | 否 | `high`(缺省) / `standard` / `draft`；缺省 high 时盘上草稿镜**自动升级重渲**（正式档复用）；只有显式 `draft` 才留草稿镜 |
+| `quality` | 否 | `high`(缺省) / `standard` / `draft`；只控采集倍率/编码质量，成片尺寸始终按项目输出规格（创建页画幅+清晰度）；盘上尺寸或帧率不符规格的旧镜自动重渲，符合规格的复用 |
 | `fps` | 否 | 缺省 30，必须与各镜一致 |
 | `narrations` | 否 | `[{ path, shotId }]`：逐镜旁白；**同一镜只能一段**；`shotId` 必须在 `shotIds` 里；`path` 必须存在（绝对路径） |
 | `narrationPath` | 否 | 单文件旁白绝对路径；与 `narrations` **互斥** |
 | `bgmPath` / `bgmVolume` | 否 | BGM 绝对路径 / 混音比（缺省 0.35，不是响度旋钮） |
-| `subtitles` | 否 | 成片硬字幕数组 `[{ start, end, zh?, en?, text? }]`（秒；`text` 是 `zh` 简写，与 `subtitle_burn` 同格式）。拼片/混音完成后**一次** veryfast 重编码烧入（4K 43s 约 1 分钟），交付即带字幕版；**不要**另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video` |
+| `subtitles` | 否 | 成片硬字幕数组 `[{ start, end, zh?, en?, text? }]`（秒；`text` 是 `zh` 简写，与 `subtitle_burn` 同格式）。拼片/混音完成后**一次** veryfast 重编码烧入（按项目输出规格），交付即带字幕版；**不要**另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video` |
 | `outputName` | 否 | 缺省 `timeline-<镜数>shots.mp4`（落 `<项目目录>/build/web-native/`） |
 
 返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。

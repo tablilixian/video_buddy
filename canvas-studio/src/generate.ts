@@ -400,6 +400,8 @@ function resolutionOf(params: GenerateParams, kind: 'image' | 'video', planVideo
     planValue: kind === 'video' ? planVideoResolution : undefined,
     // `?.()` 防御式调用：测试注入的 cfg mock 可能缺新字段，缺省按未配置处理。
     settingValue: kind === 'video' ? runtime().defaultVideoResolution?.() : runtime().defaultImageResolution?.(),
+    // 视频出厂兜底统一 1080P（与 DEFAULT_VIDEO_RESOLUTION_ID 同源）；图片维持 720P。
+    ...(kind === 'video' ? { fallbackValue: DEFAULT_VIDEO_RESOLUTION_ID } : {}),
   }).id
 }
 

@@ -142,6 +142,52 @@ function request(root, overrides = {}) {
   }
 }
 
+// ── 项目 OutputSpec：成片尺寸优先于 quality 档位 ──
+
+test('T-20 项目输出规格：传入 outputSize 时按规格缩放，回执报产物尺寸而非采集尺寸', async () => {
+  const { root } = await makeShot()
+  try {
+    const encodes = []
+    const { deps: d } = deps({
+      deps: {
+        startEncode: (options) => {
+          encodes.push(options)
+          const state = { frames: 0, aborted: false }
+          return {
+            get frames() { return state.frames },
+            async pushFrame() { state.frames += 1 },
+            async finish() {
+              return {
+                path: options.outputPath,
+                frames: state.frames,
+                durationSeconds: state.frames / options.fps,
+                width: options.scaleTo?.width ?? options.width,
+                height: options.scaleTo?.height ?? options.height,
+                bytes: 1000,
+              }
+            },
+            async abort() { state.aborted = true },
+          }
+        },
+      },
+    })
+    const outcome = await renderShot(request(root, {
+      fps: 1,
+      shotSeconds: 1,
+      outputSize: { width: 864, height: 480 },
+      withCover: false,
+    }), d)
+    assert.equal(outcome.ok, true)
+    assert.ok(encodes.length === 1)
+    assert.deepEqual(encodes[0].scaleTo, { width: 864, height: 480 })
+    assert.equal(outcome.receipt.width, 864)
+    assert.equal(outcome.receipt.height, 480)
+    assert.match(outcome.note, /864×480/u)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 // ── 预检门 ──
 
 test('T-20 预检 FAIL **不启动渲染**：不建窗、不编码', async () => {

@@ -63,7 +63,7 @@ export function resolutionDisplaysFor(scope: ResolutionScope): readonly Resoluti
 export const RESOLUTION_DISPLAY: readonly ResolutionDisplay[] = resolutionDisplaysFor('video')
 
 /**
- * 首页默认档位 = **视频**出厂默认（480P）。
+ * 首页默认档位 = **视频**出厂默认（1080P）。
  *
  * 2026-10-27 拍板：首页那个下拉只作用于视频（图片档位在图片节点里调），所以它的
  * 默认值必须跟视频出厂值一致 —— 用图片的 720P 会让「没选就用 480P」不成立。

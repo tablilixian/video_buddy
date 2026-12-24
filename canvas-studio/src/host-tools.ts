@@ -129,9 +129,9 @@ import { generateNarration, readMeasuredNarrationCps } from './narration.js'
 import { readNarrationCache, writeNarrationCache, speechCacheEntryMatchesNode } from './tts-cache.js'
 import { refaudioIdentityOfResolution } from './speech-slot.js'
 import { DEFAULT_VOICE_GAP_SECONDS, MAX_NARRATION_LINES, VOICE_FPS, type VoiceFps } from './voice-timeline.js'
-import { DEFAULT_RESOLUTION, OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_VIDEO_ASYNC_HINT } from './config.js'
+import { OUTPUT_SIZE, newAssetId, DRAMA_SERIAL_HINT, DRAMA_VIDEO_ASYNC_HINT } from './config.js'
 import { generationParamsOf } from './node-params.js'
-import { normalizeResolutionId, resolutionRank } from './resolution-tiers.js'
+import { DEFAULT_VIDEO_RESOLUTION_ID, normalizeResolutionId, resolutionRank } from './resolution-tiers.js'
 import type { VideoProviderId, VideoResolution } from './providers/types.js'
 import { runShotQc, renderQcText, defaultQcExpect, deriveQcContext, DEFAULT_QC_BUDGET, type QcShotResult } from './quality-check.js'
 import { runVideoShotQc, aggregateVideoQc, buildVideoQcRecord, validateQcTargetInput, VIDEO_QC_BUDGET } from './video-qc.js'
@@ -1953,10 +1953,10 @@ function isShotIdStoryboardRef(value: string | undefined): boolean {
 
 /**
  * renderResult 在无真实分辨率时的兜底尺寸（成片探测失败时）。
- * CV-187：与默认档同源（`OUTPUT_SIZE[DEFAULT_RESOLUTION]`）——不再硬编码 1280×720，
- * 否则改默认档时这里会静默留下一组旧像素。
+ * CV-187：与视频默认档同源（`OUTPUT_SIZE[DEFAULT_VIDEO_RESOLUTION_ID]` = 1080P）——不再硬编码，
+ * 也不再用旧图片默认 720P，避免合成节点回退尺寸与项目输出规格不一致。
  */
-const COMPOSED_FALLBACK = { ...OUTPUT_SIZE[DEFAULT_RESOLUTION] }
+const COMPOSED_FALLBACK = { ...OUTPUT_SIZE[DEFAULT_VIDEO_RESOLUTION_ID] }
 
 /**
  * resolution 工具参数的枚举与描述（CV-187）—— **video_generate / video_composite
@@ -1980,18 +1980,17 @@ const RESOLUTION_ENUM = Object.keys(OUTPUT_SIZE) as VideoResolution[]
  * —— 三档的**端点可用性**已按该 schema 逐端点确认（i2v / t2v / ref2v 都收 resolution，
  * 枚举 480P/768P/2K/4K、默认 2K；i2v 只是没有 aspect_ratio，画幅跟随首帧）。
  *
- * ⚠️ C-8（2026-10-02 复核）：视频出厂默认是 **480p**（`defaultVideoResolution`，
- * 与图片默认 720P 是两个字段）——本描述曾把某一档标成「（默认）… 用 X」，agent 照做
- * 显式传参，静默盖过用户的 480p 设置。修法：描述只讲机制（缺省走设置、
- * 传参即显式覆盖），并写明「未经用户要求不要传」；出厂值用 source 守卫测试钉住
- * （tests/resolution-tier.test.mjs），再漂移会直接红。
+ * ⚠️ 视频出厂默认是 **1080P**（`DEFAULT_VIDEO_RESOLUTION_ID`，与图片默认 720P 是两个字段）——
+ * 本描述与注释必须和 `resolution-tiers.ts` 同源，不能再写旧的 480P 出厂默认。修法：描述只讲机制
+ * （缺省走项目预置/设置页、传参即显式覆盖），并写明「未经用户要求不要传」。
  */
 const RESOLUTION_PARAM_DESC =
   '分辨率档位：480P(864×480) / 720P(1376×768) / 1080P(1920×1088)，宽高均为 32 的倍数（H3 规格）。'
   + '⚠️ 按 H3 规格，480P / 720P 是**原生生成**档，1080P 是在 720P 基础上**上采样**——'
   + '1080P 不带来更多真实细节，只是画幅更大、更贵。'
-  + '缺省（不传）的取值顺序：**项目预置 → 设置页「视频默认分辨率」→ 出厂 480P**。'
-  + '⚠️ 本参数是**显式覆盖**：一旦传值就以传参为准、盖过项目预置与设置——'
+  + '缺省（不传）的取值顺序：**项目预置（创建页选择的清晰度） → 设置页「视频默认分辨率」→ 出厂 1080P**。'
+  + '本项目的成片输出规格（画幅/分辨率）由创建页锁定，web-native 与 compose_video 也按同一规格出片；'
+  + '本参数是**显式覆盖**：一旦传值就以传参为准、盖过项目预置与设置——'
   + '除非用户明确要求更高档位，否则不要传，让项目/用户默认生效。'
   + '⚠️ 首帧图生视频（i2v）的**画幅**跟随首帧图（该端点无 aspectRatio）；'
   + '故首帧图要按目标画幅出好，建议 image_generate 的 resolution 与这里保持一致。'
@@ -4170,7 +4169,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     defineTool({
       name: 'compose_video',
       description:
-        '把画布上已有的视频片段拼接成最终成片（Host 侧 ffmpeg concat，可选混 BGM 或旁白）。这是「成片合成」步骤——严禁再用 video_generate / video_composite 从图片关键帧重新生成视频。clipIds 缺省取时间轴上全部视频片段（按生成顺序）；**只给 1 个片段也合法**（= 一镜整出，此时保留该镜原生环境声）；bgmNodeId 指定混入的音频/视频节点（**既可以是 BGM，也可以是 tts_voiceover 的旁白**——按节点来源自动区分，旁白走满音量、无淡入淡出、允许短于成片）；scriptId 指定 write_script 写的「文案」节点，成片详情里展示广告词/对白/字幕。成片会作为 video-composite 节点落到画布（血缘指向各源片段）。返回成片 url / 真实时长 / 分辨率 / 音轨构成。'
+        '把画布上已有的视频片段拼接成最终成片（Host 侧 ffmpeg concat，可选混 BGM 或旁白）。这是「成片合成」步骤——严禁再用 video_generate / video_composite 从图片关键帧重新生成视频。clipIds 缺省取时间轴上全部视频片段（按生成顺序）；**只给 1 个片段也合法**（= 一镜整出，此时保留该镜原生环境声）；bgmNodeId 指定混入的音频/视频节点（**既可以是 BGM，也可以是 tts_voiceover 的旁白**——按节点来源自动区分，旁白走满音量、无淡入淡出、允许短于成片）；scriptId 指定 write_script 写的「文案」节点，成片详情里展示广告词/对白/字幕。**成片画幅与分辨率按项目创建页锁定的输出规格（画幅 + 清晰度；缺省 1080P）出片**，各片段统一缩放到该尺寸。成片会作为 video-composite 节点落到画布（血缘指向各源片段）。返回成片 url / 真实时长 / 分辨率 / 音轨构成。'
         + '\n\n⚠️ 本工具**只做已有片段的顺序拼接**：一旦需要「字幕卡 / 数据卡 / 标题卡 / 形状 / 图文幻灯片 / 逐帧精确的时间轴与转场」，改用 web-native 逐镜 HTML（`web_write_shot_html` → `web_render_shot` → `web_render_timeline`），或在意图卡把整片路线切 `route: "mixed"`，让这类信息镜走 HTML、生成镜走 canvas，最后按混排拼装；素材全是视频片段且只要顺序拼接时，仍用本工具。'
         + '\n\n⚠️ 音轨策略（S2b 2026-10-28 收口）：**各镜原生环境声全程保留**——多镜成片走「视频母版 + 音轨从零装配」：原生声按各镜真实时长落位、BGM 铺底（0.35）、多句旁白用 voiceOverNodeIds 顺序排布（满音量），结果文本逐段回显起止与是否补静音。**BGM 短于成片默认自动补静音并明确告知**（不再是报错；旧行为可用环境变量 CANVAS_STUDIO_AUDIO_AUTOPAD=0 回退）；旁白不受此限（话说完就静是正常形态，短于成片只提示不报错）。**声音规划（人声/旁白/BGM 时长、多句旁白写法）见技能 canvas-studio-creation 第 2d 步与 references/audio-first.md。**',
       parameters: {
@@ -4180,7 +4179,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         voiceOverNodeIds: COMPOSE_VOICE_OVER_PARAM,
         colorGrade: { type: 'boolean' as const, description: '可选：统一调色开关（默认开）。各镜统一叠加中性调色 preset 治色调漂移；片段已色调一致时传 false 关闭' },
         fps: { type: 'number' as const, description: '可选：成片帧率。缺省取各段实测一致值（同 fps 时零重采样）；**各段帧率不一致时必须显式给**，否则拒收 —— 混编硬边界要求同 fps，宿主不会替你猜一个帧率' },
-        aspectRatio: { type: 'string' as const, description: '可选：成片画幅（16:9 / 9:16 / 1:1）。缺省按**故事板 meta.aspect**，再退项目预置；竖屏片必须显式给 9:16 或确保故事板是 9:16。此前只认项目预置，9:16 项目会被拉成 1920×1080 横屏加黑边' },
+        aspectRatio: { type: 'string' as const, description: '可选：成片画幅（16:9 / 9:16 / 1:1）。缺省按**故事板 meta.aspect**，再退项目预置；分辨率档位仍按项目创建页锁定的输出规格（只按所选画幅旋转为对应宽高），不要通过传画幅来绕过项目规格' },
       },
       output: { schema: resultSchema, render: renderComposeResult },
       async execute(args, exec) {
@@ -4226,6 +4225,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             ...(a.colorGrade === false ? { colorGrade: false } : {}),
             ...(typeof a.fps === 'number' && a.fps > 0 ? { fps: a.fps } : {}),
             ...(aspectRatio === undefined ? {} : { aspectRatio }),
+            ...(cfg?.defaultVideoResolution === undefined ? {} : { settingVideoResolution: cfg.defaultVideoResolution() }),
             ...(Array.isArray(a.voiceOverNodeIds) && a.voiceOverNodeIds.length > 0 ? { voiceOverNodeIds: a.voiceOverNodeIds } : {}),
           },
           exec.signal,
@@ -5725,7 +5725,12 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
     // 1（CV-463）：模板库清单（只读；模板是随包资产，不依赖项目注册表）。
     ...defineTemplateTools(), ...defineRecipeTools(),
     // CV-493 批 2：卡检索清单（只读；单镜头选卡的机器入口，治「翻目录猜卡」老病）。
-    ...defineCardTools(), ...defineWebNativeTools({ registry, resolveProjectId, port }),
+    ...defineCardTools(), ...defineWebNativeTools({
+      registry,
+      resolveProjectId,
+      port,
+      defaultVideoResolution: () => cfg?.defaultVideoResolution?.(),
+    }),
     // 2026-12-16（R3/R4）：外链图片下载 + 镜页素材搬运（web-native 素材嵌入）。
     ...defineWebMediaTools({ registry, resolveProjectId }),
     // subtitle_burn 转正：Host 侧 ffmpeg 硬字幕烧录（原 skills/placeholder-tools.ts 占位）。

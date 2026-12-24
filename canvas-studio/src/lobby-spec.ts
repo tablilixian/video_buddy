@@ -129,12 +129,12 @@ export interface LobbySpecDraft {
    * 对齐一次）。
    *
    * 它同时决定 `buildLobbyPlan` 要不要写 `plan.videoResolution` —— 没选过就不写，
-   * 让缺省链（设置页 → 出厂 480P）自己生效；写死等于顶掉用户的设置页偏好。
+   * 让缺省链（设置页 → 出厂 1080P）自己生效；写死等于顶掉用户的设置页偏好。
    */
   readonly resolutionDirty?: boolean
 }
 
-/** 首页草稿默认值（演示的初始态：16:9 · 720P · 15s · MiniMax H3）。 */
+/** 首页草稿默认值（初始态：16:9 · 1080P · 15s · MiniMax H3）。 */
 export function defaultLobbySpec(): LobbySpecDraft {
   return {
     aspect: '16:9',
@@ -158,10 +158,10 @@ export function defaultLobbySpec(): LobbySpecDraft {
  *
  * 2026-10-27：清晰度**只在用户显式选过时才落 plan**（`plan.videoResolution`）。
  *
- * 为什么不是恒写：视频出厂默认是 480P、设置页还有一个「视频默认分辨率」，而
+ * 为什么不是恒写：视频出厂默认是 1080P、设置页还有一个「视频默认分辨率」，而
  * plan 的优先级高于设置页。恒写等于「永远都有选择」—— 首页默认档会顶掉用户
- * 在设置页的偏好，「没选就用 480P」这条永远走不到。所以未动过（`resolutionDirty`
- * 不为 true）就**不写该键**，让缺省链（设置页 → 出厂）自己生效。
+ * 在设置页的偏好，「没选就用设置页默认（缺省 1080P）」这条永远走不到。所以未动过（`resolutionDirty`
+ * 不为 true）就**不写该键**，让缺省链（设置页 → 出厂 1080P）自己生效。
  *
  * **只作用于视频**：图片档位不进 plan（见 `StudioProjectPlan.videoResolution`
  * 的注释）。模型（`spec.model`）也不落 plan：SeedDance 两档是路由预留位。

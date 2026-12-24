@@ -45,7 +45,7 @@ export interface ResolutionFrame {
  *
  * - `image` —— 图片产物（`image_generate` 等，端点是 `width/height`）。**下限 720P**。
  * - `video` —— 视频产物（`video_generate` / `video_composite`，端点是 `megapixels`）。
- *   三档全开，480P 是出厂默认（试片档）。
+ *   三档全开；当前图片出厂默认 720P、视频出厂默认 1080P（2026-12-21 起）。
  *
  * 为什么没有 `project`：项目预置（`plan.videoResolution`）**只作用于视频**，
  * 图片档位归图片节点与会话设置管 —— 两者不再是同一个档位，所以「项目级视图」
@@ -130,7 +130,7 @@ export const RESOLUTION_TIERS: readonly ResolutionTier[] = [
   },
 ]
 
-/** 出厂默认档（图片 / 视频的设置项默认值、`sizeForAspectRatio` 的缺省都取它）。 */
+/** 通用/图片出厂默认档（视频默认见下方 `DEFAULT_VIDEO_RESOLUTION_ID` = 1080P）。 */
 export const DEFAULT_RESOLUTION_ID: ResolutionId = '720p'
 
 /**

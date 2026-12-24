@@ -16,7 +16,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ProjectRegistry } from './projects.js'
 import type { StudioProjectPlan } from './contracts/project.js'
-import { resolutionTierOf } from './resolution-tiers.js'
+import { describeOutputSpec, resolveOutputSpec } from './output-spec.js'
 
 /** system prompt 小节名（命名空间化防冲突；重名注册会抛错）。 */
 export const PLAN_SECTION_NAME = 'canvas-studio:project-plan'
@@ -48,16 +48,21 @@ export function planSectionText(plan: StudioProjectPlan | undefined): string {
   if (!plan || (plan.aspectRatio === undefined && plan.targetDuration === undefined && plan.videoResolution === undefined)) return ''
   const lines: string[] = []
   if (plan.aspectRatio !== undefined) {
-    lines.push(`- 画幅：${plan.aspectRatio}——生成工具未显式指定 aspectRatio 时按此兜底（视频只支持 16:9 / 9:16 两档，1:1 仅对图片生效）。`)
+    lines.push(`- 画幅：${plan.aspectRatio}——生成工具未显式指定 aspectRatio 时按此兜底（视频只支持 16:9 / 9:16 两档，1:1 仅对图片生效）；成片输出规格的清晰度${plan.videoResolution === undefined ? '未在创建页显式锁定，按设置页「视频默认分辨率」（缺省 1080P）执行' : '见下一行'}。`)
   }
   if (plan.videoResolution !== undefined) {
     // 清晰度也进提示词：只在生成链兜底是不够的 —— agent 会自己"贴心地"传一个
     // resolution（工具描述允许显式覆盖），那样项目预置就被绕过。写清"已锁定"它才不传。
     // 2026-10-27 二次拍板：这一项**只管视频**，图片档位由图片节点自己定（下限 720P），
     // 所以措辞必须点名视频 —— 否则 agent 会以为出图也该按这个档。
-    const tier = resolutionTierOf(plan.videoResolution)
-    const frame = tier.frames['16:9']
-    lines.push(`- 视频清晰度：${tier.label}（16:9 为 ${frame.width}×${frame.height}）——已锁定，视频生成工具**不要**再传 resolution；用户明确要求换档时以用户为准。图片清晰度不受此项约束（在图片节点里定，下限 720P）。`)
+    // 2026-12-24：输出规格统一为 OutputSpec，web-native 渲染与 compose_video 也按同一尺寸出片。
+    const spec = resolveOutputSpec({
+      aspectRatio: plan.aspectRatio,
+      resolution: plan.videoResolution,
+    })
+    lines.push(
+      `- 视频输出规格：${describeOutputSpec(spec)}——已锁定。web-native 渲染（\`web_render_shot\` / \`web_render_timeline\`）与 \`compose_video\` 都按 ${spec.width}×${spec.height} 出片；视频生成工具**不要**再传 resolution，也不要把 quality=high 当成 4K；用户明确要求换档时以用户为准。图片清晰度不受此项约束（在图片节点里定，下限 720P）。`,
+    )
   }
   if (plan.targetDuration !== undefined) {
     const total = plan.targetDuration
@@ -76,8 +81,9 @@ ${lines.join('\n')}
 
 规则：
 1. 需求澄清**跳过**上述已锁定要素，不要就画幅、总时长或镜头节奏向用户提问。
-2. 用户在对话中明确给出不同画幅 / 时长时，以用户最新指示为准。
-3. 剧本节拍与分镜数量须与目标总时长对齐（各段时长之和 ≈ 目标总时长）。`
+2. 用户在对话中明确给出不同画幅 / 分辨率 / 时长时，以用户最新指示为准；否则必须按项目输出规格制作。
+3. 剧本节拍与分镜数量须与目标总时长对齐（各段时长之和 ≈ 目标总时长）。
+4. 全链路输出规格统一：生成、web-native 渲染、合成成片都按同一画幅与像素尺寸，不要把高清档 quality 当成分辨率选项。`
 }
 
 /** 项目目录 → 项目（与 host-tools.resolveProjectId 同规则：精确匹配优先，取最长前缀）。 */

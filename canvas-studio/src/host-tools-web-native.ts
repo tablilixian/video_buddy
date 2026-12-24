@@ -36,7 +36,7 @@ import { loadHtmlDocument } from './web-native/document.js'
 import { findHook, judgeHookAlignment } from './web-native/hook-alignment.js'
 import { recheckShot } from './web-native/script-recheck.js'
 import { applyRenderVersion, planRenderVersion, renderVersionNote } from './web-native/render-version.js'
-import { concatTimeline, judgeArtifactTier, judgeSegmentReuse, normalizeTimelineOutputName, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
+import { concatTimeline, judgeSegmentReuse, normalizeTimelineOutputName, probeSegment, TIMELINE_ROUTE_LABEL } from './web-native/timeline.js'
 // T-30 分片并行：帧区间切片与拼接顺序都是纯函数，编排在本文件尾部。
 import { assembleOrder, buildChunkSlices, judgeWorthSharding, parseShardCount, shardPathOf, type ShardSlice } from './web-native/shard.js'
 import { frameCountOf } from './web-native/render-seek.js'
@@ -66,6 +66,12 @@ import {
 import { attachCanvasAsset } from './canvas-asset-attach.js'
 import { normalizeObjectContainerParam } from './param-guard.js'
 import { WEB_ROUTE_SUMMARY } from './web-native/routing.js'
+import {
+  describeOutputSpec,
+  outputAspectRatioOfCanvas,
+  resolveOutputSpec,
+  type OutputSpec,
+} from './output-spec.js'
 import { loadStoryboard } from './storyboard-store.js'
 import { judgeShotIdAgainstStoryboard } from './web-native/shot-id.js'
 import {
@@ -77,6 +83,34 @@ export interface WebNativeToolDeps {
   readonly resolveProjectId: (registry: ProjectRegistry, cwd: string | undefined) => Promise<string>
   /** 宿主 HTTP 端口（渲染窗口要从这里取 shell 页与镜页，不能走 `file://`）。 */
   readonly port: number | (() => number | undefined)
+  /** 设置页「视频默认分辨率」——项目 plan 没显式选过清晰度时，成片输出规格沿用它。 */
+  readonly defaultVideoResolution?: () => unknown
+}
+
+/**
+ * 解析本项目成片输出规格：画幅/清晰度优先取创建页写入的 `plan`，缺省再取设置页。
+ * 老项目没有 plan 画幅时用设计画布反推，避免横竖屏被默认 16:9 拉反。
+ */
+async function resolveProjectOutputSpec(
+  deps: Pick<WebNativeToolDeps, 'registry' | 'defaultVideoResolution'>,
+  projectId: string,
+  canvas?: { readonly width: number; readonly height: number },
+): Promise<OutputSpec> {
+  const project = typeof deps.registry.getProject === 'function'
+    ? await deps.registry.getProject(projectId).catch(() => null)
+    : null
+  const plan = project?.plan
+  const storyboard = await loadStoryboard(deps.registry, projectId).catch(() => null)
+  const storyboardAspect = storyboard?.status === 'ok' ? storyboard.document.meta.aspect : undefined
+  const settingResolution = deps.defaultVideoResolution?.()
+  return resolveOutputSpec({
+    // 画幅优先级与 compose_video 一致：故事板 meta.aspect（最近一次用户确认）> 项目预置。
+    ...(plan?.aspectRatio === undefined ? {} : { aspectRatio: plan.aspectRatio }),
+    ...(storyboardAspect === undefined ? {} : { aspectRatio: storyboardAspect }),
+    ...(canvas === undefined ? {} : { canvasAspect: outputAspectRatioOfCanvas(canvas) }),
+    ...(plan?.videoResolution === undefined ? {} : { resolution: plan.videoResolution }),
+    ...(settingResolution === undefined ? {} : { settingResolution }),
+  })
 }
 
 /** 画幅参数归一：`width`/`height` 都必须给正整数，缺一个就一起不认。 */
@@ -476,22 +510,23 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
     defineTool({
       name: 'web_render_shot',
       description:
-        '**渲染一镜 HTML 成 mp4**（web-native 路线；Remotion 路线用 `render_composition`，两者不要混用）。'
+        '**渲染一镜 HTML 成 mp4**（web-native 路线专用）。'
         + '流程：预检 → 隐藏窗口逐帧 seek + 截帧 → 随包 ffmpeg 编码 → 回执。**预检有 error 时不启动渲染**'
         + '（先在 `web_write_shot_html` 的回执里改完再渲）。'
         + '**路由（§2.4，先判再动手）**：' + WEB_ROUTE_SUMMARY
+        + '**输出尺寸按项目输出规格（创建页选择的画幅+清晰度；缺省 1080P）**：`width`/`height` 只决定设计画布，最终成片会缩放到项目规格尺寸；`quality` 只控编码质量/采集倍率，不会把 1080P 变成 4K。'
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
-        + '`quality`: `high`（默认，2x 直出，交付档）/ `standard`（2x，crf23）/ `draft`（1x 原生，仅临时看节奏）。'
-        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）；若已渲过 draft，交给 `web_render_timeline({ shotIds, quality: "high" })` 一次自动升级，不必逐镜再调 high。'
+        + '`quality`: `high`（默认，2x 采集超采样 / crf18）/ `standard`（2x 采集超采样 / crf23）/ `draft`（1x 采集 / crf23，仅临时看节奏）；三者成片尺寸均按项目输出规格。'
+        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。'
-        + '**无变更不重渲**：三份源文件 + 渲染参数指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
+        + '**无变更不重渲**：三份源文件 + 渲染参数（含输出尺寸）指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（须先由 web_write_shot_html 写过）' },
         quality: { type: 'string' as const, description: 'high | standard | draft（缺省 high）。预览用 web_preview_open，不要用 draft 替代预览；定稿一次 high 出片，不要 draft→high 重复渲' },
         shotSeconds: { type: 'number' as const, description: '可选：镜时长（秒），须与 data.json 的绑定一致；缺省读页面 data-shot-seconds。**该镜已有旁白实测时忽略显式传入**（以故事板锁定值为准）；未实测镜与故事板镜长不同时按传入值渲染并给 ℹ 提示' },
-        width: { type: 'number' as const, description: '可选：画幅宽（缺省用页面 data-canvas）' },
-        height: { type: 'number' as const, description: '可选：画幅高' },
-        fps: { type: 'number' as const, description: '可选：帧率（缺省 30）' },
+        width: { type: 'number' as const, description: '可选：设计画布宽（缺省用页面 data-canvas；不是成片输出分辨率，成片尺寸按项目输出规格）' },
+        height: { type: 'number' as const, description: '可选：设计画布高（不是成片输出分辨率）' },
+        fps: { type: 'number' as const, description: '可选：帧率（缺省 30；成片按项目输出规格）' },
         withCover: { type: 'boolean' as const, description: '可选：是否顺手出首帧 PNG 做空白自检（缺省 true；PNG 落盘给回执路径，不落画布节点）' },
         withSnapshot: {
           type: 'boolean' as const,
@@ -530,7 +565,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const explicitCanvas = parseCanvas(a.width, a.height)
         const declaration = await readShotDeclaration({ projectDir, projectId, shotId })
         const canvas = explicitCanvas ?? declaration.canvas ?? DEFAULT_CANVAS
-        const fps = a.fps === undefined ? 30 : Number(a.fps)
+        const outputSpec = await resolveProjectOutputSpec(deps, projectId, canvas)
+        const outputSize = { width: outputSpec.width, height: outputSpec.height }
+        const fps = a.fps === undefined ? outputSpec.fps : Number(a.fps)
         // 镜时长只解析一次：原来在 request 里调了两次 parseShotSeconds，分片分支还要用第三次。
         // 2026-12-22：该镜已有旁白实测（narrationMeasuredSec > 0）⇒ 镜长锁定以故事板为准，
         // 显式 shotSeconds 不采用（防止渲染参数把实测镜长改回去）。
@@ -557,6 +594,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           fps,
           shotSeconds: resolvedShotSeconds,
           canvas,
+          outputSize,
         }).catch(() => null)
         const previous = await readRenderFingerprint(outputPath).catch(() => undefined)
         const reuse = judgeRenderReuse({
@@ -581,6 +619,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           projectId,
           shotId,
           canvas,
+          outputSize,
           fps,
           ...(resolvedShotSeconds === undefined ? {} : { shotSeconds: resolvedShotSeconds }),
           // quality 归一后是确定值（未识别时回落 high 并带 fellBack 标记，见 parseRenderQuality）。
@@ -888,7 +927,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '`tts_narration` 出的多段旁白：直接传 `narrations: [{ path, shotId }]`，工具按各镜起点自动落位'
         + '（与 `narrationPath` 互斥，单文件旁白仍走 `narrationPath`）；不要因为「旁白要拼接」就整条管线手写。'
         + '**字幕一次烧**：要成片硬字幕就传 `subtitles: [{ start, end, zh, en? }]`，拼片/混音完成后一次重编码烧进成片（veryfast，4K 43s 约 1 分钟）—— 不要另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video`（会丢时间轴对齐）。'
-        + '**一次到位**：成片质量缺省 high —— 盘上的 1x 草稿镜会按 high 自动重渲升级（已正式档的复用），**不必逐镜再调 `web_render_shot high`**；只有显式 `quality:"draft"` 才允许成片混草稿。'
+        + '**输出规格**：成片画幅与分辨率按项目创建页锁定的输出规格（缺省 1080P）出片；逐镜统一缩放到同一输出尺寸后再拼，`quality` 只控采集/编码档（不会把 1080P 变 4K）。'
+        + '**一次到位**：成片质量缺省 high —— 盘上尺寸不符合项目输出规格的旧镜会按规格自动重渲，符合规格且源文件未变的复用，**不必逐镜再调 `web_render_shot high`**。'
         + '**定稿后只调一次**：等旁白合成定稿（`tts_narration`）、BGM 定长（`music_generation` / `cut_audio`）与镜头 HTML 都定稿后再拼；`bgmVolume` 是创作比例、响度由工具自动校正到 −16 LUFS，不要为试响度反复混。成片落 `deliver/final.mp4` 后只需对这一个文件 `media_probe` 一次。'
         + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
         + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。'
@@ -901,8 +941,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         },
         quality: {
           type: 'string' as const,
-          description: 'high | standard | draft（缺省 high）。成片缺省 high：盘上的 1x 草稿镜会按请求档位自动重渲升级'
-            + '（已正式档的复用），不必逐镜再调 web_render_shot high；只有显式传 draft 才允许成片保留草稿镜',
+          description: 'high | standard | draft（缺省 high）。只控制采集倍率与编码质量；成片尺寸始终按项目输出规格，尺寸不符的旧镜会自动重渲',
         },
         fps: { type: 'number' as const, description: '可选：帧率（缺省 30，必须与各镜一致）' },
         outputName: { type: 'string' as const, description: '可选：成片文件名（缺省 timeline-<镜数>shots.mp4，缺 `.mp4` 扩展名会自动补，落在项目 build/web-native/）' },
@@ -948,7 +987,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         const projectDir = deps.registry.projectDir(projectId)
         const quality = parseRenderQuality(a.quality)
-        const fps = a.fps === undefined ? 30 : Number(a.fps)
+        const firstDeclaration = await readShotDeclaration({ projectDir, projectId, shotId: shotIds[0]! }).catch(() => undefined)
+        const outputSpec = await resolveProjectOutputSpec(deps, projectId, firstDeclaration?.canvas ?? DEFAULT_CANVAS)
+        const outputSize = { width: outputSpec.width, height: outputSpec.height }
+        const fps = a.fps === undefined ? outputSpec.fps : Number(a.fps)
         const outDir = join(deps.registry.projectDir(projectId), 'build', 'web-native')
         const base = baseUrlOf(deps.port)
         const lines: string[] = []
@@ -1005,8 +1047,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
 
         const segments = []
-        // 成片缺省 high：盘上的 1x 草稿镜一律按请求档位重渲升级；只有显式 quality:'draft'
-        // 才允许成片混草稿（避免「缺省拼出 1x 草稿片」还要用户回头重跑）。
+        // 成片规格唯一：所有镜都按项目 OutputSpec 的宽高出片；旧产物尺寸不符就不能复用。
         const draftShots: string[] = []
         for (const shotId of shotIds) {
           const outputPath = join(outDir, `${shotId}.mp4`)
@@ -1018,8 +1059,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             mtimeOf(outputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
           ]
           const assetMtime = await newestAssetMtimeMs(shotFiles.dir).catch(() => undefined)
-          // 画幅提前读：复用判定还要用它判「现成片是 1x 草稿还是 2x 正式」。
-          // 竖屏镜塞进 1920×1080 的 shell 会只渲出上半截，所以渲染与档位推断同源。
+          // 画幅提前读：竖屏镜塞进 1920×1080 的 shell 会只渲出上半截，所以渲染与输出规格同源。
           const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
           const reuse = judgeSegmentReuse({
             mp4Exists: existsSync(outputPath),
@@ -1031,15 +1071,16 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           })
           if (reuse.reuse) {
             const existing = await probeSegment(shotId, outputPath, renderDeps.ffmpegPath)
-            const tier = judgeArtifactTier(existing, shotCanvas)
-            const upgrade = quality.quality !== 'draft' && tier.tier === 'draft'
-            if (tier.tier === 'draft' && !upgrade) draftShots.push(shotId)
-            if (!upgrade) {
-              lines.push(`· \`${shotId}\` ${reuse.note}`)
+            const specMatch = existing.width === outputSize.width
+              && existing.height === outputSize.height
+              && Math.abs(existing.fps - fps) < 0.01
+            if (specMatch) {
+              if (quality.quality === 'draft') draftShots.push(shotId)
+              lines.push(`· \`${shotId}\` ${reuse.note}（${String(existing.width)}×${String(existing.height)} @${String(fps)}fps）`)
               segments.push(existing)
               continue
             }
-            lines.push(`· \`${shotId}\` ${tier.note} ⇒ 按 quality=${quality.quality} 重渲（草稿镜升级，不必逐镜手动 high）`)
+            lines.push(`· \`${shotId}\` 现成产物 ${String(existing.width)}×${String(existing.height)}@${existing.fps.toFixed(2)}fps ≠ 项目输出规格 ${String(outputSize.width)}×${String(outputSize.height)}@${String(fps)}fps ⇒ 重渲`)
           } else {
             lines.push(`· \`${shotId}\` ${reuse.note} …`)
           }
@@ -1049,6 +1090,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               projectId,
               shotId,
               canvas: shotCanvas,
+              outputSize,
               fps,
               quality: quality.quality,
               shellUrl: shellUrlOf(base, projectId, shotId, shotCanvas),
@@ -1068,9 +1110,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         }
         if (draftShots.length > 0) {
           lines.push(
-            `⚠ 含 ${String(draftShots.length)} 镜草稿档（1x）：${draftShots.join('、')}。`
-            + '本次显式 `quality:"draft"`，成片混入了草稿镜；交付请重调 '
-            + '`web_render_timeline({ shotIds, quality: "high" })` 一次升级（只重渲这几镜草稿，已正式档的不动）。',
+            `⚠ 含 ${String(draftShots.length)} 镜草稿编码档（quality=draft，crf23）：${draftShots.join('、')}；`
+            + `成片分辨率仍按项目输出规格 ${String(outputSize.width)}×${String(outputSize.height)}，定稿可重调 high 重渲。`,
           )
         }
 
@@ -1252,7 +1293,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const deliveryStrictDuration = await resolveDeliveryStrictDuration(deps.registry, projectId).catch(() => false)
         // CV-525：自动写入「已知未决」的只收**交付 blocker**（时长断言 / 音轨 / 真峰 / 响度闸）。
         // mux / 切点自检 / 旁白覆盖等回执告警不进未决项——它们由回执告知模型，由模型决定是否写。
+        const specMismatch = result.width !== outputSize.width || result.height !== outputSize.height
+        if (specMismatch) {
+          lines.push(`⚠ 成片尺寸 ${String(result.width)}×${String(result.height)} 与项目输出规格 ${String(outputSize.width)}×${String(outputSize.height)} 不一致（${describeOutputSpec(outputSpec)}）`)
+        }
         const deliveryBlockers: string[] = []
+        if (specMismatch) {
+          deliveryBlockers.push(`成片尺寸 ${String(result.width)}×${String(result.height)} 与项目输出规格 ${String(outputSize.width)}×${String(outputSize.height)}（${describeOutputSpec(outputSpec)}）不一致`)
+        }
         if (deliveryTargetSec !== null) {
           const delta = Math.round((filmDurationSec - deliveryTargetSec) * 10) / 10
           const durationToleranceSec = deliverDurationToleranceSec(deliveryTargetSec)
@@ -1335,6 +1383,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           `**总时长（各镜之和）**：${result.expectedSeconds.toFixed(3)}s`,
           `**总时长（成片真值）**：${result.probedSeconds.toFixed(3)}s`,
           `**判据**：${result.verdict.ok ? '✅' : '❌'} ${result.verdict.detail}`,
+          `**输出规格**：${describeOutputSpec(outputSpec)}`,
           `**分辨率 / 帧率**：${String(result.width)}×${String(result.height)} @ ${String(result.fps)}fps（未重采样）`,
           `**产物**：${result.outputPath}（${(result.bytes / 1024 / 1024).toFixed(2)}MB）`,
           result.verdict.ok ? '' : '⚠ 差值超 1 帧：多半是有镜的 `data-shot-seconds` 与实际帧数不一致，重渲该镜再拼。',

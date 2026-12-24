@@ -30,7 +30,9 @@ const COMPOSED_FALLBACK_SIZE = { ...DEFAULT_NODE_SIZE }
 import { resolveFfmpegPath, runFfmpeg, parseFfmpegStreams, parseFfmpegDuration, FFMPEG_TIMEOUT_MS } from './ffmpeg-run.js'
 // CV-500 批 C2：混编硬边界判据（同 fps / 同画幅）+ 项目目标画幅换算表。
 import { judgeComposeMedia } from './compose-media-guard.js'
-import { OUTPUT_ASPECT_SIZES, isOutputAspect, resolveOutputAspect, type OutputAspect } from './host-tools-spec.js'
+import { isOutputAspect, resolveOutputAspect, type OutputAspect } from './host-tools-spec.js'
+import { DEFAULT_OUTPUT_FPS, resolveOutputSpec } from './output-spec.js'
+import type { ResolutionId } from './resolution-tiers.js'
 import { audioCompositionFrom } from './remotion/manifest.js'
 import { throwError } from './error-system.js'
 import { resolveAssetPathIn } from './asset-path.js'
@@ -66,13 +68,13 @@ export { resolveAudioMixRole, type AudioMixRole } from './compose-selection.js'
 /** 合成整体超时上限（毫秒）：本地拼接几十秒视频应远小于此，超时报中文错误。 */
 const COMPOSE_TIMEOUT_MS = 240_000
 /**
- * 内部兜底帧率（仅当各段都探不到 fps 时用）。
+ * 内部兜底帧率（仅当各段都探不到 fps 时用），与 web-native/项目默认 OutputSpec 同源为 30。
  *
  * CV-500 批 C2（2026-12-03）：此前这里是 `TARGET_FPS = 25` 且被当成**缺省目标**——
  * 30fps 的镜进拼装被静默重采样成 25，回执里看不出任何痕迹。现在缺省取「各段一致的
- * 真值」，25 只在探不到时兜底，且回执必报「源 → 目标」。
+ * 真值」，仅探不到时兜底为项目默认 30，且回执必报「源 → 目标」。
  */
-const FALLBACK_FPS = 25
+const FALLBACK_FPS = DEFAULT_OUTPUT_FPS
 /**
  * v1 中性默认调色（统一 eq 滤镜，治各镜色调漂移）：轻微提对比 + 饱和归一，
  * 所有片段应用同一滤镜链，把逐镜生成的色调差异拉到同一基线。传 false 关闭，
@@ -132,8 +134,12 @@ export function resolveComposeAspect(input: ComposeAspectInput): OutputAspect | 
 export interface ComposeOptions {
   /** 显式指定 ffmpeg 可执行文件路径。 */
   ffmpegPath?: string
-  /** 统一转码目标帧率（默认 25）。 */
+  /** 统一转码目标帧率（缺省取各段一致真值；探不到时兜底 30）。 */
   fps?: number
+  /**
+   * 设置页「视频默认分辨率」——项目 plan 没显式选过清晰度时用于解析输出规格。
+   */
+  settingVideoResolution?: ResolutionId
   /**
    * 目标画幅（`16:9` / `9:16` / `1:1`）。
    *
@@ -439,7 +445,7 @@ function isVideoFile(path: string): boolean {
  * 执行成片合成全流程（Host 侧）：
  * 1) 读取画布节点，收集 clip 并反查本地文件，缺失报「片段文件不存在」；
  * 2) 探测首个 clip 的分辨率（后续片段统一到此尺寸），无分辨率则报错；
- * 3) 逐段统一转码（25fps / yuv420p；每段统一 48k 立体声 aac，无音轨段补等长静音轨
+ * 3) 逐段统一转码（目标帧率 / yuv420p；每段统一 48k 立体声 aac，无音轨段补等长静音轨
  *    —— S2a；转码产物保留音轨，供 legacy 回退与装配期取用）；
  * 4) concat demuxer 拼接，并探测产物真值（时长 + 是否有音轨）；
  * 5) 音轨（S2b 分叉）：
@@ -539,7 +545,16 @@ export async function composeStudioVideo(
     // 缺省才退回项目预置。此前 9:16 项目会被项目预置的 16:9 拉成横屏加黑边。
     const planAspect = project.plan?.aspectRatio
     const projectAspect = options.aspectRatio ?? (isOutputAspect(planAspect) ? planAspect : undefined)
-    const targetSize = projectAspect === undefined ? undefined : OUTPUT_ASPECT_SIZES[projectAspect]
+    // 成片目标尺寸按项目输出规格（创建页画幅 + 清晰度；缺省 1080P）解析，不再写死 1080 画布：
+    // 用户选 480P 时，生成片段与成片都保持 480P 档位尺寸，避免合成阶段又放大回 1080P。
+    const outputSpec = projectAspect === undefined
+      ? undefined
+      : resolveOutputSpec({
+        aspectRatio: projectAspect,
+        resolution: project.plan?.videoResolution,
+        settingResolution: options.settingVideoResolution,
+      })
+    const targetSize = outputSpec === undefined ? undefined : { width: outputSpec.width, height: outputSpec.height }
     const media = judgeComposeMedia(
       resolvedClips.map((clip) => ({
         id: clip.id,
@@ -626,7 +641,7 @@ export async function composeStudioVideo(
     // CV-500 批 C2：帧率与目标画幅的事实永远回显 —— 重采样可以是选择，但绝不能是静默。
     warnings.push(media.note)
     if (projectAspect !== undefined && width !== undefined && height !== undefined) {
-      warnings.push(`画幅：目标 ${projectAspect} ⇒ ${String(width)}×${String(height)}（各段按等比缩放 + 黑边补齐）`)
+      warnings.push(`画幅：目标 ${projectAspect} ⇒ ${String(width)}×${String(height)}（项目输出规格 ${outputSpec?.resolution ?? '默认'}，各段按等比缩放 + 黑边补齐）`)
       if (planAspect !== undefined && planAspect !== projectAspect) {
         warnings.push(`画幅：已覆盖项目预置 ${planAspect}（本次按显式参数/故事板 meta.aspect 出片）`)
       }

@@ -497,21 +497,21 @@ test('M 设置项 schema 收留历史键（老配置不许因一个旧值整页�
 })
 
 // ——————————————————————————————————————————————————————————————
-// L C-8 文案真值闸（2026-10-02）：视频出厂默认是 480p（defaultVideoResolution），
+// L C-8 文案真值闸（2026-10-02，2026-12-24 默认改 1080P）：视频出厂默认是 1080p（defaultVideoResolution），
 // 与图片默认 720p 分设。工具描述曾把某档标成「视频默认」，agent 照做显式传值，
 // 静默盖过用户的设置（Bug C-8）。这类文案没有类型系统可拦，用源码闸钉住：再写错直接红。
 // ——————————————————————————————————————————————————————————————
-test('L C-8 视频描述真值：写明出厂 480P 与「传参即显式覆盖」，不得把任何一档标成默认', () => {
+test('L C-8 视频描述真值：写明出厂 1080P 与「传参即显式覆盖」，不得把任何一档标成默认', () => {
   const here = dirname(fileURLToPath(import.meta.url))
   const src = readFileSync(join(here, '..', 'src', 'host-tools.ts'), 'utf8')
   const videoDesc = src.slice(src.indexOf('const RESOLUTION_PARAM_DESC'), src.indexOf('const IMAGE_RESOLUTION_PARAM_DESC'))
   assert.ok(
     !/\(\s*\d+×\d+\s*[，,]\s*默认\s*\)/.test(videoDesc),
-    '视频描述不得把任何一档标成「默认」——视频出厂默认是 480p（C-8）',
+    '视频描述不得把任何一档标成「默认」——视频出厂默认是 1080P（C-8）',
   )
   assert.ok(
-    videoDesc.includes('出厂 480P'),
-    '视频描述必须写明出厂默认 480P（若默认档真要改，同步改 host-config 与本闸）',
+    videoDesc.includes('出厂 1080P'),
+    '视频描述必须写明出厂默认 1080P（若默认档真要改，同步改 host-config 与本闸）',
   )
   assert.ok(
     videoDesc.includes('显式覆盖'),

@@ -22,7 +22,7 @@
 | `tts_narration` 的 `lines[].shotRef` | 镜内旁白**按镜必填（一镜一段）**（镜号三种写法同上）；同镜多句合并成一条 `text`，同一 `shotRef` 只出现一次；整片通铺才不写 | 不写 = 血缘空，历程视图堆进「音频」节；一句一条 = 分镜托盘堆废音频（session-603d7fe5） |
 | `tts_narration` 的 `fps` | 必须与成片 fps **完全一致**（24/25/30/60；web-native 填 `web_render_timeline` 的 `fps`） | 不一致 = 整条旁白按比例错位 |
 | `voiceOverNodeIds` / `COMPOSE_VOICE_OVER_PARAM` | 多句旁白铺时间轴用 `voiceOverNodeIds`；起点 = 镜头起始秒 + 入点留白 | **禁止自己算 ffmpeg 帧号**（手算换算是最高频错位源） |
-| `quality` 档位 | `web_render_shot` / `web_render_timeline`：`draft`（1x 看节奏）/ `standard`（2x crf23）/ `high`（2x crf18 交付） | **每一档只渲一次**：先 `web_preview_open` 看三帧，定稿直接 `high`，别 draft→draft、high→high |
+| `quality` 档位 | `web_render_shot` / `web_render_timeline`：`draft`（1x 采集 crf23 看节奏）/ `standard`（2x 采集 crf23）/ `high`（2x 采集超采样 crf18 交付）；**成片分辨率按项目输出规格**，不由 quality 改尺寸 | **每一档只渲一次**：先 `web_preview_open` 看三帧，定稿直接 `high`，别 draft→draft、high→high |
 | `shards` | 整数 1–16，缺省 1（**默认关**）；≥2 才分片并行，不值得时自动回落单实例 | 拼接路径尚未真机验收，别为了"用了并行"而传 |
 | 响度口径 | 交付闸 −16 LUFS ±2 / 真峰 ≤−1.5 dBTP；`audio-compose` 装配音轨已内置 `loudnorm` 到同一口径 | **不要手工跑 ffmpeg 预降 dB**（真机为此浪费 20 分钟/9 步）；混完复测不达标再说 |
 | web-native 混音响度 | `web_render_timeline` 混完**先复测、再自动做输出增益校正、再复测**（回执三行：首混 / 校正量 / 复测）；混音目标 −16 ±1 LU / 真峰 −2 dBTP 是质量余量，判据与交付闸同口径 −1.5 dBTP（−2～−1.5 间只提示余量警告、不判失败） | **不要手写 ffmpeg 试 `bgmVolume`**：它改的是人声与 BGM 的**创作比例**，不是响度旋钮。校正后仍不达标 = 音源本身有问题（过轻 / 只有 BGM / 已削波），换音源或重配 TTS |

@@ -48,13 +48,13 @@ export interface RenderPlan {
  */
 export function renderPlanOf(quality: RenderQuality = 'high'): RenderPlan {
   if (quality === 'draft') {
-    return { tier: 'C-1080p', encodeQuality: 'standard', captureScale: 1, label: 'C 档（1x 原生 / 快速草稿）' }
+    return { tier: 'C-1080p', encodeQuality: 'standard', captureScale: 1, label: 'C 档（1x 采集 / 快速草稿）' }
   }
   return {
     tier: 'A-4k',
     encodeQuality: quality === 'standard' ? 'standard' : 'high',
     captureScale: 2,
-    label: quality === 'standard' ? 'A 档（2x 直出 / crf23）' : 'A 档（2x 直出 / crf18）',
+    label: quality === 'standard' ? 'A 档（2x 采集超采样 / crf23）' : 'A 档（2x 采集超采样 / crf18）',
   }
 }
 

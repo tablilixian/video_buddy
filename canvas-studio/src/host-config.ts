@@ -221,7 +221,7 @@ export const CanvasStudioConfig = z.object({
   defaultVideoProvider: z.union(['drama', 'fal']).default(DEFAULT_VIDEO_PROVIDER),
   // CV-187 / 2026-10-27：默认分辨率档位。取值与 `VideoResolution` 由下面的类型标注强绑
   // （漏改任一侧即编译失败），真值表在 `resolution-tiers.ts`。
-  // 图片默认 720P，视频默认 480P（出厂值刻意不同：图片贵在分辨率、视频贵在时长）。
+  // 图片默认 720P，视频默认 1080P（与 resolution-tiers 的 DEFAULT_*_ID 同源）。
   defaultImageResolution: z.union(RESOLUTION_SETTING_KEYS).default(DEFAULT_RESOLUTION),
   defaultVideoResolution: z.union(RESOLUTION_SETTING_KEYS).default(DEFAULT_VIDEO_RESOLUTION_ID),
   exportFormat: z.string().default(DEFAULT_EXPORT_FORMAT),

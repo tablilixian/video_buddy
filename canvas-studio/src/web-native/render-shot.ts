@@ -94,8 +94,13 @@ export interface RenderShotRequest {
   readonly projectDir: string
   readonly projectId: string
   readonly shotId: string
-  /** 目标画幅；缺省用页面 `data-canvas` 声明，再缺省 1920×1080（`DEFAULT_CANVAS`）。 */
+  /** 设计画布（页面布局坐标系）；缺省用页面 `data-canvas` 声明，再缺省 1920×1080（`DEFAULT_CANVAS`）。 */
   readonly canvas?: { readonly width: number; readonly height: number } | undefined
+  /**
+   * 成片输出尺寸（项目 OutputSpec 的宽高）；缺省沿用旧的「档位 × 画幅」换算。
+   * 传入后编码器会缩放到该尺寸，回执也按产物真实尺寸上报。
+   */
+  readonly outputSize?: { readonly width: number; readonly height: number } | undefined
   readonly fps: number
   /** 镜时长（秒）；缺省读页面 `data-shot-seconds`（决策 I：以分镜为准）。 */
   readonly shotSeconds?: number | undefined
@@ -333,7 +338,8 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
     // 2026-12-03：规格必须取**降级后的实际档位**。用 `planInfo.tier` 时，1x 屏降 C 档那条路
     // 会按 A-4k 算出 3840×2160，把 1920 的采集图放大成 4K 糊片，回执还写着「已出 4K」。
     const effectiveTier = windowPlan.degraded === '1x' ? 'C-1080p' : planInfo.tier
-    const finalSize = outputSizeOf(effectiveTier, canvas)
+    // 成片尺寸以项目 OutputSpec 为准；只有旧调用方没传 outputSize 时才回落到档位换算。
+    const finalSize = request.outputSize ?? outputSizeOf(effectiveTier, canvas)
     const scaleTo = finalSize.width === outW && finalSize.height === outH ? undefined : finalSize
     encode = (deps.startEncode ?? startEncode)({
       ffmpegPath: deps.ffmpegPath,

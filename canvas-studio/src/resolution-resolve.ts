@@ -14,9 +14,12 @@
  * ## 为什么没有 `kind: 'image' | 'video'` 参数
  *
  * 图片与视频的差别**只在于设置页读哪个字段**（`defaultImageResolution` /
- * `defaultVideoResolution`，出厂值不同：图片 720P、视频 480P）。让调用方自己选好
+ * `defaultVideoResolution`，出厂值不同：图片 720P、视频 1080P）。让调用方自己选好
  * 再传进来的好处是：本模块不需要知道设置项长什么样，`node --test` 可以零依赖直连，
  * 且不会出现「resolver 里再写一遍哪个 kind 读哪个字段」的第二份映射。
+ *
+ * 调用方可用 `fallbackValue` 指定出厂兜底（视频传 1080P，图片不传走默认 720P）；不传仍
+ * 维持历史默认 720P，兼容既有单测与图片路径。
  *
  * 纯函数、无 IO、无 React。
  */
@@ -45,6 +48,8 @@ export interface ResolveResolutionInput {
   readonly planValue?: unknown
   /** 设置页对应字段（图片 → `defaultImageResolution`，视频 → `defaultVideoResolution`）。 */
   readonly settingValue?: unknown
+  /** 出厂兜底（缺省 720P；视频调用方传 1080P）。 */
+  readonly fallbackValue?: unknown
 }
 
 /**
@@ -58,7 +63,7 @@ export function resolveResolution(input: ResolveResolutionInput): ResolvedResolu
   if (plan !== undefined) return { id: plan, source: 'plan' }
   const settings = normalizeResolutionId(input.settingValue)
   if (settings !== undefined) return { id: settings, source: 'settings' }
-  return { id: DEFAULT_RESOLUTION_ID, source: 'fallback' }
+  return { id: normalizeResolutionId(input.fallbackValue) ?? DEFAULT_RESOLUTION_ID, source: 'fallback' }
 }
 
 /** 来源 → 用户可见短名（与 `studio-defaults.ts` 的 `SOURCE_LABELS` 同一套措辞）。 */

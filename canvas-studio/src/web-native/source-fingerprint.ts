@@ -18,7 +18,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
-export const SOURCE_FINGERPRINT_VERSION = 1
+export const SOURCE_FINGERPRINT_VERSION = 2
 const MISSING_SENTINEL = '<missing>'
 
 export interface RenderFingerprintParams {
@@ -27,6 +27,8 @@ export interface RenderFingerprintParams {
   readonly fps: number
   readonly shotSeconds: number | undefined
   readonly canvas: { readonly width: number; readonly height: number }
+  /** 成片输出尺寸（项目 OutputSpec）：尺寸变了旧产物不能复用。 */
+  readonly outputSize?: { readonly width: number; readonly height: number }
 }
 
 /** 源码 + 参数指纹；顺序固定，改一处就变。 */
@@ -148,6 +150,7 @@ export async function computeRenderFingerprint(
         fps: params.fps,
         shotSeconds: params.shotSeconds ?? null,
         canvas: params.canvas,
+        outputSize: params.outputSize ?? null,
       }),
     },
   ])

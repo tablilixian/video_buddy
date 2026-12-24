@@ -359,7 +359,7 @@ test('composeStudioVideo：三片段拼接落盘 export-<uuid>.mp4，返回 URL+
   }
 })
 
-test('composeStudioVideo：aspectRatio=9:16 时按 1080×1920 scale+pad（P0-2 竖屏不被拉成横屏）', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
+test('composeStudioVideo：aspectRatio=9:16 时按项目输出规格 1088×1920 scale+pad（P0-2 竖屏不被拉成横屏）', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cs-compose-aspect-'))
   try {
     const fakeFfmpeg = join(dir, 'fake-ffmpeg.sh')
@@ -386,10 +386,47 @@ test('composeStudioVideo：aspectRatio=9:16 时按 1080×1920 scale+pad（P0-2 �
     const log = await readFfmpegLog(logPath)
     const transcodes = log.filter((line) => line.includes('clip-0.mp4'))
     assert.ok(
-      transcodes.some((line) => line.includes('scale=1080:1920') && line.includes('pad=1080:1920')),
-      `竖屏合成应按 1080×1920 缩放补边，实得日志 ${JSON.stringify(transcodes)}`,
+      transcodes.some((line) => line.includes('scale=1088:1920') && line.includes('pad=1088:1920')),
+      `竖屏合成应按项目输出规格 1088×1920 缩放补边，实得日志 ${JSON.stringify(transcodes)}`,
     )
     assert.ok((result.warnings ?? []).some((w) => w.includes('画幅：目标 9:16')), '回执应明确目标画幅')
+  } finally {
+    delete process.env.FAKE_FFMPEG_LOG
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('composeStudioVideo：创建页选 480P 时成片按 480P 档位 864×480 出片，不再放大到 1080P', { skip: process.platform === 'win32' && '假 ffmpeg 是 sh 脚本' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cs-compose-480p-'))
+  try {
+    const fakeFfmpeg = join(dir, 'fake-ffmpeg.sh')
+    await writeFile(fakeFfmpeg, FAKE_FFMPEG)
+    await chmod(fakeFfmpeg, 0o755)
+    const logPath = join(dir, 'ffmpeg.log')
+    process.env.FAKE_FFMPEG_LOG = logPath
+
+    const registry = new ProjectRegistry(dir)
+    const project = await registry.create('480P合成', null, { aspectRatio: '16:9', videoResolution: '480p' })
+    const assetsDir = registry.assetsDir(project.id)
+    const clipA = videoNode('a', `/canvas-studio/assets/${project.id}/a.mp4`)
+    await writeFile(join(assetsDir, 'a.mp4'), 'FAKEA')
+    await registry.writeCanvas(project.id, [clipA])
+
+    await composeStudioVideo(
+      registry,
+      project.id,
+      ['a'],
+      undefined,
+      { ffmpegPath: fakeFfmpeg, colorGrade: false, settingVideoResolution: '1080p' },
+    )
+
+    const log = await readFfmpegLog(logPath)
+    const transcodes = log.filter((line) => line.includes('clip-0.mp4'))
+    assert.ok(
+      transcodes.some((line) => line.includes('scale=864:480') && line.includes('pad=864:480')),
+      `480P 项目合成应按 864×480 出片（项目预置高于设置页），实得日志 ${JSON.stringify(transcodes)}`,
+    )
+    assert.ok(!transcodes.some((line) => line.includes('1920:1088')), '不得把 480P 项目放大到 1080P')
   } finally {
     delete process.env.FAKE_FFMPEG_LOG
     await rm(dir, { recursive: true, force: true })

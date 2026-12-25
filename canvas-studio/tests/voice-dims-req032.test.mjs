@@ -254,23 +254,35 @@ test('REQ-032 Step 5 audio 空态：麦克风图标 + 引导语，无产物未�
   assert.match(styles, /\.csNodeAudioEmptyText \{/, '必须有引导语样式')
 })
 
-test('REQ-032 Step 5 audio 字幕条：描述+正文合成一行，仅产物后显示', async () => {
+test('2026-12-25 音频卡方案 B：一行摘要 + 脚部声音长度，旧字幕条退场', async () => {
   const node = await read('src/client/canvas/CanvasNode.tsx')
   const styles = await read('src/client/styles.ts')
-  // F3：条件渲染 = 仅产物已落（node.url 有值）时显示。
-  assert.match(node, /node\.kind === 'audio' && node\.url === undefined/, '字幕条必须仅产物已落时渲染')
-  assert.match(node, /csNodeAudioCapstrip/, '字幕条必须挂 csNodeAudioCapstrip 类')
-  // 拼装：voice/design = (描述) 正文；music = (描述) ♪ 含人声歌词（歌词开关开着时）。
-  // CV-550 A1：描述/正文/歌词统一走 audioPromptViewOf（新旧两套键形都认）。
-  assert.match(node, /hasLyrics \? t\('nodeMusicLyricsBadge'\) : null/, 'music 分支必须拼 ♪ 含人声歌词（走字典）')
-  assert.match(node, /import \{ audioPromptViewOf \} from '\.\.\/\.\.\/audio-params\.js'/, '字幕条必须走 audioPromptViewOf 键形兼容读取')
-  assert.match(node, /const view = audioPromptViewOf\(node\.generationPrompt, node\.toolName\)/, '字幕条必须按节点工具名解析视图')
-  assert.match(node, /return \{ desc: view\.desc, body: hasLyrics \? t\('nodeMusicLyricsBadge'\) : null \}/, 'music 字幕条必须取视图描述')
-  assert.match(node, /const body = view\.body\n\s*return \{ desc: view\.desc, body: body\.trim\(\) !== '' \? body : null \}/, '正文必须取视图正文')
-  // 样式：两行 clamp + 描述在等宽括号里（演示 .capstrip 1:1）。
-  assert.match(styles, /\.csNodeAudioCapstrip \{/, '必须有 csNodeAudioCapstrip 样式')
-  assert.match(styles, /\.csNodeAudioCapstripParen \{ color: #9ecbff; font-family: ui-monospace, Consolas, monospace; \}/, '括号必须等宽 #9ecbff')
-  assert.match(styles, /-webkit-line-clamp: 2/, '字幕条必须两行 clamp')
+  const dicts = await read('src/client/studio-ui-dicts.ts')
+  // 旧的两行深色字幕条与歌词占位行退役（正文/描述在编辑卡里完整可见，不重复堆卡面）。
+  assert.doesNotMatch(node, /csNodeAudioCapstrip|csNodeAudioLyrics/, '旧字幕条与歌词占位行必须移除')
+  assert.doesNotMatch(styles, /\.csNodeAudioCapstrip|\.csNodeAudioLyrics/, '旧字幕条样式必须移除')
+  // 一行摘要：配音=旁白正文、歌曲=歌词首行、BGM=音乐描述（优先中文自由描述）。
+  assert.match(node, /import \{ audioParamText, audioPromptViewOf \} from '\.\.\/\.\.\/audio-params\.js'/)
+  assert.match(node, /const audioView = node\.kind === 'audio' \? audioPromptViewOf\(node\.generationPrompt, node\.toolName\) : null/)
+  assert.match(node, /csNodeAudioSummary/, '摘要行必须挂 csNodeAudioSummary 类')
+  assert.match(node, /t\('nodeAudioSummaryNarration'\)/, '配音摘要标签走字典')
+  assert.match(node, /t\('nodeAudioSummaryLyrics'\)/, '歌曲摘要标签走字典')
+  assert.match(node, /t\('nodeAudioSummaryDesc'\)/, 'BGM 摘要标签走字典')
+  assert.match(node, /\['voice_free', 'caption_prompt', 'prompt'\]/, 'BGM 描述优先中文自由段')
+  for (const key of ['nodeAudioSummaryNarration', 'nodeAudioSummaryLyrics', 'nodeAudioSummaryDesc', 'nodeAudioLength']) {
+    assert.match(dicts, new RegExp(`${key}: '`), `${key} 必须在字典里`)
+  }
+  // 声音长度：ffprobe 实测 node.duration 优先，脚部一等读数（方案 B，波形右上不加徽标）。
+  assert.match(node, /const audioLengthText = node\.kind === 'audio' && node\.url !== undefined && audioSeconds > 0/)
+  assert.match(node, /className="csNodeAudioLength"/, '脚部必须显示声音长度')
+  assert.match(node, /t\('nodeAudioLength', \{ seconds: audioLengthText \}\)/)
+  assert.doesNotMatch(node, /duration-chip/, '方案 B 不在波形右上加时长徽标')
+  // 生成类音频卡隐藏 hover 双图标（编辑卡与右键菜单保留入口）。
+  assert.match(node, /node\.kind === 'audio' && !isGeneratedAudio/, '生成类音频卡不得出 hover 双图标')
+  // 样式配对：摘要行 / 播放时间 / 脚部声音长度。
+  for (const cls of ['csNodeAudioTime', 'csNodeAudioSummary', 'csNodeAudioSummaryTag', 'csNodeAudioSummaryText', 'csNodeAudioLength']) {
+    assert.match(styles, new RegExp(`\\.${cls} \\{`), `必须有 .${cls} 样式`)
+  }
 })
 
 test('REQ-032 Step 5 audio 工具栏：四项 + 入库扩 audio + 预览走播放浮层', async () => {

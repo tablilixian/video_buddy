@@ -3179,39 +3179,50 @@ img.csNodeMedia {
   pointer-events: none;
 }
 
-/* CV-130：歌词摘要行（卡片只有一行位置，全文在播放器窗口/详情面板）。
-   纯器乐时显示「纯器乐 · 无歌词」，两种情况都占位 → 卡片高度不跳动。 */
-.csNodeAudioLyrics {
-  font-size: 10px;
-  line-height: 1.4;
+/* 2026-12-25（方案 B）：音频卡一行摘要（旁白 / 描述 / 歌词）+ 播放时间读数。
+   取代旧的歌词占位行与深色渐变字幕条 —— 全文/声音描述在编辑卡里完整可见，
+   卡面只留一行可辨识的摘要，高度稳定不跳动。 */
+.csNodeAudioTime {
+  flex: 0 0 auto;
+  font-size: var(--cs-fs-xs, 10px);
   color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.csNodeAudioSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--cs-space-1, 6px);
+  padding: 4px 7px;
+  border-radius: var(--cs-radius-md, 7px);
+  background: color-mix(in srgb, var(--cs-node, var(--dsw-alias-bg-base)) 88%, var(--cs-accent, #7c6cff));
+  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  font-size: var(--cs-fs-xs, 11px);
+  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary);
+}
+.csNodeAudioSummaryTag {
+  flex: 0 0 auto;
+  font-size: var(--cs-fs-xs, 10px);
+  font-weight: 600;
+  color: var(--cs-accent, var(--dsw-alias-label-primary));
+  background: var(--cs-accent-soft, transparent);
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.csNodeAudioSummaryText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 隐藏的 <audio> 元素：仅作播放引擎，不渲染控件（控件由上面的按钮+进度条自绘）。 */
 .csNodeAudioEl {
   display: none;
 }
-
-/* REQ-032 F3：产物后字幕条（描述+正文合成一行，演示 .capstrip 1:1——底部渐变、
-   两行 clamp、描述在等宽括号里）。仅产物已落（node.url 有值）时渲染。 */
-.csNodeAudioCapstrip {
-  font-size: 11px;
-  line-height: 1.55;
-  color: #c2cad5;
-  background: linear-gradient(180deg, transparent, rgba(6, 8, 12, .82));
-  padding: 8px 10px 6px;
-  margin: 0 -10px -6px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  pointer-events: none;
-}
-.csNodeAudioCapstripParen { color: #9ecbff; font-family: ui-monospace, Consolas, monospace; }
-.csNodeAudioCapstripBody { color: var(--dsw-alias-label-secondary); }
 
 /* REQ-032 F1：audio 空态 —— 麦克风图标 + 引导语（演示 1:1，与 video 空态同构）。 */
 .csNodeAudioEmpty {
@@ -4467,6 +4478,15 @@ img.csNodeMedia {
 .csNodeMediaDims,
 .csNodeChars {
   font-variant-numeric: tabular-nums;
+}
+
+/* 2026-12-25（方案 B）：声音长度一等读数，强调色 + 加粗，便于一排音频卡扫读。 */
+.csNodeAudioLength {
+  color: var(--cs-accent, var(--dsw-alias-label-primary));
+  font-weight: 700;
+  font-size: var(--cs-fs-sm, 11px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* C10：字数读数（文案卡）。与时长/分辨率同属读数族但**不是秒数** ——

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>配音节点 · 方案 B 定稿效果图（旁白 + 脚部声音长度）· 2026-12-25</title>
+<style>
+  :root {
+    --ink: #1f2430;
+    --ink-2: #5a6274;
+    --ink-3: #8b93a6;
+    --line: #e7eaf1;
+    --line-hi: #d8dde8;
+    --card: #ffffff;
+    --accent: #7c6cff;
+    --accent-soft: #f0edff;
+    --gold: #e6953a;
+    --gold-soft: #fff3e2;
+    --gold-line: #f3d3a6;
+    --red: #e25656;
+    --red-soft: #fff0f0;
+    --green: #2fa37a;
+    --green-soft: #eaf8f2;
+    --canvas: #f6f7fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 36px 40px 64px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: #eef0f5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1180px; margin: 0 auto; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+  .eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--accent); font-weight: 700; margin-bottom: 8px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; font-weight: 700; }
+  .sub { font-size: 13px; color: var(--ink-2); margin: 0; line-height: 1.6; }
+  .meta-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .meta-pill {
+    font-size: 11px; padding: 5px 10px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--line-hi); color: var(--ink-2); white-space: nowrap;
+  }
+  .meta-pill strong { color: var(--ink); }
+
+  .panel {
+    background: #fff; border: 1px solid var(--line); border-radius: 16px;
+    padding: 24px 26px; margin-bottom: 20px;
+    box-shadow: 0 2px 12px rgba(31,36,48,.04);
+  }
+  .panel-title { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+  .panel-title .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 12px;
+  }
+  .panel-desc { margin: 0 0 20px; font-size: 12px; color: var(--ink-3); line-height: 1.6; }
+
+  .canvas-bg {
+    border-radius: 12px;
+    background-color: var(--canvas);
+    background-image: radial-gradient(#d9deea 1px, transparent 1px);
+    background-size: 18px 18px;
+    border: 1px solid var(--line);
+    padding: 28px;
+  }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; }
+  .compare-col { min-width: 0; }
+  .col-label {
+    display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700;
+    margin-bottom: 14px; color: var(--ink-2);
+  }
+  .tag-old { background: var(--red-soft); color: var(--red); border: 1px solid #f6cfcf; padding: 2px 8px; border-radius: 6px; font-size: 11px; }
+  .tag-new { background: var(--green-soft); color: var(--green); border: 1px solid #c6ebdc; padding: 2px 8px; border-radius: 6px; font-size: 11px; }
+
+  /* ======= 节点卡 ======= */
+  .node {
+    width: 480px; max-width: 100%;
+    background: var(--card);
+    border: 1px solid var(--line-hi);
+    border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(31,36,48,.08), 0 1px 3px rgba(31,36,48,.04);
+    overflow: hidden;
+    position: relative;
+  }
+  .node.selected { border: 2px solid var(--accent); box-shadow: 0 0 0 4px rgba(124,108,255,.14), 0 8px 24px rgba(31,36,48,.1); }
+  .node-head {
+    height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line); background: #fff;
+  }
+  .kind-pill {
+    font-size: 11px; font-weight: 600; color: #c6781f; background: var(--gold-soft);
+    border: 1px solid var(--gold-line); border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+  }
+  .node-title { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .shot-chip {
+    font-size: 11px; color: #b97523; background: #fff8ee; border: 1px solid var(--gold-line);
+    border-radius: 6px; padding: 2px 7px; white-space: nowrap;
+  }
+  .node-body { padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .wave-row { display: flex; align-items: center; gap: 10px; position: relative; min-height: 48px; }
+  .wave {
+    flex: 1; height: 40px; display: flex; align-items: center; gap: 1px; overflow: hidden;
+  }
+  .wave i {
+    display: block; flex: 1; min-width: 2px; border-radius: 1px;
+    background: var(--accent); opacity: .85; transition: opacity .15s;
+  }
+  .wave i.dim { opacity: .28; }
+  .duration-chip {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+    background: var(--accent-soft); border: 1px solid #d9d2ff; color: #5b49d6;
+    font-size: 12px; font-weight: 700; border-radius: 8px; padding: 5px 9px;
+    font-variant-numeric: tabular-nums; letter-spacing: .01em; white-space: nowrap;
+  }
+  .duration-chip svg { width: 12px; height: 12px; }
+  .controls { display: flex; align-items: center; gap: 9px; }
+  .play-btn {
+    width: 26px; height: 26px; flex: 0 0 auto; border-radius: 50%; border: none;
+    background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; font-size: 10px; line-height: 1;
+  }
+  .play-btn:hover { filter: brightness(1.08); }
+  .progress {
+    flex: 1; height: 4px; border-radius: 2px; background: #e6e8f0; position: relative; cursor: pointer;
+  }
+  .progress-fill { height: 100%; width: 0%; border-radius: 2px; background: var(--accent); transition: width .12s linear; }
+  .time-readout {
+    font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap;
+    min-width: 66px; text-align: right;
+  }
+  .node-foot {
+    height: 26px; padding: 0 12px; border-top: 1px solid var(--line); background: #fcfcfe;
+    display: flex; align-items: center; gap: 10px; font-size: 10px; color: var(--ink-3);
+  }
+  .node-foot .foot-dot { color: #cbd0dc; }
+  .node-foot b { color: #5b49d6; font-weight: 700; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* 新版：保留一行旁白 */
+  .narration-line {
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 9px; border-radius: 7px;
+    background: #f8f9fc; border: 1px solid #edf0f6;
+    font-size: 11px; color: var(--ink-2); line-height: 1.45;
+  }
+  .narration-tag {
+    flex: 0 0 auto; font-size: 10px; font-weight: 600; color: #5b49d6;
+    background: var(--accent-soft); border: 1px solid #e2dcff;
+    border-radius: 4px; padding: 1px 5px;
+  }
+  .narration-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 现状卡内的冗余块 */
+  .quick-acts { position: absolute; top: 52px; right: 14px; display: flex; gap: 7px; z-index: 2; }
+  .quick-act {
+    width: 34px; height: 34px; border-radius: 8px; background: #363a46; color: #eef0f6;
+    display: flex; align-items: center; justify-content: center; font-size: 15px;
+    box-shadow: 0 2px 6px rgba(0,0,0,.18);
+  }
+  .lyrics-line {
+    font-size: 11px; color: var(--ink-2); padding: 0 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .capstrip {
+    font-size: 11px; line-height: 1.55; color: #c2cad5;
+    background: linear-gradient(180deg, transparent, rgba(6,8,12,.82));
+    padding: 12px 12px 8px; margin: 0 -14px -12px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .capstrip .paren { color: #9ecbff; font-family: ui-monospace, Consolas, monospace; }
+  .red-box {
+    position: absolute; border: 2px solid var(--red); border-radius: 7px; pointer-events: none; z-index: 3;
+  }
+  .red-box .red-tag {
+    position: absolute; top: -19px; left: -2px; background: var(--red); color: #fff;
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px 4px 0 0; white-space: nowrap;
+  }
+  .green-box {
+    position: absolute; border: 2px dashed var(--green); border-radius: 7px; pointer-events: none; z-index: 3;
+  }
+  .green-box .green-tag {
+    position: absolute; top: -19px; right: -2px; background: var(--green); color: #fff;
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px 4px 0 0; white-space: nowrap;
+  }
+
+  .callouts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin-top: 18px; }
+  .callout {
+    background: #fafbfe; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px;
+  }
+  .callout .k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+  .callout .k i {
+    display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center;
+    border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-style: normal; font-size: 10px;
+  }
+  .callout .v { font-size: 11px; color: var(--ink-2); line-height: 1.55; }
+  .callout.highlight { background: #f7f5ff; border-color: #ded7ff; }
+  .callout.highlight .k i { background: var(--accent); color: #fff; }
+
+  .alt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
+  .alt-card { border: 1px solid var(--line); border-radius: 12px; padding: 18px; background: var(--canvas); }
+  .alt-label { font-size: 12px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .rec { font-size: 10px; color: var(--green); background: var(--green-soft); border: 1px solid #c6ebdc; border-radius: 5px; padding: 2px 6px; }
+  .alt-note { font-size: 11px; color: var(--ink-2); margin: 12px 0 0; line-height: 1.6; }
+
+  .multi { display: flex; gap: 18px; flex-wrap: wrap; }
+  .multi .node { width: 320px; }
+  .multi .node-foot { font-size: 9px; }
+  .multi .duration-chip { font-size: 11px; }
+  .multi .wave { height: 34px; }
+  .multi .node-body { gap: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; line-height: 1.55; }
+  th { font-size: 11px; color: var(--ink-3); font-weight: 600; background: #fafbfe; }
+  .pill-state { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 5px; white-space: nowrap; }
+  .keep { background: var(--green-soft); color: var(--green); }
+  .add { background: var(--accent-soft); color: #5b49d6; }
+  .hide { background: var(--red-soft); color: var(--red); }
+  .footnote { margin: 14px 0 0; font-size: 11px; color: var(--ink-3); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">CANVAS STUDIO · 配音节点改版</div>
+      <h1>配音节点 · 方案 B 定稿效果图</h1>
+      <p class="sub">保留<strong>一行旁白正文</strong>让你认得出这条配音说的是什么；去掉重复的「(声音描述) 正文」字幕条和 hover 双图标；<strong>声音长度</strong>按方案 B 落在脚部读数（带强调色，不再在波形右上加徽标）。</p>
+    </div>
+    <div class="meta-pills">
+      <span class="meta-pill">节点宽度 <strong>480</strong></span>
+      <span class="meta-pill">适用 <strong>台词 / 配音（tts_voiceover）</strong></span>
+      <span class="meta-pill">日期 <strong>2026-12-25</strong></span>
+    </div>
+  </div>
+
+  <!-- 1. 改前 / 改后 -->
+  <section class="panel">
+    <h2 class="panel-title"><span class="num">1</span>改前 vs 改后</h2>
+    <p class="panel-desc">左侧复刻当前卡面（红框为拟移除部分）；右侧是定稿的方案 B：旁白收成一行、加「旁白」标签，声音长度以脚部强调读数呈现。</p>
+    <div class="compare">
+
+      <div class="compare-col">
+        <div class="col-label"><span class="tag-old">现状</span> 正文出现两遍 + 声音描述拼在一起 + hover 双图标</div>
+        <div class="canvas-bg">
+          <div class="node">
+            <div class="node-head">
+              <span class="kind-pill">台词</span><span class="node-title">配音</span>
+              <span class="head-right"><span class="shot-chip">镜 1 · 3/3</span></span>
+            </div>
+            <div class="node-body" style="padding-bottom: 44px;">
+              <div class="red-box" style="top:44px; right:6px; width:92px; height:48px;"><span class="red-tag">隐藏 ✎ ↻</span></div>
+              <div class="quick-acts">
+                <span class="quick-act">✎</span><span class="quick-act">↻</span>
+              </div>
+              <div class="wave-row">
+                <div class="wave" data-wave="old"></div>
+              </div>
+              <div class="controls">
+                <button class="play-btn" aria-label="播放">▶</button>
+                <div class="progress"><div class="progress-fill" style="width:0%"></div></div>
+              </div>
+              <div class="red-box" style="bottom:-6px; left:8px; right:8px; height:92px;"><span class="red-tag">隐藏：重复正文 + 声音描述</span></div>
+              <div class="lyrics-line">一句话，一个链接，或者一段素材。</div>
+              <div class="capstrip"><span class="paren">(</span>普通话，成年男性，沉稳清晰，有发布片的气场，语速中速偏稳，停顿干净<span class="paren">)</span> <span>一句话，一个链接，或者一段素材……</span></div>
+            </div>
+            <div class="node-foot"><span>3.0s</span><span class="foot-dot">·</span><span>12 积分</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="compare-col">
+        <div class="col-label"><span class="tag-new">新版 · 方案 B（采用）</span> 旁白一行 + 波形 + 脚部声音长度</div>
+        <div class="canvas-bg">
+          <div class="node selected" data-player style="position:relative;">
+            <div class="node-head">
+              <span class="kind-pill">台词</span><span class="node-title">配音</span>
+              <span class="head-right"><span class="shot-chip">镜 1 · 3/3</span></span>
+            </div>
+            <div class="node-body">
+              <div class="wave-row">
+                <div class="wave" data-wave="new"></div>
+              </div>
+              <div class="controls">
+                <button class="play-btn" data-play aria-label="播放">▶</button>
+                <div class="progress" data-progress><div class="progress-fill" data-fill></div></div>
+                <span class="time-readout" data-time>0:00 / 0:03</span>
+              </div>
+              <div class="narration-line" title="一句话，一个链接，或者一段素材。">
+                <span class="narration-tag">旁白</span>
+                <span class="narration-text">一句话，一个链接，或者一段素材。</span>
+              </div>
+            </div>
+            <div class="node-foot">
+              <span>声音长度 <b>3.0s</b></span><span class="foot-dot">·</span>
+              <span>镜 1</span><span class="foot-dot">·</span><span>12 积分</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="callouts">
+      <div class="callout"><div class="k"><i>1</i>类型 + 标题</div><div class="v">「台词」产物标签 +「配音」标题 + 镜号角标；判断这张卡是什么，一眼够用。</div></div>
+      <div class="callout"><div class="k"><i>2</i>波形 + 进度</div><div class="v">真实波形、播放钮、可拖进度条与播放时间，是音频卡的操作主体。</div></div>
+      <div class="callout"><div class="k"><i>3</i>旁白一行</div><div class="v">带「旁白」标签的单行正文，超出省略；悬停看全文，点开编辑卡可改。</div></div>
+      <div class="callout highlight"><div class="k"><i>4</i>声音长度</div><div class="v">方案 B：脚部「声音长度 <b>3.0s</b>」用强调色显示，取 ffprobe 实测值；波形区保持干净。</div></div>
+      <div class="callout"><div class="k"><i>5</i>其他读数</div><div class="v">脚部只留时长 / 镜号 / 积分，不再叠声音描述。</div></div>
+    </div>
+  </section>
+
+  <!-- 2. 方案 B -->
+  <section class="panel">
+    <h2 class="panel-title"><span class="num">2</span>已选方案 B · 与备选 A 的差别</h2>
+    <p class="panel-desc">两版都保留一行旁白；方案 B 不在波形右上加徽标，只在脚部用强调色显示「声音长度」，按 <code>node.duration</code> 实测值显示。</p>
+    <div class="alt-grid">
+      <div class="alt-card">
+        <div class="alt-label">方案 B · 仅脚部读数 <span class="rec">已采用</span></div>
+        <div class="node" data-player>
+          <div class="node-head"><span class="kind-pill">台词</span><span class="node-title">配音</span><span class="head-right"><span class="shot-chip">镜 1 · 3/3</span></span></div>
+          <div class="node-body">
+            <div class="wave-row"><div class="wave" data-wave="b2"></div></div>
+            <div class="controls"><button class="play-btn" data-play>▶</button><div class="progress" data-progress><div class="progress-fill" data-fill></div></div><span class="time-readout" data-time>0:00 / 0:03</span></div>
+            <div class="narration-line"><span class="narration-tag">旁白</span><span class="narration-text">一句话，一个链接，或者一段素材。</span></div>
+          </div>
+          <div class="node-foot"><span>声音长度 <b>3.0s</b></span><span class="foot-dot">·</span><span>镜 1</span><span class="foot-dot">·</span><span>12 积分</span></div>
+        </div>
+        <p class="alt-note">卡面更干净，时长按既有脚部读数规范呈现（与视频卡「时长」同位置），并对「声音长度」数值加强调色；多卡缩略时靠播放行 <code>0:00 / 0:03</code> 辅助辨认。</p>
+      </div>
+      <div class="alt-card">
+        <div class="alt-label">方案 A · 波形右上徽标 <span class="tag-old">备选 · 未采用</span></div>
+        <div class="node" data-player>
+          <div class="node-head"><span class="kind-pill">台词</span><span class="node-title">配音</span><span class="head-right"><span class="shot-chip">镜 1 · 3/3</span></span></div>
+          <div class="node-body">
+            <div class="wave-row"><div class="wave" data-wave="b1"></div><span class="duration-chip">3.0s</span></div>
+            <div class="controls"><button class="play-btn" data-play>▶</button><div class="progress" data-progress><div class="progress-fill" data-fill></div></div><span class="time-readout" data-time>0:00 / 0:03</span></div>
+            <div class="narration-line"><span class="narration-tag">旁白</span><span class="narration-text">一句话，一个链接，或者一段素材。</span></div>
+          </div>
+          <div class="node-foot"><span>声音长度 <b>3.0s</b></span><span class="foot-dot">·</span><span>镜 1</span><span class="foot-dot">·</span><span>12 积分</span></div>
+        </div>
+        <p class="alt-note">波形右上直接标出 3.0s，扫描更醒目，但波形区多一个徽标；按你的选择不采用。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 多卡并排 -->
+  <section class="panel">
+    <h2 class="panel-title"><span class="num">3</span>多张配音卡并排：旁白 + 声音长度一起辨认</h2>
+    <p class="panel-desc">每张卡一行旁白 + 一个实测时长，既能认出「念的是什么」，也能一眼比出「哪条更长」，卡片高度统一不跳动。</p>
+    <div class="canvas-bg">
+      <div class="multi">
+        <div class="node" data-player>
+          <div class="node-head"><span class="kind-pill">台词</span><span class="node-title">配音</span><span class="head-right"><span class="shot-chip">镜 1</span></span></div>
+          <div class="node-body">
+            <div class="wave-row"><div class="wave" data-wave="m1"></div></div>
+            <div class="controls"><button class="play-btn" data-play>▶</button><div class="progress" data-progress><div class="progress-fill" data-fill></div></div><span class="time-readout" data-time>0:00 / 0:03</span></div>
+            <div class="narration-line"><span class="narration-tag">旁白</span><span class="narration-text">一句话，一个链接，或者一段素材。</span></div>
+          </div>
+          <div class="node-foot"><span>声音长度 <b>3.0s</b></span><span class="foot-dot">·</span><span>12 积分</span></div>
+        </div>
+        <div class="node" data-player>
+          <div class="node-head"><span class="kind-pill">台词</span><span class="node-title">配音</span><span class="head-right"><span class="shot-chip">镜 2</span></span></div>
+          <div class="node-body">
+            <div class="wave-row"><div class="wave" data-wave="m2"></div></div>
+            <div class="controls"><button class="play-btn" data-play>▶</button><div class="progress" data-progress><div class="progress-fill" data-fill></div></div><span class="time-readout" data-time>0:00 / 0:05</span></div>
+            <div class="narration-line"><span class="narration-tag">旁白</span><span class="narration-text">把散落的素材拖进画布，让 AI 串成一条片子。</span></div>
+          </div>
+          <div class="node-foot"><span>声音长度 <b>5.4s</b></span><span class="foot-dot">·</span><span>18 积分</span></div>
+        </div>
+        <div class="node" data-player>
+          <div class="node-head"><span class="kind-pill">台词</span><span class="node-title">配音</span><span class="head-right"><span class="shot-chip">镜 3</span></span></div>
+          <div class="node-body">
+            <div class="wave-row"><div class="wave" data-wave="m3"></div></div>
+            <div class="controls"><button class="play-btn" data-play>▶</button><div class="progress" data-progress><div class="progress-fill" data-fill></div></div><span class="time-readout" data-time>0:00 / 0:02</span></div>
+            <div class="narration-line"><span class="narration-tag">旁白</span><span class="narration-text">三秒，讲清一个念头。</span></div>
+          </div>
+          <div class="node-foot"><span>声音长度 <b>2.1s</b></span><span class="foot-dot">·</span><span>9 积分</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. 信息去留 -->
+  <section class="panel">
+    <h2 class="panel-title"><span class="num">4</span>信息去留与入口</h2>
+    <table>
+      <thead><tr><th style="width:24%">元素</th><th style="width:12%">新版</th><th>说明 / 去哪找</th></tr></thead>
+      <tbody>
+        <tr><td>「台词」标签 +「配音」标题 + 镜号角标</td><td><span class="pill-state keep">保留</span></td><td>卡片身份与所属分镜，仍是头部三件套。</td></tr>
+        <tr><td>波形 + 播放按钮 + 进度条</td><td><span class="pill-state keep">保留</span></td><td>音频卡的核心操作区；双/双击开播放器看全文。</td></tr>
+        <tr><td><strong>声音长度（3.0s）</strong></td><td><span class="pill-state add">新增强调</span></td><td>方案 B：取 <code>node.duration</code>（ffprobe 实测），在脚部以「声音长度 <b>3.0s</b>」强调色显示；不再在波形右上加徽标，播放行仍保留 <code>0:00 / 0:03</code>。</td></tr>
+        <tr><td><strong>旁白正文一行</strong></td><td><span class="pill-state keep">保留并精简</span></td><td>复用 <code>node.lyrics</code>（TTS 落盘的那句要念的文本），带「旁白」标签、单行省略；hover 显示全文，点开编辑卡可改。不再在下方重复出现第二遍。</td></tr>
+        <tr><td>字幕条（声音描述 + 正文）</td><td><span class="pill-state hide">隐藏</span></td><td>声音描述在编辑卡「声音描述」区完整可见；去掉这层深色渐变拼条后，正文只留上面那一行，卡片更清爽。</td></tr>
+        <tr><td>✎ 改提示词 / ↻ 重新生成</td><td><span class="pill-state hide">隐藏</span></td><td>点击节点 = 打开编辑卡（底部有「重新生成 ↑」）；右键菜单保留「改提示词 / 重新生成」作为兜底。</td></tr>
+      </tbody>
+    </table>
+    <p class="footnote">注：仅对配音/台词卡（<code>fn === 'voice'</code>）收紧；音乐/歌曲卡的歌词摘要行保留，那一行是识别歌曲的关键信息。播放控件点击可试演进度条效果。</p>
+  </section>
+
+</div>
+
+<script>
+  function buildWave(el, seed, count) {
+    let s = seed;
+    const rand = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+    for (let i = 0; i < count; i++) {
+      const env = Math.pow(Math.sin(Math.PI * (i + 0.5) / count), 0.45);
+      const h = Math.max(8, Math.round((12 + rand() * 88) * env));
+      const bar = document.createElement('i');
+      bar.style.height = h + '%';
+      el.appendChild(bar);
+    }
+  }
+  document.querySelectorAll('[data-wave]').forEach((el, idx) => buildWave(el, 17 + idx * 101, 84));
+
+  document.querySelectorAll('[data-player]').forEach(card => {
+    const btn = card.querySelector('[data-play]');
+    const fill = card.querySelector('[data-fill]');
+    const readout = card.querySelector('[data-time]');
+    const bars = [...card.querySelectorAll('.wave i')];
+    const secs = Number((card.querySelector('.node-foot b')?.textContent || card.querySelector('.duration-chip')?.textContent || '3.0').replace('s', '')) || 3;
+    const total = Math.round(secs);
+    let timer = null, pos = 0;
+    const fmt = t => '0:' + String(Math.floor(t)).padStart(2, '0');
+    const render = () => {
+      const pct = pos / secs * 100;
+      if (fill) fill.style.width = pct + '%';
+      if (readout) readout.textContent = fmt(pos) + ' / ' + fmt(total);
+      bars.forEach((b, i) => b.classList.toggle('dim', i / bars.length > pos / secs));
+    };
+    btn?.addEventListener('click', () => {
+      if (timer) { clearInterval(timer); timer = null; btn.textContent = '▶'; return; }
+      pos = 0; btn.textContent = '❚❚'; render();
+      timer = setInterval(() => {
+        pos += 0.08;
+        if (pos >= secs) { pos = secs; render(); clearInterval(timer); timer = null; btn.textContent = '▶'; return; }
+        render();
+      }, 80);
+    });
+    card.querySelector('[data-progress]')?.addEventListener('click', e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      pos = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * secs;
+      render();
+    });
+  });
+</script>
+</body>
+</html>

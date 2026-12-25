@@ -5,9 +5,10 @@ import { INSTRUMENTAL_LYRICS, AUDIO_COMPOSITION_HINTS, AUDIO_COMPOSITION_LABELS 
 import { retryActionFor } from '../../canvas-actions.js'
 import { RETRY_ACTION_KEYS, isRetryAction } from '../../failure-action.js'
 import { formatMediaDuration } from '../../canvas-aspect.js'
+import { formatAudioClock } from '../../audio-card-mode.js'
 import { quantizeTime } from '../../canvas-time.js'
 import { generationParamsOf, isVideoGenerationNode } from '../../node-params.js'
-import { audioPromptViewOf } from '../../audio-params.js'
+import { audioParamText, audioPromptViewOf } from '../../audio-params.js'
 import { bodyCharCount, estSecondsOf } from '../../voice-dims.js'
 import { resolutionDisplay } from '../../resolution-display.js'
 import { resolveResolution } from '../../resolution-resolve.js'
@@ -188,6 +189,12 @@ export interface CanvasNodeProps {
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.closest('textarea, input, button, select, a, [contenteditable="true"]') !== null
+}
+
+/** 声音长度读数：固定一位小数（3.0s / 15.0s），与音频编辑卡时长口径一致。 */
+function audioLengthOf(seconds: number): string {
+  const tenths = Math.round(seconds * 10)
+  return `${Math.floor(tenths / 10)}.${tenths % 10}s`
 }
 
 /**
@@ -387,11 +394,19 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
   /* 三期 W5-4：草稿档角标。草稿片与交付片是同一条链上的两种画质，视觉上必须分开 ——
      否则「快速看一版」的半分辨率粗片会被当成最终成片交付出去。 */
   const showDraft = node.draft === true && !retired
+  // 2026-12-25：音频精简卡（方案 B）—— 仅生成类音频（配音 / 音色 / 配乐 / 歌曲）
+  // 收成「一行摘要 + 脚部声音长度」；上传 / 裁剪 / 导入音频沿用原卡面。
+  const audioView = node.kind === 'audio' ? audioPromptViewOf(node.generationPrompt, node.toolName) : null
+  const isGeneratedAudio = audioView !== null && (
+    node.toolName === 'tts_voiceover' || node.toolName === 'music_generation'
+    || audioView.fn === 'music' || audioView.fn === 'design'
+  )
   /* REQ-040 C：卡面高频操作（历程模式 + 单选；媒体产物才出——文本类有内联编辑，
-     分镜卡 / 便签不出；生成中的卡不出，避免和遮罩打架）。重新生成的判据唯一
+     分镜卡 / 便签不出；生成中的卡不出，避免和遮罩打架）。2026-12-25：生成类音频
+     的 ✎ / ↻ 收进编辑卡与右键菜单，卡面不再重复露出。重新生成的判据唯一
      走 retryActionFor（渲染点内联判定，与就近工具条同一份实现，不另写一套）。 */
   const quickActs = showQuickActions === true && !isGroup && !retired && node.isLoading !== true
-    && (node.kind === 'image' || node.kind === 'video' || node.kind === 'audio')
+    && (node.kind === 'image' || node.kind === 'video' || (node.kind === 'audio' && !isGeneratedAudio))
   const isReference = node.isReference === true
   const showAudioMix = node.audioComposition !== undefined
   const showDuration = node.kind === 'video' && durationLabel !== null
@@ -490,19 +505,29 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     const parts = [fn === 'voice' ? t('nodeVoiceModeVoice') : t('nodeVoiceModeDesign'), ref, t('nodeVoiceEntryCount', { count: sel }), `${est}s`].filter(p => p !== null && p !== '')
     return parts.join(' · ')
   })()
-  // REQ-032 F3：产物后字幕条（描述+正文 合成一行，读 generationPrompt 回显，缺参回退）。
-  // 仅在产物已落（node.url 有值）时显示；键形兼容见 audioPromptViewOf（CV-550 A1）。
-  const audioCaption = (() => {
-    if (node.kind !== 'audio' || node.url === undefined) return null
-    const view = audioPromptViewOf(node.generationPrompt, node.toolName)
-    if (view === null) return null
-    if (view.fn === 'music') {
-      const hasLyrics = view.lyrics !== ''
-      return { desc: view.desc, body: hasLyrics ? t('nodeMusicLyricsBadge') : null }
+  // 2026-12-25（方案 B）：一行摘要取代旧的字幕条 + 歌词占位行 ——
+  // 配音=旁白（要念的正文）、歌曲=歌词首行、BGM=音乐描述（优先中文自由描述），
+  // 全文与声音描述仍在编辑卡 / 播放器里，不在卡面重复堆两遍。
+  const audioSummary = (() => {
+    if (audioView === null || !isGeneratedAudio) return null
+    const fn = audioView.fn
+    if (fn === 'music') {
+      if (audioView.lyrics !== '') return { tag: t('nodeAudioSummaryLyrics'), text: lyricsHeadline }
+      const desc = audioParamText(generationParamsOf(node), ['voice_free', 'caption_prompt', 'prompt']).trim()
+      return desc !== '' ? { tag: t('nodeAudioSummaryDesc'), text: desc } : null
     }
-    const body = view.body
-    return { desc: view.desc, body: body.trim() !== '' ? body : null }
+    if (fn === 'design') {
+      return audioView.desc.trim() !== '' ? { tag: t('nodeAudioSummaryDesc'), text: audioView.desc.trim() } : null
+    }
+    const text = audioView.body.trim() || (lyricsIsInstrumental ? '' : audioLyrics)
+    return text !== '' ? { tag: t('nodeAudioSummaryNarration'), text } : null
   })()
+  // 声音长度：ffprobe 实测 node.duration 优先，其次媒体 metadata，最后显式声明时长。
+  const audioSeconds = typeof node.duration === 'number' && Number.isFinite(node.duration) && node.duration > 0
+    ? node.duration
+    : audioDuration > 0 ? audioDuration : audioView?.duration ?? 0
+  const audioLengthText = node.kind === 'audio' && node.url !== undefined && audioSeconds > 0
+    ? audioLengthOf(audioSeconds) : null
   const flipTransform = (node.flipX ? 'scaleX(-1) ' : '') + (node.flipY ? 'scaleY(-1)' : '')
 
   // CV-044：画布内视频不挂原生 controls（缩略预览，真正的播放走工具条「预览」），
@@ -880,20 +905,17 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
               >
                 <div className="csNodeAudioProgressFill" style={{ width: `${audioProgress * 100}%` }} />
               </div>
+              {audioDuration > 0 && (
+                <span className="csNodeAudioTime" aria-hidden>
+                  {formatAudioClock(audioProgress * audioDuration)} / {formatAudioClock(audioDuration)}
+                </span>
+              )}
             </div>
-            {/* CV-130：歌词摘要行。有歌词显示首个非标记行，纯器乐显示说明文案
-                —— 两种情况都占位，卡片高度才稳定（不会因有无歌词跳动）。 */}
-            <div className="csNodeAudioLyrics" title={audioLyrics.length > 0 ? audioLyrics : undefined}>
-              {lyricsIsInstrumental ? t('nodeLyricsInstrumental') : lyricsHeadline}
-            </div>
-            {/* REQ-032 F3：字幕条 —— 描述+正文合成一行（仅产物后显示，演示 .capstrip
-                1:1：描述在括号里、正文/歌词说明跟在后面；两行 clamp）。 */}
-            {audioCaption !== null && (
-              <div className="csNodeAudioCapstrip">
-                <span className="csNodeAudioCapstripParen">(</span>
-                {audioCaption.desc}
-                <span className="csNodeAudioCapstripParen">)</span>
-                {audioCaption.body !== null && <span className="csNodeAudioCapstripBody"> {audioCaption.body}</span>}
+            {/* 2026-12-25（方案 B）：一行摘要（旁白 / 描述 / 歌词），悬停显示全文。 */}
+            {audioSummary !== null && (
+              <div className="csNodeAudioSummary" title={audioSummary.text}>
+                <span className="csNodeAudioSummaryTag">{audioSummary.tag}</span>
+                <span className="csNodeAudioSummaryText">{audioSummary.text}</span>
               </div>
             )}
             {/* preload=metadata：轻量取时长/可播，不提前拉全文件。 */}
@@ -1015,6 +1037,10 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
       {!isGroup && (
         <div className="csNodeFoot">
           <span className="csNodeFootReadings">
+            {/* 2026-12-25（方案 B）：音频声音长度一等读数（ffprobe 实测优先）。 */}
+            {audioLengthText !== null && (
+              <span className="csNodeAudioLength">{t('nodeAudioLength', { seconds: audioLengthText })}</span>
+            )}
             {/* CV-143：成片音轨构成读数——不用回放听就能确认「环境声有没有被丢、
                 BGM 有没有混进去」。单镜保留环境声、多镜全丢是自动策略，用户必须能
                 一眼看到结论。 */}

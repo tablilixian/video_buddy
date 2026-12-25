@@ -113,11 +113,86 @@ test('failed：lastRun.status=failed → failed，since = endedAt', () => {
   assert.equal(at.since, endedAt)
 })
 
-test('just-done：done 且 endedAt 在窗口内；差一毫秒跨窗口必须回落 done', () => {
-  const inside = project({ lastRun: { status: 'done', startedAt: NOW_MS - JUST_DONE_WINDOW_MS - 60_000, endedAt: NOW_MS - JUST_DONE_WINDOW_MS + 1 } })
+test('just-done：权威交付物在场且 deliveredAt 在窗口内；差一毫秒跨窗口必须回落 done', () => {
+  const inside = project({
+    deliveredAt: NOW_MS - JUST_DONE_WINDOW_MS + 1,
+    lastRun: { status: 'done', startedAt: NOW_MS - JUST_DONE_WINDOW_MS - 60_000, endedAt: NOW_MS - 60_000 },
+  })
   assert.equal(status(inside), 'just-done')
-  const outside = project({ lastRun: { status: 'done', startedAt: NOW_MS - JUST_DONE_WINDOW_MS - 60_000, endedAt: NOW_MS - JUST_DONE_WINDOW_MS } })
+  const outside = project({
+    deliveredAt: NOW_MS - JUST_DONE_WINDOW_MS,
+    lastRun: { status: 'done', startedAt: NOW_MS - JUST_DONE_WINDOW_MS - 60_000, endedAt: NOW_MS - 60_000 },
+  })
   assert.equal(status(outside), 'done')
+  // since = 交付物时刻（不是 lastRun.endedAt）。
+  assert.equal(projectStatusOf(inside, NOW).since, NOW_MS - JUST_DONE_WINDOW_MS + 1)
+})
+
+test('2026-12-25：lastRun=done 不等于项目完成 —— 无交付物时退 idle（阶段一收尾 / 阶段二中途结束）', () => {
+  const endedAt = NOW_MS - 60_000
+  const stageOneEnd = project({
+    workflow: { state: 'executing' },
+    lastRun: { status: 'done', startedAt: endedAt - 60_000, endedAt },
+  })
+  const at = projectStatusOf(stageOneEnd, NOW)
+  assert.equal(at.state, 'idle', '本轮 completed 且有改动，但没有成片 → 不是完成')
+  assert.equal(at.since, endedAt, 'since 指向最近活动时刻')
+})
+
+test('2026-12-25：有交付物才算完成 —— deliveredAt 在场且未失败/未在跑 → done（不看 lastRun 是否 done）', () => {
+  const endedAt = NOW_MS - 20 * 60_000
+  const delivered = NOW_MS - 30 * 60_000
+  // 交付后又被停止的回合：成片仍在 → done。
+  const stoppedAfter = project({ deliveredAt: delivered, lastRun: { status: 'stopped', startedAt: endedAt - 60_000, endedAt } })
+  assert.equal(status(stoppedAfter), 'done')
+  // 无 lastRun 的老记录但磁盘有 final.mp4 → done。
+  assert.equal(status(project({ deliveredAt: delivered })), 'done')
+  // 新一轮在跑 → running 压过 done。
+  assert.equal(status(project({ deliveredAt: delivered, lastRun: { status: 'running', startedAt: NOW_MS - 60_000 } })), 'running')
+  // 最近一轮失败 → failed 压过 done（用户要知道重试失败了）。
+  assert.equal(status(project({ deliveredAt: delivered, lastRun: { status: 'failed', endedAt: NOW_MS - 60_000 } })), 'failed')
+})
+
+test('2026-12-25：waiting 三条来源 —— pendingQuestion / keyframe_review / awaitingLandingAt', () => {
+  // ② 关键帧待确认：没有 pendingQuestion 也是等待。
+  const keyframe = project({
+    workflow: { state: 'keyframe_review' },
+    lastRun: { status: 'done', startedAt: NOW_MS - 120_000, endedAt: NOW_MS - 60_000 },
+  })
+  assert.equal(status(keyframe), 'waiting')
+  assert.equal(isWaitingProject(keyframe), true)
+  // ③ 阶段一收尾、待确认落地：state 仍 storyboarding + awaitingLandingAt 在场 → waiting，
+  //    即使 lastRun 是 done（阶段一回合 completed）也不能显示完成。
+  const awaitingLanding = project({
+    updatedAt: new Date(NOW_MS - 60_000).toISOString(),
+    workflow: { state: 'storyboarding', awaitingLandingAt: NOW_MS - 30_000 },
+    lastRun: { status: 'done', startedAt: NOW_MS - 600_000, endedAt: NOW_MS - 30_000 },
+  })
+  assert.equal(status(awaitingLanding), 'waiting')
+  assert.equal(projectStatusOf(awaitingLanding, NOW).since, NOW_MS - 30_000, '等待时长从收尾时刻起算')
+  // 已落地（executing）后旧标记不再生效（落地后不该再显示待确认落地）。
+  const landed = project({ workflow: { state: 'executing', awaitingLandingAt: NOW_MS - 30_000 } })
+  assert.equal(isWaitingProject(landed), false)
+  assert.equal(status(landed), 'idle')
+  // 已交付的成片 + 旧标记（异常残留）也不该被 waiting 压掉？—— 交付必已落地，state=executing，不会命中。
+  // ① question 优先级最高。
+  const both = project({
+    workflow: {
+      state: 'storyboarding',
+      awaitingLandingAt: NOW_MS - 30_000,
+      pendingQuestion: { id: 'q1', question: '画幅选哪个？', options: ['16:9'] },
+    },
+  })
+  assert.equal(status(both), 'waiting')
+})
+
+test('2026-12-25：阶段一结束且没有 awaitingLandingAt（如只聊了一轮/被中止）→ idle，不是完成', () => {
+  const endedAt = NOW_MS - 60_000
+  const p = project({
+    workflow: { state: 'storyboarding' },
+    lastRun: { status: 'done', startedAt: endedAt - 60_000, endedAt },
+  })
+  assert.equal(status(p), 'idle')
 })
 
 test('stopped：被停止的回合落 idle，since 指向结束时刻（徽标相对时间由此而来）', () => {
@@ -164,12 +239,17 @@ test('absoluteTimeOf：同年省年份，跨年补年份；非法时间戳 null'
 
 /* ---------------- 弹框状态专属块 ---------------- */
 
-test('statusDetailOf：waiting 给问题原文，failed 给失败原因，done 给成片就绪行', () => {
-  const waiting = project({ workflow: { mode: 'confirm', state: 'storyboarding', pendingQuestion: { id: 'q1', question: '画幅选哪个？', options: ['16:9'] } } })
+test('statusDetailOf：waiting 按来源给文案，failed 给失败原因，done 给成片就绪行（相对交付时刻）', () => {
+  const waiting = project({ workflow: { state: 'storyboarding', pendingQuestion: { id: 'q1', question: '画幅选哪个？', options: ['16:9'] } } })
   assert.deepEqual(statusDetailOf(projectStatusOf(waiting, NOW), waiting, NOW), { kind: 'question', text: '画幅选哪个？' })
+  // 2026-12-25：另两种等待来源各给结构化 kind（UI 走字典文案）。
+  const keyframe = project({ workflow: { state: 'keyframe_review' } })
+  assert.deepEqual(statusDetailOf(projectStatusOf(keyframe, NOW), keyframe, NOW), { kind: 'keyframe-review', text: '关键帧已提交，等待你确认关键帧' })
+  const landing = project({ workflow: { state: 'storyboarding', awaitingLandingAt: NOW_MS - 30_000 } })
+  assert.deepEqual(statusDetailOf(projectStatusOf(landing, NOW), landing, NOW), { kind: 'awaiting-landing', text: '故事板已就绪，等待你确认落地' })
   const failed = project({ lastRun: { status: 'failed', endedAt: NOW_MS, reason: '网络超时' } })
   assert.deepEqual(statusDetailOf(projectStatusOf(failed, NOW), failed, NOW), { kind: 'reason', text: '网络超时' })
-  const done = project({ lastRun: { status: 'done', endedAt: NOW_MS - 60_000 } })
+  const done = project({ deliveredAt: NOW_MS - 60_000 })
   const doneDetail = statusDetailOf(projectStatusOf(done, NOW), done, NOW)
   assert.equal(doneDetail.kind, 'ready')
   assert.match(doneDetail.text, /^成片已就绪 · 1 分钟前$/)
@@ -226,7 +306,7 @@ test('countActiveStatuses：与徽标同一份入参口径（activity 同步生�
   const running = project({ id: 'r', lastRun: { status: 'running', startedAt: NOW_MS - 60_000 } })
   const staleRunning = project({ id: 'r2', lastRun: { status: 'running', startedAt: NOW_MS - RUNNING_STALE_MS - 60_000 } })
   const failed = project({ id: 'f', lastRun: { status: 'failed', endedAt: NOW_MS - 60_000 } })
-  const done = project({ id: 'd', lastRun: { status: 'done', endedAt: NOW_MS - 10 * 60_000 } })
+  const done = project({ id: 'd', deliveredAt: NOW_MS - 10 * 60_000, lastRun: { status: 'done', endedAt: NOW_MS - 10 * 60_000 } })
   assert.deepEqual(countActiveStatuses([waiting, running, staleRunning, failed, done], NOW), { waiting: 1, running: 1, failed: 1 })
   // activity 命中的项目即使 lastRun 已判旧也点亮 running（徽标与计数同一口径）。
   assert.deepEqual(
@@ -243,7 +323,7 @@ test('P5c：状态展示 key 与中文真值一一对应，结构化读数可本
   assert.equal(projectStatusLabelKey('waiting'), 'projectStatusWaiting')
   assert.equal(projectStatusLabelKey('just-done'), 'projectStatusJustDone')
   assert.equal(PROJECT_STATUS_LABEL_KEYS.done, 'projectStatusDone')
-  const done = project({ lastRun: { status: 'done', endedAt: NOW_MS - 60_000 } })
+  const done = project({ deliveredAt: NOW_MS - 60_000 })
   const detail = statusDetailOf(projectStatusOf(done, NOW), done, NOW)
   assert.deepEqual(detail.relative, { kind: 'key', key: 'relativeMinutesAgo', count: 1 },
     '成片就绪行带结构化相对时间')
@@ -255,6 +335,22 @@ test('P5c：状态展示 key 与中文真值一一对应，结构化读数可本
   const running = badgeTimeModelOf({ state: 'running', since: NOW_MS - 65_000 }, NOW)
   assert.deepEqual(running, { kind: 'clock', text: '01:05' })
   assert.equal(badgeTimeOf({ state: 'done', since: new Date(2026, 10, 16, 9, 0).getTime() }, NOW), '1 小时前')
+})
+
+test('2026-12-25 接线：完成判据来自交付物实测；阶段一收尾落标记、回合开跑清标记', () => {
+  const routes = readFileSync(new URL('../src/routes.ts', import.meta.url), 'utf8')
+  assert.match(routes, /join\(project\.dir, 'deliver', 'final\.mp4'\)/, 'GET /projects 必须实测 deliver/final.mp4')
+  assert.match(routes, /deliveredAt/, 'wire-only deliveredAt 必须进列表响应')
+  const hostTools = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
+  assert.match(hostTools, /updateWorkflow\(projectId, \{ awaitingLandingAt: Date\.now\(\) \}\)/,
+    'write_storyboard 收尾必须落 awaitingLandingAt')
+  const host = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
+  assert.match(host, /registry\.clearAwaitingLanding\(projectId\)/, 'turn/start 必须清掉 awaitingLandingAt')
+  const registry = readFileSync(new URL('../src/projects.ts', import.meta.url), 'utf8')
+  assert.match(registry, /async clearAwaitingLanding\(/, 'registry 必须提供 clearAwaitingLanding')
+  const client = readFileSync(new URL('../src/client/ProjectList.tsx', import.meta.url), 'utf8')
+  assert.match(client, /projectWaitingLanding/, '弹框按 kind 走字典文案（待确认落地）')
+  assert.match(client, /projectWaitingKeyframe/, '弹框按 kind 走字典文案（关键帧待确认）')
 })
 
 test('run 结算桥：turn/end 必须优先沿用 turn/start 捕获的项目归属', () => {

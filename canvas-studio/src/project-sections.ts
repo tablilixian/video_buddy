@@ -74,8 +74,9 @@ const byUpdatedAtDesc = (left: StudioProject, right: StudioProject): number => {
  * 只有 waiting 例外 —— 「在等你决策」的项目不置顶就等于不存在（列表长的时候它
  * 沉在中段，用户不点进去永远不知道有个问题在等），这正是徽标要回答的第 2 个问题。
  *
- * waiting 判据复用 `isWaitingProject`（project-status.ts 的唯一实现），不在这里
- * 重写一份 `pendingQuestion != null` —— 判据分叉迟早漂移。
+ * waiting 判据复用 `isWaitingProject`（project-status.ts 的唯一实现，2026-12-25 起含
+ * 三条来源：点选问题 / 关键帧待确认 / 阶段一收尾待确认落地），不在这里重写一份
+ * `pendingQuestion != null` —— 判据分叉迟早漂移。
  */
 const byStatusThenUpdatedDesc = (left: StudioProject, right: StudioProject): number => {
   const leftWaiting = isWaitingProject(left)

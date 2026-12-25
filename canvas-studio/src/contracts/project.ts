@@ -40,6 +40,16 @@ export interface StudioWorkflow {
   landedAt?: number
   /** 首次渲出**非探针**成片的时刻（draft 也算）—— M1 达成时刻。 */
   firstDraftAt?: number
+  /**
+   * 2026-12-25：阶段一收尾时刻（epoch ms）—— agent 用 `write_storyboard(awaitingLanding:true)`
+   * 收笔、故事板已就绪、等用户在覆盖层点「确认落地」。
+   *
+   * 左栏「待你决策」的三条判据之一（见 `project-status.ts` 的 `waitingSourceOf`）。
+   * 生命周期：`write_storyboard` 收尾时写入；下一轮 `turn/start` 由
+   * `clearAwaitingLanding` 清掉（回合开跑后事实是「在执行」而不是「在等」）；
+   * 落地后 `state` 变 `executing`，本字段不再被消费。
+   */
+  awaitingLandingAt?: number
 }
 
 /** 旧记录 / 新建项目的默认工作流。REQ-022：新建项目直接进「拍摄定稿」。 */
@@ -66,7 +76,8 @@ export function normalizeWorkflow(value: unknown): StudioWorkflow {
   }
   // 里程碑时间戳（骨架优先出片）：只认正数毫秒；非法 / 缺失一律不写字段，
   // 让「没有基准」与「基准是 0」在类型上不可区分 —— 时钟据此直接静默。
-  for (const key of ['landedAt', 'firstDraftAt'] as const) {
+  // awaitingLandingAt（2026-12-25）同口径：阶段一收尾标记，脏值当没有。
+  for (const key of ['landedAt', 'firstDraftAt', 'awaitingLandingAt'] as const) {
     const value = record[key]
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) workflow[key] = value
   }
@@ -262,6 +273,15 @@ export interface StudioProject {
    * 据此置灰并提示；**不落盘**，也不参与 registry 写入（缺省 = 未知，按不可用处理）。
    */
   dirAvailable?: boolean
+  /**
+   * 2026-12-25：wire-only 派生字段 —— Host `GET /canvas-studio/projects` 按磁盘实测
+   * 填入：权威交付物 `deliver/final.mp4` 的 mtime（epoch ms）；无成片则缺省。
+   *
+   * 左栏「已完成 / 刚刚完成」的**唯一判据**（`project-status.ts`）：「项目完成」是
+   * 项目级事实（成片已交付），不是「上一轮对话正常结束」的回合级事实。不落盘、
+   * 不参与 registry 写入（与 `dirAvailable` 同纪律）。
+   */
+  deliveredAt?: number
   /**
    * P7 creation workflow (mode + gate state). Optional on the wire so
    * pre-P7 registry documents stay readable; readers must treat absence as

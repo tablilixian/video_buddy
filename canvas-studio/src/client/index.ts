@@ -1540,7 +1540,13 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
   const lastRunStatusOf = (projectId: string): string | undefined =>
     storeInstance.getSnapshot().projects.find(entry => entry.id === projectId)?.lastRun?.status
   const refreshPendingProjects = async (): Promise<void> => {
+    const targetIds = [...pendingStatusRefresh.keys()]
     await refreshProjects({ quiet: true })
+    // 2026-12-25：workflow 也是状态输入（keyframe_review / awaitingLandingAt / 落地）。
+    // store.workflows 只对当前项目随工具结果刷新；后台项目的翻转要靠这里补齐 ——
+    // 否则 ProjectList 的 `workflows[id] ?? project.workflow` 会拿旧 store 快照盖掉
+    // 列表里的新 workflow，后台项目就看不到「待你决策」（关键帧/待落地）。
+    await Promise.all(targetIds.map(id => refreshWorkflow(id)))
     const remaining = settleStatusRefresh(pendingStatusRefresh, lastRunStatusOf)
     if (remaining.length === 0 || statusRefreshRetries >= PROJECT_STATUS_REFRESH_MAX_RETRIES) {
       pendingStatusRefresh.clear()

@@ -653,6 +653,8 @@ test('P5c：相对时间 / 项目状态 / 上下文条字典 key 在 zh/en 齐�
     'projectStatusDone', 'projectStatusIdle', 'projectStatusReady', 'projectStatusReadyWithTime',
     'projectStatusAria', 'contextUnnamedProject', 'contextShotsCount', 'contextTitleBase',
     'contextTitleUnsetPlan', 'contextTitleShots',
+    // 2026-12-25：waiting 三种来源的弹框文案（待确认落地 / 关键帧待确认）。
+    'projectWaitingLanding', 'projectWaitingKeyframe',
   ]
   for (const key of expectKeys) {
     assert.ok(zhKeys.has(key), `${key} 必须在 zh 字典里`)
@@ -665,9 +667,16 @@ test('P5c：相对时间 / 项目状态 / 上下文条字典 key 在 zh/en 齐�
     ['projectStatusFailed', '失败'], ['projectStatusJustDone', '刚刚完成'],
     ['projectStatusDone', '已完成'], ['projectStatusIdle', '空闲'],
     ['projectStatusReady', '成片已就绪'],
+    ['projectWaitingLanding', '故事板已就绪，等待你确认落地'],
+    ['projectWaitingKeyframe', '关键帧已提交，等待你确认关键帧'],
   ]) {
     assert.match(zhBlock, new RegExp(`\\b${key}: '${value}'`), `${key} 中文真值必须保留`)
   }
+  // 2026-12-25：两条新 waiting 文案的英文侧同样齐全且不串中文。
+  const enBlock = blockOf(UI_DICTS, 'en')
+  assert.match(enBlock, /projectWaitingLanding: '[^']*confirm landing'/, 'projectWaitingLanding 英文文案（与 sbConfirmLand 的 landing 术语一致）')
+  assert.match(enBlock, /projectWaitingKeyframe: '[^']*waiting for you to confirm'/, 'projectWaitingKeyframe 英文文案')
+  assert.doesNotMatch(enBlock, /projectWaiting(?:Landing|Keyframe): '[^']*[\u4e00-\u9fff]/u, '英文侧不得残留中文')
   assert.match(zhBlock, /contextTitleBase: '\{prefix\}：\{name\}'/)
   assert.match(blockOf(UI_DICTS, 'en'), /contextTitleBase: '\{prefix\}: \{name\}'/,
     '英文标题前缀用半角冒号，不串中文全角冒号')

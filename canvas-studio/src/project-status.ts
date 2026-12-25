@@ -7,14 +7,25 @@
  *
  * ## 信号来源（逐态）
  *
- * - `waiting`：`workflow.pendingQuestion` 在场且未回答 —— wire 上现成，零延迟。
+ * - `waiting`：**等待用户决策的三条来源**（`waitingSourceOf`，唯一判据）：
+ *   ① `workflow.pendingQuestion` 在场且未回答（ask_user_choice）；
+ *   ② `workflow.state === 'keyframe_review'`（关键帧已提交、待确认）；
+ *   ③ `workflow.state === 'storyboarding'` 且 `workflow.awaitingLandingAt` 在场
+ *   （阶段一已收尾、故事板已就绪、待用户点「确认落地」）。wire 上现成，零延迟。
  * - `running`：只认**当前打开项目**的会话活动（用户拍板 2026-11-16）。客户端从
  *   `ISessions` 投影的 `running` 标志（与 test-driver 的回合判据同源字段）拿在飞
  *   事实；`lastRun.status === 'running'`（Host turn/start 落的盘）只作兜底，且
  *   带 {@link RUNNING_STALE_MS} 判旧 —— 进程被杀时它可能永远停在 running。
- * - `failed` / `just-done` / `done` / `idle`：由 `lastRun`（Host turn/end 结算落盘）
- *   推导；`just-done` 是**瞬态**，客户端按 {@link JUST_DONE_WINDOW_MS} 回落为
- *   `done`，不落盘（与里程碑时钟的「瞬态不入契约」同一纪律）。
+ * - `failed`：`lastRun.status === 'failed'`（Host turn/end 按 reason 结算落盘）。
+ * - `just-done` / `done`：**项目级事实 —— 权威交付物 `deliver/final.mp4` 在场**
+ *   （Host `GET /projects` 实测 mtime → wire-only `deliveredAt`）。2026-12-25 修正：
+ *   此前把 turn 级 `lastRun.status === 'done'` 当成项目完成，而 `done` 只表示
+ *   「本轮 completed 且项目记录被写过」—— 阶段一（故事板期）收尾、关键帧提交、
+ *   阶段二中途结束都会落 `done`，左栏就谎报「已完成 / 成片已就绪」。现在完成只认
+ *   成片交付；`just-done` 是**瞬态**，按 {@link JUST_DONE_WINDOW_MS} 从 `deliveredAt`
+ *   现推回落为 `done`，不落盘（与里程碑时钟的「瞬态不入契约」同一纪律）。
+ * - `idle`：其余（阶段一被中止 / 阶段二本轮结束但未出成片 / `lastRun.status ===
+ *   'stopped'` / 判旧 running / 无记录）—— 「没在跑，也没有成片」。
  *
  * ## 两条用户拍板的硬约束（视觉基准 demo）
  *
@@ -132,15 +143,52 @@ function tsOf(iso: string | undefined): number | null {
 }
 
 /**
- * 项目是否在等用户决策（点选问题在场且未回答）。
+ * 等待用户决策的来源（2026-12-25 收敛为三条；弹框按来源给不同文案）。
  *
- * **唯一判据**，两处消费：本模块的状态推导、`project-sections.ts` 的桶内置顶。
- * 「已回答未清空」（answer 在场、Host 工具轮询还没取走）不算等待 —— 答案已在
- * 流向 agent，此刻的事实是「在处理」而不是「在等」。
+ * - `question`：`ask_user_choice` 挂起的问题未回答；
+ * - `keyframe-review`：关键帧已提交，等用户点「确认关键帧 / 打回重出」；
+ * - `awaiting-landing`：阶段一收尾、故事板已就绪，等用户点「确认落地」。
  */
+export type WaitingSource = 'question' | 'keyframe-review' | 'awaiting-landing'
+
+/**
+ * 项目是否在等用户决策 —— **唯一判据**（三条来源，见 {@link WaitingSource}）。
+ *
+ * 两处消费：本模块的状态推导、`project-sections.ts` 的桶内置顶（「在等你决策」
+ * 的项目不置顶就等于不存在）。`pendingQuestion` 的「已回答未清空」（answer 在场、
+ * Host 工具轮询还没取走）不算等待 —— 答案已在流向 agent，此刻的事实是「在处理」。
+ *
+ * 优先级：question > keyframe-review > awaiting-landing（同一项目同时命中时，
+ * 问题原文是用户最需要看到的）。
+ */
+export function waitingSourceOf(project: StudioProject): WaitingSource | null {
+  const workflow = project.workflow
+  const question = workflow?.pendingQuestion
+  if (question !== null && question !== undefined && question.answer === undefined) return 'question'
+  if (workflow?.state === 'keyframe_review') return 'keyframe-review'
+  if (workflow?.state === 'storyboarding' && stampOf(workflow.awaitingLandingAt) !== undefined) {
+    return 'awaiting-landing'
+  }
+  return null
+}
+
 export function isWaitingProject(project: StudioProject): boolean {
-  const question = project.workflow?.pendingQuestion
-  return question !== null && question !== undefined && question.answer === undefined
+  return waitingSourceOf(project) !== null
+}
+
+/** 正数有限毫秒时间戳的收口（非法 / 缺省返回 undefined）。 */
+function stampOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/**
+ * 权威交付物的落盘时刻（epoch ms）—— 「项目完成」的唯一判据。
+ *
+ * `deliveredAt` 是 Host `GET /projects` 按磁盘实测填的 wire-only 字段
+ * （`deliver/final.mp4` 的 mtime）；读路径不信任上游，脏值当「没有成片」。
+ */
+function deliveredAtOf(project: StudioProject): number | undefined {
+  return stampOf(project.deliveredAt)
 }
 
 /**
@@ -154,45 +202,56 @@ export function isWaitingProject(project: StudioProject): boolean {
 export function projectStatusOf(project: StudioProject, now: Date, activity?: SessionActivity | null): ProjectStatus {
   // waiting 最优先：它在飞时 running 也可能在飞（ask_user_choice 是阻塞工具），
   // 但「等你决策」是用户此刻唯一需要响应的事实，压过一切。
-  if (isWaitingProject(project)) {
-    return { state: 'waiting', since: tsOf(project.updatedAt) }
+  const waitingSource = waitingSourceOf(project)
+  if (waitingSource !== null) {
+    const since = waitingSource === 'awaiting-landing'
+      ? (stampOf(project.workflow?.awaitingLandingAt) ?? tsOf(project.updatedAt))
+      : tsOf(project.updatedAt)
+    return { state: 'waiting', since }
   }
   // 当前打开项目 + 回合在飞：客户端零延迟信号，优先于任何落盘状态。
   if (activity !== undefined && activity !== null && activity.projectId === project.id && activity.running) {
     return { state: 'running', since: activity.since }
   }
+  const lastRun = lastRunOf(project)
   // 读侧兜底（2026-12-18）：会话已明确结束，但落盘 lastRun 还是更早的 running
   // （turn/end 结算失败 / 进程重启前的旧记录）→ 不再让它继续跳秒。新轮次的
   // running 起点晚于上次结束时刻，不受此规则影响。
-  if (activity !== undefined && activity !== null && activity.projectId === project.id && !activity.running) {
-    const pendingRun = lastRunOf(project)
-    if (pendingRun?.status === 'running'
-      && pendingRun.startedAt !== undefined
-      && pendingRun.startedAt < activity.since) {
-      return { state: 'idle', since: pendingRun.startedAt }
+  const staleBySession = activity !== undefined && activity !== null
+    && activity.projectId === project.id && !activity.running
+    && lastRun?.status === 'running'
+    && lastRun.startedAt !== undefined
+    && lastRun.startedAt < activity.since
+  if (lastRun !== null && lastRun.status === 'running' && !staleBySession) {
+    const startedAt = lastRun.startedAt
+    if (startedAt !== undefined && now.getTime() - startedAt < RUNNING_STALE_MS) {
+      return { state: 'running', since: startedAt }
+    }
+    // 判旧兜底：假 running 过期即按「没在跑」继续往下判（有旧成片 → 完成；没有 → 空闲）。
+  }
+  if (lastRun !== null && lastRun.status === 'failed') {
+    const endedAt = lastRun.endedAt ?? lastRun.startedAt
+    if (endedAt !== undefined) return { state: 'failed', since: endedAt }
+  }
+  // 项目完成 = 权威交付物在场（2026-12-25）：与「上一轮对话是否正常结束」解耦。
+  // 阶段一收尾 / 关键帧提交 / 阶段二中途结束落的 lastRun=done 一律不算完成。
+  const deliveredAt = deliveredAtOf(project)
+  if (deliveredAt !== undefined) {
+    return {
+      state: now.getTime() - deliveredAt < JUST_DONE_WINDOW_MS ? 'just-done' : 'done',
+      since: deliveredAt,
     }
   }
-  const lastRun = lastRunOf(project)
-  if (lastRun !== null) {
+  // 未交付：lastRun 的终态只决定「最近活动时刻」（徽标相对时间），状态一律空闲。
+  // stopped（被停止 / 纯聊天轮次）与 done（completed 但有改动，如阶段一收尾、
+  // 阶段二本轮结束还没出成片）都不是项目完成。
+  if (lastRun !== null && lastRun.status !== 'running') {
     const endedAt = lastRun.endedAt ?? lastRun.startedAt
-    if (lastRun.status === 'running') {
-      const startedAt = lastRun.startedAt
-      if (startedAt !== undefined && now.getTime() - startedAt < RUNNING_STALE_MS) {
-        return { state: 'running', since: startedAt }
-      }
-      // 判旧兜底：假 running 过期即退 idle，绝不用 endedAt 顶替（它本就不存在）。
-    } else if (endedAt !== undefined) {
-      if (lastRun.status === 'failed') return { state: 'failed', since: endedAt }
-      if (lastRun.status === 'done') {
-        return {
-          state: now.getTime() - endedAt < JUST_DONE_WINDOW_MS ? 'just-done' : 'done',
-          since: endedAt,
-        }
-      }
-      // stopped（被停止 / 纯聊天轮次）：空闲。since 仍指向最近活动时刻，徽标的
-      // 相对时间由此而来 —— 「10 分钟前停的」比「项目 updatedAt」更贴近用户问题。
-      return { state: 'idle', since: endedAt }
-    }
+    if (endedAt !== undefined) return { state: 'idle', since: endedAt }
+  }
+  // 读侧兜底判定的假 running：停表时刻指向那条旧 running 的起点（最近活动时刻）。
+  if (staleBySession && lastRun?.startedAt !== undefined) {
+    return { state: 'idle', since: lastRun.startedAt }
   }
   // 无任何 run 记录（老项目 / 从未跑过）：空闲，相对时间退回 updatedAt。
   return { state: 'idle', since: tsOf(project.updatedAt) }
@@ -249,7 +308,11 @@ export function absoluteTimeOf(iso: string, now: Date): string | null {
 
 /** 弹框的状态专属块（按状态分派；无专属内容的态返回 null）。 */
 export interface StatusDetail {
-  kind: 'question' | 'reason' | 'ready'
+  /**
+   * question = 点选问题原文；awaiting-landing / keyframe-review = 另两种等待来源
+   * （UI 按 kind 走字典文案）；reason = 失败原因；ready = 成片就绪行。
+   */
+  kind: 'question' | 'reason' | 'ready' | 'awaiting-landing' | 'keyframe-review'
   text: string
   /** 仅 ready 行带：相对时间的结构化读数（展示按当前语言渲染）。 */
   relative?: RelativeTimeModel | null
@@ -258,13 +321,23 @@ export interface StatusDetail {
 /**
  * 组装状态专属块。
  *
- * - waiting：问题原文（`pendingQuestion.question`）—— 用户要处理的正是它。
+ * - waiting：按来源分派 —— question 给问题原文（`pendingQuestion.question`，用户要
+ *   处理的正是它）；awaiting-landing 给「故事板已就绪，等待你确认落地」；
+ *   keyframe-review 给「关键帧已提交，等待你确认关键帧」。
  * - failed：`lastRun.reason`（Host turn/end 落的失败原因；缺失则整块省略）。
- * - just-done / done：「成片已就绪 · 相对时间」（demo 的收工行）。
+ * - just-done / done：「成片已就绪 · 相对时间」（demo 的收工行）—— 相对时间取
+ *   权威交付物时刻 `deliveredAt`（与状态判据同源）。
  * - running / idle：无专属块（running 的进度条由组件渲染，idle 无事可说）。
  */
 export function statusDetailOf(status: ProjectStatus, project: StudioProject, now: Date): StatusDetail | null {
   if (status.state === 'waiting') {
+    const source = waitingSourceOf(project)
+    if (source === 'keyframe-review') {
+      return { kind: 'keyframe-review', text: '关键帧已提交，等待你确认关键帧' }
+    }
+    if (source === 'awaiting-landing') {
+      return { kind: 'awaiting-landing', text: '故事板已就绪，等待你确认落地' }
+    }
     const question = project.workflow?.pendingQuestion?.question
     if (question === undefined || question.trim() === '') return null
     return { kind: 'question', text: question }
@@ -275,9 +348,9 @@ export function statusDetailOf(status: ProjectStatus, project: StudioProject, no
     return { kind: 'reason', text: reason }
   }
   if (status.state === 'just-done' || status.state === 'done') {
-    const endedAt = project.lastRun?.endedAt
-    const relative = endedAt !== undefined && Number.isFinite(endedAt)
-      ? relativeTimeModel(new Date(endedAt).toISOString(), now)
+    const deliveredAt = deliveredAtOf(project) ?? project.lastRun?.endedAt
+    const relative = deliveredAt !== undefined && Number.isFinite(deliveredAt)
+      ? relativeTimeModel(new Date(deliveredAt).toISOString(), now)
       : null
     return {
       kind: 'ready',

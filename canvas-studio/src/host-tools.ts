@@ -5117,7 +5117,18 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const concludedForLanding = a.awaitingLanding === true
           && state === 'storyboarding'
           && blockers.length === 0
-        if (concludedForLanding) exec.concludeTurn()
+        if (concludedForLanding) {
+          // 2026-12-25：落「阶段一已收尾、待确认落地」标记 —— 左栏据此显示「待你决策」
+          // （故事板已就绪，等待你确认落地）。没有它，阶段一的 completed 回合会被结算成
+          // lastRun=done，被误显示成「已完成 / 成片已就绪」。下一轮 turn/start 清掉。
+          // 尽力而为：标记只是徽标信号，写失败不该把已落盘的故事板变成一次失败的工具调用。
+          try {
+            await registry.updateWorkflow(projectId, { awaitingLandingAt: Date.now() })
+          } catch (cause) {
+            console.warn('[canvas-studio] 标记待确认落地失败（故事板已落盘，不影响本轮收尾）', cause)
+          }
+          exec.concludeTurn()
+        }
         // CV-296：把「本次没传、保留现值」的节明说 —— agent 漏传时能自查，用户也能看懂哪几节没动。
         // 首稿（missing）全部是空值，没有「保留」可言，不列。
         const inputKeys = new Set(Object.keys(writeInput))

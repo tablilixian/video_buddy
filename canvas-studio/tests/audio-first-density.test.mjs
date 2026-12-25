@@ -155,6 +155,8 @@ test('write_storyboard 集成（audio-first）：薄镜阻断 + 回执 audio-fir
     const registry = {
       list: async () => [project], getProject: async () => project,
       storyboardFile: (id) => join(dir, `${id}.storyboard.json`),
+      // 2026-12-25：收尾笔会落 awaitingLandingAt（待确认落地标记）。
+      updateWorkflow: async (_id, patch) => ({ ...project, workflow: { ...project.workflow, ...patch } }),
     }
     const exec = { agent: { session: { header: { cwd: dir } } }, signal: new AbortController().signal, concludeTurn: () => {} }
     resetSpecGateForTests()

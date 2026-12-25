@@ -835,9 +835,23 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
           // 「打开所在文件夹」据此置灰并提示「暂无本地文件夹」。逐项 stat 失败（目录
           // 被外部删除 / 无权限）一律按不可用，不让单个坏目录拖垮整张列表。
           const enriched = await Promise.all(projects.map(async (project): Promise<StudioProject> => {
-            const available = typeof project.dir === 'string' && project.dir.length > 0
+            const hasDir = typeof project.dir === 'string' && project.dir.length > 0
+            const available = hasDir
               && await stat(project.dir).then(info => info.isDirectory()).catch(() => false)
-            return { ...project, dirAvailable: available }
+            // 2026-12-25：权威交付物 `deliver/final.mp4` 的 mtime → `deliveredAt`（wire-only）。
+            // 左栏「已完成 / 刚刚完成」的判据（见 src/project-status.ts）：项目完成 = 成片
+            // 已交付，不是「上一轮对话结束」。canvas / web-native / mixed 三条路线都写这
+            // 一个路径（deliverable.ts，RQ-R8）；stat 失败（未出片 / 无权限）按「没有」处理。
+            const deliveredAt = hasDir
+              ? await stat(join(project.dir, 'deliver', 'final.mp4'))
+                .then(info => (info.isFile() ? info.mtimeMs : undefined))
+                .catch(() => undefined)
+              : undefined
+            return {
+              ...project,
+              dirAvailable: available,
+              ...(deliveredAt === undefined ? {} : { deliveredAt }),
+            }
           }))
           if (!res.destroyed) sendJson(res, 200, { projects: enriched })
         } catch (cause) {

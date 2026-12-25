@@ -767,7 +767,7 @@ export class ProjectRegistry {
     const next = [...fresh, project]
     try {
       // CV-046：合流写 —— 另一个实例在上次读盘后新建的项目不会被这次 create 抹掉。
-      await this.commitRegistry(next)
+      await this.commitRegistry(next, [], fresh)
     } catch (cause) {
       await rm(dir, { recursive: true, force: true }).catch(() => {})
       throw cause
@@ -855,7 +855,7 @@ export class ProjectRegistry {
       throwError('CS-USER-ERR', { message: `项目名已存在: ${trimmed}` })
     }
     try {
-      await this.commitRegistry([...fresh, project])
+      await this.commitRegistry([...fresh, project], [], fresh)
     } catch (cause) {
       await rollbackRename()
       throw cause
@@ -1059,10 +1059,11 @@ export class ProjectRegistry {
     const dir = this.projectDir(projectId)
     if (!dir.startsWith(this.projectsDir + sep)) throwError('CS-DEV-ERR', { detail: `非法项目目录，拒绝删除: ${projectId}` })
     await rm(dir, { recursive: true, force: true })
+    const base = [...projects]
     projects.splice(index, 1)
     // CV-046：删除要落**墓碑** —— 否则另一个实例还拿着旧快照，下一次写盘就把这条
     // 记录复活（合流只按 id 求并集，分不清「别人新建的」与「我删过的」）。
-    await this.commitRegistry(projects, [projectId])
+    await this.commitRegistry(projects, [projectId], base)
   }
 
   /**
@@ -1166,13 +1167,14 @@ export class ProjectRegistry {
       if (!hasAffected) return
       const next = projects.map((entry) =>
         entry.groupId === groupId ? { ...entry, groupId: null } : entry)
-      await this.commitRegistry(next)
+      await this.commitRegistry(next, [], projects)
     })
   }
 
   /** CV-091：把项目移入/移出分组（groupId=null 即归未分组）。 */
   async moveProjectToGroup(projectId: string, groupId: string | null): Promise<void> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) throwError('CS-PROJ-001', { id: projectId })
     if (groupId !== null) {
@@ -1190,7 +1192,7 @@ export class ProjectRegistry {
       updatedAt: nowIso(),
     }
     projects[index] = updated
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1203,6 +1205,7 @@ export class ProjectRegistry {
     const trimmed = name.trim()
     validateProjectName(trimmed)
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) throwError('CS-PROJ-001', { id: projectId })
     const current = projects[index]!
@@ -1212,7 +1215,7 @@ export class ProjectRegistry {
     }
     const updated: StudioProject = { ...current, name: trimmed, updatedAt: nowIso() }
     projects[index] = updated
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
     return updated
   }
 
@@ -1223,10 +1226,11 @@ export class ProjectRegistry {
    */
   private async touchUpdatedAt(projectId: string): Promise<void> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return
     projects[index] = { ...projects[index]!, updatedAt: nowIso() }
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1235,6 +1239,7 @@ export class ProjectRegistry {
    */
   async updateWorkflow(projectId: string, patch: Partial<StudioWorkflow>): Promise<StudioProject> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) throwError('CS-PROJ-001', { id: projectId })
     const current = projects[index]!
@@ -1244,7 +1249,7 @@ export class ProjectRegistry {
       updatedAt: nowIso(),
     }
     projects[index] = updated
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
     return updated
   }
 
@@ -1253,6 +1258,7 @@ export class ProjectRegistry {
    */
   async setPendingQuestion(projectId: string, question: StudioPendingQuestion | null): Promise<void> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) throwError('CS-PROJ-001', { id: projectId })
     const current = projects[index]!
@@ -1263,7 +1269,7 @@ export class ProjectRegistry {
       updatedAt: nowIso(),
     }
     projects[index] = next
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1272,6 +1278,7 @@ export class ProjectRegistry {
    */
   async answerPendingQuestion(projectId: string, value: string): Promise<void> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) throwError('CS-PROJ-001', { id: projectId })
     const current = projects[index]!
@@ -1287,7 +1294,7 @@ export class ProjectRegistry {
       updatedAt: nowIso(),
     }
     projects[index] = next
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1304,6 +1311,7 @@ export class ProjectRegistry {
    */
   async setLastRun(projectId: string, lastRun: StudioProjectLastRun): Promise<void> {
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return
     const normalized = normalizeLastRun(lastRun)
@@ -1311,7 +1319,30 @@ export class ProjectRegistry {
     const current = projects[index]!
     const { lastRun: _dropped, ...rest } = current
     projects[index] = { ...rest, lastRun: normalized }
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
+  }
+
+  /**
+   * 2026-12-25：清掉「阶段一已收尾、待确认落地」标记（`workflow.awaitingLandingAt`）。
+   *
+   * 调用点：Host `turn/start` —— 新回合开跑后的事实是「在执行」而不是「在等」，
+   * 若不清，左栏 waiting 判据会压过 running 把正在跑的项目说成待你决策。
+   *
+   * 与 `setLastRun` 同款立场：**不刷 `updatedAt`**（回合开始不是项目内容修改，
+   * 刷了会让 turn/end 的 productive 判据 `updatedAt >= startedAt` 永远为真，
+   * 纯聊天轮次也会被结算成 done）。无记录 / 无该字段时静默跳过。
+   */
+  async clearAwaitingLanding(projectId: string): Promise<void> {
+    const projects = [...await this.list()]
+    const base = [...projects]
+    const index = projects.findIndex((entry) => entry.id === projectId)
+    if (index === -1) return
+    const current = projects[index]!
+    const workflow = normalizeWorkflow(current.workflow)
+    if (workflow.awaitingLandingAt === undefined) return
+    const { awaitingLandingAt: _dropped, ...rest } = workflow
+    projects[index] = { ...current, workflow: rest }
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1340,6 +1371,7 @@ export class ProjectRegistry {
   ): Promise<{ from: number | null; to: number; baseline?: number; deviationFromBaseline?: number } | null> {
     if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return null
     const current = projects[index]!
@@ -1353,7 +1385,7 @@ export class ProjectRegistry {
     const from = current.plan?.targetDuration ?? null
     if (from === to && normalized.baselineTargetDuration === existingBaseline) return null
     projects[index] = { ...current, plan: normalized }
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
     return {
       from, to,
       ...(normalized.baselineTargetDuration !== undefined
@@ -1381,6 +1413,7 @@ export class ProjectRegistry {
   ): Promise<{ from: StudioPlanAspectRatio | null; to: StudioPlanAspectRatio } | null> {
     if (!PLAN_ASPECT_RATIOS.includes(aspect)) return null
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return null
     const current = projects[index]!
@@ -1389,7 +1422,7 @@ export class ProjectRegistry {
     const normalized = normalizePlan({ ...current.plan, aspectRatio: aspect })
     if (normalized === undefined || normalized.aspectRatio === undefined) return null
     projects[index] = { ...current, plan: normalized }
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
     return { from, to: normalized.aspectRatio }
   }
 
@@ -1401,6 +1434,7 @@ export class ProjectRegistry {
   async setPlanBaselineFromIntentCard(projectId: string, seconds: number): Promise<void> {
     if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return
     const projects = [...await this.list()]
+    const base = [...projects]
     const index = projects.findIndex((entry) => entry.id === projectId)
     if (index === -1) return
     const current = projects[index]!
@@ -1408,7 +1442,7 @@ export class ProjectRegistry {
     if (normalized === undefined || normalized.baselineTargetDuration === undefined) return
     if (normalized.baselineTargetDuration === current.plan?.baselineTargetDuration) return
     projects[index] = { ...current, plan: normalized }
-    await this.commitRegistry(projects)
+    await this.commitRegistry(projects, [], base)
   }
 
   /**
@@ -1510,8 +1544,16 @@ export class ProjectRegistry {
    *
    * @param memory - 本实例认为的最新记录表。
    * @param removed - 本次调用**显式删除**的 id（写进墓碑）。
+   * @param base - 本次调用「改动前」读到的记录表（调用方在 `list()` 后、修改前拍的
+   *   快照）。缺省退回 `this.cached`。2026-12-25：并发写时必须显式传 —— 同实例两个
+   *   写者交错时 `this.cached` 已被先提交者推进，拿它当基线会把「旧快照里没有的字段」
+   *   误判成删除（实测 setLastRun 与 touchUpdatedAt 并发时 lastRun 被抹掉）。
    */
-  private async commitRegistry(memory: readonly StudioProject[], removed: readonly string[] = []): Promise<void> {
+  private async commitRegistry(
+    memory: readonly StudioProject[],
+    removed: readonly string[] = [],
+    base?: readonly StudioProject[],
+  ): Promise<void> {
     let document: ProjectRegistryDocument | null = null
     try {
       document = await this.readDocument()
@@ -1519,14 +1561,13 @@ export class ProjectRegistry {
       document = null
     }
     const tombstones = new Set<string>([...(document?.deleted ?? []), ...removed])
-    // 2026-12-24：同 id 记录做**三路合并**（基线 = 本实例上次缓存）。此前是「内存整条覆盖
-    // 磁盘」：setLastRun 与 writeCanvas→touchUpdatedAt 并发时，后者拿旧快照（lastRun 还是
+    // 2026-12-24：同 id 记录做**三路合并**（基线 = 本次调用改动前的快照）。此前是「内存整条
+    // 覆盖磁盘」：setLastRun 与 writeCanvas→touchUpdatedAt 并发时，后者拿旧快照（lastRun 还是
     // running）整条写回，把刚落的 done 覆盖回 running（丢更新），左栏徽标随之卡在空闲。
     // 现在只采纳本次内存真正改过的字段，其余字段保留磁盘上的最新值。
     const baseById = new Map<string, StudioProject>()
-    if (this.cached !== null && this.cached.root === this.root) {
-      for (const entry of this.cached.projects) baseById.set(entry.id, entry)
-    }
+    const baseline = base ?? (this.cached !== null && this.cached.root === this.root ? this.cached.projects : [])
+    for (const entry of baseline) baseById.set(entry.id, entry)
     const merged = new Map<string, StudioProject>()
     for (const entry of document?.projects ?? []) {
       if (!tombstones.has(entry.id)) merged.set(entry.id, entry)

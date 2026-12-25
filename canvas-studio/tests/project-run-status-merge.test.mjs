@@ -63,6 +63,29 @@ test('同实例并发：setLastRun 与 writeCanvas 同时发起，done 与 updat
   }
 })
 
+test('三路合并：并发交错 10 轮都不丢 lastRun（基线必须是调用方改动前的快照）', async () => {
+  // 2026-12-25：同实例两个写者交错时，若拿「提交那一刻的 this.cached」当基线，
+  // 先提交者会把 cached 推进；后提交者拿旧快照算 diff 时会把对方新写的字段误判成
+  // 删除（实测 setLastRun 与 touchUpdatedAt 并发时 lastRun 偶尔被抹掉）。修复后
+  // 每个写方法显式传自己 list() 后的快照作基线，交错多少轮都不丢。
+  const root = await mkdtemp(join(tmpdir(), 'cs-lastrun-interleave-'))
+  try {
+    for (let round = 0; round < 10; round += 1) {
+      const registry = new ProjectRegistry(root)
+      const created = await registry.create(`并发交错-${round}`)
+      await Promise.all([
+        registry.setLastRun(created.id, { status: 'done', startedAt: 1000, endedAt: 2000 + round }),
+        registry.writeCanvas(created.id, []),
+      ])
+      const disk = (await onDisk(root)).projects.find((entry) => entry.id === created.id)
+      assert.equal(disk?.lastRun?.status, 'done', `第 ${round} 轮：lastRun 被并发写抹掉了`)
+      assert.equal(disk?.lastRun?.endedAt, 2000 + round)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('三路合并：本次真正改动的字段仍以内存为准（lastRun 正常更新）', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cs-lastrun-update-'))
   try {

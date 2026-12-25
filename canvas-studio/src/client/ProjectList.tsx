@@ -930,9 +930,13 @@ function badgeTimeText(model: BadgeTimeModel | null, t: StudioUiTranslate): stri
 /** 状态专属块按当前语言渲染：问题 / 失败原因原样透传，成片就绪行走字典。 */
 function statusDetailText(detail: StatusDetail | null, t: StudioUiTranslate): string | null {
   if (detail === null) return null
-  if (detail.kind !== 'ready') return detail.text
-  if (detail.relative === null || detail.relative === undefined) return t('projectStatusReady')
-  return t('projectStatusReadyWithTime', { time: formatRelativeTime(detail.relative, t) })
+  if (detail.kind === 'ready') {
+    if (detail.relative === null || detail.relative === undefined) return t('projectStatusReady')
+    return t('projectStatusReadyWithTime', { time: formatRelativeTime(detail.relative, t) })
+  }
+  if (detail.kind === 'awaiting-landing') return t('projectWaitingLanding')
+  if (detail.kind === 'keyframe-review') return t('projectWaitingKeyframe')
+  return detail.text
 }
 
 function ProjectStatusPopover(props: {

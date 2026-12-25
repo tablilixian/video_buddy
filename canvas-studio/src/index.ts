@@ -621,6 +621,9 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
         try {
           const projectId = await pending
           if (projectId === null) return
+          // 2026-12-25：新回合开跑 ⇒ 「阶段一已收尾、待确认落地」标记作废（事实是
+          // 在执行而不是在等）。不刷 updatedAt，见 clearAwaitingLanding 注释。
+          await registry.clearAwaitingLanding(projectId)
           await registry.setLastRun(projectId, { status: 'running', startedAt: Date.now() })
         } catch {
           // 首页态 / 非项目 cwd（resolveProjectId 抛）属正常路径，静默 —— 徽标

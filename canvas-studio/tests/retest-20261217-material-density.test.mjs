@@ -157,6 +157,8 @@ test('2026-12-17 write_storyboard 集成：薄镜不落地，补齐旁白后阻�
     const registry = {
       list: async () => [project], getProject: async () => project,
       storyboardFile: (id) => join(dir, `${id}.storyboard.json`),
+      // 2026-12-25：收尾笔会落 awaitingLandingAt（待确认落地标记）。
+      updateWorkflow: async (_id, patch) => ({ ...project, workflow: { ...project.workflow, ...patch } }),
     }
     const cfg = {
       dramaApiBase: () => 'http://localhost:9999', maxVideoSeconds: () => 15,

@@ -1,0 +1,19 @@
+# 技能广场展示元数据（CV-324 单一事实源）。
+# 本文件是 ugc-selling-video-generator 的展示元数据唯一载体：广场卡片、skill 侧栏、推荐横滚都从这里派生。
+# 改展示字段只改本文件，不要再改 src/skill-catalog.ts 里的快照。
+# 字段契约见 src/skill-catalog.ts 文件头；role/slot 为放开用户上传预留（CV-325）。
+
+name: "ugc-selling-video-generator"
+title: "UGC 带货短视频"
+summary: "真人素人口播 UGC 带货执行手册：五拍脚本 + mixed 逐镜混排配方 + 交付清单。"
+category: "marketing"
+icon: "megaphone"
+hue: 18
+featured: false
+h3: true
+hidden: true
+# 试跑期：新执行器先以试跑身份上线（与 social-ad-format-director 同批验收）。
+stage: "preview"
+# 知识型 executor：只提供 UGC 体裁风格知识、mixed 配方与验收判据，流程与审批门禁归总纲。
+role: "knowledge"
+slot: "general"

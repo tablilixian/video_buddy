@@ -33,6 +33,7 @@ const EXECUTORS = [
   // 2026-12-24 B1：code-driven-explainer / viral-remake 已退役（Remotion 退出主路径），不参与活跃执行器守卫
   'papercraft-stop-motion-explainer',
   'paper-collage-explainer-generator',
+  'ugc-selling-video-generator',
 ]
 
 test('B-6 六壳：三层取证层级 + 交付复述纪律在位', () => {

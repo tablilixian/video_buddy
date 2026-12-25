@@ -169,6 +169,26 @@ test('brand 生成路线下游 executor 门禁：canvas / mixed 需先加载 bra
   assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
 })
 
+test('social 生成路线下游 executor 门禁：canvas / mixed 需先加载 ugc-selling-video-generator', () => {
+  for (const route of ['canvas', 'mixed']) {
+    resetSkillGateForTests()
+    noteIntentGenre('s-gate', 'social', route)
+    noteSkillResult('s-gate', 'social-ad-format-director', true)
+    const blocked = judgeSkillGate('write_storyboard', {}, base())
+    assert.equal(blocked.block, true, `social+${route} 缺下游 executor 应被拒`)
+    assert.match(blocked.reason, /ugc-selling-video-generator/u)
+
+    noteSkillResult('s-gate', 'ugc-selling-video-generator', true)
+    assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
+  }
+
+  // web-native 不需要 UGC executor
+  resetSkillGateForTests()
+  noteIntentGenre('s-gate', 'social', 'web-native')
+  noteSkillResult('s-gate', 'social-ad-format-director', true)
+  assert.equal(judgeSkillGate('write_storyboard', {}, base()).block, false)
+})
+
 test('genre 解析：显式参数优先、字段回退、中文值归一化', () => {
   assert.equal(normalizeGenre('product'), 'product')
   assert.equal(normalizeGenre('产品讲解'), 'product')
@@ -202,6 +222,10 @@ test('意图卡回执 mustLoadLines：点名称体裁壳与全部槽位 skill，
   const brandCanvas = mustLoadLines('brand', 'canvas').join('\n')
   assert.match(brandCanvas, /brand-promo-video-generator/u, 'brand+canvas 回执必须点名下游 executor')
   assert.match(brandCanvas, /step-cards\.md/u, '回执必须提醒落地后读 step-cards')
+  const socialMixed = mustLoadLines('social', 'mixed').join('\n')
+  assert.match(socialMixed, /ugc-selling-video-generator/u, 'social+mixed 回执必须点名 UGC executor')
+  const socialWeb = mustLoadLines('social', 'web-native').join('\n')
+  assert.doesNotMatch(socialWeb, /ugc-selling-video-generator/u, 'social+web-native 不强制 UGC 生成 executor')
   const style = mustLoadLines('style', 'web-native').join('\n')
   assert.match(style, /未声明六大体裁/u)
   assert.doesNotMatch(style, /code-driven-explainer|manifest\.json|remotion/iu, '已退出的 Remotion 技能/路线不得再出现在加载回执里')

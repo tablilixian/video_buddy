@@ -64,7 +64,7 @@ export const SKILL_ROUTING_SECTION_TEXT = `## VideoBuddy 创作任务路由（�
 - 意图卡之前**禁止提前加载路线专用知识 skill**；**体裁壳（\`*-format-director\`）与能力槽位 skill 不受此限，且应当在意图卡之前或意图卡之后立即加载**。
 - 「科普 / 讲解 / 知识短片」这类**体裁触发词不足以决定路线**。体裁回答「给谁看、怎么讲」，路线回答「用什么工具出片」，后者由意图卡定。
 - 意图卡请**显式填 \`route\`**，取值只有三种：\`web-native\`（逐镜 HTML，代码路线）、\`canvas\`（H3 AI 生成路线）、\`mixed\`（同片逐镜混排：部分镜 web-native、部分镜 canvas 生成）。填了 \`route\` 工具层会按它拒收另一条路的工具；不填则路线只活在对话里，工具层不锁路线（虽按生成路线口径处理，但容易跑偏，请显式填）。
-- 意图卡请**显式填 \`genre\`**（product / brand / social / explainer / dataviz / drama / style / none）：六大体裁由宿主校验对应体裁壳是否已加载；其中 **dataviz 同时是知识型，需先加载 \`explainer-format-director\`**；**brand 走 canvas / mixed 生成路线时，还需加载下游 \`brand-promo-video-generator\`**；风格链（3D 动画 / 手绘 / MV / 纸艺等）或不确定写 \`style\` / \`none\`。回执会按 \`genre\` + \`route\` 直接点名「下一步必须加载的 skill」，照做即可，不用自己去 catalog 里猜。
+- 意图卡请**显式填 \`genre\`**（product / brand / social / explainer / dataviz / drama / style / none）：六大体裁由宿主校验对应体裁壳是否已加载；其中 **dataviz 同时是知识型，需先加载 \`explainer-format-director\`**；**brand 走 canvas / mixed 生成路线时，还需加载下游 \`brand-promo-video-generator\`**；**social 走 canvas / mixed 时，还需加载下游 \`ugc-selling-video-generator\`**；风格链（3D 动画 / 手绘 / MV / 纸艺等）或不确定写 \`style\` / \`none\`。回执会按 \`genre\` + \`route\` 直接点名「下一步必须加载的 skill」，照做即可，不用自己去 catalog 里猜。
 - 路线确定之后，再按需加载该路线的知识 skill。要换路线就重调 \`confirm_intent_card\` 换 \`route\`，已经落盘的镜不会丢。
 
 ## 能力槽位绑定表（写提示词 / 调生成工具前必须加载，宿主会拒收未加载的调用）

@@ -1,6 +1,6 @@
 ---
 name: social-ad-format-director
-description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖音广告 / 社媒短视频广告 / 信息流广告 / 带货短视频 / 种草视频 / 社交媒体推广片」类需求，先用定向三问对齐（平台场景 / 前 3 秒钩子 / 时长画幅多版本），再按链路路由表把任务分派给下游链路（web-native 图文卡点快剪 / 参考片结构复刻 / 标准 H3 生成链实拍感）。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「平台场景 / 前 3 秒钩子 / 时长画幅多版本」三问。本 skill 只做定向与调度，不复述节拍工具用法与复刻手法；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：社媒广告、抖音、信息流、带货、种草、短视频广告、social ad。
+description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖音广告 / 社媒短视频广告 / 信息流广告 / 带货短视频 / 种草视频 / 社交媒体推广片」类需求，先用定向三问对齐（平台场景 / 前 3 秒钩子 / 时长画幅多版本），再按链路路由表把任务分派给下游链路（web-native 图文卡点快剪 / 参考片结构复刻 / 标准 H3 生成链实拍感 / UGC 带货 mixed 混排）。真人素人口播 UGC 带货默认加载下游 `ugc-selling-video-generator` 执行 mixed/canvas 路线。用户点名下游 executor 时本壳仍须先加载做定向——点名只决定「用哪条链」，不替代「平台场景 / 前 3 秒钩子 / 时长画幅多版本」三问。本 skill 只做定向与调度，不复述节拍工具用法与复刻手法；上游是 canvas-studio-creation 总纲，不改变其流程与审批语义。触发词：社媒广告、抖音、信息流、带货、种草、短视频广告、UGC、social ad。
 ---
 
 # 社媒广告体裁编排（social-ad-format-director）
@@ -10,6 +10,7 @@ description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖
 - **web-native 逐镜 HTML**（图文卡点快剪：HTML 卡片 + `analyze_beats` / `snap_cuts_to_beats` 卡点切换，零实拍素材）
 - **参考片结构复刻**（拆解参考片节奏/镜头/字幕形态 → 映射到 canvas 生成镜与 web-native 信息镜 → 对照与批量换装）
 - 标准 H3 生成链（逐镜实拍感：有产品/人物素材、要实拍质感）
+- **UGC 带货 mixed 混排**（`route: "mixed"` 默认，或 `canvas`）：真人素人口播钩子 + 产品使用生成镜 + 卖点卡/价格条/字幕 HTML 叠层 → 加载下游 `ugc-selling-video-generator`
 
 本 skill 只做**定向与路由**，选定链路后加载对应 executor 执行——手法与字段细则见其 SKILL.md 与 references/。
 
@@ -30,8 +31,9 @@ description: 社媒广告体裁的 L2 编排壳（format director）。凡「抖
 | 图文快剪 / 卖点卡片 / 数据展示（零实拍素材） | **web-native 逐镜 HTML**（卡点链路：BGM 节拍 → 切点吸附） | 素材是图片/文案或纯信息卡；节奏要卡点 |
 | 用户给了对标爆款片 | 参考片结构复刻（拆解表 → 按镜分派 canvas 生成 / web-native 信息卡 → 五项对照） | 「照这个感觉来」= 有参考片；需要逐镜混排时意图卡 `route: "mixed"` |
 | 产品 / 人物实拍感 | 标准 H3 生成链（canvas 逐镜）+ 本壳钩子纪律 | 有实拍素材或要写实质感；需要 HTML 信息层时改 `mixed` |
+| 真人素人口播 UGC / 种草 / 开箱 / 测评带货 | **UGC 带货 mixed 链** → `ugc-selling-video-generator`（`route: "mixed"` 默认，或 `canvas`） | 用户要「像真人分享而不是品牌广告」；需要 AI 生成人物/产品镜头 + 卖点/价格条/字幕叠层；social 走 `mixed`/`canvas` 时宿主会校验必须先加载该 executor |
 
-**降级路径**：实拍素材不齐 → 退 web-native 图文卡点快剪；对标片风格元素不可复刻（特效/版权素材无法重做）→ 拆解表取节奏与结构、素材重做。
+**降级路径**：实拍素材不齐 → 退 web-native 图文卡点快剪；对标片风格元素不可复刻（特效/版权素材无法重做）→ 拆解表取节奏与结构、素材重做；UGC 人物/生成不可用 → 保留 HTML 卖点卡做 web-native 图文快剪并如实告知。
 
 ## 3. 前 3 秒钩子纪律（本壳核心判据）
 

@@ -82,6 +82,7 @@ export function requiredDirectorsFor(genre: SkillGenre): string[] {
  */
 export function requiredExecutorFor(genre: SkillGenre, route: RenderRoute | undefined): string | undefined {
   if (genre === 'brand' && (route === 'canvas' || route === 'mixed')) return 'brand-promo-video-generator'
+  if (genre === 'social' && (route === 'canvas' || route === 'mixed')) return 'ugc-selling-video-generator'
   return undefined
 }
 
@@ -296,7 +297,7 @@ export function mustLoadLines(genre: SkillGenre | undefined, route?: string): st
     )
     const executor = requiredExecutorFor(genre, route as RenderRoute | undefined)
     if (executor !== undefined) {
-      lines.push(`- 体裁下游 executor：\`skill(name="${executor}")\`（brand 壳生成链；当前 route=${String(route)}）—— \`write_storyboard\` 之前必须加载，未加载会被拒收。`)
+      lines.push(`- 体裁下游 executor：\`skill(name="${executor}")\`（${genre} 壳生成链；当前 route=${String(route)}）—— \`write_storyboard\` 之前必须加载，未加载会被拒收。`)
     } else if (genre !== 'dataviz' && genre !== 'explainer') {
       lines.push('- 按体裁壳定向结果选定下游 executor/风格链后，先加载对应 executor skill 再写故事板；不要直接跳过体裁壳路由。')
     }

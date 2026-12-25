@@ -440,7 +440,7 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
   {
     name: 'social-ad-format-director',
     title: '社媒广告编排',
-    summary: '社媒广告体裁的 L2 编排壳：前 3 秒钩子纪律 + 三链路路由（卡点快剪 / 爆款复刻 / 实拍）+ 多画幅分发。',
+    summary: '社媒广告编排壳：前 3 秒钩子纪律 + 四链路（卡点/复刻/生成/UGC 混排）+ 多画幅分发。',
     category: 'format',
     icon: 'megaphone',
     hue: 0,
@@ -581,6 +581,18 @@ export const BUNDLED_CATALOG: readonly SkillCatalogEntry[] = [
     featured: true,
     demo: 'minimalist-product-ad-generator.gif',
     h3: true,
+  },
+  {
+    name: 'ugc-selling-video-generator',
+    title: 'UGC 带货短视频',
+    summary: '真人素人口播 UGC 带货执行手册：五拍脚本 + mixed 逐镜混排配方 + 交付清单。',
+    category: 'marketing',
+    icon: 'megaphone',
+    hue: 18,
+    featured: false,
+    h3: true,
+    hidden: true,
+    stage: 'preview',
   },
   // CV-558（2026-12-23）：网站推广片 —— 给一个网址的推广片知识叠加包（官网信息提取 + 逐镜 HTML
   // 配方 + 站点视频真实播放），知识型（只给做法，流程/审批/工具契约归总纲），无 demo GIF 先隐藏展示。
@@ -772,6 +784,7 @@ const SKILL_TITLE_EN: Readonly<Record<string, string>> = {
   'voiceover-writing': 'Voice-over prompts',
   'brand-promo-video-generator': 'Brand promo film',
   'minimalist-product-ad-generator': 'Minimalist product ad',
+  'ugc-selling-video-generator': 'UGC selling video',
   'site-promo-video': 'Website promo film',
   'bible-story-director': 'Bible story screenplay',
   '3d-animation-short-generator': '3D animated short',
@@ -806,6 +819,7 @@ const SKILL_SUMMARY_EN: Readonly<Record<string, string>> = {
   'voiceover-writing': 'Seven-dimension voice design (language/gender/age/tone/emotion/pace/dialect), duration control, voice cloning, and film integration boundaries.',
   'brand-promo-video-generator': 'Give a logo, product image, or website link; confirm duration and auto-produce a brand promo film.',
   'minimalist-product-ad-generator': 'Extract selling points from product images for minimalist, high-end storyboards, great for e-commerce hero videos and product launches.',
+  'ugc-selling-video-generator': 'UGC selling video playbook: five-beat creator script, mixed AI-generation + HTML overlay recipe, and delivery checklist.',
   'site-promo-video': 'Give a URL: pull site copy and brand colors, borrow official assets, and build a website promo film shot by shot in HTML.',
   'bible-story-director': 'Give a Bible story or character name and break it into a nine-part storyboard: sources, research, beats, narration, shot list.',
   '3d-animation-short-generator': 'Stylized 3D short film: story idea → character/scene cards → standardized storyboard, end to end.',

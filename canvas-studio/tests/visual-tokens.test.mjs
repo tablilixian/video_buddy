@@ -849,8 +849,11 @@ const HOST_INJECTED_DATA_ATTRS = new Set([
   // 变体仍用 data-phase；嵌入态只写 data-content-phase —— 两套都由宿主写入。
   'data-content-phase',
   // 2026-12-14：ui-sidebar-right 的 ExpandButton 写在会话卡右上角按钮上的布尔
-  // 属性（ExpandButton.tsx:46）—— hero 态据此藏掉这枚多余的右栏开关。
+  // 属性（ExpandButton.tsx:46）—— 全相位据此藏掉这枚多余的右栏开关。
   'data-sidebar-right-expand',
+  // 2026-12-25：ui-chat 的 RunningStatus 写在运行态提示行根节点上的布尔属性
+  // （RunningStatus.tsx:32）—— 据此整行藏掉上游「深度求索中，用时 … ···」。
+  'data-chat-running',
   // 2026-12-21：ui-open-in-app 的 OpenTargetButton 写在拆分按钮上的种类标记
   // （OpenTargetButton.tsx:133）—— 会话头部 utilities 槽里据此藏掉「用其他
   // 应用打开」按钮，文件面板里的同款按钮不受影响。
@@ -971,15 +974,15 @@ test('CV-259 守卫（2026-12-18 三次反转）：hero 模型选择入口隐藏
     '中文 aria-label 前缀锚必须与上游模板逐字一致 —— 模板改了锚就落空')
 })
 
-test('2026-12-14 验收收口守卫：hero 态藏上游右栏开关，且锚仍是上游布尔属性', () => {
+test('2026-12-14 验收收口守卫（12-25 扩全相位）：藏上游右栏开关，且锚仍是上游布尔属性', () => {
   // 两个失效方向各防一条：
-  //   ① CSS 规则被清掉 / 少了 !important —— 死控件（打开右侧边栏）漏回首页，
-  //      老板验收时点一下要么没反应、要么弹多余面板；
+  //   ① CSS 规则被清掉 / 少了 !important / 重新收窄回 hero 态 —— 死控件（打开
+  //      右侧边栏）漏回 work 态，验收时点一下要么没反应、要么弹多余面板；
   //   ② 上游 ExpandButton 不再挂 data-sidebar-right-expand —— 规则成死选择器，
   //      DD-08 同款「不报错、不警告、什么都不发生」静默失败。
-  const HIDE_RIGHT_TOGGLE = '.csChat [data-phase="hero"] [data-sidebar-right-expand]'
+  const HIDE_RIGHT_TOGGLE = '.csChat [data-sidebar-right-expand]'
   assert.match(ruleBody(STYLES_SRC, HIDE_RIGHT_TOGGLE), /display:\s*none\s*!important/,
-    `${HIDE_RIGHT_TOGGLE} 必须 display:none !important —— 否则上游右栏开关漏回首页`)
+    `${HIDE_RIGHT_TOGGLE} 必须 display:none !important —— 否则上游右栏开关漏回聊天页`)
 
   const expandButton = readHost('ui-sidebar-right/src/client/shell/ExpandButton.tsx')
   if (expandButton === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
@@ -987,6 +990,22 @@ test('2026-12-14 验收收口守卫：hero 态藏上游右栏开关，且锚仍�
     '上游 ExpandButton 必须仍挂 data-sidebar-right-expand 布尔属性 —— 去掉后隐藏规则就是死选择器')
   assert.match(expandButton, /actions\.setExpanded\(/,
     '上游这枚按钮必须仍调 actions.setExpanded —— 变成别的控件后隐藏规则要重新拍板')
+})
+
+test('2026-12-25 守卫：整行藏上游运行态提示，且锚仍是上游布尔属性', () => {
+  // 反向变红两条：
+  //   ① 隐藏规则被清掉 / 少了 !important —— 「深度求索中，用时 ...」漏回对话；
+  //   ② 上游 RunningStatus 不再挂 data-chat-running —— 隐藏规则成死选择器。
+  const HIDE_RUNNING = '.csChat [data-chat-running]'
+  assert.match(ruleBody(STYLES_SRC, HIDE_RUNNING), /display:\s*none\s*!important/,
+    `${HIDE_RUNNING} 必须 display:none !important —— 否则上游运行态提示行漏回对话`)
+
+  const runningStatus = readHost('ui-chat/src/client/chat/RunningStatus.tsx')
+  if (runningStatus === null) return // submodule 未就绪：只跑样式侧断言，不假绿。
+  assert.match(runningStatus, /data-chat-running\b/,
+    '上游 RunningStatus 必须仍挂 data-chat-running 布尔属性 —— 去掉后隐藏规则就是死选择器')
+  assert.match(runningStatus, /chat\.deepDivingFor/,
+    '上游这行必须仍由 chat.deepDivingFor 渲染 —— 换成别的文案或控件后隐藏规则要重新拍板')
 })
 
 test('2026-12-21 守卫：work 态也隐藏权限选择与 LLM 模型座椅（固定走默认值）', () => {

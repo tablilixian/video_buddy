@@ -256,14 +256,25 @@ const STUDIO_STYLES = `
   display: none !important;
 }
 
-/* 2026-12-14 验收收口：hero 态藏上游会话卡右上角的「打开右侧边栏」按钮。
+/* 2026-12-14 验收收口（2026-12-25 扩到全相位）：藏上游会话卡右上角的「打开右侧边栏」按钮。
  * 它是 ui-sidebar-right 的 ExpandButton（conversation.session.header.corner 槽），
  * 点开的是上游第三栏 —— 画布自己有左项目栏 / 中画布 / 右对话三栏，hero 态右栏
- * 还被压到 0px（DD-09），这枚按钮要么点了没反应、要么弹出一个多余面板，属死控件。
+ * 还被压到 0px（DD-09），work 态点开也会弹出多余面板，属死控件。
  * 类名是 CSS Modules 哈希（选不中），锚用上游写在按钮上的布尔属性
  * data-sidebar-right-expand（ExpandButton.tsx:46），宿主注入、非本仓 tsx 写入，
- * 已登记在 visual-tokens 的 HOST_INJECTED_DATA_ATTRS。work 态完全不动。 */
-.csChat [data-phase="hero"] [data-sidebar-right-expand] {
+ * 已登记在 visual-tokens 的 HOST_INJECTED_DATA_ATTRS。hero / work 两态一起收。 */
+.csChat [data-sidebar-right-expand] {
+  display: none !important;
+}
+
+/* 2026-12-25：隐藏上游运行态提示行「深度求索中，用时 … ···」。
+ * 由 ui-chat 的 RunningStatus（RunningStatus.tsx:32）渲染，文案取自上游 chat
+ * namespace 的 chat.deepDiving / chat.deepDivingFor（locale.ts:89-90），单占用
+ * namespace 不允许画布字典覆盖；这行是上游品牌文案加累计计时，对视频创作用户
+ * 只有焦虑价值，步骤卡片本身已有「进行中」状态。锚用上游写在根节点上的布尔属性
+ * data-chat-running（宿主注入、非本仓 tsx 写入），登记在 visual-tokens 的
+ * HOST_INJECTED_DATA_ATTRS。 */
+.csChat [data-chat-running] {
   display: none !important;
 }
 

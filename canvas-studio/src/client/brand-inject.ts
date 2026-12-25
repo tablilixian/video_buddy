@@ -38,7 +38,7 @@ export function applyBrandPreset(presetId: string | null | undefined): BrandPres
   return preset.id
 }
 
-/** 当前生效的品牌预设 id（默认 cinema-violet）。 */
+/** 当前生效的品牌预设 id（默认 Spectrum 07 电光蓝，key 仍为 cinema-violet）。 */
 export function getActiveBrandPreset(): BrandPresetId {
   return activePreset
 }

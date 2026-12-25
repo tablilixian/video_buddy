@@ -5,10 +5,11 @@
  * （tests/brand.test.mjs 直连 lib/brand.js）。DOM 注入逻辑在
  * `src/client/brand-inject.ts`，UI 组件在 `src/client/brand/`。
  *
- * 设计约束（brand-identity-proposal.md §3）：
+ * 设计约束（Playsout 品牌规范 · 方案 A Anthracite First）：
  * - 令牌命名空间 `--cs-*`，叠加在 dsh `--dsw-alias-*` 语义令牌之上，不推翻宿主；
- * - 配色做成多预设可切换（Q3 拍板 2026-08-31）：切换只动 accent 族，gold/teal
- *   固定功能色与宿主语义色不变；
+ * - 核心色 Anthracite `#25282A` + White `#FFFFFF`，明暗双轨；Spectrum 01–20
+ *   一屏只用一个色，四套预设各自对应一个官方 Spectrum 色（默认 07 `#3A86FF`），
+ *   切换只动 accent 族，gold/teal 固定功能色与宿主语义色不变；
  * - 明暗双轨：浅色默认取 accentDeep，深色经 `body[data-ds-dark-theme]` 覆盖取 accent。
  */
 export const BRAND_PRESET_IDS = ['cinema-violet', 'ocean-blue', 'ember-violet', 'amber-creative'] as const
@@ -42,9 +43,9 @@ export interface BrandPreset {
   /**
    * REQ-028：压在 accent 实底上的文字色（「开始创作」药丸按钮的固有色）。
    *
-   * 深色 accent（紫 / 蓝）上白字对比够；浅色 accent（琥珀金）上必须换墨色，
-   * 白字会糊（F0A94B 上白字对比不足 2:1）。明暗两轨共用一个值：暗轨 accent
-   * 取主色、明轨取 deep，深浅两端与该值都保持可读（选值时按较浅的一端验过）。
+   * 官方 Spectrum 07 / 09 / 13 上白字对比够；Spectrum 15 `#FFBE0B` 上必须
+   * 换 Anthracite 墨色，白字会糊。明暗两轨共用一个值：暗轨 accent 取主色、
+   * 明轨取 deep，四套预设的 accent 族同色，故两端一致可读。
    */
   readonly accentContrast: string
   /** 画布区底色（比宿主深一档）。 */
@@ -59,88 +60,88 @@ export interface BrandPreset {
 
 export const DEFAULT_BRAND_PRESET: BrandPresetId = 'cinema-violet'
 
-/** 四套品牌配色预设（默认 + 3 备选，用户可在设置页「外观」区切换）。 */
+/** 四套品牌配色预设（默认 Spectrum 07 + 3 个官方 Spectrum 备选，设置页可切）。 */
 export const BRAND_PRESETS: Record<BrandPresetId, BrandPreset> = {
   'cinema-violet': {
     id: 'cinema-violet',
-    label: '电影紫',
+    label: 'Spectrum 07 · 电光蓝',
     labelKey: 'brandCinemaVioletLabel',
-    description: 'AI 创作行业色 · 默认',
+    description: 'Spectrum 07 #3A86FF · 默认',
     descriptionKey: 'brandCinemaVioletDescription',
-    accent: '#7C6CFF',
-    accentStrong: '#9D8DFF',
-    accentDeep: '#5B4BD6',
-    accentSoft: 'rgba(124, 108, 255, 0.14)',
-    accentSoftLight: 'rgba(91, 75, 214, 0.12)',
+    accent: '#3A86FF',
+    accentStrong: '#3A86FF',
+    accentDeep: '#3A86FF',
+    accentSoft: 'rgba(58, 134, 255, 0.14)',
+    accentSoftLight: 'rgba(58, 134, 255, 0.10)',
     accentContrast: '#FFFFFF',
-    canvasBg: '#0F1117',
-    canvasBgL1: '#1A1D29',
-    canvasGrid: 'rgba(255, 255, 255, 0.06)',
-    canvasGridMajor: 'rgba(255, 255, 255, 0.11)',
+    canvasBg: '#1B1E20',
+    canvasBgL1: '#25282A',
+    canvasGrid: 'rgba(255, 255, 255, 0.12)',
+    canvasGridMajor: 'rgba(255, 255, 255, 0.22)',
   },
   'ocean-blue': {
     id: 'ocean-blue',
-    label: '海洋蓝',
+    label: 'Spectrum 09 · 电光紫',
     labelKey: 'brandOceanBlueLabel',
-    description: '偏蓝 · 贴近宿主',
+    description: 'Spectrum 09 #8338EC',
     descriptionKey: 'brandOceanBlueDescription',
-    accent: '#5B7CFF',
-    accentStrong: '#7E9BFF',
-    accentDeep: '#3E5CD6',
-    accentSoft: 'rgba(91, 124, 255, 0.14)',
-    accentSoftLight: 'rgba(62, 92, 214, 0.12)',
+    accent: '#8338EC',
+    accentStrong: '#8338EC',
+    accentDeep: '#8338EC',
+    accentSoft: 'rgba(131, 56, 236, 0.12)',
+    accentSoftLight: 'rgba(131, 56, 236, 0.09)',
     accentContrast: '#FFFFFF',
-    canvasBg: '#0E1118',
-    canvasBgL1: '#182031',
-    canvasGrid: 'rgba(255, 255, 255, 0.06)',
-    canvasGridMajor: 'rgba(255, 255, 255, 0.11)',
+    canvasBg: '#1B1E20',
+    canvasBgL1: '#25282A',
+    canvasGrid: 'rgba(255, 255, 255, 0.12)',
+    canvasGridMajor: 'rgba(255, 255, 255, 0.22)',
   },
   'ember-violet': {
     id: 'ember-violet',
-    label: '炽焰紫',
+    label: 'Spectrum 13 · 丝绒红',
     labelKey: 'brandEmberVioletLabel',
-    description: '更紫 · 高饱和戏剧感',
+    description: 'Spectrum 13 #FF006E',
     descriptionKey: 'brandEmberVioletDescription',
-    accent: '#8B5CF6',
-    accentStrong: '#A78BFA',
-    accentDeep: '#6D28D9',
-    accentSoft: 'rgba(139, 92, 246, 0.14)',
-    accentSoftLight: 'rgba(109, 40, 217, 0.12)',
+    accent: '#FF006E',
+    accentStrong: '#FF006E',
+    accentDeep: '#FF006E',
+    accentSoft: 'rgba(255, 0, 110, 0.14)',
+    accentSoftLight: 'rgba(255, 0, 110, 0.10)',
     accentContrast: '#FFFFFF',
-    canvasBg: '#120F18',
-    canvasBgL1: '#1F1930',
-    canvasGrid: 'rgba(255, 255, 255, 0.06)',
-    canvasGridMajor: 'rgba(255, 255, 255, 0.11)',
+    canvasBg: '#1B1E20',
+    canvasBgL1: '#25282A',
+    canvasGrid: 'rgba(255, 255, 255, 0.12)',
+    canvasGridMajor: 'rgba(255, 255, 255, 0.22)',
   },
   'amber-creative': {
     id: 'amber-creative',
-    label: '琥珀金',
+    label: 'Spectrum 15 · 琥珀金',
     labelKey: 'brandAmberCreativeLabel',
-    description: '暖金 · 创作激情 / 胶片方向',
+    description: 'Spectrum 15 #FFBE0B',
     descriptionKey: 'brandAmberCreativeDescription',
-    accent: '#F0A94B',
-    accentStrong: '#F5C273',
-    accentDeep: '#C97F2E',
-    accentSoft: 'rgba(240, 169, 75, 0.16)',
-    accentSoftLight: 'rgba(201, 127, 46, 0.14)',
-    accentContrast: '#2A1704',
-    canvasBg: '#14110E',
-    canvasBgL1: '#241E15',
-    canvasGrid: 'rgba(255, 255, 255, 0.06)',
-    canvasGridMajor: 'rgba(255, 255, 255, 0.11)',
+    accent: '#FFBE0B',
+    accentStrong: '#FFBE0B',
+    accentDeep: '#FFBE0B',
+    accentSoft: 'rgba(255, 190, 11, 0.16)',
+    accentSoftLight: 'rgba(255, 190, 11, 0.14)',
+    accentContrast: '#25282A',
+    canvasBg: '#1B1E20',
+    canvasBgL1: '#25282A',
+    canvasGrid: 'rgba(255, 255, 255, 0.12)',
+    canvasGridMajor: 'rgba(255, 255, 255, 0.22)',
   },
 }
 
 /**
- * 固定功能色（不随预设切换）：gold = HITL 审批，teal = 播放 / 预览。
- * REQ-028 增：ok / warn = 首页执行模式的绿点 / 琥珀点（演示口径）——
- * 「色点读模式」是状态语义而不是品牌装饰，与 gold/teal 同族固定。
+ * 固定功能色（不随预设切换，全部取自官方 Spectrum）：
+ * gold / warn = Spectrum 15 `#FFBE0B`，teal / ok = Spectrum 04 `#06D6A0`。
+ * REQ-028：ok / warn = 首页执行模式的绿点 / 琥珀点 —— 状态语义而非品牌装饰。
  */
 export const BRAND_FIXED = {
-  gold: '#E8B45A',
-  teal: '#35C2A6',
-  ok: '#4ADE80',
-  warn: '#FBBF24',
+  gold: '#FFBE0B',
+  teal: '#06D6A0',
+  ok: '#06D6A0',
+  warn: '#FFBE0B',
 } as const
 
 /** 未知 / 空 id 一律回退默认预设（设置文档损坏或旧版本无该字段时兜底）。 */
@@ -243,34 +244,32 @@ const COVER_TOKENS: readonly (readonly [string, string])[] = [
 ]
 
 const SURFACE_LIGHT: readonly (readonly [string, string])[] = [
-  ['--cs-shell', '#FFFFFF'],
-  ['--cs-shell-2', '#FAFAFC'],
+  ['--cs-shell', '#F2F2F0'],
+  ['--cs-shell-2', '#FFFFFF'],
   ['--cs-node', '#FFFFFF'],
-  ['--cs-node-hi', '#F4F5FA'],
+  ['--cs-node-hi', '#E9E9E7'],
   ['--cs-float', '#FFFFFF'],
-  ['--cs-line', 'rgba(15, 17, 23, 0.08)'],
-  ['--cs-line-hi', 'rgba(15, 17, 23, 0.16)'],
+  ['--cs-line', 'rgba(37, 40, 42, 0.10)'],
+  ['--cs-line-hi', 'rgba(37, 40, 42, 0.20)'],
   // DD-03：片门暗带 —— 媒体窗口上下那两道极窄的「胶片闸门」。浅色下用
-  // 高不透明度的墨色（读成 #3A3C44 附近），而不是纯黑：纯黑在满屏白卡里
-  // 读成「描边」而不是「闸门」，且与 #000 的角标底撞色。
-  ['--cs-gate', 'rgba(15, 17, 23, 0.82)'],
-  // DD-03：生成中遮罩。浅色下必须是**亮**遮罩 —— 沿用暗色那层墨底会让
-  // 正在生成的卡片变成一块黑板，与整屏浅色直接打架。
-  ['--cs-scrim', 'rgba(252, 252, 254, 0.9)'],
+  // 高不透明度的 Anthracite，而不是纯黑：纯黑在满屏白卡里读成「描边」。
+  ['--cs-gate', 'rgba(37, 40, 42, 0.82)'],
+  // DD-03：生成中遮罩。浅色下必须是**亮**遮罩，否则生成中的卡片变黑板。
+  ['--cs-scrim', 'rgba(242, 242, 240, 0.9)'],
 ]
 
 const SURFACE_DARK: readonly (readonly [string, string])[] = [
-  ['--cs-shell', '#15171E'],
-  ['--cs-shell-2', '#1A1D26'],
-  ['--cs-node', '#1E2230'],
-  ['--cs-node-hi', '#252A3B'],
-  ['--cs-float', '#22273A'],
-  ['--cs-line', 'rgba(255, 255, 255, 0.075)'],
-  ['--cs-line-hi', 'rgba(255, 255, 255, 0.14)'],
-  // 暗色片门比画布（#0F1117 / 预设 canvasBg）再深一档 —— 「闸门」的语义就是
+  ['--cs-shell', '#25282A'],
+  ['--cs-shell-2', '#2B2E31'],
+  ['--cs-node', '#2F3235'],
+  ['--cs-node-hi', '#34373A'],
+  ['--cs-float', '#383B3E'],
+  ['--cs-line', 'rgba(255, 255, 255, 0.12)'],
+  ['--cs-line-hi', 'rgba(255, 255, 255, 0.22)'],
+  // 暗色片门比画布（#1B1E20 / 预设 canvasBg）再深一档 —— 「闸门」的语义就是
   // 比工作台更暗的那道缝。
-  ['--cs-gate', '#0B0D12'],
-  ['--cs-scrim', 'rgba(11, 13, 18, 0.86)'],
+  ['--cs-gate', '#121415'],
+  ['--cs-scrim', 'rgba(18, 20, 21, 0.86)'],
 ]
 
 /**
@@ -283,70 +282,70 @@ const SURFACE_DARK: readonly (readonly [string, string])[] = [
  * 每个令牌都有 styles.ts 消费点（DD-01 棘轮：新增令牌不得空转）。
  */
 const LOBBY_LIGHT: readonly (readonly [string, string])[] = [
-  ['--cs-bg', '#f5f4fb'],
-  ['--cs-bg-2', '#fbfaff'],
-  ['--cs-sidebar', '#ffffff'],
+  ['--cs-bg', '#F2F2F0'],
+  ['--cs-bg-2', '#E9E9E7'],
+  ['--cs-sidebar', '#FFFFFF'],
   ['--cs-surface', 'rgba(255, 255, 255, 0.86)'],
-  ['--cs-surface-solid', '#ffffff'],
-  ['--cs-surface-2', '#ffffff'],
-  ['--cs-surface-3', '#f1f0fa'],
-  ['--cs-border', 'rgba(22, 22, 40, 0.08)'],
-  ['--cs-border-strong', 'rgba(22, 22, 40, 0.15)'],
-  ['--cs-text', '#14141f'],
-  ['--cs-text-2', '#45475c'],
-  ['--cs-muted', '#7d8098'],
-  ['--cs-cyan', '#0ea5c9'],
-  ['--cs-pink', '#e94b93'],
-  ['--cs-amber', '#d98a1f'],
+  ['--cs-surface-solid', '#FFFFFF'],
+  ['--cs-surface-2', '#FFFFFF'],
+  ['--cs-surface-3', '#E9E9E7'],
+  ['--cs-border', 'rgba(37, 40, 42, 0.10)'],
+  ['--cs-border-strong', 'rgba(37, 40, 42, 0.20)'],
+  ['--cs-text', '#25282A'],
+  ['--cs-text-2', 'rgba(37, 40, 42, 0.68)'],
+  ['--cs-muted', 'rgba(37, 40, 42, 0.46)'],
+  ['--cs-cyan', '#09BBB6'],
+  ['--cs-pink', '#FF006E'],
+  ['--cs-amber', '#FFBE0B'],
   ['--cs-accent-border', 'color-mix(in srgb, var(--cs-accent) 28%, transparent)'],
-  ['--cs-glow', 'rgba(108, 92, 231, 0.22)'],
-  ['--cs-shadow-strong', '0 24px 60px rgba(60, 45, 140, 0.14)'],
-  ['--cs-card-shadow', '0 10px 28px rgba(60, 45, 140, 0.10)'],
-  ['--cs-grid-line', 'rgba(40, 35, 90, 0.06)'],
+  ['--cs-glow', 'rgba(58, 134, 255, 0.22)'],
+  ['--cs-shadow-strong', '0 24px 60px rgba(37, 40, 42, 0.14)'],
+  ['--cs-card-shadow', '0 10px 28px rgba(37, 40, 42, 0.10)'],
+  ['--cs-grid-line', 'rgba(37, 40, 42, 0.06)'],
   ['--cs-titlebar', 'rgba(255, 255, 255, 0.88)'],
   ['--cs-composer-bg', 'rgba(255, 255, 255, 0.88)'],
-  ['--cs-pill-bg', 'rgba(20, 20, 40, 0.04)'],
-  ['--cs-pill-bg-hover', 'rgba(20, 20, 40, 0.075)'],
-  ['--cs-overlay', 'rgba(20, 18, 40, 0.42)'],
-  ['--cs-grad-text', 'linear-gradient(100deg, #5b4bd6 0%, #8b5cf6 45%, #0891b2 100%)'],
-  ['--cs-hero-glow-1', 'rgba(124, 92, 255, 0.18)'],
-  ['--cs-hero-glow-2', 'rgba(34, 211, 238, 0.13)'],
-  ['--cs-hero-glow-3', 'rgba(255, 150, 190, 0.17)'],
-  ['--cs-case-thumb-bg', '#e9e7f5'],
-  ['--cs-toast-shadow', '0 16px 42px rgba(60, 45, 140, 0.18)'],
+  ['--cs-pill-bg', 'rgba(37, 40, 42, 0.04)'],
+  ['--cs-pill-bg-hover', 'rgba(37, 40, 42, 0.075)'],
+  ['--cs-overlay', 'rgba(37, 40, 42, 0.42)'],
+  ['--cs-grad-text', 'var(--cs-accent)'],
+  ['--cs-hero-glow-1', 'rgba(58, 134, 255, 0.18)'],
+  ['--cs-hero-glow-2', 'rgba(9, 187, 182, 0.13)'],
+  ['--cs-hero-glow-3', 'rgba(255, 0, 110, 0.10)'],
+  ['--cs-case-thumb-bg', '#E9E9E7'],
+  ['--cs-toast-shadow', '0 16px 42px rgba(37, 40, 42, 0.18)'],
 ]
 
 const LOBBY_DARK: readonly (readonly [string, string])[] = [
-  ['--cs-bg', '#08080f'],
-  ['--cs-bg-2', '#0c0c16'],
-  ['--cs-sidebar', '#0a0a13'],
-  ['--cs-surface', 'rgba(18, 18, 29, 0.82)'],
-  ['--cs-surface-solid', '#12121d'],
-  ['--cs-surface-2', '#141420'],
-  ['--cs-surface-3', '#1c1c2c'],
-  ['--cs-border', 'rgba(255, 255, 255, 0.08)'],
-  ['--cs-border-strong', 'rgba(255, 255, 255, 0.16)'],
-  ['--cs-text', '#f5f6fc'],
-  ['--cs-text-2', '#c4c6d8'],
-  ['--cs-muted', '#7f839c'],
-  ['--cs-cyan', '#22d3ee'],
-  ['--cs-pink', '#ff5fa2'],
-  ['--cs-amber', '#ffbe6b'],
+  ['--cs-bg', '#25282A'],
+  ['--cs-bg-2', '#2B2E31'],
+  ['--cs-sidebar', '#2B2E31'],
+  ['--cs-surface', 'rgba(47, 50, 53, 0.82)'],
+  ['--cs-surface-solid', '#2F3235'],
+  ['--cs-surface-2', '#34373A'],
+  ['--cs-surface-3', '#383B3E'],
+  ['--cs-border', 'rgba(255, 255, 255, 0.12)'],
+  ['--cs-border-strong', 'rgba(255, 255, 255, 0.22)'],
+  ['--cs-text', '#FFFFFF'],
+  ['--cs-text-2', 'rgba(255, 255, 255, 0.72)'],
+  ['--cs-muted', 'rgba(255, 255, 255, 0.46)'],
+  ['--cs-cyan', '#09BBB6'],
+  ['--cs-pink', '#FF006E'],
+  ['--cs-amber', '#FFBE0B'],
   ['--cs-accent-border', 'color-mix(in srgb, var(--cs-accent) 35%, transparent)'],
-  ['--cs-glow', 'rgba(124, 92, 255, 0.36)'],
+  ['--cs-glow', 'rgba(58, 134, 255, 0.36)'],
   ['--cs-shadow-strong', '0 24px 60px rgba(0, 0, 0, 0.5)'],
   ['--cs-card-shadow', '0 12px 32px rgba(0, 0, 0, 0.32)'],
   ['--cs-grid-line', 'rgba(255, 255, 255, 0.045)'],
-  ['--cs-titlebar', 'rgba(9, 9, 16, 0.92)'],
-  ['--cs-composer-bg', 'rgba(15, 15, 26, 0.84)'],
+  ['--cs-titlebar', 'rgba(37, 40, 42, 0.92)'],
+  ['--cs-composer-bg', 'rgba(43, 46, 49, 0.84)'],
   ['--cs-pill-bg', 'rgba(255, 255, 255, 0.045)'],
   ['--cs-pill-bg-hover', 'rgba(255, 255, 255, 0.085)'],
-  ['--cs-overlay', 'rgba(3, 3, 8, 0.74)'],
-  ['--cs-grad-text', 'linear-gradient(100deg, #a78bfa 0%, #8b6cff 42%, #22d3ee 100%)'],
-  ['--cs-hero-glow-1', 'rgba(124, 92, 255, 0.30)'],
-  ['--cs-hero-glow-2', 'rgba(34, 211, 238, 0.13)'],
-  ['--cs-hero-glow-3', 'rgba(255, 95, 162, 0.10)'],
-  ['--cs-case-thumb-bg', '#15151f'],
+  ['--cs-overlay', 'rgba(12, 14, 15, 0.72)'],
+  ['--cs-grad-text', 'var(--cs-accent)'],
+  ['--cs-hero-glow-1', 'rgba(58, 134, 255, 0.30)'],
+  ['--cs-hero-glow-2', 'rgba(9, 187, 182, 0.13)'],
+  ['--cs-hero-glow-3', 'rgba(255, 0, 110, 0.10)'],
+  ['--cs-case-thumb-bg', '#1B1E20'],
   ['--cs-toast-shadow', '0 16px 42px rgba(0, 0, 0, 0.45)'],
 ]
 
@@ -370,10 +369,10 @@ export function brandCssText(presetId: string | null | undefined): string {
     ['--cs-accent-strong', preset.accentDeep],
     ['--cs-accent-deep', preset.accentDeep],
     ['--cs-accent-soft', preset.accentSoftLight],
-    ['--cs-canvas-bg', '#EFEFF4'],
-    ['--cs-canvas-bg-l1', '#F7F7FA'],
-    ['--cs-canvas-grid', 'rgba(15, 17, 23, 0.06)'],
-    ['--cs-canvas-grid-major', 'rgba(15, 17, 23, 0.11)'],
+    ['--cs-canvas-bg', '#F2F2F0'],
+    ['--cs-canvas-bg-l1', '#E9E9E7'],
+    ['--cs-canvas-grid', 'rgba(37, 40, 42, 0.10)'],
+    ['--cs-canvas-grid-major', 'rgba(37, 40, 42, 0.20)'],
     // DD-03：选中光晕。**浅色轨此前完全没有这个令牌** —— 它只在暗色块里定义，
     // 于是浅色主题下 var(--cs-glow-accent) 一路退回空值，选中态只剩 border-color
     // 一根 1px 线（DD-02 把同色描边拆掉后，选中几乎看不出来）。浅色的光晕要

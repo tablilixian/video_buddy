@@ -240,7 +240,7 @@ export const CanvasStudioConfig = z.object({
   autoSave: z.boolean().default(DEFAULT_AUTOSAVE),
   autoSaveInterval: z.number().step(1).min(5).max(600).default(DEFAULT_AUTOSAVE_INTERVAL),
 
-  // 品牌与外观（默认电影紫）
+  // 品牌与外观（默认 Spectrum 07 电光蓝）
   brandPreset: z.union([...BRAND_PRESET_IDS] as [BrandPresetId, ...BrandPresetId[]]).default(DEFAULT_BRAND_PRESET),
 
   // 诊断（CV-234）：默认 `audience` = 生产行为，与加这个字段之前完全一致

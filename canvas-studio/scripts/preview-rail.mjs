@@ -239,7 +239,7 @@ const railStrip = () => {
       <aside class="csProjects">
         <div class="csRailStrip">
           <button type="button" class="csRailStripBrand" title="展开项目栏">
-            <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><rect x="2" y="2" width="28" height="28" rx="8" fill="var(--cs-accent, #7C6CFF)"/><rect x="7" y="13" width="18" height="4" fill="var(--cs-shell, #15171E)"/></svg>
+            <svg width="20" height="20" viewBox="0 0 32 32" fill="none"><rect x="2" y="2" width="28" height="28" rx="8" fill="var(--cs-accent, #3A86FF)"/><rect x="7" y="13" width="18" height="4" fill="var(--cs-shell, #25282A)"/></svg>
           </button>
           <div class="csRailStripList">
 ${chips.map(([name, initial, tone, cls]) => `            <button type="button" class="csRailChip${cls === '' ? '' : ` ${cls}`}" title="${name}"><span class="csRailChipFace csCoverTone${tone}">${initial}</span></button>`).join('\n')}
@@ -285,7 +285,7 @@ body {
   border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px;
   background: transparent; color: var(--dsw-alias-label-primary);
 }
-.pvBar button[aria-pressed="true"] { border-color: var(--cs-accent, #7C6CFF); color: var(--cs-accent, #7C6CFF); }
+.pvBar button[aria-pressed="true"] { border-color: var(--cs-accent, #3A86FF); color: var(--cs-accent, #3A86FF); }
 .pvHint { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin: 0 0 20px; }
 .pvRow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px; }
 .pvTones { display: flex; align-items: center; gap: 8px; }

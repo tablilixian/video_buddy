@@ -900,8 +900,8 @@ describe('published package surface', () => {
     const source = readFileSync(new URL('build/tray-icon.svg', packageRoot), 'utf8')
 
     // 托盘源必须逐字等于品牌标记的派生结果 —— 既锁住品牌色，也挡住拷贝漂移。
-    expect(source).toBe(canonical.replaceAll('#FFFFFF', '#7C6CFF'))
-    expect(source.match(/#7C6CFF/gu)).toHaveLength(1)
+    expect(source).toBe(canonical.replaceAll('#FFFFFF', '#3A86FF'))
+    expect(source.match(/#3A86FF/gu)).toHaveLength(1)
     expect(source).not.toMatch(/<style\b|prefers-color-scheme/iu)
     // 上游 DeepSeek 鲸鱼 path 的特征坐标：不得再出现在品牌位图源里。
     expect(source).not.toContain('48.8354')
@@ -916,29 +916,44 @@ describe('published package surface', () => {
       expect(readFileSync(new URL(`build/${filename}`, packageRoot)).byteLength).toBeGreaterThan(0)
     }
 
-    // 行为断言：16px 模板图必须居中且有实心笔画。若提取 Master path 时漏掉
-    // <g transform>，图形会缩到 1024 画布左上角，菜单栏只剩一个 4px 残片。
+    // 行为断言：16px 模板图必须居中、撑满菜单栏视觉尺寸且无右边缘伪影。
+    // ① 漏掉 Master <g transform> → 左上角 4px 残片；
+    // ② 直接 fit:contain 1024 网格 → 官方留白让眼形只剩 8×10px，比邻家图标小一半；
+    // ③ fit:'contain' 缩透明 PNG → 右边缘出现 alpha=255 竖线伪影。
     const { data, info } = await sharp(readFileSync(new URL('build/tray-iconTemplate.png', packageRoot)))
       .ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     let visible = 0
     let solid = 0
     let centered = 0
     let topLeft = 0
+    let rightEdge = 0
+    let minX = info.width
+    let minY = info.height
+    let maxX = -1
+    let maxY = -1
     for (let y = 0; y < info.height; y++) {
       for (let x = 0; x < info.width; x++) {
         const alpha = data[(y * info.width + x) * 4 + 3]!
         if (alpha > 16) {
           visible++
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
           if (x < 4 && y < 4) topLeft++
           if (x >= 4 && x < 12 && y >= 4 && y < 12) centered++
+          if (x === info.width - 1) rightEdge++
         }
         if (alpha === 255) solid++
       }
     }
-    expect(visible).toBeGreaterThanOrEqual(30)
-    expect(solid).toBeGreaterThanOrEqual(4)
-    expect(centered).toBeGreaterThanOrEqual(25)
+    expect(visible).toBeGreaterThanOrEqual(80)
+    expect(solid).toBeGreaterThanOrEqual(15)
+    expect(centered).toBeGreaterThanOrEqual(45)
     expect(topLeft).toBeLessThanOrEqual(4)
+    expect(maxX - minX + 1).toBeGreaterThanOrEqual(12)
+    expect(maxY - minY + 1).toBeGreaterThanOrEqual(12)
+    expect(rightEdge).toBe(0)
   })
 
   it('keeps the Playsout red-eye app icon source pinned', () => {

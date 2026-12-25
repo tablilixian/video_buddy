@@ -8,12 +8,28 @@ import {
   BRAND_FIXED, BRAND_PRESETS, brandCssText, DEFAULT_BRAND_PRESET, FAVICON_DATA_URL, resolveBrandPreset,
 } from '../lib/brand.js'
 
-test('resolveBrandPreset：未知/空 id 一律回退默认（电影紫）', () => {
+test('resolveBrandPreset：未知/空 id 一律回退默认（Spectrum 07 电光蓝）', () => {
   assert.equal(resolveBrandPreset(undefined).id, DEFAULT_BRAND_PRESET)
   assert.equal(resolveBrandPreset(null).id, DEFAULT_BRAND_PRESET)
   assert.equal(resolveBrandPreset('nope').id, DEFAULT_BRAND_PRESET)
   assert.equal(resolveBrandPreset('ocean-blue').id, 'ocean-blue')
   assert.equal(resolveBrandPreset('amber-creative').id, 'amber-creative')
+})
+
+test('Playsout 方案 A：默认 Spectrum 07，四套预设均取官方单色 Spectrum 且底色为 Anthracite', () => {
+  const officialSpectrum = new Set(['#3A86FF', '#8338EC', '#FF006E', '#FFBE0B'])
+  assert.equal(BRAND_PRESETS[DEFAULT_BRAND_PRESET].accent, '#3A86FF')
+  for (const preset of Object.values(BRAND_PRESETS)) {
+    assert.ok(officialSpectrum.has(preset.accent), `${preset.id} accent 必须是官方 Spectrum 色`)
+    // 一屏只用一个 Spectrum 色：不造衍生强弱色
+    assert.equal(preset.accentStrong, preset.accent)
+    assert.equal(preset.accentDeep, preset.accent)
+  }
+  const css = brandCssText(DEFAULT_BRAND_PRESET)
+  assert.ok(css.includes('--cs-bg: #25282A;'), '深色首页底必须是 Anthracite')
+  assert.ok(css.includes('--cs-shell: #25282A;'), '深色画布壳必须是 Anthracite')
+  assert.ok(css.includes('--cs-grad-text: var(--cs-accent);'), '标题文字色不得残留旧紫渐变')
+  assert.ok(!/7C6CFF|5B4BD6|22d3ee|ff5fa2/iu.test(css), '令牌表不得残留旧紫/青/粉硬编码')
 })
 
 test('brandCssText：输出含预设选择器、双轨明暗、固定色与非配色令牌', () => {

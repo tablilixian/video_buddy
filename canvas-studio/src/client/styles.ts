@@ -1349,11 +1349,11 @@ const STUDIO_STYLES = `
 .csUserBarSignin {
   justify-content: center;
   padding: 9px var(--cs-space-2, 8px);
-  background: var(--cs-accent, #7C6CFF);
+  background: var(--cs-accent, #3A86FF);
   border-radius: var(--cs-radius-lg, 12px);
 }
 .csUserBarSignin:hover {
-  background: var(--cs-accent, #7C6CFF);
+  background: var(--cs-accent, #3A86FF);
   filter: brightness(1.08);
 }
 .csUserBarSigninLabel {
@@ -3196,7 +3196,7 @@ img.csNodeMedia {
   gap: var(--cs-space-1, 6px);
   padding: 4px 7px;
   border-radius: var(--cs-radius-md, 7px);
-  background: color-mix(in srgb, var(--cs-node, var(--dsw-alias-bg-base)) 88%, var(--cs-accent, #7c6cff));
+  background: color-mix(in srgb, var(--cs-node, var(--dsw-alias-bg-base)) 88%, var(--cs-accent, #3A86FF));
   border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
   font-size: var(--cs-fs-xs, 11px);
   line-height: 1.45;
@@ -4102,7 +4102,7 @@ img.csNodeMedia {
    「已经花掉的」，混用会让用户以为画布上摆着一排还没付的钱。
    用正文色的低一档 + 前导 ✦，与 duration/dims 同族但可区分。 */
 .csNodeSpend {
-  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 82%, var(--cs-accent, #7c6cff));
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 82%, var(--cs-accent, #3A86FF));
   white-space: nowrap;
 }
 
@@ -4118,10 +4118,10 @@ img.csNodeMedia {
   box-sizing: border-box;
   overflow: hidden;
   /* DD-03：分组框也跟品牌走 —— 改前是写死的靛蓝 rgb(99 102 241 / 6%)，
-     切到琥珀金预设时分组框还是一片紫。 */
-  border: 1px dashed color-mix(in srgb, var(--cs-accent, #7c6cff) 45%, transparent);
+     切到 Spectrum 15 预设时分组框还是一片蓝。 */
+  border: 1px dashed color-mix(in srgb, var(--cs-accent, #3A86FF) 45%, transparent);
   border-radius: var(--cs-radius-md, 8px);
-  background: color-mix(in srgb, var(--cs-accent, #7c6cff) 7%, transparent);
+  background: color-mix(in srgb, var(--cs-accent, #3A86FF) 7%, transparent);
 }
 
 /* CV-177：抓取带 —— 托盘「从哪儿拖」的唯一答案。
@@ -4139,8 +4139,8 @@ img.csNodeMedia {
   height: 24px;
   padding: 0 var(--cs-space-2, 8px);
   box-sizing: border-box;
-  border-bottom: 1px solid color-mix(in srgb, var(--cs-accent, #7c6cff) 30%, transparent);
-  background: color-mix(in srgb, var(--cs-accent, #7c6cff) 12%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--cs-accent, #3A86FF) 30%, transparent);
+  background: color-mix(in srgb, var(--cs-accent, #3A86FF) 12%, transparent);
 }
 
 /* CV-177：成员数贴右 —— 「一张还是多张」正是拖动语义的分界
@@ -4300,7 +4300,7 @@ img.csNodeMedia {
   background: linear-gradient(
     180deg,
     transparent,
-    color-mix(in srgb, var(--cs-accent, #7c6cff) 30%, transparent) 50%,
+    color-mix(in srgb, var(--cs-accent, #3A86FF) 30%, transparent) 50%,
     transparent
   );
   animation: csDevelop 1.6s linear infinite;
@@ -4622,7 +4622,7 @@ button.csNodeHeadAlert:hover {
    C10：材料换成 accent-soft / accent —— 它是头部的**身份**标记，不是读数，
    与类型标签同族但更轻（标签实心、它描边），视觉上分得开。 */
 .csNodeShotIdx {
-  border: 1px solid color-mix(in srgb, var(--cs-accent, #7c6cff) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cs-accent, #3A86FF) 40%, transparent);
   background: var(--cs-accent-soft, var(--dsw-alias-interactive-bg-hover));
   color: var(--cs-accent, var(--dsw-alias-label-secondary));
   font-weight: 500;
@@ -4634,7 +4634,7 @@ button.csNodeHeadAlert:hover {
    C2：镜号与版本合成**同一组身份标记**放头部右端 —— 它们是同一件事的两个维度
    （第几段 / 这段的第几版），分开放会让人以为它们无关。 */
 .csNodeBadgeVersion {
-  border: 1px solid color-mix(in srgb, var(--cs-accent, #7c6cff) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cs-accent, #3A86FF) 40%, transparent);
   background: var(--cs-accent-soft, var(--dsw-alias-interactive-bg-hover));
   color: var(--cs-accent, var(--dsw-alias-label-secondary));
 }
@@ -4672,8 +4672,8 @@ button.csNodeHeadAlert:hover {
    拉开区分：青 = 素材自身带的声音，accent = 我们额外叠上去的人声。 */
 .csNodeAudioMix[data-audio='voiceOver'],
 .csNodeAudioMix[data-audio='bgm+voiceOver'] {
-  background: color-mix(in srgb, var(--cs-accent, #7c6cff) 18%, transparent);
-  color: color-mix(in srgb, var(--cs-accent, #7c6cff) 72%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--cs-accent, #3A86FF) 18%, transparent);
+  color: color-mix(in srgb, var(--cs-accent, #3A86FF) 72%, var(--dsw-alias-label-primary));
 }
 
 .csNodeAudioMix[data-audio='native+voiceOver'],
@@ -4681,8 +4681,8 @@ button.csNodeHeadAlert:hover {
 /* 0A（CV-460）：只有音效。与「有旁白」同档淡色 —— 语义都是「我们额外叠上去的声音」，
    与 none 的错误红明确区分（模板片不该显示成「成片无声」）。 */
 .csNodeAudioMix[data-audio='sfx'] {
-  background: color-mix(in srgb, var(--cs-accent, #7c6cff) 13%, transparent);
-  color: color-mix(in srgb, var(--cs-accent, #7c6cff) 58%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--cs-accent, #3A86FF) 13%, transparent);
+  color: color-mix(in srgb, var(--cs-accent, #3A86FF) 58%, var(--dsw-alias-label-primary));
 }
 
 .csNodeAudioMix[data-audio='none'] {
@@ -4740,7 +4740,7 @@ button.csNodeHeadAlert:hover {
 .csPreviewStepBtn:hover:not(:disabled),
 .csPreviewToggleBtn:hover {
   color: var(--dsw-alias-label-primary);
-  border-color: color-mix(in srgb, var(--cs-accent, #7c6cff) 45%, transparent);
+  border-color: color-mix(in srgb, var(--cs-accent, #3A86FF) 45%, transparent);
 }
 
 .csPreviewStepBtn:disabled {
@@ -4751,7 +4751,7 @@ button.csNodeHeadAlert:hover {
 /* 安全区开关的「已开」态：用 accent 底而不是只换边框 —— 参考线是画在画面上的叠加层，
    用户需要在不看画面的情况下也知道它开着。 */
 .csPreviewToggleBtnOn {
-  border-color: color-mix(in srgb, var(--cs-accent, #7c6cff) 52%, transparent);
+  border-color: color-mix(in srgb, var(--cs-accent, #3A86FF) 52%, transparent);
   background: var(--cs-accent-soft, var(--dsw-alias-interactive-bg-hover));
   color: var(--cs-accent, var(--dsw-alias-label-primary));
 }
@@ -6269,7 +6269,7 @@ button.csNodeHeadAlert:hover {
   font-size: var(--cs-fs-md, 13px);
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--cs-accent, #7C6CFF) 28%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--cs-accent, #3A86FF) 28%, transparent);
 }
 .csLoginCta:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -6335,7 +6335,7 @@ button.csNodeHeadAlert:hover {
   flex-shrink: 0;
 }
 .csLoginAgreement a {
-  color: var(--cs-accent, #7C6CFF);
+  color: var(--cs-accent, #3A86FF);
   text-decoration: none;
 }
 .csLoginRight {
@@ -7156,7 +7156,7 @@ button.csNodeHeadAlert:hover {
   padding: 7px 20px;
   border-radius: var(--cs-radius-md, 8px);
   border: 1px solid transparent;
-  background: var(--cs-accent, #5b4bd6);
+  background: var(--cs-accent, #3A86FF);
   color: #fff;
   cursor: pointer;
   transition: filter var(--cs-duration-fast, 120ms) var(--cs-ease, ease),
@@ -8092,7 +8092,7 @@ button.csNodeHeadAlert:hover {
   background: var(--cs-line-hi);
 }
 .csChatStripDotNow {
-  background: var(--cs-accent, #5b4bd6);
+  background: var(--cs-accent, #3A86FF);
   box-shadow: 0 0 0 3px var(--cs-accent-soft, transparent);
 }
 /* DD-09 / c：制作阶段胶囊（CV-179 起从会话头撤到输入区读数带右端）。
@@ -8126,7 +8126,7 @@ button.csNodeHeadAlert:hover {
   width: 6px;
   height: 6px;
   border-radius: var(--cs-radius-pill, 999px);
-  background: var(--cs-accent, #5b4bd6);
+  background: var(--cs-accent, #3A86FF);
 }
 .csStageChipLabel {
   font-weight: 500;
@@ -8591,7 +8591,7 @@ button.csNodeHeadAlert:hover {
   width: 2px;
   height: 12px;
   border-radius: 1px;
-  background: var(--cs-accent, #5b4bd6);
+  background: var(--cs-accent, #3A86FF);
 }
 /* 项目名是这条读数的主语，比规格强一档（一级色 + 半粗 + 大一档字阶）。一行里只有
    一个强项 —— 规格与建议镜头数保持与 stats 同级的三级色。
@@ -9453,7 +9453,7 @@ button.csNodeHeadAlert:hover {
   gap: 6px;
   border-radius: var(--cs-radius-pill, 999px);
   background: linear-gradient(180deg, var(--cs-accent-strong), var(--cs-accent));
-  /* accent 实底上的文字色走预设令牌（紫/蓝白字、琥珀金墨色，见 brand.ts 注）。 */
+  /* accent 实底上的文字色走预设令牌（Spectrum 07/09/13 白字、15 墨色，见 brand.ts 注）。 */
   color: var(--cs-accent-contrast, var(--dsw-alias-label-primary));
   transform: none;
 }
@@ -9812,7 +9812,7 @@ html[data-cs-locale='en'] .csChat [data-phase='hero'] [data-composer-card] [data
   width: 2px;
   height: 12px;
   border-radius: 1px;
-  background: var(--cs-accent, #5b4bd6);
+  background: var(--cs-accent, #3A86FF);
 }
 .csLobbyTailHead > span:first-child {
   font-size: var(--cs-fs-md, 13px);

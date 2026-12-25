@@ -37,6 +37,7 @@
  *      `?theme=light&preset=ocean-blue` 可切主题与预设。
  */
 
+import { readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -51,6 +52,8 @@ import {
 } from './preview-tokens.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const velvetMarkDataUrl = 'data:image/png;base64,'
+  + readFileSync(join(here, '..', 'assets', 'brand', 'png', 'icon-128.png')).toString('base64')
 const outDir = join(here, '..', '.workbuddy', 'preview')
 const outPath = process.argv[2] ?? join(outDir, 'rail-preview.html')
 await mkdir(outDir, { recursive: true })
@@ -140,7 +143,7 @@ const railFull = () => `
       <aside class="csProjects">
         <div class="csBrandHeader">
           <span class="csLogoMark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 32 32" fill="none"><rect x="2" y="2" width="28" height="28" rx="8" fill="var(--cs-accent, #7C6CFF)"/><rect x="7" y="13" width="18" height="4" fill="var(--cs-shell, #15171E)"/></svg>
+            <img src="${velvetMarkDataUrl}" width="22" height="22" alt="" style="display:block;border-radius:22.5%"/>
           </span>
           <div class="csBrandMeta">
             <span class="csBrandName">Canvas Studio</span>

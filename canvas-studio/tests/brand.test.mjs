@@ -84,10 +84,12 @@ test('brandCssText：未知预设回退默认选择器（设置文档损坏兜�
   assert.ok(!css.includes('bogus-preset'))
 })
 
-test('FAVICON_DATA_URL：合法 data: URL 且含场记板关键图形', () => {
+test('FAVICON_DATA_URL：合法 data: URL 且含红眼炭黑底图标', () => {
   assert.ok(FAVICON_DATA_URL.startsWith('data:image/svg+xml;charset=utf-8,'))
   assert.ok(FAVICON_DATA_URL.includes('%3Csvg'))
   const decoded = decodeURIComponent(FAVICON_DATA_URL.split(',')[1] ?? '')
   assert.ok(decoded.includes('viewBox="0 0 32 32"'))
-  assert.ok(decoded.includes('#7C6CFF'))
+  assert.ok(decoded.includes('#25282A'))
+  assert.ok(decoded.includes('data:image/png;base64,'))
+  assert.ok(!decoded.includes('#7C6CFF'), 'favicon 不得残留旧场记板紫色')
 })

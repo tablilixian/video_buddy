@@ -1,10 +1,11 @@
 /**
  * 由仓库自有品牌资产生成托盘位图。
  *
- * 单一事实来源：`canvas-studio/assets/brand/icon-mono.svg` —— 品牌规范的 64 网格
- * 单色场记板标记（与应用图标同源）。此前托盘用的是一份随包拷贝的旧图标源
- * （上游 DeepSeek 鲸鱼），与品牌资产各走各的；现在改为从品牌源派生，
- * 既换掉了上游商标，也消掉了两处几何漂移的可能。
+ * 单一事实来源：`canvas-studio/assets/brand/icon-mono.svg` —— 由官方
+ * `Playsout_app_icon_master_1024.svg` 派生的 1024 网格单色白标几何
+ * （与应用图标同源，保留 Master 的 <g transform>）。此前托盘用的是一份随包
+ * 拷贝的旧图标源（上游 DeepSeek 鲸鱼），现在改为从品牌源派生，既换掉了上游
+ * 商标，也消掉了两处几何漂移的可能。
  *
  * 产物：
  * - `build/tray-icon.svg`：托盘源（品牌色填充），随包分发；

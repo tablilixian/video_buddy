@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 /**
- * 生成 Canvas Studio 品牌图标资产（CV-096）。
- *
- * 构成 = 「连体框 · Aperture Squircle」（brand-identity-proposal.md §5 场记板隐喻
- * 的定稿方向）：一整块 squircle 实心形，用负空间切出铰链条缝与画布窗，画布窗内
- * 3×2 点阵；顶区两道 45° 斜条纹是场记板的识别锚点。
+ * 生成 Canvas Studio 品牌图标资产（Playsout A · Anthracite First）。
  *
  * 单一事实来源：
- * - 几何 —— 本文件（64 网格，与 1024 呈 16 倍关系；SVG 矢量无损缩放，不重复画一套）；
- * - 配色 —— `src/brand.ts` 的 `BRAND_PRESETS`（本文件解析，不复制色值，避免漂移）。
+ * - 红眼 3D 素材 —— `assets/brand/velvet-mark.png`（官方 Burgundy Velvet 3D
+ *   `Error_velvet@3x.png` 原图，未重绘、未变形、未染色）；
+ * - 单色白标几何 —— `assets/brand/velvet-master.svg`（官方
+ *   `Playsout_app_icon_master_1024.svg`，供托盘 / 单色内联位派生）；
+ * - 合成规则 —— 本文件：红眼等比放入炭黑 `#25282A` 方底，四周留白 7%，
+ *   与 `docs/mockups/videobuddy-lobby-latest-2026-12-25.html` 的 A 方向一致。
  *
  * 用法：
  *   node scripts/build-brand-assets.mjs
- * PNG 需要可选依赖 `@resvg/resvg-js`；未装时只产出 SVG 并提示如何补装：
- *   NODE_PATH=<含 resvg 的 node_modules> node scripts/build-brand-assets.mjs
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -23,204 +21,159 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'assets', 'brand')
 const pngDir = join(outDir, 'png')
+const srcBrandDir = join(root, 'src', 'client', 'brand')
 
-// ---------- 几何（64 网格，4px 基准） ----------
+const ANTHRACITE = '#25282A'
+/** 与效果页 `.app-icon img { padding: 7% }` 同源。 */
+const INSET_RATIO = 0.07
 
-/** 外轮廓：完整 squircle（x/y 4..60，rx 16）—— 方形外框对图标遮罩最友好。 */
-const SQUIRCLE =
-  'M20 4 H44 A16 16 0 0 1 60 20 V44 A16 16 0 0 1 44 60 H20 A16 16 0 0 1 4 44 V20 A16 16 0 0 1 20 4 Z'
-/**
- * 铰链条缝（负空间）：**左侧留 8 单位铰链，右侧开口到边** —— 缝若贯穿整宽会把
- * mark 切成上下两块（16px 时变成两根悬浮条，反而最不稳）；留铰链才是真「连体」，
- * 且右侧开口顺带给了「板将合未合」的动势。
- */
-const SLIT = 'M12 26 H60 V31 H12 Z'
-/** 画布窗（负空间，32×16）。 */
-const WINDOW = 'M22 38 H42 A6 6 0 0 1 48 44 V48 A6 6 0 0 1 42 54 H22 A6 6 0 0 1 16 48 V44 A6 6 0 0 1 22 38 Z'
-/**
- * 顶区两道斜条纹（场记板识别锚点，37° 而非 45°）。
- *
- * 不用 45° 是几何所迫：rx=16 的 squircle 在 y=8 处只有 39.5 单位宽、y=24 处有 56
- * 单位宽，45° 条纹的右上端必然捅出轮廓（而 Ardot / SVG 节点不支持 clipPath 兜底）。
- * 现参数两条纹均完整落在直线段内，上下留白大致均衡。
- */
-const STRIPES = ['M10 24 L20 24 L30 8 L20 8 Z', 'M26 24 L36 24 L46 8 L36 8 Z']
-/** 画布点阵（3 列 × 2 行）。 */
-const DOTS = [
-  [23, 43], [32, 43], [41, 43],
-  [23, 49], [32, 49], [41, 49],
-]
+const requireFromDesktop = createRequire(join(root, '..', 'dsh-plugin-desktop', 'package.json'))
+const sharp = requireFromDesktop('sharp')
 
-// 32 网格简化形（favicon / 单色版）：丢掉画布窗与点阵——32px 下点阵 r≈1.3px 只会糊成噪点。
-const FAV_SQUIRCLE =
-  'M10 2 H22 A8 8 0 0 1 30 10 V22 A8 8 0 0 1 22 30 H10 A8 8 0 0 1 2 22 V10 A8 8 0 0 1 10 2 Z'
-// 缝同样留左侧铰链（4 单位）—— 16px 下若贯穿，上半块会变成孤立浮条。
-const FAV_SLIT = 'M8 13 H30 V17 H8 Z'
-// 条纹收窄到 4 单位、间距 5：原 6 单位宽条纹在 32px 下几乎吃空整条板。
-const FAV_STRIPES = ['M9 11 L13 11 L16 4 L12 4 Z', 'M18 11 L22 11 L25 4 L21 4 Z']
+const velvetPath = join(outDir, 'velvet-mark.png')
+const masterPath = join(outDir, 'velvet-master.svg')
+const velvetSource = readFileSync(velvetPath)
+const masterSource = readFileSync(masterPath, 'utf8')
 
-// ---------- SVG 构造 ----------
-
-const svgDoc = (viewBox, body) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="none">\n  ${body}\n</svg>\n`
-
-/** 主 mark（品牌色；点阵按 showDots 开关，供小尺寸降级）。 */
-function markBody(accent, deep, { window: withWindow = true, dots = true } = {}) {
-  const holes = [SLIT, ...(withWindow ? [WINDOW] : [])].join(' ')
-  const dotGroup = dots && withWindow
-    ? `\n  <g fill="${accent}">${DOTS.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="2.6"/>`).join('')}</g>`
-    : ''
-  return `<path fill-rule="evenodd" d="${SQUIRCLE} ${holes}" fill="${accent}"/>`
-    + `\n  <g fill="${deep}">${STRIPES.map((d) => `<path d="${d}"/>`).join('')}</g>`
-    + dotGroup
+/** 从官方 Master SVG 提取白色 mark 的两条 path（去掉炭黑底与 c2pa 元数据）。 */
+const masterPaths = [...masterSource.matchAll(/<path\b[^>]*fill="#FFFFFF"[^>]*\/>/g)].map((m) => m[0])
+if (masterPaths.length !== 2) {
+  throw new Error(`build-brand-assets: 官方 Master 应有 2 条白色 path，实得 ${masterPaths.length}`)
+}
+/** 官方 Master 的 <g transform> 决定 mark 在 1024 画布中的位置与缩放，必须一并保留。 */
+const masterTransform = masterSource.match(/<g\s+transform="([^"]+)"/)?.[1]
+if (!masterTransform) {
+  throw new Error('build-brand-assets: 官方 Master 缺少 <g transform>，无法还原 1024 网格几何')
 }
 
-/** 单色版：条纹改负空间挖空（不叠第二色），可在任意底色上用。 */
-const monoBody = (fill) =>
-  `<path fill-rule="evenodd" d="${SQUIRCLE} ${SLIT} ${STRIPES.join(' ')}" fill="${fill}"/>`
-
-/** 简化形（favicon 源，32 网格）：方形 squircle + 铰链缝（负空间）+ 两道正片 deep 条纹。 */
-const faviconBody = (accent, deep) =>
-  `<path fill-rule="evenodd" d="${FAV_SQUIRCLE} ${FAV_SLIT}" fill="${accent}"/>`
-  + `\n  <g fill="${deep}">${FAV_STRIPES.map((d) => `<path d="${d}"/>`).join('')}</g>`
-
-/** 应用图标（1024 全出血深底 + mark 居中占 78%）。macOS/iOS 由系统遮罩裁圆角。 */
-function appIconDoc(accent, deep) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">\n`
-    + `  <defs><linearGradient id="csIconBg" x1="0" y1="0" x2="1" y2="1">`
-    + `<stop offset="0" stop-color="#1A1D29"/><stop offset="1" stop-color="#0F1117"/></linearGradient></defs>\n`
-    + `  <rect width="1024" height="1024" fill="url(#csIconBg)"/>\n`
-    + `  <g transform="translate(112 112) scale(12.5)">${markBody(accent, deep)}</g>\n`
-    + `</svg>\n`
+/** 将红眼等比合成到炭黑底方图标（不重绘、不变形，四周留白 7%）。 */
+async function composeIcon(size) {
+  const inner = Math.round(size * (1 - 2 * INSET_RATIO))
+  const offset = Math.floor((size - inner) / 2)
+  const mark = await sharp(velvetSource)
+    .resize(inner, inner, { fit: 'contain' })
+    .png()
+    .toBuffer()
+  return sharp({
+    create: { width: size, height: size, channels: 4, background: ANTHRACITE },
+  })
+    .composite([{ input: mark, left: offset, top: offset }])
+    .png({ compressionLevel: 9 })
+    .toBuffer()
 }
 
-/** 横版 lockup（mark + Canvas Studio 字标 + 创意工厂）。 */
-function lockupDoc(accent, deep, color, subColor) {
-  return svgDoc(
-    '0 0 260 64',
-    `<g transform="translate(0 4) scale(0.875)">${markBody(accent, deep)}</g>\n  `
-      + `<text x="72" y="33" font-family="Inter, 'Helvetica Neue', Arial, system-ui, sans-serif" font-size="24" font-weight="600" letter-spacing="-0.4" fill="${color}">Canvas Studio</text>\n  `
-      + `<text x="73" y="52" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" font-size="13" font-weight="400" letter-spacing="1.4" fill="${subColor}">创意工厂</text>`,
-  )
+/** 以 base64 PNG 内嵌的离线 SVG（单文件可用，无外部请求）。 */
+function embeddedSvg(viewBoxSize, pngBuffer) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" fill="none">`
+    + `<rect width="${viewBoxSize}" height="${viewBoxSize}" fill="${ANTHRACITE}"/>`
+    + `<image width="${viewBoxSize}" height="${viewBoxSize}" href="data:image/png;base64,${pngBuffer.toString('base64')}"/>`
+    + '</svg>\n'
 }
 
-// ---------- 配色（解析 src/brand.ts，不复制） ----------
-
-const PRESET_IDS = ['cinema-violet', 'ocean-blue', 'ember-violet', 'amber-creative']
-
-function readPresets() {
-  const source = readFileSync(join(root, 'src', 'brand.ts'), 'utf8')
-  const presets = {}
-  for (const id of PRESET_IDS) {
-    const matched = new RegExp(
-      `'${id}':\\s*\\{[\\s\\S]*?accent:\\s*'(#[0-9A-Fa-f]{6})'[\\s\\S]*?accentDeep:\\s*'(#[0-9A-Fa-f]{6})'`,
-    ).exec(source)
-    if (matched === null) throw new Error(`src/brand.ts 里解析不到预设 ${id} 的 accent / accentDeep`)
-    presets[id] = { accent: matched[1], deep: matched[2] }
-  }
-  return presets
+/** 官方白标几何单色版（托盘 / 内联 DOM 用，保持 1024 网格与 Master 的 transform）。 */
+function monoMasterSvg(fill) {
+  const paths = masterPaths.map((p) => p.replace(' fill="#FFFFFF"', '')).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">`
+    + `<g transform="${masterTransform}" fill="${fill}">${paths}</g>`
+    + '</svg>\n'
 }
 
-// ---------- 产出 ----------
-
-const presets = readPresets()
-const main = presets['cinema-violet']
+/** 横版 lockup（红眼 mark + 字标）。 */
+function lockupDoc(embedded, color, subColor) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64" fill="none">`
+    + `<image x="0" y="0" width="64" height="64" href="data:image/png;base64,${embedded.toString('base64')}"/>\n  `
+    + `<text x="72" y="33" font-family="Inter, 'Helvetica Neue', Arial, system-ui, sans-serif" font-size="24" font-weight="600" letter-spacing="-0.4" fill="${color}">Canvas Studio</text>\n  `
+    + `<text x="73" y="52" font-family="'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif" font-size="13" font-weight="400" letter-spacing="1.4" fill="${subColor}">创意工厂</text>`
+    + '</svg>\n'
+}
 
 mkdirSync(pngDir, { recursive: true })
+mkdirSync(srcBrandDir, { recursive: true })
+
+const icon128 = await composeIcon(128)
+const icon256 = await composeIcon(256)
+const icon1024 = await composeIcon(1024)
+const favicon32 = await composeIcon(32)
+const favicon16 = await composeIcon(16)
+
+const iconSvg = embeddedSvg(256, icon256)
+const faviconSvg = embeddedSvg(32, favicon32)
+const monoWhite = monoMasterSvg('#FFFFFF')
 
 const files = {
-  // 主 mark：透明底，暗底通用（accent 主色）
-  'logo.svg': svgDoc('0 0 64 64', markBody(main.accent, main.deep)),
-  // 浅底专用：accent 换 deep，浅色背景上不会发飘
-  'logo-on-light.svg': svgDoc('0 0 64 64', markBody(main.deep, main.deep)),
-  // 单色版：currentColor，供内联 DOM 使用（侧边栏 / 模板位）
-  'logo-mono.svg': svgDoc('0 0 64 64', monoBody('currentColor')),
-  // 四套 preset 变色版：切换配色时直接替换 logo.svg
-  'logo-ocean-blue.svg': svgDoc('0 0 64 64', markBody(presets['ocean-blue'].accent, presets['ocean-blue'].deep)),
-  'logo-ember-violet.svg': svgDoc('0 0 64 64', markBody(presets['ember-violet'].accent, presets['ember-violet'].deep)),
-  'logo-amber-creative.svg': svgDoc('0 0 64 64', markBody(presets['amber-creative'].accent, presets['amber-creative'].deep)),
-  // 应用图标（透明底单色，macOS 模板 / 托盘位）
-  'icon-mono.svg': svgDoc('0 0 64 64', monoBody('#FFFFFF')),
+  // 主 mark：炭黑底 + 红眼（保留既有文件名，不破坏下游引用）
+  'logo.svg': iconSvg,
+  'logo-on-light.svg': iconSvg,
+  'logo-mono.svg': monoMasterSvg('currentColor'),
+  'logo-ocean-blue.svg': iconSvg,
+  'logo-ember-violet.svg': iconSvg,
+  'logo-amber-creative.svg': iconSvg,
+  // 托盘源：官方白标单色几何（fill="#FFFFFF" 为 generate-tray-icons 的契约）
+  'icon-mono.svg': monoWhite,
   // 应用图标（1024 全出血）
-  'icon.svg': appIconDoc(main.accent, main.deep),
-  // favicon（32 网格简化形，正片条纹）
-  'favicon.svg': svgDoc('0 0 32 32', faviconBody(main.accent, main.deep)),
+  'icon.svg': iconSvg,
+  // favicon（32 网格）
+  'favicon.svg': faviconSvg,
   // 横版 lockup
-  'lockup.svg': lockupDoc(main.accent, main.deep, '#F5F6FA', 'rgba(245, 246, 250, 0.55)'),
-  'lockup-mono.svg': lockupDoc(main.accent, main.deep, '#F5F6FA', 'rgba(245, 246, 250, 0.55)'),
-  'lockup-on-light.svg': lockupDoc(main.deep, main.deep, '#181A20', 'rgba(24, 26, 32, 0.6)'),
+  'lockup.svg': lockupDoc(icon128, '#F5F6FA', 'rgba(245, 246, 250, 0.55)'),
+  'lockup-mono.svg': lockupDoc(icon128, '#F5F6FA', 'rgba(245, 246, 250, 0.55)'),
+  'lockup-on-light.svg': lockupDoc(icon128, '#181A20', 'rgba(24, 26, 32, 0.6)'),
 }
 
 for (const [name, content] of Object.entries(files)) {
   writeFileSync(join(outDir, name), content, 'utf8')
 }
 
-const svgCount = Object.keys(files).length
+// 客户端内联品牌 mark（所有 LogoMark 实例共享这一份 data URL，零外部请求）
+const markDataModule = `/**\n * 红眼品牌 mark（官方 Error_velvet@3x.png 等比合成于 #25282A 底，128px）。\n * 由 scripts/build-brand-assets.mjs 生成，勿手改。\n */\nexport const VELVET_MARK_DATA_URL = 'data:image/png;base64,${icon128.toString('base64')}'\n`
+writeFileSync(join(srcBrandDir, 'velvet-mark-data.ts'), markDataModule, 'utf8')
 
-// ---------- PNG（可选依赖 @resvg/resvg-js） ----------
-
-// 先按 ESM 解析（包装进项目依赖时走这条）；再退回 createRequire —— 后者遵守
-// NODE_PATH，允许不装进本项目、从外部 node_modules 借用（避免动 yarn.lock）。
-const resvgModule = await import('@resvg/resvg-js').catch(async () => {
-  try {
-    return createRequire(import.meta.url)('@resvg/resvg-js')
-  } catch {
-    return null
-  }
-})
-
-function render(svgText, size) {
-  const renderer = new resvgModule.Resvg(svgText, {
-    fitTo: { mode: 'width', value: size },
-    // 1024 以下用 2x 超采样再降采样，斜条纹与小圆点边缘不糊
-    background: undefined,
-  })
-  return renderer.render().asPng()
-}
+// favicon data URL 供 src/brand.ts 与客户端注入复用
+const faviconDataModule = `/**\n * 红眼 favicon（32x32 合成 SVG，data: URL 零外部请求）。\n * 由 scripts/build-brand-assets.mjs 生成，勿手改。\n */\nexport const FAVICON_DATA_URL = 'data:image/svg+xml;charset=utf-8,${encodeURIComponent(faviconSvg.trim())}'\n`
+writeFileSync(join(root, 'src', 'brand-favicon-data.ts'), faviconDataModule, 'utf8')
 
 const PNG_SIZES = [16, 32, 64, 128, 256, 512, 1024]
 let pngCount = 0
 
-if (resvgModule === null) {
-  console.warn('[brand] 未找到 @resvg/resvg-js —— 只产出 SVG，跳过 PNG。')
-  console.warn('[brand] 补装后重跑：NODE_PATH=<含 resvg 的 node_modules> node scripts/build-brand-assets.mjs')
-} else {
-  for (const size of PNG_SIZES) {
-    writeFileSync(join(pngDir, `logo-${size}.png`), render(files['logo.svg'], size))
-    writeFileSync(join(pngDir, `icon-${size}.png`), render(files['icon.svg'], size))
-    pngCount += 2
-  }
-  for (const size of [16, 32]) {
-    writeFileSync(join(pngDir, `favicon-${size}.png`), render(files['favicon.svg'], size))
-    pngCount += 1
-  }
-  for (const id of PRESET_IDS) {
-    writeFileSync(join(pngDir, `preset-${id}.png`), render(files[`logo-${id}.svg`] ?? files['logo.svg'], 256))
-    pngCount += 1
-  }
-  // favicon.ico：16/32/48 三档 PNG 直接塞进 ICO 容器（PNG 型 ICO，IE9+ 全支持）
-  const entries = [16, 32, 48].map((size) => ({
-    size,
-    png: render(files['favicon.svg'], size),
-  }))
-  const header = Buffer.alloc(6)
-  header.writeUInt16LE(0, 0)
-  header.writeUInt16LE(1, 2)
-  header.writeUInt16LE(entries.length, 4)
-  const directory = Buffer.alloc(16 * entries.length)
-  let offset = 6 + directory.length
-  entries.forEach((entry, index) => {
-    const at = index * 16
-    directory.writeUInt8(entry.size >= 256 ? 0 : entry.size, at)
-    directory.writeUInt8(entry.size >= 256 ? 0 : entry.size, at + 1)
-    directory.writeUInt16LE(1, at + 4) // 颜色数（PNG 型填 1）
-    directory.writeUInt16LE(32, at + 6) // 位深
-    directory.writeUInt32LE(entry.png.length, at + 8)
-    directory.writeUInt32LE(offset, at + 12)
-    offset += entry.png.length
-  })
-  writeFileSync(join(outDir, 'favicon.ico'), Buffer.concat([header, directory, ...entries.map((e) => e.png)]))
+for (const size of PNG_SIZES) {
+  const png = size === 1024 ? icon1024 : size === 256 ? icon256 : size === 128 ? icon128 : size === 32 ? favicon32 : size === 16 ? favicon16 : await composeIcon(size)
+  writeFileSync(join(pngDir, `logo-${size}.png`), png)
+  writeFileSync(join(pngDir, `icon-${size}.png`), png)
+  pngCount += 2
+}
+for (const size of [16, 32]) {
+  writeFileSync(join(pngDir, `favicon-${size}.png`), size === 32 ? favicon32 : favicon16)
+  pngCount += 1
+}
+for (const id of ['cinema-violet', 'ocean-blue', 'ember-violet', 'amber-creative']) {
+  writeFileSync(join(pngDir, `preset-${id}.png`), icon256)
   pngCount += 1
 }
 
-console.log(`[brand] 已写入 ${svgCount} 个 SVG + ${pngCount} 个 PNG/ICO → assets/brand/`)
+// favicon.ico：16/32/48 三档 PNG 直接塞进 ICO 容器（PNG 型 ICO，IE9+ 全支持）
+const entries = [
+  { size: 16, png: favicon16 },
+  { size: 32, png: favicon32 },
+  { size: 48, png: await composeIcon(48) },
+]
+const header = Buffer.alloc(6)
+header.writeUInt16LE(0, 0)
+header.writeUInt16LE(1, 2)
+header.writeUInt16LE(entries.length, 4)
+const directory = Buffer.alloc(16 * entries.length)
+let offset = 6 + directory.length
+entries.forEach((entry, index) => {
+  const at = index * 16
+  directory.writeUInt8(entry.size >= 256 ? 0 : entry.size, at)
+  directory.writeUInt8(entry.size >= 256 ? 0 : entry.size, at + 1)
+  directory.writeUInt16LE(1, at + 4)
+  directory.writeUInt16LE(32, at + 6)
+  directory.writeUInt32LE(entry.png.length, at + 8)
+  directory.writeUInt32LE(offset, at + 12)
+  offset += entry.png.length
+})
+writeFileSync(join(outDir, 'favicon.ico'), Buffer.concat([header, directory, ...entries.map((e) => e.png)]))
+pngCount += 1
+
+console.log(`[brand] 已写入 ${Object.keys(files).length} 个 SVG + ${pngCount} 个 PNG/ICO → assets/brand/`)
+console.log('[brand] 已同步 src/client/brand/velvet-mark-data.ts 与 src/brand-favicon-data.ts')

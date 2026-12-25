@@ -895,7 +895,7 @@ describe('published package surface', () => {
     expect(ciWorkflow).toContain('Documentation-only change; product build and tests are not required.')
   })
 
-  it('derives the tray source from the canonical brand mark', () => {
+  it('derives the tray source from the canonical brand mark', async () => {
     const canonical = readFileSync(new URL('canvas-studio/assets/brand/icon-mono.svg', workspaceRoot), 'utf8')
     const source = readFileSync(new URL('build/tray-icon.svg', packageRoot), 'utf8')
 
@@ -915,14 +915,38 @@ describe('published package surface', () => {
     ]) {
       expect(readFileSync(new URL(`build/${filename}`, packageRoot)).byteLength).toBeGreaterThan(0)
     }
+
+    // 行为断言：16px 模板图必须居中且有实心笔画。若提取 Master path 时漏掉
+    // <g transform>，图形会缩到 1024 画布左上角，菜单栏只剩一个 4px 残片。
+    const { data, info } = await sharp(readFileSync(new URL('build/tray-iconTemplate.png', packageRoot)))
+      .ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    let visible = 0
+    let solid = 0
+    let centered = 0
+    let topLeft = 0
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        const alpha = data[(y * info.width + x) * 4 + 3]!
+        if (alpha > 16) {
+          visible++
+          if (x < 4 && y < 4) topLeft++
+          if (x >= 4 && x < 12 && y >= 4 && y < 12) centered++
+        }
+        if (alpha === 255) solid++
+      }
+    }
+    expect(visible).toBeGreaterThanOrEqual(30)
+    expect(solid).toBeGreaterThanOrEqual(4)
+    expect(centered).toBeGreaterThanOrEqual(25)
+    expect(topLeft).toBeLessThanOrEqual(4)
   })
 
-  it('keeps the iOS Default source icon unmodified', () => {
+  it('keeps the Playsout red-eye app icon source pinned', () => {
     const digest = createHash('sha256')
       .update(readFileSync(new URL('build/app-icon.png', packageRoot)))
       .digest('hex')
 
-    expect(digest).toBe('8383931022dbe92fe7a3bc4fec3ea8d218924a4de7caffb91a0db527aae255d5')
+    expect(digest).toBe('f5c6178cab892114c21453cfc58099dbc5a9d25d67b0e60235afccdfb5524b99')
   })
 
   it('generates a centered macOS icon with a 100-pixel visual inset', async () => {

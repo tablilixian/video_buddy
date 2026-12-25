@@ -8,6 +8,7 @@
  *
  * 用法：node scripts/preview-lobby.mjs [输出路径]
  */
+import { readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -21,6 +22,8 @@ import {
 } from './preview-tokens.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const velvetMarkDataUrl = 'data:image/png;base64,'
+  + readFileSync(join(here, '..', 'assets', 'brand', 'png', 'icon-128.png')).toString('base64')
 const outDir = join(here, '..', '.workbuddy', 'preview')
 const outPath = process.argv[2] ?? join(outDir, 'lobby-layout-preview.html')
 await mkdir(outDir, { recursive: true })
@@ -232,14 +235,7 @@ ${studioStyles}
     <div class="csFrame pvFrame" id="pvFrame" data-mode="lobby">
       <aside class="csProjects">
         <div class="csBrandHeader">
-          <svg class="csLogoMark" width="22" height="18" viewBox="0 0 118 96" role="img" aria-label="logo">
-            <rect x="0" y="0" width="118" height="11" rx="3" fill="#E8E8E8" />
-            <rect x="0" y="11" width="46" height="85" fill="#F4F4F6" />
-            <rect x="46" y="11" width="72" height="85" fill="var(--cs-accent, #7C6CFF)" />
-            <g stroke="var(--cs-accent-deep, #5B4BD6)" stroke-width="13" opacity="0.55">
-              <line x1="46" y1="96" x2="82" y2="60" /><line x1="66" y1="96" x2="102" y2="60" />
-            </g>
-          </svg>
+          <img class="csLogoMark" src="${velvetMarkDataUrl}" width="22" height="22" alt="VideoBuddy" style="border-radius:22.5%"/>
           <div class="csBrandMeta">
             <span class="csBrandName">Canvas Studio</span>
             <span class="csBrandSub">创意工厂</span>
@@ -279,14 +275,7 @@ ${studioStyles}
         <!-- lobby：品牌条；work：画布 + 时间轴 -->
         <div class="csLobbyHero" id="pvHero">
           <div class="csLobbyBrand">
-            <svg class="csLogoMark" width="38" height="31" viewBox="0 0 118 96" role="img" aria-label="logo">
-              <rect x="0" y="0" width="118" height="11" rx="3" fill="#E8E8E8" />
-              <rect x="0" y="11" width="46" height="85" fill="#F4F4F6" />
-              <rect x="46" y="11" width="72" height="85" fill="var(--cs-accent, #7C6CFF)" />
-              <g stroke="var(--cs-accent-deep, #5B4BD6)" stroke-width="13" opacity="0.55">
-                <line x1="46" y1="96" x2="82" y2="60" /><line x1="66" y1="96" x2="102" y2="60" />
-              </g>
-            </svg>
+            <img class="csLogoMark" src="${velvetMarkDataUrl}" width="38" height="38" alt="VideoBuddy" style="border-radius:22.5%"/>
             <div class="csLobbyBrandMeta">
               <h1 class="csLobbyTitle">Canvas Studio<span class="csLobbyNameZh">创意工厂</span></h1>
               <p class="csLobbyTagline">未开拍的现场 —— 从创意到成片</p>

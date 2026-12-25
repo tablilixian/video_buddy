@@ -10,7 +10,7 @@
  * 6. 关闭开关（CANVAS_STUDIO_AUDIO_FIRST=0）退回旧口径。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -68,14 +68,28 @@ test('audio-first 密度：短钩子/转场镜（计划镜长 <4s）旁白薄只
   assert.ok(strict.warnings.some((line) => /S1-Sh1/u.test(line) && /短钩子\/转场/u.test(line) && /只提示不阻断落地/u.test(line)), strict.warnings.join('\n'))
 })
 
-test('audio-first 密度：非知识型代码路线片也查 §03（关键词门不再放行薄镜），但不强制 T1–T6 结构', () => {
-  const doc = docOf({ text: THIN, duration: 16, genre: '历史工程纪录片', brief: '讲正定隆兴寺千手观音怎么铸出来的' })
+test('audio-first 密度：非知识型短句体裁允许短句（不设 30 字/因果/字速下限、不阻断），也不强制 T1–T6 结构', () => {
+  const doc = docOf({ text: '打开首页，三秒上手。', duration: 4, genre: '网站推广', brief: '官网首页产品推广片' })
   const strict = validateForSeed(doc, { route: 'web-native', enforceDensity: true })
   const warnings = strict.warnings.join('\n')
   assert.ok(!warnings.includes('缺 structure'), '非知识型片不强制结构模板')
   assert.ok(!warnings.includes('§00 缺 memoryPoint'), '非知识型片不强制 §00 骨架')
-  assert.ok(warnings.includes('旁白缺因果/转折句') || warnings.includes('低于每镜建议下限 30 字'), '非知识型片照样检查 §03')
-  assert.ok(strict.blockers.some((line) => /§03 旁白过薄/u.test(line)), '非知识型薄镜也进阻断项')
+  assert.ok(!warnings.includes('低于每镜建议下限 30 字'), '短句体裁不硬卡 30 字')
+  assert.ok(!warnings.includes('旁白缺因果/转折句'), '短句体裁不硬卡因果句')
+  assert.ok(!strict.blockers.some((line) => /§03 旁白过薄/u.test(line)), '短句体裁不阻断落地')
+
+  const report = knowledgeDensityReport({
+    genre: '网站推广', brief: '官网首页产品推广片', memoryPoint: '一句话定位', structure: '', keyPoints: [], targetDuration: 4,
+    narration: [{ id: 'V1', text: '打开首页，三秒上手。', shotRef: 'S1-Sh1' }],
+    shots: [{ id: 'S1-Sh1', duration: 4, visual: '首屏', acceptance: ['首屏可见'] }],
+    charsPerSecond: 5,
+    durationAuthority: 'audio',
+    tailSec: 0.7,
+  })
+  assert.equal(report.knowledgeLike, false, '报告要标明非知识型')
+  assert.equal(report.shots[0].minChars, 0, '非知识型不设每镜字数下限')
+  assert.deepEqual(densityLandingBlockers(report), [], '非知识型不进阻断项')
+  assert.ok(formatDensityCoverage(report)[0].includes('非知识型：仅估算预览'), formatDensityCoverage(report)[0])
 })
 
 test('audio-first 密度：整片字/秒 <4.0 提示；覆盖表带 audio-first 表头与逐镜估算', () => {
@@ -93,6 +107,7 @@ test('audio-first 密度：整片字/秒 <4.0 提示；覆盖表带 audio-first 
     tailSec: 0.7,
   })
   assert.equal(report.mode, 'audio-first')
+  assert.equal(report.knowledgeLike, true, '科普片命中知识型')
   // 12 字 → 音频 2.4s → 预计镜长 3.1s → 3.87 字/秒 < 4.0
   const warnings = report.warnings.join('\n')
   assert.ok(warnings.includes('低于 4.0 字/秒'), warnings)
@@ -165,9 +180,9 @@ test('write_storyboard 集成（audio-first）：薄镜阻断 + 回执 audio-fir
     const tool = tools.find((t) => t.name === 'write_storyboard')
     const argsOf = (text) => ({
       title: '《铜铸千年》',
-      meta: JSON.stringify({ genre: '历史工程纪录片', targetDuration: 16, aspect: '9:16' }),
+      meta: JSON.stringify({ genre: '科普短片', targetDuration: 16, aspect: '9:16' }),
       creative: JSON.stringify({
-        brief: '讲正定隆兴寺千手观音怎么铸出来的', memoryPoint: '分段铸造 + 层层叠装',
+        brief: '解释古代工匠如何分段铸造千手观音', memoryPoint: '分段铸造 + 层层叠装',
         structure: 'T6 问题解决型', keyPoints: ['一次铸不成', '分段铸造', '层层叠装'],
       }),
       visual: JSON.stringify({ tokens: [{ k: '色彩', v: '青铜' }] }),
@@ -188,6 +203,30 @@ test('write_storyboard 集成（audio-first）：薄镜阻断 + 回执 audio-fir
 
     const second = await tool.execute(argsOf(RICH), exec)
     assert.doesNotMatch(second.text, /§03 旁白过薄/u, '补足旁白后阻断消失')
+
+    // 2026-12-25：模型自行写 meta.strictDuration:true 必须被忽略（默认 audio-first，防止误关）
+    const body = {
+      title: '《打开首页》',
+      meta: JSON.stringify({ genre: '历史工程纪录片', targetDuration: 8, aspect: '16:9', strictDuration: true }),
+      creative: JSON.stringify({ brief: '官网首页产品推广片' }),
+      visual: JSON.stringify({ tokens: [{ k: '色彩', v: '墨黑' }] }),
+      narration: JSON.stringify({ lines: [{ id: 'V1', text: '打开首页，三秒上手。', duration: 3, shotRef: 'S1-Sh1' }] }),
+      storyboard: JSON.stringify({ scenes: [{ id: 'S1', title: '首屏', shots: [{
+        id: 'S1-Sh1', duration: 8, frames: 240, camera: '推近', visual: '首屏', audio: '轻音',
+        narrationRef: 'V1', promptEn: 'home', backup: false, acceptance: ['首屏可见'],
+      }] }] }),
+    }
+    const flagged = await tool.execute(body, exec)
+    assert.match(flagged.text, /strictDuration 已忽略/u, '回执必须说明 strictDuration 被忽略')
+    const saved = JSON.parse(await readFile(join(dir, 'p1.storyboard.json'), 'utf8'))
+    assert.equal(saved.meta.strictDuration, undefined, '落盘故事板不得带 strictDuration')
+
+    // 存量/显式配置的 strictDuration 保留（不是一刀切删除）。
+    await writeFile(join(dir, 'p1.storyboard.json'), JSON.stringify({ ...saved, meta: { ...saved.meta, strictDuration: true } }), 'utf8')
+    const legacy = await tool.execute({ meta: JSON.stringify({ genre: '历史工程纪录片', targetDuration: 8, aspect: '16:9', strictDuration: true }) }, exec)
+    assert.doesNotMatch(legacy.text, /strictDuration 已忽略/u, '存量 strict 项目不应被剥离')
+    const kept = JSON.parse(await readFile(join(dir, 'p1.storyboard.json'), 'utf8'))
+    assert.equal(kept.meta.strictDuration, true, '存量 strictDuration 应保留')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

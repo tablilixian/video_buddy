@@ -68,7 +68,7 @@ UGC 默认走 **`route: "mixed"`**（逐镜混排）：
 
 ## 三、mixed 执行链（直接按 `references/mixed-cookbook.md` 抄）
 
-1. **意图卡 / 故事板**：`social` + `route:"mixed"`；先加载 `social-ad-format-director` + 本 skill；生成槽位按需加载 `krea2-turbo-writing` / `krea2-edit-writing` / `h3-prompt-writing` / `voiceover-writing` / `music-prompt-writing`。故事板旁白按 audio-first 写（HTML 镜每镜 ≥30 字，生成镜按 `镜长 × 4.5 字/秒 × 0.9` 估）。
+1. **意图卡 / 故事板**：`social` + `route:"mixed"`；先加载 `social-ad-format-director` + 本 skill；生成槽位按需加载 `krea2-turbo-writing` / `krea2-edit-writing` / `h3-prompt-writing` / `voiceover-writing` / `music-prompt-writing`。故事板旁白按 audio-first 写（HTML 镜不设 30 字下限、短句合法；生成镜按 `镜长 × 4.5 字/秒 × 0.9` 估；全片一次 `tts_narration`、统一一个 `speed`，别逐句改用 `tts_voiceover`）。
 2. **资产**：`list_references` 盘点用户产品图；必要时 `image_generate` 生成人物锚点/产品场景锚点；`filename` / `filenames` 只接 `@ref[节点标题]` 或 `upload_image` 的 `asset_id`，**不接裸画布节点 id**（`CS-USER-002`）。
 3. **生成镜**：按主链第 9 步调 `video_generate` / `video_composite`，显式 `generateAudio=true`；参考图 ≥3 张更稳；返工带 `replaces`；同镜多节拍写进同一条 prompt。后端若报 `internal error`，换 prompt/参考组合重试，不要原样连刷；仍失败就如实告诉用户并保留已成功镜。
 4. **HTML 镜 / 叠层**（W 链）：

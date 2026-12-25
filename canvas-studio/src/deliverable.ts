@@ -364,7 +364,7 @@ export function writeDeliverable(input: DeliverableInput): DeliverableResult {
       durationNotes.push(
         `时长提示：成片 ${input.durationSec.toFixed(1)}s 与目标 ${String(input.targetDurationSec)}s 相差 ${String(deltaSec)}s`
         + `（容忍 ±${String(toleranceSec)}s；偏差 ${String(overPercent)}% ≤ 30%，默认口径只提示、不阻断交付）`
-        + ' —— 成片照常交付；若用户明确要求严格按目标时长，请在故事板写 `meta.strictDuration:true` 后再交付',
+        + ' —— 成片照常交付（audio-first 下旁白实测即时长权威，无需按旧目标改动旁白或语速）',
       )
     } else {
       const reason = strictDuration

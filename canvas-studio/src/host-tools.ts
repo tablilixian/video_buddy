@@ -3726,6 +3726,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '本工具无预算检查，钱照花、超时长照样到最后才发现（真机 2026-12-04 白合 9 段）。先按拒收回执提速、删稿或加长目标时长。'
         + '**O-09：音色/语速的真实边界** —— 后端没有 `voiceId` 参数，音色（年龄/沙哑/气声）只能靠 instructPrompt 自然语言引导，超出音域时用 `speed`（变速不变调）与 `pitchSemitones`（变调不变速，负数更低沉）补，**不要为「60 岁沙哑」反复重试烧额度**：重试两次音色没变就说明这条路到顶了，改用 pitchSemitones:-3 + speed:0.9 这类确定性参数，或如实告知用户需要后处理。'
         + 'refaudio 传参考音频（`upload_image` 句柄 / `@ref[音频节点标题]` / 节点 id / `lib:<资产库音色id>` / `local:<项目内文件名>`）克隆其音色；**克隆已实测生效且稳定**。'
+        + '⛔ **代码路线（web-native / mixed）多段旁白必须用 `tts_narration` 一次批量合成**（一镜一段 `shotRef`、全片统一一个 `speed`）：本工具逐段调用时各段可传不同 `speed`，会出现有的段落快、有的段落慢；换音色/单句补丁才用本工具，且**必须传 `shotRefs`**（同镜默认原地覆盖旧配音，代码路线合成后还会按实测 + 0.7s 尾长回写镜长）。'
         + '⚠️ **多段旁白必须同音色（音色锚流程）**：先合成第一句作锚（首句语气中性时零额外成本；首句是哭喊/耳语就单造一条中性锚卡，节点名「音色锚 · 角色」），后段每段传**同一个 refaudio** + 与锚**逐字相同**的 instructPrompt。'
         + '**只靠 instructPrompt 复用不足**——2026-10-26 实测同一串指令连发 3 次，基频极差 45.1%、时长极差 8.2%；不用 refaudio 就是每次抽一个新音色。详见技能 voiceover-writing §零。'
         + '产物 voxcpm_* 前缀 mp3，结果里的 duration 是 ffprobe 实测真值（后端响应里的 duration 是生成耗时，勿混）。'
@@ -3735,7 +3736,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       parameters: {
         text: { type: 'string' as const, required: true, description: '要合成的文本（要念的话）。成品台词/旁白，不要写占位' },
         instructPrompt: { type: 'string' as const, description: '可选：声音设计指令（自然语言：语言/性别/年龄/语气/情感/语速/方言，如「30岁女性，温柔坚定，普通话，稍慢」）。缺省用后端默认音色' },
-        speed: { type: 'number' as const, description: '可选（O-09）：语速倍率 0.5–2.0（0.8 = 放慢 20%）。宿主侧 ffmpeg 变速不变调（`atempo`），**不是**后端参数；与 instructPrompt 里的「稍慢」可叠加，但别用两次描述同一件事。缺省 1' },
+        speed: { type: 'number' as const, description: '可选（O-09）：语速倍率 0.5–2.0（0.8 = 放慢 20%）。宿主侧 ffmpeg 变速不变调（`atempo`），**不是**后端参数；与 instructPrompt 里的「稍慢」可叠加，但别用两次描述同一件事。缺省 1。**同片多段旁白必须统一语速**（逐段传不同 speed 会造成有的段落快有的段落慢），多段请用 `tts_narration` 的全局 speed' },
         pitchSemitones: { type: 'number' as const, description: '可选（O-09）：音高偏移半音 -12 ~ +12（负数 = 更低沉苍老，-3 约等于「低一档」）。宿主侧变调不变速；**音色本身（沙哑/气声）仍靠 instructPrompt 描述**，它只调基频。缺省 0' },
         refaudio: { type: 'string' as const, description: '可选：参考音频（**音色锚**）——`upload_image` 句柄 / `@ref[音频节点标题]` / 音频节点 id / `lib:<资产库音色id>` / `local:<项目内文件名>`；提供后克隆其音色。多段旁白每段都传同一个锚' },
         replaces: { type: 'string' as const, description: '可选：强制重配目标音频节点 id —— 仅接受活跃的 tts_voiceover 配音节点；原地重写该节点（保留位置，非镜血缘保留，分镜卡换成本次 shotRefs），不堆新卡。同镜重配默认自动覆盖、同参数直接复用，所以常规改词可不传；要强制换一版、改绑镜，或无 shotRefs 的通铺配音要替换旧条时才传' },
@@ -3771,9 +3772,39 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           ...(Array.isArray(a.sourceNodeIds) && a.sourceNodeIds.length > 0 ? { sourceNodeIds: a.sourceNodeIds } : {}),
           ...(shotNodeIds.length > 0 ? { shotNodeIds } : {}),
         }, exec.signal)
+        // 2026-12-25：代码路线上多段旁白主路径是 tts_narration（一次批量、全片统一语速）；
+        // tts_voiceover 仅作换音色/单句补丁。带 shotRefs 时补上 audio-first 镜长回写，
+        // 避免「voiceover 配完镜长不跟实测走」；未绑镜则明确提示会漏托盘与回写。
+        const route = specGateSnapshot(sessionKeyOf(exec)).route
+        const extraWarnings: string[] = []
+        if (shotNodeIds.length > 0) {
+          try {
+            const strictDuration = await resolveDeliveryStrictDuration(registry, projectId)
+            const policy = resolveDurationPolicy(route, undefined, strictDuration)
+            if (policy.route === 'code') {
+              const writeback = await applyNarrationDurationWriteback({
+                registry,
+                projectId,
+                lineRefs: shotNodeIds.map(() => ''),
+                lineCardIds: shotNodeIds,
+                clips: shotNodeIds.map((_, index) => ({ duration: index === 0 ? result.duration : 0 })),
+                policy,
+                fps: 30,
+              })
+              extraWarnings.push(...writeback.notes, ...writeback.warnings)
+            }
+          } catch { /* 时长回写失败不影响已落盘的配音 */ }
+        } else if (resolveDurationPolicy(route).route === 'code') {
+          extraWarnings.push(
+            '代码路线（web-native / mixed）旁白未带 shotRefs：不会并入分镜托盘、也不会回写镜长；'
+            + '多段旁白请改用 tts_narration 一次批量合成（全片统一语速），单句补配请传 shotRefs。',
+          )
+        }
         // 修订号只供内部旁白缓存锚/校验用，不进对外工具输出 schema。
         const { generationId: _revision, ...publicResult } = result
-        return publicResult
+        return extraWarnings.length > 0
+          ? { ...publicResult, warnings: [...(result.warnings ?? []), ...extraWarnings] }
+          : publicResult
       },
     }),
     defineTool({
@@ -3792,7 +3823,8 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**拆成多次调用不放宽预算**（各次合计仍受同一上限约束；写了 `shotRef` 的段，同一镜以最新一次计）。'
         + '同一批文本+音色+镜位重复调用会命中缓存：未变更段直接复用画布上原来的音频节点，只重合成真正改动的段，帧号仍按真值重排。'
         + '**同镜改稿重跑即可原地替换**：同一 `shotRef` 的段落重跑时会自动原地覆盖该镜现有配音节点（节点 id/文件路径不变、不堆新卡；同参走缓存直接复用 0 额度）；改稿后索引锚变了的后段会正确重合成。无需先调 tts_voiceover 的 replaces。'
-        + '**逐镜窗口预检（CV-526 / audio-first 2026-12-17）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线 audio-first **不按镜窗口拦截**，合成后按实测时长 + 尾长（0.7s）**无条件回写故事板镜长与镜页 `data-shot-seconds`**（只对过短/超 20s 告警）——所以代码路线请先把 §03 旁白定稿（每镜 ≥30 字、讲清机制点），再调本工具出音频，镜长会自己跟上。'
+        + '**逐镜窗口预检（CV-526 / audio-first 2026-12-17）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线 audio-first **不按镜窗口拦截**，合成后按实测时长 + 尾长（0.7s）**无条件回写故事板镜长与镜页 `data-shot-seconds`**（只对过短/超 20s 告警）——所以代码路线请先把 §03 旁白定稿（知识型讲清机制；网站/品牌/社媒等短句体裁不必补字），再调本工具出音频，镜长会自己跟上。'
+        + '**全片统一语速（一次定稿）**：`speed` 是全片级参数 —— 一次批量合成、统一一个 `speed`，**禁止逐段调速或为追旧目标时长反复重配**（各段语速不同会让观众感到有的段落快、有的段落慢；audio-first 下总目标会随实测自动同步，实测超出旧目标属正常，无需重配）。确实要个别段调整时改写该段文本，而不是改 `speed`。'
         + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按总时长预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
         + '**本地兜底（PR0 2026-12-17）**：远端语音合成失败（网络/生成/归档类，如 CS-GEN-210）时宿主会自动切本地 TTS（本地 edge 服务优先、macOS say 兜底），产物照常落盘并标 `localTts`，回执给明确警告；**不要用 bash 自己调 TTS 服务绕过本工具**（会丢绑镜/回写/缓存）。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
@@ -3828,7 +3860,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         fps: { type: 'integer' as const, required: true, enum: VOICE_FPS, description: '成片帧率（24/25/30/60）。必须与成片时间轴/合成工具的 fps 相同——帧号只在同 fps 下成立' },
         startFrame: { type: 'integer' as const, description: '可选：第一段的起始帧（旁白不从头开始时用，如 `round(3.5 × fps)`）。缺省 0' },
         gapSeconds: { type: 'number' as const, description: `可选：全局段间隔（秒）。缺省 ${DEFAULT_VOICE_GAP_SECONDS}（≈一句换气的停顿）` },
-        speed: { type: 'number' as const, description: '可选：全片语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1。预算预检的估算按它折算（1.2 倍速 ⇒ 同样的字只占 1/1.2 的时间）' },
+        speed: { type: 'number' as const, description: '可选：全片统一语速倍率 0.5–2.0（宿主 ffmpeg 变速不变调，非后端参数）。缺省 1；**全片只定一次**，不要逐段重配调速（各段语速不同会出现有的段落快有的段落慢）。预算预检的估算按它折算（1.2 倍速 ⇒ 同样的字只占 1/1.2 的时间）' },
         pitchSemitones: { type: 'number' as const, description: '可选：全片音高偏移半音 -12 ~ +12（负数 = 更低沉；只调基频，沙哑/气声仍靠 instructPrompt）' },
         maxSeconds: {
           type: 'number' as const,
@@ -4867,7 +4899,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
       description:
         '产出 / 更新本项目的「拍摄定稿」故事板（storyboard.json，全片规划的唯一事实源）。**这是两阶段流程的阶段一终点**：在此之前一切都在拍前规划，落地之后才进画布产出。**分节合并语义：本次传了的分节替换对应节内容，没传的分节保留现值不动（不会把之前写的冲掉）**；要把某一节清空必须显式传空内容（如 `"[]"` / `{"brief":""}`），空串会被拒收。**例外：图片引用不归本工具管** —— `§02` 的基调样张引用 `lookRef` 与 `§04` 各 shot 的效果图引用 `refImage` 由 Host 的挂图通道维护（你在 `image_generate` 里传 `storyboardRef` 即自动写入），**重写这两节也不会冲掉它们**，你也不必在 JSON 里带这类字段（确需纠错时可显式传引用对象覆盖，传 `null` 清空）。各入参收一段 **JSON 字符串**（不是散文），解析不出会显式报错且不落盘；内容按契约 §4 的字段口径写。**强烈建议分次写**：先落 `meta`+`creative`+`visual` 骨架，再补 `storyboard`，再补 `characters`/`narration`/`sound`，最后 `facts`/`assets`/`constraints`；用户在覆盖层里能看到「已填充 n/9 节」一节节涨上去。整体重写 = 九节全传（当前活副本会先自动存成一版，不丢内容）。首稿会自动存为版本 v1。本工具**只写 JSON 不落画布**，也不生成任何图片/视频。落画布只有一条路：**用户在覆盖层点「确认落地」**（Host 不会自动落地）；收尾笔传 `awaitingLanding:true` 且阻断项清零后 Host 结束本回合、把裁决权交给覆盖层。写完后请让用户在画布顶条「拍摄定稿」里审阅。\n\n**CV-510 落地后改分镜**：项目已落地（executing）时本工具的整体重写会被拒；要改一个镜头（含"10s 镜拆两段 9s"）请传 `mode:"patch"` + `patch`（JSON 字符串，见 patch 参数），只改白名单字段、不增删镜头、不重新落地、不动已生成片段。一镜多段：改 `shot.segments` 后按段序重新生成视频（传 segmentIndex）、用 compose_video 的 clipIds 拼接。'
         + '\n\n字段口径（各段 JSON 的键名与形态）：'
-        + '\n- meta：{"genre":"民国悬疑","targetDuration":30,"aspect":"16:9","audience":"可选"}'
+        + '\n- meta：{"genre":"民国悬疑","targetDuration":30,"aspect":"16:9","audience":"可选"}（不要写 `strictDuration`；代码路线固定 audio-first，镜长按旁白实测自动写回）'
         + '\n- creative：{"brief":"一句话意图（季节/时间/地域前提也写这里，它决定全片用词）","memoryPoint":"看完记住哪一件事","structure":"T4 原理拆解型","keyPoints":["要点1","要点2","要点3"]}（**知识型必填后三项信息骨架**；`structure` 写「编号 + 规范名」：T1 陈述型 / T2 对比型 / T3 时间线型 / T4 原理拆解型 / T5 证据裁决型 / T6 问题解决型，按 `structure-patterns.md` §3 决策树选，禁止编号与名称混写；≤15s 至少 2 条要点，>15s 至少 3 条、最多 5 条）'
         + '\n- facts：{"facts":[{"claim":"…","source":"https://…","status":"verified|pending"}]}（搜索核实所得，搜不到标 pending，**不虚构**）'
         + '\n- visual：{"tokens":[{"k":"色彩","v":"…"}]}（5 项 tokens：色彩/光线/材质/镜头语汇/节奏，= Look 卡前置）'
@@ -4882,7 +4914,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '别为确认字段形态去读源码或提前读下游分册；按示例写完即交付。',
       parameters: {
         title: { type: 'string' as const, description: '片名（如「《雨夜来信》」）' },
-        meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅；可选 `strictDuration:true`（仅当用户明确要求严格按目标时长/稿件控时长时；默认 audio-first 镜长随旁白实测走）' },
+        meta: { type: 'string' as const, description: 'JSON：题材 / 目标总时长（秒）/ 画幅。**不要写 `strictDuration`**：严格控时长不由故事板开启；当前一律 audio-first，镜长与目标总时长随旁白实测自动同步（写了也会被忽略）' },
         creative: { type: 'string' as const, description: 'JSON：创意理解（对用户原始创意的理解，**以用户原话为锚不偏离**；`brief` 一句话意图 + 季节/时间/地域前提；**知识型再加信息骨架** `memoryPoint` 记住哪一件事 / `structure` 结构模板 T1–T6（编号+规范名） / `keyPoints` 要点清单 2–5 条）' },
         visual: { type: 'string' as const, description: 'JSON：视觉规范 5 项 tokens（`{"tokens":[{"k":"色彩","v":"…"}]}`）。基调样张引用 `lookRef` 由 Host 维护，不用你传' },
         storyboard: { type: 'string' as const, description: 'JSON：两级分镜脚本（scenes[].shots[]）；每个 shot 建议带 `acceptance`（1–6 条验收要素，每条 ≤80 字）' },
@@ -4973,11 +5005,26 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // RV-1211：revision 的 compare-and-set 已下沉到 storyboard-store 的队列内
         // （assertExpectedRevision）——比与写同一队列任务，杜绝「读后被人改」的窗口。
         let savedRevision = 0
+        // 2026-12-25：严格时长口径只能来自存量显式配置，禁止模型经故事板自行开启。
+        // 真机（2026-12-25 英文 60s / UGC 24s）：详细提示词带时间表，模型把「约 60s」误当
+        // 严格时长写入 strictDuration:true，直接关掉 audio-first，随后英文按中文 5 字/秒
+        // 被预检误拒，转而用 30+ 次 tts_voiceover 逐句绕过、反复重配。
+        let parsedMeta = a.meta === undefined ? undefined : parse('meta', a.meta)
+        if (parsedMeta !== null && typeof parsedMeta === 'object' && !Array.isArray(parsedMeta)
+          && (parsedMeta as Record<string, unknown>).strictDuration === true
+          && !(load2.status === 'ok' && load2.document.meta.strictDuration === true)) {
+          const { strictDuration: _ignored, ...rest } = parsedMeta as Record<string, unknown>
+          parsedMeta = rest
+          parseNotes.push(
+            'meta.strictDuration 已忽略：严格时长只能来自存量/显式项目配置，故事板写入不能自行开启；'
+            + '代码路线默认 audio-first（镜长随旁白实测走，目标总时长自动同步）',
+          )
+        }
         // CV-296 分节合并：没传的分节保留现值（不再被整体替换冲掉），传了的替换该节。
         // 全部仍经 normalizeStoryboard 一条归一化路径收口（与读盘同源，不另写第二套形状）。
         const writeInput = {
           ...(a.title === undefined ? {} : { title: a.title }),
-          ...(a.meta === undefined ? {} : { meta: parse('meta', a.meta) }),
+          ...(parsedMeta === undefined ? {} : { meta: parsedMeta }),
           ...(a.creative === undefined ? {} : { '00_creative': parse('creative', a.creative) }),
           ...(a.facts === undefined ? {} : { '01_facts': parse('facts', a.facts) }),
           ...(a.visual === undefined ? {} : { '02_visual': parse('visual', a.visual) }),

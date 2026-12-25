@@ -23,8 +23,11 @@
  *
  * 2026-12-17 补全（audio-first 翻转闭环）：
  * - 总时长目标按 ±30% 静默采纳（`judgeAudioFirstTargetDrift`）；
- * - 严格时长显式标记 `meta.strictDuration`（用户明确要求按稿控时长时走旧的
- *   `durationAuthority: 'planned'` 口径，默认关闭）。
+ * - 严格时长显式标记 `meta.strictDuration`（仅存量/显式项目配置；`write_storyboard` 会忽略
+ *   模型自行写入的 `strictDuration:true`，防止把代码路线默认的 audio-first 关掉）。
+ *
+ * 2026-12-25：估算/预检按语言折算「等效字数」（`speechEffectiveChars`）——中文 1 字 = 1 等效字，
+ * 英文等拉丁文本按非空白字符 ÷3 折算，避免英文旁白按中文 5 字/秒被误估、误拒。
  */
 import type { StoryboardSections, StoryboardShot } from './contracts/storyboard.js'
 
@@ -101,6 +104,24 @@ export const GENERATION_DURATION_POLICY: DurationPolicy = {
   writebackMaxSec: 15,
   durationAuthority: 'planned',
   tailSec: 0,
+}
+
+/**
+ * 旁白「等效字数」：用于估算/预算预检，不用于展示的字数统计。
+ *
+ * - 含中文/日文假名/韩文的文本：沿用原口径（trim 后字符数），保持中文 5 字/秒估算不变；
+ * - 纯拉丁文本（英文等）：按非空白字符数 ÷ 3 折算（实测英文约 15 字符/秒，对应中文 5 等效字/秒）。
+ *
+ * 2026-12-25：此前英文 908 字符被按 5 字/秒误估成 181s（实际约 52s），触发 precheck 误拒，
+ * 进而诱导 agent 用 tts_voiceover 逐句绕过 audio-first。
+ */
+const DENSE_SCRIPT_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/u
+export function speechEffectiveChars(text: string): number {
+  const trimmed = text.trim()
+  if (trimmed === '') return 0
+  if (DENSE_SCRIPT_RE.test(trimmed)) return trimmed.length
+  const nonSpace = trimmed.replace(/\s+/gu, '').length
+  return Number((nonSpace / 3).toFixed(2))
 }
 
 /**
@@ -204,7 +225,7 @@ export function resolveShotDurationFromAudio(
 
 /** 旁白单句估算时长（秒）。`speed` 为全片统一倍率（缺省 1）。 */
 export function estimateLineSeconds(text: string, policy: DurationPolicy, speed = 1): number {
-  const chars = text.trim().length
+  const chars = speechEffectiveChars(text)
   if (chars === 0) return 0
   const rate = policy.narrationCps * (Number.isFinite(speed) && speed > 0 ? speed : 1)
   return Number((chars / rate).toFixed(2))
@@ -258,12 +279,16 @@ export function judgeNarrationLineWindow(input: {
   readonly speed?: number | undefined
 }): NarrationWindowVerdict {
   const chars = input.text.trim().length
+  const effectiveChars = speechEffectiveChars(input.text)
   const estimateSec = estimateLineSeconds(input.text, input.policy, input.speed ?? 1)
   const windowSec = input.windowSec > 0 ? input.windowSec : 0
   const ratio = windowSec > 0 ? estimateSec / windowSec : 0
   const tier: NarrationWindowTier = ratio <= input.policy.narrationWindowRatio
     ? 'ok'
     : ratio <= 1 + input.policy.narrationToleranceRatio ? 'tight' : 'over'
+  // maxChars 是给模型看的原文字符预算：中文 ≈ 等效字数；英文按同一文本的 字符/等效字 比例换算。
+  const effectiveCap = narrationCharCap(windowSec, input.policy, input.speed ?? 1)
+  const rawPerEffective = effectiveChars > 0 ? chars / effectiveChars : 1
   return {
     chars,
     estimateSec,
@@ -271,7 +296,7 @@ export function judgeNarrationLineWindow(input: {
     ratio: Number(ratio.toFixed(3)),
     tier,
     overBySec: Number(Math.max(0, estimateSec - windowSec).toFixed(2)),
-    maxChars: narrationCharCap(windowSec, input.policy, input.speed ?? 1),
+    maxChars: Math.ceil(effectiveCap * rawPerEffective),
     suggestedSpeed: suggestedSpeedForWindow(input.text, windowSec, input.policy),
   }
 }

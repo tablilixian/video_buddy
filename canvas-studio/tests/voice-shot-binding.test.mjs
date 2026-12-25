@@ -26,12 +26,14 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStudioTools } from '../lib/host-tools.js'
 import { ProjectRegistry } from '../lib/projects.js'
 import { computeWaterfallLayout } from '../lib/canvas-waterfall.js'
+import { noteIntentCard, resetSpecGateForTests } from '../lib/spec-gate.js'
 
 // 本文件只验「绑镜 → 血缘 → 落行」，故事板落地门属另一道闸（storyboard-gate.test.mjs），
 // 其余生产路径测试同样用这个开关隔离（filename-consumability / generate / quality-check）。
@@ -363,6 +365,32 @@ test('D-08b 部分绑镜：没写 shotRef 的段落保持无血缘（整片通�
     assert.deepEqual(nodeOf(res.clips[1].nodeId).sourceIds, [],
       '没写 shotRef 的段落不许被顺手绑上别人的镜')
   } finally {
+    await rm(ws.dir, { recursive: true, force: true })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// ⑧ 2026-12-25：代码路线单句补丁的镜长回写 + 统一语速纪律
+// ---------------------------------------------------------------------------
+
+test('2026-12-25 代码路线：tts_voiceover 带 shotRefs 接线 audio-first 镜长回写；未绑镜明确提示', async () => {
+  const source = readFileSync(new URL('../src/host-tools.ts', import.meta.url), 'utf8')
+  assert.match(source, /lineCardIds:\s*shotNodeIds/u, 'tts_voiceover 带 shotRefs 必须把分镜卡交给时长回写')
+  assert.match(source, /代码路线（web-native \/ mixed）旁白未带 shotRefs/u, '代码路线未绑镜必须提示漏托盘/漏回写')
+  assert.match(source, /全片统一一个 `speed`/u, 'tts_narration 描述必须要求全片统一语速')
+  const audioFirst = readFileSync(new URL('../skills/canvas-studio-creation/references/audio-first.md', import.meta.url), 'utf8')
+  assert.match(audioFirst, /有的段落快、有的段落慢/u, 'audio-first §六 必须写明逐段调速会导致段间语速不一致')
+
+  const ws = await makeWorkspace('cs-voice-code-route-')
+  try {
+    stubSpeechFetch([])
+    resetSpecGateForTests()
+    noteIntentCard(undefined, 'web-native')
+    const res = await ws.voice.execute({ text: '这是一句代码路线旁白。' }, EXEC(ws.project.dir))
+    assert.ok((res.warnings ?? []).some((line) => /旁白未带 shotRefs/u.test(line)),
+      `代码路线未绑镜应给出警告：${JSON.stringify(res.warnings ?? [])}`)
+  } finally {
+    resetSpecGateForTests()
     await rm(ws.dir, { recursive: true, force: true })
   }
 })

@@ -61,6 +61,8 @@ function harness(options = {}) {
 }
 
 const chars = (n) => '字'.repeat(n)
+/** 英文样本：908 个非空白字符（真机英文 60s 稿被按中文 5 字/秒误估成 181s）。 */
+const english908 = Array.from({ length: 908 }, (_, i) => 'abcdefghij'[i % 10]).join('')
 
 // ── 估算口径 ──
 
@@ -88,6 +90,25 @@ test('S5 估算口径：默认 5 字/秒 + 段间隔；speed 按倍率折算；�
   for (const speed of [0, Number.NaN, -1, Number.POSITIVE_INFINITY]) {
     assert.equal(estimateNarration({ texts: [chars(10)], speed }).totalSeconds, 2, `speed=${String(speed)} 应按 1 算`)
   }
+})
+
+test('2026-12-25 英文按等效字数估算：908 字符不再被按中文 5 字/秒误估成 181s', async () => {
+  const { speechEffectiveChars } = await import(resolve(HERE, '../lib/duration-policy.js'))
+  assert.equal(speechEffectiveChars('中文四字'), 4, '中文沿用原字符数口径')
+  assert.equal(speechEffectiveChars('abcdefghij'), 3.33, '纯拉丁按非空白字符 ÷3（保留两位小数）')
+  assert.equal(speechEffectiveChars('你好 world'), 8, '混排含中文时沿用原口径，行为不变')
+
+  const est = estimateNarration({ texts: [english908] })
+  assert.equal(est.totalSeconds, Number((908 / 3 / 5).toFixed(2)), '908 字符 ≈ 302.67 等效字 ÷ 5 字/秒 ≈ 60.5s')
+  const verdict = judgeNarrationBudget({ texts: [english908], targetSeconds: 60 })
+  assert.equal(verdict.ok, true, '英文 60s 稿不应被误拒（旧口径 181.6s 会拒）')
+  assert.equal(verdict.tier, 'tolerant', '60.5s 略超 60s 仅宽容放行（与中文同口径），不是拒收')
+  assert.ok(verdict.maxChars > 800, `英文原文字符预算应换算成约 900 字符，实得 ${String(verdict.maxChars)}`)
+
+  // 实测语速样本：英文节点按等效字数 / 秒计算，不被中文 5 字/秒口径拉偏
+  const clip = (text, duration) => ({ kind: 'audio', toolName: 'tts_voiceover', lyrics: text, duration })
+  const cps = measureNarrationCps([clip(english908, 60), clip(english908, 62), clip(english908, 58)])
+  assert.ok(cps !== undefined && cps > 4.5 && cps < 5.5, `英文实测等效字/秒应落在中文区间附近，实得 ${String(cps)}`)
 })
 
 // ── 三档 ──

@@ -104,7 +104,7 @@ test('2026-12-17 密度落地闸（audio-first）：薄镜进 blockers 只在 en
   const richStrict = validateForSeed(rich, { route: 'web-native', enforceDensity: true })
   assert.ok(!richStrict.blockers.some((line) => /旁白过薄/u.test(line)), '补足后不再阻断')
 
-  // 非知识型（未命中知识关键词）：audio-first 不再被关键词门放行 —— 薄旁白照样检查
+  // 2026-12-25：非知识型（网站/品牌/社媒/UGC 等短句体裁）不设 30 字/因果/字速下限、不阻断落地
   const story = createStoryboard({
     projectId: 'p1', title: '悬疑', meta: { genre: '民国悬疑', targetDuration: 16, aspect: '9:16' },
     sections: {
@@ -113,15 +113,15 @@ test('2026-12-17 密度落地闸（audio-first）：薄镜进 blockers 只在 en
       '04_storyboard': { scenes: [{ id: 'S1', title: '雨夜', shots: [{ id: 'S1-Sh1', duration: 16, frames: 480, visual: '雨夜长街', audio: '雨声', narrationRef: 'V1', promptEn: 'rain', acceptance: ['雨丝可见'] }] }] },
     },
   })
-  // 关键词门只留 §00 骨架/结构模板提示：非知识型片不再报「缺 T1–T6 结构」，但 §03 字数照样判
   const storyStrict = validateForSeed(story, { route: 'web-native', enforceDensity: true })
   assert.ok(!storyStrict.warnings.some((line) => /缺 structure/u.test(line)), '非知识型片不强制 T1–T6 结构模板')
-  assert.ok(storyStrict.blockers.some((line) => /§03 旁白过薄/u.test(line) && /S1-Sh1/u.test(line)), '非知识型片薄旁白也要拦')
+  assert.ok(!storyStrict.warnings.some((line) => /低于每镜建议下限 30 字/u.test(line)), '非知识型短句不硬卡 30 字')
+  assert.ok(!storyStrict.blockers.some((line) => /§03 旁白过薄/u.test(line)), '非知识型薄旁白不阻断落地')
   const storyRich = knowledgeDoc(RICH_TEXT)
   assert.deepEqual(
     densityLandingBlockers(knowledgeDensityReport({ ...knowledgeDenseInput(storyRich), durationAuthority: 'audio' })),
     [],
-    '补足后非知识型/知识型都不阻断',
+    '补足后知识型也不阻断',
   )
 
   // 关闭开关：退回旧窗口利用率口径（含旧的非知识型关键词门）

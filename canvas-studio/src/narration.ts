@@ -34,6 +34,7 @@ import { throwError } from './error-system.js'
 import { placeholderParamReason } from './text-guard.js'
 import { narrationCacheKeyOf, type SpeechCacheEntry } from './tts-cache.js'
 import { speechAnchorIdentity } from './speech-slot.js'
+import { speechEffectiveChars } from './duration-policy.js'
 import './errors/catalog.js'
 import {
   DEFAULT_VOICE_GAP_SECONDS,
@@ -211,7 +212,8 @@ export function estimateNarration(input: {
 }): NarrationEstimate {
   const cps = input.charsPerSecond ?? NARRATION_CHARS_PER_SECOND
   const rate = (cps > 0 ? cps : NARRATION_CHARS_PER_SECOND) * speedOf(input.speed)
-  const perLineSeconds = input.texts.map((text) => Number((text.trim().length / rate).toFixed(2)))
+  // 估算按语言区分：中文沿用字符数；英文等拉丁文本按非空白字符 ÷ 3（见 speechEffectiveChars）。
+  const perLineSeconds = input.texts.map((text) => Number((speechEffectiveChars(text) / rate).toFixed(2)))
   let gapTotal = 0
   for (let index = 1; index < input.texts.length; index += 1) {
     gapTotal += input.lineGaps?.[index] ?? input.gapSeconds ?? DEFAULT_VOICE_GAP_SECONDS
@@ -274,6 +276,8 @@ export function judgeNarrationBudget(input: {
   const limitSeconds = Number((input.targetSeconds * (1 + NARRATION_BUDGET_TOLERANT_RATIO)).toFixed(3))
   const tier: NarrationBudgetTier = overBy <= 0 ? 'within' : estimate.totalSeconds <= limitSeconds ? 'tolerant' : 'over'
   const usable = Math.max(0, input.targetSeconds - estimate.gapSecondsTotal)
+  const effectiveTotal = input.texts.reduce((sum, text) => sum + speechEffectiveChars(text), 0)
+  const rawPerEffective = effectiveTotal > 0 ? estimate.totalChars / effectiveTotal : 1
   return {
     ok: tier !== 'over',
     tier,
@@ -281,7 +285,7 @@ export function judgeNarrationBudget(input: {
     targetSeconds: input.targetSeconds,
     overBySeconds: Number(Math.max(0, overBy).toFixed(2)),
     limitSeconds,
-    maxChars: Math.floor(usable * estimate.charsPerSecond),
+    maxChars: Math.floor(usable * estimate.charsPerSecond * rawPerEffective),
     suggestedSegments: Math.max(1, Math.ceil(estimate.totalSeconds / Math.max(0.1, input.targetSeconds))),
     charsPerSecond: estimate.charsPerSecond,
     speed: speedOf(input.speed),
@@ -314,9 +318,10 @@ export function measureNarrationCps(nodes: readonly SpeechSampleNode[]): number 
     if (node.kind !== 'audio' || node.toolName !== 'tts_voiceover') continue
     if (node.retired === true || node.supersededBy !== undefined) continue
     const chars = typeof node.lyrics === 'string' ? node.lyrics.trim().length : 0
+    const effectiveChars = typeof node.lyrics === 'string' ? speechEffectiveChars(node.lyrics) : 0
     const seconds = typeof node.duration === 'number' && Number.isFinite(node.duration) ? node.duration : 0
-    if (chars < MIN_SAMPLE_CHARS || seconds < MIN_SAMPLE_SECONDS) continue
-    rates.push(chars / seconds)
+    if (chars < MIN_SAMPLE_CHARS || effectiveChars <= 0 || seconds < MIN_SAMPLE_SECONDS) continue
+    rates.push(effectiveChars / seconds)
   }
   if (rates.length < NARRATION_MEASURE_MIN_SAMPLES) return undefined
   rates.sort((left, right) => left - right)

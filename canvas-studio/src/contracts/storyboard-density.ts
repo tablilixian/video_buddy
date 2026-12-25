@@ -7,10 +7,11 @@
  * - 两套口径按路线分流：
  *   - `window`（生成路线 / 旧代码路线）：窗口 = 镜长 × 语速 × 0.9，逐镜要求写到窗口 60% 以上；
  *   - `audio-first`（代码路线，2026-12-17）：旁白实测定镜长 ⇒ 窗口利用率恒≈90% 失去意义，
- *     改判**文本侧四项**：① 每镜旁白 ≥30 字（短钩子/转场镜 <4s 只提示不阻断）；
- *     ② 整片 ≥4.0 字/秒（= 5.0 字/秒正常偏快语速的 80%）；③ keyPoints 词面覆盖 ≥35%；
- *     ④ 每镜至少 1 句因果/转折句。且**不再用知识型关键词门**——有旁白绑镜的代码路线片一律检查
- *     （结构模板 / §00 骨架提示仍只对知识型片出，避免给纪录片加噪声）。
+ *     改判**文本侧四项**（2026-12-25 起仅知识型执行）：① 每镜旁白 ≥30 字（短钩子/转场镜 <4s
+ *     只提示不阻断）；② 整片 ≥4.0 字/秒（= 5.0 字/秒正常偏快语速的 80%）；③ keyPoints 词面
+ *     覆盖 ≥35%；④ 每镜至少 1 句因果/转折句。非知识型（网站 / 品牌 / 社媒 / UGC / 产品宣传）
+ *     只输出字数与预计镜长估算，不设 30 字/因果/字速下限、不阻断落地（短句是合法体裁形态；
+ *     真机网站 60s 片为过 30 字门禁硬补句，旁白从 60s 涨到 95s，诱发重配 TTS 调速返工）。
  * - **逐镜窗口利用率**是 2026-12-16 补的主指标：过去只有全片 ≥2 字/秒（约口播语速一半），
  *   16s 的镜写 39 字也能过。现在按「镜长 × 路线语速 × 0.9」算窗口，逐镜要求写到窗口 60%
  *   以上，并在回执的「信息覆盖表」里列出每镜字数 / 窗口 / 利用率 / 因果句数供模型一次补齐。
@@ -116,7 +117,7 @@ export interface ShotDensityStat {
   readonly causalLines: number
   /** 镜窗口上限字数 = round(镜长 × 语速 × 余量比例)（audio-first：round(预计镜长 × 语速)）。 */
   readonly windowChars: number
-  /** 建议最低字数（audio-first：固定 30 字；window 口径：ceil(窗口 × 利用率下限)）。 */
+  /** 建议最低字数（audio-first：知识型 30 字 / 非知识型 0；window 口径：ceil(窗口 × 利用率下限)）。 */
   readonly minChars: number
   /** chars / windowChars。 */
   readonly utilization: number
@@ -156,6 +157,8 @@ export interface KnowledgeDensityReport {
   readonly turnLines: number
   /** 判定口径：`audio-first` = 文本侧指标（代码路线）；`window` = 旧窗口利用率口径。 */
   readonly mode: 'audio-first' | 'window'
+  /** 是否命中知识型（科普/讲解/原理等）；非知识型在 audio-first 下只给估算信息，不设 30 字/因果硬指标。 */
+  readonly knowledgeLike?: boolean
 }
 
 interface DeclaredTemplate {
@@ -228,6 +231,7 @@ function emptyReport(): KnowledgeDensityReport {
     totals: { lineCount: 0, chars: 0, durationSec: 0, charsPerSec: 0, causalLines: 0 },
     turnLines: 0,
     mode: 'window',
+    knowledgeLike: false,
   }
 }
 
@@ -283,11 +287,14 @@ export function knowledgeDensityReport(input: KnowledgeDensityInput): KnowledgeD
     const causalLines = linked.filter((line) => CAUSAL_CUE.test(line.text)).length
     const shotId = shot.id.trim() === '' ? '(未编号)' : shot.id.trim()
     if (audioFirst) {
-      // 文本侧指标：音频时长由字数决定，镜长 = 音频 + 尾长；薄 = 字数 < 30（短钩子只提示不阻断）。
+      // 文本侧指标：音频时长由字数决定，镜长 = 音频 + 尾长。
+      // 2026-12-25：30 字/镜硬指标只用于知识型（科普/讲解/原理）；网站/品牌/社媒/UGC 等
+      // 短句体裁不强求补字凑密度（真机：网站 60s 片为过 30 字门禁硬加句，旁白从 60s 涨到 95s，
+      // 诱发重配 TTS 调速返工）。
       const estAudioSec = chars > 0 ? Number((chars / cps).toFixed(2)) : 0
       const estShotSec = chars > 0 ? Number((estAudioSec + tail).toFixed(2)) : shotDur
       const windowChars = Math.max(1, Math.round(estShotSec * cps))
-      const minChars = DENSITY_MIN_CHARS_PER_SHOT
+      const minChars = knowledgeLike ? DENSITY_MIN_CHARS_PER_SHOT : 0
       shotStats.push({
         shotId,
         durationSec: shotDur,
@@ -333,15 +340,20 @@ export function knowledgeDensityReport(input: KnowledgeDensityInput): KnowledgeD
     : shotDurationSum
 
   if (narration.length === 0) {
-    warnings.push(`${tag} §03 没有旁白：知识型片建议逐句旁白讲清机制；如确实纯字卡配乐可忽略本条`)
+    if (knowledgeLike) {
+      warnings.push(`${tag} §03 没有旁白：知识型片建议逐句旁白讲清机制；如确实纯字卡配乐可忽略本条`)
+    }
   } else if (audioFirst) {
     // audio-first：全片绝对下限沿用 24 字；「字/秒」在下方按预计总时长判（≥4.0）。
-    if (totalsChars < DENSITY_MIN_NARRATION_CHARS) {
-      warnings.push(`${tag} §03 旁白共 ${String(totalsChars)} 字，建议至少 ${String(DENSITY_MIN_NARRATION_CHARS)} 字：每句一个机制点，别只写结论`)
-    }
-    const joined = narration.map((line) => line.text).join(' ')
-    if (!CAUSAL_CUE.test(joined)) {
-      warnings.push(`${tag} §03 旁白没有因果 / 机制连接词（因为 / 所以 / 导致 / 形成 / 当…时）：至少一处讲清「为什么会这样」`)
+    // 仅知识型执行；非知识型短句/纯画面配乐是合法形态。
+    if (knowledgeLike) {
+      if (totalsChars < DENSITY_MIN_NARRATION_CHARS) {
+        warnings.push(`${tag} §03 旁白共 ${String(totalsChars)} 字，建议至少 ${String(DENSITY_MIN_NARRATION_CHARS)} 字：每句一个机制点，别只写结论`)
+      }
+      const joined = narration.map((line) => line.text).join(' ')
+      if (!CAUSAL_CUE.test(joined)) {
+        warnings.push(`${tag} §03 旁白没有因果 / 机制连接词（因为 / 所以 / 导致 / 形成 / 当…时）：至少一处讲清「为什么会这样」`)
+      }
     }
   } else {
     const minChars = Math.max(DENSITY_MIN_NARRATION_CHARS, Math.round(duration * DENSITY_CHARS_PER_SECOND))
@@ -357,7 +369,7 @@ export function knowledgeDensityReport(input: KnowledgeDensityInput): KnowledgeD
   // ── 逐镜检查（audio-first：文本侧四项；window：窗口利用率）──
   if (audioFirst) {
     const narrated = shotStats.filter((stat) => stat.lineCount > 0)
-    const thin = narrated.filter((stat) => stat.chars < stat.minChars)
+    const thin = knowledgeLike ? narrated.filter((stat) => stat.chars < stat.minChars) : []
     for (const stat of thin.slice(0, 6)) {
       if (stat.hookLike) {
         warnings.push(
@@ -372,24 +384,26 @@ export function knowledgeDensityReport(input: KnowledgeDensityInput): KnowledgeD
       }
     }
     if (thin.length > 6) warnings.push(`${tag} §03 另有 ${String(thin.length - 6)} 个镜旁白偏薄（见回执「信息覆盖表」逐镜数字）`)
-    const noCausal = narrated.filter((stat) => stat.causalLines === 0)
-    for (const stat of noCausal.slice(0, 6)) {
-      warnings.push(
-        `${tag} §03 镜 ${stat.shotId} 旁白缺因果/转折句（因为/所以/导致/但/却/于是/只好…）：至少一句讲清「为什么会这样」或「卡在哪、怎么破」`,
-      )
-    }
-    if (estFilmSec > 0 && totalsChars > 0) {
-      const filmCps = totalsChars / estFilmSec
-      if (filmCps < DENSITY_MIN_FILM_CPS) {
+    if (knowledgeLike) {
+      const noCausal = narrated.filter((stat) => stat.causalLines === 0)
+      for (const stat of noCausal.slice(0, 6)) {
         warnings.push(
-          `${tag} §03 旁白共 ${String(totalsChars)} 字 / 预计总时长 ${estFilmSec.toFixed(1)}s = ${filmCps.toFixed(2)} 字/秒，`
-          + `低于 ${DENSITY_MIN_FILM_CPS.toFixed(1)} 字/秒（正常偏快语速约 ${String(cps)} 字/秒）：每个知识点写足机制点，别只写结论`,
+          `${tag} §03 镜 ${stat.shotId} 旁白缺因果/转折句（因为/所以/导致/但/却/于是/只好…）：至少一句讲清「为什么会这样」或「卡在哪、怎么破」`,
         )
       }
-    }
-    const silent = shotStats.filter((stat) => stat.lineCount === 0 && stat.durationSec >= DENSITY_UNNARRATED_SHOT_MIN_SEC)
-    if (silent.length > 0) {
-      warnings.push(`${tag} §03 镜 ${silent.slice(0, 6).map((stat) => `${stat.shotId}（${stat.durationSec.toFixed(1)}s）`).join('、')} 未关联旁白：若为纯画面过渡可忽略，否则用 narrationRef / 该句 shotRef 关联本镜，别让长镜空着`)
+      if (estFilmSec > 0 && totalsChars > 0) {
+        const filmCps = totalsChars / estFilmSec
+        if (filmCps < DENSITY_MIN_FILM_CPS) {
+          warnings.push(
+            `${tag} §03 旁白共 ${String(totalsChars)} 字 / 预计总时长 ${estFilmSec.toFixed(1)}s = ${filmCps.toFixed(2)} 字/秒，`
+            + `低于 ${DENSITY_MIN_FILM_CPS.toFixed(1)} 字/秒（正常偏快语速约 ${String(cps)} 字/秒）：每个知识点写足机制点，别只写结论`,
+          )
+        }
+      }
+      const silent = shotStats.filter((stat) => stat.lineCount === 0 && stat.durationSec >= DENSITY_UNNARRATED_SHOT_MIN_SEC)
+      if (silent.length > 0) {
+        warnings.push(`${tag} §03 镜 ${silent.slice(0, 6).map((stat) => `${stat.shotId}（${stat.durationSec.toFixed(1)}s）`).join('、')} 未关联旁白：若为纯画面过渡可忽略，否则用 narrationRef / 该句 shotRef 关联本镜，别让长镜空着`)
+      }
     }
   } else if (anyLinked) {
     const thin = shotStats.filter((stat) => stat.lineCount > 0 && stat.utilization < DENSITY_WINDOW_UTILIZATION_MIN)
@@ -480,6 +494,7 @@ export function knowledgeDensityReport(input: KnowledgeDensityInput): KnowledgeD
     ...(structureResult.declared === undefined ? {} : { structureId: structureResult.declared.id, structureName: structureResult.declared.name }),
     turnLines,
     mode,
+    knowledgeLike,
   }
 }
 
@@ -493,7 +508,8 @@ export function knowledgeDensityWarnings(input: KnowledgeDensityInput): string[]
  *
  * 两套口径：
  * - `audio-first`（代码路线，2026-12-17）：旁白字数 < 30 且**不是短钩子/转场镜**（计划镜长 ≥4s）
- *   → 阻断；短钩子只提示不阻断（小知识点就用短镜，不硬撑时长）。非知识型片也检查。
+ *   → 阻断；短钩子只提示不阻断（小知识点就用短镜，不硬撑时长）。
+ *   2026-12-25 起**仅知识型片**执行（`minChars` 非知识型为 0，天然不进阻断项）。
  * - `window`（生成路线 / 旧代码路线）：逐镜窗口利用率 < 60% 的薄镜（2026-12-17 正定大佛第 4 轮）。
  *
  * 只拦 lineCount > 0 的镜（完全没写旁白的镜仍按 warning 处理，纯画面过渡镜不受影响）。
@@ -528,10 +544,11 @@ export function formatDensityCoverage(report: KnowledgeDensityReport): string[] 
   const out: string[] = []
   const totals = report.totals
   if (report.mode === 'audio-first') {
+    const knowledgeNote = report.knowledgeLike === false ? '（非知识型：仅估算预览，不设字/镜、字速与因果硬指标）' : ''
     out.push(
       `信息覆盖表（audio-first 文本侧计数；估算音频 = 字数 ÷ 5.0 字/秒，预计镜长 = 音频 + 0.7s 尾）：要点 ${String(report.bullets.length)} 条 · 旁白 ${String(totals.lineCount)} 句`
       + `（因果句 ${String(totals.causalLines)}）· ${String(totals.chars)} 字 / 预计 ${totals.durationSec.toFixed(1)}s = ${totals.charsPerSec.toFixed(2)} 字/秒`
-      + `（下限 ${DENSITY_MIN_FILM_CPS.toFixed(1)}）`,
+      + (report.knowledgeLike === false ? ` ${knowledgeNote}` : `（下限 ${DENSITY_MIN_FILM_CPS.toFixed(1)}）`),
     )
     for (const shot of report.shots) {
       if (shot.lineCount === 0) {

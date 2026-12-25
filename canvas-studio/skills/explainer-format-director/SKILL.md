@@ -49,7 +49,7 @@ description: 科普讲解体裁的 L2 编排壳（format director）。凡「科
 
 选定链路后**显式声明**走哪个 executor（如「本片走 web-native 逐镜 HTML」或点名 H3 风格链），再加载对应 skill 开工。
 
-- **旁白**：统一走 `tts_voiceover` / `tts_narration`；音色锚纪律见 voiceover-writing skill，本壳不复述。
+- **旁白**：代码路线多段统一走 `tts_narration`（一镜一段、一次批量合成、全片统一一个 `speed`）；单句/换音色补丁才用 `tts_voiceover` 且必须带 `shotRefs`；音色锚纪律见 voiceover-writing skill，本壳不复述。
 - **验收清单**（4 条，交付前逐条核对）：
   1. 钩子前三秒有信息量（不是空镜或标题卡干等）
   2. 要点 ≤5

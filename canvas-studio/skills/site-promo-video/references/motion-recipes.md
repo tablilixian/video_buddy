@@ -136,11 +136,12 @@
 
 ```css
 .panel { position: absolute; left: 220px; top: 210px; width: 1480px; height: 640px; border-radius: 22px; overflow: hidden; box-shadow: var(--wn-shadow); opacity: 0; animation: fadeUp .8s var(--wn-ease) .2s both; }
-.site-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.site-video { width: 100%; height: 100%; object-fit: cover; /* 仅当 .panel 与源视频同为 16:9；不同比例改 contain/分屏 */ display: block; }
 ```
 
 - 必须 `muted`（WN-09）；片段用 `data-wn-start` / `data-wn-end` / `data-wn-delay`（源片秒）；不要靠 `autoplay`。
 - 视频卡片不要盖住标题与 chips：16:9 首屏卡常用 `left: 120px; top: 300px; width: 1680px; height: 600px`，chips 放在卡上方或下方独立一行。
+- **竖屏/异比例容器禁止 cover 硬裁**：16:9 素材放 9:16 时用完整原比例画框、上下留黑或分屏；禁止超尺寸 wrapper + 负偏移放大取局部（真机英文版 `.pan` 2560×1440、`left:-640; top:-300` 只剩原片 36%×37%），放大上限 1.25×，720p 原片不要放大到 2–4×。视频是画面主角，占主要视觉面积，不要缩成标题下的邮票小卡。
 - 视频文件先 `web_attach_shot_asset({ shotId, nodeId, videoMode: "copy" })`；拿不到文件按 `references/site-assets.md` 改 `poster` 或纯排版。
 - 叠层（底图 + 视频 + 透明 UI 层）的写法与前提见 `references/site-assets.md` 第 5 节。
 
@@ -180,6 +181,10 @@
 
 ## 5 版式避坑（网站推广片高频）
 
+- **全片主底**：选一个主底色贯穿全片，用强调色/构图/景别/动效区分段落；不要逐镜在浅底/深底之间硬切（真机中文版每镜翻转明暗底 → 风格跳）。若确需反白段落，只在章节边界最多 1–2 次并配统一转场。
+- **首帧可见锚点**：入场动画不要全部从 `opacity:0` + 延迟开始；t=0 至少保留底色/框架/标题锚/主体一层可见，否则切点成黑帧（真机英文版 13 个切点全黑）。
+- **版式原型轮换**：6 镜以上在统一设计系统下轮换 2–3 种版式原型，不要每镜都是 eyebrow + 大标题 + 卡片 + chips；母题来自字体/构图/色块/转场/声音，不要默认把词面画成线条（`A line` = 一句文案，不是线条）。
+- **字幕/CTA 安全区**：横屏四周留 ≥5% 安全边距，竖屏顶部 14% / 底部 35% / 两侧 6%；长句提前拆短，字幕不单行溢出、不与按钮/主体重叠。
 - **文字溢出**：先算再写——16:9 大字 132px 时每行 ≤12 字；长句拆两行手动 `<br>` 或两个 `<span>`，别指望自动换行。
 - **颜色**：全部用 `var(--wn-color-*)`；要新颜色改 `tokens.css`，不在单镜硬编码。
 - **竖屏（1080×1920）**：重新排版——单列布局，首屏卡 `left: 60px; width: 960px; height: auto`，chips 2×2 或竖排，底部留 220px 给平台 UI。

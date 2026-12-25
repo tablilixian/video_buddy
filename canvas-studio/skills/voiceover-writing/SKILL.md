@@ -1,16 +1,16 @@
 ---
 name: voiceover-writing
-description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→返回按镜旁白轨参考）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数，文本长度即杠杆，精确时长用 speed 反解）、产物与成片接入边界（单段走 compose_video.bgmNodeId；多句走 compose_video.voiceOverNodeIds 或 web_render_timeline.narrations）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；选型先看 references/voice-selection.md（30 语言 + 9 方言 + 场景速查 + 真人模板入口），写法看 references/voice-design.md。
+description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts_narration 工具 / Drama txt2speech，VoxCPM2）。凡合成旁白/台词前加载：**≥2 段旁白直接用 tts_narration（一次调用完成 锚→串行合成→帧级排期→返回按镜旁白轨参考）**，并必须先造「音色锚」再逐段克隆（后端音色不可复现，实测基频极差 45%）、instruct_prompt 声音设计七维写法（语言/性别/年龄/语气/情感/语速/方言，全部自然语言）、时长控制（无时长参数；生成/严格时长场景才用文本长度与 speed 反解，代码路线 audio-first 不调速）、产物与成片接入边界（单段走 compose_video.bgmNodeId；多句走 compose_video.voiceOverNodeIds 或 web_render_timeline.narrations）；音色跨会话复用走资产库（list_library_assets / add_to_library + refaudio "lib:<id>"）；选型先看 references/voice-selection.md（30 语言 + 9 方言 + 场景速查 + 真人模板入口），写法看 references/voice-design.md。
 ---
 
 # 配音生成提示词规范（txt2speech / VoxCPM2）
 
-适用：`tts_voiceover` 的每一次调用。
+适用：`tts_narration`（多段/整片旁白）与 `tts_voiceover`（单句/换音色补丁）的每一次调用。多段默认走 `tts_narration` 一次批量合成、全片统一 `speed`；不要逐句改用 `tts_voiceover`，否则有的段落快、有的段落慢。
 
 **能力边界（先记住）**：后端只暴露「文本 → 语音」最小子集——**没有**时长参数、
 没有 `voiceId`、没有多说话人合成、没有 SSML 标记。一切声音特征都用
-`instruct_prompt` 自然语言描述；**时长由文本长度决定**（中文中速约 **4 字/秒**，
-要 10 秒配音就写 40 字左右）。合成产物为 mp3（实测口径），`voxcpm_*` 前缀，
+`instruct_prompt` 自然语言描述；**时长由文本长度决定**（中文中速约 **4–5 字/秒**：
+生成路线约 4、代码路线 audio-first 约 5；要 10 秒配音就写 40–50 字左右）。合成产物为 mp3（实测口径），`voxcpm_*` 前缀，
 属后端产物名（下游引用走 `@ref[节点标题]`，勿直接当 filename 传）。
 
 **例外（O-09）**：语速与音高有**宿主侧**确定性参数 —— `speed`（0.5–2.0，变速不变调）
@@ -75,14 +75,15 @@ description: 配音生成提示词规范（canvas-studio 的 tts_voiceover / tts
      的段落保持无血缘）。整批 ref 会在**任何一段合成之前**统一校验，写错镜号当批直接报错、不花钱；
      **同一批里同一镜写了两段**也会在合成前整批拒收（0 额度）——同镜多句合并成一条 `text`，
      或拆成两次调用。改稿后重跑同一镜会原地覆盖该镜现有配音节点（不堆新卡）。
-2. **时长（无「时长」参数，只能靠文本）**：先按 4 字/秒估文本长度；太长的旁白**拆段
-   合成**（一次调用一段），不要指望后端压缩语速（真要整体放慢用 `speed`，见 §六）。
+2. **时长（无「时长」参数，只能靠文本）**：先按 4–5 字/秒估文本长度（生成路线约 4、
+   代码路线 audio-first 约 5）；太长的旁白在生成路线才**拆段合成**，不要指望后端压缩语速
+   （真要整体放慢用 `speed`，见 §六）。
    **多段音色一致性见 §零（音色锚）** —— 那是本 skill 唯一正确的多段做法。
    合成前**逐段核对音频节点都已真实落卡**（首段丢失多半是漏检，生成完数一遍节点数再往下走）。
    **audio-first 下实测超目标属正常**（旁白实测就是时长权威，目标会随实测同步）：
    不要为追旧目标时长删稿、提速或反复重配；改写文本后只重跑改动镜。
 
-   ⛔ **超长稿不许换工具绕过预算（真机 2026-12-04）**：`tts_narration` 传了 `maxSeconds` 并报
+   ⛔ **超长稿不许换工具绕过预算（仅生成路线 / 显式 `maxSeconds` 预算拒收；真机 2026-12-04；代码路线 audio-first 不做预算拒收，不要据此拆批或改用 `tts_voiceover`）**：`tts_narration` 传了 `maxSeconds` 并报
    「超出目标 N 秒、额度未花」后，**不要**改用 `tts_voiceover` 一段段把原稿全额配出来 ——
    该工具**没有预算预检**，逐段调用照样花钱，实测白合 9 段（44.78s）才发现装不进目标时长。
    「不擅自删用户的字」不是先花钱的理由：先问用户删稿还是加长片子，或仍用 `tts_narration`

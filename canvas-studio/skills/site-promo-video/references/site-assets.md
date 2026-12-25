@@ -61,7 +61,7 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 
 - `<video>` **必须 `muted`**（WN-09：带音轨或缺 `muted` 判 error）；不要写 `autoplay` 并指望它按墙钟播——时间由宿主逐帧 seek 驱动，`autoplay` 在逐帧渲染下不可靠。
 - `download_site_video` 回执已带实测时长与分辨率；要挑哪一段用 `video_contact_sheet({ nodeId })` 出一张带「格号→秒数」映射的拼贴图 + `read_image` 一次选定，再写 `data-wn-start` / `data-wn-end`（通常取官网演示里信息最密、镜头最稳的 4–6 秒），不要反复 `bash ffmpeg tile` 逐帧翻找。
-- 视频在页面里的位置与尺寸按官网首屏比例摆：常见做法是放在一个圆角卡片里，卡片本身用 `overflow: hidden` + `border-radius`，视频 `object-fit: cover`。
+- 视频在页面里的位置与尺寸按官网首屏比例摆：常见做法是放在一个圆角卡片里，卡片本身用 `overflow: hidden` + `border-radius`。**只有当卡片与源视频同为 16:9 时**才可用 `object-fit: cover`；16:9 素材要进竖屏/其他比例容器时，改用完整原比例画框、`object-fit: contain` + 留黑边或分屏，禁止把 16:9 视频 `cover` 硬裁进 9:16、禁止超尺寸容器放大填满或用负偏移裁局部（真机英文版 `.pan` 放大 2–4× 只留下原片 25–36%，主体被裁掉、画面发糊）。轻裁上限：主体/关键 UI 完整可读、可见内容 ≥80%、整体放大 ≤1.25×。
 
 ### 4.3 站点视频没有本地文件时
 
@@ -87,7 +87,7 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 ```css
 .panel { position: absolute; overflow: hidden; border-radius: 18px; }
 .panel-bg, .panel-video, .panel-ui { position: absolute; inset: 0; width: 100%; height: 100%; }
-.panel-video { object-fit: cover; }
+.panel-video { object-fit: cover; } /* 仅当 .panel 与源视频同为 16:9；不同比例改 contain 并留黑边 */
 .panel-ui { pointer-events: none; }
 ```
 
@@ -102,7 +102,8 @@ web_attach_shot_asset({ shotId: "S1-Sh2", path: "assets/<本地文件>.png", nam
 | 手上有什么 | 怎么拍这一镜 |
 |---|---|
 | 用户上传了官网截图 / 录屏 | 首选：直接用画布节点 id（或项目内 `path`）`web_attach_shot_asset` 入镜；录屏按第 4 节 `copy` 播放 |
-| `site_probe` 找到官网 OG 图 / 产品图 / 图标 / 视频 | `download_image` / `download_site_video` 下载后 `web_attach_shot_asset` 入镜；视频用 `video_contact_sheet` 选段 → 放进圆角卡片，配缓慢推近与文案 |
+| `site_probe` 找到官网 OG 图 / 产品图 / 图标 / 视频 | `download_image` / `download_site_video` 下载后 `web_attach_shot_asset` 入镜；视频用 `video_contact_sheet` 选段 → 放进圆角卡片（卡片与源视频同比例），配缓慢推近与文案 |
+| 官网没有任何视频/画布，只有图片（如 PlaysOut） | 不要等视频、不要伪造视频或界面截图；用官网真实图片（封面墙、Logo、图标）+ HTML/CSS/SVG 做数据/架构/节点图动效，至少用 8 个真实图片素材 |
 | 官网素材很少 | 纯排版镜：品牌色底 + 官网文案大字（遮罩升行）+ 细线 / 进度条 / 数字，零素材风险且更快 |
 | 官网只有 SVG logo | 找 PNG 形态或请用户上传 PNG；不要手描 |
 | 用户要的是「真实点按操作」的录屏 | 如实说明：需要用户上传录屏；本片只能做官网内容展示，不做浏览器操作演示 |

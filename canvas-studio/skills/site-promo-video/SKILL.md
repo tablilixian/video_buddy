@@ -26,7 +26,7 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 产品官网推广
 ## 一句话路线（先记这五步）
 
 1. **抓站点事实与资源清单（并行第一步）**：`web_fetch` 读官网首页（必要时再读 1 个关键子页）记下品牌名、一句话定位、3–4 个核心能力、可核对的数字、CTA 与网址；**同一次调用 `site_probe({ url })`** 拿静态资源清单（`images[]` / `videos[]` / `brandColors` 候选）。`web_search` 只用来补官网查不到的公开事实。**禁止用 `bash curl` + `grep` 从 HTML/CSS/JS 里刨素材直链。**
-2. **取品牌视觉与真实素材**：把 `site_probe` 的图片直链喂给 `download_image`、视频直链喂给 `download_site_video`；`inspect_image` 对下载的官网 PNG 取主色与点缀色，`site_probe.brandColors` 仅作候选提示、不得直接当官方色值写进 tokens。视频较长时先 `video_contact_sheet({ nodeId })` 一次出拼贴图 + `read_image` 一次选段。
+2. **取品牌视觉与真实素材**：把 `site_probe` 的图片直链喂给 `download_image`、视频直链喂给 `download_site_video`；`inspect_image` 对下载的官网 PNG 取主色与点缀色，`site_probe.brandColors` 仅作候选提示、不得直接当官方色值写进 tokens。视频较长时先 `video_contact_sheet({ nodeId })` 一次出拼贴图 + `read_image` 一次选段。**若 `videos[]` 为空且页面没有 `<video>`/`<canvas>`（真机 PlaysOut 就是这种站）**：不要在找视频上反复空转，更不要伪造官网视频或界面截图；改用官网真实图片 + HTML/CSS/SVG 图形动效（大数据、等距架构、封面墙、节点地图、遮罩字）完成，可做概念性示意图但标注清楚。
 3. **写分镜**：按 `canvas-studio-creation` 阶段一调 `confirm_intent_card`（`route` 填 `web-native`，`genre` 默认填 `product`——按互斥判据：真实官网素材 + 功能/能力展示 ⇒ `product`；纯品牌叙事官网才 `brand`）→ 加载对应体裁壳 → `write_storyboard`。场景按「钩子 → 官网首屏 → 核心能力 → 证据 → CTA」展开，细则见 `references/workflow-and-storyboard.md`。
 4. **逐镜 HTML**：`tts_narration` 旁白先行定镜长 → `web_write_shot_html` 写每镜（`data-bind` + `dataJson`、只动 CSS 动画）→ `web_render_shot`（定稿直接 high；`web_preview_open` 可选，仅给用户弹层看）。配方见 `references/motion-recipes.md`。
 5. **出声与交付**：`music_generation` 出 BGM → `web_render_timeline` 一次拼片混音 → 只对成片调一次 `media_probe`。见 `references/sound-and-delivery.md`。
@@ -75,6 +75,9 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 产品官网推广
 - 画面文字只用官网原话或官网事实的压缩：不改写卖点、不编造数字 / 排名 / 客户 logo。
 - 一句一行：16:9 大字每行 ≤14 字，9:16 每行 ≤10 字；数字与单位拆成两个 `data-bind`。
 - 每镜一个信息点；旁白一镜一段（**网站推广片允许短句**：非知识型不设 30 字 / 因果 / 字速门禁、不补字凑密度）；全片一次 `tts_narration`、统一一个 `speed`（禁止逐句改用 `tts_voiceover` 或逐段调速），镜长以实测 + 0.7s 尾自动回写为准。
+- **主底策略**：全片固定一个主底色（例如官网深色底），用强调色、构图、景别与动效区分段落；**不要逐镜在浅底/深底之间来回硬切**；如确有反白段落，最多在章节边界 1–2 次并配统一转场。
+- **版式原型轮换**：6 镜（或更多）在统一设计系统下轮换 2–3 种版式原型（Hero 大标题 / 数据横幅 / 三栏能力 / 封面墙 / 架构或流程 / CTA），不要每镜都套同一个 eyebrow + 大标题 + 卡片模板。
+- **语义警惕**：英文多义词（如 `line` = 一句文案、`cut` = 剪辑/结尾）先判断含义；不要把词面字画成线条/几何图形当母题（真机英文站把 "A line" 造了整片橙色 cut line）。视觉母题优先来自字体、构图、色块、转场或声音节拍。
 - 语言口径跟官网与投放场景走（官网中文用中文，全球站英文用英文），不机械跟对话语言。
 - 画面内不画字幕（字幕归成片后置层）。完整分镜模板与 `write_storyboard` 字段见 `references/workflow-and-storyboard.md`。
 
@@ -85,6 +88,8 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 产品官网推广
 - 页面上的每个字、每个数字都走 `data-bind="token"` + 占位 `___`，`dataJson` 与 HTML 放进**同一次** `web_write_shot_html` 调用；嵌套键用 `a.b`。
 - 素材一律本地相对路径 `./assets/…`：先 `web_attach_shot_asset` 搬进镜目录，再写 `src`；页面零外链、零音频。
 - **站点视频真实播放**：`<video src="./assets/site-demo.mp4" muted playsinline preload="auto" data-wn-start="0" data-wn-end="6" data-wn-delay="0.4"></video>`——必须 `muted`；宿主逐帧对 `<video>` 做 `currentTime` seek，不要依赖 `autoplay`。带 `loop` 在 `[start, end)` 内循环，不带则播到出点定格。
+- **16:9 素材进 9:16 必须完整可读**：优先用完整 16:9 原比例画框/上下留黑边/分屏；轻裁时关键主体与界面要完整（可见关键内容 ≥80%、整体放大 ≤1.25×）。禁止超尺寸 wrapper 放大局部 + 负偏移裁切、禁止把 16:9 视频 `object-fit: cover` 塞进 9:16 容器；720p 源片不要放大超过 1.25×。视频是这一镜的主角，占主要视觉面积，不要缩成标题下的邮票小卡。
+- **首帧必须是可见完成态**：t=0 至少底色/主体/一层文案可见，不要所有元素都从 `opacity:0` + 延迟入场（真机英文版 13 个切点全黑就是被这条坑的）。
 - 面板叠层（底图 + 视频 + 透明 UI 层）：底图 `<img>` 垫底、`<video muted>` 居中、透明 UI PNG `<img>` 绝对定位在上层（`pointer-events:none`）；透明 PNG 用 `web_attach_shot_asset` 原样复制，alpha 不丢。
 - 模型自查画面**只能**靠 `web_render_shot` 回执的评审拼版图 `read_image`（一镜一次、只读观察，不据此反复重渲）；`web_preview_open` 回执只有地址、模型看不到图，它是给用户看的弹层，不要拿它当自查。定稿直接 `web_render_shot({ shotId, quality: "high" })`，不要先渲 `draft`。可抄的 CSS 配方与叠层写法见 `references/motion-recipes.md`。
 
@@ -107,6 +112,7 @@ description: 网站推广视频（官网 / 落地页 / SaaS / 产品官网推广
 8. 只调一次 `web_render_timeline`；不手写 ffmpeg 拼片或混音；不在页面上画字幕。
 9. 模型自查走 `web_render_shot` 的评审拼版图 `read_image`（`web_preview_open` 是给用户看的弹层，回执不含图）；不先渲 `draft`；逐镜 `web_render_shot` 不可跳过。
 10. 交付前复述未决项：官网未提供的数字、缺的素材、未做的画面自检。
+11. 全片固定主底色（不逐镜明暗翻转）、版式原型轮换、首帧有可见锚点、字幕/CTA 不溢出/重叠；成片拼条逐镜检查底色连续性、黑帧切点与视频裁切，有 FAIL 不交付。
 
 ## 工程纪律（与其他创作 skill 统一）
 

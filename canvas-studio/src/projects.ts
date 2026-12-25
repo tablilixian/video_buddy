@@ -1159,9 +1159,8 @@ export class ProjectRegistry {
         throwError('CS-USER-ERR', { message: `分组不存在: ${groupId}` })
       }
       await this.writeGroups(groups.filter((entry) => entry.id !== groupId))
-      // ⚠️ commitRegistry 刻意**不**入队（见 §7 变更说明）：它自带 CV-046 的
-      // 「写前重读 + 内存优先合并 + 删除墓碑」，属收敛型写；不排队也彻底消除了
-      // 「canvas 任务 → 注册表任务」跨 key 互等的死锁面。
+      // commitRegistry 只按 projects.json 自己的 key 排队（与这里的 groups.json 不同），
+      // 它自带 CV-046 的「写前重读 + 三路合并 + 删除墓碑」，不会与本锁跨 key 互等。
       const projects = [...await this.list()]
       const hasAffected = projects.some((entry) => entry.groupId === groupId)
       if (!hasAffected) return
@@ -1554,36 +1553,43 @@ export class ProjectRegistry {
     removed: readonly string[] = [],
     base?: readonly StudioProject[],
   ): Promise<void> {
-    let document: ProjectRegistryDocument | null = null
-    try {
-      document = await this.readDocument()
-    } catch {
-      document = null
-    }
-    const tombstones = new Set<string>([...(document?.deleted ?? []), ...removed])
-    // 2026-12-24：同 id 记录做**三路合并**（基线 = 本次调用改动前的快照）。此前是「内存整条
-    // 覆盖磁盘」：setLastRun 与 writeCanvas→touchUpdatedAt 并发时，后者拿旧快照（lastRun 还是
-    // running）整条写回，把刚落的 done 覆盖回 running（丢更新），左栏徽标随之卡在空闲。
-    // 现在只采纳本次内存真正改过的字段，其余字段保留磁盘上的最新值。
-    const baseById = new Map<string, StudioProject>()
-    const baseline = base ?? (this.cached !== null && this.cached.root === this.root ? this.cached.projects : [])
-    for (const entry of baseline) baseById.set(entry.id, entry)
-    const merged = new Map<string, StudioProject>()
-    for (const entry of document?.projects ?? []) {
-      if (!tombstones.has(entry.id)) merged.set(entry.id, entry)
-    }
-    for (const entry of memory) {
-      if (tombstones.has(entry.id)) continue
-      const diskEntry = merged.get(entry.id)
-      merged.set(
-        entry.id,
-        diskEntry === undefined ? entry : mergeProjectRecord(baseById.get(entry.id), entry, diskEntry),
-      )
-    }
-    const projects = [...merged.values()]
-    // 墓碑只留最近 N 条：删除是低频动作，超出的部分早已不在任何实例的内存里。
-    await this.writeRegistry(projects, [...tombstones].slice(-TOMBSTONE_LIMIT))
-    this.cached = { root: this.root, projects }
+    // 2026-12-25：注册表「读 → 三路合并 → 原子写」按 projects.json 串行。
+    // 三路合并只解决基线落后；同实例两个写者并发 readDocument() 看到同一份磁盘
+    // 快照时，后写者仍会覆盖先写者刚落的字段（CI ubuntu 上 setLastRun 与
+    // touchUpdatedAt 并发必现 lastRun 丢失）。key 与 groups.json / canvas.json
+    // 不同，deleteGroup 持有 groupsFile 锁再调本方法不会同 key 重入。
+    return sharedWriteQueue.run(this.file, async () => {
+      let document: ProjectRegistryDocument | null = null
+      try {
+        document = await this.readDocument()
+      } catch {
+        document = null
+      }
+      const tombstones = new Set<string>([...(document?.deleted ?? []), ...removed])
+      // 2026-12-24：同 id 记录做**三路合并**（基线 = 本次调用改动前的快照）。此前是「内存整条
+      // 覆盖磁盘」：setLastRun 与 writeCanvas→touchUpdatedAt 并发时，后者拿旧快照（lastRun 还是
+      // running）整条写回，把刚落的 done 覆盖回 running（丢更新），左栏徽标随之卡在空闲。
+      // 现在只采纳本次内存真正改过的字段，其余字段保留磁盘上的最新值。
+      const baseById = new Map<string, StudioProject>()
+      const baseline = base ?? (this.cached !== null && this.cached.root === this.root ? this.cached.projects : [])
+      for (const entry of baseline) baseById.set(entry.id, entry)
+      const merged = new Map<string, StudioProject>()
+      for (const entry of document?.projects ?? []) {
+        if (!tombstones.has(entry.id)) merged.set(entry.id, entry)
+      }
+      for (const entry of memory) {
+        if (tombstones.has(entry.id)) continue
+        const diskEntry = merged.get(entry.id)
+        merged.set(
+          entry.id,
+          diskEntry === undefined ? entry : mergeProjectRecord(baseById.get(entry.id), entry, diskEntry),
+        )
+      }
+      const projects = [...merged.values()]
+      // 墓碑只留最近 N 条：删除是低频动作，超出的部分早已不在任何实例的内存里。
+      await this.writeRegistry(projects, [...tombstones].slice(-TOMBSTONE_LIMIT))
+      this.cached = { root: this.root, projects }
+    })
   }
 }
 

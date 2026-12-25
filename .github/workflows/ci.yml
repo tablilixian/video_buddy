@@ -94,9 +94,9 @@ jobs:
       - if: needs.changes.outputs.product == 'true'
         run: yarn check
 
-  # Windows-only logic and unsigned NSIS/portable builds on a real Windows runner:
+  # Windows-only logic and unsigned NSIS installer build on a real Windows runner:
   # updates, window options, pwsh sandbox, volume diagnostics, and packaging.
-  # The package gate runs once; both artifacts reuse its build output.
+  # The package gate runs once before packaging.
   desktop-windows:
     needs: changes
     if: needs.changes.outputs.product == 'true'
@@ -135,17 +135,11 @@ jobs:
         env:
           DSH_PACKAGE_CHECK_ALREADY_RAN: '1'
         run: yarn workspace dsh-plugin-desktop dist:win
-      - name: Build Windows portable archive
-        env:
-          DSH_PACKAGE_CHECK_ALREADY_RAN: '1'
-        run: yarn workspace dsh-plugin-desktop dist:win-portable
-      - name: Upload Windows test build artifacts
+      - name: Upload Windows test build artifact
         uses: actions/upload-artifact@v7
         with:
           name: VideoBuddy-Windows-${{ github.sha }}
-          path: |
-            dsh-plugin-desktop/dist/*.exe
-            dsh-plugin-desktop/dist/*.zip
+          path: dsh-plugin-desktop/dist/*.exe
           if-no-files-found: error
           retention-days: 14
 

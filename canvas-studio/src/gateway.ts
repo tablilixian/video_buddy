@@ -17,6 +17,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CatalogModel } from './drama-management.js'
 import { gatewayReasoningEfforts } from './model-directory.js'
+import {
+  DEFAULT_MODEL_CAPACITY_TIER,
+  resolveModelCapacity,
+  type ModelCapacityTier,
+} from './model-capacity.js'
 /**
  * 网关行的凭据引用名。
  *
@@ -162,7 +167,9 @@ export interface GatewayRow {
     code: string
     displayName: string
     input: GatewayInputModality[]
+    /** 已按当前模型能力档位截断后的有效上下文窗口。 */
     contextWindow: number
+    /** 已按当前模型能力档位截断后的有效单次输出上限。 */
     maxTokens: number
   }[]
 }
@@ -304,18 +311,31 @@ export function writeGatewayCatalog(
   return next
 }
 
-/** 把缓存目录折成补丁层要用的行参数（只有 `available !== false` 的模型才算数）。 */
-export function gatewayRow(catalog: GatewayCatalog | null): GatewayRow | null {
+/**
+ * 把缓存目录折成补丁层要用的行参数（只有 `available !== false` 的模型才算数）。
+ * 模型行携带的是按当前能力档位截断后的有效值；换档后由 Host 重新调用本函数
+ * 并走 `settings.mutate` 热更新网关行。
+ */
+export function gatewayRow(
+  catalog: GatewayCatalog | null,
+  tier: ModelCapacityTier = DEFAULT_MODEL_CAPACITY_TIER,
+): GatewayRow | null {
   if (catalog === null) return null
   const models = catalog.models
     .filter((model) => model.available !== false)
-    .map((model) => ({
-      code: model.code,
-      displayName: model.display_name || model.code,
-      input: resolveModelInput(model),
-      contextWindow: resolveModelContextWindow(model),
-      maxTokens: resolveModelMaxTokens(model),
-    }))
+    .map((model) => {
+      const capacity = resolveModelCapacity({
+        contextWindow: resolveModelContextWindow(model),
+        maxTokens: resolveModelMaxTokens(model),
+      }, tier)
+      return {
+        code: model.code,
+        displayName: model.display_name || model.code,
+        input: resolveModelInput(model),
+        contextWindow: capacity.contextWindow,
+        maxTokens: capacity.maxTokens,
+      }
+    })
   if (models.length === 0) return null
   return { apiBaseUrl: catalog.apiBaseUrl, models }
 }

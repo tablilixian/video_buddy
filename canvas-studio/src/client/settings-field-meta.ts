@@ -15,6 +15,7 @@
  * 便于对着配置文档逐项核对。
  */
 import { DEFAULT_BRAND_PRESET, type BrandPresetId } from '../brand.js'
+import { DEFAULT_MODEL_CAPACITY_TIER } from '../model-capacity.js'
 import { DEFAULT_RESOLUTION_ID, DEFAULT_VIDEO_RESOLUTION_ID } from '../resolution-tiers.js'
 import { en as uiEn, zh as uiZh, type StudioUiKey } from './studio-ui-dicts.js'
 import {
@@ -82,6 +83,7 @@ export const SETTINGS_FIELD_STATUS: Readonly<Record<string, SettingsFieldStatus>
   supabaseUrl: 'adv',
   supabasePublishableKey: 'adv',
   defaultModel: 'live',
+  modelCapacityTier: 'live',
   defaultAspectRatio: 'live',
   defaultVideoResolution: 'live',
   defaultImageResolution: 'live',
@@ -109,6 +111,7 @@ export const SETTINGS_TAB_FIELDS: Readonly<Record<SettingsTab, readonly string[]
   general: ['language', 'assetDir'],
   look: ['theme'],
   create: [
+    'modelCapacityTier',
     'defaultAspectRatio',
     'defaultVideoResolution',
     'defaultImageResolution',
@@ -129,6 +132,7 @@ export const SETTINGS_FIELD_LABEL_KEYS: Readonly<Record<string, StudioUiKey>> = 
   supabaseUrl: 'setFieldSupabaseUrlLabel',
   supabasePublishableKey: 'setFieldSupabasePublishableKeyLabel',
   defaultModel: 'setFieldDefaultModelLabel',
+  modelCapacityTier: 'setFieldModelCapacityTierLabel',
   defaultAspectRatio: 'setFieldDefaultAspectRatioLabel',
   defaultVideoResolution: 'setFieldDefaultVideoResolutionLabel',
   defaultImageResolution: 'setFieldDefaultImageResolutionLabel',
@@ -177,6 +181,7 @@ export const SETTINGS_FIELD_HINT_KEYS: Readonly<Record<string, StudioUiKey>> = {
   supabaseUrl: 'setFieldSupabaseUrlHint',
   supabasePublishableKey: 'setFieldSupabasePublishableKeyHint',
   defaultModel: 'setFieldDefaultModelHint',
+  modelCapacityTier: 'setFieldModelCapacityTierHint',
   defaultAspectRatio: 'setFieldDefaultAspectRatioHint',
   defaultVideoResolution: 'setFieldDefaultVideoResolutionHint',
   defaultImageResolution: 'setFieldDefaultImageResolutionHint',
@@ -213,6 +218,7 @@ export const SETTINGS_FIELD_KEYWORDS: Readonly<Record<string, string>> = {
   supabaseUrl: 'supabase 登录 sign in google 账号 account',
   supabasePublishableKey: 'supabase 公钥 public key 登录 sign in',
   defaultModel: '模型 model llm provider deepseek 推理强度 effort',
+  modelCapacityTier: '模型 能力 档位 上下文 窗口 输出 长度 积分 消耗 model capacity tier context window output max tokens credits cost',
   defaultAspectRatio: '画幅 比例 比例尺 aspect ratio 横屏 竖屏 landscape portrait',
   defaultVideoResolution: '视频 video 清晰度 分辨率 resolution 480p 720p 1080p',
   defaultImageResolution: '图片 image 清晰度 分辨率 resolution 720p',
@@ -252,6 +258,7 @@ export const SETTINGS_PLANNED_NOTE_KEYS: Readonly<Record<string, StudioUiKey>> =
  * 与 schema 的 default **同源**，不另写字面量。
  */
 export const SETTINGS_FIELD_DEFAULTS: Readonly<Record<string, string | number | boolean>> = {
+  modelCapacityTier: DEFAULT_MODEL_CAPACITY_TIER,
   dramaApiBase: DEFAULT_DRAMA_API_BASE,
   businessApiBase: DEFAULT_BUSINESS_API_BASE,
   supabaseUrl: DEFAULT_SUPABASE_URL,

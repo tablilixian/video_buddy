@@ -18,6 +18,11 @@ import { DEFAULT_RESOLUTION } from './config.js'
 import { FALLBACK_ASPECT_RATIO } from './studio-defaults.js'
 import type { VideoResolution } from './providers/types.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID, RESOLUTION_IDS, RESOLUTION_TIERS, type ResolutionId } from './resolution-tiers.js'
+import {
+  DEFAULT_MODEL_CAPACITY_TIER,
+  MODEL_CAPACITY_TIER_IDS,
+  type ModelCapacityTier,
+} from './model-capacity.js'
 
 /**
  * 设置命名空间（= Loader entry id，客户端卡片与 Host 两侧共用同一字符串）。
@@ -118,6 +123,14 @@ export interface CanvasStudioConfig {
   /** 单段视频时长上限（秒，1–15）。 */
   maxVideoSeconds: number
 
+  // —— AI 模型能力 ——
+  /**
+   * 模型能力档位（全局生效，所有项目/会话共享）：
+   * saver = 256K 上下文 / 64K 输出；standard = 512K / 128K；max = 跟随模型上限。
+   * 写入 canvas-studio-gateway 的模型行；任何档位都不突破模型/网关真实上限。
+   */
+  modelCapacityTier: ModelCapacityTier
+
   // —— 输出与导出（defaultAspectRatio 已接入 generate.ts 兜底；其余待 P3 导出管线）——
   /** 默认画幅比例（agent 未指定 aspectRatio 时生成兜底）。 */
   defaultAspectRatio: '16:9' | '9:16' | '1:1'
@@ -215,6 +228,8 @@ export const CanvasStudioConfig = z.object({
   supabaseUrl: z.string().default(DEFAULT_SUPABASE_URL),
   supabasePublishableKey: z.string().default(DEFAULT_SUPABASE_PUBLISHABLE_KEY),
   maxVideoSeconds: z.number().step(1).min(1).max(15).default(DEFAULT_MAX_VIDEO_SECONDS),
+  modelCapacityTier: z.union([...MODEL_CAPACITY_TIER_IDS] as [ModelCapacityTier, ...ModelCapacityTier[]])
+    .default(DEFAULT_MODEL_CAPACITY_TIER),
 
   // 输出与导出
   defaultAspectRatio: z.union(['16:9', '9:16', '1:1']).default(FALLBACK_ASPECT_RATIO),

@@ -98,6 +98,21 @@ test('2026-12-18：连接/密钥字段从界面撤下，但 schema 保留旧配�
   assert.doesNotMatch(modal, /GATEWAY_CREDENTIAL_REF/u)
 })
 
+test('模型能力档位挂在创作默认值页签：三档受 schema 约束、默认标准、切换写回 canvas-studio 设置', () => {
+  const modal = stripComments(read('SettingsModal.tsx'))
+  const meta = stripComments(read('settings-field-meta.ts'))
+  const schema = stripComments(readSrc('host-config.ts'))
+  const capacity = stripComments(readSrc('model-capacity.ts'))
+  assert.match(meta, /modelCapacityTier: 'live'/u)
+  assert.match(meta, /create: \[[^\]]*'modelCapacityTier'/u)
+  assert.match(meta, /modelCapacityTier: DEFAULT_MODEL_CAPACITY_TIER/u)
+  assert.match(capacity, /DEFAULT_MODEL_CAPACITY_TIER: ModelCapacityTier = 'standard'/u)
+  assert.match(schema, /modelCapacityTier: z\.union\(/u)
+  assert.match(schema, /\.default\(DEFAULT_MODEL_CAPACITY_TIER\)/u)
+  assert.match(modal, /MODEL_CAPACITY_TIER_IDS\.map/u)
+  assert.match(modal, /scope\.set\('modelCapacityTier', tier\)/u)
+})
+
 test('出厂默认值单一来源：schema 与「恢复默认」都读 settings-shared', () => {
   const shared = stripComments(readSrc('settings-shared.ts'))
   const schema = stripComments(readSrc('host-config.ts'))

@@ -39,6 +39,7 @@ import type { ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi, CanvasStudioSettingsScope } from './contracts.js'
 import { RESOLUTION_OPTIONS, resolutionDisplay, resolutionOptionsWith } from '../resolution-display.js'
+import { MODEL_CAPACITY_TIER_IDS, normalizeModelCapacityTier, type ModelCapacityTier } from '../model-capacity.js'
 import { setStudioLocale, useStudioLocale, useStudioUi } from './studio-locale.js'
 import {
   SETTINGS_FIELD_DEFAULTS,
@@ -91,6 +92,13 @@ const STATUS_LABEL: Readonly<Record<SettingsFieldStatus, StudioUiKey>> = {
   cond: 'setStatusCond',
   legacy: 'setStatusLegacy',
   adv: 'setStatusAdv',
+}
+
+/** 模型能力三档的按钮文案 key。 */
+const MODEL_TIER_LABEL: Readonly<Record<ModelCapacityTier, StudioUiKey>> = {
+  saver: 'setModelTierSaver',
+  standard: 'setModelTierStandard',
+  max: 'setModelTierMax',
 }
 
 function StatusBadge(props: { status: SettingsFieldStatus }): ReactElement {
@@ -242,11 +250,40 @@ function CreationSection(props: {
     if (Number.isFinite(n)) void scope.set('maxParallel', Math.min(8, Math.max(1, Math.round(n))))
   }
 
+  const activeModelTier = normalizeModelCapacityTier(value.modelCapacityTier)
+  const showModelCapacity = show('modelCapacityTier')
   const showVisual = show('defaultAspectRatio') || show('defaultVideoResolution') || show('defaultImageResolution')
   const showGenerate = show('defaultVideoProvider') || show('maxVideoSeconds') || show('maxParallel')
 
   return (
     <>
+      {showModelCapacity && (
+        <div className="csSetGroup">
+          <div className="csSetGroupTitle">{t('setGroupModel')}</div>
+          <div className="csSetCard">
+            <FieldShell fieldKey="modelCapacityTier" focused={focusFieldId === 'modelCapacityTier'}>
+              <div className="csSetSeg" role="group" aria-label={t('setFieldModelCapacityTierLabel')}>
+                {MODEL_CAPACITY_TIER_IDS.map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    className={activeModelTier === tier ? 'csSetSegBtn csSetSegBtnActive' : 'csSetSegBtn'}
+                    aria-pressed={activeModelTier === tier}
+                    onClick={() => { void scope.set('modelCapacityTier', tier) }}
+                  >
+                    {t(MODEL_TIER_LABEL[tier])}
+                  </button>
+                ))}
+              </div>
+              <ResetButton
+                fieldKey="modelCapacityTier"
+                onReset={(v) => { void scope.set('modelCapacityTier', normalizeModelCapacityTier(v)) }}
+              />
+            </FieldShell>
+          </div>
+        </div>
+      )}
+
       {showVisual && (
         <div className="csSetGroup">
           <div className="csSetGroupTitle">{t('setGroupVisual')}</div>

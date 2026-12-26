@@ -73,6 +73,11 @@ import {
   DEFAULT_SUPABASE_URL,
 } from './host-config.js'
 import { DEFAULT_MAX_PARALLEL } from './settings-shared.js'
+import {
+  DEFAULT_MODEL_CAPACITY_TIER,
+  normalizeModelCapacityTier,
+  type ModelCapacityTier,
+} from './model-capacity.js'
 import { DEFAULT_BRAND_PRESET } from './brand.js'
 import { DEFAULT_RESOLUTION } from './config.js'
 import { DEFAULT_VIDEO_RESOLUTION_ID } from './resolution-tiers.js'
@@ -107,6 +112,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     supabaseUrl: DEFAULT_SUPABASE_URL,
     supabasePublishableKey: DEFAULT_SUPABASE_PUBLISHABLE_KEY,
     maxVideoSeconds: 15,
+    modelCapacityTier: DEFAULT_MODEL_CAPACITY_TIER,
     defaultAspectRatio: '16:9',
     defaultVideoProvider: 'drama',
     // CV-187：与 host-config schema 的 default 同源（不写重复字面量）。
@@ -235,7 +241,8 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   // llm-pi-ai 命名空间的用户层 volatile 写，volatile-update 即热重注册，**不做
   // 全量 profile 重放**，不依赖其它 entry 的激活状态）。指纹无变化不写；串行
   // 队列防并发写；只动自己的行。
-  let currentGateway: GatewayRow | null = gatewayRow(readGatewayCatalog(studioHome))
+  const currentModelCapacityTier = (): ModelCapacityTier => normalizeModelCapacityTier(source().modelCapacityTier)
+  let currentGateway: GatewayRow | null = gatewayRow(readGatewayCatalog(studioHome), currentModelCapacityTier())
   let reconcileQueue: Promise<unknown> = Promise.resolve()
   const applyGatewayConfig = async (row: GatewayRow | null): Promise<'applied' | 'unchanged' | 'unavailable'> => {
     const settings = ctx.get('settings')
@@ -264,7 +271,7 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
   const reconcileGateway = (catalog: { apiBaseUrl: string; models: CatalogModel[] }): Promise<{ changed: boolean; models: number; unavailable?: boolean }> => {
     const run = async (): Promise<{ changed: boolean; models: number; unavailable?: boolean }> => {
       const written = writeGatewayCatalog(studioHome, catalog)
-      const next = gatewayRow(written)
+      const next = gatewayRow(written, currentModelCapacityTier())
       if (gatewayFingerprint(next) === gatewayFingerprint(currentGateway)) {
         return { changed: false, models: next?.models.length ?? 0 }
       }
@@ -280,6 +287,40 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     reconcileQueue = queued.then(() => undefined, () => undefined)
     return queued
   }
+  // 模型能力档位热更新：设置页改档后无需重新登录/重启，用缓存目录重算模型行，
+  // 走同一条 settings.mutate 写路径；下一次模型请求由 llm-pi-ai 直接读到新 profile。
+  const syncGatewayCapacityTier = (): Promise<boolean> => {
+    const run = async (): Promise<boolean> => {
+      const tier = currentModelCapacityTier()
+      const next = gatewayRow(readGatewayCatalog(studioHome), tier)
+      if (next === null || gatewayFingerprint(next) === gatewayFingerprint(currentGateway)) return true
+      const state = await applyGatewayConfig(next)
+      if (state === 'unavailable') {
+        ctx.logger.warn('[canvas-studio] 模型能力档位未写入：当前 DSH 运行时没有 configEditor')
+        return false
+      }
+      currentGateway = next
+      if (state === 'applied') {
+        ctx.logger.info(`[canvas-studio] 模型能力档位已切换 → ${tier}（下一次模型请求起生效）`)
+      }
+      return true
+    }
+    const queued = reconcileQueue.then(run, run)
+    reconcileQueue = queued.then(() => undefined, () => undefined)
+    return queued
+  }
+  let lastGatewayTier = currentModelCapacityTier()
+  ctx.on('loader/volatile-update', () => {
+    const nextTier = currentModelCapacityTier()
+    if (nextTier === lastGatewayTier) return
+    // 只有写入成功（或确实无需写入）才记下已处理的档位；运行时暂时没有
+    // configEditor 时保留旧值，后续设置变更/登录还会重试。
+    void syncGatewayCapacityTier().then((synced) => {
+      if (synced) lastGatewayTier = nextTier
+    }).catch((cause: unknown) => {
+      ctx.logger.warn(`[canvas-studio] 模型能力档位热更新失败：${cause instanceof Error ? cause.message : String(cause)}`)
+    })
+  })
 
   installAccountState({
     enabled: () => source().businessApiBase.trim() !== '' && source().supabaseUrl.trim() !== '',    businessApiBase: () => source().businessApiBase,

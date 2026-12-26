@@ -483,7 +483,7 @@ test('P5a：设置元数据 key 表存在且与字段清单对齐', () => {
   for (const field of [
     'connectionStatus', 'dramaApiBase', 'dramaApiKey', 'falApiKey', 'gatewayCredential',
     'businessApiBase', 'supabaseUrl', 'supabasePublishableKey', 'defaultModel',
-    'defaultAspectRatio', 'defaultVideoResolution', 'defaultImageResolution',
+    'modelCapacityTier', 'defaultAspectRatio', 'defaultVideoResolution', 'defaultImageResolution',
     'defaultVideoProvider', 'maxVideoSeconds', 'maxParallel', 'theme',
     'language', 'brandPreset', 'assetDir', 'storageInfo', 'errorVisibility', 'testMode',
     'hitlStoryboard', 'plannedItems',

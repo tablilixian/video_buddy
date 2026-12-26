@@ -98,6 +98,10 @@ export interface CatalogModel {
   capabilities: Record<string, unknown>
   entitled: boolean
   available: boolean
+  /** 可选：请求 + 响应合计上下文窗口 token 数（2026-12-26 真机目录实测存在）。 */
+  context_window?: number
+  /** 可选：单次响应输出 token 上限；当前网关目录尚未返回该字段。 */
+  max_output_tokens?: number
   endpoints: ModelEndpoint[] | null
 }
 

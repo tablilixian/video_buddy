@@ -253,13 +253,14 @@
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
                 config:
-                  # 压缩摘要请求的输出上限必须显式压到 32k：不配时默认取
-                  # headroomTokens=65536，wire 上变成 `max_completion_tokens: 65536`，
-                  # 而 DramaServer /v1/llm 的输出上限是 32k → 每次压缩都返回
-                  # `400 invalid_argument: invalid llm request`，18 连败后上下文烧穿、
-                  # 会话死于 max-tokens（2026-10-23 真机实测钉死，见
-                  # canvas-studio/docs/session-postmortem-code-driven-explainer-2026-10-23.md；
-                  # 32768 实测 200，65536 实测 400）。
+                  # 压缩摘要请求的输出上限，显式保留 32k 作为摘要长度约束。
+                  # 2026-10-23 曾因不配该字段（默认取 headroomTokens=65536）超过
+                  # 当时 DramaServer /v1/llm 的 32k 输出上限，导致每次压缩都
+                  # `400 invalid_argument`、18 连败后会话死于 max-tokens
+                  # （见 canvas-studio/docs/session-postmortem-code-driven-explainer-2026-10-23.md）.
+                  # 2026-12-26 复测后端已放宽：deepseek-flash 最高 393216、
+                  # agnes-flash 最高 65536（逐模型上限见 canvas-studio/src/gateway.ts），
+                  # 65536 已不再 400；摘要不需要更大输出，因此仍固定为 32768。
                   maxTokens: 32768
               # 2026-12-21：去掉手动 `/compact` 命令（@deepseek-ai/dsh-command-compact）。
               # 它是「+」命令菜单「指令」组里「压缩」一行的来源；产品不需要面向终端

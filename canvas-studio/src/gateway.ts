@@ -32,18 +32,43 @@ export const GATEWAY_ROUTE_NAME = 'canvas-studio-gateway'
 /** 网关行所在的 settings 命名空间（llm-pi-ai 的 providers 表）。 */
 export const GATEWAY_SETTINGS_NS = 'llm-pi-ai'
 export const GATEWAY_CATALOG_FILE = 'gateway-catalog.json'
-/** 未在目录里声明容量时的兜底（DramaServer 默认最大输出 32k，给足上下文）。 */
-export const GATEWAY_DEFAULT_CONTEXT_WINDOW = 262_144
 /**
- * DramaServer `/v1/llm` 的输出上限（2026-10-23 实测：32768 → 200，65536 → 400
- * `invalid_argument`，错误体与会话记录中 18 次压缩失败逐字节一致）。
- * 写进每个模型行的作用：compaction-basic 的压力预留（`reservedCompletionTokens`）
- * 会取适配器的 per-request 默认（`defaultMaxTokens` ← 本字段）计入输出预留，
- * 使压力阈值不再按 65k headroom 虚高、压缩触发时机正确。注意普通请求的
- * `max_completion_tokens` 仍只在调用方显式设置时携带（pi-ai 只认 options.maxTokens），
- * 压缩请求的输出上限由 cordis.patch.yml 里 compaction-basic 的 `maxTokens` 显式管住。
+ * 目录未声明 `context_window` 时的兜底。
+ *
+ * 2026-12-26 实测 `/v1/llm/models`：`deepseek-flash` = 1,000,000，
+ * `agnes-flash` = 512,000。正常情况下 gatewayRow 会优先取目录里的
+ * `context_window`；这个兜底按当前最大上下文取 1,000,000，避免输出上限
+ * 提高后兜底窗口反而小于单次输出预留、把 compaction 直接卡死。
  */
-export const GATEWAY_MAX_OUTPUT_TOKENS = 32_768
+export const GATEWAY_DEFAULT_CONTEXT_WINDOW = 1_000_000
+/**
+ * DramaServer `/v1/llm` 的网关级输出上限（2026-12-26 复测 `deepseek-flash`：
+ * 32768 / 65536 / 98305 / 131072 / 262144 / 393216 → 200，393217 / 524288 /
+ * 1000000 / 3000000 → 400 `invalid_argument`；393216 也等于
+ * DeepSeek V4.1 Flash 1214 官方 `max_output_tokens`，旧值 32768 已过时）。
+ *
+ * 写入模型行的作用：llm-pi-ai 把显式 `maxTokens` 收进 `configuredMaxTokens`
+ * → adapter 的 `defaultMaxTokens` → harness `resolveCallWithInfo()` 为省略
+ * `maxTokens` 的请求物化 `config.maxTokens` → wire 上带
+ * `max_completion_tokens`；compaction-basic 的压力预留也会取它作为
+ * `reservedCompletionTokens`。所以它是每次请求的真实输出上限，必须与实测一致。
+ */
+export const GATEWAY_MAX_OUTPUT_TOKENS = 393_216
+/**
+ * 逐模型实测的输出上限：网关级校验放行不代表上游模型也放行。
+ *
+ * 2026-12-26 实测 `agnes-flash`：传 393216 时网关放行，但上游返回
+ * `max_tokens exceeds the limit of 65536`；65536 → 200，65537 → 同样的上游
+ * 错误（HTTP 状态仍是 200，错误在响应体里）。模型目录目前不返回
+ * `max_output_tokens`，因此已知模型走本表，目录未来若补该字段则目录优先
+ * （见 `resolveModelMaxTokens`）。
+ */
+export const GATEWAY_MODEL_MAX_OUTPUT_TOKENS: Readonly<Record<string, number>> = {
+  'deepseek-flash': 393_216,
+  'agnes-flash': 65_536,
+}
+/** 未实测、目录也未声明输出上限的模型：保留旧的保守上限 32768，避免误伤上游更小的模型。 */
+export const GATEWAY_FALLBACK_MAX_OUTPUT_TOKENS = 32_768
 /**
  * DramaServer `/v1/llm` 的**整体请求体**上限实测为 4 MiB（2026-11-05 探测：
  * `content-length ≤ 4194304` 进应用层返回 400 解析错误，`4194305` 返回
@@ -104,6 +129,27 @@ export function resolveModelInput(
   return GATEWAY_INPUT_MODALITIES.filter((modality) => resolved.has(modality))
 }
 
+/** 只接受正整数的容量字段；脏值按未声明处理，回落到本地兜底。 */
+function positiveIntegerOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+}
+
+/** 单条目录模型 → 客户端请求输出上限（目录声明 > 实测表 > 保守兜底，且不超过网关级上限）。 */
+export function resolveModelMaxTokens(
+  model: Pick<CatalogModel, 'code' | 'max_output_tokens'>,
+): number {
+  const declared = positiveIntegerOf(model.max_output_tokens)
+  if (declared !== undefined) return Math.min(declared, GATEWAY_MAX_OUTPUT_TOKENS)
+  return GATEWAY_MODEL_MAX_OUTPUT_TOKENS[model.code] ?? GATEWAY_FALLBACK_MAX_OUTPUT_TOKENS
+}
+
+/** 单条目录模型 → 上下文窗口（目录 `context_window` 优先，缺省/脏值回落到兜底）。 */
+export function resolveModelContextWindow(
+  model: Pick<CatalogModel, 'context_window'>,
+): number {
+  return positiveIntegerOf(model.context_window) ?? GATEWAY_DEFAULT_CONTEXT_WINDOW
+}
+
 export interface GatewayCatalog {
   apiBaseUrl: string
   models: CatalogModel[]
@@ -112,7 +158,13 @@ export interface GatewayCatalog {
 
 export interface GatewayRow {
   apiBaseUrl: string
-  models: { code: string; displayName: string; input: GatewayInputModality[] }[]
+  models: {
+    code: string
+    displayName: string
+    input: GatewayInputModality[]
+    contextWindow: number
+    maxTokens: number
+  }[]
 }
 
 /** 折进 `llm-pi-ai` 的 `providers` 路由对象（与 Models 页的配置形状一致）。 */
@@ -177,8 +229,8 @@ export function gatewayProfile(gateway: GatewayRow): GatewayProviderProfile {
     models: gateway.models.map((model) => ({
       id: model.code,
       name: model.displayName,
-      contextWindow: GATEWAY_DEFAULT_CONTEXT_WINDOW,
-      maxTokens: GATEWAY_MAX_OUTPUT_TOKENS,
+      contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens,
       input: model.input,
       // 只有实测过的模型声明档位表：设置页选「关闭思考」时，llm-pi-ai 会把
       // `minimal` 映射成 reasoning_effort:'none'（网关实测 reasoning_tokens=0）。
@@ -261,6 +313,8 @@ export function gatewayRow(catalog: GatewayCatalog | null): GatewayRow | null {
       code: model.code,
       displayName: model.display_name || model.code,
       input: resolveModelInput(model),
+      contextWindow: resolveModelContextWindow(model),
+      maxTokens: resolveModelMaxTokens(model),
     }))
   if (models.length === 0) return null
   return { apiBaseUrl: catalog.apiBaseUrl, models }
@@ -277,7 +331,9 @@ export function gatewayFingerprint(gateway: GatewayRow | null): string {
     retryPolicy: GATEWAY_RETRY_POLICY,
     reasoningEfforts: gatewayReasoningEfforts(),
     reasoningModels: [...GATEWAY_REASONING_MODELS],
-    models: gateway.models.map((model) => [model.code, model.displayName, model.input]),
+    models: gateway.models.map((model) => [
+      model.code, model.displayName, model.input, model.contextWindow, model.maxTokens,
+    ]),
   })
 }
 

@@ -15,8 +15,9 @@ import { join } from 'node:path'
 import {
   gatewayCatalogPath, gatewayFingerprint, gatewayProfile, gatewayProviderOf, gatewayRow,
   publishGatewayCredential, readGatewayCatalog, resolveModelInput, writeGatewayCatalog,
-  GATEWAY_CREDENTIAL_REF, GATEWAY_IMAGE_INPUT_OVERRIDES, GATEWAY_MAX_OUTPUT_TOKENS,
-  GATEWAY_MAX_REQUEST_IMAGE_BYTES, GATEWAY_RETRY_POLICY, GATEWAY_ROUTE_NAME,
+  GATEWAY_CREDENTIAL_REF, GATEWAY_DEFAULT_CONTEXT_WINDOW, GATEWAY_FALLBACK_MAX_OUTPUT_TOKENS,
+  GATEWAY_IMAGE_INPUT_OVERRIDES, GATEWAY_MAX_OUTPUT_TOKENS, GATEWAY_MAX_REQUEST_IMAGE_BYTES,
+  GATEWAY_MODEL_MAX_OUTPUT_TOKENS, GATEWAY_RETRY_POLICY, GATEWAY_ROUTE_NAME,
 } from '../lib/gateway.js'
 import { resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import {
@@ -38,8 +39,14 @@ test('gatewayRow + gatewayProfile：available 过滤、displayName 兜底、行�
   assert.deepEqual(row, {
     apiBaseUrl: 'http://business.test',
     models: [
-      { code: 'deepseek-flash', displayName: 'DEEPSEEK-FLASH', input: ['text', 'image'] },
-      { code: 'no-display-name', displayName: 'no-display-name', input: ['text'] },
+      {
+        code: 'deepseek-flash', displayName: 'DEEPSEEK-FLASH', input: ['text', 'image'],
+        contextWindow: 1_000_000, maxTokens: 393_216,
+      },
+      {
+        code: 'no-display-name', displayName: 'no-display-name', input: ['text'],
+        contextWindow: 1_000_000, maxTokens: 32_768,
+      },
     ],
   })
   // 全部不可用 → 无网关行（防已下线模型复活）。
@@ -56,11 +63,11 @@ test('gatewayRow + gatewayProfile：available 过滤、displayName 兜底、行�
     retryPolicy: GATEWAY_RETRY_POLICY,
     models: [
       {
-        id: 'deepseek-flash', name: 'DEEPSEEK-FLASH', contextWindow: 262_144, maxTokens: 32_768, input: ['text', 'image'],
+        id: 'deepseek-flash', name: 'DEEPSEEK-FLASH', contextWindow: 1_000_000, maxTokens: 393_216, input: ['text', 'image'],
         reasoningEfforts: { minimal: 'none', low: 'low', medium: 'medium', high: 'high' },
         compat: { supportsReasoningEffort: true },
       },
-      { id: 'no-display-name', name: 'no-display-name', contextWindow: 262_144, maxTokens: 32_768, input: ['text'] },
+      { id: 'no-display-name', name: 'no-display-name', contextWindow: 1_000_000, maxTokens: 32_768, input: ['text'] },
     ],
   })
 })
@@ -92,13 +99,58 @@ test('目录指纹纳入 input：能力变化必须触发 reconcile', () => {
   assert.notEqual(gatewayFingerprint(textOnly), gatewayFingerprint(withImage))
 })
 
-test('模型行必须带 maxTokens=32768（DramaServer 输出上限，压缩压力预留依据）', () => {
-  const profile = gatewayProfile(gatewayRow(catalogOf([modelOf('deepseek-flash')])))
-  assert.equal(GATEWAY_MAX_OUTPUT_TOKENS, 32_768)
+test('模型行输出上限逐模型对齐 2026-12-26 实测：deepseek 393216 / agnes 65536 / 未知兜底 32768', () => {
+  assert.equal(GATEWAY_MAX_OUTPUT_TOKENS, 393_216)
+  assert.equal(GATEWAY_FALLBACK_MAX_OUTPUT_TOKENS, 32_768)
+  assert.deepEqual(GATEWAY_MODEL_MAX_OUTPUT_TOKENS, {
+    'deepseek-flash': 393_216,
+    'agnes-flash': 65_536,
+  })
+  const profile = gatewayProfile(gatewayRow(catalogOf([
+    modelOf('deepseek-flash', { context_window: 1_000_000 }),
+    modelOf('agnes-flash', { context_window: 512_000 }),
+    modelOf('unknown-flash'),
+    // 未来目录若开始返回 max_output_tokens：按目录值生效，并夹在网关级上限内。
+    modelOf('declared-small', { max_output_tokens: 12_345 }),
+    modelOf('declared-too-big', { max_output_tokens: 999_999 }),
+  ])))
+  const byId = Object.fromEntries(profile.models.map((model) => [model.id, model]))
+  assert.equal(byId['deepseek-flash'].maxTokens, 393_216)
+  assert.equal(byId['deepseek-flash'].contextWindow, 1_000_000)
+  assert.equal(byId['agnes-flash'].maxTokens, 65_536)
+  assert.equal(byId['agnes-flash'].contextWindow, 512_000)
+  assert.equal(byId['unknown-flash'].maxTokens, 32_768)
+  assert.equal(byId['declared-small'].maxTokens, 12_345)
+  assert.equal(byId['declared-too-big'].maxTokens, GATEWAY_MAX_OUTPUT_TOKENS)
+  // compaction-basic 会用 contextWindow - reservedCompletionTokens - headroom(65536) 算压力预算，
+  // 输出预留必须显著小于上下文窗口，否则每次自动压缩都会抛配置错误。
   for (const model of profile.models) {
-    assert.equal(model.maxTokens, GATEWAY_MAX_OUTPUT_TOKENS)
-    assert.ok(model.maxTokens < 65_536, '必须低于 compaction 默认 headroom（65536），否则压缩请求 400')
+    assert.ok(
+      model.contextWindow - model.maxTokens > 65_536,
+      `${model.id} 的上下文窗口必须容纳输出预留与压缩 headroom`,
+    )
   }
+})
+
+test('上下文窗口优先取目录 context_window，缺失或脏值回落 1M 兜底并纳入指纹', () => {
+  assert.equal(GATEWAY_DEFAULT_CONTEXT_WINDOW, 1_000_000)
+  const row = gatewayRow(catalogOf([
+    modelOf('deepseek-flash', { context_window: 1_000_000 }),
+    modelOf('agnes-flash', { context_window: 512_000 }),
+    modelOf('missing', {}),
+    modelOf('zero', { context_window: 0 }),
+    modelOf('fraction', { context_window: 1.5 }),
+  ]))
+  assert.deepEqual(row.models.map((model) => [model.code, model.contextWindow]), [
+    ['deepseek-flash', 1_000_000],
+    ['agnes-flash', 512_000],
+    ['missing', 1_000_000],
+    ['zero', 1_000_000],
+    ['fraction', 1_000_000],
+  ])
+  const changed = gatewayRow(catalogOf([modelOf('deepseek-flash', { context_window: 512_000 })]))
+  const original = gatewayRow(catalogOf([modelOf('deepseek-flash', { context_window: 1_000_000 })]))
+  assert.notEqual(gatewayFingerprint(changed), gatewayFingerprint(original))
 })
 
 test('网关 provider 必须带 maxRequestImageBytes < 网关 4 MiB 整包上限（413 事故回归）', () => {

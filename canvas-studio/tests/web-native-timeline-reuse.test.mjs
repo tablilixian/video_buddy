@@ -30,6 +30,7 @@ const { downloadExternalBytes } = await import(join(LIB, 'net-guard.js'))
 const { lookupSiteVideo, rememberSiteVideo } = await import(join(LIB, 'web-native/site-download-cache.js'))
 const { readDeliveryOpenIssues, appendDeliveryOpenIssues } = await import(join(LIB, 'render-anchor.js'))
 const { STAGE_BUDGET_POLICY, targetKeyOf } = await import(join(LIB, 'stage-budget-policy.js'))
+const { w7CheckHint } = await import(join(LIB, 'host-tools-web-native.js'))
 await import(join(LIB, 'errors/catalog.js'))
 
 const CUES = [{ start: 0, end: 1.5, zh: '你好', en: 'hello' }]
@@ -339,7 +340,7 @@ test('W5 接线守卫：timeline 内容指纹 / force / card-only / W6 并入 / 
   assert.match(timelineSlice, /force: \{\s*\n\s*type: 'boolean'/u, 'web_render_timeline 必须暴露 force 参数')
   assert.match(timelineSlice, /readTimelineState\(statePath\)/u, '必须先读状态档做 no-op 判据')
   assert.match(timelineSlice, /computeTimelineFingerprint\(fingerprintInput\)/u, '前置指纹必须算')
-  assert.match(timelineSlice, /timelineNoOpReceipt\(prior\)/u, '命中必须 0 耗时返回')
+  assert.match(timelineSlice, /timelineNoOpReceipt\(prior, projectDir\)/u, '命中必须 0 耗时返回')
   assert.match(timelineSlice, /existingDelivery: \{ url: prior\.assetUrl/u, '仅 PROGRESS 变化必须走 card-only 刷新')
   assert.match(timelineSlice, /writeTimelineState\(statePath/u, '交付成功后必须落状态档')
   assert.match(timelineSlice, /无需再调 `media_probe`/u, 'W6 并入：回执必须写明无需再 media_probe')
@@ -383,4 +384,21 @@ test('W5 PROGRESS 路径：build/PROGRESS.md 优先，根目录 PROGRESS.md 兼�
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('W0–W7 收尾 P1：W5 回执带 W7 提示、交付卡未决项口径指向 build/PROGRESS.md 并说明「无」', async () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const host = readFileSync(join(root, 'src/host-tools-web-native.ts'), 'utf8')
+  const timelineSlice = host.slice(host.indexOf("name: 'web_render_timeline'"))
+  assert.match(host, /export function w7CheckHint\(/u, '必须导出 w7CheckHint 便于断言')
+  assert.match(host, /w7CheckHint\(projectDir\)/u, 'no-op 回执也要带 W7 提示')
+  assert.ok((timelineSlice.match(/w7CheckHint\(projectDir\)/gu) ?? []).length >= 2, '正常交付 / card-only 回执都要带 W7 提示')
+  const hint = w7CheckHint('/tmp/proj')
+  assert.match(hint, /code-video-check\.mjs/u, 'W7 提示必须给出 CLI 路径')
+  assert.match(hint, /--strip/u, 'W7 提示必须带 --strip 出拼条')
+  assert.match(hint, /"\/tmp\/proj"/u, 'W7 提示要带项目目录，模型可直接复制执行')
+
+  const deliverable = readFileSync(join(root, 'src/deliverable.ts'), 'utf8')
+  assert.match(deliverable, /把未决项写进 `build\/PROGRESS\.md`「已知未决」再交付/u, '未决项口径必须指向 build/PROGRESS.md')
+  assert.match(deliverable, /确实没有未决项就写「无」/u, '必须说明没有未决项时写「无」')
 })

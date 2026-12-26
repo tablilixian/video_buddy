@@ -71,7 +71,7 @@
 > 适用于 **web-native / mixed**（`durationAuthority: 'audio'`）；生成路线（canvas/H3）
 > 仍走旧口径（`durationAuthority: 'planned'`，文字向镜长看齐）。开关：`CANVAS_STUDIO_AUDIO_FIRST=0` 回退旧窗口口径。
 
-**顺序**：故事板（镜长估算占位）→ 落地 → **`tts_narration` 旁白先行（W0）** → 实测时长自动写回 → 写 HTML / 预览 / 逐镜渲染（W1–W3）→ BGM（W4）→ `web_render_timeline`（W5）→ `media_probe`（W6）。
+**顺序**：故事板（镜长估算占位）→ 落地 → **`tts_narration` 旁白先行（W0）** → 实测时长自动写回 → 写 HTML / 预览 / 逐镜渲染（W1–W3）→ BGM（W4）→ `web_render_timeline`（W5，回执已含 W6 实测参数）。
 
 > **故事板阶段试音（2026-12-26，可选但推荐）**：故事板落地后、W0 批量前，先 `tts_narration({ audition: true, lines: [{ text: "首镜或最长镜台词" }], fps, voice: { instructPrompt, refaudio? }, maxSeconds: 目标镜长或总时长 })` 合成 1 句代表台词试听 —— 回执给**实测时长 / 等效字每秒 / 建议 speed**，不绑镜、不回写镜长、不改 §03、不走预算台账；试音节点可作 W0 的 `voice.refaudio` 锚。确认音色与语速后，再 W0 一次批量合成全片。
 > - 试音解决的是「**音色/语速档先定下来**」（避免 W0 之后用户换音色或嫌语速 → 全片重配，真机 da5f7832 换音色后 64 次逐段 `tts_voiceover`、96.5 分钟）；

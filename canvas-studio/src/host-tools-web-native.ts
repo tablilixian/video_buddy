@@ -191,12 +191,23 @@ function mtimeOf(path: string): number | undefined {
 }
 
 /**
+ * W0–W7 收尾 P1：W7 整片质检是 skills 内 CLI（不是画布工具），W5 回执不提醒模型就跳过
+ * （5 会话 3 次跳过，跳过率 60%）。所有交付回执（正常 / no-op / card-only）末尾都带这一行。
+ */
+export function w7CheckHint(projectDir?: string): string {
+  const target = projectDir !== undefined && projectDir !== '' ? `"${projectDir}"` : '<项目目录>'
+  return '**下一步 · W7 整片质检（多镜必做）**：`node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project '
+    + target
+    + ' --strip` —— 一条命令核完模板配额 / 色板 / 空拍 / 成片无字帧 / 交付卡 / 响度并出整片拼条；FAIL > 0 先按提示修，别带着 FAIL 交付。'
+}
+
+/**
  * W5 P0-1：成片内容未变时的 0 耗时回执。
  *
  * 只回上次已判过的摘要 + 明确告知「未重拼」与出口（`force: true` / 改 PROGRESS 只刷卡），
  * 避免模型把「没有输出」当成失败再拼一遍。
  */
-function timelineNoOpReceipt(state: TimelineState): string {
+function timelineNoOpReceipt(state: TimelineState, projectDir?: string): string {
   const dims = state.width > 0 && state.height > 0 ? ` · ${String(state.width)}×${String(state.height)} @${String(state.fps)}fps` : ` @${String(state.fps)}fps`
   const probe = `已探 \`deliver/final.mp4\`：${state.durationSec.toFixed(2)}s${dims} · ${state.loudnessLine ?? '无音轨'}`
     + ' —— 无需再调 `media_probe`（W6 已并入回执）'
@@ -206,6 +217,7 @@ function timelineNoOpReceipt(state: TimelineState): string {
     probe,
     ...state.summaryLines,
     '要强制重拼：同一调用加 `force: true`；只改了 `build/PROGRESS.md`「已知未决」时，再调一次会自动只刷新交付卡（不重拼）。',
+    w7CheckHint(projectDir),
   ].join('\n')
 }
 
@@ -1254,7 +1266,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           if (assetOk) {
             const currentOpenIssues = readDeliveryOpenIssues(projectDir)
             if (hashOpenIssues(currentOpenIssues) === prior.openIssuesHash) {
-              return { text: timelineNoOpReceipt(prior) }
+              return { text: timelineNoOpReceipt(prior, projectDir) }
             }
             // 仅 `build/PROGRESS.md`「已知未决」变了 ⇒ card-only 刷新（不重拼 / 不重混 / 不重烧字幕）。
             const projectRecord = await deps.registry.getProject(projectId)
@@ -1301,6 +1313,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
                 '',
                 '**交付**：',
                 ...delivery.lines,
+                '',
+                w7CheckHint(projectDir),
               ].join('\n'),
             }
           }
@@ -1731,6 +1745,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           '',
           `**机器已判**：${judged.join(' / ')}`,
           '**人眼只判**：要素是否可见 / 几何是否成立（看原分辨率关键区；缩略图看不清 ≠ 没问题）',
+          '',
+          w7CheckHint(projectDir),
         )
         return { text: lines.filter((line) => line !== '').join('\n') }
       },

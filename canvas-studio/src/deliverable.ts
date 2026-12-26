@@ -497,7 +497,7 @@ export function deliveryReceiptLines(result: DeliverableResult | null): string[]
   // 上面那个 for 已经用 ❌ 打过一遍（带 deltaSec、容忍值与两条修法）。同一事实播报两次，
   // 读的人会以为有两个问题。判据本身没动，只是不再重复说（`durationMismatch` 字段照旧写卡）。
   if (result.deliveredWithGaps) {
-    lines.push('⚠️ 交付卡未决项为空——把未决项写进 PROGRESS「已知未决」再交付，下一会话的续接靠它（card.json 已标 deliveredWithGaps）')
+    lines.push('⚠️ 交付卡未决项为空——把未决项写进 `build/PROGRESS.md`「已知未决」再交付（确实没有未决项就写「无」），下一会话的续接靠它（card.json 已标 deliveredWithGaps）')
   }
   return lines
 }

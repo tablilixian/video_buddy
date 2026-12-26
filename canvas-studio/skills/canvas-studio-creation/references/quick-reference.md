@@ -42,7 +42,7 @@
 | 交付被拒「真峰 −1.4 dBTP 超 −1.5」 | 混编路径音轨没归一化 | 已修：`audio-compose` 装配时内置 `loudnorm`。复测仍超再看音源本身 |
 | 交付被拒「时长不符」 | 成片时长 ≠ 目标时长（故事板优先、plan 自愈） | 核对 `storyboard.json` 的各镜秒数之和与请求目标，别改 `final.mp4` |
 | 预览黑屏 / 标题被裁 | CSP 或画幅适配 | 见 `web-native-authoring.md` §2 骨架与 §8 自检；宽高都要算适配比 |
-| 卡上 `pending.openIssues`（未填）但有未决 | 旧版只读 `anchor-state.json` | 已修：交付直读 `PROGRESS.md`「已知未决」；把未决写进那里即可 |
+| 卡上 `pending.openIssues`（未填）但有未决 | 旧版只读 `anchor-state.json` | 已修：交付直读 `build/PROGRESS.md`「已知未决」（兼容根目录 `PROGRESS.md`）；把未决写进 `build/PROGRESS.md`，确实没有就写「无」 |
 | 工具报门禁错「确认落地」 | 越了工作流顺序 | **不要重试**；等用户在覆盖层点「确认落地」 |
 | 回执拒收「不解析文件引用（`@file:`）」 | `html` 参数传了 `@file:...` 路径（不读盘、直接拒收，不落半截页） | 套用固定场景镜先核对题材匹配，命中改传 `template: "ev-<slug>"`；自写页传完整 HTML 字符串（`<!DOCTYPE html>` 开头） |
 | 回执「参数互斥：`template` 不能与 … 同传」/「未知固定场景镜」 | `template` 与 `html`/`script`/`dataJson` 混传，或名字不在白名单 | 只传 `{ shotId, template, shotSeconds? }`；名字用 `list-web-templates.mjs --kind 3d --keyword <题材>` 回执里的 `ev-<slug>` 原样抄，别自己猜；题材不匹配不要硬套，改自写或不用 |

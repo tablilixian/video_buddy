@@ -173,9 +173,10 @@ describe('Real opaque-sandbox allowlist covers the preview shell page', () => {
   }
   const shellUrl = `${ORIGIN}/canvas-studio/web-native-shell/project-1/cv500a?w=1920&h=1080`
   const shellSubresourceUrl = `${ORIGIN}/canvas-studio/web-native/project-1/cv500a/index.html`
+  const websiteUrl = `${ORIGIN}/canvas-studio/websites/p1/2520aa4d-f07d-4e15-a9c9-ad6e8780277f/index.html`
 
-  it('admits the shell page (with its size query) and shot pages from a sandbox iframe', () => {
-    for (const url of [shellUrl, shellSubresourceUrl]) {
+  it('admits the shell page (with its size query), shot pages, and website works from a sandbox iframe', () => {
+    for (const url of [shellUrl, shellSubresourceUrl, websiteUrl]) {
       expect(requestComesFromOpaqueSandboxFrame(
         { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, OPAQUE_SANDBOX_PATH_PREFIXES,
       )).toBe(true)
@@ -187,7 +188,10 @@ describe('Real opaque-sandbox allowlist covers the preview shell page', () => {
       `${ORIGIN}/api/events`,
       `${ORIGIN}/canvas-studio/other/page`,
       `${ORIGIN}/canvas-studio/web-native-shellx/project-1/cv500a`,
+      `${ORIGIN}/canvas-studio/websitesx/p1/index.html`,
+      `${ORIGIN}/canvas-studio/upload-website?projectId=p1&name=x.html`,
       'https://example.test/canvas-studio/web-native-shell/project-1/cv500a',
+      'https://example.test/canvas-studio/websites/p1/index.html',
     ]) {
       expect(requestComesFromOpaqueSandboxFrame(
         { url, resourceType: 'subFrame', frame: opaqueFrame }, ORIGIN, OPAQUE_SANDBOX_PATH_PREFIXES,
@@ -196,6 +200,7 @@ describe('Real opaque-sandbox allowlist covers the preview shell page', () => {
     expect(OPAQUE_SANDBOX_PATH_PREFIXES).toEqual([
       '/canvas-studio/web-native/',
       '/canvas-studio/web-native-shell/',
+      '/canvas-studio/websites/',
     ])
   })
 })

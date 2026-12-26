@@ -122,10 +122,18 @@ export interface RendererRequestDetails {
  * modal embeds in a sandboxed iframe; without it the modal's iframe receives a
  * plain-text 403 and paints black (render windows are unaffected — they load
  * the shell page as mainFrame, which never reaches this gate).
+ *
+ * `/canvas-studio/websites/` hosts uploaded single-file web works that the
+ * canvas node preview modal embeds in a `sandbox="allow-scripts ..."` iframe
+ * (opaque origin, no `allow-same-origin`). Its document request arrives with
+ * frame origin `"null"`; without this prefix the modal shows plain-text
+ * `forbidden`. The route itself is GET-only static serving with an explicit
+ * CSP, so granting the capability only reaches that read path.
  */
 export const OPAQUE_SANDBOX_PATH_PREFIXES: readonly string[] = [
   '/canvas-studio/web-native/',
   '/canvas-studio/web-native-shell/',
+  '/canvas-studio/websites/',
 ]
 
 /**

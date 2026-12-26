@@ -162,6 +162,20 @@ test('websites GET：200 + 作品 CSP（写死本地源、不给 self、connect-
   assert.equal(await response.text(), html)
 })
 
+test('websites GET：opaque 沙箱 iframe 的跨站形态放行，带正常 Origin 的跨站仍 403', async () => {
+  const uploaded = await (await upload('opaque.html', '<p>opaque</p>')).json()
+  const url = `http://127.0.0.1:${harness.port}${uploaded.url}`
+  // ① 文档导航：sandboxed iframe（无 allow-same-origin）→ cross-site、通常不带 Origin（真机「forbidden」那个形态）
+  const doc = await fetch(url, { headers: { 'sec-fetch-site': 'cross-site' } })
+  assert.equal(doc.status, 200)
+  // ② CORS 模式子资源：cross-site + Origin: null
+  const nullOrigin = await fetch(url, { headers: { 'sec-fetch-site': 'cross-site', origin: 'null' } })
+  assert.equal(nullOrigin.status, 200)
+  // ③ 带正常 Origin 的跨站仍拒（不是把 cross-site 整个放开）
+  const evil = await fetch(url, { headers: { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' } })
+  assert.equal(evil.status, 403)
+})
+
 test('websites GET：路径穿越 / 非法 webId / 非 GET 被拒', async () => {
   const uploaded = await (await upload('t.html', '<p>t</p>')).json()
   const webId = uploaded.url.split('/')[4]

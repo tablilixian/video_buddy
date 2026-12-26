@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { parseRenderCommitFrame } from './render-protocol.js'
 import { parseByteRange } from './http-range.js'
 // CV-500：web-native 的路径规则只有一份实现（写通道与放行路由共用，见模块头注释）。
-import { registerWebNativeRoute, resolveProjectDirOf } from './web-native/route.js'
+import { registerWebNativeRoute, resolveProjectDirOf, webNativeAuthority } from './web-native/route.js'
 import type { StudioProject, StudioProjectGroup } from './contracts/project.js'
 import { normalizePlan, normalizeWorkflow } from './contracts/project.js'
 import type { StudioCanvasNode } from './contracts/canvas.js'
@@ -603,6 +603,17 @@ function requestContext(req: IncomingMessage, expectedPort: number | undefined):
 
 function requestAllowed(req: IncomingMessage, expectedPort: number | undefined): boolean {
   return studioAuthority(requestContext(req, expectedPort)) !== undefined
+}
+
+/**
+ * 网页作品文档的放行判据。正常站内加载与 `requestAllowed` 等价；但预览弹层的
+ * iframe 是 `sandbox` 且不给 `allow-same-origin`，Chromium 把它的 opaque origin
+ * 当成跨站（`sec-fetch-site: cross-site`，`Origin: null` 或缺失）。复用镜页那份
+ * `webNativeAuthority`（唯一差别就在 cross-site 分支：只认 opaque 形态，带正常
+ * Origin 的跨站仍拒），不另写一份判据。
+ */
+function websiteDocumentAllowed(req: IncomingMessage, expectedPort: number | undefined): boolean {
+  return webNativeAuthority(requestContext(req, expectedPort)) !== undefined
 }
 
 function mutationAllowed(req: IncomingMessage, expectedPort: number | undefined): boolean {
@@ -3268,7 +3279,7 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
     // 与镜页（web-native）完全分开：不注入 seek runtime、不套 shotCsp；页面是原样
     // 可交互 HTML（由预览弹层的 sandbox iframe 隔离，见 WebPageModal）。
     ctx.webServer.register({ kind: 'prefix', path: ROUTE_WEBSITES, handler: async (req, res) => {
-      if (!requestAllowed(req, expectedPort())) {
+      if (!websiteDocumentAllowed(req, expectedPort())) {
         sendJson(res, 403, { error: 'canvas-studio request authority rejected' })
         return
       }

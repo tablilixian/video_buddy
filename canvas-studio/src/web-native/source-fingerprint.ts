@@ -110,19 +110,33 @@ export async function newestAssetMtimeMs(shotDir: string): Promise<number | unde
 }
 
 /**
- * 读盘算指纹。任一必读文件读失败（非 ENOENT）返回 null —— 交给调用方 fail open 重渲。
+ * 只算**镜页源内容**（index.html + data.json + tokens.css + assets/**）的摘要，不含渲染参数。
+ *
+ * W3 强化 P1-1：给 F3 同目标熔断当「内容令牌」—— 改稿（内容变）⇒ 新令牌 ⇒ 计次重置；
+ * 同内容反复渲仍是同一令牌 ⇒ 照旧熔断。读失败返回 null（调用方 fail open：不传令牌）。
  */
-export async function computeRenderFingerprint(
+export async function computeShotContentDigest(
   paths: {
     readonly htmlPath: string
     readonly dataPath: string
     readonly tokensPath: string
-    /** 镜目录（`shotPaths(...).dir`）；缺省取 htmlPath 所在目录。 */
     readonly dir?: string
   },
-  params: RenderFingerprintParams,
   read: (path: string, encoding: 'utf8') => Promise<string> = readFile,
 ): Promise<string | null> {
+  const parts = await sourcePartsOf(paths, read)
+  return parts === null ? null : sourceFingerprintOf(parts)
+}
+
+async function sourcePartsOf(
+  paths: {
+    readonly htmlPath: string
+    readonly dataPath: string
+    readonly tokensPath: string
+    readonly dir?: string
+  },
+  read: (path: string, encoding: 'utf8') => Promise<string> = readFile,
+): Promise<{ name: string; content: string }[] | null> {
   const contentOf = async (path: string): Promise<string | null> => {
     try {
       return await read(path, 'utf8')
@@ -137,11 +151,32 @@ export async function computeRenderFingerprint(
   if (html === null || data === null || tokens === null) return null
   // 2026-12-16（R4）：镜目录 assets/** 一并入账（素材增删改换指纹）。读目录失败不挡渲染（fail open：空摘要）。
   const assets = await shotAssetsDigest(paths.dir ?? dirname(paths.htmlPath)).catch(() => [])
-  return sourceFingerprintOf([
+  return [
     { name: 'index.html', content: html },
     { name: 'data.json', content: data },
     { name: 'tokens.css', content: tokens },
     ...assets,
+  ]
+}
+
+/**
+ * 读盘算指纹。任一必读文件读失败（非 ENOENT）返回 null —— 交给调用方 fail open 重渲。
+ */
+export async function computeRenderFingerprint(
+  paths: {
+    readonly htmlPath: string
+    readonly dataPath: string
+    readonly tokensPath: string
+    /** 镜目录（`shotPaths(...).dir`）；缺省取 htmlPath 所在目录。 */
+    readonly dir?: string
+  },
+  params: RenderFingerprintParams,
+  read: (path: string, encoding: 'utf8') => Promise<string> = readFile,
+): Promise<string | null> {
+  const parts = await sourcePartsOf(paths, read)
+  if (parts === null) return null
+  return sourceFingerprintOf([
+    ...parts,
     {
       name: 'render-params',
       content: JSON.stringify({

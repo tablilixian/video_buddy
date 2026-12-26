@@ -23,6 +23,8 @@ interface NativeImageLike {
   toBitmap(): Uint8Array
   toPNG(): Uint8Array
   getSize(): { readonly width: number; readonly height: number }
+  /** Electron `NativeImage.resize`（静帧预览缩略用；假实现可不提供）。 */
+  resize?(options: { width?: number; height?: number; quality?: 'good' | 'better' | 'best' }): NativeImageLike
 }
 
 interface RenderWebContentsLike {
@@ -137,6 +139,21 @@ export function createRenderWindowFactory(
         const capture = win.webContents.capturePage
         if (capture === undefined) throwError('CS-WEB-005', { detail: 'webContents.capturePage 不可用' })
         return (await capture.call(win.webContents)).toPNG()
+      },
+      capturePngScaled: async (maxEdge: number) => {
+        const capture = win.webContents.capturePage
+        if (capture === undefined) throwError('CS-WEB-005', { detail: 'webContents.capturePage 不可用' })
+        const image = await capture.call(win.webContents)
+        const { width, height } = image.getSize()
+        const longest = Math.max(width, height)
+        const scale = maxEdge > 0 && longest > maxEdge ? maxEdge / longest : 1
+        if (scale >= 1 || typeof image.resize !== 'function') return image.toPNG()
+        const resized = image.resize({
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
+          quality: 'good',
+        })
+        return resized.toPNG()
       },
       destroy: () => { if (!win.isDestroyed()) win.destroy() },
     }

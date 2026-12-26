@@ -104,6 +104,7 @@ write_storyboard({
 | `template` | 与 `html` 二选一 | 固定场景镜（fixed scene）名 `ev-<slug>`（白名单 `code-video-3d-templates/catalog.json`；先 `list-web-templates.mjs --kind 3d --keyword <题材>` 选型并核对 `topicMatch`/`notFor`/`sceneBeats`，**题材不匹配不要硬套，改自写或不用**）。Host 读取固定场景、按故事板当前镜长写 `body[data-shot-seconds]`、走同一套预检并回执逐条结果。**与 `html`/`script`/`dataJson` 互斥**；首轮画幅固定 1920×1080（传其它 `width`/`height` 拒收）；固定场景无 `data-bind`（WN-07 warning 预期），**不要读整份 HTML、不要 `cp`、不要传 `script`**；只做 `data-shot-seconds` 等比映射，不是可换题通用模板 |
 | `dataJson` | 否 | 对象（也接受其 JSON 字符串）：与页面 `data-bind` 一一对应（只放字符串/数字/布尔；嵌套按 `a.b` 路径）；**与 `template` 互斥** |
 | `script` | 否 | 仅自写 3D 镜：纯 JS，暴露 `window.__wn3d = { buildReady, renderAt(t) }`；**与 `template` 互斥** |
+| `patch` | 否（改稿首选） | 局部补丁数组 `[{ find, replace, all? }]`：只改**已有** HTML 的几处，不必重传整份。每条按顺序在上一条结果上替换；`find` 缺省必须**恰好命中 1 处**（0 处或 >1 处整批不落盘并点名第几条），`all:true` 才全部替换；`replace` 传空串即删除。**与 `html` / `template` / `script` 互斥**，可与 `dataJson` / `shotSeconds` 同传；补丁后照常跑 WN 预检 / 绑定摘要 / 写入台账（**替代 `bash`/`sed -i`/`edit` 直改 `web-native/<shotId>/index.html`**） |
 | `shotSeconds` / `width` / `height` / `fps` | 否 | 画幅/时长/帧率（`shotSeconds` 缺省优先取故事板该镜当前时长（audio-first 下是 TTS 实测回写后的权威值），再退页面 `data-shot-seconds`；**已实测镜忽略显式传入**（按故事板锁定值写入，页面 `data-shot-seconds` 一并改回）；未实测镜与故事板当前镜长不同时按传入值写入并给 `ℹ` 提示；帧率缺省 30fps）。`template` 模式下 `shotSeconds` 同样缺省取故事板当前镜长并写入固定场景页 |
 
 示例（固定场景镜）：`web_write_shot_html({ shotId: "S1-Sh1", template: "ev-kurzgesagt-cosmos" })` —— 只传 `shotId` + `template`（+ 必要时 `shotSeconds`），题材须命中 `topicMatch` 且不踩 `notFor`。
@@ -128,7 +129,7 @@ write_storyboard({
 ### 2.2 `web_preview_open`
 
 参数：`shotId`（必填）、`atFrame` / `width` / `height`（可选）。
-返回：`text`（预览地址 + 画幅 + 该镜 data.json 状态 + 注入自检）。不产生 mp4；改完 HTML 重新 `web_write_shot_html` 再刷新。
+返回：`text`（预览地址 + 画幅 + 该镜 data.json 状态 + 注入自检 + **三帧静帧 PNG 绝对路径（0 / 中段 / 末段前，`read_image` 直接看）+ 首帧有效像素自检**）。不产生 mp4（也不触发版本链），约 2–3s；改完 HTML 重新 `web_write_shot_html` 再 `web_preview_open` 看新三帧。
 **预览阶段一律用它**，不要用 `draft` 渲染代替预览；确认构图后定稿直接 `web_render_shot({ shotId, quality: "high" })`（缺省就是 high）。
 
 ### 2.3 `web_render_shot`
@@ -139,7 +140,7 @@ write_storyboard({
 - **定稿一次到位**：预览构图用 `web_preview_open`；定稿直接缺省 `high` 渲一次（回执自带抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）。
   **不要「先 draft 再 high」**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
 - 盘上已有旧镜：尺寸/帧率不符合项目输出规格的会自动按规格重渲；符合规格且源文件未变的复用（不必逐镜再调 `web_render_shot high`）。
-返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注）。
+返回：`text`（预检结果 / 帧数 / 时长真值 / 产物路径 / 编码分辨率 / 码率 / 路线标注 / **首帧自检 + 首帧图路径**）。
 产物：`<项目目录>/build/web-native/<shotId>.mp4`。**每档只渲一次**：草稿看过就直奔 `high`；预检有 error 不启动渲染。
 - **它同时负责「这一镜进画布」**：渲完自动落画布节点 + 绑对应分镜卡（分镜托盘可见）+ 写版本链（取代旧成片）+ 首帧封面（抽帧评审拼版图/评审大图只落盘给 agent 核对 acceptance：只读观察、不据此重渲，不落画布）；`web_render_timeline` 不产生这些。逐镜定稿渲染不能跳过（跳过 ⇒ 托盘空、无逐镜节点/版本链）。
 - **顺序**：逐镜 `web_render_shot` → 音频定稿 → `web_render_timeline`；不要反过来补 shot（timeline 不写渲染指纹，后补 `web_render_shot` 会重渲该镜）。

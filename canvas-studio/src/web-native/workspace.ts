@@ -31,6 +31,7 @@ import { runPreflight, type PreflightResult } from './preflight.js'
 import { loadHtmlDocument } from './document.js'
 import { scaffoldShotWorkspace, type TokensCssOptions } from './tokens-css.js'
 import { assembleSceneScript } from './script-assembly.js'
+import { recordWriteLedger, type WriteLedgerVia } from './write-ledger.js'
 
 export interface WriteShotOptions {
   /**
@@ -64,6 +65,8 @@ export interface WriteShotOptions {
    * 该项目所有镜页悄悄染色（决策 E：tokens 变更只标 stale，不做隐式重生成）。
    */
   readonly theme?: TokensCssOptions | undefined
+  /** 写入通道标记（写进写入台账：整份写 / 局部补丁；缺省 `write`）。 */
+  readonly via?: WriteLedgerVia | undefined
 }
 
 export interface WriteShotResult {
@@ -168,6 +171,8 @@ export async function writeShot(options: WriteShotOptions): Promise<WriteShotRes
   const assembled = assembleSceneScript(options.html, options.script)
   const htmlPath = join(shotDir, 'index.html')
   await writeFile(htmlPath, assembled.html, 'utf8')
+  // W3 强化 P0-3：记写入台账（内容指纹），渲染回执据此点名「外部改动」（bash/sed/edit 直改）。
+  await recordWriteLedger({ projectDir: options.projectDir, shotId: options.shotId, html: assembled.html, via: options.via ?? 'write' })
 
   // 写完之后才跑预检：预检要读文件（与运行时同一路径，避免「内存里的 HTML 过了、盘上的没过」）。
   const doc = await loadHtmlDocument(htmlPath)
@@ -231,12 +236,14 @@ export async function updateShotSecondsDeclaration(options: {
   if (quoted.test(html)) {
     const next = html.replace(quoted, (_m, prefix: string, quote: string) => `${prefix}${quote}${value}${quote}`)
     await writeFile(paths.htmlPath, next, 'utf8')
+    await recordWriteLedger({ projectDir: options.projectDir, shotId: options.shotId, html: next, via: 'shot-seconds' })
     return { updated: true }
   }
   const bare = /(data-shot-seconds\s*=\s*)([0-9]+(?:\.[0-9]+)?)/u
   if (bare.test(html)) {
     const next = html.replace(bare, (_m, prefix: string) => `${prefix}${value}`)
     await writeFile(paths.htmlPath, next, 'utf8')
+    await recordWriteLedger({ projectDir: options.projectDir, shotId: options.shotId, html: next, via: 'shot-seconds' })
     return { updated: true }
   }
   return { updated: false, reason: `镜页没有 data-shot-seconds 声明：${options.shotId}` }
@@ -344,6 +351,8 @@ export async function readShotDeclaration(options: {
 }): Promise<{
   readonly canvas?: { readonly width: number; readonly height: number }
   readonly shotSeconds?: number
+  /** `data-open-black`（有意黑场声明理由）；未声明为 undefined。 */
+  readonly openBlack?: string
 }> {
   assertSafeSegment('projectId', options.projectId)
   assertSafeSegment('shotId', options.shotId)
@@ -351,5 +360,6 @@ export async function readShotDeclaration(options: {
   return {
     ...(doc.declaredCanvas === undefined ? {} : { canvas: doc.declaredCanvas }),
     ...(doc.declaredShotSeconds === undefined ? {} : { shotSeconds: doc.declaredShotSeconds }),
+    ...(doc.declaredOpenBlack === undefined ? {} : { openBlack: doc.declaredOpenBlack }),
   }
 }

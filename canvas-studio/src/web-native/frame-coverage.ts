@@ -100,13 +100,34 @@ export interface CoverageVerdict {
   readonly ok: boolean
   /** 人读的一句话（回执直接用）。 */
   readonly note: string
+  /** true ⇒ 占比低于阈值但页面已声明 `data-open-black`，按有意黑场放行（不告警）。 */
+  readonly declared?: boolean
 }
 
-/** 占比判定（D3：< 2% 只 warning，不挡渲染）。 */
-export function judgeFrameCoverage(coverage: FrameCoverage, label = '首帧'): CoverageVerdict {
+/**
+ * 占比判定（D3：< 2% 只 warning，不挡渲染）。
+ *
+ * W3 强化 P0-2：页面可在 `<body data-open-black="理由">` 显式声明「首帧有意黑场」。
+ * 声明后低于阈值不再告警（`ok:true, declared:true`）—— 旧口径只说「有意黑场可忽略」却
+ * 没有声明出口，真机 5 会话交付时 21/64 镜仍挂着同一个 ⚠（f7d4860b 13/14），噪声把
+ * 真告警也稀释了。**没声明就照旧告警**（不改变判据本身）。
+ */
+export function judgeFrameCoverage(
+  coverage: FrameCoverage,
+  label = '首帧',
+  options: { readonly openBlack?: string } = {},
+): CoverageVerdict {
   const percent = (coverage.coverage * 100).toFixed(1)
   if (coverage.coverage >= MIN_SUBJECT_COVERAGE) {
     return { ok: true, note: `${label}有效像素 ${percent}%（底色灰度 ${String(coverage.background)}）` }
+  }
+  if (options.openBlack !== undefined) {
+    return {
+      ok: true,
+      declared: true,
+      note: `${label}有效像素 ${percent}%（< ${String(MIN_SUBJECT_COVERAGE * 100)}%，底色灰度 ${String(coverage.background)}）`
+        + ` —— 页面已声明 \`data-open-black\`（${options.openBlack}），按有意黑场放行（不再告警）`,
+    }
   }
   return {
     ok: false,
@@ -179,7 +200,9 @@ export interface CutCoverageSummary {
   readonly measured: number
   readonly unmeasured: number
   readonly blank: readonly { readonly cut: number; readonly coverage: number }[]
-  /** 全部切点都测到且无压黑。 */
+  /** 低于阈值但切后那一镜声明了 `data-open-black` 的切点（按声明放行，不计入 blank）。 */
+  readonly declared: readonly { readonly cut: number; readonly coverage: number }[]
+  /** 全部切点都测到且无未声明压黑。 */
   readonly ok: boolean
   /** 回执那一行（未全过时带 ⚠ 前缀）。 */
   readonly note: string
@@ -191,20 +214,35 @@ export interface CutCoverageSummary {
  * 真机教训：旧实现把所有 `undefined`（抽帧失败）过滤掉后仍打印「全部通过」——
  * 假绿比告警更坏。这里把「未测到」单独计数并明确判 `ok:false`，文案里直说
  * 「不能算通过」，不让人把环境/解码失败当成画面没问题。
+ *
+ * W3 强化 P0-2：`options.openBlack[i]` = 切点 i 之后那一镜是否声明 `data-open-black`。
+ * 声明过的切点即使压黑也按有意黑场放行（进 `declared`、不进 `blank`），回执仍列出切点与占比。
  */
 export function summarizeCutCoverage(
   cuts: readonly number[],
   measured: readonly (number | undefined)[],
-  options: { readonly minCoverage?: number } = {},
+  options: { readonly minCoverage?: number; readonly openBlack?: readonly boolean[] } = {},
 ): CutCoverageSummary {
   const minCoverage = options.minCoverage ?? MIN_SUBJECT_COVERAGE
   const total = cuts.length
-  const entries = cuts.map((cut, index) => ({ cut, coverage: measured[index] }))
-  const known = entries.filter((entry): entry is { cut: number; coverage: number } => entry.coverage !== undefined)
+  const entries = cuts.map((cut, index) => ({
+    cut,
+    coverage: measured[index],
+    openBlack: options.openBlack?.[index] === true,
+  }))
+  const known = entries.filter(
+    (entry): entry is { cut: number; coverage: number; openBlack: boolean } => entry.coverage !== undefined,
+  )
   const unmeasured = total - known.length
-  const blank = known.filter((entry) => entry.coverage < minCoverage)
+  const below = known.filter((entry) => entry.coverage < minCoverage)
+  const blank = below.filter((entry) => !entry.openBlack).map(({ cut, coverage }) => ({ cut, coverage }))
+  const declared = below.filter((entry) => entry.openBlack).map(({ cut, coverage }) => ({ cut, coverage }))
   const percent = String(minCoverage * 100)
   const blankText = blank.map((entry) => `${entry.cut.toFixed(1)}s ${(entry.coverage * 100).toFixed(1)}%`).join(' / ')
+  const declaredText = declared.map((entry) => `${entry.cut.toFixed(1)}s ${(entry.coverage * 100).toFixed(1)}%`).join(' / ')
+  const declaredNote = declared.length === 0
+    ? ''
+    : `（另有 ${String(declared.length)} 处已声明 data-open-black 有意黑场：${declaredText}，按声明放行）`
 
   if (unmeasured > 0) {
     const parts: string[] = []
@@ -215,9 +253,10 @@ export function summarizeCutCoverage(
       measured: known.length,
       unmeasured,
       blank,
+      declared,
       ok: false,
       note: `⚠ **切点自检**：${String(total)} 个切点中 ${String(unmeasured)} 个未测到（抽帧失败，不能算通过）`
-        + `${parts.length === 0 ? '' : `；${parts.join('；')}`}`
+        + `${parts.length === 0 ? '' : `；${parts.join('；')}`}${declaredNote}`
         + ' —— 未测到的切点请先确认 ffmpeg 可用且成片可解码，不要把未测到当成通过。',
     }
   }
@@ -227,9 +266,11 @@ export function summarizeCutCoverage(
       measured: known.length,
       unmeasured: 0,
       blank,
+      declared,
       ok: false,
       note: `⚠ **切点自检**：${String(total)} 个切点中 ${String(blank.length)} 个压黑（< ${percent}%）：${blankText}`
-        + ' —— 若这些是**有意黑场**可忽略；否则检查切点两侧镜页的首帧/末帧是否用了 `opacity:0` 或长 delay 入场。',
+        + ' —— 若这些是**有意黑场**可忽略（镜页加 `<body data-open-black="理由">` 即按声明放行）；'
+        + `否则检查切点两侧镜页的首帧/末帧是否用了 \`opacity:0\` 或长 delay 入场。${declaredNote}`,
     }
   }
   return {
@@ -237,7 +278,8 @@ export function summarizeCutCoverage(
     measured: known.length,
     unmeasured: 0,
     blank,
+    declared,
     ok: true,
-    note: `**切点自检**：${String(total)} 个切点有效像素均 ≥ ${percent}%（全部通过）`,
+    note: `**切点自检**：${String(total)} 个切点有效像素均 ≥ ${percent}%（全部通过）${declaredNote}`,
   }
 }

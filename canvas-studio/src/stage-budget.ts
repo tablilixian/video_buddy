@@ -49,6 +49,12 @@ export interface StageBudgetOptions {
    * （如老项目 / 落地后才新开的会话），也应视为阶段二。缺省 false。
    */
   readonly landed?: boolean | undefined
+  /**
+   * F3 同目标计数的**内容令牌**（W3 强化 P1-1）：昂贵工具（`web_render_shot`）传入该镜
+   * 源内容的摘要 ⇒ 计数键 = 目标 + 内容。改了镜页/数据/素材（内容变了）就是新目标，
+   * 计次从 0 起（合法改稿不被熔断）；**同内容**反复渲仍按原阈值熔断。
+   */
+  readonly targetToken?: string | undefined
 }
 
 export interface StageBudgetVerdict {
@@ -110,7 +116,12 @@ interface SessionBudgetState {
   /** 最近一次在 pre-execute 计入的阶段一额度（供执行前守卫拒收时退回）。 */
   lastCharge?: { readonly name: string; readonly kind: ChargeKind } | undefined
   /** 最近一次在 pre-execute 放行的调用（供回滚/清理标记）。 */
-  lastAttempt?: { readonly name: string; readonly hash: string } | undefined
+  lastAttempt?: {
+    readonly name: string
+    readonly hash: string
+    /** F3：本次调用计入的目标键（含内容令牌；缺省 = 无令牌的旧键）。 */
+    readonly targetKey?: string | undefined
+  } | undefined
 }
 
 const states = new Map<string, SessionBudgetState>()
@@ -253,6 +264,7 @@ function fuseRejectReason(
   return [
     `⛔ 熔断（同目标重复生成）：${tool} 对 ${target ?? '同一目标'} 已成功 ${String(successes ?? fuse.sameTargetSuccesses)} 次。`,
     '· 核对输入是否真的变了（例如 TTS 超窗应改稿或走预检），不要靠反复重试拟合参数；或交付现有版本 / `ask_user_choice` 问用户。',
+    '· 镜页内容改过（HTML / data.json / 素材）会按新内容重新计次 —— 改稿重渲不会被这条拦；同内容反复渲先看 `web_preview_open` 三帧静帧或评审图。',
     `· ${phaseLabel(state)}`,
   ].join('\n')
 }
@@ -325,11 +337,15 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
     return { block: true, reason: fuseRejectReason('toolFail', name, args, state) }
   }
   // F3：同一昂贵工具 + 同一目标键成功次数已达阈值 → 熔断。
+  // W3 强化 P1-1：带内容令牌时计数键 = 目标 + 内容摘要 —— 改稿后重新计次，同内容照旧熔断。
+  let costTarget: string | undefined
   if (COST_TOOLS.has(name)) {
-    const target = targetKeyOf(name, args)
+    const baseTarget = targetKeyOf(name, args)
+    const target = options.targetToken === undefined ? baseTarget : `${baseTarget}|c:${options.targetToken}`
+    costTarget = target
     const successes = fuse.targetSuccess[target] ?? 0
     if (successes >= POLICY.fuse.sameTargetSuccesses) {
-      return { block: true, reason: fuseRejectReason('sameTarget', name, args, state, target, successes) }
+      return { block: true, reason: fuseRejectReason('sameTarget', name, args, state, baseTarget, successes) }
     }
   }
   // F2：连续只读/探测调用无产出（授权不豁免：授权只放配额与墙钟，不是允许空转）。
@@ -374,7 +390,7 @@ export function judgeStageBudget(name: string, args: unknown, options: StageBudg
       state.lastCharge = { name, kind: 'calls' }
     }
   }
-  state.lastAttempt = { name, hash }
+  state.lastAttempt = { name, hash, ...(costTarget === undefined ? {} : { targetKey: costTarget }) }
   return ALLOW
 }
 
@@ -444,6 +460,8 @@ export function recordToolOutcome(name: string, args: unknown, ok: boolean, sess
   const fuse = state.fuse
   const probe = PROBE_TOOLS.has(name)
   const hash = argsHash(name, args)
+  // F3 计数键取 pre-execute 算好的那个（含内容令牌）；没有令牌时回落到旧键。
+  const attemptedTarget = state.lastAttempt?.name === name ? state.lastAttempt.targetKey : undefined
   if (state.lastAttempt?.name === name) state.lastAttempt = undefined
 
   if (ok) {
@@ -453,7 +471,7 @@ export function recordToolOutcome(name: string, args: unknown, ok: boolean, sess
     fuse.failTool = undefined
     fuse.lastErrorCode = undefined
     if (COST_TOOLS.has(name)) {
-      const target = targetKeyOf(name, args)
+      const target = attemptedTarget ?? targetKeyOf(name, args)
       fuse.targetSuccess[target] = (fuse.targetSuccess[target] ?? 0) + 1
     }
     if (fuse.failHash === hash) {

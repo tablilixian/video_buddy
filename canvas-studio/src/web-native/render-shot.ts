@@ -67,6 +67,11 @@ export interface ShotRenderWindow {
   captureSize(): Promise<{ readonly width: number; readonly height: number }>
   /** 只给封面用。 */
   capturePng(): Promise<Uint8Array>
+  /**
+   * 可选：截 PNG 并把最长边缩到 `maxEdge` 以内（静帧预览用 —— 3 张 4K PNG 喂给
+   * `read_image` 又慢又没必要）。不实现时静帧探测回落到 `capturePng()`。
+   */
+  capturePngScaled?(maxEdge: number): Promise<Uint8Array>
   destroy(): void
 }
 
@@ -137,13 +142,19 @@ export interface RenderShotOutcome {
 
 const sleepDefault = (ms: number): Promise<void> => new Promise((done) => { setTimeout(done, ms) })
 
-/** 读页面自报的就绪状态（`window.__wn.ready()` 返回 `"1"`）。 */
-async function waitReady(
+/**
+ * 读页面自报的就绪状态（`window.__wn.ready()` 返回 `"1"`）。
+ *
+ * `timeoutMs` 缺省 `READY_TIMEOUT_MS`（整片渲染）；静帧探测（`preview-stills.ts`）用更短的
+ * 超时 —— 预览是「看一眼」，不该为坏页干等 30s。
+ */
+export async function waitReady(
   win: ShotRenderWindow,
   sleep: (ms: number) => Promise<void>,
   now: () => number,
+  timeoutMs: number = READY_TIMEOUT_MS,
 ): Promise<boolean> {
-  const deadline = now() + READY_TIMEOUT_MS
+  const deadline = now() + timeoutMs
   while (now() < deadline) {
     if (await win.evaluate('window.__wn && window.__wn.ready() === "1"') === true) return true
     await sleep(100)
@@ -502,7 +513,7 @@ export async function renderShot(request: RenderShotRequest, deps: RenderShotDep
  * 为什么两者都要：视口对但截图不对 = 静默 1x（隐藏的降级，必须抓出来）；
  * 截图对但视口不对 = 画面被裁（尺寸对也没意义）。判据在 `judgeGeometry`。
  */
-async function geometryOf(win: ShotRenderWindow): Promise<GeometryProbe> {
+export async function geometryOf(win: ShotRenderWindow): Promise<GeometryProbe> {
   const raw = await win.evaluate('window.__wn.geometry()')
   let parsed: { innerWidth?: unknown; innerHeight?: unknown; dpr?: unknown } = {}
   try {

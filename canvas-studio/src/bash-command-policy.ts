@@ -58,6 +58,14 @@ export interface BashPolicyDeps {
    * 回退读它（重载 / 重启后内存表丢失不让门禁 fail-open）。不给 = 不做回退。
    */
   readonly storyboardGenreOf?: (cwd: string | undefined) => Promise<SkillGenre | undefined>
+  /**
+   * 会话 cwd + 工具名 + 入参 → F3 同目标计数的**内容令牌**（W3 强化 P1-1）。
+   *
+   * 目前只有 `web_render_shot` 用它：令牌 = 该镜源内容（HTML / data.json / tokens.css /
+   * assets）摘要 ⇒ 改稿后重新计次、同内容照旧熔断。解析不出 / 读盘失败返回 undefined
+   * （fail open：回落到无令牌的旧目标键）。
+   */
+  readonly targetTokenOf?: (cwd: string | undefined, name: string, args: unknown) => Promise<string | undefined>
 }
 
 /** 插件包根目录（lib/bash-command-policy.js → 包根）；用于拦住创作会话对实现源码的读取。 */
@@ -122,11 +130,22 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       const landed = creationSession && deps.storyboardLandedOf !== undefined
         ? await deps.storyboardLandedOf(exec.agent?.session?.header?.cwd)
         : undefined
+      // W3 强化 P1-1：昂贵渲染按「目标 + 镜页内容摘要」计次 —— 改稿即新目标（重新计次），
+      // 同内容反复渲仍熔断。只对 web_render_shot 算；解析不出 / 读盘失败 fail open（不传令牌）。
+      let targetToken: string | undefined
+      if (creationSession && exec.name === 'web_render_shot' && deps.targetTokenOf !== undefined) {
+        try {
+          targetToken = await deps.targetTokenOf(exec.agent?.session?.header?.cwd, exec.name, exec.arguments)
+        } catch {
+          targetToken = undefined
+        }
+      }
       const budgetVerdict = judgeStageBudget(exec.name, exec.arguments, {
         creationSession,
         sessionKey: sessionIdOf(exec),
         now: Date.now(),
         ...(landed === undefined ? {} : { landed }),
+        ...(targetToken === undefined ? {} : { targetToken }),
       })
       if (budgetVerdict.block) {
         ctx.logger.warn(`[canvas-studio] 阶段预算耗尽，拒收：${exec.name}`)

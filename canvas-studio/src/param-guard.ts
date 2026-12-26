@@ -315,7 +315,8 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   sound: '结构化 JSON 字符串（BGM 参数 + 音效点），占位形态同上',
   facts: '结构化 JSON 字符串（事实锚点，每条带来源 URL）',
   assets: '结构化 JSON 字符串（素材清单，只存引用）',
-  patch: 'CV-510 结构化 JSON 字符串（write_storyboard patch 模式：shotId + 白名单字段），占位/非法由 applyStoryboardPatch 逐字段拒收',
+  patch: '结构化补丁（同名跨工具共用一条分类）：write_storyboard = JSON 字符串（shotId + 白名单字段），由 applyStoryboardPatch 逐字段拒收；'
+    + 'web_write_shot_html = 数组 [{find, replace, all?}]（镜页局部补丁），形状与命中次数由 applyHtmlPatch 逐条校验（未命中 / 多处命中整批拒收，文件不动）',
   constraints: '结构化 JSON 字符串（硬约束数组，落地后逐次注入）',
   // —— REQ-034（CV-327）render_composition ——
   manifest: '结构化 JSON 字符串（CompositionManifest：meta + tracks），占位形态（`{}` / 缺键）由 JSON.parse + validateManifest 逐项拒收，比「整篇只是占位词」这把通用尺子更准',

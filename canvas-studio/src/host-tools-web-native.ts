@@ -79,6 +79,12 @@ import { judgeShotIdAgainstStoryboard } from './web-native/shot-id.js'
 import {
   clearRenderFingerprint, computeRenderFingerprint, judgeRenderReuse, newestAssetMtimeMs, readRenderFingerprint, writeRenderFingerprint,
 } from './web-native/source-fingerprint.js'
+import {
+  probePreviewStills,
+  type PreviewStillsDeps, type PreviewStillsOutcome, type PreviewStillsRequest,
+} from './web-native/preview-stills.js'
+import { applyHtmlPatch, parseHtmlPatchParam } from './web-native/html-patch.js'
+import { judgeExternalEdit, readWriteLedger, sha256OfText } from './web-native/write-ledger.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -87,6 +93,35 @@ export interface WebNativeToolDeps {
   readonly port: number | (() => number | undefined)
   /** 设置页「视频默认分辨率」——项目 plan 没显式选过清晰度时，成片输出规格沿用它。 */
   readonly defaultVideoResolution?: () => unknown
+  /**
+   * 注入点（测试用假静帧探测）：缺省走 `probePreviewStills` + 真 Electron 渲染窗口。
+   * 不注入时在无 Electron 的环境（node 测试）会优雅降级成「静帧未截到」，不影响回执其余部分。
+   */
+  readonly previewStills?: (request: PreviewStillsRequest, deps: PreviewStillsDeps) => Promise<PreviewStillsOutcome>
+}
+
+/** `web_preview_open` 回执里的三帧静帧段（纯函数，便于断言文案）。 */
+export function previewStillsLines(outcome: PreviewStillsOutcome): string[] {
+  if (!outcome.ok) {
+    return [`⚠ 三帧静帧未截到：${outcome.note}`]
+  }
+  const lines: string[] = [
+    `三帧静帧（${outcome.note}；用 \`read_image\` 逐张看：第 0 帧看构图 / 中段看因果 / 末段前看动画是否撑到片尾）：`,
+  ]
+  for (const still of outcome.stills) {
+    const size = still.width === undefined || still.height === undefined
+      ? ''
+      : `，${String(still.width)}×${String(still.height)}`
+    const coverage = still.coverage === undefined
+      ? ''
+      : `，有效像素 ${(still.coverage.coverage * 100).toFixed(1)}%`
+    const seek = still.seekOk ? '' : '　⚠ seek 回执未过'
+    lines.push(`  - 第 ${String(still.frame)} 帧（${still.timeSec.toFixed(2)}s）：\`${still.path}\`（${String(still.bytes)}B${size}${coverage}）${seek}`)
+  }
+  if (outcome.coverageVerdict !== undefined) lines.push(`首帧自检：${outcome.coverageVerdict.note}`)
+  if (outcome.geometryNote !== undefined) lines.push(`⚠ ${outcome.geometryNote}`)
+  if (outcome.seekNote !== undefined) lines.push(`⚠ ${outcome.seekNote}`)
+  return lines
 }
 
 /**
@@ -281,6 +316,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '（+ 可选 `data.json`），首次写入自动生成 `tokens.css` 与随包字体，写完立即跑 WN 预检并回执'
         + '（含 WN-11/12/13 三条质量 warning：SVG 属性里的 var()、svg 内游离 div、虚线周期与线长不符 —— 不挡渲染，但会让画面错）。'
         + '**预检不过也照样写入**（改稿是循环：写入 → 看报错 → 改 → 再写），但回执会说清哪几条没过、该镜不会被渲染。'
+        + '**改稿优先用 `patch` 局部补丁**：`patch: [{ find, replace, all? }]` 只改现有 HTML 的几处（每条 `find` 必须恰好命中 1 处，否则整批不落盘并点名第几条），不必重传整份 HTML；'
+        + '补丁写入与整份写入走**同一套** WN 预检 / 绑定摘要 / 渲染指纹。**不要用 `bash`/`sed -i`/`edit` 直改 `web-native/<shotId>/index.html`** —— 直改绕过预检，渲染回执会点名「外部改动」。'
         + '路径锁死：`shotId` 只允许 `[A-Za-z0-9_-]{1,64}`，跨项目写入直接拒；**镜号必须与已落地故事板 `04_storyboard.scenes[].shots[].id` 逐字一致**（大小写不符直接拒收并给出正确镜号）。'
         + '纪律：① 数字/文案一律用 `data-bind="token"` + `data.json` 绑定，不要把值写死在 HTML 里；'
         + '② 页面禁外链、禁音轨、禁系统字体（用 `tokens.css` 的 `--wn-*`）；③ 非 3D 镜动画只走 CSS animation/keyframes。'
@@ -311,6 +348,21 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           description: '可选：3D 镜的作者脚本（纯 JS，暴露 window.__wn3d = { buildReady, renderAt(t) }）。'
             + '给了就自动内联并标 data-wn-three；不要自己把 <script> 写进 html。'
             + 'renderAt(t) 必须是纯函数（同一 t 同一帧）；随机布局用固定种子在 buildReady 前展开',
+        },
+        patch: {
+          type: 'array' as const,
+          description: '可选：局部补丁数组 `[{ find, replace, all? }]` —— 只改**已有** HTML 的几处（改稿首选，替代 bash/sed/edit 直改）。'
+            + '每条按顺序在上一条结果上替换；`find` 缺省必须**恰好命中 1 处**（0 处或 >1 处整批不落盘并点名第几条），传 `all:true` 才全部替换；'
+            + '`replace` 传空串即删除。与 `html` / `template` / `script` 互斥，可与 `dataJson` / `shotSeconds` 同传；补丁后照常跑 WN 预检并回执',
+          items: {
+            type: 'object' as const,
+            additionalProperties: false,
+            properties: {
+              find: { type: 'string' as const, description: '要替换的原文片段（必须与盘上 HTML 逐字一致，含空白）' },
+              replace: { type: 'string' as const, description: '替换成的新片段（删除就传空串 ""）' },
+              all: { type: 'boolean' as const, description: '可选：true = 替换全部命中；缺省 false = 必须恰好 1 处' },
+            },
+          },
         },
         dataJson: {
           // 同 CV-496 assetSlots/slots：模型会把对象转成 JSON 字符串再传（真机 9 连败），
@@ -351,10 +403,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           })
         }
         const hasTemplate = templateName !== ''
+        // W3 强化 P0-3：局部补丁（改稿首选）—— 只改现有 HTML 的几处，仍走整条写入管线。
+        const patchEdits = parseHtmlPatchParam(a.patch)
+        const hasPatch = patchEdits.length > 0
         if (hasTemplate) {
           const conflicts: string[] = []
           if (rawHtml.trim() !== '') conflicts.push('`html`（模板自带整份 HTML，不要同时传）')
           if (scriptInput !== undefined) conflicts.push('`script`（模板已自带内联脚本与 data-wn-three，再传会重复/破坏契约）')
+          if (hasPatch) conflicts.push('`patch`（模板是整镜脚本，不能打补丁；改镜长用 shotSeconds）')
           if (a.dataJson !== undefined && a.dataJson !== null && a.dataJson !== '') {
             conflicts.push('`dataJson`（脚本镜模板没有 data-bind，不接收 data.json；改镜长用 shotSeconds）')
           }
@@ -365,15 +421,42 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             })
           }
         }
-        if (rawHtml.trim() === '' && !hasTemplate) {
+        if (hasPatch) {
+          const conflicts: string[] = []
+          if (rawHtml.trim() !== '') conflicts.push('`html`（patch 改现有页面，与整份覆盖写二选一）')
+          if (scriptInput !== undefined) conflicts.push('`script`（3D 脚本重写请传整份 html/script；patch 只改现有 HTML）')
+          if (conflicts.length > 0) {
+            throwError('CS-WEB-004', {
+              detail: `web_write_shot_html 参数互斥：\`patch\` 不能与 ${conflicts.join('、')} 同传。`
+                + '改几处用 `patch`，重写整页用 `html`（二选一）',
+            })
+          }
+        }
+        if (rawHtml.trim() === '' && !hasTemplate && !hasPatch) {
           throwError('CS-WEB-004', {
-            detail: 'web_write_shot_html 需要 `html`（完整 HTML 字符串）或 `template`（脚本镜模板名 `ev-<slug>`）之一',
+            detail: 'web_write_shot_html 需要 `html`（完整 HTML 字符串）或 `template`（脚本镜模板名 `ev-<slug>`）或 `patch`（改已有页面的几处）之一',
           })
         }
         const projectId = await deps.resolveProjectId(deps.registry, exec.agent?.session.header.cwd)
         // CV-500 P0-1：盘路径统一走 registry 解析的项目目录（标题 sanitize），不拿 projectId 拼。
         const projectDir = deps.registry.projectDir(projectId)
         await assertShotIdInStoryboard(deps, projectId, shotId)
+        // P0-3：局部补丁在**写盘之前**整批试算 —— 任一未命中 / 多处命中直接拒收，文件一字不动。
+        let patchedHtml: string | undefined
+        let patchNote = ''
+        if (hasPatch) {
+          const paths = shotPaths(projectDir, projectId, shotId)
+          const current = await readFile(paths.htmlPath, 'utf8').catch(() => undefined)
+          if (current === undefined) {
+            throwError('CS-WEB-004', {
+              detail: `该镜还没有 HTML（${paths.htmlPath}）—— \`patch\` 只能改已有页面；首写请传完整 \`html\``,
+            })
+          }
+          const patched = applyHtmlPatch(current, patchEdits)
+          if (!patched.ok) throwError('CS-WEB-004', { detail: `${patched.note}（文件未改动）` })
+          patchedHtml = patched.html
+          patchNote = patched.note
+        }
         const canvas = parseCanvas(a.width, a.height)
         // 脚本镜模板白名单 / 画幅校验：全部在写盘之前完成，失败不落盘。
         let resolvedTemplate: LoadedThreeTemplate | undefined
@@ -406,7 +489,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         let effectiveSeconds = explicitSeconds ?? storyboardSeconds
         if (measuredLocked && storyboardSeconds !== undefined) effectiveSeconds = storyboardSeconds
         // 模板实例化：Host 读取模板 HTML，替换 body[data-shot-seconds]，后续写盘/预检/回执走同一套路径。
-        let html = rawHtml
+        let html = patchedHtml ?? rawHtml
         let templateSeconds: number | undefined
         if (resolvedTemplate !== undefined) {
           let targetSeconds = effectiveSeconds
@@ -439,6 +522,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             ? (canvas === undefined ? {} : { canvas })
             : { canvas: { width: THREE_TEMPLATE_CANVAS.width, height: THREE_TEMPLATE_CANVAS.height } }),
           ...(a.fps === undefined ? {} : { fps: Number(a.fps) }),
+          via: hasPatch ? 'patch' : 'write',
         })
         // 实测锁定的镜：页面上若自己写了不同的 data-shot-seconds，统一改回故事板实测值
         // （否则页面声明与权威镜长分叉，渲染仍按故事板锁值，但读页面的人会误判）。
@@ -461,6 +545,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           `落点：\`${result.shotDir}\`（HTML ${String(result.htmlBytes)}B${result.dataBytes === 0 ? '' : ` · data.json ${String(result.dataBytes)}B`}`
             + `${result.scriptBytes === 0 ? '' : ` · 内联脚本 ${String(result.scriptBytes)}B`}）`,
         ]
+        if (hasPatch) {
+          lines.push(`🔧 补丁写入：${patchNote}（走与整份写入同一套预检 / 绑定摘要 / 指纹；无需 bash/sed/edit 直改）`)
+        }
         if (result.bindings !== undefined) lines.push(result.bindings.note)
         // 模板实例化回执：模板名 + 上游来源标识 + 最终镜长 + 逐条预检（WN-07 是预期 warning）。
         if (resolvedTemplate !== undefined) {
@@ -495,10 +582,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         )
         lines.push(...(result.ok
           ? [resolvedTemplate !== undefined
-            ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+            ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）—— 回执给三张 PNG 路径，用 `read_image` 逐张核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
             : script === undefined
-              ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
-              : '下一步：先 `web_preview_open({ shotId })` 核对；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
+              ? '下一步：先 `web_preview_open({ shotId, atFrame })` 看三帧（0 / 中段 / 末段前）—— 回执给三张 PNG 路径，用 `read_image` 逐张核对构图与画面英文标签是否违和 → 定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft**）。多镜成片用 `web_render_timeline({ shotIds, quality: "high", ... })`。'
+              : '下一步：先 `web_preview_open({ shotId })`（回执给三张 PNG 路径，`read_image` 核对）；定稿直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（3D 脚本有问题会在渲染回执里点名 frame + reason，改 `script` 参数重写即可；不要先渲 draft）。']
           : [
             '**该镜当前不会被渲染**（预检有 error）。逐条改完再写一次即可 —— 不要为了过预检把 `data-bind` 删掉改成硬编码文案。',
             ...(scriptFailed
@@ -530,7 +617,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**输出尺寸按项目输出规格（创建页选择的画幅+清晰度；缺省 1080P）**：`width`/`height` 只决定设计画布，最终成片会缩放到项目规格尺寸；`quality` 只控编码质量/采集倍率，不会把 1080P 变成 4K。'
         + '回执含七字段：预检结果 / 帧数 / 时长真值 / 产物路径 / 实际编码分辨率 / 码率 / 路线标注。'
         + '`quality`: `high`（默认，2x 采集超采样 / crf18）/ `standard`（2x 采集超采样 / crf23）/ `draft`（1x 采集 / crf23，仅临时看节奏）；三者成片尺寸均按项目输出规格。'
-        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4、不耗时）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）。'
+        + '**定稿一次到位**：预览构图用 `web_preview_open`（不产 mp4，约 2–3s 出三帧 PNG 供 `read_image` 看）；定稿直接缺省 high 一次出片（含抽帧评审拼版图，可 `read_image` 核对 acceptance：只读观察、不据此重渲）—— **不要「先 draft 再 high」**（真机 session-3db418cc 3 镜多渲 5 次 draft 白花 ~2.5 分钟）。'
         + '取消（用户中断）会释放窗口、终止 ffmpeg 并清掉半截产物，直接重跑即可。'
         + '**无变更不重渲**：三份源文件 + 渲染参数（含输出尺寸）指纹未变时复用上一次成片（不新增版本节点），回执说明；确需重渲传 `force:true`。',
       parameters: {
@@ -597,6 +684,14 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const outputPath = join(outDir, `${shotId}.mp4`)
         const coverPath = join(outDir, `${shotId}.png`)
         const shellUrl = shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas)
+        // W3 强化 P0-3：盘上 index.html 与「最近一次管线写入台账」比对 —— 不一致 = 被 bash/sed/edit
+        // 直改过（绕过 WN 预检与绑定摘要）。台账缺失判不出，不报。
+        const currentHtmlText = await readFile(paths.htmlPath, 'utf8').catch(() => undefined)
+        const externalEdit = judgeExternalEdit({
+          ledger: await readWriteLedger(projectDir, shotId),
+          currentSha: currentHtmlText === undefined ? undefined : sha256OfText(currentHtmlText),
+          shotId,
+        })
 
         // CV-502 · C：三份源文件 + 渲染参数的指纹。失败一律 fail open（算不出就照旧渲），
         // 命中则复用上一次成片并**直接返回** —— 后面的绑卡 / 版本链 / 指标计数都不该发生。
@@ -662,6 +757,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const lines: string[] = []
         let snapshotNote: SnapshotReview | undefined
         if (quality.fellBack) lines.push(`⚠ 未识别的 quality（${String(a.quality)}），已按 high 处理`)
+        if (externalEdit.external) lines.push(externalEdit.note)
         if (!outcome.started) {
           // 预检现在挡下了：旧缓存必须清掉，否则下次源文件修好后 mp4 仍在、指纹仍是旧值，
           // 会被误当成「源码未变」复用一份本不该存在的片。
@@ -702,11 +798,17 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push('（draft 草稿档：只用于临时看节奏/排查；定稿成片请直接 `web_render_timeline({ shotIds, quality: "high", ... })` —— 它只把草稿镜按 high 重渲、正式档复用，不必逐镜再调 `web_render_shot high`。）')
         }
         // CV-502 · J1：封面就是第 0 帧，顺手判「画面是不是空的」（D3：<2% 只 warning）。
+        // W3 强化 P0-2：页面声明了 `data-open-black` 就按有意黑场放行（不再反复告警）；
+        // 回执把首帧图路径直接挂在自检行上 —— 不必等绑卡成功才给路径，随时 `read_image` 核对。
         if (withCover && existsSync(coverPath)) {
           const cover = measureCoverageOfPng(await readFile(coverPath))
           if (cover !== undefined) {
-            const verdict = judgeFrameCoverage(cover, '首帧')
-            lines.push(`**首帧自检**：${verdict.note}`)
+            const verdict = judgeFrameCoverage(
+              cover,
+              '首帧',
+              declaration.openBlack === undefined ? {} : { openBlack: declaration.openBlack },
+            )
+            lines.push(`**首帧自检**：${verdict.note}（首帧图：\`${coverPath}\`，可 \`read_image\` 核对）`)
           }
         }
         if (outcome.cancelled) lines.push('（已取消：窗口与子进程都已清理，该镜未产出。）')
@@ -839,6 +941,11 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             '**人眼只判**：要素是否可见 / 几何是否成立（看原分辨率关键区或大格图；缩略图看不清 ≠ 没问题）',
           )
         }
+        // W3 强化 P1-2：成功回执末行把「先看三帧再渲 + patch 改稿」再点一次 —— 预览闸门
+        // 与改稿纪律不能只躺在文档里（W3 5 会话 52 次非最终渲染 = 43.7 分钟，大半是拿渲染当预览）。
+        if (outcome.ok && outcome.receipt !== undefined) {
+          lines.push('**下次先看三帧再渲**：改稿用 `web_write_shot_html({ shotId, patch: [{ find, replace }] })`（不用 bash/sed 直改）→ `web_preview_open({ shotId })` 拿三张 PNG 路径 → `read_image` 逐张看 → 没问题再 `web_render_shot`（缺省 high，不先渲 draft）。')
+        }
         // 只有成功产出才记指纹；失败 / 取消清掉旧指纹，绝不把半截片留给下一次复用。
         if (fingerprint !== null) {
           if (outcome.ok) {
@@ -853,10 +960,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
     defineTool({
       name: 'web_preview_open',
       description:
-        '**打开某一镜的弹层预览**（改完 HTML 想先看一眼，不想先渲 2 分钟时用）。'
-        + '返回该镜的预览地址（宿主 shell 页 + 沙箱 iframe），客户端弹层据此加载；`atFrame` 可指定停在第几帧。'
+        '**打开某一镜的预览并截三帧静帧图**（改完 HTML 想先看一眼，不想先渲 2 分钟时用）。'
+        + '复用渲染窗口只 seek + 截 PNG（不建编码器、不调 ffmpeg，约 2–3s）⇒ 回执给出 0 / 中段 / 末段前三张 PNG 的绝对路径，'
+        + '**直接 `read_image` 逐张看**（构图、画面英文标签是否违和、是否空拍）；首帧顺手算有效像素占比（< 2% 告警）。'
+        + '同时返回该镜的预览地址（宿主 shell 页 + 沙箱 iframe）与画幅/帧数；`atFrame` 可指定停在第几帧。'
         + '预览与成片吃**同一份下发内容**（seek runtime 由路由注入）⇒「预览第 N 帧 = 成片第 N 帧」成立。'
-        + '边界：预览不产生 mp4；要成片仍须 `web_render_shot`。',
+        + '边界：预览不产生 mp4（也不触发版本链）；要成片仍须 `web_render_shot`。',
       parameters: {
         shotId: { type: 'string' as const, description: '镜 id（须已由 web_write_shot_html 写过）' },
         atFrame: { type: 'number' as const, description: '可选：打开后停在第几帧（从 0 开始；缺省第 0 帧）' },
@@ -867,7 +976,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         schema: {
           type: 'object' as const,
           additionalProperties: false,
-          properties: { text: { type: 'string' as const, description: '预览地址 + 画幅 + 该镜现状（是否过了预检）' } },
+          properties: { text: { type: 'string' as const, description: '预览地址 + 画幅 + 三帧静帧路径与首帧自检 + 该镜现状（是否过了预检）' } },
         },
         render: renderTextResult,
       },
@@ -903,6 +1012,34 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         })
         // CV-502 · N5：预览不经过渲染前预检 —— 这里补一次注入自检，用户点开前就知道会不会满屏 `___`。
         const recheck = await recheckShot({ projectDir, projectId, shotId }).catch(() => undefined)
+        // W3 强化 P0-1：三帧静帧（只 seek + 截 PNG，不编码 mp4）。失败不影响预览地址回执。
+        const stillsRequest: PreviewStillsRequest = {
+          projectDir,
+          projectId,
+          shotId,
+          canvas,
+          fps,
+          ...(declaration.shotSeconds === undefined ? {} : { shotSeconds: declaration.shotSeconds }),
+          ...(declaration.openBlack === undefined ? {} : { openBlack: declaration.openBlack }),
+          shellUrl: shellUrlOf(baseUrlOf(deps.port), projectId, shotId, canvas),
+        }
+        let stills: PreviewStillsOutcome
+        try {
+          const probe = deps.previewStills ?? probePreviewStills
+          const stillsDeps: PreviewStillsDeps = {
+            createWindow: createRenderWindowFactory(),
+            displayDpr: deps.previewStills !== undefined ? 1 : displayScaleFactor(),
+            log: (message: string) => { console.info(message) },
+          }
+          stills = await probe(stillsRequest, stillsDeps)
+        } catch (cause) {
+          stills = {
+            ok: false,
+            stills: [],
+            elapsedMs: 0,
+            note: `静帧探测不可用：${cause instanceof Error ? cause.message : String(cause)}`,
+          }
+        }
         return {
           text: [
             `预览地址：${url}`,
@@ -915,7 +1052,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               ? '⚠ 该镜没有 data.json：`data-bind` 会以占位文本显示（有意的静态镜可忽略）'
               : `data.json 已就位（${String(Buffer.byteLength(shot.data))}B）—— 预览里的数字就是成片里的数字`,
             ...(recheck?.htmlExists === true ? [recheck.compact] : []),
-            '改完 HTML 重新 `web_write_shot_html` 再刷新预览即可（不用重渲）；确认观感后直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft 再 high**）。',
+            ...previewStillsLines(stills),
+            '改完 HTML 重新 `web_write_shot_html` 再 `web_preview_open` 截三帧 `read_image` 核对（不用重渲）；三帧都没问题再直接 `web_render_shot({ shotId, quality: "high" })` 一次出片（缺省就是 high，含评审拼版图；**不要先渲 draft 再 high**）。',
           ].join('\n'),
         }
       },
@@ -1192,6 +1330,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         })
         // CV-502 · J1：拼完逐切点取「切后首帧」，压黑的切点汇总成一行（D3：只 warning）。
         // 取切点后连续 2 帧的最低占比：按前缀和取整可能取到上一镜的末帧（§10.1 实现提示）。
+        // W3 强化 P0-2：切后那一镜声明了 `data-open-black` ⇒ 该切点按有意黑场放行（不告警）。
         const cuts = cutTimesOf(segments.map((segment) => segment.durationSeconds))
         if (cuts.length > 0) {
           const frameSec = fps > 0 ? 1 / fps : 0.033
@@ -1203,8 +1342,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             }
             return values.length === 0 ? undefined : Math.min(...values)
           }))
+          const openBlack = await Promise.all(segments.slice(1).map(async (segment) => {
+            const decl = await readShotDeclaration({ projectDir, projectId, shotId: segment.shotId }).catch(() => undefined)
+            return decl?.openBlack !== undefined
+          }))
           // 未测到（undefined）单独计数，不能静默过滤后仍报「全部通过」（假绿）。
-          lines.push(summarizeCutCoverage(cuts, measured).note)
+          lines.push(summarizeCutCoverage(cuts, measured, { openBlack }).note)
         }
         // T-23：给了音源就混音（画面 -c:v copy，音轨 loudnorm 到 −16 LUFS / 真峰 ≤ −2 dBTP）
         const hasAudioSource = typeof a.narrationPath === 'string'

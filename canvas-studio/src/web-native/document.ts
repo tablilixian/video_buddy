@@ -55,6 +55,31 @@ export interface HtmlDocument {
   readonly declaredCanvas: { readonly width: number; readonly height: number } | undefined
   /** 声明画幅的来源（用于回执文案与冲突定位）。 */
   readonly declaredCanvasSource: string | undefined
+  /**
+   * `data-open-black`（W3 强化 P0-2）：页面显式声明「首帧有意黑场 / 空场」，理由写进属性值。
+   * 未声明 / `false` / `0` ⇒ undefined。声明后首帧覆盖率告警按声明放行（不再反复告警）。
+   */
+  readonly declaredOpenBlack: string | undefined
+}
+
+/**
+ * 解析 `data-open-black` 声明（只认 `<body>` / `<html>` 上的属性，避免被任意元素误触）。
+ *
+ * - 属性不存在、或值是真值否定（`false` / `0` / `no` / `off`）⇒ undefined；
+ * - 空值 / `true` / `1` ⇒ 理由归一为「有意黑场」；
+ * - 其他值 ⇒ 原样当理由（回执里照抄，便于对账）。
+ */
+export function openBlackOf(elements: readonly HtmlElement[]): string | undefined {
+  for (const element of elements) {
+    if (element.tag !== 'body' && element.tag !== 'html') continue
+    const attr = element.attributes.find((entry) => entry.name === 'data-open-black')
+    if (attr === undefined) continue
+    const value = attr.value.trim()
+    const lower = value.toLowerCase()
+    if (['false', '0', 'no', 'off'].includes(lower)) continue
+    return value === '' || lower === 'true' || value === '1' ? '有意黑场' : value
+  }
+  return undefined
 }
 
 const TAG_PATTERN = /<([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^<>"'])*?)(\/?)>/gu
@@ -194,5 +219,6 @@ export async function loadHtmlDocument(htmlPath: string): Promise<HtmlDocument> 
     declaresLoop,
     declaredCanvas: declared.canvas,
     declaredCanvasSource: declared.source,
+    declaredOpenBlack: openBlackOf(elements),
   }
 }

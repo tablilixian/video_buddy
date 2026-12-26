@@ -502,17 +502,20 @@ export function judgeNarrationWindows(input: {
     // audio-first（2026-12-17）：镜长随实测走，不再拿「估算字数 vs 镜窗口」拦截/提示；
     // 只留单句长度合理性提示（过短知识点薄 / 过长字幕放不下），绝不拒收。
     input.lines.forEach((line, index) => {
-      const chars = line.text.trim().length
-      if (chars === 0) return
+      // 2026-12-26（W0 强化 P0-4）：长度提示按**等效字数**判（英文等拉丁文本 ÷3），
+      // 否则 118 字符的英文句会被按 raw chars 误报「>60 字偏长」（真机 fbcb02a4 9 段里 7 段、
+      // f7d4860b 14 段里 8 段），把 W0 回执淹成噪音。
+      const chars = speechEffectiveChars(line.text)
+      if (chars <= 0) return
       const shotLabel = line.shotId === undefined || line.shotId === '' ? `第 ${String(index + 1)} 段` : `第 ${String(index + 1)} 段（镜 ${line.shotId}）`
       if (chars > 60) {
         warnings.push(
-          `⚠ 时长：${shotLabel} 旁白 ${String(chars)} 字偏长（>60 字）—— 仅提示、不拦截；`
+          `⚠ 时长：${shotLabel} 旁白 ${String(chars)} 等效字偏长（>60 等效字）—— 仅提示、不拦截；`
           + 'audio-first 下镜长按实测自动确定，本次照常合成，无需重试。',
         )
       } else if (chars < 8) {
         warnings.push(
-          `⚠ 时长：${shotLabel} 旁白仅 ${String(chars)} 字，知识点太薄（仅提示、不拦截）。`,
+          `⚠ 时长：${shotLabel} 旁白仅 ${String(chars)} 等效字，知识点太薄（仅提示、不拦截）。`,
         )
       }
     })

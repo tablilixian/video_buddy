@@ -167,8 +167,15 @@ export const NARRATION_CHARS_PER_SECOND = 5
  */
 export const NARRATION_BUDGET_TOLERANT_RATIO = 0.15
 
-/** 实测语速的样本门槛：至少这么多段合格配音（每段 ≥ `MIN_SAMPLE_CHARS` 字、≥ `MIN_SAMPLE_SECONDS` 秒）。 */
-export const NARRATION_MEASURE_MIN_SAMPLES = 3
+/**
+ * 实测语速的样本门槛：至少这么多段合格配音（每段 ≥ `MIN_SAMPLE_CHARS` 字、≥ `MIN_SAMPLE_SECONDS` 秒）。
+ *
+ * 2026-12-26（W0 强化 P1-4）：原值 3。故事板阶段新增试音（`tts_narration({ audition: true })`）后，
+ * 试音节点本身就是 1 段代表性样本；门槛卡在 3 会让「试音校准过」的项目在 W0 首批预算估算时
+ * 仍回落到默认 5 字/秒（真机实测 6.85 ⇒ 低估 37% ⇒ 放得下的稿子被误判超预算、删稿重来）。
+ * 现在 1 段起用：结果仍夹在 [MEASURED_CPS_MIN, MEASURED_CPS_MAX]，且只用中位数，单段离群也拉不偏。
+ */
+export const NARRATION_MEASURE_MIN_SAMPLES = 1
 const MIN_SAMPLE_CHARS = 10
 const MIN_SAMPLE_SECONDS = 1
 /** 实测语速的合理区间：超出按边界取（脏数据 / 被裁过的音频不该把估算带偏到离谱）。 */
@@ -406,18 +413,21 @@ function projectedSeconds(entry: BudgetLedgerEntry, lines: readonly NarrationLin
 function budgetRejectMessage(budget: NarrationBudgetVerdict): string {
   const rateNote = budget.rateSource === 'measured'
     ? `本项目已合成配音的实测语速 ${budget.charsPerSecond.toFixed(2)} 字/秒`
-    : `默认语速 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒 —— 本项目还没有可用的实测样本`
+    : `默认语速 ${String(NARRATION_CHARS_PER_SECOND)} 字/秒 —— 本项目还没有可用的实测样本（可先 tts_narration({ audition: true }) 试音 1 句校准）`
+  // 2026-12-26（W0 强化 P0-3）：拒收必须给「改一个参数就能过」的可执行出口，不让模型去绕道。
+  const suggestedSpeed = Math.max(0.5, Math.min(2, Math.ceil((budget.estimate.totalSeconds / Math.max(0.1, budget.targetSeconds * 0.9)) * 100) / 100))
+  const speedExit = suggestedSpeed <= 2
+    ? `① 提速：传 \`speed: ${String(suggestedSpeed)}\`（≤2.0，估算按倍率折算）；`
+    : '① 提速：所需 speed 已超过 2.0 上限，单靠提速放不下，走 ②/③；'
   return `旁白估算 ${budget.estimate.totalSeconds.toFixed(1)}s，超出目标 ${budget.targetSeconds.toFixed(1)}s 共 ${budget.overBySeconds.toFixed(1)}s`
     + ' —— **本次一段都没有合成，额度未花**（预检在花钱之前）。'
     + `当前 ${String(budget.estimate.totalChars)} 字，按 ${rateNote} 估算${budget.speed === 1 ? '' : `（已含 speed ${String(budget.speed)}）`}，`
     + `目标时长最多放得下约 ${String(budget.maxChars)} 字。`
-    + '三选一：① 提速：传 `speed`（如 1.2 —— 估算会按倍率折算）；'
+    + `三选一（任选其一，改完直接重跑本工具）：${speedExit}`
     + `② 删到约 ${String(budget.maxChars)} 字（先删结论性重复句，别删信息点）；`
-    + '③ 若用户其实要更长的片子，先把目标时长改大（故事板/交付目标）再来配旁白。'
-    + '⛔ **不要改用 tts_voiceover 逐段合成来绕过本预检**——它没有预算检查，逐段调用照样花钱，'
-    + '真机 2026-12-04 就是这样白合了 9 段才发现超时长。预算约束不因换工具而消失。'
-    + '⛔ **也不要把同一份稿子拆成多次调用**——拆批后合计仍受同一预算约束，超了照样拒收。'
-    + '优先按 ① → ② 的顺序自行处理，并在回执里如实说明改了什么；确需用户裁决（删稿还是加长片子）时用 ask_user_choice 问。'
+    + '③ 若用户其实要更长的片子，把故事板 `meta.targetDuration` 改大（`write_storyboard` patch）或显式传更大的 `maxSeconds` 再来配。'
+    + '⛔ 不要改用 tts_voiceover 逐段合成来绕过本预检（代码路线下无 shotRefs 的 tts_voiceover 会被拒收），也不要拆成多次调用 —— 不要把同一份稿子拆成多次调用（合计仍受同一上限约束）。'
+    + '确需用户裁决（删稿还是加长片子）时用 ask_user_choice 问。'
     + `（估算落在目标的 ${String(Math.round(NARRATION_BUDGET_TOLERANT_RATIO * 100))}% 以内会放行并带警告；真实时长以合成后的 ffprobe 为准）`
 }
 
@@ -515,8 +525,7 @@ async function synthesizeOrThrow(
       message: `批量配音在第 ${index + 1}/${total} 段失败：${reason}`
         + (ids.length > 0
           ? `。⚠️ 前 ${ids.length} 段**已落画布且额度已花**（节点 ${ids.join('、')}），回滚不退——不要整批重跑；`
-            + `把剩下的文本再调一次本工具，并用 refaudio="@ref[第一段节点标题]" 或 lib:<音色id> 承接音色，`
-            + '或逐段用 tts_voiceover 补齐。'
+            + `把剩下的文本再调一次本工具（一镜一段），并用 refaudio="@ref[第一段节点标题]" 或 lib:<音色id> 承接音色 —— 已配段会命中缓存不重复花钱。`
           : '。还没有任何段落落卡，修好参数后可整批重试。'),
     })
   }

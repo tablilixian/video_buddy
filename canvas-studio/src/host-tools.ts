@@ -64,6 +64,7 @@ import { legacyRemotionEnabled } from './remotion-retirement.js'
 // CV-500 B1-1：意图卡的路线声明（`route`）读写都在 spec-gate.ts，这里只做回执说明。
 import { deliveryRouteLabelOf, intentRouteOfArgs, routeExitOf, specGateSnapshot } from './spec-gate.js'
 import { resolveDurationPolicy, storyboardNarrationAlignment, judgeNarrationWindows } from './duration-policy.js'
+import { auditionReport, judgeVoiceoverBypass, resolveW0DurationRoute } from './w0-guard.js'
 import { applyNarrationDurationWriteback } from './narration-duration-writeback.js'
 import { applyNarrationTextWriteback } from './narration-text-writeback.js'
 import { shotIdOfSbRef } from './web-native/card-pointer.js'
@@ -126,7 +127,7 @@ import { AssetLibrary, collectNodeMediaSources, libraryIdOfHandle, materializeLi
 import { LIB_CATEGORIES, LIB_CATEGORY_LABELS } from './contracts/asset-library.js'
 // P1-1（2026-10-26）：多段旁白批量合成 + 帧级排期。排帧是纯函数（`voice-timeline.ts`），
 // 编排（锚传递 / 串行 / 进度报错）在 `narration.ts`，工具层只做引用解析与结果渲染。
-import { generateNarration, readMeasuredNarrationCps } from './narration.js'
+import { generateNarration, readMeasuredNarrationCps, type NarrationDeps } from './narration.js'
 import { readNarrationCache, writeNarrationCache, speechCacheEntryMatchesNode } from './tts-cache.js'
 import { refaudioIdentityOfResolution } from './speech-slot.js'
 import { DEFAULT_VOICE_GAP_SECONDS, MAX_NARRATION_LINES, VOICE_FPS, type VoiceFps } from './voice-timeline.js'
@@ -3749,6 +3750,23 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const a = args as { text: string; instructPrompt?: string; refaudio?: string; replaces?: string; speed?: number; pitchSemitones?: number; sourceUrls?: string[]; sourceNodeIds?: string[]; shotRefs?: unknown[] }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'tts_voiceover', false)
+        // 2026-12-26（W0 强化 P0-1/P0-2）：route 兜底 + 防绕道。
+        // 代码路线 + 故事板已有旁白稿时，无 shotRefs 且无 replaces 的 tts_voiceover 一律拒收
+        // （真机 da5f7832 被拒后 64 次逐段 tts_voiceover，96.5 分钟）。
+        const route = resolveW0DurationRoute(specGateSnapshot(sessionKeyOf(exec)).route, registry.projectDir(projectId))
+        if (resolveDurationPolicy(route).route === 'code'
+          && !(Array.isArray(a.shotRefs) && a.shotRefs.length > 0)
+          && a.replaces === undefined) {
+          let hasStoryboardNarration = false
+          try {
+            const loaded = await loadStoryboard(registry, projectId)
+            if (loaded.status === 'ok') {
+              hasStoryboardNarration = loaded.document.sections['03_narration'].lines.some((line) => line.text.trim() !== '')
+            }
+          } catch { /* 读不到故事板时不拦 */ }
+          const bypass = judgeVoiceoverBypass({ route: 'code', hasStoryboardNarration, shotRefCount: 0, hasReplaces: false })
+          if (bypass.reject) throwError('CS-AGENT-FIX', { message: bypass.message ?? 'tts_voiceover 绕过 tts_narration：请改用 tts_narration 一次批量合成' })
+        }
         const refaudio = a.refaudio !== undefined
           ? await resolveRefValue(registry, projectId, await normalizeAudioRefToken(registry, projectId, a.refaudio), library, 'audio')
           : undefined
@@ -3775,7 +3793,6 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         // 2026-12-25：代码路线上多段旁白主路径是 tts_narration（一次批量、全片统一语速）；
         // tts_voiceover 仅作换音色/单句补丁。带 shotRefs 时补上 audio-first 镜长回写，
         // 避免「voiceover 配完镜长不跟实测走」；未绑镜则明确提示会漏托盘与回写。
-        const route = specGateSnapshot(sessionKeyOf(exec)).route
         const extraWarnings: string[] = []
         if (shotNodeIds.length > 0) {
           try {
@@ -3826,6 +3843,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         + '**逐镜窗口预检（CV-526 / audio-first 2026-12-17）**：写了 `shotRef` 的段会按所属镜时长逐句判（代码路线 5 字/秒、生成路线 4.5 字/秒，优先用本项目实测语速）：生成路线任一句估算超过镜窗口 15% 会在合成前**整批拒收（0 额度）**；代码路线 audio-first **不按镜窗口拦截**，合成后按实测时长 + 尾长（0.7s）**无条件回写故事板镜长与镜页 `data-shot-seconds`**（只对过短/超 20s 告警）——所以代码路线请先把 §03 旁白定稿（知识型讲清机制；网站/品牌/社媒等短句体裁不必补字），再调本工具出音频，镜长会自己跟上。'
         + '**全片统一语速（一次定稿）**：`speed` 是全片级参数 —— 一次批量合成、统一一个 `speed`，**禁止逐段调速或为追旧目标时长反复重配**（各段语速不同会让观众感到有的段落快、有的段落慢；audio-first 下总目标会随实测自动同步，实测超出旧目标属正常，无需重配）。确实要个别段调整时改写该段文本，而不是改 `speed`。'
         + '**先定稿再合成（省钱省轮次）**：本工具会真合成、花额度；调用前按总时长预算预检语速（本项目实测字/秒，无样本约 5 字/秒）把旁白一次定稿。预检拒收是 0 额度，按回执「最多约 N 字」改定稿再一次过；**不要先合短稿再扩写重配**（真机 session-3db418cc 先合 52 字、再扩 95 字被拒、再缩回 73 字重配，多花 95 秒 + 一轮往返）。'
+        + '**故事板阶段试音（2026-12-26）**：`audition: true` 只合成 1 句代表台词（lines 必须 1 段；可传 maxSeconds 当目标时长）→ 返回实测时长 / 等效字每秒 / 建议 speed，不绑镜、不回写镜长、不改 §03、不走预算台账；确认音色与语速后再一次批量合成全片（镜长仍以 W0 实测 + 0.7s 尾自动回写）。'
         + '**本地兜底（PR0 2026-12-17）**：远端语音合成失败（网络/生成/归档类，如 CS-GEN-210）时宿主会自动切本地 TTS（本地 edge 服务优先、macOS say 兜底），产物照常落盘并标 `localTts`，回执给明确警告；**不要用 bash 自己调 TTS 服务绕过本工具**（会丢绑镜/回写/缓存）。'
         + '另：要画面里的角色**开口说话（对口型）**不要用 TTS，写 `<d>[语言]原话</d>` 给视频模型。写法见技能 voiceover-writing。'
         + '**返回结构（契约，免查源码）**：`{ clips: [{ index, nodeId, url, duration, startFrame, endFrame, text }], voiceOver: [{ src, startFrame }], totalFrames, anchorNodeId, warnings, … }` —— **没有 `path` 字段**。'
@@ -3868,6 +3886,10 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
             + '一段都不会合成（额度不花）。缺省取本片的交付目标时长；两者都有时取更严的一个。'
             + '它不是「拉伸/压缩时长」的参数，真实时长仍由文本决定',
         },
+        audition: {
+          type: 'boolean' as const,
+          description: '可选：试音模式（故事板阶段用）—— 只合成 1 句代表台词（lines 必须 1 段），不绑镜、不回写镜长、不改 §03、不走预算/拆批台账；回执给实测时长与等效字/秒（传 maxSeconds 时还给建议 speed）。用于 W0 批量合成前定音色/语速，避免全片重配。',
+        },
       },
       output: { schema: narrationResultSchema, render: renderNarrationResult },
       async execute(args, exec) {
@@ -3880,6 +3902,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           speed?: number
           pitchSemitones?: number
           maxSeconds?: number
+          audition?: boolean
         }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
         await assertApprovalAllowed(registry, projectId, 'tts_narration', false)
@@ -3948,7 +3971,9 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         const projectDir = registry.projectDir(projectId)
         // CV-526：逐镜窗口预检（合成前 0 额度）与代码路线实测回写都按意图卡路线取策略。
         // 2026-12-22：故事板 meta.strictDuration === true 时退回旧 planned 口径（按稿控时长）。
-        const durationRoute = specGateSnapshot(sessionKeyOf(exec)).route ?? 'canvas'
+        // 2026-12-26（W0 强化 P0-1）：意图卡未声明 route 时，项目已有 web-native 镜页目录按代码路线处理
+        // （否则会退回 canvas → planned 硬拒，逼模型绕道 tts_voiceover）。
+        const durationRoute = resolveW0DurationRoute(specGateSnapshot(sessionKeyOf(exec)).route, projectDir) ?? 'canvas'
         let sbShots: readonly { id: string; duration: number; narrationRef?: string }[] = []
         let strictDuration = false
         try {
@@ -3981,6 +4006,62 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
           const lower = ref.toLowerCase()
           return sbShots.find((shot) => shot.id.toLowerCase() === lower)?.id
         })
+        // 2026-12-26（W0 强化）：旁白合成依赖抽成一份，试音（audition）与批量合成共用。
+        const narrationDeps: NarrationDeps = {
+          synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
+          resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
+          // CV-502 · S5：估算语速优先用本项目已合成配音的实测值（画布节点反推），没有样本回落默认值。
+          measureCharsPerSecond: () => readMeasuredNarrationCps(registry, projectId),
+          cacheGet: async (key) => {
+            const cached = await readNarrationCache(projectDir, key)
+            if (cached === undefined) return undefined
+            // D7：不仅看节点是否活跃，还要核对修订号 / URL / 文本 —— 原地覆盖后旧条目必 miss。
+            const nodes = (await registry.readCanvas(projectId)).nodes
+            const node = nodes.find((entry) => entry.id === cached.nodeId)
+            return speechCacheEntryMatchesNode(cached, node) ? cached : undefined
+          },
+          cacheSet: (key, entry) => writeNarrationCache(projectDir, key, entry, { now: () => Date.now() }),
+        }
+        // 2026-12-26（W0 强化）：故事板阶段试音 —— 只合成 1 句代表台词，不绑镜、不回写镜长、
+        // 不改 §03、不走预算/拆批台账；返回实测时长与等效字/秒（供定音色 / speed 档 / 校准估算）。
+        if (a.audition === true) {
+          if (a.lines.length !== 1) {
+            throwError('CS-AGENT-FIX', {
+              message: `试音（audition:true）只合成 1 句代表台词（收到 ${String(a.lines.length)} 段）—— 建议用首镜或最长镜的台词；确认音色/语速后再用 tts_narration 批量合成全片。`,
+            })
+          }
+          const line = a.lines[0]!
+          const audition = await generateNarration(narrationDeps, {
+            lines: [{
+              text: line.text,
+              ...(line.instructPrompt !== undefined ? { instructPrompt: line.instructPrompt } : {}),
+            }],
+            ...(instruct !== undefined || refaudio !== undefined
+              ? {
+                voice: {
+                  ...(instruct !== undefined && instruct.trim() !== '' ? { instructPrompt: instruct } : {}),
+                  ...(refaudio !== undefined ? { refaudio } : {}),
+                  ...(refaudioIdentity !== undefined ? { refaudioIdentity } : {}),
+                },
+              }
+              : {}),
+            fps: a.fps as VoiceFps,
+            ...(a.speed !== undefined ? { speed: a.speed } : {}),
+            ...(a.pitchSemitones !== undefined ? { pitchSemitones: a.pitchSemitones } : {}),
+            audioFirst: true,
+          })
+          const report = auditionReport({
+            text: line.text,
+            durationSec: audition.clips[0]?.duration ?? 0,
+            ...(typeof a.maxSeconds === 'number' && a.maxSeconds > 0 ? { targetSec: a.maxSeconds } : {}),
+          })
+          audition.warnings.push(
+            ...report.lines,
+            `试音节点：\`${audition.anchorNodeId}\`（画布可试听；可直接作 W0 的 voice.refaudio 锚）。`
+            + '试音不写回镜长、不改故事板；确认后请用 tts_narration 一次批量合成全片。',
+          )
+          return audition
+        }
         const windowCheck = judgeNarrationWindows({
           lines: a.lines.map((line, index) => {
             const shotId = lineShotIds[index]
@@ -3996,21 +4077,7 @@ export function createStudioTools(registry: ProjectRegistry, port: number | (() 
         if (windowCheck.rejectMessage !== null) {
           throwError('CS-AGENT-FIX', { message: windowCheck.rejectMessage })
         }
-        const narration = await generateNarration({
-          synthesize: (params) => generateSpeech(registry, projectId, params, exec.signal),
-          resolveHandle: (nodeId) => anchorHandleOf(registry, projectId, nodeId, exec.signal),
-          // CV-502 · S5：估算语速优先用本项目已合成配音的实测值（画布节点反推），没有样本回落默认值。
-          measureCharsPerSecond: () => readMeasuredNarrationCps(registry, projectId),
-          cacheGet: async (key) => {
-            const cached = await readNarrationCache(projectDir, key)
-            if (cached === undefined) return undefined
-            // D7：不仅看节点是否活跃，还要核对修订号 / URL / 文本 —— 原地覆盖后旧条目必 miss。
-            const nodes = (await registry.readCanvas(projectId)).nodes
-            const node = nodes.find((entry) => entry.id === cached.nodeId)
-            return speechCacheEntryMatchesNode(cached, node) ? cached : undefined
-          },
-          cacheSet: (key, entry) => writeNarrationCache(projectDir, key, entry, { now: () => Date.now() }),
-        }, {
+        const narration = await generateNarration(narrationDeps, {
           lines: a.lines.map((line, index) => {
             const shotCardId = shotRefMap.get(lineShotRefs[index] ?? '')
             return {

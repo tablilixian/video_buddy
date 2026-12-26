@@ -109,7 +109,7 @@ const TOOL_PARAMS = {
   web_write_shot_html: ['shotId', 'html', 'template', 'dataJson', 'script', 'shotSeconds', 'width', 'height', 'fps'],
   web_preview_open: ['shotId', 'atFrame', 'width', 'height'],
   web_render_shot: ['shotId', 'quality', 'shotSeconds', 'width', 'height', 'fps', 'withCover', 'withSnapshot', 'force'],
-  tts_narration: ['lines', 'fps', 'voice', 'startFrame', 'gapSeconds', 'speed', 'pitchSemitones', 'maxSeconds'],
+  tts_narration: ['lines', 'fps', 'voice', 'startFrame', 'gapSeconds', 'speed', 'pitchSemitones', 'maxSeconds', 'audition'],
   music_generation: ['prompt', 'lyrics', 'duration', 'filmDuration', 'durationMargin'],
   web_render_timeline: ['shotIds', 'quality', 'fps', 'narrations', 'narrationPath', 'bgmPath', 'bgmVolume', 'subtitles', 'outputName'],
   cut_audio: ['audio', 'start', 'end'],

@@ -206,21 +206,26 @@ async function storyboardShotDurationInfoOf(
   deps: { readonly registry: WebNativeToolDeps['registry'] },
   projectId: string,
   shotId: string,
-): Promise<{ readonly duration?: number; readonly measuredSec?: number }> {
+): Promise<{ readonly duration?: number; readonly measuredSec?: number; readonly hasNarrationLine?: boolean }> {
   try {
     const registry = deps.registry as unknown as { storyboardFile?: unknown }
     if (typeof registry.storyboardFile !== 'function') return {}
     const loaded = await loadStoryboard(deps.registry, projectId)
     if (loaded.status !== 'ok') return {}
+    const narrationLines = loaded.document.sections['03_narration'].lines
     for (const scene of loaded.document.sections['04_storyboard'].scenes) {
       for (const shot of scene.shots) {
         if (typeof shot.id === 'string' && shot.id.trim() === shotId) {
           const measuredSec = typeof shot.narrationMeasuredSec === 'number' && shot.narrationMeasuredSec > 0
             ? shot.narrationMeasuredSec
             : undefined
+          // 2026-12-26（W0 强化 P1-2）：该镜是否已规划旁白（§03 行绑定本镜或 shot.narrationRef）。
+          const hasNarrationLine = narrationLines.some((line) => line.text.trim() !== ''
+            && (line.shotRef === shot.id || (shot.narrationRef !== undefined && shot.narrationRef === line.id)))
           return {
             ...(shot.duration > 0 ? { duration: shot.duration } : {}),
             ...(measuredSec === undefined ? {} : { measuredSec }),
+            ...(hasNarrationLine ? { hasNarrationLine: true } : {}),
           }
         }
       }
@@ -476,6 +481,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             const overrideNote = shotSecondsOverrideNote({ explicitSeconds, storyboardSeconds, measuredLocked, action: '写入' })
             if (overrideNote !== undefined) lines.push(overrideNote)
           }
+        }
+        // 2026-12-26（W0 强化 P1-2）：该镜有旁白规划但尚未跑 W0 —— 镜长只是估算占位，
+        // 先旁白后写 HTML 可避免 CSS 硬编码秒数后因实测镜长变化重改重渲。
+        if (!measuredLocked && sbShotInfo.hasNarrationLine === true) {
+          lines.push(`⏳ 该镜旁白尚未实测（W0 未跑）：当前镜长 ${storyboardSeconds === undefined ? '（未定）' : `${storyboardSeconds.toFixed(2)}s`} 只是估算占位；`
+            + '建议先 `tts_narration` 合成旁白（实测 + 0.7s 尾自动锁定镜长）再写 HTML，CSS 动画请读 `data-shot-seconds` 相对排布，镜长变化无需重改。')
         }
         // 3D 脚本镜的改稿闭环：WN-10 的错误要连「怎么改」一起回，不能只报规则 id。
         // 这样 agent 拿到回执就知道改 script 参数重传，而不是去改 html 里的 <script>。

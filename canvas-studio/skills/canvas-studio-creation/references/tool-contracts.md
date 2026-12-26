@@ -159,6 +159,7 @@ write_storyboard({
 | `gapSeconds` | 否 | 全局段间隔（秒） |
 | `speed` / `pitchSemitones` | 否 | 0.5–2.0 / -12~+12；`speed` 全片只定一个（别逐段调） |
 | `maxSeconds` | 否 | 合成前预算上限（秒）；缺省取交付目标时长，两者都有取更严。**生成路线 / `strictDuration:true` / `CANVAS_STUDIO_AUDIO_FIRST=0`**：估算超 15% 直接拒收且不合成；**代码路线 audio-first**：只给 `ℹ` 提示、不拒收（镜长与目标随实测走） |
+| `audition` | 否 | 试音模式（故事板阶段用，2026-12-26）：`true` 时只合成 1 句代表台词（`lines` 必须 1 段），不绑镜、不回写镜长、不改 §03、不走预算/拆批台账；回执给实测时长 / 等效字每秒 / 建议 speed（传 `maxSeconds` 时）。确认音色与语速后再一次批量合成全片 |
 
 **返回（`NarrationToolResult`，没有 `path` 字段！）**：
 
@@ -184,6 +185,7 @@ write_storyboard({
   - **本地 TTS 兜底（2026-12-17）**：远端 TTS 失败（网络 / 生成服务 / 无码错误）会自动切本地 TTS（先 edge 本地 OpenAI 兼容服务 `CANVAS_STUDIO_LOCAL_TTS_URL`，再 macOS `say`），回执带 warnings 与 `localTts` 标记；账单类错误（CS-BILL-*）不兜底、直接报错。**不要用 bash 自己调 TTS / say / edge-tts 绕过本工具**（那样不走额度、缓存与写回）。
 - **一镜一段（2026-12-22）**：`lines` 按镜给——同一 `shotRef` 只出现一次，同镜多句合并成一条 `text`（句号连接）；`web_render_timeline.narrations` 同一镜只能一段，分句合成会在分镜托盘留下多段废音频、镜长被反复回写（session-603d7fe5：23 句返工成 8 段，多花约 14 分钟）。
 - 下一步：把 `narrations: [{ path, shotId }]` 传给 `web_render_timeline`。
+- **故事板阶段试音（2026-12-26）**：故事板落地后、W0 批量前，可先 `tts_narration({ audition: true, lines: [{ text: "首镜或最长镜台词" }], fps, voice: { instructPrompt, refaudio? }, maxSeconds: 目标镜长或总时长 })` 合成 1 句试听：回执给实测时长 / 等效字每秒 / 建议 speed，不绑镜、不回写镜长、不改 §03。确认音色与语速后再一次 `tts_narration` 批量合成全片（镜长仍按实测 + 0.7s 尾自动回写）。代码路线下无 `shotRefs` 的 `tts_voiceover` 会被拒收（单镜补丁传 `shotRefs`，替换旧条传 `replaces`）。
 
 ### 3.2 `music_generation`（可选 BGM）
 

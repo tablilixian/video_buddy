@@ -256,7 +256,9 @@ test('S5 measureNarrationCps：从画布配音节点反推语速 —— 取中�
   const cps = measureNarrationCps(nodes)
   assert.equal(cps, 6.85)
 
-  assert.equal(measureNarrationCps(nodes.slice(0, 2)), undefined, '只有 2 段合格样本 ⇒ 不用（样本不足）')
+  // 2026-12-26（W0 强化 P1-4）：样本门槛 3 → 1。试音（audition）1 段就能校准预算估算。
+  assert.equal(measureNarrationCps(nodes.slice(0, 1)), 6.67, '只有 1 段合格样本（试音）⇒ 直接用')
+  assert.equal(measureNarrationCps(nodes.slice(0, 2)), 6.74, '2 段合格样本 ⇒ 取中位（均值）')
   assert.equal(measureNarrationCps([]), undefined)
   // 离群值不拉偏：一段「被提速」混在五段正常样本里，结果仍落在正常区间
   const robust = measureNarrationCps([clip(chars(40), 6.0), clip(chars(30), 4.4), clip(chars(55), 8.0), clip(chars(35), 5), clip(chars(36), 5), clip(chars(20), 1)])

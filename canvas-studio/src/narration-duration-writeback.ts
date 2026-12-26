@@ -257,6 +257,7 @@ export async function applyNarrationDurationWriteback(
 
   // 2) 同步 web-native 镜页的 data-shot-seconds（源文件 mtime 变化 ⇒ 拼片时自动重渲该镜）。
   const projectDir = input.registry.projectDir(input.projectId)
+  let pendingShotPages = 0
   for (const update of plan.updates) {
     const audioSec = actualByShot.get(update.shotId) ?? 0
     const pct = update.plannedSec > 0
@@ -271,8 +272,15 @@ export async function applyNarrationDurationWriteback(
         shotSeconds: update.actualSec,
       })
       if (!page.updated) {
-        pageNote = `镜页未同步（${page.reason ?? '未知原因'}）`
-        warnings.push(`时长回写：镜 ${update.shotId} 的 web-native 镜页未同步 data-shot-seconds（${page.reason ?? '未知原因'}）—— 故事板已更新为 ${update.actualSec.toFixed(2)}s（仅提示，重渲按页面声明）。`)
+        // 2026-12-26（W0 强化 P1-1）：W0 在 W1 之前，镜页本来就不存在 —— 这是正常前置状态，
+        // 不是失败。不再逐镜报「镜页未同步」WARN（真机 9 镜 18 条把回执淹成噪音）。
+        if ((page.reason ?? '').startsWith('镜页不存在')) {
+          pendingShotPages += 1
+          pageNote = '镜页尚未创建（W1 写入时自动读取故事板锁定镜长）'
+        } else {
+          pageNote = `镜页未同步（${page.reason ?? '未知原因'}）`
+          warnings.push(`时长回写：镜 ${update.shotId} 的 web-native 镜页未同步 data-shot-seconds（${page.reason ?? '未知原因'}）—— 故事板已更新为 ${update.actualSec.toFixed(2)}s（仅提示，重渲按页面声明）。`)
+        }
       }
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause)
@@ -289,6 +297,9 @@ export async function applyNarrationDurationWriteback(
         `时长回写：镜 ${update.shotId} 镜长 ${update.plannedSec.toFixed(1)}s → ${update.actualSec.toFixed(2)}s（旁白实测偏差 ${String(pct)}%，≤${String(input.policy.writebackMaxSec)}s）—— ${pageNote}；旁白句 duration 已同步。`,
       )
     }
+  }
+  if (pendingShotPages > 0) {
+    notes.push(`时长写回：${String(pendingShotPages)} 镜的 web-native 镜页尚未创建（W0 在 W1 之前属正常前置；W1 写入时自动读取故事板锁定镜长）。`)
   }
 
   // 3) audio-first：目标总时长已按实测同步（targetUpdate 见上）；这里只出非阻断提示。

@@ -342,6 +342,8 @@ const EXEMPT_PARAMS: Readonly<Record<string, string>> = {
   voice: '对象容器（instructPrompt / refaudio），内部 refaudio 由 resolveRefValue 解析失败即报错',
   startFrame: '数值（帧号，≥0），非法值由 planVoiceTimeline 夹到 0',
   gapSeconds: '数值（秒，负数 = 有意重叠），非法值按缺省间隔处理',
+  // 2026-12-26（W0 强化）：试音开关（布尔），非文本入参、无占位形态；true 时只合成 1 句、不写回镜长。
+  audition: '布尔开关（试音模式：只合成 1 句代表台词，不绑镜 / 不回写镜长 / 不改 §03），非文本入参无占位形态',
   // —— P1-2（2026-10-26）资产库工具 ——
   category: '枚举（character  / scene / prop / group / voice / logo / brand / product），取值不合规由 isLibCategory 拒收',
   q: '搜索关键词 —— 合法值可以是任意短串甚至单字（「雨」），整篇级尺子会大面积误伤；填错只是 0 命中，不会作为脏数据贯穿到下游',

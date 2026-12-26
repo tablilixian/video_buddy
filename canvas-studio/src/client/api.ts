@@ -921,6 +921,27 @@ export async function uploadStudioMedia(
 }
 
 /**
+ * 上传网页作品（kind='web'，与媒体四类分开的独立路线）。
+ *
+ * 只收单个 .html / .htm；分类在 UI 与 Host 各校验一次（Host 不信客户端）。
+ * 返回同源静态路由 url（`/canvas-studio/websites/<projectId>/<webId>/index.html`）
+ * 与 webId；节点只存 url，预览弹层按 url 加载。
+ */
+export async function uploadWebsite(
+  projectId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<{ url: string; webId: string }> {
+  const query = new URLSearchParams({ projectId, name: file.name })
+  return readJson<{ url: string; webId: string }>(await fetch(`/canvas-studio/upload-website?${query.toString()}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: file,
+    ...(signal === undefined ? {} : { signal }),
+  }))
+}
+
+/**
  * 上传参考视频（原始字节流，免 base64 膨胀）。
  *
  * 2026-09-22 改造：Host **只落盘 + 探时长 + 拿 Drama 句柄**，不再抽帧 —— 返回三样

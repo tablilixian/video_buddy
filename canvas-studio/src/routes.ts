@@ -6,7 +6,8 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createReadStream } from 'node:fs'
-import { readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
 import { extname, join, sep, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -40,7 +41,7 @@ import { ASSET_TRASH_DIR } from './config.js'
 import { resolveRefFilenames } from './reference-resolve.js'
 import { MAX_RESOLVE_REFS, type ResolveRefItem } from './contracts/reference.js'
 import { receiveUploadToTemp } from './upload-body.js'
-import { classifyFile, MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS } from './media-extension.js'
+import { classifyFile, isWebFile, MEDIA_KIND_LABEL, MEDIA_UPLOAD_LIMITS, WEB_UPLOAD_LIMIT } from './media-extension.js'
 import { generateQueueSnapshot } from './generate-queue.js'
 // P1 登录闭环（Supabase OAuth PKCE）：loopback 回调服务 + 会话中转缓存。
 import { startLoopback, consumePendingCallback, loopbackActive, stopLoopback } from './auth-loopback.js'
@@ -370,6 +371,9 @@ const ROUTE_UPLOAD_LOCAL = '/canvas-studio/upload-local'
 // CV-241 Step 2：四类文件统一 octet-stream 入口（image/audio/text 走这里；
 // video 仍走 /upload-video）。
 const ROUTE_UPLOAD_MEDIA = '/canvas-studio/upload-media'
+// 画布「网页」作品（kind='web'）：上传口与静态下发都与媒体四类、镜页路由分开。
+const ROUTE_UPLOAD_WEBSITE = '/canvas-studio/upload-website'
+const ROUTE_WEBSITES = '/canvas-studio/websites'
 const ROUTE_PROMOTE = '/canvas-studio/promote'
 const ROUTE_WAVEFORM = '/canvas-studio/waveform'
 const ROUTE_UPLOAD_VIDEO = '/canvas-studio/upload-video'
@@ -481,6 +485,80 @@ const ASSET_CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.csv': 'text/csv; charset=utf-8',
   '.log': 'text/plain; charset=utf-8',
 }
+
+/**
+ * 画布「网页」作品的扩展名 → Content-Type（`/canvas-studio/websites/` 静态下发）。
+ *
+ * 网页是完整页面而不是单个媒体文件：html / 内联脚本之外的相对资源
+ * （js / css / json / 图片 / 字体 / 音视频 / wasm）都要按真实类型下发。
+ * 表外一律 octet-stream —— 配合 `x-content-type-options: nosniff`，不会被
+ * 浏览器猜成可执行脚本。
+ */
+const WEBSITE_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.wasm': 'application/wasm',
+}
+
+/**
+ * 网页作品 CSP（与镜页的 `shotCsp` 严格分开）。
+ *
+ * 定位：网页是「真实可交互页面」——允许 rAF / 动画 / WebGL / 音频 / 内联脚本，
+ * 也允许 https 外链（CDN 库，如 three.js）；但**只允许**哪些源是白名单：
+ * - 本地源写死 `http://127.0.0.1:<port>` 而不是 `'self'`：iframe 是 opaque
+ *   origin（沙箱不给 allow-same-origin），`'self'` 在 opaque origin 下匹配为空，
+ *   相对路径的脚本 / 样式会被整片拦截（实测过的坑）。
+ * - `connect-src` 只给 `https: data: blob:` —— 不给本地 http，页面里的 fetch
+ *   打不到 `/canvas-studio/**` 的本地接口（外加服务端 `mutationAllowed` 的
+ *   同源 Origin 校验兜底）。
+ * - `frame-src / object-src / form-action` 关死：不嵌套子框、不插插件、不提交表单。
+ */
+export function websiteContentSecurityPolicy(port: number | undefined): string {
+  const origin = port === undefined ? 'http://127.0.0.1' : `http://127.0.0.1:${String(port)}`
+  return [
+    "default-src 'none'",
+    `script-src ${origin} 'unsafe-inline' https:`,
+    `style-src ${origin} 'unsafe-inline' https:`,
+    `img-src ${origin} data: blob: https:`,
+    `font-src ${origin} data: https:`,
+    `media-src ${origin} data: blob: https:`,
+    'connect-src https: data: blob:',
+    `worker-src ${origin} blob:`,
+    "frame-src 'none'",
+    "object-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join('; ')
+}
+
+/** 网页作品 id 的形态（服务端 randomUUID 生成；路由上仍按白名单校验，防路径穿越）。 */
+const WEBSITE_ID_RE = /^[A-Za-z0-9-]{8,64}$/u
 
 interface StudioRequestContext {
   readonly remoteAddress: string | undefined
@@ -3097,6 +3175,161 @@ export function registerStudioRoutes(ctx: Context, registry: ProjectRegistry, li
         }
       } finally {
         stopWatching()
+      }
+    }}),
+
+    // 画布「网页」作品上传（kind='web' 的独立路线）：只收单个 .html/.htm。
+    // Query: projectId（必填）、name（原始文件名，决定扩展名校验）。
+    // Body: application/octet-stream；流式落 <project>/websites/<webId>/index.html。
+    // 响应 { url, webId }：url 即节点 url（静态路由 /canvas-studio/websites/...）。
+    // 刻意不复用 /upload-media：那条是媒体四类（MediaKind）的通道，落 assets/
+    // 并参与 Drama 提升 / 参考素材；网页不属于媒体，走自己的目录与类型。
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_UPLOAD_WEBSITE, handler: async (req, res) => {
+      if (!requestAllowed(req, expectedPort())) {
+        sendJson(res, 403, { error: 'canvas-studio request authority rejected' })
+        return
+      }
+      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort())) {
+        sendJson(res, 405, { error: 'upload-website requires a local same-origin POST' })
+        return
+      }
+      const controller = new AbortController()
+      const stopWatching = () => {
+        req.off('aborted', onRequestAbort)
+        res.off('close', onResponseClose)
+      }
+      const onRequestAbort = () => controller.abort()
+      const onResponseClose = () => {
+        if (!res.writableEnded) controller.abort()
+      }
+      req.once('aborted', onRequestAbort)
+      res.once('close', onResponseClose)
+      try {
+        const requestUrl = new URL(req.url ?? '/', `http://127.0.0.1:${String(expectedPort() ?? 80)}`)
+        const projectId = requestUrl.searchParams.get('projectId')
+        const name = requestUrl.searchParams.get('name') ?? ''
+        if (projectId === null || projectId.length === 0) {
+          sendJson(res, 400, { error: '缺少 projectId' })
+          return
+        }
+        if (!isWebFile(name)) {
+          sendJson(res, 400, {
+            error: `只支持网页文件（.html / .htm）：${name.length > 0 ? name : '（空文件名）'}`,
+            code: 'CS-USER-ERR',
+          })
+          return
+        }
+        if (await registry.getProject(projectId) === null) {
+          sendJson(res, 404, { error: `项目不存在: ${projectId}` })
+          return
+        }
+        const declared = Number(req.headers['content-length'] ?? '0')
+        if (Number.isFinite(declared) && declared > WEB_UPLOAD_LIMIT) {
+          sendJson(res, 413, {
+            error: `网页上传失败：超出大小上限（${String(Math.round(WEB_UPLOAD_LIMIT / 1024 / 1024))}MB）`,
+            code: 'CS-USER-ERR',
+          })
+          return
+        }
+        const upload = await receiveUploadToTemp(req, controller.signal, WEB_UPLOAD_LIMIT)
+        try {
+          if (upload.bytes === 0) {
+            sendJson(res, 400, { error: '网页文件是空的（0 字节）', code: 'CS-USER-ERR' })
+            return
+          }
+          const webId = randomUUID()
+          const dir = join(registry.websitesDir(projectId), webId)
+          await mkdir(dir, { recursive: true, mode: 0o700 })
+          await copyFile(upload.path, join(dir, 'index.html'))
+          if (!controller.signal.aborted && !res.destroyed) {
+            sendJson(res, 200, {
+              url: `/canvas-studio/websites/${encodeURIComponent(projectId)}/${webId}/index.html`,
+              webId,
+            })
+          }
+        } finally {
+          await upload.cleanup()
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted && !res.destroyed) {
+          const message = cause instanceof Error ? cause.message : String(cause)
+          if (message.includes('body too large')) {
+            sendJson(res, 413, { error: `网页上传失败：${message}`, code: 'CS-USER-ERR' })
+            return
+          }
+          sendRouteFailure(res, cause, 400, '网页上传失败，请稍后重试。')
+        }
+      } finally {
+        stopWatching()
+      }
+    }}),
+
+    // 画布「网页」作品静态下发：GET /canvas-studio/websites/<projectId>/<webId>/<file...>。
+    // 与镜页（web-native）完全分开：不注入 seek runtime、不套 shotCsp；页面是原样
+    // 可交互 HTML（由预览弹层的 sandbox iframe 隔离，见 WebPageModal）。
+    ctx.webServer.register({ kind: 'prefix', path: ROUTE_WEBSITES, handler: async (req, res) => {
+      if (!requestAllowed(req, expectedPort())) {
+        sendJson(res, 403, { error: 'canvas-studio request authority rejected' })
+        return
+      }
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { error: 'websites only support GET' })
+        return
+      }
+      const requestUrl = new URL(req.url ?? '/', `http://127.0.0.1:${String(expectedPort() ?? 80)}`)
+      let relative = ''
+      try {
+        relative = decodeURIComponent(requestUrl.pathname.replace(ROUTE_WEBSITES, ''))
+      } catch {
+        sendJson(res, 400, { error: 'malformed website path' })
+        return
+      }
+      const segments = relative.split('/').filter(Boolean)
+      if (segments.length < 2) {
+        sendJson(res, 400, { error: 'website path must be /<projectId>/<webId>/<file>' })
+        return
+      }
+      const projectId = segments[0] ?? ''
+      const webId = segments[1] ?? ''
+      const rest = segments.slice(2)
+      if (projectId.length === 0 || !WEBSITE_ID_RE.test(webId) || segments.some(part => part === '.' || part === '..')) {
+        sendJson(res, 400, { error: 'invalid website path' })
+        return
+      }
+      const base = join(registry.websitesDir(projectId), webId)
+      const rel = rest.length === 0 ? 'index.html' : rest.join('/')
+      const target = resolve(base, rel)
+      if (!target.startsWith(base + sep)) {
+        sendJson(res, 403, { error: 'forbidden website path' })
+        return
+      }
+      try {
+        const info = await stat(target)
+        if (!info.isFile()) {
+          sendJson(res, 404, { error: 'website file not found' })
+          return
+        }
+        res.setHeader('content-type', WEBSITE_CONTENT_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream')
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('x-content-type-options', 'nosniff')
+        res.setHeader('content-security-policy', websiteContentSecurityPolicy(expectedPort()))
+        res.setHeader('referrer-policy', 'no-referrer')
+        res.statusCode = 200
+        res.setHeader('content-length', info.size)
+        const stream = createReadStream(target)
+        res.on('close', () => { stream.destroy() })
+        stream.on('error', () => {
+          stream.unpipe(res)
+          if (res.headersSent) {
+            res.destroy()
+            return
+          }
+          sendJson(res, 404, { error: 'website file not found' })
+        })
+        stream.pipe(res)
+      } catch {
+        if (!res.headersSent) sendJson(res, 404, { error: 'website file not found' })
+        else res.destroy()
       }
     }}),
 

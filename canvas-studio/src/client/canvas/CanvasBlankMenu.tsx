@@ -20,6 +20,8 @@ export interface CanvasBlankMenuProps {
   onCreateNode(kind: 'sticky' | 'text' | 'prompt'): void
   /** 粘贴剪贴板节点。 */
   onPaste(): void
+  /** 选一个本地网页文件（.html/.htm）上传为 web 节点；透传自 StudioFrame。 */
+  onUploadWeb?(): void
   /** 适配视野（fitToContent）。 */
   onFit(): void
 }
@@ -28,7 +30,7 @@ export const CanvasBlankMenu = forwardRef<HTMLDivElement, CanvasBlankMenuProps>(
   props,
   ref,
 ) {
-  const { x, y, onClose, onCreateNode, onPaste, onFit } = props
+  const { x, y, onClose, onCreateNode, onPaste, onUploadWeb, onFit } = props
   const { t } = useStudioUi()
   const run = (action: () => void): void => {
     onClose()
@@ -49,6 +51,7 @@ export const CanvasBlankMenu = forwardRef<HTMLDivElement, CanvasBlankMenuProps>(
       {item(t('blankNewSticky'), () => { onCreateNode('sticky') })}
       {item(t('blankNewText'), () => { onCreateNode('text') })}
       {item(t('blankNewPrompt'), () => { onCreateNode('prompt') })}
+      {onUploadWeb !== undefined && item(t('blankNewWeb'), () => { onUploadWeb() })}
       {item(t('blankPaste'), () => { onPaste() })}
       {item(t('blankFit'), () => { onFit() })}
     </div>

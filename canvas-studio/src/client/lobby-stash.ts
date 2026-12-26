@@ -25,7 +25,7 @@
  * （StudioFrame 有 toast 出口）当场告诉用户是哪一类超限。
  */
 import type { MediaKind } from '../media-extension.js'
-import { MEDIA_UPLOAD_LIMITS, classifyFile, mediaAcceptAttribute } from '../media-extension.js'
+import { MEDIA_UPLOAD_LIMITS, WEB_UPLOAD_LIMIT, classifyFile, isWebFile, mediaAcceptAttribute } from '../media-extension.js'
 import { studioUiT } from './studio-locale.js'
 import type { LobbyStashItem } from './project-store.js'
 
@@ -66,10 +66,13 @@ export interface LobbyStashResult {
   oversized: readonly string[]
 }
 
+/** 暂存条目的素材类别：四类媒体 + 独立的网页作品路线。 */
+export type LobbyStashKind = MediaKind | 'web'
+
 /** 分类 + 限额的**纯判定**（不登记、不建句柄）。 */
 export interface LobbyFileVerdict {
-  /** 四类白名单内且未超限的文件（顺序同入参；`kind` 随件给出，免得调用方再判一次）。 */
-  accepted: readonly { file: File; kind: MediaKind }[]
+  /** 四类白名单内（及网页白名单内）且未超限的文件（顺序同入参；`kind` 随件给出，免得调用方再判一次）。 */
+  accepted: readonly { file: File; kind: LobbyStashKind }[]
   /** 扩展名不在四类白名单内（与 `classifyFile` 同一判据）。 */
   unknown: readonly string[]
   /** 在白名单内但超过该类限额（已带上「哪一类、上限多少」）。 */
@@ -86,14 +89,16 @@ export interface LobbyFileVerdict {
 export function classifyLobbyFiles(fileList: readonly File[]): LobbyFileVerdict {
   const unknown: string[] = []
   const oversized: string[] = []
-  const accepted: { file: File; kind: MediaKind }[] = []
+  const accepted: { file: File; kind: LobbyStashKind }[] = []
   for (const file of fileList) {
-    const kind = classifyFile(file.name)
+    // 网页作品：独立白名单（isWebFile），不进 classifyFile 四类；限额单独一份。
+    const kind: LobbyStashKind | null = isWebFile(file.name) ? 'web' : classifyFile(file.name)
     if (kind === null) {
       unknown.push(file.name)
       continue
     }
-    if (file.size > MEDIA_UPLOAD_LIMITS[kind]) {
+    const limit = kind === 'web' ? WEB_UPLOAD_LIMIT : MEDIA_UPLOAD_LIMITS[kind]
+    if (file.size > limit) {
       const t = studioUiT()
       oversized.push(t('lobbyStashOversized', { name: file.name, kind: t(MEDIA_KIND_KEY[kind]), limit: formatLimit(kind) }))
       continue
@@ -219,11 +224,12 @@ const MEDIA_KIND_KEY = {
   video: 'mediaKindVideo',
   audio: 'mediaKindAudio',
   text: 'mediaKindText',
+  web: 'kindWeb',
 } as const
 
 /** 人类可读的限额（MB / KB；超限文案用）。 */
-function formatLimit(kind: MediaKind): string {
-  const bytes = MEDIA_UPLOAD_LIMITS[kind]
+function formatLimit(kind: LobbyStashKind): string {
+  const bytes = kind === 'web' ? WEB_UPLOAD_LIMIT : MEDIA_UPLOAD_LIMITS[kind]
   const mb = bytes / (1024 * 1024)
   return mb >= 1 ? `${String(Math.round(mb))} MB` : `${String(Math.round(bytes / 1024))} KB`
 }

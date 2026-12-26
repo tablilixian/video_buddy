@@ -42,6 +42,7 @@ import { NodeDetailDrawer } from './canvas/NodeDetailDrawer.js'
 import { VideoPlayerModal } from './canvas/VideoPlayerModal.js'
 import { AudioPlayerModal } from './canvas/AudioPlayerModal.js'
 import { ImagePreviewModal } from './canvas/ImagePreviewModal.js'
+import { WebPageModal } from './canvas/WebPageModal.js'
 // CV-500/T-27：web_preview_open 触发的逐镜网页预览浮层（模块级 store 订阅）。
 // CV-311：故事板「点开看原图」的应用内缩放浮层（点图放大不再跳系统浏览器）。
 import { ImageZoomModal } from './canvas/ImageZoomModal.js'
@@ -49,10 +50,10 @@ import { CanvasContextMenu } from './canvas/CanvasContextMenu.js'
 import { CanvasBlankMenu, CanvasEdgeCreateMenu } from './canvas/CanvasBlankMenu.js'
 // REQ-037/CV-407：项目内「待落画布」条的落卡事件（index.ts 侧消费暂存）。
 import { LOBBY_LAND_STASH_EVENT } from './lobby-stash.js'
-import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs, cutStudioAudio, cutStudioVideo } from './api.js'
+import { uploadStudioMedia, uploadStudioVideo, splitStudioVideo, composeStudioVideo, resolveStudioRefs, cutStudioAudio, cutStudioVideo, uploadWebsite } from './api.js'
 import { openProjectFolder } from './open-project-folder.js'
 import type { ResolveRefItem } from '../contracts/reference.js'
-import { classifyFile, type MediaKind } from '../media-extension.js'
+import { classifyFile, isWebFile, WEB_ACCEPT_ATTRIBUTE, type MediaKind } from '../media-extension.js'
 import type { StudioCanvasNode, StudioCanvasView } from '../contracts/canvas.js'
 // CV-220：生成队列投影 → 遮罩文案（与 Host 侧同一份纯函数）。
 import { generationQueueNote } from '../queue-view.js'
@@ -345,13 +346,14 @@ const VIEW_SAVE_DEBOUNCE_MS = 400
 /** CV-015：toast 自动消失时长（错误比普通提示停留更久）。 */
 const TOAST_MS = { info: 3500, success: 3500, error: 6000 } as const
 
-/** 媒体类型 → 字典 key（上传失败 toast 的类别词）。 */
+/** 媒体类型 → 字典 key（上传失败 toast 的类别词）。web 是独立网页作品路线，不入 MediaKind。 */
 const MEDIA_KIND_KEYS = {
   image: 'kindImage',
   video: 'kindVideo',
   audio: 'kindAudio',
   text: 'kindText',
-} as const satisfies Record<MediaKind, string>
+  web: 'kindWeb',
+} as const satisfies Record<MediaKind | 'web', string>
 
 /** 音轨构成 → 字典 key（成片 toast 的构成词）。 */
 const AUDIO_COMPOSITION_KEYS = {
@@ -594,6 +596,12 @@ export function StudioFrame(props: StudioFrameProps) {
     }
     const node = nodesRef.current.find(entry => entry.id === nodeId)
     if (node === undefined) return
+    // 网页作品（kind=web）：卡片静态呈现，点开走 WebPageModal 真实 iframe 预览。
+    if (node.kind === 'web') {
+      actions.selectNode(node.id)
+      setWebPreviewNodeId(node.id)
+      return
+    }
     // 分镜卡 / 文本卡没有可看的产物：落到详情抽屉，而不是开一个空的大图浮层。
     if (node.kind === 'text' || node.kind === 'sticky' || node.kind === 'prompt') {
       actions.selectNode(node.id)
@@ -686,6 +694,8 @@ export function StudioFrame(props: StudioFrameProps) {
    */
   const [segmentPlayback, setSegmentPlayback] = useState<{ ref: string; shot: number } | null>(null)
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null)
+  /** 网页作品预览浮层目标节点（WebPageModal 的真实 iframe 沙箱）。 */
+  const [webPreviewNodeId, setWebPreviewNodeId] = useState<string | null>(null)
   // 设置弹窗开合状态：主页画布上的「设置」按钮 → 弹出设置界面。
   const [settingsOpen, setSettingsOpen] = useState(false)
   // 深链定位目标：画布错误卡的「去设置」按钮带着错误码跳进来时，决定设置弹窗
@@ -1253,6 +1263,34 @@ export function StudioFrame(props: StudioFrameProps) {
       throw cause instanceof Error ? cause : new Error(t('failTextUpload'))
     }
   }
+  /**
+   * 网页作品上传（独立路线，不经 uploadStudioMedia / Drama / 先生成链）：
+   * 文件落 `<project>/websites/<webId>/index.html`，画布落一个静态 web 卡，
+   * 点击预览走 WebPageModal 真实 iframe（沙箱 opaque origin）。
+   */
+  const handleUploadWeb = async (file: File, at?: { x: number; y: number }): Promise<void> => {
+    if (projectId === null) return
+    const uploadId = newUploadId()
+    actions.beginMediaUpload(projectId, {
+      id: uploadId, kind: 'web', name: file.name, size: file.size, status: 'uploading',
+    })
+    try {
+      const { url } = await uploadWebsite(projectId, file)
+      const usedTitles = new Set<string>()
+      for (const node of nodes) {
+        if (node.title !== undefined && node.title !== '') usedTitles.add(node.title)
+      }
+      persistAfter(() => actions.addWebNode(
+        projectId,
+        { url, title: uniqueTitle(file.name, usedTitles) },
+        at,
+      ))
+      actions.settleMediaUpload(projectId, uploadId, { url })
+    } catch (cause) {
+      actions.failMediaUpload(projectId, uploadId, cause instanceof Error ? cause.message : String(cause))
+      throw cause instanceof Error ? cause : new Error(t('failWebUpload'))
+    }
+  }
   // P8.4：参考视频上传入口。原始字节流交给 Host 抽帧提风格；成功后帧图 +
   // 风格归纳 sticky 由客户端一次快照落画布并持久化。
   const handleUploadVideo = async (file: File, at?: { x: number; y: number }): Promise<void> => {
@@ -1305,8 +1343,13 @@ export function StudioFrame(props: StudioFrameProps) {
   const handleDroppedFiles = (files: readonly File[], at?: { x: number; y: number }): void => {
     void (async () => {
       const rejected: string[] = []
-      const accepted: { kind: MediaKind; file: File }[] = []
+      const accepted: { kind: MediaKind | 'web'; file: File }[] = []
       for (const file of files) {
+        // 网页作品：独立分类（isWebFile），不进 classifyFile 四类白名单。
+        if (isWebFile(file.name)) {
+          accepted.push({ kind: 'web', file })
+          continue
+        }
         const kind = classifyFile(file.name)
         if (kind === null) {
           rejected.push(file.name)
@@ -1317,13 +1360,14 @@ export function StudioFrame(props: StudioFrameProps) {
       if (rejected.length > 0) {
         pushToast(t('uploadUnsupportedTypes', { names: rejected.join(t('listSeparator')) }), 'error')
       }
-      const priority: Record<MediaKind, number> = { video: 0, image: 1, audio: 2, text: 3 }
+      const priority: Record<MediaKind | 'web', number> = { video: 0, image: 1, audio: 2, text: 3, web: 4 }
       accepted.sort((a, b) => priority[a.kind] - priority[b.kind])
       for (const { kind, file } of accepted) {
         try {
           if (kind === 'video') await handleUploadVideo(file, at)
           else if (kind === 'image') await handleUploadImage(file)
           else if (kind === 'audio') await handleUploadAudio(file, at)
+          else if (kind === 'web') await handleUploadWeb(file, at)
           else await handleUploadText(file, at)
         } catch (cause) {
           pushToast(errorToastText(cause, t('uploadFailedByKind', { kind: t(MEDIA_KIND_KEYS[kind]) })), 'error')
@@ -2286,6 +2330,10 @@ export function StudioFrame(props: StudioFrameProps) {
     actions.selectNode(node.id)
     setPreviewNodeId(node.id)
   }, [actions])
+  const handleNodeOpenWebPage = useCallback((node: StudioCanvasNode) => {
+    actions.selectNode(node.id)
+    setWebPreviewNodeId(node.id)
+  }, [actions])
   const handleCanvasContextMenu = useCallback((node: StudioCanvasNode, x: number, y: number) => {
     setBlankMenu(null)
     setMenu({ node, x, y })
@@ -2430,6 +2478,7 @@ export function StudioFrame(props: StudioFrameProps) {
             onNodeOpenDetail={handleNodeOpenDetail}
             onNodeOpenPlayback={handleNodeOpenPlayback}
             onNodeOpenPreview={handleNodeOpenPreview}
+            onNodeOpenWebPage={handleNodeOpenWebPage}
             onContextMenu={handleCanvasContextMenu}
             onBlankContextMenu={handleBlankContextMenu}
             onRetry={handleRetry}
@@ -3472,6 +3521,18 @@ export function StudioFrame(props: StudioFrameProps) {
           />
         )
       })()}
+      {(() => {
+        if (webPreviewNodeId === null) return null
+        const target = nodes.find(node => node.id === webPreviewNodeId)
+        if (target === undefined || target.kind !== 'web' || target.url === undefined) return null
+        return (
+          <WebPageModal
+            title={target.title ?? t('kindWeb')}
+            url={target.url}
+            onClose={() => { setWebPreviewNodeId(null) }}
+          />
+        )
+      })()}
       {menu !== null && projectId !== null && (
         <CanvasContextMenu
           ref={menuRef}
@@ -3520,6 +3581,22 @@ export function StudioFrame(props: StudioFrameProps) {
           onClose={() => { setBlankMenu(null) }}
           onCreateNode={kind => { persistAfter(() => actions.addNode(projectId, kind, { x: blankMenu.worldX, y: blankMenu.worldY })) }}
           onPaste={() => { persistAfter(() => actions.pasteNodes(projectId)) }}
+          onUploadWeb={() => {
+            // 网页作品：先弹隐藏文件选择器，选中后才上传落卡（不创建空节点）。
+            const at = { x: blankMenu.worldX, y: blankMenu.worldY }
+            const input = document.createElement('input')
+            input.type = 'file'
+            input.accept = WEB_ACCEPT_ATTRIBUTE
+            input.style.display = 'none'
+            input.addEventListener('change', () => {
+              const file = input.files?.[0]
+              input.remove()
+              if (file !== undefined) droppedFilesRef.current([file], at)
+            })
+            input.addEventListener('cancel', () => { input.remove() })
+            document.body.appendChild(input)
+            input.click()
+          }}
           onFit={() => { surfaceRef.current?.fitToContent() }}
         />
       )}

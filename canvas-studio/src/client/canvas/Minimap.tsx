@@ -17,6 +17,7 @@ const NODE_COLORS: Readonly<Record<StudioCanvasNodeKind, string>> = {
   video: '#8b5cf6',
   // CV-128：音频（与画布边 rose 同色系）。
   audio: '#f43f5e',
+  web: '#0ea5e9',
   sticky: '#fbbf24',
   text: '#fafaf9',
   prompt: '#3b82f6',

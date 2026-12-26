@@ -38,6 +38,7 @@ const KIND_LABEL: Record<StudioCanvasNodeKind, string> = {
   image: '图片',
   video: '视频',
   audio: '音频',
+  web: '网页',
   sticky: '便签',
   text: '文本',
   prompt: '提示词',

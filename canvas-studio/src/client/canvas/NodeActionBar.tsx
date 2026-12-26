@@ -26,6 +26,8 @@ export interface NodeActionBarProps {
   onOpenPreview?(node: StudioCanvasNode): void
   /** REQ-031 F4：video 节点「预览」—— CV-044 播放浮层通道。 */
   onOpenPlayback?(node: StudioCanvasNode): void
+  /** 网页作品（kind='web'）「预览」—— 真实网页弹层（WebPageModal）。 */
+  onOpenWebPage?(node: StudioCanvasNode): void
   /** image「添加到资产库」（CV-283）：LibImportDialog 通路（同右键菜单 onAddToLibrary）。 */
   onAddToLibrary?(id: string): void
   /** REQ-031 F4：「下载资产」—— 与右键菜单同一 Host 通路（按 id）。 */
@@ -73,7 +75,7 @@ export interface NodeActionBarProps {
  * 空药丸比没有工具条更糟 —— 它会占着节点上方那块地方，还让人以为点得动。
  */
 export function NodeActionBar(props: NodeActionBarProps) {
-  const { node, view, viewport, onRetry, onEditPrompt, onReferenceToChat, onOpenPreview, onOpenPlayback, onAddToLibrary, onDownload, segmentVideoUrl, anchorBox } = props
+  const { node, view, viewport, onRetry, onEditPrompt, onReferenceToChat, onOpenPreview, onOpenPlayback, onOpenWebPage, onAddToLibrary, onDownload, segmentVideoUrl, anchorBox } = props
   const { t } = useStudioUi()
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -85,6 +87,7 @@ export function NodeActionBar(props: NodeActionBarProps) {
   // REQ-041：带段产物的 text 分镜卡按**媒体卡三项**处理（判据见 node-action-slots）。
   const isImage = node.kind === 'image'
   const isAudio = node.kind === 'audio'
+  const isWeb = node.kind === 'web'
   const hasSegment = isSegmentReviewMedia(node, segmentVideoUrl)
   // 判据全部收口在 node-action-slots（纯函数，可行为断言）：这里只报「宿主接没接」。
   const slots = nodeActionSlots(node, segmentVideoUrl, {
@@ -94,6 +97,7 @@ export function NodeActionBar(props: NodeActionBarProps) {
     library: onAddToLibrary !== undefined,
     previewImage: onOpenPreview !== undefined,
     playback: onOpenPlayback !== undefined,
+    webPage: onOpenWebPage !== undefined,
     download: onDownload !== undefined,
   })
   const hasActions = slots.length > 0
@@ -178,8 +182,12 @@ export function NodeActionBar(props: NodeActionBarProps) {
         <button
           type="button"
           className="csNodeActionBarBtn"
-          title={isImage ? t('nodeActionPreviewImageTitle') : hasSegment ? t('nodeActionPreviewSegmentTitle') : t('nodeActionPreviewOverlayTitle')}
-          onClick={() => { if (isImage) onOpenPreview?.(node); else onOpenPlayback?.(node) }}
+          title={isImage ? t('nodeActionPreviewImageTitle') : isWeb ? t('nodeActionPreviewWebTitle') : hasSegment ? t('nodeActionPreviewSegmentTitle') : t('nodeActionPreviewOverlayTitle')}
+          onClick={() => {
+            if (isImage) onOpenPreview?.(node)
+            else if (isWeb) onOpenWebPage?.(node)
+            else onOpenPlayback?.(node)
+          }}
         >
           {t('nodeActionPreview')}
         </button>

@@ -2880,13 +2880,18 @@ const STUDIO_STYLES = `
   --cs-kind: var(--cs-gold);
   --cs-kind-soft: color-mix(in srgb, var(--cs-gold) 16%, transparent);
 }
+.csKindWeb {
+  --cs-kind: var(--cs-cyan);
+  --cs-kind-soft: color-mix(in srgb, var(--cs-cyan) 16%, transparent);
+}
 
 /* —— ① 画布卡片：1px 染色描边（不改宽度 = 不动几何）——
    :not(.csNodeFilm) 是让成片保住 DD-03 自己的 38% 青边，不被这里降成 32%：
    成片与普通视频同色是有意的（青 = 视频系），但成片该略重一点。 */
 .csNode.csKindImage:not(.csNodeFilm),
 .csNode.csKindVideo:not(.csNodeFilm),
-.csNode.csKindAudio:not(.csNodeFilm) {
+.csNode.csKindAudio:not(.csNodeFilm),
+.csNode.csKindWeb:not(.csNodeFilm) {
   border-color: color-mix(in srgb, var(--cs-kind) 32%, var(--cs-line, transparent));
 }
 
@@ -2895,7 +2900,8 @@ const STUDIO_STYLES = `
    （选中态不受影响：它走 box-shadow，不抢 border-color）。 */
 .csNode.csKindImage:not(.csNodeFilm):hover:not(.csNodeSelected),
 .csNode.csKindVideo:not(.csNodeFilm):hover:not(.csNodeSelected),
-.csNode.csKindAudio:not(.csNodeFilm):hover:not(.csNodeSelected) {
+.csNode.csKindAudio:not(.csNodeFilm):hover:not(.csNodeSelected),
+.csNode.csKindWeb:not(.csNodeFilm):hover:not(.csNodeSelected) {
   border-color: color-mix(in srgb, var(--cs-kind) 56%, var(--cs-line, transparent));
 }
 
@@ -2906,9 +2912,11 @@ const STUDIO_STYLES = `
 .csKindImage.csNode .csNodeHeadKind,
 .csKindVideo.csNode .csNodeHeadKind,
 .csKindAudio.csNode .csNodeHeadKind,
+.csKindWeb.csNode .csNodeHeadKind,
 .csKindImage.csLayerRow .csLayerThumbKind,
 .csKindVideo.csLayerRow .csLayerThumbKind,
-.csKindAudio.csLayerRow .csLayerThumbKind {
+.csKindAudio.csLayerRow .csLayerThumbKind,
+.csKindWeb.csLayerRow .csLayerThumbKind {
   background: var(--cs-kind-soft);
   color: var(--cs-kind);
 }
@@ -2917,7 +2925,8 @@ const STUDIO_STYLES = `
    类型色，就顺手给它一个真正的牌面 —— 同样只在挂了身份类时生效。 */
 .csKindImage.csDetailDrawer .csDetailDrawerKind,
 .csKindVideo.csDetailDrawer .csDetailDrawerKind,
-.csKindAudio.csDetailDrawer .csDetailDrawerKind {
+.csKindAudio.csDetailDrawer .csDetailDrawerKind,
+.csKindWeb.csDetailDrawer .csDetailDrawerKind {
   padding: 1px 7px;
   border-radius: var(--cs-radius-pill, 999px);
   background: var(--cs-kind-soft);
@@ -2930,12 +2939,15 @@ const STUDIO_STYLES = `
 .csLayerRow.csKindImage,
 .csLayerRow.csKindVideo,
 .csLayerRow.csKindAudio,
+.csLayerRow.csKindWeb,
 .csTlRefChip.csKindImage,
 .csTlRefChip.csKindVideo,
 .csTlRefChip.csKindAudio,
+.csTlRefChip.csKindWeb,
 .csReferenceItem.csKindImage,
 .csReferenceItem.csKindVideo,
-.csReferenceItem.csKindAudio {
+.csReferenceItem.csKindAudio,
+.csReferenceItem.csKindWeb {
   box-shadow: inset 3px 0 0 var(--cs-kind);
 }
 
@@ -7754,6 +7766,140 @@ button.csNodeHeadAlert:hover {
    .csModalBackdrop 上以免影响 Settings/SkillMarket 等普通弹窗。 */
 .csMediaPreviewBackdrop {
   background: rgb(0 0 0 / 78%);
+}
+
+/* ---- 网页作品（kind='web'）：静态浏览器窗口卡片 + 全屏 iframe 预览弹层 ---- */
+/* 卡片只画静态「浏览器窗口」外壳（地址条 + 占位图标 + 打开按钮），不跑活页面；
+   体区吃头/脚之外的剩余高度（同 .csNodeText 的 C10 布局账）。 */
+.csNodeWeb {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 10px;
+  border: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  border-radius: var(--cs-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
+  overflow: hidden;
+}
+.csNodeWebBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--cs-line, var(--dsw-alias-border-l2));
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+.csNodeWebDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.csNodeWebDots i {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cs-kind, var(--cs-accent));
+  opacity: 0.4;
+}
+.csNodeWebDots i:first-child {
+  opacity: 0.85;
+}
+.csNodeWebAddr {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--cs-fs-xs, 11px);
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.csNodeWebBody {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  text-align: center;
+  box-sizing: border-box;
+}
+.csNodeWebGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--cs-radius-md, 8px);
+  background: var(--cs-kind-soft, transparent);
+  color: var(--cs-kind, var(--cs-accent));
+}
+.csNodeWebGlyph svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+.csNodeWebHint {
+  font-size: var(--cs-fs-sm, 12px);
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+.csNodeWebOpen {
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--cs-kind, var(--cs-cyan)) 45%, transparent);
+  border-radius: var(--cs-radius-pill, 999px);
+  background: var(--cs-kind-soft, transparent);
+  color: var(--cs-kind, var(--cs-cyan));
+  font-size: var(--cs-fs-sm, 12px);
+  line-height: 18px;
+  cursor: pointer;
+}
+.csNodeWebOpen:hover {
+  background: color-mix(in srgb, var(--cs-kind, var(--cs-cyan)) 24%, transparent);
+}
+/* 全屏网页预览弹层：近全屏卡片，iframe 占满 stage。 */
+.csWebModalCard {
+  width: min(1360px, calc(100vw - 48px));
+  height: min(900px, calc(100vh - 48px));
+}
+.csWebModalReload {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--cs-radius-md, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.csWebModalReload:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.csWebModalStage {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--dsw-alias-bg-base);
+}
+.csWebModalFrame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: var(--dsw-alias-bg-base);
 }
 
 /* ===== CV-311：应用内图片缩放浮层（故事板「点开看原图」） =====

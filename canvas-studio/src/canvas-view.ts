@@ -529,6 +529,9 @@ function laneOfNode(
     case 'upload_video':                   return LANE_SOURCE
     default: break
   }
+  // 网页作品（kind=web）是用户上传的源素材（同上传图片/视频/音频），归创意·源栏，
+  // 不落进成片栏 —— 它不参与生成与成片。
+  if (node.kind === 'web') return LANE_SOURCE
   // 图只有两种归宿（2026-09-22 拍板）：**绑了镜的图** → 分镜区（关键帧泳道），其余
   // 一律创意区。判据与 generate.ts 的 operationTypeOf 同源 —— 没绑镜的 image_generate
   // 产物在那里被记成 'look'，含义正是「定妆 / 基调样张 / 场景概念图」。

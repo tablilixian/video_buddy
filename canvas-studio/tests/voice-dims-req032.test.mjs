@@ -296,7 +296,7 @@ test('REQ-032 Step 5 audio 工具栏：四项 + 入库扩 audio + 预览走播�
     ['reference', 'library', 'preview', 'download'],
     'audio 必须四项（引用 / 入库 / 预览 / 下载），且不得出现重试与改词',
   )
-  assert.match(bar, /title=\{isImage \? t\('nodeActionPreviewImageTitle'\) : hasSegment \? t\('nodeActionPreviewSegmentTitle'\) : t\('nodeActionPreviewOverlayTitle'\)\}/, '预览 title 必须按 isImage / 分镜段分支')
+  assert.match(bar, /title=\{isImage \? t\('nodeActionPreviewImageTitle'\) : isWeb \? t\('nodeActionPreviewWebTitle'\) : hasSegment \? t\('nodeActionPreviewSegmentTitle'\) : t\('nodeActionPreviewOverlayTitle'\)\}/, '预览 title 必须按 isImage / 网页 / 分镜段分支')
   // 入库 title 按 audio 分支。
   assert.match(bar, /title=\{isAudio \? t\('nodeActionLibraryAudioTitle'\) : t\('nodeActionLibraryVisualTitle'\)\}/, '入库 title 必须按 audio 分支')
   // 下载判据：canDownloadNode 已含 audio（canvas-actions.ts）。

@@ -244,6 +244,8 @@ export interface CanvasSurfaceProps {
   onNodeOpenDetail(node: StudioCanvasNode): void
   /** CV-044：打开固定尺寸播放浮层 —— audio 双击 + video 工具条「预览」（透传给 CanvasNode / NodeActionBar）。 */
   onNodeOpenPlayback?(node: StudioCanvasNode): void
+  /** 网页作品（kind=web）：点击预览 / 卡片「打开网页」→ 全屏 WebPageModal（真实 iframe，沙箱执行）。 */
+  onNodeOpenWebPage?(node: StudioCanvasNode): void
   /**
    * REQ-041：段产物格双击 → 播放浮层。
    *
@@ -501,6 +503,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
     onNodeTextSubmit,
     onNodeOpenDetail,
     onNodeOpenPlayback,
+    onNodeOpenWebPage,
     onOpenSegmentPlayback,
     onNodeOpenPreview,
     onContextMenu,
@@ -1943,6 +1946,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
               onTextSubmit={onNodeTextSubmit}
               onOpenDetail={onNodeOpenDetail}
               {...(onNodeOpenPlayback !== undefined ? { onOpenPlayback: onNodeOpenPlayback } : {})}
+              {...(onNodeOpenWebPage !== undefined ? { onOpenWebPage: onNodeOpenWebPage } : {})}
               onContextMenu={onContextMenu}
               onRetry={onRetry}
               {...(stack !== undefined && stack.count > 0 ? { stackCount: stack.count, onOpenStack: handleOpenStack } : {})}
@@ -2117,6 +2121,7 @@ export const CanvasSurface = forwardRef<CanvasSurfaceHandle, CanvasSurfaceProps>
           {...(onNodeReferenceToChat !== undefined ? { onReferenceToChat: onNodeReferenceToChat } : {})}
           {...(onNodeOpenPreview !== undefined ? { onOpenPreview: onNodeOpenPreview } : {})}
           {...(onNodeOpenPlayback !== undefined ? { onOpenPlayback: onNodeOpenPlayback } : {})}
+          {...(onNodeOpenWebPage !== undefined ? { onOpenWebPage: onNodeOpenWebPage } : {})}
           {...(onNodeAddToLibrary !== undefined ? { onAddToLibrary: onNodeAddToLibrary } : {})}
           {...(onNodeDownload !== undefined ? { onDownload: onNodeDownload } : {})}
         />

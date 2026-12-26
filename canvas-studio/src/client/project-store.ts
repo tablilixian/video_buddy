@@ -63,6 +63,9 @@ const NODE_SIZE: Readonly<Record<StudioCanvasNodeKind, { width: number; height: 
   text: { width: 220, height: 120 },
   prompt: { width: 240, height: 120 },
   group: { width: 320, height: 220 },
+  // 网页作品（上传的 .html）：卡片是「浏览器窗口」样式（标题 + 地址栏 + 预览提示），
+  // 480×300 接近 16:10，既能读清标题又不会像媒体卡那样抢画面。
+  web: { width: 480, height: 300 },
 }
 
 /** Default titles for manually added annotation nodes（按当前语言）。 */
@@ -76,7 +79,7 @@ function nodeTitleOf(kind: 'sticky' | 'text' | 'prompt'): string {
 /** 外部传入标题为空时的兜底标题（按当前语言）。 */
 function fallbackTitleOf(
   title: string | undefined,
-  key: 'localAssetDefaultTitle' | 'localAudioDefaultTitle' | 'localTextDefaultTitle' | 'defaultReferenceVideoTitle',
+  key: 'localAssetDefaultTitle' | 'localAudioDefaultTitle' | 'localTextDefaultTitle' | 'defaultReferenceVideoTitle' | 'localWebDefaultTitle',
 ): string {
   return typeof title === 'string' && title.length > 0 ? title : studioUiT()(key)
 }
@@ -182,8 +185,9 @@ export interface AutoTestRunState {
   message: string | null
 }
 
-/** 上传回执卡片覆盖的文件类别（画布四类里的三类；图片走宿主附件通道，见下）。 */
-export type MediaUploadKind = 'video' | 'audio' | 'text'
+/** 上传回执卡片覆盖的文件类别（画布四类里的三类；图片走宿主附件通道，见下）。
+ * 另加 `web`：网页作品上传（独立路线，不属媒体四类）。 */
+export type MediaUploadKind = 'video' | 'audio' | 'text' | 'web'
 
 /**
  * REQ-005 v1.4 / CV-261：首页（lobby）「已暂存素材」条目。
@@ -205,8 +209,8 @@ export type MediaUploadKind = 'video' | 'audio' | 'text'
 export interface LobbyStashItem {
   /** 本地条目 id（不是节点 id —— 尚未落卡）；同时是 `lobby-stash.ts` 里 File 的键。 */
   id: string
-  /** 类别（chip 图位形态：image/video 画真图，audio/text 给扩展名徽标）。 */
-  kind: MediaKind
+  /** 类别（chip 图位形态：image/video 画真图，audio/text/web 给扩展名徽标）。 */
+  kind: MediaKind | 'web'
   /** 原文件名（展示用）。 */
   name: string
   /** 字节数（展示用）。 */
@@ -540,6 +544,15 @@ export type ProjectStoreActions = {
     filename?: string
     duration?: number
   }, at?: { x: number; y: number }) => void
+  /**
+   * 上传的网页作品落卡（`kind: 'web'`，与媒体四类平级的独立路线）。
+   *
+   * `url` 指向 Host 的静态作品路由（`/canvas-studio/websites/<pid>/<webId>/index.html`）：
+   * 画布卡只展示浏览器样式占位，**不跑活页面**；点预览才在弹层 iframe 里加载。
+   * `origin: 'manual'`（布局归创意栏，与其它上传素材一致），不设 toolName /
+   * referenceRole —— 它不进生成输入、不进参考素材、不进成片。
+   */
+  addWebNode: (draft: ProjectStoreState, projectId: string, asset: { url: string; title?: string }, at?: { x: number; y: number }) => void
   /**
    * 上传的**可见反馈**（内存态，驱动输入框上方的回执卡，CV-247 起覆盖 video/audio/text）。
    *
@@ -1627,6 +1640,39 @@ export function createProjectStore(): EngineStoreHandle<ProjectStoreState, Proje
           // （被 @ref 引用时由 host-tools 的「有 url 无 filename ⇒ 现场提升」补）。
           ...(typeof asset.filename === 'string' && asset.filename.length > 0 ? { filename: asset.filename } : {}),
           ...(typeof asset.duration === 'number' && asset.duration > 0 ? { duration: asset.duration } : {}),
+        }
+        draft.nodes = { ...draft.nodes, [projectId]: [...existing, node] }
+        draft.selectedNodeIds = [node.id]
+        draft.selectedNodeId = node.id
+      },
+      /**
+       * 上传网页作品落卡（kind='web'）。位置同其它上传走 deriveNodePlacement；
+       * `operationType: 'import'` 与文本素材同口径（阶段表里都是「导入」产物）。
+       */
+      addWebNode: (draft, projectId, asset, at) => {
+        const existing = draft.nodes[projectId]
+        if (existing === undefined) return
+        const history = snapshotHistory(draft.history, draft.historyIndex, projectId, existing)
+        draft.history = history.history
+        draft.historyIndex = history.historyIndex
+        const size = NODE_SIZE.web
+        // A-9：拖入 / 右键落点优先（卡片中心对松手点），无坐标回落网格。
+        const position = at !== undefined
+          ? { x: at.x - size.width / 2, y: at.y - size.height / 2 }
+          : deriveNodePlacement(existing, [], size.width, size.height)
+        const node: StudioCanvasNode = {
+          id: newNodeId(),
+          kind: 'web',
+          title: fallbackTitleOf(asset.title, 'localWebDefaultTitle'),
+          url: asset.url,
+          x: position.x,
+          y: position.y,
+          width: size.width,
+          height: size.height,
+          createdAt: Date.now(),
+          origin: 'manual',
+          sourceIds: [],
+          operationType: 'import',
         }
         draft.nodes = { ...draft.nodes, [projectId]: [...existing, node] }
         draft.selectedNodeIds = [node.id]

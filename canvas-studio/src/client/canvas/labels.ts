@@ -13,6 +13,7 @@ export const KIND_LABEL: Readonly<Record<StudioCanvasNodeKind, string>> = {
   video: '视频',
   // CV-128：音频（BGM）。
   audio: '音频',
+  web: '网页',
   sticky: '便签',
   text: '文本',
   prompt: '提示',
@@ -64,6 +65,7 @@ export type NodeKindLabelKey =
   | 'kindImage'
   | 'kindVideo'
   | 'kindAudio'
+  | 'kindWeb'
   | 'kindSticky'
   | 'kindText'
   | 'kindPrompt'
@@ -73,6 +75,7 @@ export const KIND_LABEL_KEYS: Readonly<Record<StudioCanvasNodeKind, NodeKindLabe
   image: 'kindImage',
   video: 'kindVideo',
   audio: 'kindAudio',
+  web: 'kindWeb',
   sticky: 'kindSticky',
   text: 'kindText',
   prompt: 'kindPrompt',
@@ -180,6 +183,8 @@ export const KIND_ACCENT: Readonly<Record<StudioCanvasNodeKind, string>> = {
   video: 'csKindVideo',
   // CV-128：音频（BGM）—— 与工作流条上的 gold 语义一致（提示 / 需注意的附加物）。
   audio: 'csKindAudio',
+  // 网页作品：cyber 青（--cs-cyan），与「可交互页面」的身份对应。
+  web: 'csKindWeb',
   sticky: '',
   text: '',
   prompt: '',

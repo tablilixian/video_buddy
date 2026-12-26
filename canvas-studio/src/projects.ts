@@ -301,6 +301,17 @@ export class ProjectRegistry {
     return join(this.dirOf(projectId), 'assets')
   }
 
+  /**
+   * 网页作品目录：`<project>/websites/<webId>/index.html`。
+   *
+   * 与 `assets/` 并列而不是塞进去：assets 路由只按「/<projectId>/<file>」两层
+   * 路径 + 媒体 Content-Type 下发（装不下 html/js/子路径），网页需要自己的
+   * 静态路由与作品 CSP（见 routes.ts 的 `/canvas-studio/websites/`）。
+   */
+  websitesDir(projectId: string): string {
+    return join(this.dirOf(projectId), 'websites')
+  }
+
   /** The absolute path of one project's canvas document. */
   canvasFile(projectId: string): string {
     return join(this.dirOf(projectId), 'canvas.json')
@@ -1652,6 +1663,9 @@ function isCanvasNode(value: unknown): value is StudioCanvasNode {
       || node.kind === 'video'
       // CV-128：音频节点（BGM，txt2audio 产物）独立成类。
       || node.kind === 'audio'
+      // 网页作品（上传的 .html，真实可交互页面）：落盘并读回必须放行，
+      // 否则同 CV-172 的组节点教训 —— 写进去、读盘被 filter 丢掉。
+      || node.kind === 'web'
       || node.kind === 'sticky'
       || node.kind === 'text'
       || node.kind === 'prompt'

@@ -19,7 +19,7 @@
  * 片段**——独立后天然被 collectClips / defaultComposeClips / list_shots
  * （均以 `kind === 'video'` 取镜）排除，不会 mp3 被当片段拼进成片。
  */
-export type StudioCanvasNodeKind = 'image' | 'video' | 'audio' | 'sticky' | 'text' | 'prompt' | 'group'
+export type StudioCanvasNodeKind = 'image' | 'video' | 'audio' | 'web' | 'sticky' | 'text' | 'prompt' | 'group'
 
 /**
  * 音频节点默认尺寸（CV-128 / CV-130；CV-289 调大 + 开放 resize）。

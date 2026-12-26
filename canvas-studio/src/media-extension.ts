@@ -74,7 +74,29 @@ export function classifyFile(fileName: string): MediaKind | null {
   return null
 }
 
-/** 四类白名单并集（工具栏 / 文件选择器的 `accept` 属性）。 */
+/** 四类白名单并集 + 网页作品白名单（工具栏 / 文件选择器的 `accept` 属性）。 */
 export function mediaAcceptAttribute(): string {
-  return MEDIA_KINDS.flatMap((kind) => MEDIA_EXTENSIONS[kind]).join(',')
+  return [...MEDIA_KINDS.flatMap((kind) => MEDIA_EXTENSIONS[kind]), ...WEB_EXTENSIONS].join(',')
 }
+
+/**
+ * 画布「网页」作品（kind='web'）的上传白名单与限额。
+ *
+ * 刻意不并进上面的 `MediaKind` / `classifyFile` 四类：网页不是媒体素材
+ * （不进生成输入、不走 Drama 提升、不进资产库），上传落盘、节点形态与预览
+ * 都是独立路线。共用 `classifyFile` 会把 `MediaKind` 的每一处 `Record`
+ * 与分支都拖进来，污染既有媒体链路。
+ */
+export const WEB_EXTENSIONS = ['.html', '.htm'] as const
+
+/** 单个网页文件上限（单文件 HTML，含内联资源；外来大资产另议）。 */
+export const WEB_UPLOAD_LIMIT = 10 * 1024 * 1024
+
+/** 文件名是否是可上传的网页（只按扩展名，与 `classifyFile` 同口径：小写、含点）。 */
+export function isWebFile(filename: string): boolean {
+  const ext = extensionOf(filename)
+  return (WEB_EXTENSIONS as readonly string[]).includes(ext)
+}
+
+/** 网页上传入口的 `accept`（空白菜单的隐藏文件选择 / 测试用）。 */
+export const WEB_ACCEPT_ATTRIBUTE = WEB_EXTENSIONS.join(',')

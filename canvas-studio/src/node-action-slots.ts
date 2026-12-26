@@ -37,6 +37,8 @@ export interface NodeActionCapabilities {
   previewImage: boolean
   /** video / audio / 分镜段的「预览」走播放浮层（CV-044）。 */
   playback: boolean
+  /** 网页作品（kind='web'）的「预览」走真实网页弹层（WebPageModal）。 */
+  webPage?: boolean
   download: boolean
 }
 
@@ -64,6 +66,7 @@ export function nodeActionSlots(
   const isVideo = node.kind === 'video'
   const isImage = node.kind === 'image'
   const isAudio = node.kind === 'audio'
+  const isWeb = node.kind === 'web'
   const isMedia = isVideo || isImage || isAudio
   const idle = node.isLoading !== true
   const hasSegment = isSegmentReviewMedia(node, segmentVideoUrl)
@@ -74,16 +77,18 @@ export function nodeActionSlots(
   // —— 码说「去充值 / 让 AI 处理」时不该出现一个点了会再失败的「重试」。
   if (!isMedia && idle && caps.retry && isRetryAction(retryActionFor(node))) slots.push('retry')
   if (!isMedia && idle && caps.edit && promptFieldsOf(node).length > 0) slots.push('edit')
-  // 托盘（分组）本身没有产物，引用它没有语义。
-  if (caps.reference && node.kind !== 'group') slots.push('reference')
+  // 托盘（分组）本身没有产物，引用它没有语义；网页作品不是生成素材
+  // （不进参考素材 / @ 候选池），「引用到对话」同样没有消费方。
+  if (caps.reference && node.kind !== 'group' && node.kind !== 'web') slots.push('reference')
   if ((isImage || isAudio) && idle && caps.library && node.url !== undefined) slots.push('library')
 
   // 预览：媒体卡按 kind 分派（image → 大图，video/audio → 播放浮层）；
-  // 分镜段恒走播放浮层（播清单里那一版，带声副本优先）。
+  // 分镜段恒走播放浮层（播清单里那一版，带声副本优先）；网页作品走真实网页弹层。
   const mediaPreview = isMedia && node.url !== undefined && idle && (
     ((isVideo || isAudio) && caps.playback) || (isImage && caps.previewImage)
   )
-  if (mediaPreview || (hasSegment && caps.playback)) slots.push('preview')
+  const webPreview = isWeb && node.url !== undefined && idle && caps.webPage === true
+  if (mediaPreview || webPreview || (hasSegment && caps.playback)) slots.push('preview')
 
   // 下载：媒体卡与右键菜单同源；分镜段走同一 Host 通路（URL 由宿主按 ref 现取）。
   const mediaDownload = isMedia && idle && caps.download && canDownloadNode(node)

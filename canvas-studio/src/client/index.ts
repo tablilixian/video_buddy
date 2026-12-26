@@ -31,7 +31,7 @@ import { bumpStoryboardRev } from './storyboard-signal.js'
 // CV-358：生成彻底结束后刷一次余额（扣费在服务端，Host 拿不到结算时刻）。
 import { refreshCreditsAfterGeneration } from './credits-store.js'
 import { invalidateSpendCache } from './spend-store.js'
-import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, renameStudioProject, retryStudioNode, rewriteStudioVideoPrompt, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
+import { AUTH_REQUIRED_CODE, StudioApiError, isAuthRequiredError, answerStudioQuestion, createLibraryAsset, createStudioGroup, createStudioProject, createStudioProjectClaimDir, deleteLibraryAsset, deleteStudioGroup, deleteStudioProject, ensureStudioDraftDir, fetchStudioGenerateQueue, getStudioAssetHistory, gcStudioAssets, getStudioWorkflow, listLibraryAssets, listStudioGroups, listStudioProjects, loadActiveSkills, loadStudioCanvas, moveStudioProjectToGroup, postStudioWorkflowAction, promoteStudioImage, renameStudioGroup, renameStudioProject, retryStudioNode, rewriteStudioVideoPrompt, saveActiveSkills, saveStudioCanvas, saveTestReport, updateLibraryAsset, uploadLibraryMedia, uploadLocalStudioImageDeferred, uploadStudioMedia, uploadStudioVideo, uploadWebsite, addLibraryAnchor, landStoryboard as requestStoryboardLand, fetchStoryboardVersions as requestStoryboardVersions, archiveStoryboardVersion as requestArchiveStoryboardVersion, restoreStoryboardVersion as requestRestoreStoryboardVersion, renameStoryboardVersion as requestRenameStoryboardVersion, fetchStoryboardDiff as requestStoryboardDiff } from './api.js'
 import { createBriefCaptureDefinition } from './brief-capture.js'
 import { cancelStudioRenderJob, fetchPendingStudioRenderJob, fetchStudioRenderJobViews, registerStoryboardUserRefs, reportStudioRenderProgress, type PendingStudioRenderJob } from './api.js'
 // 2026-10-23：渲染轮询的拍内决策表（纯函数，tests/render-poll-gate.test.mjs 钉住）。
@@ -94,7 +94,7 @@ import { TOOLVIEW_KEYS } from '../tool-presentation.js'
 // CV-261：首页暂存的文件侧（File 登记表 + 取出/回收）。展示事实在 store 的
 // `lobbyStash`，文件本体在模块级表里 —— 见该文件头。
 import { dismissLobbyStashItem, LOBBY_LAND_STASH_EVENT, releaseLobbyStash, classifyLobbyFiles, stashLobbyFiles, takeLobbyStashFiles } from './lobby-stash.js'
-import { classifyFile, type MediaKind } from '../media-extension.js'
+import { classifyFile, isWebFile, type MediaKind } from '../media-extension.js'
 import type { LobbySpecDraft } from '../lobby-spec.js'
 import type { CanvasStudioConfig } from '../host-config.js'
 import type { CanvasStudioCredentials, CanvasStudioModelApi } from './contracts.js'
@@ -536,7 +536,7 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     const titles = files.map((file) => uniqueTitle(file.name, usedTitles))
     interface Prepared {
       index: number
-      kind: MediaKind
+      kind: MediaKind | 'web'
       title: string
       url: string
       /** 仅 image：磁盘文件名（后台提升 Drama 句柄用）。 */
@@ -552,11 +552,16 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     }
     // 快速段并行化：5 张图从串行 ~230ms 压到 ~1 次往返。
     const prepared = await Promise.all(files.map(async (file, index): Promise<Prepared | null> => {
-      const kind = classifyFile(file.name)
+      const kind: MediaKind | 'web' | null = isWebFile(file.name) ? 'web' : classifyFile(file.name)
       if (kind === null) return null
       // 标题已在外层批量唯一化（uniqueTitle），此处直接取用。
       const title = titles[index] as string
       try {
+        if (kind === 'web') {
+          // 网页作品：独立上传路由（落 websites/<webId>/index.html），不探测宽高 / 不走 Drama。
+          const { url } = await uploadWebsite(projectId, file, signal)
+          return { index, kind, title, url }
+        }
         if (kind === 'image') {
           // 直接走 ArrayBuffer：file.text() 会按 UTF-8 解码二进制破坏图片头字节
           // （与工具条上传 handleUploadImage 同一坑，见该处注释）。
@@ -616,6 +621,8 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
       if (item === null) continue
       const original = files[item.index]
       if (original === undefined) continue
+      // 网页作品不进故事板参考素材（不是生成输入，也没有 assets/ 落盘文件）。
+      if (item.kind === 'web') continue
       refs.push({
         name: original.name,
         kind: item.kind,
@@ -624,6 +631,14 @@ function studioClient(ctx: ClientContext, layout: StudioLayoutController): void 
     }
     for (const item of prepared) {
       if (item === null) continue
+      if (item.kind === 'web') {
+        // 网页作品：落一个静态 web 卡；**不生成 @ref 令牌**（不参与生成 / 参考 / 成片）。
+        storeInstance.actions.addWebNode(projectId, { url: item.url, title: item.title })
+        const created = (storeInstance.getSnapshot().nodes[projectId] ?? []).find((node) => node.url === item.url)
+        landed[item.index] = created !== undefined
+        if (created === undefined) ctx.logger.warn(`canvas-studio: landed node not found by url (${item.kind}) — canvas not loaded?`)
+        continue
+      }
       if (item.kind === 'image') {
         // 内容去重：同字节图片（草稿还原后重发 / 双击 / 同消息内重复）复用已有
         // 节点——不重复落盘、不重复上传 Drama、不重复落卡，token 指向同一节点。

@@ -153,6 +153,11 @@ export interface CanvasNodeProps {
   onOpenPlayback?(node: StudioCanvasNode): void
   /** CV-286：双击 image/video 节点 —— 节点移到视口正中 + 缩放 100%（数学在 canvas-view.centerViewOf）。 */
   onCenterNode?(node: StudioCanvasNode): void
+  /**
+   * 网页作品（kind='web'）预览：双击节点或卡面「打开网页」按钮 → 真实网页弹层。
+   * 未注册回调时双击退回详情面板（与 audio 的 onOpenPlayback 同款降级约定）。
+   */
+  onOpenWebPage?(node: StudioCanvasNode): void
   /** Request the context menu at screen coordinates. */
   onContextMenu(node: StudioCanvasNode, clientX: number, clientY: number): void
   /** CV-018：失败节点就地重试（重放同参数生成）。 */
@@ -198,6 +203,20 @@ function audioLengthOf(seconds: number): string {
 }
 
 /**
+ * 网页节点的地址栏文案：从节点 url 摘出作品相对路径（`<webId 前 8 位>/index.html`）。
+ * 卡片上只做展示（地址栏观感），不参与任何加载 —— 加载只认 `node.url`。
+ */
+function webAddressOf(url: string | undefined): string {
+  if (url === undefined || url.length === 0) return ''
+  const marker = '/canvas-studio/websites/'
+  const index = url.indexOf(marker)
+  const rest = index >= 0 ? url.slice(index + marker.length) : url
+  const parts = rest.split('/')
+  if (parts.length >= 3) return `${(parts[1] ?? '').slice(0, 8)}/${parts.slice(2).join('/')}`
+  return rest
+}
+
+/**
  * One canvas node: media box or text annotation, placed at its canvas-space
  * coordinates. The surface owns pan/zoom/drag/resize gestures; this component
  * is presentational and reports pointer-downs with the intended gesture.
@@ -206,7 +225,7 @@ function audioLengthOf(seconds: number): string {
  * nodes are filtered by the surface.
  */
 export function CanvasNodeInner(props: CanvasNodeProps) {
-  const { node, selected, primary = false, dragging = false, linkTarget = false, tier, shotIndex, groupCount, queueNote, onNodePointerDown, onResizePointerDown, onLinkPointerDown, onRenameSubmit, onTextSubmit, onOpenDetail, onOpenPlayback, onCenterNode, onContextMenu, onRetry, onMediaNatural, stackCount, onOpenStack, showQuickActions, onQuickEditPrompt, onQuickRetry } = props
+  const { node, selected, primary = false, dragging = false, linkTarget = false, tier, shotIndex, groupCount, queueNote, onNodePointerDown, onResizePointerDown, onLinkPointerDown, onRenameSubmit, onTextSubmit, onOpenDetail, onOpenPlayback, onOpenWebPage, onCenterNode, onContextMenu, onRetry, onMediaNatural, stackCount, onOpenStack, showQuickActions, onQuickEditPrompt, onQuickRetry } = props
   const { t, snapshot } = useStudioUi()
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleInput, setTitleInput] = useState('')
@@ -593,6 +612,11 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
     // 未注册回调时退回详情面板（行为不退化）。
     if (node.kind === 'audio' && node.url !== undefined && onOpenPlayback !== undefined) {
       onOpenPlayback(node)
+      return
+    }
+    // 网页作品双击 = 打开真实网页预览弹层（画布卡面本身不跑活页面）。
+    if (node.kind === 'web' && node.url !== undefined && onOpenWebPage !== undefined) {
+      onOpenWebPage(node)
       return
     }
     onOpenDetail(node)
@@ -998,6 +1022,39 @@ export function CanvasNodeInner(props: CanvasNodeProps) {
                 />
               )
               : <p className="csNodeBody">{node.text ?? node.title ?? ''}</p>}
+          </div>
+        )
+        : null}
+      {/* 网页作品（kind='web'）：卡片是静态「浏览器窗口」观感 —— 不跑活页面
+          （N 个节点同时跑 Chromium 会拖垮画布且与拖拽手势打架）；双击或点
+          「打开网页」才在弹层 iframe 里加载真实页面。 */}
+      {node.kind === 'web'
+        ? (
+          <div className="csNodeWeb">
+            <div className="csNodeWebBar" aria-hidden>
+              <span className="csNodeWebDots"><i /><i /><i /></span>
+              <span className="csNodeWebAddr">{webAddressOf(node.url)}</span>
+            </div>
+            <div className="csNodeWebBody">
+              <span className="csNodeWebGlyph" aria-hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M3.6 9h16.8M3.6 15h16.8" />
+                  <path d="M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9s1.3-6.5 3.9-9Z" />
+                </svg>
+              </span>
+              <span className="csNodeWebHint">{t('nodeWebHint')}</span>
+              {node.url !== undefined && onOpenWebPage !== undefined && (
+                <button
+                  type="button"
+                  className="csNodeWebOpen"
+                  onDoubleClick={event => { event.stopPropagation() }}
+                  onClick={event => { event.stopPropagation(); onOpenWebPage(node) }}
+                >
+                  {t('nodeWebOpen')}
+                </button>
+              )}
+            </div>
           </div>
         )
         : null}

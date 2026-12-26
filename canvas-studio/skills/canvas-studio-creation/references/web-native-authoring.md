@@ -355,7 +355,7 @@ web_render_timeline({ shotIds: [...], quality: "high", narrations: [...], ... })
 
 **标准链路（CV-529 + audio-first 2026-12-17）**：`W0 旁白先行（tts_narration 一镜一段 shotRef → 实测时长自动写回镜长）→ W1 web_write_shot_html（缺省取故事板当前镜长）→ W2 三帧预览 → W3 逐镜 web_render_shot（必做）→ W4 BGM → W5 web_render_timeline 一次拼片混音交付 → W6 只 probe deliver/final.mp4`。**W0 先于 W1**：代码路线镜长以旁白实测为准，先合旁白再写页面（否则页面按旧估算镜长写、TTS 回写后还得改页面重渲）。**W3 不可跳过**：`web_render_timeline` 不落逐镜节点、不绑分镜托盘（逐镜 mp4 只落 `build/web-native/`，画布上只有成片节点）；跳过 W3 直接 timeline ⇒ 分镜托盘没有片段、没有逐镜版本链。**顺序不要反**：先 timeline 再补 `web_render_shot` 会重渲该镜（timeline 不写渲染指纹）。返工环：改某镜 HTML → 三帧预览 → `web_render_shot`（只重渲这一镜）→ 若动了时长/音频 → 再 `web_render_timeline` 一次。
 
-**W7 整片质检（多镜片的交付前必做，§8.1 有清单）**：`node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project <项目目录> --strip` —— 模板配额 / 母题次数 / 色板 / 空拍 / 成片无字帧 / 交付卡 / 响度一条命令核完，并出整片首中尾拼条。**有 FAIL 别交付**（退出码非 0）。
+**W7 整片质检（多镜片的交付前必做，§8.1 有清单）**：`node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --project <项目目录> --strip` —— 模板配额 / 母题次数 / 色板 / 空拍 / 成片无字帧 / 交付卡 / 响度一条命令核完，并出整片首中尾拼条。**有 FAIL 别交付**（退出码非 0；`FILM-SKIP` 也是 FAIL——成片抽帧没跑成等于无字帧没验，先修 ffmpeg 环境重跑）。
 
 **渲染前预览闸门（CV-502 · A）**：`web_render_shot` 之前的**三帧预览是硬前置**，不是可选项。一次预览调用就在回执里给出三张静帧 PNG 的**绝对路径**（复用渲染窗口只 seek + 截 PNG，不建编码器、不调 ffmpeg，约 2–3s）：三帧取 `0` / `Math.floor(frames*0.5)` / `frames-2`（`frames = shotSeconds*fps`，示例 6s@30fps 即 0 / 90 / 170），**直接 `read_image` 逐张看**并对照 §3.5 的要素清单与故事板 `acceptance`：头帧看构图、中帧看因果、尾帧看动作是否还在；回执的「首帧自检」给出首帧有效像素占比（< 2% 告警——先确认是不是有意黑场，不是就先改入场动画/首帧布局，不要等渲完才发现全空；确实是有意黑场就在 `<body>` 上声明 `data-open-black="理由"`，告警按声明放行）。任一看不见就改 HTML 覆盖写 + 再预览看新三帧；**预览不产生 mp4，也不会触发版本链**，试错成本远低于渲一遍（真机 27 次「渲→看→改→再渲」平均每次 47s，就是拿渲染当预览用出来的）。禁止「先渲 draft 看看再说」——那是把预览闸门倒过来用；定稿直接缺省 `high` 渲一次（回执自带评审拼版图，可 `read_image` 核对 `acceptance`——只读观察、不据此重渲），**不要 draft→high 重复渲**（session-3db418cc 3 镜多渲 5 次 draft 白花约 2.5 分钟）。
 
@@ -452,6 +452,16 @@ node canvas-studio/skills/canvas-studio-creation/tools/code-video-check.mjs --pr
 一条命令核完：模板配额（≤2 种 / 上限 3 种）· 相邻镜不同模板 · 同模板镜数 · 强母题次数与连用 ·
 **各镜底色一致**（底色跳了判红；本地色增删只告警）· 逐镜空拍与满屏斜纹 · 成片每 0.2s 抽帧的无字帧 · J5 大图在不在 ·
 `deliver/card.json` 字段（未决项 / 时长 / 响度）· **整片首/中/尾拼条**。
+
+**判据口径（2026-12-25 复盘修订，误报已修）**：
+
+- **底色只认真正的底层**：静态 `opacity:0` / `visibility:hidden` 的动画盖层、带 `border-radius` 的满幅面板（`.win` / `.card` / `.frame`）、
+  嵌套选择器满幅层（`.preview .screen`）不算底色；近色（色距 ≤ 32，如 `#000` vs `#111210`）不算跳色。
+- **色板只算页面真的用到的色**：`:root` 里定义了却没用 `var(--x)` 引用的变量（`--bg2`、`--cyan` 等）不进色板集合。
+- **成片抽帧**：色板近色先合并、色板外像素单列「其他」簇、满屏斜纹要求两色各 ≥40%（暗底 UI 面板不再误判斜纹）；
+  抽帧改流式逐帧处理，竖屏/长片不再因内存上限被跳过。
+- **`FILM-SKIP` 判红**：成片抽帧没跑成（ffmpeg 缺失/失败）是 FAIL（成片未验不能当通过），不是 WARN。
+- **`_` / `.` 开头目录**（`_src`、`.DS_Store`）不当镜目录，不报 SHOT-HTML；`<canvas>` / 纯脚本驱动镜跳过 CSS 时间轴空拍审计。
 
 - **有 FAIL 不要交付**：退出码非 0 就是有 FAIL；先按提示回 §0.1 重排（模板与配额）或回 §7 改镜，别逐镜硬修。
 - **拼条要人眼过一遍**（工具给不了结论的三件事 + 三次修订新增项）：像不像同一个人做的、有无跳戏、母题是不是在重复；此外必须沿拼条检查 **相邻镜是否浅/深底翻转**（整屏 `.paperbg` 等覆盖层未必被 tokens 底色检查拦住）、**切点是否全黑**、**16:9 素材在竖屏里是否只剩局部/主体被裁**、**字幕是否单行溢出或与 CTA 重叠**。有任一项就按 §7 改对应镜再重渲，不要交付。

@@ -19,11 +19,14 @@
  * 5. **交付卡字段**：`openIssues` 仍是「（未填）」而 `deliveredWithGaps=true` 必须判红。
  * 6. **整片 strip 计划**：每镜首 / 中 / 尾三帧的时刻。
  * 7. **CLI 真跑**：工具在 `skills/` 下（创作会话守卫放行），能对临时项目目录跑出 FAIL 清单。
+ * 8. **2026-12-25 W7 误报修复回归**：底色提取排除透明盖层/圆角面板/嵌套层；色板只算被引用变量；
+ *    抽帧分类近色合并/色板外内容/暗底 UI 非斜纹；`_src` 跳过；FILM-SKIP 判 FAIL；流式抽帧不爆内存。
  *
  * 运行：node --test tests/code-video-check.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -42,6 +45,11 @@ import {
   parseShotCss,
   resolveCssColor,
   backgroundOf,
+  usedPalette,
+  backgroundDistance,
+  BG_TOLERANCE,
+  inspectFilm,
+  checkProject,
   QUOTA,
 } from '../skills/canvas-studio-creation/tools/code-video-check.mjs'
 
@@ -374,4 +382,116 @@ test('stripOutputPath：--out 未传（空串）时回落到 build/code-video-st
   assert.equal(stripOutputPath(root, ''), join(root, 'build', 'code-video-strip.jpg'), '空串必须按缺省处理')
   assert.equal(stripOutputPath(root, undefined), join(root, 'build', 'code-video-strip.jpg'), 'undefined 走缺省')
   assert.equal(stripOutputPath(root, '/tmp/out.jpg'), '/tmp/out.jpg', '显式 --out 保留')
+})
+
+/* ------------------------------------------------- 2026-12-25 W7 误报修复（复盘回归） */
+
+test('底色提取：透明盖层 / 圆角面板 / 嵌套满幅层不算底色；翻译模板 .l1 仍是底色', () => {
+  const palette = new Map([['--ink', '#111210'], ['--orange', '#ff5c35'], ['--src-0', '#0e1b3a']])
+  // Visit reels 2 S1-Sh1：.flash{inset:0;background:var(--orange);opacity:0} 是动画盖层
+  const flash = parseShotCss('<style>:root{--ink:#111210;--orange:#ff5c35} body{background:var(--ink);} .flash{position:absolute;inset:0;background:var(--orange);opacity:0;animation:flash 1.2s linear 3.05s both}</style>')
+  assert.equal(backgroundOf(flash.rules, palette)?.hex, '#111210')
+  assert.equal(backgroundOf(flash.rules, palette)?.from, 'body')
+  // brand2 S2-Sh3：.win{inset:0;background:#f4f1e9;border-radius:20px} 是满幅面板，不是底色
+  const win = parseShotCss('<style>body{background:#111210;} .win{position:absolute;inset:0;background:#f4f1e9;border-radius:20px;overflow:hidden;box-shadow:0 60px 140px rgba(0,0,0,.7)}</style>')
+  assert.equal(backgroundOf(win.rules, palette)?.hex, '#111210')
+  // Visit reels 2 S3-Sh12：.preview .screen 是嵌套满幅层，不是整片底色
+  const nested = parseShotCss('<style>body{background:#111210;} .preview .screen{position:absolute;inset:0;background:#000}</style>')
+  assert.equal(backgroundOf(nested.rules, palette)?.hex, '#111210')
+  // 翻译模板 .l1（简单选择器、无圆角、不透明、带动画）仍取它当底色
+  const l1 = parseShotCss('<style>:root{--src-0:#0e1b3a} body{background:#000;} .l1{inset:0;background-color:var(--src-0);animation:l1-bg 4s linear both}</style>')
+  assert.equal(backgroundOf(l1.rules, palette)?.hex, '#0e1b3a')
+})
+
+test('色板只算被引用的变量：未使用变量不进 paletteSet（--bg2 / --cyan 噪声）', () => {
+  const html = '<style>:root{--bg:#0b0b16;--bg2:#0B0B0B;--accent:#d7ff63;--inline:#123456} body{background:var(--bg);color:var(--accent)}</style>'
+    + '<body data-canvas="1920x1080" data-shot-seconds="3"><div class="t" data-bind="t" style="border-color:var(--inline)">x</div></body>'
+  const used = usedPalette(html)
+  assert.equal(used.has('--bg'), true)
+  assert.equal(used.has('--bg2'), false, '未使用变量不算色板')
+  assert.equal(used.has('--inline'), true, '内联 style 引用的变量也算')
+  const model = shotModel(html)
+  assert.deepEqual(model.paletteSet, ['#0b0b16', '#123456', '#d7ff63'])
+})
+
+test('底色近色容差：近黑之间不算跳色；真跳色仍判红', () => {
+  assert.ok(backgroundDistance('#000000', '#111210') < BG_TOLERANCE, '#000 vs #111210 应算同底色')
+  const shots = [
+    { shotId: 'A', paletteKind: 'hex', paletteSet: ['#111210', '#ff5c35'], background: '#111210' },
+    { shotId: 'B', paletteKind: 'hex', paletteSet: ['#111210', '#ff5c35'], background: '#000000' },
+  ]
+  assert.equal(paletteFindings(shots).some((f) => f.id === 'PALETTE-BG'), false, '近黑不算跳色')
+  const jumped = [...shots, { shotId: 'C', paletteKind: 'hex', paletteSet: ['#111210', '#e23b2e'], background: '#e23b2e' }]
+  assert.equal(paletteFindings(jumped).some((f) => f.id === 'PALETTE-BG'), true, '真跳色仍判红')
+})
+
+test('抽帧分类：近色色板不拆簇、色板外文字不被吞、暗底 UI 不判斜纹、真斜纹仍判 stripes', () => {
+  const width = 160
+  const height = 90
+  const near = [[0x0b, 0x0b, 0x16], [0x0b, 0x0b, 0x0a]]
+  // ① 底色 + 色板近色：合并后不拆簇 → 纯色仍 solid（不误判 stripes）
+  const solid = makeFrame(width, height, () => [0x0b, 0x0b, 0x16])
+  assert.equal(classifyFrame(solid, width, height, near).kind, 'solid')
+  // ② 文字色不在色板（如主题前景色）：不能被吞成底色
+  const withText = makeFrame(width, height, (x, y) => (y >= 40 && y < 46 && x >= 50 && x < 110 ? [0xf4, 0xf1, 0xe9] : [0x0b, 0x0b, 0x16]))
+  assert.equal(classifyFrame(withText, width, height, near).kind, 'content', '色板外文字必须判有内容')
+  // ③ 暗底 UI 面板（底色 ~31% / 面板 ~68%，行内多次切换）不是满屏斜纹（brand3 43.4s 误报）
+  const ui = makeFrame(width, height, (x, y) => {
+    if (x > 20 && x < 140 && y > 10 && y < 80) return (x % 16) < 2 || (y % 10) < 1 ? [0x8f, 0x8b, 0x80] : [0x1a, 0x1b, 0x18]
+    return [0x11, 0x12, 0x10]
+  })
+  const uiPalette = [[0x11, 0x12, 0x10], [0x1a, 0x1b, 0x18], [0x8f, 0x8b, 0x80]]
+  assert.equal(classifyFrame(ui, width, height, uiPalette).kind, 'content')
+  // ④ 真 50/50 斜纹仍判 stripes
+  const stripes = makeFrame(width, height, (x, y) => (((x + y) >> 3) % 2 === 0 ? [226, 59, 46] : [14, 27, 58]))
+  assert.equal(classifyFrame(stripes, width, height, [[14, 27, 58], [226, 59, 46]]).kind, 'stripes')
+})
+
+test('质检目录口径：_src / .hidden 等辅助目录不当镜目录（不报 SHOT-HTML）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cv-aux-'))
+  await mkdir(join(dir, 'web-native', 'S1-Sh1'), { recursive: true })
+  await writeFile(join(dir, 'web-native', 'S1-Sh1', 'index.html'), await readTemplate('c01'), 'utf8')
+  await mkdir(join(dir, 'web-native', '_src', 'assets'), { recursive: true })
+  await mkdir(join(dir, 'web-native', '.hidden'), { recursive: true })
+  const report = await checkProject(dir, { frames: false })
+  assert.equal(report.findings.some((f) => f.id === 'SHOT-HTML'), false, '_src/.hidden 不能报 SHOT-HTML')
+  assert.deepEqual(report.shots.map((shot) => shot.shotId), ['S1-Sh1'])
+})
+
+test('FILM-SKIP 判 FAIL：成片抽帧没跑成（坏成片 / 无 ffmpeg）不能按 WARN 放行', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cv-film-skip-'))
+  await mkdir(join(dir, 'web-native', 'S1-Sh1'), { recursive: true })
+  await writeFile(join(dir, 'web-native', 'S1-Sh1', 'index.html'), await readTemplate('c01'), 'utf8')
+  await mkdir(join(dir, 'deliver'), { recursive: true })
+  await writeFile(join(dir, 'deliver', 'final.mp4'), 'not-a-real-video', 'utf8')
+  const report = await checkProject(dir)
+  const skip = report.findings.find((f) => f.id === 'FILM-SKIP')
+  assert.ok(skip !== undefined, '抽帧失败必须报 FILM-SKIP')
+  assert.equal(skip.level, 'FAIL', 'FILM-SKIP 必须是 FAIL（成片未验）')
+})
+
+test('auditTimeline：无 CSS 层（canvas / 纯脚本驱动镜）跳过空拍审计，不把整段判成纯底色空拍', async () => {
+  const { auditTimeline } = await import('../skills/canvas-studio-creation/tools/code-video-retime.mjs')
+  const audit = auditTimeline('<body data-canvas="1920x1080" data-shot-seconds="6"><canvas id="c" width="1920" height="1080"></canvas></body>')
+  assert.deepEqual(audit.gaps, [])
+  assert.equal(audit.skipped, true)
+})
+
+const HAS_FFMPEG = (() => {
+  try {
+    return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0
+  } catch {
+    return false
+  }
+})()
+
+test('inspectFilm 流式抽帧：1088×1920 / 60s 竖屏长片不再因 rawvideo 超上限被跳过', { skip: HAS_FFMPEG ? false : '本机没有 ffmpeg' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cv-film-stream-'))
+  const video = join(dir, 'long.mp4')
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x111210:s=1088x1920:d=60:r=5', '-pix_fmt', 'yuv420p', video])
+  assert.equal(made.status, 0, `造测试成片失败：${made.stderr?.toString().slice(0, 200)}`)
+  const film = await inspectFilm(video, { ffmpegPath: 'ffmpeg', maxFrames: 300 })
+  assert.equal(film.available, true)
+  assert.ok(film.frames.length >= 290, `应抽到 ~300 帧，实际 ${film.frames.length}`)
+  assert.equal(film.frames.every((frame) => frame.kind === 'solid'), true, '纯色成片每帧都应判 solid')
 })

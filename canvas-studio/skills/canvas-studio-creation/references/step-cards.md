@@ -45,7 +45,7 @@
 | W4 BGM | BGM 节点 | `music_generation` · `cut_audio` | `references/tool-contracts.md` §3 · `references/structure-patterns.md` §4 · `references/toolchain-voice.md` §BGM 时长铁律 | 旁白已在 W0 定稿；BGM 按成片实测总时长生成、超长先裁（不短于成片） | 节点回执 + 音频路径 | S3 |
 | W5 成片合成 | `deliver/final.mp4` + `card.json` + 成片节点 | `web_render_timeline` | `references/web-native-authoring.md` §7 · `references/tool-contracts.md` §3 | W3 已逐镜渲过（复用不重渲）；镜头齐 + 旁白/BGM 定稿；缺省 high 自动升级草稿镜；内容没变不重拼（`force: true` 才强制）；回执已含实测参数，无需再 `media_probe` | 交付回执 | S4 |
 | W6 成片探测 | 技术参数核对 | `media_probe` | `references/tool-contracts.md` §3 | **已并入 W5 回执**（时长/分辨率/响度/真峰直接看回执，无需再调 `media_probe`）；仅在需要独立复核时才探一次 `deliver/final.mp4` | 探针回执 | S4 |
-| W7 整片质检（多镜必做） | 质检报告 + 整片首/中/尾拼条 | `code-video-check.mjs`（skills 内 CLI，不是画布工具） | `references/web-native-authoring.md` §8.1 · `references/code-video-planning.md` §0.2 | W5 交付卡已写、成片在 `deliver/final.mp4` | 报告（FAIL >0 则先按提示重排模板与配额，别带着 FAIL 交付）+ `build/code-video-strip.jpg`；CLI 路径：`node <skills目录>/canvas-studio-creation/tools/code-video-check.mjs` | S5 |
+| W7 整片质检（多镜必做） | 质检报告 + 整片首/中/尾拼条 | `code-video-check.mjs`（skills 内 CLI，不是画布工具） | `references/web-native-authoring.md` §8.1 · `references/code-video-planning.md` §0.2 | W5 交付卡已写、成片在 `deliver/final.mp4` | 报告（FAIL >0 则先按提示重排模板与配额，别带着 FAIL 交付；2026-12-25 误报修复后底色/色板/抽帧只报真问题，`FILM-SKIP` 判 FAIL = 成片未验）+ `build/code-video-strip.jpg`；CLI 路径：`node <skills目录>/canvas-studio-creation/tools/code-video-check.mjs` | S5 |
 
 ## mixed 分支（`route=mixed`，按故事板逐镜记录的制作方式选择走 W 行或主链生成行）
 

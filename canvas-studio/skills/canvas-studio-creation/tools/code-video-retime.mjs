@@ -241,6 +241,11 @@ export function auditTimeline(html, { maxStripes = DEFAULT_MAX_STRIPES, maxGap =
   const rules = rulesOf(html)
   const keyframes = keyframesOf(html)
   const els = elementsOf(html, rules, keyframes)
+  // 没有可识别的 CSS 层（`<canvas>` / 纯脚本驱动镜：元素不带 class 或无定位/动画）⇒ CSS 时间轴审计
+  // 不适用：返回空 gaps 而不是把整段判成「纯底色空拍」（2026-12-25 W7 复盘：canvas 镜 6–7s 全段误报 EMPTY-GAP）。
+  if (els.length === 0) {
+    return { seconds, canvas, layerCount: 0, stripes: [], gaps: [], maxStripes, maxGap, skipped: true }
+  }
 
   const layers = els.map((el, index) => {
     const kind = kindOf(el, canvas)

@@ -35,6 +35,21 @@
  *   build/web-native/<shotId>-snapshot-large.jpg   J5 评审大图
  *
  * 退出码：有 FAIL 时为 1；只有 WARN/INFO 时为 0。
+ *
+ * ## 2026-12-25 复盘后的判据修订（W7 重构）
+ *
+ * 5 个已交付会话里 W7 实跑 FAIL 62.5% 是误报、成片抽帧 60% 被跳过：
+ * - **底色提取**：`backgroundOf` 曾把 `opacity:0` 的动画层（`.flash`）、带 `border-radius`
+ *   的满幅面板（`.win` / `.card` / `.frame`）和嵌套满幅层（`.preview .screen`）当整片底色
+ *   → PALETTE-BG 误报 19+13 条。现在：透明层与圆角面板不算底色，只认顶层简单选择器满幅层；
+ *   底色比较加色距容差（近黑之间不算跳色）。
+ * - **色板口径**：`:root` 里定义却没用到的变量（`--bg2`、`--cyan` 等）不再算这一镜的色板
+ *   （`usedPalette` 只收被 `var()` 引用的变量），色板集合比较与抽帧归簇都干净了。
+ * - **抽帧分类**：色板近色先合并（<48）防拆簇；色板外像素归独立「其他」簇（不再被吞进最近
+ *   色板色）；「满屏斜纹」要求两色各 ≥40%（暗底 UI 面板 68/31 不再被当成斜纹）。
+ * - **FILM-SKIP**：抽帧改流式逐帧处理（内存恒定，不再因整段 rawvideo 超 512MB 被跳过）；
+ *   成片抽帧没跑成判 FAIL（成片未验，不能当通过），不再 WARN 退出码 0。
+ * - **`_` / `.` 开头目录**（`_src`、`.DS_Store`）不当镜目录，不报 SHOT-HTML。
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -123,6 +138,25 @@ export function paletteKind(palette) {
 }
 
 /**
+ * 这一镜**真正用到的**色板（`:root` 里定义且页面里出现过 `var(--x)` 的变量）。
+ *
+ * `:root` 里定义了却没引用的变量（fbcb02a4 的 `--bg2:#0B0B16`、playsout 各镜的
+ * `--cyan/--pink/...`）不是「这一镜的色板」：留在集合里会制造 PALETTE-DRIFT 噪声，
+ * 被当成成片抽帧的归簇色板时还会把底色拆成近色两簇 → 整片帧误判无字帧。
+ * 内联 `style="background:var(--x)"` 也算引用，所以去掉定义块后在整份 HTML 里找。
+ */
+export function usedPalette(html) {
+  const palette = rootPalette(html)
+  const rest = html.replace(/(:root|html)\s*\{[^}]*\}/gu, '')
+  const used = new Map()
+  for (const [name, value] of palette) {
+    const pattern = new RegExp(`var\\(\\s*${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\s*[,)]`, 'u')
+    if (pattern.test(rest)) used.set(name, value)
+  }
+  return used
+}
+
+/**
  * 把一个 CSS 颜色值解析成 `#rrggbb`（解析不出来就 null）。
  * 支持 `#hex` / `rgb()` / `rgba()` / `var(--x)`（回查本镜色板）。
  */
@@ -154,6 +188,13 @@ export function resolveCssColor(value, palette) {
  * 1. 满幅层（`inset:0` 或整画幅尺寸）的**纯色** background —— 翻译模板的底色在这里；
  * 2. 否则取 `body` / `html` 的纯色 background —— 自写镜的底色在这里；
  * 3. 渐变（linear-gradient 等）不算底色（那是这一镜的画意，不是整片底色）。
+ *
+ * 2026-12-25 复盘补的三条排除（全是误报来源）：
+ * - 静态 `opacity:0` / `visibility:hidden` 的满幅层（`.flash{inset:0;background:var(--orange);opacity:0}`）
+ *   是动画盖层，不是底色；
+ * - 带 `border-radius` 的满幅层（`.win` / `.card` / `.frame` / `.body`）是面板/窗口，不是底色；
+ * - 嵌套选择器的满幅层（`.preview .screen{inset:0;background:#000}`）只是某个容器里的子层，
+ *   只认顶层简单选择器的满幅层（翻译模板 `.l1` 就是简单选择器）。
  */
 export function backgroundOf(rules, palette) {
   const flatBackground = (decl) => {
@@ -164,12 +205,22 @@ export function backgroundOf(rules, palette) {
     if (value.includes('gradient')) return null
     return resolveCssColor(value, palette)
   }
-  // ① 满幅层：inset:0，或整画幅尺寸
+  const isInvisible = (decl) => /(?:^|;)\s*opacity\s*:\s*0(?:\.0+)?(?:\s*;|\s*$)/u.test(decl)
+    || /(?:^|;)\s*visibility\s*:\s*hidden\b/u.test(decl)
+  const isRoundedPanel = (decl) => {
+    const radius = /(?:^|;)\s*border-radius\s*:\s*([^;}]+)/u.exec(decl)?.[1]
+    if (radius === undefined) return false
+    const parts = radius.trim().split(/\s+/u).filter(Boolean)
+    return parts.length > 0 && !parts.every((part) => /^0(?:px|%|em|rem)?$/u.test(part))
+  }
+  // ① 满幅层：inset:0，或整画幅尺寸（只认顶层简单选择器；透明层与圆角面板跳过）
   for (const [selector, decl] of rules) {
     if (selector === 'body' || selector === 'html') continue
+    if (/[\s>+~]/u.test(selector.trim())) continue
     const fullBleed = /(?:^|;)\s*inset\s*:\s*0\b/u.test(decl)
       || (/(?:^|;)\s*width\s*:\s*1920px/u.test(decl) && /(?:^|;)\s*height\s*:\s*1080px/u.test(decl))
     if (!fullBleed) continue
+    if (isInvisible(decl) || isRoundedPanel(decl)) continue
     const color = flatBackground(decl)
     if (color !== null) return { hex: color, from: selector }
   }
@@ -340,6 +391,8 @@ export function shotModel(html, templateCandidates = []) {
     : { width: Number(canvasMatch[1]), height: Number(canvasMatch[2]) }
   const seconds = secondsMatch === null ? 0 : Number(secondsMatch[1])
   const palette = rootPalette(html)
+  // 色板口径只认「页面真的用到的色」：未引用变量不进 paletteSet（见 usedPalette 注释）。
+  const used = usedPalette(html)
   const fingerprint = fingerprintOf(html)
   const { motifs, detail } = detectMotifs(html, canvas)
   let timeline = { gaps: [], stripes: [] }
@@ -349,7 +402,7 @@ export function shotModel(html, templateCandidates = []) {
     /* 页面缺 data-shot-seconds：时间轴自检跳过，其余检查照跑 */
   }
   const template = matchTemplate(fingerprint, templateCandidates)
-  const kind = paletteKind(palette)
+  const kind = paletteKind(used)
   const background = backgroundOf(parseShotCss(html).rules, palette)
   return {
     canvas,
@@ -357,7 +410,7 @@ export function shotModel(html, templateCandidates = []) {
     palette,
     paletteKind: kind,
     paletteSet: kind === 'hex'
-      ? [...new Set([...palette.values()].filter((value) => value.startsWith('#')))].sort()
+      ? [...new Set([...used.values()].filter((value) => value.startsWith('#')))].sort()
       : [],
     background: background?.hex ?? null,
     backgroundFrom: background?.from ?? null,
@@ -388,14 +441,24 @@ export function shotModel(html, templateCandidates = []) {
  *
  * 宁可漏判也不误报：误报会把有内容的帧当成空拍、逼着 agent 做无谓返工。
  */
+/** 把色板里彼此距离小于阈值的近色合并成一个代表色（保留先出现的）。 */
+export function mergeNearColors(colors, minDistance = 48) {
+  const kept = []
+  for (const color of colors) {
+    if (kept.every((other) => colorDistance(other, color) >= minDistance)) kept.push(color)
+  }
+  return kept
+}
+
 export function classifyFrame(rgb, width, height, palette = null) {
   const total = width * height
   if (total === 0) return { kind: 'content', coverage: 0, colors: [] }
 
   // ① 代表色：有整片色板就用色板，没有就取量化直方图的头几个桶并按相近度合并
+  //    色板里的近色必须先合并：底色被拆成两簇（各 ~50%）会被当成「两色高频交替」→ 误判满屏斜纹。
   const reps = []
   if (palette !== null && palette.length > 0) {
-    for (const color of palette) reps.push([color[0], color[1], color[2]])
+    for (const color of mergeNearColors(palette, 48)) reps.push([color[0], color[1], color[2]])
   } else {
     const buckets = new Map()
     for (let i = 0; i < total; i += 1) {
@@ -411,9 +474,12 @@ export function classifyFrame(rgb, width, height, palette = null) {
   }
   if (reps.length === 0) return { kind: 'content', coverage: 0, colors: [] }
 
-  // ② 归簇
+  // ② 归簇：色板外像素（离最近代表色 > 48）归独立「其他」簇，不能吞进最近色板色——
+  //    否则文字/图形用了色板外的色（如主题前景色、低对比度暗灰 UI）会被吞成底色 → 整帧误判纯色。
+  //    阈值 48 与近色合并同口径：底色上的压缩噪声（±10 级）仍归底色，肉眼可见的暗灰内容（#444 距 #111210 ≈ 88）进「其他」簇。
+  const offIndex = reps.length
   const assignment = new Uint8Array(total)
-  const counts = new Array(reps.length).fill(0)
+  const counts = new Array(reps.length + 1).fill(0)
   let off = 0
   for (let i = 0; i < total; i += 1) {
     const o = i * 3
@@ -427,19 +493,25 @@ export function classifyFrame(rgb, width, height, palette = null) {
         best = k
       }
     }
-    if (palette !== null && bestDistance > 90) off += 1
+    if (palette !== null && bestDistance > 48) {
+      off += 1
+      assignment[i] = offIndex
+      counts[offIndex] += 1
+      continue
+    }
     assignment[i] = best
     counts[best] += 1
   }
   const offRatio = off / total
 
   const ranked = counts
-    .map((count, index) => ({ index, ratio: count / total }))
+    .map((count, index) => ({ index, count, ratio: count / total }))
+    .filter((entry) => entry.count > 0)
     .sort((a, b) => b.ratio - a.ratio)
   const top = ranked.slice(0, 3).map((entry) => ({
     index: entry.index,
     ratio: Number(entry.ratio.toFixed(4)),
-    rgb: reps[entry.index],
+    rgb: reps[entry.index] ?? null,
   }))
 
   // ③ 行结构：数每一行里颜色切换了几次
@@ -477,12 +549,17 @@ export function classifyFrame(rgb, width, height, palette = null) {
   }
   const second = top[1]
   const third = top[2]
-  const twoColor = second !== undefined && second.ratio >= 0.15 && (third === undefined || third.ratio <= 0.02)
+  // 「其他」簇是色板外的内容色，不算纯色两色之一
+  const secondIsOff = second !== undefined && second.index === offIndex
+  const twoColor = second !== undefined && !secondIsOff && second.ratio >= 0.15 && (third === undefined || third.ratio <= 0.02)
   if (!twoColor) {
     return { kind: 'content', ...stats }
   }
   const twoColorStats = { ...stats, coverage: top[0].ratio + second.ratio }
-  if (rowsWithMany / rows >= 0.8) {
+  // 满屏斜纹是「两色各占近半 + 行内高频交替」；暗底 UI 面板（底色 31% / 面板 68%）虽然也是两色、
+  // 每行也切换很多次，但两色明显不均衡 → 不能判斜纹（2026-12-25 brand3 43.4s 误报）。
+  const balanced = top[0].ratio >= 0.4 && second.ratio >= 0.4
+  if (balanced && rowsWithMany / rows >= 0.8) {
     return { kind: 'stripes', ...twoColorStats }
   }
   if (rowsWithAny === 0) {
@@ -583,8 +660,58 @@ export async function probeVideo(ffmpeg, videoPath) {
 }
 
 /**
+ * 流式读取 rawvideo 逐帧回调（不把整段输出攒进内存）。
+ * `maxFrames` 到顶即停；帧数 > 0 时 ffmpeg 被信号杀不算失败（已抽够）。
+ */
+function streamRawFrames(ffmpeg, args, { frameBytes, maxFrames, onFrame }) {
+  return new Promise((ok, fail) => {
+    const child = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let pending = Buffer.alloc(0)
+    let stderr = ''
+    let count = 0
+    let callbackError = null
+    let settled = false
+    const reject = (error) => {
+      if (settled) return
+      settled = true
+      fail(error)
+    }
+    child.stdout.on('data', (chunk) => {
+      if (callbackError !== null || settled) return
+      pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk])
+      while (pending.length >= frameBytes && count < maxFrames) {
+        const frame = pending.subarray(0, frameBytes)
+        pending = pending.subarray(frameBytes)
+        count += 1
+        try {
+          onFrame(frame, count - 1)
+        } catch (error) {
+          callbackError = error
+          child.kill('SIGKILL')
+          return
+        }
+      }
+      if (count >= maxFrames) child.kill('SIGKILL')
+    })
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (settled) return
+      if (callbackError !== null) return reject(callbackError)
+      if (code !== 0 && count === 0) {
+        return reject(new Error(`ffmpeg 退出码 ${String(code)}：${stderr.slice(-400)}`))
+      }
+      settled = true
+      ok({ count, stderr })
+    })
+  })
+}
+
+/**
  * 成片每 0.2s 抽一帧做「纯色 / 纯斜纹无字」判定。
  * 抽帧时缩到 640 宽：够分辨整屏纯色与斜纹，又不至于把内存吃光。
+ * 逐帧流式分类（2026-12-25）：整段 rawvideo 攒进内存时 1088×1920 / 60s 片约 650MB，
+ * 超过 512MB 上限被跳过（da5f7832 4/4 次 FILM-SKIP）；流式后内存只与单帧大小有关。
  */
 export async function inspectFilm(videoPath, { ffmpegPath, frameSeconds = 0.2, maxFrames = 900, palette = null } = {}) {
   const ffmpeg = ffmpegPath ?? resolveFfmpeg()
@@ -593,20 +720,20 @@ export async function inspectFilm(videoPath, { ffmpegPath, frameSeconds = 0.2, m
   if (probe === null) return { available: false, reason: '读不出成片尺寸', frames: [] }
   const width = Math.min(640, probe.width)
   const height = Math.max(2, Math.round((probe.height * width) / probe.width / 2) * 2)
-  const fps = 1 / frameSeconds
-  const bytes = (await runFfmpeg(
-    ffmpeg,
-    ['-v', 'error', '-i', videoPath, '-vf', `fps=${fps},scale=${width}:${height}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
-    { maxBuffer: 512 * 1024 * 1024 },
-  )).stdout
   const frameBytes = width * height * 3
   if (frameBytes <= 0) return { available: false, reason: '成片尺寸非法', frames: [] }
-  const count = Math.min(Math.floor(bytes.length / frameBytes), maxFrames)
+  const fps = 1 / frameSeconds
   const frames = []
-  for (let i = 0; i < count; i += 1) {
-    const slice = bytes.subarray(i * frameBytes, (i + 1) * frameBytes)
-    frames.push(classifyFrame(slice, width, height, palette))
-  }
+  await streamRawFrames(
+    ffmpeg,
+    [
+      '-v', 'error', '-i', videoPath,
+      '-vf', `fps=${fps},scale=${width}:${height}`,
+      '-frames:v', String(maxFrames),
+      '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+    ],
+    { frameBytes, maxFrames, onFrame: (slice) => { frames.push(classifyFrame(slice, width, height, palette)) } },
+  )
   return { available: true, frames, frameSeconds, width, height, sourceWidth: probe.width, sourceHeight: probe.height, duration: probe.duration }
 }
 
@@ -673,6 +800,26 @@ const finding = (level, id, title, detail, fix) => ({ level, id, title, detail, 
  * （真机 2026-12-21 10:14 的 8 镜自写科普片就是：底色统一、每镜一个自己的强调色），
  * 拿它判红只会逼着 agent 做无谓返工。**宁可漏判也不误报**：误报会把好片判成坏片。
  */
+/** 底色比较的色距容差：近黑/近白之间（#000 vs #111210 距离 29）不算跳色；真跳色远大于此。 */
+export const BG_TOLERANCE = 32
+
+function hexToRgb(hex) {
+  if (typeof hex !== 'string') return null
+  const raw = hex.trim().toLowerCase()
+  const full = /^#[0-9a-f]{3}$/u.test(raw)
+    ? `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`
+    : raw
+  if (!/^#[0-9a-f]{6}$/u.test(full)) return null
+  return [Number.parseInt(full.slice(1, 3), 16), Number.parseInt(full.slice(3, 5), 16), Number.parseInt(full.slice(5, 7), 16)]
+}
+
+export function backgroundDistance(a, b) {
+  const left = hexToRgb(a)
+  const right = hexToRgb(b)
+  if (left === null || right === null) return Number.POSITIVE_INFINITY
+  return colorDistance(left, right)
+}
+
 export function paletteFindings(shots) {
   const findings = []
   if (shots.length === 0) return findings
@@ -691,10 +838,10 @@ export function paletteFindings(shots) {
   const base = custom[0]
   const drifted = []
   for (const shot of custom.slice(1)) {
-    // ① 底色跳了 —— 判红
+    // ① 底色跳了 —— 判红（近色容差 BG_TOLERANCE 内算同底色）
     if (base.background !== null && base.background !== undefined
       && shot.background !== null && shot.background !== undefined
-      && base.background !== shot.background) {
+      && backgroundDistance(base.background, shot.background) > BG_TOLERANCE) {
       findings.push(finding(
         'FAIL',
         'PALETTE-BG',
@@ -952,6 +1099,8 @@ export async function checkProject(projectDir, options = {}) {
   const entries = existsSync(shotsDir)
     ? (await readdir(shotsDir, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
+      // `_src` 等辅助目录（固定场景镜的源目录、`.DS_Store`）不是镜目录，不能报 SHOT-HTML
+      .filter((entry) => !entry.name.startsWith('_') && !entry.name.startsWith('.'))
       .map((entry) => entry.name)
       .sort(naturalCompare)
     : []
@@ -1061,7 +1210,14 @@ export async function checkProject(projectDir, options = {}) {
         ))
       }
     } else {
-      findings.push(finding('WARN', 'FILM-SKIP', '成片抽帧检查跳过', film.reason, '装 ffmpeg 或设 FFMPEG_PATH 后重跑'))
+      // 抽帧没跑成 ⇒ 成片无字帧检查是盲的：不能按 WARN 放行（2026-12-25 复盘 60% 会话被静默跳过）
+      findings.push(finding(
+        'FAIL',
+        'FILM-SKIP',
+        '成片抽帧检查未完成（成片未验，不能当通过）',
+        film.reason,
+        '装 ffmpeg 或设 FFMPEG_PATH 后重跑；成片抽帧没跑完时「无字帧」检查等于没做',
+      ))
     }
   } else if (!existsSync(filmPath)) {
     findings.push(finding('WARN', 'FILM-MISSING', '没有 deliver/final.mp4', filmPath, '跑 `web_render_timeline` 出成片'))

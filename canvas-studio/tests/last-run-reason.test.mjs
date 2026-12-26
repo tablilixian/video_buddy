@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const {
-  AUTH_FAILURE_HINT, MAX_TOKENS_HINT, describeTurnFailure,
+  AUTH_FAILURE_HINT, MAX_TOKENS_HINT, REQUEST_BODY_TOO_LARGE_HINT,
+  describeTurnFailure, isRequestBodyTooLargeFailure,
 } = await import(join(resolve(HERE, '../lib'), 'last-run-reason.js'))
 
 test('J2 AUTH：换成「点继续、不要新建项目」并附原文', () => {
@@ -44,4 +45,30 @@ test('J2 反向变异：AUTH 分支被删 ⇒ 提示断言必须红', () => {
   }
   assert.equal(caught, true, '反向变异成立：AUTH 分支被删后断言必须红')
   assert.match(describeTurnFailure(reason), /不要新建项目/u)
+})
+
+test('413 / 请求体超限：换成中文可操作提示并附原文', () => {
+  const gate = describeTurnFailure({
+    kind: 'error',
+    error: { code: 'REQUEST_BODY_TOO_LARGE', message: 'request body estimated 4194305 bytes exceeds target' },
+  })
+  assert.match(gate, /4 MB/u)
+  assert.match(gate, /图片或附件/u)
+  assert.ok(gate.length <= REQUEST_BODY_TOO_LARGE_HINT.length + 130)
+
+  const real = describeTurnFailure({
+    kind: 'error',
+    error: { code: 'INVALID_REQUEST', message: '413: {"code":"invalid_argument","message":"request body is too large"}' },
+  })
+  assert.match(real, /4 MB/u)
+  assert.match(real, /413/u)
+
+  assert.equal(isRequestBodyTooLargeFailure({ code: 'REQUEST_BODY_TOO_LARGE' }), true)
+  assert.equal(isRequestBodyTooLargeFailure({ status: 413 }), true)
+  assert.equal(isRequestBodyTooLargeFailure({
+    code: 'REQUEST_BODY_TOO_LARGE',
+    failure: { code: 'REQUEST_BODY_TOO_LARGE' },
+  }), true)
+  assert.equal(isRequestBodyTooLargeFailure({ code: 'INVALID_REQUEST', message: '400 bad request' }), false)
+  assert.equal(isRequestBodyTooLargeFailure({ code: 'SERVER', message: '500' }), false)
 })

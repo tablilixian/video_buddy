@@ -49,6 +49,7 @@ import {
 // 统一错误系统：Host 入口是「注册一次即全局生效」的唯一登记点（设计文档 §9）。
 import { resolveDevModeFromProcess, setDevMode, setErrorVisibility } from './error-system.js'
 import { registerBashCommandPolicy } from './bash-command-policy.js'
+import { installRequestBudgetGuard } from './request-budget.js'
 import { shotPaths } from './web-native/workspace.js'
 import { computeShotContentDigest } from './web-native/source-fingerprint.js'
 import { computeTimelineContentToken } from './web-native/timeline-state.js'
@@ -398,6 +399,10 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
       ctx.logger.warn('[canvas-studio] 网关鉴权失败（AUTH），但没有可通知的宿主窗口（无法触发渲染端续期）')
     }
   })
+
+  // 网关 413 卡死根治（2026-12-26）：4 MiB 请求体预算闸门 + 原地裁剪自愈。
+  // 新会话与旧会话走同一条通用路径，不引入旧会话专属分支。
+  installRequestBudgetGuard(ctx)
 
   // 生成一结束就把余额标记陈旧（CV-358）：Host 不知道后端何时结清，但至少能保证
   // 「下一次读余额」不吃扣费前的缓存 —— 否则生成完 30s 内切项目/重开窗口会看到

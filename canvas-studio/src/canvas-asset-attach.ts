@@ -157,6 +157,12 @@ export interface AttachCanvasAssetInput {
    * `web_render_timeline` 交付自动落卡传 `{route:'web-native', scope:'film'}`。
    */
   readonly videoRoute?: StudioCanvasVideoRoute
+  /**
+   * W5 P1-1（2026-12-26）：复用/更新现有画布节点（成片重复交付去重）。
+   * 给了且节点还在 ⇒ 保留节点 id / 坐标 / createdAt / sourceIds，只刷新
+   * url / 标题 / 时长 / 尺寸 / videoRoute；节点不在 ⇒ 回落新建。
+   */
+  readonly reuseNodeId?: string
 }
 
 /** 登记结果（回执与测试断言共用同一形态）。 */
@@ -344,13 +350,42 @@ export async function attachCanvasAsset(
   // readCanvas 留在队列外只把 writeCanvas 入队，并发的客户端拖动保存会被陈旧快照
   // 覆盖。mutateCanvasNodes 在队列内重读最新节点表再归并；分镜卡并发被删 ⇒ 回落
   // 纯追加（节点不丢，绑定落空由回执的「未绑」口径兜底）。
-  if (shotCardIds.length > 0) {
+  //
+  // W5 P1-1：给了 reuseNodeId 且节点还在 ⇒ 原地更新（不新增节点）；真机 5 片曾
+  // 累积 21 张成片节点，全是同一支片反复交付的副本。
+  let nodeId = node.id
+  let reused = false
+  const reuseId = typeof input.reuseNodeId === 'string' && input.reuseNodeId.trim() !== ''
+    ? input.reuseNodeId.trim()
+    : undefined
+  if (reuseId !== undefined && typeof registry.mutateCanvasNodes === 'function') {
     await registry.mutateCanvasNodes(projectId, (nodes) => {
-      const card = nodes.find(candidate => candidate.id === shotCardIds[0])
-      return card === undefined ? [...nodes, node] : attachShotGroup(nodes, card, node)
+      const index = nodes.findIndex((candidate) => candidate.id === reuseId)
+      if (index < 0) return nodes
+      const previous = nodes[index] as StudioCanvasNode
+      const merged: StudioCanvasNode = {
+        ...previous,
+        ...node,
+        id: previous.id,
+        createdAt: previous.createdAt,
+        x: previous.x,
+        y: previous.y,
+        sourceIds: previous.sourceIds,
+      }
+      reused = true
+      nodeId = previous.id
+      return nodes.map((candidate, at) => (at === index ? merged : candidate))
     })
-  } else {
-    await registry.appendCanvasNode(projectId, node)
+  }
+  if (!reused) {
+    if (shotCardIds.length > 0) {
+      await registry.mutateCanvasNodes(projectId, (nodes) => {
+        const card = nodes.find(candidate => candidate.id === shotCardIds[0])
+        return card === undefined ? [...nodes, node] : attachShotGroup(nodes, card, node)
+      })
+    } else {
+      await registry.appendCanvasNode(projectId, node)
+    }
   }
 
   // shotNo 用队列外的 best-effort 快照（回执提示用；绑定真值以 mutateCanvasNodes 内为准）。
@@ -359,7 +394,7 @@ export async function attachCanvasAsset(
     ? Number(/分镜\s*(\d+)/u.exec(shotCardForReceipt.title ?? '')?.[1])
     : undefined)
   return {
-    nodeId: node.id,
+    nodeId,
     kind,
     title,
     url: saved.url,

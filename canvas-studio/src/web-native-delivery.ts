@@ -53,6 +53,15 @@ export interface WebNativeDeliveryInput {
   readonly canvasTitle?: string
   /** 交付卡 route.label：`web-native`（纯代码）或 `mixed`（混排）；缺省 `web-native`。 */
   readonly routeLabel?: string
+  /**
+   * W5 P0-2：仅刷新交付卡（card-only）—— 成片与 assets 资产都没变，复用上次交付的
+   * 资产与节点，不重新落盘 / 不新建节点（只重写 card.json 与 deliver/final.mp4）。
+   */
+  readonly existingDelivery?: {
+    readonly url: string
+    readonly assetFile: string
+    readonly nodeId: string | null
+  }
   readonly signal?: AbortSignal
 }
 
@@ -60,6 +69,10 @@ export interface WebNativeDeliveryOutcome {
   readonly result: DeliverableResult | null
   /** 发布到 assets 后的访问地址；失败为 null（成片仍在 build 里）。 */
   readonly url: string | null
+  /** 落盘后的资产文件名（W5 状态档记录用）；失败为 null。 */
+  readonly assetFile?: string | null
+  /** 成片画布节点 id（复用或新建）；失败为 null。 */
+  readonly nodeId?: string | null
   readonly lines: string[]
 }
 
@@ -71,33 +84,57 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
     // 节点刷新由 `asset-capture.ts` 的 WORKFLOW_TOOLS（含 web_render_timeline）触达客户端。
     let saved: { url: string; assetFile: string }
     let nodeId: string | null = null
+    let nodeReused = false
     const notes: string[] = []
     const canvasTitle = typeof input.canvasTitle === 'string' && input.canvasTitle.trim() !== ''
       ? input.canvasTitle.trim()
       : '成片'
-    try {
-      const attached = await attachCanvasAsset(
-        input.registry,
-        input.projectId,
-        {
-          path: input.filmPath,
-          kind: 'video',
-          title: canvasTitle,
-          duration: input.durationSec,
-          ...(input.width === undefined ? {} : { width: input.width }),
-          ...(input.height === undefined ? {} : { height: input.height }),
-          // P1：标记这是 web-native 逐镜 HTML 拼出的整片（代码成片卡判据）。
-          videoRoute: { route: 'web-native', scope: 'film' },
-        },
-        { ...(input.signal === undefined ? {} : { signal: input.signal }) },
-      )
-      saved = { url: attached.url, assetFile: attached.assetFile }
-      nodeId = attached.nodeId
-    } catch (cause) {
-      // 落画布失败不能毁掉已拼好的成片：回退到旧的「只发布资产、不建节点」路径。
-      // P1-2：仍走文件复制（不 readFile 整包，4K/512MB 成片不占内存）。
-      notes.push(`⚠ 成片自动落画布失败（成片交付不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
-      saved = await saveLocalAssetFromFile(input.registry, input.projectId, basename(input.filmPath), input.filmPath)
+    if (input.existingDelivery !== undefined) {
+      // W5 P0-2：card-only 刷新 —— 资产与节点原样复用，只重写交付卡。
+      saved = { url: input.existingDelivery.url, assetFile: input.existingDelivery.assetFile }
+      nodeId = input.existingDelivery.nodeId
+      nodeReused = nodeId !== null
+    } else {
+      try {
+        // W5 P1-1：成片节点去重 —— 已有 web-native 成片节点就原地更新，不再每次新建
+        // （真机 5 片曾累积 21 张成片节点）。stub registry 没有 readCanvas 时跳过（旧行为）。
+        let reuseNodeId: string | undefined
+        if (typeof input.registry.readCanvas === 'function') {
+          try {
+            const doc = await input.registry.readCanvas(input.projectId)
+            const existingFilm = doc.nodes.find(
+              (node) => node.videoRoute?.route === 'web-native' && node.videoRoute?.scope === 'film',
+            )
+            reuseNodeId = existingFilm?.id
+          } catch {
+            reuseNodeId = undefined
+          }
+        }
+        const attached = await attachCanvasAsset(
+          input.registry,
+          input.projectId,
+          {
+            path: input.filmPath,
+            kind: 'video',
+            title: canvasTitle,
+            duration: input.durationSec,
+            ...(input.width === undefined ? {} : { width: input.width }),
+            ...(input.height === undefined ? {} : { height: input.height }),
+            // P1：标记这是 web-native 逐镜 HTML 拼出的整片（代码成片卡判据）。
+            videoRoute: { route: 'web-native', scope: 'film' },
+            ...(reuseNodeId === undefined ? {} : { reuseNodeId }),
+          },
+          { ...(input.signal === undefined ? {} : { signal: input.signal }) },
+        )
+        saved = { url: attached.url, assetFile: attached.assetFile }
+        nodeId = attached.nodeId
+        nodeReused = reuseNodeId !== undefined && attached.nodeId === reuseNodeId
+      } catch (cause) {
+        // 落画布失败不能毁掉已拼好的成片：回退到旧的「只发布资产、不建节点」路径。
+        // P1-2：仍走文件复制（不 readFile 整包，4K/512MB 成片不占内存）。
+        notes.push(`⚠ 成片自动落画布失败（成片交付不受影响）：${cause instanceof Error ? cause.message : String(cause)}`)
+        saved = await saveLocalAssetFromFile(input.registry, input.projectId, basename(input.filmPath), input.filmPath)
+      }
     }
     const sourceFile = resolveAssetPathIn(input.registry.assetsDir(input.projectId), saved.assetFile)
     // 响度闸与 render_composition / compose_video 同一判据（probe 绝不抛，测不到按未测得记）。
@@ -138,9 +175,11 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
     return {
       result,
       url: saved.url,
+      assetFile: saved.assetFile,
+      nodeId,
       lines: [
         ...deliveryReceiptLines(result),
-        ...(nodeId === null ? [] : [`📌 成片已落画布节点：\`${nodeId}\`（自动；无需再调 attach_canvas_asset）`]),
+        ...(nodeId === null ? [] : [`📌 成片已落画布节点：\`${nodeId}\`（自动；无需再调 attach_canvas_asset${nodeReused ? '；已复用现有成片节点，未新增' : ''}）`]),
         ...notes,
       ],
     }
@@ -149,6 +188,8 @@ export async function deliverWebNativeFilm(input: WebNativeDeliveryInput): Promi
     return {
       result: null,
       url: null,
+      assetFile: null,
+      nodeId: null,
       lines: [
         `⚠️ 成片的交付卡未写成（成片本身在 build/web-native 与 assets 上，不受影响）：`
         + `${cause instanceof Error ? cause.message : String(cause)}`,

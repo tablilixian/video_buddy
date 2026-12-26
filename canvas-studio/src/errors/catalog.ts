@@ -1206,6 +1206,20 @@ const SPECS: CanvasErrorSpec[] = [
     recoveryHint: '下载链路故障（旧 content 端点 2026-11-23 实测 ~55KB/s + 31s 硬断流；新签名地址则比对 size_bytes/checksum）——同一 generation 重试通常无效；反馈 DramaServer，勿整单重生成（二次扣费且新产物更易截断）。',
   },
   {
+    // W5（2026-12-26）：外链下载超时（downloadExternalBytes 的 AbortSignal.timeout）。
+    // 旧实现把 4 分钟超时包成 CS-UNC-000「操作未完成（内部错误）」，不在 F4 retryTools，
+    // 真机会话同 URL 重试 3 次烧掉 32 分钟；现在映射成可读码 + 重试/换链接指导，并进 F4。
+    code: 'CS-NET-013',
+    module: 'NET',
+    severity: 'S2',
+    audience: ['user', 'agent'],
+    recoverability: 'guided',
+    channel: 'conversation',
+    userMessage: '下载「{label}」超时（{seconds} 秒内未完成），已中止。请稍后重试、换一个更小的文件，或改用其他来源。',
+    devMessage: '下载超时：{label} 超过 {seconds}s 未完成，已中止（{detail}）',
+    recoveryHint: '超时多为站点慢或文件过大：① 先重试一次；② 仍超时换更小的直链 / 截短片段；③ 反复超时不要同 URL 硬重试（同工具连续 3 次失败会被熔断），改让用户上传本地文件或换素材来源。',
+  },
+  {
     // 业务 API 异步任务超时（迁移 B3-3）：预算内后台未到终态，已自动 cancel。
     // 与 CS-PROV-014（视频供应商文案）分离——图像/理解/音乐等 operation 复用会张冠李戴。
     code: 'CS-GEN-209',

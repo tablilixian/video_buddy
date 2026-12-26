@@ -90,54 +90,71 @@ export async function downloadExternalBytes(
   const composed = signal !== undefined ? AbortSignal.any([signal, timeout]) : timeout
   const fetchImpl = opts.fetchImpl ?? fetch
   let current = url
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    await assertSafeDownloadUrl(current)
-    const response = await fetchImpl(current, { signal: composed, redirect: 'manual' })
-    if (REDIRECT_CODES.has(response.status)) {
-      const location = response.headers.get('location')
-      if (location === null || location.trim() === '') {
-        throwError('CS-NET-007', { label: opts.label, status: response.status })
+  try {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      await assertSafeDownloadUrl(current)
+      const response = await fetchImpl(current, { signal: composed, redirect: 'manual' })
+      if (REDIRECT_CODES.has(response.status)) {
+        const location = response.headers.get('location')
+        if (location === null || location.trim() === '') {
+          throwError('CS-NET-007', { label: opts.label, status: response.status })
+        }
+        if (hop === MAX_REDIRECTS) {
+          throwError('CS-NET-009', { detail: `${opts.label}重定向超过 ${String(MAX_REDIRECTS)} 跳，已中止` })
+        }
+        try {
+          current = new URL(location, current).toString()
+        } catch {
+          throwError('CS-NET-009', { detail: `${opts.label}返回非法重定向地址: ${location.slice(0, 120)}` })
+        }
+        continue
       }
-      if (hop === MAX_REDIRECTS) {
-        throwError('CS-NET-009', { detail: `${opts.label}重定向超过 ${String(MAX_REDIRECTS)} 跳，已中止` })
-      }
-      try {
-        current = new URL(location, current).toString()
-      } catch {
-        throwError('CS-NET-009', { detail: `${opts.label}返回非法重定向地址: ${location.slice(0, 120)}` })
-      }
-      continue
-    }
-    if (!response.ok) throwError('CS-NET-007', { label: opts.label, status: response.status })
-    const declared = Number(response.headers.get('content-length'))
-    if (Number.isFinite(declared) && declared > opts.maxBytes) {
-      throwError('CS-NET-008', { label: opts.label, maxBytes: opts.maxBytes })
-    }
-    const body = (response as { body?: ReadableStream<Uint8Array> | null }).body
-    if (body === undefined || body === null) {
-      const bytes = Buffer.from(await response.arrayBuffer())
-      if (bytes.byteLength > opts.maxBytes) {
+      if (!response.ok) throwError('CS-NET-007', { label: opts.label, status: response.status })
+      const declared = Number(response.headers.get('content-length'))
+      if (Number.isFinite(declared) && declared > opts.maxBytes) {
         throwError('CS-NET-008', { label: opts.label, maxBytes: opts.maxBytes })
       }
-      return { bytes, finalUrl: current, contentType: response.headers.get('content-type') ?? '' }
-    }
-    const reader = body.getReader()
-    const chunks: Uint8Array[] = []
-    let total = 0
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        total += value.byteLength
-        if (total > opts.maxBytes) {
+      const body = (response as { body?: ReadableStream<Uint8Array> | null }).body
+      if (body === undefined || body === null) {
+        const bytes = Buffer.from(await response.arrayBuffer())
+        if (bytes.byteLength > opts.maxBytes) {
           throwError('CS-NET-008', { label: opts.label, maxBytes: opts.maxBytes })
         }
-        chunks.push(value)
+        return { bytes, finalUrl: current, contentType: response.headers.get('content-type') ?? '' }
       }
-    } finally {
-      reader.releaseLock()
+      const reader = body.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > opts.maxBytes) {
+            throwError('CS-NET-008', { label: opts.label, maxBytes: opts.maxBytes })
+          }
+          chunks.push(value)
+        }
+      } finally {
+        reader.releaseLock()
+      }
+      return { bytes: Buffer.concat(chunks), finalUrl: current, contentType: response.headers.get('content-type') ?? '' }
     }
-    return { bytes: Buffer.concat(chunks), finalUrl: current, contentType: response.headers.get('content-type') ?? '' }
+    throwError('CS-NET-009', { detail: `${opts.label}重定向超过 ${String(MAX_REDIRECTS)} 跳，已中止` })
+  } catch (cause) {
+    // 已是业务错误码（CS-NET-007/008/009…）原样上抛，不二次包装。
+    if (cause !== null && typeof cause === 'object' && typeof (cause as { code?: unknown }).code === 'string') {
+      throw cause
+    }
+    // W5：超时从「裸 AbortError/TimeoutError」映射成可读错误码（CS-NET-013）——
+    // 旧实现把 4 分钟超时包成 CS-UNC-000「内部错误」，不在 F4 retryTools，模型同 URL 重试 3 次。
+    if (timeout.aborted && signal?.aborted !== true) {
+      throwError('CS-NET-013', {
+        label: opts.label,
+        seconds: String(Math.max(1, Math.round(opts.timeoutMs / 1000))),
+        detail: cause instanceof Error ? cause.message : String(cause),
+      })
+    }
+    throw cause
   }
-  throwError('CS-NET-009', { detail: `${opts.label}重定向超过 ${String(MAX_REDIRECTS)} 跳，已中止` })
 }

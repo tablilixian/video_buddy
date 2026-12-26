@@ -27,6 +27,7 @@ import type { StudioCanvasNode } from './contracts/canvas.js'
 import { probeSite } from './web-native/site-probe.js'
 import { makeVideoContactSheet } from './web-native/video-contact-sheet.js'
 import { assetFileFromProjectUrl, assertPathInProject } from './web-native/attach-asset.js'
+import { lookupSiteVideo, rememberSiteVideo } from './web-native/site-download-cache.js'
 
 export interface SiteResourceToolsDeps {
   registry: ProjectRegistry
@@ -178,6 +179,8 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
       description:
         '**下载官网公开视频直链**（mp4 / webm）进项目资产并建画布视频参考节点：逐跳 SSRF 护栏（含重定向后复核）→ '
         + '128MB / 4min 上限 → 魔数校验（只收 ftyp MP4 / EBML WebM）→ 落盘 → `probeMediaInfo` 实测时长与分辨率。'
+        + '\n\n**同 URL 不重复下**：该 URL 之前已成功下载过会直接复用现有节点与本地文件（0 网络耗时）；'
+        + '下载超时（4 分钟）会报 `CS-NET-013`：先重试一次，仍超时换更小的直链 / 让用户上传，不要同 URL 硬重试（同工具连败会被熔断）。'
         + '\n\n**什么时候用**：`site_probe({ url })` 返回 `videos[]` 后，把官网自托管的 `.mp4` / `.webm` 直链喂进来。'
         + '不要拿它试抖音 / B 站 / YouTube 页面（那类走 `download_video`），也不要拿它抓网页 HTML（走 `web_fetch` / `site_probe`）。'
         + '\n\n**返回**：`nodeId` / `localPath` / `url` / `bytes` / `durationSec` / 分辨率。'
@@ -213,6 +216,36 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
           throwError('CS-USER-ERR', { message: `url 必须是 http/https 视频直链（收到 ${url.slice(0, 80)}）。` })
         }
         const projectId = await resolveProjectId(registry, exec.agent?.session.header.cwd)
+        const projectDir = registry.projectDir(projectId)
+        // W5：同 URL 之前已成功下载过 ⇒ 直接复用（不重复发 4 分钟网络请求）。
+        const cached = await lookupSiteVideo(projectDir, url)
+        if (cached !== null) {
+          const doc = await registry.readCanvas(projectId).catch(() => undefined)
+          const nodeStillThere = doc === undefined || doc.nodes.some((entry) => entry.id === cached.nodeId)
+          if (nodeStillThere) {
+            const dims = cached.width !== undefined && cached.height !== undefined
+              ? `${String(cached.width)}×${String(cached.height)}`
+              : '尺寸未测'
+            const text = [
+              `♻️ 复用已下载的官网视频节点（同 URL 之前已成功下载，未重新下载）：${cached.title}`,
+              `节点：\`${cached.nodeId}\`（@ref[${cached.title}] 或 @ref[${cached.nodeId}] 可引用）`,
+              `本地路径：${cached.localPath}（${(cached.bytes / 1024 / 1024).toFixed(2)}MB · ${cached.durationSec.toFixed(2)}s · ${dims}）`,
+              `同源 URL：${cached.assetUrl}`,
+              '下一步：`web_attach_shot_asset({ shotId, nodeId: "' + cached.nodeId + '", videoMode: "copy" })`；'
+                + '确需重新下载请换一个 URL（或先删除旧节点再调）。',
+            ].join('\n')
+            return {
+              nodeId: cached.nodeId,
+              localPath: cached.localPath,
+              url: cached.assetUrl,
+              bytes: cached.bytes,
+              durationSec: cached.durationSec,
+              ...(cached.width !== undefined ? { width: cached.width } : {}),
+              ...(cached.height !== undefined ? { height: cached.height } : {}),
+              text,
+            }
+          }
+        }
         const res = await downloadExternalBytes(url, exec.signal, {
           maxBytes: SITE_VIDEO_MAX_BYTES,
           timeoutMs: SITE_VIDEO_TIMEOUT_MS,
@@ -255,6 +288,19 @@ export function defineSiteResourceTools(deps: SiteResourceToolsDeps): ReturnType
           referenceRole: 'source',
         }
         await registry.appendCanvasNode(projectId, node)
+        // W5：记下成功下载（同 URL 再次调用直接复用节点，不再赌 4 分钟超时）。
+        await rememberSiteVideo(projectDir, {
+          url,
+          nodeId: node.id,
+          localPath,
+          assetUrl: saved.url,
+          bytes: res.bytes.length,
+          durationSec: probe.duration,
+          ...(probe.width !== undefined ? { width: probe.width } : {}),
+          ...(probe.height !== undefined ? { height: probe.height } : {}),
+          title,
+          cachedAt: Date.now(),
+        }).catch(() => undefined)
         const dims = probe.width !== undefined && probe.height !== undefined ? `${String(probe.width)}×${String(probe.height)}` : '尺寸未测'
         const text = [
           `✅ 已下载官网视频并落画布参考节点：${title}`,

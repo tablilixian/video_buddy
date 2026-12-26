@@ -51,6 +51,7 @@ import { resolveDevModeFromProcess, setDevMode, setErrorVisibility } from './err
 import { registerBashCommandPolicy } from './bash-command-policy.js'
 import { shotPaths } from './web-native/workspace.js'
 import { computeShotContentDigest } from './web-native/source-fingerprint.js'
+import { computeTimelineContentToken } from './web-native/timeline-state.js'
 import { loadStoryboard } from './storyboard-store.js'
 import { genreFromStoryboardMeta, type SkillGenre } from './skill-gate.js'
 import { isProjectLanded, noteProjectLanded, noteRealUserMessage } from './stage-budget.js'
@@ -574,17 +575,25 @@ export function apply(ctx: Context, config: CanvasStudioConfigValue): void {
     },
     storyboardLandedOf,
     storyboardGenreOf,
-    // W3 强化 P1-1：F3 同目标熔断按「镜页内容摘要」计次（只对 web_render_shot 生效）。
-    // 改稿（HTML / data.json / tokens.css / assets 变）⇒ 新令牌 ⇒ 重新计次；同内容照旧熔断。
+    // W3 强化 P1-1 + W5 P0-4：F3 同目标熔断按「镜页内容摘要」计次。
+    // - web_render_shot：单镜源文件摘要；
+    // - web_render_timeline：全镜源摘要 + 音源文件戳 + 字幕 + 参数（改过任一镜页 ⇒ 新令牌；
+    //   只改 outputName 绕不过 —— base 目标键只认 shotIds，见 stage-budget-policy rawTargetOf）。
     // 读盘失败 / 解析不出项目返回 undefined（fail open：回落到无令牌的旧键）。
     targetTokenOf: async (cwd, name, args) => {
-      if (name !== 'web_render_shot') return undefined
-      const shotId = (args as { shotId?: unknown } | null | undefined)?.shotId
-      if (typeof shotId !== 'string' || shotId === '') return undefined
       try {
-        const projectId = await resolveProjectId(registry, cwd)
-        const paths = shotPaths(registry.projectDir(projectId), projectId, shotId)
-        return (await computeShotContentDigest(paths)) ?? undefined
+        if (name === 'web_render_shot') {
+          const shotId = (args as { shotId?: unknown } | null | undefined)?.shotId
+          if (typeof shotId !== 'string' || shotId === '') return undefined
+          const projectId = await resolveProjectId(registry, cwd)
+          const paths = shotPaths(registry.projectDir(projectId), projectId, shotId)
+          return (await computeShotContentDigest(paths)) ?? undefined
+        }
+        if (name === 'web_render_timeline') {
+          const projectId = await resolveProjectId(registry, cwd)
+          return await computeTimelineContentToken(registry.projectDir(projectId), projectId, args)
+        }
+        return undefined
       } catch {
         return undefined
       }

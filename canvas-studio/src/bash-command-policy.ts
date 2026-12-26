@@ -130,10 +130,11 @@ export function registerBashCommandPolicy(ctx: Context, deps: BashPolicyDeps = {
       const landed = creationSession && deps.storyboardLandedOf !== undefined
         ? await deps.storyboardLandedOf(exec.agent?.session?.header?.cwd)
         : undefined
-      // W3 强化 P1-1：昂贵渲染按「目标 + 镜页内容摘要」计次 —— 改稿即新目标（重新计次），
-      // 同内容反复渲仍熔断。只对 web_render_shot 算；解析不出 / 读盘失败 fail open（不传令牌）。
+      // W3 强化 P1-1 + W5 P0-4：昂贵渲染/拼片按「目标 + 内容摘要」计次 —— 改稿即新目标
+      // （重新计次），同内容反复渲/拼仍熔断。解析不出 / 读盘失败 fail open（不传令牌）。
       let targetToken: string | undefined
-      if (creationSession && exec.name === 'web_render_shot' && deps.targetTokenOf !== undefined) {
+      if (creationSession && (exec.name === 'web_render_shot' || exec.name === 'web_render_timeline')
+        && deps.targetTokenOf !== undefined) {
         try {
           targetToken = await deps.targetTokenOf(exec.agent?.session?.header?.cwd, exec.name, exec.arguments)
         } catch {

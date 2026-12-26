@@ -264,9 +264,16 @@ export function readProgressSections(markdown: string): { nextAction?: string; o
  * `readProgressSections` 这个唯一判定点，不在这里做二次字符串判断。
  */
 export function readDeliveryOpenIssues(projectDir: string): string | null {
+  // W5 P0-2：真机模型把未决写进项目根目录 `PROGRESS.md`（回执旧口径只说「PROGRESS」），
+  // 权威路径是 `build/PROGRESS.md`。读序：build/PROGRESS.md → 根目录 PROGRESS.md（兼容）→ 锚点状态。
   const progressPath = join(projectDir, BUILD_DIR, PROGRESS_FILE)
   if (existsSync(progressPath)) {
     const kept = readProgressSections(readFileSync(progressPath, 'utf8')).openIssues
+    if (kept !== undefined) return kept
+  }
+  const rootProgressPath = join(projectDir, PROGRESS_FILE)
+  if (existsSync(rootProgressPath)) {
+    const kept = readProgressSections(readFileSync(rootProgressPath, 'utf8')).openIssues
     if (kept !== undefined) return kept
   }
   return readAnchorState(projectDir).openIssues ?? null
@@ -345,7 +352,10 @@ export function appendDeliveryOpenIssues(projectDir: string, issues: readonly st
   const dir = join(projectDir, BUILD_DIR)
   const path = join(dir, PROGRESS_FILE)
   try {
-    const existing = existsSync(path) ? readFileSync(path, 'utf8') : ''
+    const rootProgressPath = join(projectDir, PROGRESS_FILE)
+    const existing = existsSync(path)
+      ? readFileSync(path, 'utf8')
+      : existsSync(rootProgressPath) ? readFileSync(rootProgressPath, 'utf8') : ''
     const merged = mergeOpenIssuesSection(existing, issues)
     if (merged.appended.length === 0) return { ok: true, appended: [], path }
     mkdirSync(dir, { recursive: true })

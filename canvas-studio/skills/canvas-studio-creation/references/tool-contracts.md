@@ -207,16 +207,20 @@ BGM 太长先裁短（`cut_audio`，见 3.4），再用裁后节点的 `nodeId` 
 | `bgmPath` / `bgmVolume` | 否 | BGM 绝对路径 / 混音比（缺省 0.35，不是响度旋钮） |
 | `subtitles` | 否 | 成片硬字幕数组 `[{ start, end, zh?, en?, text? }]`（秒；`text` 是 `zh` 简写，与 `subtitle_burn` 同格式）。拼片/混音完成后**一次** veryfast 重编码烧入（按项目输出规格），交付即带字幕版；**不要**另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video` |
 | `outputName` | 否 | 缺省 `timeline-<镜数>shots.mp4`（落 `<项目目录>/build/web-native/`） |
+| `force` | 否 | 缺省 `false`。镜片 / 旁白 / BGM / 字幕 / 参数与上次成片完全一致时直接返回上次交付摘要（0 耗时、不重跑 concat/混音/烧字幕）；确需重拼传 `true` |
 
 返回：`text`（逐镜时长 / 总和 / 成片 ffprobe 真值 / 差几帧 / 分辨率 / 帧率 / 混音与响度三行 / 交付卡）。
 混音后自动校正到 −16 LUFS / 真峰目标 −2 dBTP（交付闸 −1.5 dBTP）；**不要手写 ffmpeg 拼片或混音**。
 
 - **定稿后只调一次**：旁白定稿（3.1）、BGM 定长（3.2/3.4）、镜头 HTML 与渲染定稿后再拼一次；
   `bgmVolume` 是创作比例、响度由工具自动校正，不要为试响度反复混（session-3db418cc 调 4 次 timeline）。
-- **成片只 probe 一次**：交付后只对 `deliver/final.mp4` 调 `media_probe` 一次；不要逐个探中间 mp3 / 未混音 timeline / 旧混音件。
+- **内容没变不重拼**：镜片 / 旁白 / BGM / 字幕 / 参数与上次成片一致 ⇒ 0 耗时返回上次摘要（`force: true` 强制重拼）；
+  只改了 `build/PROGRESS.md`「已知未决」⇒ 只刷新交付卡（不重拼）。未决项统一写 `build/PROGRESS.md` 的「## 已知未决」（根目录写法兼容读，权威落点仍是 `build/PROGRESS.md`）。
+- **成片已实测，无需再 `media_probe`**：回执已给出 `deliver/final.mp4` 的时长 / 分辨率 / 响度 / 真峰（W6 已并入 W5 回执）；不要逐个探中间 mp3 / 未混音 timeline / 旧混音件。
+- **成片节点去重**：重复交付复用/更新同一个 `videoRoute: { route: "web-native", scope: "film" }` 画布节点（不新增副本）。
 - **不落逐镜节点 / 不绑托盘**：timeline 内部渲染或复用的逐镜 mp4 只落 `build/web-native/<shotId>.mp4`，画布上只有最终成片节点（无 shotRefs）；逐镜片段要进分镜托盘须先逐镜 `web_render_shot`。
 - **BGM 尽量与成片等长**（按成片目标 / 真值生成）：CV-529 起超长 BGM 会在 mux 里自动截到成片长度并告警（淡出按成片末尾算），混后实测成片时长、偏差 >0.25s 进交付 blocker；要保留原曲尾部衰减就先用 `cut_audio` 裁到成片时长再传 `bgmPath`。
-- **复用**：逐镜 `web_render_shot` 渲过的镜会被 timeline 复用（不重渲）；`index.html` / `data.json` / `tokens.css` 任一改过才重渲。
+- **复用**：逐镜 `web_render_shot` 渲过的镜会被 timeline 复用（不重渲）；`index.html` / `data.json` / `tokens.css` 任一改过才重渲。字幕烧录按「源片文件戳 + 字幕 cues + 画幅」指纹缓存，命中直接复用 `-sub.mp4`。
 
 ### 3.4 `cut_audio`（BGM 超长时裁短）
 

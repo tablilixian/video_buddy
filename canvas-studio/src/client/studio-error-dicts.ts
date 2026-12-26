@@ -45,6 +45,7 @@ export const STUDIO_ERROR_CODES = [
   'CS-SKILL-009', 'CS-SKILL-010',
   'CS-SHOT-003',
   'CS-NET-012',
+  'CS-NET-013',
   'CS-GEN-209', 'CS-GEN-210', 'CS-GEN-211', 'CS-GEN-212',
   'CS-BILL-002',
 ] as const
@@ -134,6 +135,7 @@ export const en: Record<StudioErrorKey, string> = {
   'CS-SKILL-010': 'Import blocked by safety checks: a path outside the skill directory was detected. No files were written.',
   'CS-SHOT-003': '{message}',
   'CS-NET-012': 'The generated output is incomplete or failed verification (multiple attempts failed), so this result was discarded. Try again later; if it keeps happening, report it to DramaServer. Do not regenerate blindly — you may be charged twice.',
+  'CS-NET-013': 'Download "{label}" timed out (not completed within {seconds} seconds) and was aborted. Please retry later, choose a smaller file, or use another source.',
   'CS-GEN-209': '{tool} timed out (no result within {seconds} seconds); its background task was cancelled automatically. You can try again later.',
   'CS-GEN-210': '{label} was generated successfully, but its result file could not be prepared; this output is unavailable. Do not regenerate immediately — you may be charged twice. Report it to DramaServer later.',
   'CS-GEN-211': 'The result file for {label} has expired and cannot be downloaded. It will not be regenerated automatically; start a new generation if you still need it.',

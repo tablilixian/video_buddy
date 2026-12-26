@@ -85,6 +85,11 @@ import {
 } from './web-native/preview-stills.js'
 import { applyHtmlPatch, parseHtmlPatchParam } from './web-native/html-patch.js'
 import { judgeExternalEdit, readWriteLedger, sha256OfText } from './web-native/write-ledger.js'
+import { resolveAssetPathIn } from './asset-path.js'
+import {
+  computeTimelineFingerprint, hashOpenIssues, readTimelineState, stateArtifactsExist, timelineStatePath,
+  TIMELINE_STATE_VERSION, writeTimelineState, type TimelineState,
+} from './web-native/timeline-state.js'
 
 export interface WebNativeToolDeps {
   readonly registry: ProjectRegistry
@@ -183,6 +188,25 @@ export function countBeats(html: string): number {
 /** 文件 mtime（毫秒）；读不到返回 undefined（判不出就不拿时间当判据）。 */
 function mtimeOf(path: string): number | undefined {
   try { return statSync(path).mtimeMs } catch { return undefined }
+}
+
+/**
+ * W5 P0-1：成片内容未变时的 0 耗时回执。
+ *
+ * 只回上次已判过的摘要 + 明确告知「未重拼」与出口（`force: true` / 改 PROGRESS 只刷卡），
+ * 避免模型把「没有输出」当成失败再拼一遍。
+ */
+function timelineNoOpReceipt(state: TimelineState): string {
+  const dims = state.width > 0 && state.height > 0 ? ` · ${String(state.width)}×${String(state.height)} @${String(state.fps)}fps` : ` @${String(state.fps)}fps`
+  const probe = `已探 \`deliver/final.mp4\`：${state.durationSec.toFixed(2)}s${dims} · ${state.loudnessLine ?? '无音轨'}`
+    + ' —— 无需再调 `media_probe`（W6 已并入回执）'
+  return [
+    '♻️ 成片与上次完全一致（镜片 / 音源 / 字幕 / 参数都未变），**未重拼**（0 耗时）',
+    `上次交付：\`deliver/final.mp4\`（产物：\`${state.filmPath}\`）`,
+    probe,
+    ...state.summaryLines,
+    '要强制重拼：同一调用加 `force: true`；只改了 `build/PROGRESS.md`「已知未决」时，再调一次会自动只刷新交付卡（不重拼）。',
+  ].join('\n')
 }
 
 /** 端口 → base URL（拿不到端口就是宿主还没起 HTTP 服务，渲不了）。 */
@@ -1080,7 +1104,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         + '**字幕一次烧**：要成片硬字幕就传 `subtitles: [{ start, end, zh, en? }]`，拼片/混音完成后一次重编码烧进成片（veryfast，4K 43s 约 1 分钟）—— 不要另调 `subtitle_burn` 烧整片，更不要分镜烧字幕再 `compose_video`（会丢时间轴对齐）。'
         + '**输出规格**：成片画幅与分辨率按项目创建页锁定的输出规格（缺省 1080P）出片；逐镜统一缩放到同一输出尺寸后再拼，`quality` 只控采集/编码档（不会把 1080P 变 4K）。'
         + '**一次到位**：成片质量缺省 high —— 盘上尺寸不符合项目输出规格的旧镜会按规格自动重渲，符合规格且源文件未变的复用，**不必逐镜再调 `web_render_shot high`**。'
-        + '**定稿后只调一次**：等旁白合成定稿（`tts_narration`）、BGM 定长（`music_generation` / `cut_audio`）与镜头 HTML 都定稿后再拼；`bgmVolume` 是创作比例、响度由工具自动校正到 −16 LUFS，不要为试响度反复混。成片落 `deliver/final.mp4` 后只需对这一个文件 `media_probe` 一次。'
+        + '**定稿后只调一次**：等旁白合成定稿（`tts_narration`）、BGM 定长（`music_generation` / `cut_audio`）与镜头 HTML 都定稿后再拼；`bgmVolume` 是创作比例、响度由工具自动校正到 −16 LUFS，不要为试响度反复混。'
+        + '**内容没变不重拼**：镜片 / 旁白 / BGM / 字幕 / 参数与上次成片完全一致时直接返回上次交付摘要（0 耗时，`force: true` 强制重拼）；只改了 `build/PROGRESS.md`「已知未决」时只刷新交付卡（不重拼）。'
+        + '回执已含 `deliver/final.mp4` 的实测时长 / 分辨率 / 响度 / 真峰，**无需再调 `media_probe`**（W6 已并入）。'
         + '给了旁白时会按镜窗口统计覆盖度（<60% 告警）；镜页声明了 `data-hook` 的，会按 CSS delay 检查出现时刻与旁白起点（偏差 >1s 告警）。'
         + '回执：每镜时长 / 总和 / 成片真值（ffprobe）/ 差几帧 / 分辨率 / 帧率 / 路线标注 / 混音与响度判据 / 交付。'
         + '**音频路径从哪拿**：`tts_narration` 回执的 `clips[i].nodeId` → 绝对路径 = `<项目目录>/assets/<nodeId>.mp3`（返回里没有 path 字段，按此规则拼）；`music_generation` 的 `nodeId` 同理拼 `bgmPath`。',
@@ -1118,6 +1144,10 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           description: '可选：BGM 混音音量（缺省 0.35）——这是**人声与 BGM 的创作比例**，不是响度旋钮。'
             + '响度对齐（−16 LUFS / 真峰目标 −2 dBTP，交付闸 −1.5 dBTP）由 mux 在混完后自动校正，不需要你手调这个值；'
             + '调它只会改变旁白与 BGM 的相对大小',
+        },
+        force: {
+          type: 'boolean' as const,
+          description: '可选：强制重拼（缺省 false）。镜片 / 旁白 / BGM / 字幕 / 参数与上次成片完全一致时默认直接返回上次交付摘要（不重跑 concat/混音/烧字幕）；确需重拼时传 true',
         },
       },
       output: {
@@ -1188,6 +1218,94 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
 
         for (const shotId of shotIds) await assertShotIdInStoryboard(deps, projectId, shotId)
 
+        // W5 P0-1/P0-2：成片去重前置判据（内容指纹 / card-only）—— 必须在渲染依赖与逐镜循环之前，
+        // 命中时 0 耗时返回（不碰 Electron / ffmpeg）。
+        const force = a.force === true
+        const requestedOutput = typeof a.outputName === 'string' ? a.outputName.trim() : ''
+        const normalizedOutput = normalizeTimelineOutputName(requestedOutput, shotIds.length)
+        const outputPath = join(outDir, normalizedOutput)
+        const narrationPathArg = typeof a.narrationPath === 'string' && a.narrationPath.trim() !== ''
+          ? a.narrationPath.trim()
+          : undefined
+        const bgmPathArg = typeof a.bgmPath === 'string' && a.bgmPath.trim() !== ''
+          ? a.bgmPath.trim()
+          : undefined
+        const bgmVolumeArg = typeof a.bgmVolume === 'number' && Number.isFinite(a.bgmVolume) ? a.bgmVolume : undefined
+        const statePath = timelineStatePath(outDir, normalizedOutput)
+        const fingerprintInput = {
+          shotIds,
+          shotPaths: shotIds.map((shotId) => join(outDir, `${shotId}.mp4`)),
+          quality: quality.quality,
+          fps,
+          width: outputSize.width,
+          height: outputSize.height,
+          outputName: normalizedOutput,
+          ...(narrationPathArg === undefined ? {} : { narrationPath: narrationPathArg }),
+          narrations: narrationSpecs,
+          ...(bgmPathArg === undefined ? {} : { bgmPath: bgmPathArg }),
+          ...(bgmVolumeArg === undefined ? {} : { bgmVolume: bgmVolumeArg }),
+          subtitleCues,
+        }
+        const fingerprint = await computeTimelineFingerprint(fingerprintInput)
+        const prior = force ? null : await readTimelineState(statePath)
+        if (prior !== null && prior.fingerprint === fingerprint && stateArtifactsExist(prior)) {
+          const assetsDir = deps.registry.assetsDir(projectId)
+          const assetOk = prior.assetFile === null || existsSync(resolveAssetPathIn(assetsDir, prior.assetFile))
+          if (assetOk) {
+            const currentOpenIssues = readDeliveryOpenIssues(projectDir)
+            if (hashOpenIssues(currentOpenIssues) === prior.openIssuesHash) {
+              return { text: timelineNoOpReceipt(prior) }
+            }
+            // 仅 `build/PROGRESS.md`「已知未决」变了 ⇒ card-only 刷新（不重拼 / 不重混 / 不重烧字幕）。
+            const projectRecord = await deps.registry.getProject(projectId)
+            const baselineTarget = projectRecord?.plan?.baselineTargetDuration
+            const projectName = typeof projectRecord?.name === 'string' ? projectRecord.name.trim() : ''
+            const deliveryTargetSec = await resolveDeliveryTargetDuration(deps.registry, projectId)
+            const deliveryStrictDuration = await resolveDeliveryStrictDuration(deps.registry, projectId).catch(() => false)
+            const delivery = await deliverWebNativeFilm({
+              registry: deps.registry,
+              projectId,
+              filmPath: prior.filmPath,
+              routeLabel: deliveryRouteLabelOf(specGateSnapshot(sessionKeyOf(exec)).route, 'web-native'),
+              durationSec: prior.durationSec,
+              ...(prior.width > 0 ? { width: prior.width } : {}),
+              ...(prior.height > 0 ? { height: prior.height } : {}),
+              fps: prior.fps,
+              hasAudio: prior.hasAudio,
+              targetDurationSec: deliveryTargetSec,
+              strictDuration: deliveryStrictDuration,
+              canvasTitle: projectName === '' ? '成片' : `${projectName} · 成片`,
+              ...(typeof baselineTarget === 'number' && baselineTarget > 0 ? { baselineTargetDurationSec: baselineTarget } : {}),
+              openIssues: currentOpenIssues,
+              ...(prior.assetUrl !== null && prior.assetFile !== null
+                ? { existingDelivery: { url: prior.assetUrl, assetFile: prior.assetFile, nodeId: prior.nodeId } }
+                : {}),
+              ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+            })
+            if (delivery.result !== null && delivery.result.written !== false) {
+              try {
+                await writeTimelineState(statePath, {
+                  ...prior,
+                  openIssuesHash: hashOpenIssues(readDeliveryOpenIssues(projectDir)),
+                  updatedAt: Date.now(),
+                })
+              } catch {
+                // 状态档写失败不影响本次交付卡刷新。
+              }
+            }
+            return {
+              text: [
+                '♻️ 成片未重拼（镜片 / 音源 / 字幕 / 参数与上次一致）—— 仅刷新交付卡（`build/PROGRESS.md`「已知未决」有变动）',
+                `产物：\`${prior.filmPath}\``,
+                ...(prior.loudnessLine === undefined ? [] : [`已探 \`deliver/final.mp4\`：${prior.durationSec.toFixed(2)}s · ${prior.loudnessLine} —— 无需再调 \`media_probe\``]),
+                '',
+                '**交付**：',
+                ...delivery.lines,
+              ].join('\n'),
+            }
+          }
+        }
+
         // 镜号先校验、渲染依赖后解析：坏镜号必须在 Electron/ffmpeg 之前拒掉，
         // 否则纯 Node 宿主会把「镜号写错」误报成「渲染组件不可用」（CI 无 electron 时尤其明显）。
         const renderDeps = {
@@ -1200,20 +1318,22 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         const segments = []
         // 成片规格唯一：所有镜都按项目 OutputSpec 的宽高出片；旧产物尺寸不符就不能复用。
         const draftShots: string[] = []
+        // W5 P1-3：全复用镜合并成一行回执（旧实现逐镜一行，22 次调用回执 2.0–3.2k 字符）。
+        const reusedShots: { shotId: string; note: string }[] = []
         for (const shotId of shotIds) {
-          const outputPath = join(outDir, `${shotId}.mp4`)
+          const shotOutputPath = join(outDir, `${shotId}.mp4`)
           // 「文件存在」不等于「还是这一版」：源文件改过就必须重渲，否则旧画面会被拼进新片。
           // 参与比较的是三份会改变画面的源文件（CV-502 · S2）：只改 data.json 的文案、
           // 或只改 tokens.css 的全局色，index.html 一个字节都不动，画面却变了。
           const shotFiles = shotPaths(projectDir, projectId, shotId)
           const [mp4Mtime, htmlMtime, dataMtime, tokensMtime] = [
-            mtimeOf(outputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
+            mtimeOf(shotOutputPath), mtimeOf(shotFiles.htmlPath), mtimeOf(shotFiles.dataPath), mtimeOf(shotFiles.tokensPath),
           ]
           const assetMtime = await newestAssetMtimeMs(shotFiles.dir).catch(() => undefined)
           // 画幅提前读：竖屏镜塞进 1920×1080 的 shell 会只渲出上半截，所以渲染与输出规格同源。
           const shotCanvas = (await readShotDeclaration({ projectDir, projectId, shotId })).canvas ?? DEFAULT_CANVAS
           const reuse = judgeSegmentReuse({
-            mp4Exists: existsSync(outputPath),
+            mp4Exists: existsSync(shotOutputPath),
             ...(mp4Mtime === undefined ? {} : { mp4MtimeMs: mp4Mtime }),
             ...(htmlMtime === undefined ? {} : { htmlMtimeMs: htmlMtime }),
             ...(dataMtime === undefined ? {} : { dataMtimeMs: dataMtime }),
@@ -1221,13 +1341,13 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             ...(assetMtime === undefined ? {} : { assetMtimeMs: assetMtime }),
           })
           if (reuse.reuse) {
-            const existing = await probeSegment(shotId, outputPath, renderDeps.ffmpegPath)
+            const existing = await probeSegment(shotId, shotOutputPath, renderDeps.ffmpegPath)
             const specMatch = existing.width === outputSize.width
               && existing.height === outputSize.height
               && Math.abs(existing.fps - fps) < 0.01
             if (specMatch) {
               if (quality.quality === 'draft') draftShots.push(shotId)
-              lines.push(`· \`${shotId}\` ${reuse.note}（${String(existing.width)}×${String(existing.height)} @${String(fps)}fps）`)
+              reusedShots.push({ shotId, note: reuse.note })
               segments.push(existing)
               continue
             }
@@ -1245,7 +1365,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
               fps,
               quality: quality.quality,
               shellUrl: shellUrlOf(base, projectId, shotId, shotCanvas),
-              outputPath,
+              outputPath: shotOutputPath,
               ...(exec.signal === undefined ? {} : { signal: exec.signal }),
             },
             renderDeps,
@@ -1257,7 +1377,12 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           lines.push(`· \`${shotId}\` 已渲：${String(outcome.receipt.frames)} 帧 / ${outcome.receipt.durationSeconds.toFixed(3)}s / `
             + `${String(outcome.receipt.width)}×${String(outcome.receipt.height)}`
             + (outcome.ok ? '' : '（⚠ 该镜成片不完整，见上面的告警）'))
-          segments.push(await probeSegment(shotId, outputPath, renderDeps.ffmpegPath))
+          segments.push(await probeSegment(shotId, shotOutputPath, renderDeps.ffmpegPath))
+        }
+        if (reusedShots.length > 0) {
+          const notes = [...new Set(reusedShots.map((item) => item.note))]
+          lines.push(`· 复用现成成片 ${String(reusedShots.length)} 镜：${reusedShots.map((item) => item.shotId).join('、')}`
+            + `（${notes.join('；')}，${String(outputSize.width)}×${String(outputSize.height)} @${String(fps)}fps）`)
         }
         if (draftShots.length > 0) {
           lines.push(
@@ -1316,12 +1441,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           }
         }
 
-        const requestedOutput = typeof a.outputName === 'string' ? a.outputName.trim() : ''
-        const normalizedOutput = normalizeTimelineOutputName(requestedOutput, shotIds.length)
         if (requestedOutput !== '' && requestedOutput !== normalizedOutput) {
           lines.push(`· outputName 缺少视频扩展名，已规范化为 \`${normalizedOutput}\`（原值 \`${requestedOutput}\`）`)
         }
-        const outputPath = join(outDir, normalizedOutput)
         const result = await concatTimeline({
           segments,
           outputPath,
@@ -1361,6 +1483,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         // 不再把 mux 内部 ⚠ 当「已知未决」来源（真机会话里假「响度未达标」写进卡）。
         let muxDeliveryBlockers: string[] = []
         let muxFailed = false
+        // W5 P1-2（W6 并入）：混音实测的响度/真峰摘要，回执与状态档共用。
+        let loudnessLine: string | undefined
         if (hasAudioSource) {
           const mixedPath = outputPath.replace(/\.mp4$/u, '-mix.mp4')
           try {
@@ -1385,6 +1509,8 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
             )
             // 真峰落在 −2 ~ −1.5 余量区间：只提示，不判 ❌（CV-525 三态口径）。
             for (const warning of mixedVerdict.warnings) lines.push(`· 余量提示：${warning}`)
+            loudnessLine = `响度 ${typeof mixed.probe.lufs === 'number' ? `${mixed.probe.lufs.toFixed(1)} LUFS` : '未测得'}`
+              + ` / 真峰 ${typeof mixed.probe.truePeakDbtp === 'number' ? `${mixed.probe.truePeakDbtp.toFixed(2)} dBTP` : '未测得'}`
             muxDeliveryBlockers = evaluateLoudnessGate({
               lufs: mixed.probe.lufs ?? null,
               truePeakDbtp: mixed.probe.truePeakDbtp ?? null,
@@ -1430,7 +1556,9 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
           filmPath = burnedPath
           if (burned.duration > 0) filmDurationSec = burned.duration
           lines.push(
-            `**字幕**：已烧入成片（${String(burned.cueCount)} 行 Dialogue，veryfast 一次重编码）→ ${burnedPath}`,
+            `**字幕**：已烧入成片（${String(burned.cueCount)} 行 Dialogue，`
+            + (burned.cached === true ? '复用上次烧录缓存（源片/字幕未变，未重编码）' : 'veryfast 一次重编码')
+            + `）→ ${burnedPath}`,
           )
         }
         // CV-500 收尾（2026-12-03 用户拍板「无条件写」）：拼完就交付。
@@ -1483,7 +1611,7 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         let openIssues = openIssuesBefore
         if (gapPlan.kind === 'already-filled') {
           const count = gapPlan.openIssues.split('\n').filter((line) => line.trim() !== '').length
-          lines.push(`**未决项**：沿用 PROGRESS「已知未决」已写的 ${String(count)} 条（未改动你写的内容）`)
+          lines.push(`**未决项**：沿用 \`build/PROGRESS.md\`「已知未决」已写的 ${String(count)} 条（未改动你写的内容）`)
         } else if (gapPlan.kind === 'write') {
           const written = appendDeliveryOpenIssues(projectDir, gapPlan.issues)
           if (!written.ok) {
@@ -1525,7 +1653,50 @@ export function defineWebNativeTools(deps: WebNativeToolDeps) {
         })
         lines.push('', '**交付**：', ...delivery.lines)
         if (delivery.result !== null) {
-          lines.push('（成片已落 `deliver/final.mp4`：只需对这一个文件 `media_probe` 一次核对响度；不要逐个探中间 mp3 / build 里的混音中间件。）')
+          // W5 P1-2（W6 并入）：时长 / 分辨率 / 响度 / 真峰都在本回执里，模型不必再 media_probe。
+          const probeParts = [
+            `${filmDurationSec.toFixed(2)}s`,
+            `${String(result.width)}×${String(result.height)} @${String(result.fps)}fps`,
+            hasAudioSource ? (loudnessLine ?? '有音轨（响度未测得）') : '无音轨',
+          ]
+          lines.push(`（已探 \`deliver/final.mp4\`：${probeParts.join(' · ')} —— 参数已实测，无需再调 \`media_probe\`；不要逐个探中间 mp3 / build 里的混音中间件。）`)
+        }
+        // W5 P0-1：记下本次成片的内容指纹与交付摘要（下次同内容调用 0 耗时返回 / 仅刷新卡）。
+        if (delivery.result !== null && delivery.result.written && !delivery.result.rejected) {
+          const finalFingerprint = await computeTimelineFingerprint({
+            ...fingerprintInput,
+            shotPaths: segments.map((segment) => segment.path),
+          })
+          const summaryLines = [
+            `**路线**：${TIMELINE_ROUTE_LABEL}`,
+            `**逐镜**：${segments.map((segment) => `${segment.shotId} ${segment.durationSeconds.toFixed(3)}s`).join(' + ')}`,
+            `**总时长（成片真值）**：${filmDurationSec.toFixed(3)}s`,
+            `**判据**：${result.verdict.ok ? '✅' : '❌'} ${result.verdict.detail}`,
+            `**分辨率 / 帧率**：${String(result.width)}×${String(result.height)} @ ${String(result.fps)}fps（未重采样）`,
+          ]
+          try {
+            await writeTimelineState(statePath, {
+              version: TIMELINE_STATE_VERSION,
+              fingerprint: finalFingerprint,
+              outputName: normalizedOutput,
+              filmPath,
+              deliverablePath: join(projectDir, 'deliver', 'final.mp4'),
+              assetUrl: delivery.url,
+              assetFile: delivery.assetFile ?? null,
+              nodeId: delivery.nodeId ?? null,
+              durationSec: filmDurationSec,
+              width: typeof result.width === 'number' ? result.width : outputSize.width,
+              height: typeof result.height === 'number' ? result.height : outputSize.height,
+              fps: typeof result.fps === 'number' ? result.fps : fps,
+              hasAudio: hasAudioSource,
+              ...(loudnessLine === undefined ? {} : { loudnessLine }),
+              openIssuesHash: hashOpenIssues(readDeliveryOpenIssues(projectDir)),
+              summaryLines,
+              updatedAt: Date.now(),
+            })
+          } catch {
+            // 状态档写失败不影响成片交付（下次只是不能 0 耗时复用）。
+          }
         }
 
         // T-34 收尾（2026-12-03）：指标从「只写不读」变成「每次拼片报一次」。

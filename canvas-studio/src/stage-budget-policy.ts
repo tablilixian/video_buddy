@@ -110,7 +110,11 @@ export const STAGE_BUDGET_POLICY: StageBudgetPolicy = {
       'compose_video', 'render_composition',
     ],
     toolFailStreak: 3,
-    retryTools: ['subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation'],
+    retryTools: [
+      'subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation',
+      // W5：外链下载超时/断流是同一工具的重复失败（真机同 URL 重试 3 次 32 分钟）——进 F4。
+      'download_site_video', 'download_image',
+    ],
     inputErrorCodes: ['CS-USER-ERR', 'CS-PARAM-001', 'CS-PARAM-002', 'CS-PARAM-003', 'CS-WEB-003', 'CS-WEB-004', 'CS-USER-ABORT'],
   },
   tools: {
@@ -188,6 +192,12 @@ function rawTargetOf(args: unknown): string | undefined {
   const record = args as Record<string, unknown>
   const shot = nonEmptyString(record.shotId) ?? nonEmptyString(record.shotRef)
   if (shot !== undefined) return `shot:${shot}`
+  // W5：timeline 的「同一目标」= 同一组镜（与 outputName 无关，改文件名绕不过 F3）；
+  // 镜页内容变化由 `targetToken`（内容令牌）区分，见 stage-budget.ts。
+  if (Array.isArray(record.shotIds)) {
+    const ids = record.shotIds.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim())
+    if (ids.length > 0) return `timeline:${ids.join(',')}`
+  }
   if (Array.isArray(record.lines)) {
     for (const line of record.lines) {
       if (line === null || typeof line !== 'object') continue

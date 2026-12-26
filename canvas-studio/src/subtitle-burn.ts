@@ -25,9 +25,11 @@
  * 2. **字幕文本转义是硬要求**：ASS 的 `\` `{}` 是覆盖标签语法，用户文案含这些字符时
  *    不转义会渲染错乱甚至吞掉整行。`escapeAssText` 是唯一转义点。
  */
-import { copyFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { classifyFile, MEDIA_KIND_LABEL } from './media-extension.js'
 import { FFMPEG_TIMEOUT_MS, FfmpegTimeoutError, probeMediaInfo, resolveFfmpegPath, runFfmpeg } from './ffmpeg-run.js'
 import type { ProjectRegistry } from './projects.js'
@@ -281,6 +283,23 @@ export interface BurnSubtitlesToFileResult {
   readonly duration: number
   readonly width?: number
   readonly height?: number
+  /** W5 P0-3：true = 命中字幕烧录缓存（源片/字幕/画幅未变，未重新编码）。 */
+  readonly cached?: boolean
+}
+
+/** 字幕烧录缓存版本（改 ffmpeg 参数时递增，旧 sidecar 自动失效）。 */
+const BURN_CACHE_VERSION = 1
+
+function burnCacheKeyOf(
+  inputStamp: string,
+  cues: readonly SubtitleCue[],
+  width: number | undefined,
+  height: number | undefined,
+): string {
+  const canonical = cues.map((cue) => ({ start: cue.start, end: cue.end, en: cue.en ?? '', zh: cue.zh ?? '' }))
+  return createHash('sha256')
+    .update(`${String(BURN_CACHE_VERSION)}|${inputStamp}|${String(width ?? '')}x${String(height ?? '')}|${JSON.stringify(canonical)}`)
+    .digest('hex')
 }
 
 /**
@@ -305,6 +324,32 @@ export async function burnSubtitlesToFile(options: BurnSubtitlesToFileOptions): 
     if (durationSeconds === undefined || durationSeconds <= 0) {
       durationSeconds = info.duration > 0 ? info.duration : undefined
     }
+  }
+  // W5 P0-3：字幕烧录指纹缓存 —— 源片文件戳 + 字幕 cues + 画幅一致且上次产物还在时，
+  // 直接复用上次烧录结果（不重跑 libx264；带字幕纯重拼 31.6–105.0s → 0 耗时）。
+  const cachePath = `${options.outputPath}.burn-cache.json`
+  const inputStamp = await stat(options.inputPath)
+    .then((info) => `${String(info.size)}:${String(info.mtimeMs)}`)
+    .catch(() => 'missing')
+  const cacheKey = burnCacheKeyOf(inputStamp, cues, width, height)
+  try {
+    const outStat = await stat(options.outputPath)
+    if (outStat.size > 0) {
+      const cached = JSON.parse(await readFile(cachePath, 'utf8')) as {
+        key?: unknown; duration?: unknown; width?: unknown; height?: unknown; cueCount?: unknown
+      }
+      if (cached.key === cacheKey && typeof cached.duration === 'number' && cached.duration > 0) {
+        return {
+          cueCount: typeof cached.cueCount === 'number' ? cached.cueCount : subtitleLineCount(cues),
+          duration: cached.duration,
+          ...(typeof cached.width === 'number' ? { width: cached.width } : width !== undefined ? { width } : {}),
+          ...(typeof cached.height === 'number' ? { height: cached.height } : height !== undefined ? { height } : {}),
+          cached: true,
+        }
+      }
+    }
+  } catch {
+    // 缓存未命中（首次 / 产物被删 / sidecar 损坏）⇒ 走正常烧录。
   }
   const ass = buildAss(cues, assPlayResX(width, height))
   const timeoutMs = options.timeoutMs ?? subtitleBurnTimeoutMs({
@@ -359,12 +404,21 @@ export async function burnSubtitlesToFile(options: BurnSubtitlesToFileOptions): 
     }
 
     const finalInfo = await probeMediaInfo(options.outputPath, ffmpegPath, options.signal)
-    return {
+    const result: BurnSubtitlesToFileResult = {
       cueCount: subtitleLineCount(cues),
       duration: finalInfo.duration > 0 ? finalInfo.duration : durationSeconds ?? 0,
       ...(finalInfo.width !== undefined ? { width: finalInfo.width } : width !== undefined ? { width } : {}),
       ...(finalInfo.height !== undefined ? { height: finalInfo.height } : height !== undefined ? { height } : {}),
     }
+    await writeFileAtomic(cachePath, `${JSON.stringify({
+      version: BURN_CACHE_VERSION,
+      key: cacheKey,
+      duration: result.duration,
+      width: result.width ?? null,
+      height: result.height ?? null,
+      cueCount: result.cueCount,
+    })}\n`, { mode: 0o600, dirMode: 0o700 }).catch(() => undefined)
+    return result
   } finally {
     await rm(assFile, { force: true }).catch(() => undefined)
   }

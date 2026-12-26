@@ -71,7 +71,10 @@ export const BENCHMARK_POLICY = {
       'compose_video', 'render_composition',
     ],
     toolFailStreak: 3,
-    retryTools: ['subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation'],
+    retryTools: [
+      'subtitle_burn', 'web_render_shot', 'web_render_timeline', 'compose_video', 'tts_narration', 'music_generation',
+      'download_site_video', 'download_image',
+    ],
     inputErrorCodes: ['CS-USER-ERR', 'CS-PARAM-001', 'CS-PARAM-002', 'CS-PARAM-003', 'CS-WEB-003', 'CS-WEB-004', 'CS-USER-ABORT'],
   },
   tools: {
